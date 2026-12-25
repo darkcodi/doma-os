@@ -1,0 +1,911 @@
+{
+  "schema": 1,
+  "settings": [
+    {
+      "key": "schema",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": true,
+      "place": "entry",
+      "value": {
+        "is": "integer",
+        "min": 1,
+        "max": 4294967295,
+        "step": 1
+      }
+    },
+    {
+      "key": "name",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "entry",
+      "default": "My desktop",
+      "value": {
+        "is": "text",
+        "format": "profile-name"
+      }
+    },
+    {
+      "key": "build",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "entry",
+      "default": "0.1.0",
+      "value": {
+        "is": "text",
+        "format": "build"
+      }
+    },
+    {
+      "key": "appearance.wallpaper",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "file",
+            "required": true,
+            "value": {
+              "is": "text",
+              "format": "asset"
+            }
+          },
+          {
+            "key": "fit",
+            "required": false,
+            "default": "fill",
+            "value": {
+              "is": "choice",
+              "of": [
+                "fill",
+                "fit",
+                "stretch",
+                "center",
+                "tile"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "night-light.on",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "night-light.warmth",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 3400,
+      "value": {
+        "is": "integer",
+        "min": 1000,
+        "max": 6500,
+        "step": 1
+      }
+    },
+    {
+      "key": "night-light.from",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "20:00",
+      "value": {
+        "is": "text",
+        "format": "clock"
+      }
+    },
+    {
+      "key": "night-light.to",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "07:00",
+      "value": {
+        "is": "text",
+        "format": "clock"
+      }
+    },
+    {
+      "key": "software.apps",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "text",
+          "format": "app"
+        },
+        "ordered": false
+      }
+    },
+    {
+      "key": "services.printing",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "services.bluetooth",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "services.tailscale",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "services.remote-sign-in",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "system.kernel",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "reboot",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "default",
+      "value": {
+        "is": "choice",
+        "of": [
+          "default",
+          "latest"
+        ]
+      }
+    },
+    {
+      "key": "system.language",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "en_US.UTF-8",
+      "value": {
+        "is": "text",
+        "format": "locale"
+      }
+    },
+    {
+      "key": "system.keyboard",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "us",
+      "value": {
+        "is": "text",
+        "format": "keyboard"
+      }
+    },
+    {
+      "key": "system.time-zone",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "UTC",
+      "value": {
+        "is": "text",
+        "format": "time-zone"
+      }
+    },
+    {
+      "key": "network.open-ports",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "integer",
+          "min": 1,
+          "max": 65535,
+          "step": 1
+        },
+        "ordered": false
+      }
+    },
+    {
+      "key": "network.dns",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "text",
+          "format": "dns-server"
+        },
+        "ordered": true
+      }
+    },
+    {
+      "key": "network.proxy",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "text",
+        "format": "proxy"
+      }
+    },
+    {
+      "key": "network.certificates",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "text",
+          "format": "asset"
+        },
+        "ordered": false
+      }
+    },
+    {
+      "key": "nix.caches",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "table",
+          "fields": [
+            {
+              "key": "url",
+              "required": true,
+              "value": {
+                "is": "text",
+                "format": "cache-address"
+              }
+            },
+            {
+              "key": "key",
+              "required": true,
+              "value": {
+                "is": "text",
+                "format": "cache-key"
+              }
+            }
+          ]
+        },
+        "identity": "url",
+        "ordered": false
+      }
+    },
+    {
+      "key": "shortcut",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "table",
+          "fields": [
+            {
+              "key": "keys",
+              "required": true,
+              "value": {
+                "is": "text",
+                "format": "keys"
+              }
+            },
+            {
+              "key": "open",
+              "required": false,
+              "value": {
+                "is": "text",
+                "format": "app"
+              }
+            },
+            {
+              "key": "run",
+              "required": false,
+              "value": {
+                "is": "text",
+                "format": "command"
+              }
+            },
+            {
+              "key": "do",
+              "required": false,
+              "value": {
+                "is": "choice",
+                "of": [
+                  "close-window",
+                  "next-window",
+                  "hide-window",
+                  "zoom-window",
+                  "lock",
+                  "screenshot",
+                  "workspace-1",
+                  "workspace-2",
+                  "workspace-3",
+                  "workspace-4",
+                  "workspace-5",
+                  "workspace-6",
+                  "workspace-7",
+                  "workspace-8",
+                  "workspace-9",
+                  "nothing"
+                ]
+              }
+            }
+          ],
+          "exactly_one_of": [
+            "open",
+            "run",
+            "do"
+          ]
+        },
+        "identity": "keys",
+        "ordered": false
+      }
+    },
+    {
+      "key": "startup",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "table",
+          "fields": [
+            {
+              "key": "open",
+              "required": false,
+              "value": {
+                "is": "text",
+                "format": "app"
+              }
+            },
+            {
+              "key": "run",
+              "required": false,
+              "value": {
+                "is": "text",
+                "format": "command"
+              }
+            }
+          ],
+          "exactly_one_of": [
+            "open",
+            "run"
+          ]
+        },
+        "ordered": true
+      }
+    },
+    {
+      "key": "keep.folders",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "text",
+          "format": "folder"
+        },
+        "ordered": false
+      }
+    },
+    {
+      "key": "files",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "home-path",
+        "of": {
+          "is": "table",
+          "fields": [
+            {
+              "key": "include",
+              "required": true,
+              "value": {
+                "is": "switch"
+              }
+            },
+            {
+              "key": "encrypted",
+              "required": false,
+              "only-with": "include",
+              "default": false,
+              "value": {
+                "is": "switch"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "storage.versions-days",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 7,
+      "value": {
+        "is": "integer",
+        "min": 0,
+        "max": 3650,
+        "step": 1
+      }
+    },
+    {
+      "key": "storage.cleared-days",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 7,
+      "value": {
+        "is": "integer",
+        "min": 0,
+        "max": 3650,
+        "step": 1
+      }
+    },
+    {
+      "key": "account.name",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": true,
+      "place": "anywhere",
+      "value": {
+        "is": "text",
+        "format": "login-name"
+      }
+    },
+    {
+      "key": "account.full-name",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "text",
+        "format": "person-name"
+      }
+    },
+    {
+      "key": "git.private",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "text",
+        "format": "git-address"
+      }
+    },
+    {
+      "key": "git.public",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "text",
+        "format": "git-address"
+      }
+    },
+    {
+      "key": "wifi",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "table",
+          "fields": [
+            {
+              "key": "name",
+              "required": true,
+              "value": {
+                "is": "text",
+                "format": "wifi"
+              }
+            },
+            {
+              "key": "password",
+              "required": false,
+              "value": {
+                "is": "text",
+                "format": "secret"
+              }
+            }
+          ]
+        },
+        "identity": "name",
+        "ordered": false
+      }
+    },
+    {
+      "key": "changes.automatic",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    }
+  ],
+  "hardware": [
+    {
+      "key": "platform",
+      "scope": "host",
+      "storage": "host",
+      "activation": "reboot",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "choice",
+        "of": [
+          "x86_64-linux",
+          "aarch64-linux"
+        ]
+      }
+    },
+    {
+      "key": "firmware",
+      "scope": "host",
+      "storage": "host",
+      "activation": "reboot",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "microcode",
+      "scope": "host",
+      "storage": "host",
+      "activation": "reboot",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "choice",
+        "of": [
+          "amd",
+          "intel"
+        ]
+      }
+    },
+    {
+      "key": "kernel-modules",
+      "scope": "host",
+      "storage": "host",
+      "activation": "reboot",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "text",
+          "format": "module"
+        },
+        "ordered": false
+      }
+    },
+    {
+      "key": "initrd-modules",
+      "scope": "host",
+      "storage": "host",
+      "activation": "reboot",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "text",
+          "format": "module"
+        },
+        "ordered": false
+      }
+    },
+    {
+      "key": "graphics",
+      "scope": "host",
+      "storage": "host",
+      "activation": "reboot",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "text",
+          "format": "module"
+        },
+        "ordered": false
+      }
+    },
+    {
+      "key": "disk",
+      "scope": "host",
+      "storage": "host",
+      "activation": "reboot",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "table",
+          "fields": [
+            {
+              "key": "device",
+              "required": true,
+              "value": {
+                "is": "text",
+                "format": "device"
+              }
+            },
+            {
+              "key": "encrypted",
+              "required": false,
+              "default": false,
+              "value": {
+                "is": "switch"
+              }
+            },
+            {
+              "key": "boot",
+              "required": false,
+              "value": {
+                "is": "text",
+                "format": "line"
+              }
+            }
+          ]
+        },
+        "identity": "device",
+        "ordered": false
+      }
+    },
+    {
+      "key": "display",
+      "scope": "host",
+      "storage": "host",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "table",
+          "fields": [
+            {
+              "key": "name",
+              "required": true,
+              "value": {
+                "is": "text",
+                "format": "line"
+              }
+            },
+            {
+              "key": "on",
+              "required": false,
+              "default": true,
+              "value": {
+                "is": "switch"
+              }
+            },
+            {
+              "key": "x",
+              "required": true,
+              "value": {
+                "is": "integer",
+                "min": -2147483648,
+                "max": 2147483647,
+                "step": 1
+              }
+            },
+            {
+              "key": "y",
+              "required": true,
+              "value": {
+                "is": "integer",
+                "min": -2147483648,
+                "max": 2147483647,
+                "step": 1
+              }
+            },
+            {
+              "key": "width",
+              "required": true,
+              "value": {
+                "is": "integer",
+                "min": 1,
+                "max": 65535,
+                "step": 1
+              }
+            },
+            {
+              "key": "height",
+              "required": true,
+              "value": {
+                "is": "integer",
+                "min": 1,
+                "max": 65535,
+                "step": 1
+              }
+            },
+            {
+              "key": "refresh",
+              "required": true,
+              "value": {
+                "is": "integer",
+                "min": 1,
+                "max": 10000000,
+                "step": 1
+              }
+            },
+            {
+              "key": "scale",
+              "required": false,
+              "default": 1.0,
+              "value": {
+                "is": "number",
+                "min": 0.25,
+                "max": 10.0
+              }
+            },
+            {
+              "key": "rotation",
+              "required": false,
+              "default": 0,
+              "value": {
+                "is": "integer",
+                "min": 0,
+                "max": 270,
+                "step": 90
+              }
+            }
+          ]
+        },
+        "identity": "name",
+        "ordered": false
+      }
+    }
+  ]
+}
