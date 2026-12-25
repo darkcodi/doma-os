@@ -1,7 +1,9 @@
 //! Puts Doma on a computer.
 //!
 //! `doma-installer` opens the window. `doma-installer --engine` is started by the window with all rights and does the work.
+//! Two more jobs have no window: `--live-home` when the live desktop starts, and `--write-image` for Share (`drive.rs`).
 
+use doma_installer_app::drive;
 use doma_installer_app::engine::Engine;
 use doma_installer_app::fake::{self, FakeComputer};
 use doma_installer_app::networks::Networks;
@@ -9,15 +11,26 @@ use doma_installer_app::real::Real;
 use doma_installer_app::remote::{self, ENGINE, Remote};
 use doma_installer_app::view::{APP, Installer};
 use doma_platform::network::{Network, NetworkManager};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 fn main() -> ExitCode {
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|word| word == ENGINE)
-    {
-        return engine();
+    let words: Vec<_> = std::env::args_os().skip(1).collect();
+    match &words[..] {
+        [word, ..] if word == ENGINE => return engine(),
+        [word, home] if word == "--live-home" => {
+            let places = doma_installer::Places::default();
+            let job = doma_installer::Job::quiet();
+            return match doma_installer::live::fill(&places, Path::new(home), &job) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => refuse(&error.message),
+            };
+        }
+        [word, drive, image, checksum] if word == drive::WRITE => {
+            return drive::write(drive, Path::new(image), checksum);
+        }
+        _ => {}
     }
     // Neither the engine nor the network has to be there for the window to open. It says what is missing.
     let (engine, network): (Arc<dyn Engine>, Networks) = match pretended() {
