@@ -16,7 +16,20 @@ use std::process::{Child, Command, Stdio};
 
 /// Doma's own apps, which are started by their plain name: `files` is the program `doma-files`.
 pub const OWN_APPS: &[&str] = &[
-    "files", "settings", "software", "updates", "history", "deskbar", "search", "greeter", "lock",
+    "about",
+    "confirm",
+    "deskbar",
+    "files",
+    "greeter",
+    "history",
+    "installer",
+    "lock",
+    "search",
+    "settings",
+    "share",
+    "software",
+    "tray",
+    "updates",
     "welcome",
 ];
 
