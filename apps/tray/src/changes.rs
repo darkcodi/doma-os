@@ -541,9 +541,11 @@ impl Changes {
     }
 
     fn load_diff(&mut self, asks: &mut Vec<Ask>) {
-        let picked = self.picked();
-        // An empty list means everything, so it must not stand for nothing.
-        let all = picked.len() == self.uncommitted().len() || picked.is_empty();
+        // An empty list means everything. That is right for the diff with nothing ticked, but never for a commit.
+        let mut picked = self.picked();
+        if picked.len() == self.uncommitted().len() {
+            picked.clear();
+        }
         let Some(diff) = &mut self.diff else {
             return;
         };
@@ -554,10 +556,7 @@ impl Changes {
             diff.again = true;
             return;
         }
-        asks.push(
-            self.service
-                .call(Call::Diff(if all { Vec::new() } else { picked })),
-        );
+        asks.push(self.service.call(Call::Diff(picked)));
         asks.push(self.service.call(Call::Versions));
     }
 
@@ -725,7 +724,7 @@ impl Changes {
             Choice::GitSettings => {
                 asks.push(
                     self.service
-                        .call(Call::OpenApp("settings", vec!["git".into()])),
+                        .call(Call::OpenApp("settings", vec!["doma:settings/git".into()])),
                 );
             }
         }

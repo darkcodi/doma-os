@@ -512,7 +512,7 @@ fn without_a_repository_settings_is_one_click_away() {
     );
     assert_eq!(
         bench.world.session,
-        [Call::OpenApp("settings", vec!["git".into()])]
+        [Call::OpenApp("settings", vec!["doma:settings/git".into()])]
     );
 }
 

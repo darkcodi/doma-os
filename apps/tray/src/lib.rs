@@ -8,5 +8,8 @@ pub mod changes;
 pub mod diff;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+#[cfg(any(test, feature = "fake"))]
+pub mod fake_bus;
+pub mod link;
 pub mod service;
 pub mod words;
