@@ -1,0 +1,957 @@
+//! The promises of docs/DESIGN.md, "Updates": it checks for security fixes, tests new versions of what is installed, and
+//! all computers get them together, because an update is one change to the profile.
+//!
+//! The world outside is recorded: two versions of `nixos-26.11` from December 2026, and what people wrote about the
+//! changes between them.
+
+#![cfg(feature = "updates")]
+
+use doma_activation_helper::flake::Machine;
+use doma_activation_helper::nix::Nix;
+use doma_activation_helper::places::{Places as NixPlaces, Units};
+use doma_bus::types::Update;
+use doma_profile::{Change, Hardware, Profile};
+use doma_updates::catalog::make::{Listings, Maker, Package, read_packages};
+use doma_updates::catalog::{Catalog, FILE};
+use doma_updates::updates::trial::{Bench, link, note, try_out};
+use doma_updates::updates::world::{Pinned, Release};
+use doma_updates::updates::{
+    Error, Found, Inside, Lock, Now, Places, Quiet, Watch, World, is_due, look, settle,
+};
+use jiff::Timestamp;
+use serde_json::{Value, json};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+const OLD: &str = "d33083e70a19ddc785e800fe616d5458c4651efb";
+const NEW: &str = "a70507a5bf7d2cf17e49402ec3da4471a4d2867d";
+const OLD_TIME: i64 = 1_797_400_000;
+const NEW_TIME: i64 = 1_797_992_934;
+const HASH: &str = "sha256-87L3IbZXHiTMm++tTFFuX8MmiGxnsxYRj16TOZ4z6iw=";
+const DOMA_1_0: &str = "1010101010101010101010101010101010101010";
+const DOMA_1_0_1: &str = "1111111111111111111111111111111111111111";
+const FORK: &str = "2222222222222222222222222222222222222222";
+
+fn list(old: bool) -> Vec<Package> {
+    let list = match old {
+        true => &include_bytes!("data/packages-old.json")[..],
+        false => &include_bytes!("data/packages-new.json")[..],
+    };
+    let mut packages = Vec::new();
+    read_packages(list, &mut |package| packages.push(package)).unwrap();
+    packages
+}
+
+fn catalog(old: bool, revision: &str, time: i64) -> Vec<u8> {
+    let mut maker = Maker::new(Listings::new()).unwrap();
+    list(old).into_iter().for_each(|package| maker.add(package));
+    maker.finish(revision, time).unwrap().file
+}
+
+fn nixpkgs(revision: &str, time: i64) -> Value {
+    json!({"lastModified": time, "narHash": HASH, "owner": "NixOS", "repo": "nixpkgs", "rev": revision, "type": "github"})
+}
+
+/// The lock file in the source of a Doma build.
+fn own_lock(revision: &str, time: i64) -> Vec<u8> {
+    let lock = json!({
+        "nodes": {
+            "disko": {
+                "inputs": {"nixpkgs": ["nixpkgs"]},
+                "locked": {"lastModified": 1, "narHash": HASH, "owner": "nix-community", "repo": "disko", "rev": "3".repeat(40), "type": "github"},
+                "original": {"owner": "nix-community", "repo": "disko", "type": "github"},
+            },
+            "nixpkgs": {
+                "locked": nixpkgs(revision, time),
+                "original": {"owner": "NixOS", "ref": "nixos-26.11", "repo": "nixpkgs", "type": "github"},
+            },
+            "root": {"inputs": {"disko": "disko", "nixpkgs": "nixpkgs"}},
+        },
+        "root": "root", "version": 7,
+    });
+    lock.to_string().into_bytes()
+}
+
+fn doma(revision: &str, branch: Option<&str>, owner: &str) -> (Value, Value) {
+    let mut original = json!({"owner": owner, "repo": "doma-os", "type": "github"});
+    if let Some(branch) = branch {
+        original["ref"] = json!(branch);
+    }
+    let locked = json!({"lastModified": 2, "narHash": HASH, "owner": owner, "repo": "doma-os", "rev": revision, "type": "github"});
+    (original, locked)
+}
+
+/// The lock file of a profile that uses Doma 1.0 with the older package set.
+fn lock() -> Vec<u8> {
+    let (original, locked) = doma(DOMA_1_0, Some("1.0"), "darkcodi");
+    let lock = Lock::of_build(&own_lock(OLD, OLD_TIME), original, locked).unwrap();
+    lock.to_bytes()
+}
+
+struct Recorded {
+    folder: tempfile::TempDir,
+    newest: String,
+    time: i64,
+    branches: Vec<(String, String)>,
+    /// These questions get no answer.
+    silent: Vec<&'static str>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl Recorded {
+    fn new() -> Recorded {
+        Recorded {
+            folder: tempfile::tempdir().unwrap(),
+            newest: NEW.into(),
+            time: NEW_TIME,
+            branches: vec![
+                ("HEAD".into(), DOMA_1_0.into()),
+                ("refs/heads/main".into(), DOMA_1_0.into()),
+                ("refs/tags/v1.0".into(), DOMA_1_0.into()),
+            ],
+            silent: Vec::new(),
+            asked: Mutex::default(),
+        }
+    }
+
+    /// With a newer release, whose tag is signed.
+    fn with_release() -> Recorded {
+        let mut world = Recorded::new();
+        for (name, commit) in [
+            ("refs/tags/v1.0.1", "9".repeat(40)),
+            ("refs/tags/v1.0.1^{}", DOMA_1_0_1.into()),
+            ("refs/tags/nightly", "8".repeat(40)),
+            ("refs/tags/v0.9", "7".repeat(40)),
+        ] {
+            world.branches.push((name.into(), commit));
+        }
+        world
+    }
+
+    fn ask(&self, what: &'static str, more: &str) -> Result<(), Error> {
+        self.asked.lock().unwrap().push(format!("{what} {more}"));
+        match self.silent.contains(&what) {
+            true => Err(Error::Offline(format!("{what} doesn't answer."))),
+            false => Ok(()),
+        }
+    }
+
+    fn times(&self, what: &str) -> usize {
+        let asked = self.asked.lock().unwrap();
+        asked.iter().filter(|asked| asked.starts_with(what)).count()
+    }
+}
+
+impl World for Recorded {
+    fn newest(&self, channel: &str) -> Result<Release, Error> {
+        self.ask("newest", channel)?;
+        Ok(Release {
+            revision: self.newest.clone(),
+            place: "new".into(),
+        })
+    }
+
+    fn earlier(&self, _: &str, revision: &str) -> Result<Option<Release>, Error> {
+        self.ask("earlier", revision)?;
+        Ok((revision == OLD).then(|| Release {
+            revision: OLD.into(),
+            place: "old".into(),
+        }))
+    }
+
+    fn packages(
+        &self,
+        release: &Release,
+        take: &mut dyn FnMut(Package),
+        _: &dyn Watch,
+    ) -> Result<(), Error> {
+        self.ask("packages", &release.place)?;
+        list(release.place == "old").into_iter().for_each(take);
+        Ok(())
+    }
+
+    fn messages(&self, from: &str, to: &str, _: i64, _: &dyn Watch) -> Result<Vec<String>, Error> {
+        self.ask("messages", &format!("{from} {to}"))?;
+        let messages = include_str!("data/messages.txt").split("\n----\n");
+        Ok(messages.map(str::to_owned).collect())
+    }
+
+    fn branches(&self, url: &str, _: &dyn Watch) -> Result<Vec<(String, String)>, Error> {
+        self.ask("branches", url)?;
+        Ok(self.branches.clone())
+    }
+
+    fn pin(
+        &self,
+        original: &Value,
+        _: Option<&Release>,
+        revision: &str,
+        _: &dyn Watch,
+    ) -> Result<Pinned, Error> {
+        self.ask("pin", revision)?;
+        let folder = self.folder.path().join(revision);
+        fs::create_dir_all(&folder).unwrap();
+        if original["type"] == "tarball" {
+            let url = "https://releases.nixos.org/nixos/26.11/nixos-26.11.3468.a70507a5bf7d/nixexprs.tar.xz";
+            let locked = json!({"lastModified": 315_532_800, "narHash": HASH, "type": "tarball", "url": url});
+            return Ok(Pinned { locked, folder });
+        }
+        if original["repo"] == "nixpkgs" {
+            return Ok(Pinned {
+                locked: nixpkgs(revision, self.time),
+                folder,
+            });
+        }
+        fs::write(folder.join("flake.lock"), own_lock(OLD, OLD_TIME)).unwrap();
+        let (_, locked) = doma(revision, None, original["owner"].as_str().unwrap());
+        Ok(Pinned { locked, folder })
+    }
+}
+
+/// An owner with two computers, some apps and a running system.
+struct Owner {
+    folder: tempfile::TempDir,
+    apps: Vec<String>,
+    running: Inside,
+}
+
+impl Owner {
+    fn new() -> Owner {
+        let owner = Owner {
+            folder: tempfile::tempdir().unwrap(),
+            apps: [
+                "blender",
+                "firefox",
+                "neovim",
+                "google-chrome",
+                "signal-desktop",
+            ]
+            .map(String::from)
+            .into(),
+            running: Inside::of([
+                "/nix/store/1zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-linux-6.18.68",
+                "/nix/store/1zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-mesa-26.3.2",
+                "/nix/store/1zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-openssl-3.5.9",
+                "/nix/store/1zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-wpa_supplicant-2.12",
+                "/nix/store/1zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-grub2-2.14",
+                "/nix/store/1zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-zlib-1.3.1",
+            ]),
+        };
+        let shipped = owner.places().shipped;
+        fs::create_dir_all(&shipped).unwrap();
+        fs::write(shipped.join(FILE), catalog(true, OLD, OLD_TIME)).unwrap();
+        fs::create_dir_all(owner.profile()).unwrap();
+        fs::write(owner.profile().join("doma.toml"), TOML).unwrap();
+        fs::write(owner.profile().join("flake.lock"), lock()).unwrap();
+        owner
+    }
+
+    fn places(&self) -> Places {
+        let at = |name: &str| self.folder.path().join(name);
+        Places {
+            state: at("state"),
+            cache: at("cache"),
+            shipped: at("share"),
+        }
+    }
+
+    fn profile(&self) -> PathBuf {
+        self.folder.path().join("profile")
+    }
+
+    fn lock(&self) -> Option<Vec<u8>> {
+        fs::read(self.profile().join("flake.lock")).ok()
+    }
+
+    fn look(&self, world: &Recorded) -> Result<Found, Error> {
+        self.look_as("1.0", world, &Quiet)
+    }
+
+    fn look_as(&self, build: &str, world: &Recorded, watch: &dyn Watch) -> Result<Found, Error> {
+        let lock = self.lock();
+        let now = Now {
+            build,
+            lock: lock.as_deref(),
+            apps: &self.apps,
+            running: &self.running,
+        };
+        look(
+            &now,
+            "2026-12-24T12:30:00Z".parse().unwrap(),
+            &self.places(),
+            world,
+            watch,
+        )
+    }
+}
+
+const TOML: &str = r#"# My own profile
+schema = 1
+name = "Animation studio"
+build = "1.0" # the release
+
+[software]
+apps = [
+  "firefox",
+  "neovim",
+]
+"#;
+
+fn names(list: &[Update]) -> Vec<&str> {
+    list.iter().map(|update| update.name.as_str()).collect()
+}
+
+fn one<'a>(list: &'a [Update], name: &str) -> &'a Update {
+    list.iter()
+        .find(|update| update.name == name)
+        .unwrap_or_else(|| panic!("{name} in {:?}", names(list)))
+}
+
+#[test]
+fn new_versions_of_what_is_installed_with_security_fixes_first() {
+    let owner = Owner::new();
+    let found = owner.look(&Recorded::with_release()).unwrap();
+    let list = &found.list;
+    assert_eq!(
+        names(list),
+        [
+            "neovim",
+            "google-chrome",
+            "wpa_supplicant",
+            "grub2",
+            "doma",
+            "firefox",
+            "signal-desktop",
+            "linux",
+            "mesa"
+        ]
+    );
+    assert_eq!(list.iter().filter(|update| update.security).count(), 4);
+    let firefox = one(list, "firefox");
+    assert_eq!(
+        (
+            firefox.title.as_str(),
+            firefox.from.as_str(),
+            firefox.to.as_str()
+        ),
+        ("Firefox", "162.0.1", "162.0.2")
+    );
+    let chrome = one(list, "google-chrome");
+    assert_eq!(
+        chrome.text.as_deref(),
+        Some("Closes 16 known security holes.")
+    );
+    // Repaired without a new number.
+    let neovim = one(list, "neovim");
+    assert_eq!(neovim.from, neovim.to);
+    assert_eq!(
+        neovim.text.as_deref(),
+        Some("Closes a known security hole.")
+    );
+    // Parts of the system have names for people.
+    assert_eq!(one(list, "linux").title, "Kernel");
+    assert_eq!(
+        (
+            one(list, "linux").from.as_str(),
+            one(list, "linux").to.as_str()
+        ),
+        ("6.18.68", "6.18.70")
+    );
+    assert_eq!(one(list, "mesa").title, "Graphics");
+    assert_eq!(
+        (
+            one(list, "doma").from.as_str(),
+            one(list, "doma").to.as_str()
+        ),
+        ("1.0", "1.0.1")
+    );
+    // Nothing about what isn't here (docker, pretix), or stays the same (blender, openssl).
+    assert!(list.iter().all(|update| !update.tested));
+}
+
+#[test]
+fn looking_changes_nothing_in_the_profile() {
+    let owner = Owner::new();
+    let world = Recorded::with_release();
+    owner.look(&world).unwrap();
+    assert_eq!(owner.lock().unwrap(), lock());
+    assert_eq!(
+        fs::read_to_string(owner.profile().join("doma.toml")).unwrap(),
+        TOML
+    );
+    assert_eq!(fs::read_dir(owner.profile()).unwrap().count(), 2);
+    // Nobody outside hears what is installed.
+    let asked = world.asked.lock().unwrap().join("\n");
+    assert!(
+        owner.apps.iter().all(|app| !asked.contains(app.as_str())),
+        "{asked}"
+    );
+}
+
+#[test]
+fn only_what_has_passed_its_test_is_offered() {
+    let owner = Owner::new();
+    let mut found = owner.look(&Recorded::new()).unwrap();
+    let lock = owner.lock();
+    let propose = |found: &Found| found.proposal("1.0", lock.as_deref());
+    assert!(found.needs_test());
+    let error = propose(&found).unwrap_err().to_string();
+    assert!(error.contains("still being tested"), "{error}");
+
+    found.failed("Blender couldn't be built.");
+    assert!(!found.needs_test());
+    let error = propose(&found).unwrap_err().to_string();
+    assert_eq!(
+        error,
+        "The new versions don't work together yet. Blender couldn't be built."
+    );
+
+    let here = ["firefox", "neovim"].map(String::from);
+    found.passed(&here, &owner.apps);
+    assert!(!found.needs_test());
+    let shown = found.shown("1.0", lock.as_deref());
+    assert_eq!(shown.checked.as_deref(), Some("2026-12-24T12:30:00Z"));
+    for update in &shown.list {
+        let elsewhere = ["google-chrome", "signal-desktop"].contains(&update.name.as_str());
+        assert_eq!(update.tested, !elsewhere, "{}", update.name);
+    }
+    assert!(propose(&found).is_ok());
+}
+
+#[test]
+fn taking_an_update_is_an_ordinary_change() {
+    let owner = Owner::new();
+    let mut found = owner.look(&Recorded::with_release()).unwrap();
+    found.passed(&owner.apps, &owner.apps);
+    found.save(&owner.places()).unwrap();
+    // The service can have been restarted in the meantime.
+    let found = Found::load(&owner.places()).unwrap();
+
+    let before = owner.lock().unwrap();
+    let proposal = found.proposal("1.0", Some(&before)).unwrap();
+    assert!(
+        matches!(&proposal.build, Some(Change::Set { key, value, .. }) if key == "build" && value == "1.0.1")
+    );
+    assert_eq!(
+        proposal.write(&owner.profile()).unwrap(),
+        ["flake.lock", "doma.toml"]
+    );
+    // One word of the text, and the comment stays.
+    let toml = fs::read_to_string(owner.profile().join("doma.toml")).unwrap();
+    assert_eq!(toml, TOML.replace("\"1.0\"", "\"1.0.1\""));
+    assert!(Profile::load(&owner.profile(), None).is_ok());
+    let place = owner.profile().join("flake.lock");
+    assert_eq!(
+        fs::metadata(&place).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+    assert_eq!(
+        fs::read_dir(owner.profile()).unwrap().count(),
+        2,
+        "nothing left over"
+    );
+
+    let after = owner.lock().unwrap();
+    let new = Lock::parse(&after).unwrap();
+    assert_eq!(new.packages().unwrap().revision(), Some(NEW));
+    let build = new.build().unwrap();
+    assert_eq!(
+        (build.revision(), &build.original["ref"]),
+        (Some(DOMA_1_0_1), &json!("1.0.1"))
+    );
+    // Now there is nothing left to do, and nothing to take twice.
+    let shown = found.shown("1.0.1", Some(&after));
+    assert!(shown.list.is_empty() && shown.checked.is_some());
+    assert!(found.proposal("1.0.1", Some(&after)).is_err());
+}
+
+#[test]
+fn an_update_of_packages_alone_is_two_lines() {
+    let owner = Owner::new();
+    let mut found = owner.look(&Recorded::new()).unwrap();
+    found.passed(&owner.apps, &owner.apps);
+    let before = owner.lock().unwrap();
+    let proposal = found.proposal("1.0", Some(&before)).unwrap();
+    assert_eq!(proposal.build, None);
+    let lines = |text: &[u8]| -> Vec<String> {
+        String::from_utf8_lossy(text)
+            .lines()
+            .map(String::from)
+            .collect()
+    };
+    let (before, after) = (lines(&before), lines(&proposal.lock));
+    assert_eq!(before.len(), after.len());
+    assert_eq!(
+        before.iter().zip(&after).filter(|(a, b)| a != b).count(),
+        2,
+        "the commit and its time"
+    );
+}
+
+#[test]
+fn what_was_found_says_nothing_about_another_profile() {
+    let owner = Owner::new();
+    let mut found = owner.look(&Recorded::new()).unwrap();
+    found.passed(&owner.apps, &owner.apps);
+    // Get changes has brought other versions in the meantime.
+    let (original, locked) = doma(FORK, Some("1.0"), "darkcodi");
+    let other = Lock::of_build(&own_lock(OLD, OLD_TIME), original, locked)
+        .unwrap()
+        .to_bytes();
+    assert!(matches!(
+        found.proposal("1.0", Some(&other)),
+        Err(Error::Changed)
+    ));
+    assert!(matches!(found.proposal("1.0", None), Err(Error::Changed)));
+    assert!(matches!(
+        found.proposal("1.1", owner.lock().as_deref()),
+        Err(Error::Changed)
+    ));
+    let shown = found.shown("1.0", Some(&other));
+    assert_eq!((shown.checked, shown.list.len()), (None, 0));
+}
+
+#[test]
+fn nothing_new_is_an_answer() {
+    let owner = Owner::new();
+    let mut world = Recorded::new();
+    world.newest = OLD.into();
+    let found = owner.look(&world).unwrap();
+    assert!(found.list.is_empty() && !found.needs_test());
+    let shown = found.shown("1.0", owner.lock().as_deref());
+    assert!(shown.checked.is_some());
+    assert_eq!(
+        world.times("pin") + world.times("packages") + world.times("messages"),
+        0
+    );
+    let error = found.proposal("1.0", owner.lock().as_deref()).unwrap_err();
+    assert_eq!(error.to_string(), "Everything is up to date.");
+}
+
+#[test]
+fn nobody_gets_older_versions_as_an_update() {
+    let owner = Owner::new();
+    let mut world = Recorded::new();
+    world.newest = "4".repeat(40);
+    world.time = OLD_TIME - 1;
+    assert!(owner.look(&world).unwrap().list.is_empty());
+    // A new Doma keeps the newer packages of its predecessor's owner, too: the channel is asked for both.
+    let mut world = Recorded::with_release();
+    world.newest = OLD.into();
+    let found = owner.look(&world).unwrap();
+    assert_eq!(names(&found.list), ["doma"]);
+}
+
+#[test]
+fn an_archive_of_the_channel_is_newer_whenever_it_is_another_one() {
+    let archive = |name: &str| {
+        // Nix gives all of them the same time.
+        json!({"lastModified": 315_532_800, "narHash": HASH, "type": "tarball",
+            "url": format!("https://releases.nixos.org/nixos/26.11/{name}/nixexprs.tar.xz")})
+    };
+    let mut own: Value = serde_json::from_slice(&own_lock(OLD, OLD_TIME)).unwrap();
+    own["nodes"]["nixpkgs"] = json!({
+        "locked": archive("nixos-26.11.2936.d33083e70a19"),
+        "original": {"type": "tarball", "url": "https://channels.nixos.org/nixos-26.11/nixexprs.tar.xz"},
+    });
+    let (original, locked) = doma(DOMA_1_0, Some("1.0"), "darkcodi");
+    let lock = Lock::of_build(own.to_string().as_bytes(), original, locked).unwrap();
+    let owner = Owner::new();
+    fs::write(owner.profile().join("flake.lock"), lock.to_bytes()).unwrap();
+    let world = Recorded::new();
+    let found = owner.look(&world).unwrap();
+    assert_eq!(one(&found.list, "firefox").to, "162.0.2");
+    assert!(
+        one(&found.list, "neovim").security,
+        "the messages were found, too"
+    );
+    let mut world = Recorded::new();
+    world.newest = OLD.into();
+    assert!(owner.look(&world).unwrap().list.is_empty());
+}
+
+#[test]
+fn without_a_network_the_last_answer_stays() {
+    let owner = Owner::new();
+    owner.look(&Recorded::new()).unwrap();
+    let before = Found::load(&owner.places()).unwrap();
+    let mut world = Recorded::new();
+    world.silent = vec!["newest", "branches"];
+    assert!(matches!(owner.look(&world), Err(Error::Offline(_))));
+    assert_eq!(Found::load(&owner.places()).unwrap(), before);
+    fs::write(owner.places().state.join("updates.json"), "{").unwrap();
+    assert_eq!(Found::load(&owner.places()), None);
+}
+
+#[test]
+fn fixes_arrive_although_part_of_the_world_is_silent() {
+    let owner = Owner::new();
+    let mut world = Recorded::with_release();
+    // Doma's own repository, and the messages.
+    world.silent = vec!["branches", "messages"];
+    let found = owner.look(&world).unwrap();
+    assert_eq!(
+        names(&found.list),
+        [
+            "firefox",
+            "google-chrome",
+            "signal-desktop",
+            "linux",
+            "mesa"
+        ]
+    );
+    assert!(found.needs_test());
+}
+
+#[test]
+fn the_earlier_versions_are_known_or_seen() {
+    // The build is newer than the profile's lock, so nothing here knows the versions before.
+    let owner = Owner::new();
+    let shipped = owner.places().shipped.join(FILE);
+    let other = catalog(false, &"5".repeat(40), NEW_TIME);
+    fs::write(&shipped, &other).unwrap();
+    let world = Recorded::new();
+    let found = owner.look(&world).unwrap();
+    assert_eq!(one(&found.list, "firefox").from, "162.0.1");
+    assert_eq!(world.times("earlier"), 1);
+
+    let owner = Owner::new();
+    fs::write(owner.places().shipped.join(FILE), &other).unwrap();
+    let mut world = Recorded::new();
+    world.silent = vec!["earlier"];
+    let found = owner.look(&world).unwrap();
+    // The running system says what it has.
+    assert_eq!(one(&found.list, "mesa").from, "26.3.2");
+}
+
+#[test]
+fn lists_are_read_once_and_become_the_catalog() {
+    let owner = Owner::new();
+    let world = Recorded::new();
+    let mut found = owner.look(&world).unwrap();
+    owner.look(&world).unwrap();
+    assert_eq!(world.times("packages"), 1);
+    let newest = || Catalog::newest(&owner.places().shipped, &owner.places().cache).unwrap();
+    assert_eq!(
+        newest().revision(),
+        OLD,
+        "Software shows what the owner has"
+    );
+
+    found.passed(&owner.apps, &owner.apps);
+    let proposal = found.proposal("1.0", owner.lock().as_deref()).unwrap();
+    proposal.write(&owner.profile()).unwrap();
+    settle(&proposal.lock, &owner.places()).unwrap();
+    assert_eq!(newest().revision(), NEW);
+    assert_eq!(newest().title("kdePackages.kate"), "Kate");
+    assert_eq!(fs::read_dir(owner.places().cache).unwrap().count(), 1);
+    settle(&proposal.lock, &owner.places()).unwrap();
+    assert_eq!(newest().revision(), NEW);
+}
+
+#[test]
+fn a_fork_moves_with_its_branch() {
+    let owner = Owner::new();
+    let (original, locked) = doma(DOMA_1_0, Some("next"), "ada");
+    let lock = Lock::of_build(&own_lock(OLD, OLD_TIME), original.clone(), locked).unwrap();
+    fs::write(owner.profile().join("flake.lock"), lock.to_bytes()).unwrap();
+    let mut world = Recorded::with_release();
+    world.newest = OLD.into();
+    world.branches.push(("refs/heads/next".into(), FORK.into()));
+    for build in [
+        "github:ada/doma-os/next",
+        "https://github.com/ada/doma-os#next",
+    ] {
+        let mut found = owner.look_as(build, &world, &Quiet).unwrap();
+        let update = one(&found.list, "doma");
+        assert_eq!(
+            (update.from.as_str(), update.to.as_str()),
+            ("1010101", "2222222")
+        );
+        found.passed(&owner.apps, &owner.apps);
+        let proposal = found.proposal(build, owner.lock().as_deref()).unwrap();
+        assert_eq!(proposal.build, None, "the address stays");
+        let new = Lock::parse(&proposal.lock).unwrap().build().unwrap();
+        assert_eq!((new.revision(), &new.original), (Some(FORK), &original));
+    }
+    // A commit is one commit.
+    let found = owner
+        .look_as(&format!("github:ada/doma-os/{DOMA_1_0}"), &world, &Quiet)
+        .unwrap();
+    assert!(found.list.is_empty());
+    let error = owner.look_as("my own", &world, &Quiet);
+    assert!(error.is_ok(), "the packages can still be looked after");
+}
+
+#[test]
+fn the_first_look_writes_down_what_the_profile_uses() {
+    let owner = Owner::new();
+    fs::remove_file(owner.profile().join("flake.lock")).unwrap();
+    let mut found = owner.look(&Recorded::new()).unwrap();
+    let first = found.first_lock().unwrap().to_vec();
+    assert_eq!(Lock::parse(&first).unwrap(), Lock::parse(&lock()).unwrap());
+    assert!(names(&found.list).contains(&"firefox"));
+    found.passed(&owner.apps, &owner.apps);
+    // It can be taken before and after the first lock file was written.
+    assert!(found.proposal("1.0", None).is_ok());
+    assert!(found.proposal("1.0", Some(&first)).is_ok());
+    // With a lock file, there is no first one.
+    fs::write(owner.profile().join("flake.lock"), &first).unwrap();
+    assert_eq!(owner.look(&Recorded::new()).unwrap().first_lock(), None);
+
+    fs::write(owner.profile().join("flake.lock"), "<<<<<<< ours").unwrap();
+    let error = owner.look(&Recorded::new()).unwrap_err().to_string();
+    assert!(
+        error.contains("flake.lock of your profile can't be read"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_look_can_be_stopped() {
+    /// Has enough after so many questions.
+    struct After(Mutex<usize>);
+    impl Watch for After {
+        fn say(&self, _: &str, _: Option<u8>) {}
+        fn is_cancelled(&self) -> bool {
+            let mut left = self.0.lock().unwrap();
+            *left = left.saturating_sub(1);
+            *left == 0
+        }
+    }
+    let owner = Owner::new();
+    for steps in 1..4 {
+        let watch = After(Mutex::new(steps));
+        let stopped = owner.look_as("1.0", &Recorded::with_release(), &watch);
+        assert!(matches!(stopped, Err(Error::Cancelled)), "{steps}");
+        assert_eq!(Found::load(&owner.places()), None);
+    }
+}
+
+#[test]
+fn once_a_day_is_enough() {
+    let at = |text: &str| text.parse::<Timestamp>().unwrap();
+    assert!(is_due(None, at("2026-12-24T12:30:00Z")));
+    let owner = Owner::new();
+    let found = owner.look(&Recorded::new()).unwrap();
+    assert!(!is_due(Some(&found), at("2026-12-24T18:00:00Z")));
+    assert!(is_due(Some(&found), at("2026-12-25T09:00:00Z")));
+    assert!(
+        is_due(Some(&found), at("2020-01-01T00:00:00Z")),
+        "a clock that was wrong"
+    );
+}
+
+// Trying the new versions out, with a stand-in for Nix.
+
+/// A Nix that writes down what it is asked, and a store with a finished system in it.
+struct Workshop {
+    owner: Owner,
+    nix: Nix,
+    machine: Machine,
+    running: PathBuf,
+}
+
+const SYSTEM: &str = "2zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-nixos-system-desktop";
+
+fn script(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, format!("#!/bin/sh\n{text}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+impl Workshop {
+    /// `firefox` and `nvim` are what the new and the running programs do.
+    fn new(new: [&str; 2], old: [&str; 2]) -> Workshop {
+        let owner = Owner::new();
+        let at = |name: &str| owner.folder.path().join(name);
+        let (store, running) = (at("store"), at("running"));
+        for (system, programs) in [(store.join(SYSTEM), new), (running.clone(), old)] {
+            script(&system.join("sw/bin/firefox"), programs[0]);
+            script(&system.join("sw/bin/nvim"), programs[1]);
+        }
+        let store_text = store.display();
+        script(
+            &at("bin/nix"),
+            &format!(
+                r#"echo "$@" >> '{log}'
+[ -e '{broken}' ] && {{ echo "error: Package blender doesn't build" >&2; exit 1; }}
+case "$1" in
+  eval) echo '"{store_text}/{SYSTEM}.drv"' ;;
+  build) echo '[{{"outputs":{{"out":"{store_text}/{SYSTEM}"}}}}]' ;;
+  path-info) echo '{store_text}/3zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-firefox-162.0.2' ;;
+  store) ;;
+  *) exit 9 ;;
+esac"#,
+                log = at("asked").display(),
+                broken = at("broken").display(),
+            ),
+        );
+        let nix = Nix::new(NixPlaces {
+            store,
+            nix: at("bin"),
+            systemd: at("bin"),
+            units: Units::None,
+            ..NixPlaces::default()
+        });
+        let machine = Machine {
+            computer: "desktop".into(),
+            hardware: Hardware {
+                platform: "x86_64-linux".into(),
+                ..Hardware::default()
+            },
+        };
+        Workshop {
+            nix,
+            machine,
+            running,
+            owner,
+        }
+    }
+
+    fn try_out(&self) -> (Found, Result<doma_updates::updates::trial::Tried, Error>) {
+        let mut found = self.owner.look(&Recorded::new()).unwrap();
+        let (profile, state) = (self.owner.profile(), self.owner.places().state);
+        let shipped = self.owner.places().shipped;
+        let catalog = Catalog::newest(&shipped, &self.owner.places().cache).unwrap();
+        let bench = Bench {
+            nix: &self.nix,
+            profile: &profile,
+            machine: &self.machine,
+            state: &state,
+            ssh_key: None,
+            running: &self.running,
+            catalog: Some(&catalog),
+        };
+        // The service follows it as a job, on any of its threads.
+        fn travels(_: &impl Send) {}
+        let trying = try_out(&bench, &found, &Quiet);
+        travels(&trying);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let tried = runtime.block_on(trying);
+        note(&mut found, &tried, &self.owner.apps);
+        (found, tried)
+    }
+
+    fn asked(&self) -> String {
+        fs::read_to_string(self.owner.folder.path().join("asked")).unwrap_or_default()
+    }
+
+    fn left_over(&self) -> Vec<String> {
+        let state = fs::read_dir(self.owner.places().state).unwrap();
+        let names = state.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        names.filter(|name| name.starts_with(".update-")).collect()
+    }
+}
+
+#[test]
+fn the_whole_system_is_built_and_started_before_anything_is_offered() {
+    let workshop = Workshop::new(
+        ["exit 0", "echo 'no such option' >&2; exit 1"],
+        ["exit 0"; 2],
+    );
+    // What belongs to the home folder has no place in a system.
+    let profile = workshop.owner.profile();
+    fs::create_dir_all(profile.join("home")).unwrap();
+    fs::write(profile.join("home/diary.txt"), "Dear diary").unwrap();
+    let (found, tried) = workshop.try_out();
+    let tried = tried.unwrap();
+    assert_eq!(tried.apps, ["firefox", "neovim"]);
+    assert!(tried.system.ends_with(SYSTEM));
+    assert_eq!(tried.inside.version("firefox"), Some("162.0.2"));
+    assert!(one(&found.list, "firefox").tested);
+    assert!(
+        !one(&found.list, "signal-desktop").tested,
+        "it is on the other computer"
+    );
+    let asked = workshop.asked();
+    assert!(
+        asked.contains("eval --json") && asked.contains("build --json"),
+        "{asked}"
+    );
+    // Kept, so that the owner doesn't wait for it again.
+    assert!(asked.contains(&format!(
+        "--out-link {}",
+        link(&workshop.owner.places().state).display()
+    )));
+    assert_eq!(workshop.left_over(), Vec::<String>::new());
+    // The profile is as before, and the snapshot is the one it will have.
+    assert_eq!(workshop.owner.lock().unwrap(), lock());
+    let proposal = found
+        .proposal("1.0", workshop.owner.lock().as_deref())
+        .unwrap();
+    proposal.write(&profile).unwrap();
+    let source = doma_snapshot::Source::Folder {
+        path: profile,
+        entry: None,
+    };
+    let store = workshop.owner.places().state.join("snapshots");
+    let snapshot = doma_snapshot::resolve(&source, Some("desktop"), None, &store).unwrap();
+    assert_eq!(snapshot.id, tried.snapshot);
+    let all = walkdir_text(&store);
+    assert!(all.contains("Animation studio") && !all.contains("Dear diary"));
+}
+
+fn walkdir_text(folder: &Path) -> String {
+    let mut text = String::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        match path.is_dir() {
+            true => text += &walkdir_text(&path),
+            false => text += &String::from_utf8_lossy(&fs::read(&path).unwrap()),
+        }
+    }
+    text
+}
+
+#[test]
+fn versions_that_do_not_work_are_not_offered() {
+    let cannot_build = Workshop::new(["exit 0"; 2], ["exit 0"; 2]);
+    fs::write(cannot_build.owner.folder.path().join("broken"), "").unwrap();
+    let (found, tried) = cannot_build.try_out();
+    assert!(matches!(tried, Err(Error::Refused(_))));
+    assert!(
+        found
+            .trouble()
+            .unwrap()
+            .contains("Package blender doesn't build"),
+        "{:?}",
+        found.trouble()
+    );
+    assert!(
+        found
+            .proposal("1.0", cannot_build.owner.lock().as_deref())
+            .is_err()
+    );
+    assert_eq!(cannot_build.left_over(), Vec::<String>::new());
+
+    let crashes = Workshop::new(["kill -SEGV $$", "exit 0"], ["exit 0"; 2]);
+    let (found, _) = crashes.try_out();
+    assert_eq!(
+        found.trouble(),
+        Some("The new Firefox doesn't start: it crashes at once.")
+    );
+
+    let misses =
+        "echo 'x: error while loading shared libraries: libx.so: cannot open' >&2; exit 127";
+    let (found, _) = Workshop::new(["exit 0", misses], ["exit 0"; 2]).try_out();
+    assert!(
+        found
+            .trouble()
+            .unwrap()
+            .starts_with("The new Neovim doesn't start: x: error")
+    );
+}
+
+#[test]
+fn an_app_that_never_started_does_not_hold_up_the_others() {
+    let (found, tried) =
+        Workshop::new(["kill -SEGV $$", "exit 0"], ["kill -SEGV $$", "exit 0"]).try_out();
+    assert!(tried.is_ok());
+    assert_eq!(found.trouble(), None);
+}

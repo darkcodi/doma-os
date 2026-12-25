@@ -1,0 +1,495 @@
+//! What Doma asks the world outside when it looks for updates. Tests ask a recorded one.
+//!
+//! | Question | Who answers |
+//! | --- | --- |
+//! | Which version of nixpkgs is the newest that NixOS has built and tested? | `channels.nixos.org` |
+//! | What is in it? | The package list beside it, 11 MB. Nix isn't needed for that, and neither is a gigabyte of memory |
+//! | What do people say about the changes? | The messages of the commits, without any files: about 4 MB for a month |
+//! | Is there a newer Doma? | Its repository |
+//! | Which content belongs to a version? | Nix, which downloads it |
+//!
+//! None of them is told anything about this computer or what is installed on it.
+
+use super::run::{git, nix, run};
+use super::{Error, Watch};
+use crate::catalog::make::{Package, read_packages, unpacked};
+use serde_json::{Value, json};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use ureq::Agent;
+use ureq::tls::{RootCerts, TlsConfig};
+
+/// One version of a channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    /// The commit of nixpkgs.
+    pub revision: String,
+    /// The address of the folder with its files.
+    pub place: String,
+}
+
+/// An input that Nix has downloaded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pinned {
+    /// As it goes into a lock file.
+    pub locked: Value,
+    /// Its files.
+    pub folder: PathBuf,
+}
+
+/// Every method can take a while, and blocks.
+pub trait World {
+    /// The newest version of a channel such as `nixos-26.11`.
+    fn newest(&self, channel: &str) -> Result<Release, Error>;
+    /// An earlier version of a channel. `None` if NixOS doesn't have it any more.
+    fn earlier(&self, channel: &str, revision: &str) -> Result<Option<Release>, Error>;
+    /// Everything that is in a version, one package after the other.
+    fn packages(
+        &self,
+        release: &Release,
+        take: &mut dyn FnMut(Package),
+        watch: &dyn Watch,
+    ) -> Result<(), Error>;
+    /// The messages of all commits of nixpkgs between two of them. The first one is from `time`.
+    fn messages(
+        &self,
+        from: &str,
+        to: &str,
+        time: i64,
+        watch: &dyn Watch,
+    ) -> Result<Vec<String>, Error>;
+    /// The branches and tags of a repository, each with its commit. The branch that counts if nobody names one is `HEAD`.
+    fn branches(&self, url: &str, watch: &dyn Watch) -> Result<Vec<(String, String)>, Error>;
+    /// Downloads one commit of an input.
+    fn pin(
+        &self,
+        original: &Value,
+        release: Option<&Release>,
+        revision: &str,
+        watch: &dyn Watch,
+    ) -> Result<Pinned, Error>;
+}
+
+/// The real one.
+pub struct Internet {
+    pub git: PathBuf,
+    pub nix: PathBuf,
+    /// For what is only needed for a moment.
+    pub scratch: PathBuf,
+    /// Where the channels are, `https://channels.nixos.org`.
+    pub channels: String,
+    /// Lists the earlier versions of all channels, `https://nix-releases.s3.amazonaws.com`.
+    pub releases: String,
+    /// The repository of nixpkgs.
+    pub nixpkgs: String,
+}
+
+impl Internet {
+    pub fn new(git: PathBuf, nix: PathBuf, scratch: PathBuf) -> Internet {
+        Internet {
+            git,
+            nix,
+            scratch,
+            channels: "https://channels.nixos.org".into(),
+            releases: "https://nix-releases.s3.amazonaws.com".into(),
+            nixpkgs: "https://github.com/NixOS/nixpkgs".into(),
+        }
+    }
+
+    /// Opens an address. Returns where it led to in the end, and what is there.
+    fn open(&self, address: &str) -> Result<Option<(String, impl Read + use<>)>, Error> {
+        let safe = address.starts_with("https://");
+        let tls = TlsConfig::builder()
+            // The certificates of this computer, with those the owner has added.
+            .root_certs(RootCerts::PlatformVerifier)
+            .unversioned_rustls_crypto_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
+            .build();
+        let agent: Agent = Agent::config_builder()
+            .tls_config(tls)
+            // A channel never leads from a safe address to another kind.
+            .https_only(safe)
+            // Only a test asks this computer itself, and no proxy leads there.
+            .proxy(if safe {
+                ureq::Proxy::try_from_env()
+            } else {
+                None
+            })
+            .http_status_as_error(false)
+            .max_redirects(5)
+            .user_agent("doma")
+            .timeout_resolve(Some(Duration::from_secs(20)))
+            .timeout_connect(Some(Duration::from_secs(20)))
+            .timeout_recv_response(Some(Duration::from_secs(60)))
+            .timeout_per_read(Some(Duration::from_secs(60)))
+            .timeout_global(Some(Duration::from_secs(30 * 60)))
+            .save_redirect_history(true)
+            .build()
+            .into();
+        let host = address.split('/').nth(2).unwrap_or(address).to_owned();
+        let response = agent.get(address).call().map_err(|error| {
+            Error::Offline(match error {
+                ureq::Error::HostNotFound
+                | ureq::Error::ConnectionFailed
+                | ureq::Error::Timeout(_)
+                | ureq::Error::Io(_) => {
+                    format!(
+                        "{host} doesn't answer. Check your network connection, or try again later."
+                    )
+                }
+                error => format!("Doma couldn't read {address}: {error}."),
+            })
+        })?;
+        use ureq::ResponseExt;
+        let place = response.get_uri().to_string();
+        match response.status().as_u16() {
+            200..=299 => Ok(Some((place, response.into_body().into_reader()))),
+            // The store behind the releases says 403 for a file that isn't there.
+            403 | 404 | 410 => Ok(None),
+            status => Err(Error::Offline(format!(
+                "{host} answered with error {status}. Try again later."
+            ))),
+        }
+    }
+
+    fn text(&self, address: &str, longest: u64) -> Result<Option<(String, String)>, Error> {
+        let Some((place, body)) = self.open(address)? else {
+            return Ok(None);
+        };
+        let mut text = String::new();
+        let read = body.take(longest).read_to_string(&mut text);
+        read.map_err(|_| {
+            Error::Offline(format!("The download of {address} broke off. Try again."))
+        })?;
+        Ok(Some((place, text)))
+    }
+}
+
+pub(super) fn is_commit(text: &str) -> bool {
+    text.len() == 40
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// An empty folder that goes away by itself.
+fn folder(scratch: &Path) -> Result<tempfile::TempDir, Error> {
+    std::fs::create_dir_all(scratch).map_err(Error::io(scratch))?;
+    let folder = tempfile::Builder::new()
+        .prefix("updates-")
+        .tempdir_in(scratch);
+    folder.map_err(Error::io(scratch))
+}
+
+impl World for Internet {
+    fn newest(&self, channel: &str) -> Result<Release, Error> {
+        let address = format!("{}/{channel}/git-revision", self.channels);
+        let Some((place, text)) = self.text(&address, 100)? else {
+            return Err(Error::Failed(format!(
+                "NixOS has no channel {channel} any more. A newer Doma uses another one."
+            )));
+        };
+        let revision = text.trim().to_owned();
+        let place = place.strip_suffix("/git-revision");
+        match place.filter(|_| is_commit(&revision)) {
+            Some(place) => Ok(Release {
+                revision,
+                place: place.into(),
+            }),
+            None => Err(Error::Failed(format!(
+                "{address} doesn't say which version is the newest."
+            ))),
+        }
+    }
+
+    fn earlier(&self, channel: &str, revision: &str) -> Result<Option<Release>, Error> {
+        // `nixos-26.11` is in `nixos/26.11/`, and one of its versions in `nixos/26.11/nixos-26.11.3468.a70507a5bf7d`.
+        let Some((family, series)) = channel.split_once('-') else {
+            return Ok(None);
+        };
+        let Some(short) = revision.get(..12) else {
+            return Ok(None);
+        };
+        let mut after = String::new();
+        // A channel gets some hundreds of versions in its time, and one answer has a thousand.
+        for _ in 0..10 {
+            let address = format!(
+                "{}/?prefix={family}/{series}/&delimiter=/&marker={after}",
+                self.releases
+            );
+            let Some((_, list)) = self.text(&address, 4 * 1024 * 1024)? else {
+                return Ok(None);
+            };
+            let keys: Vec<&str> = list
+                .split("<Key>")
+                .skip(1)
+                .filter_map(|rest| rest.split_once("</Key>").map(|(key, _)| key))
+                .collect();
+            if let Some(key) = keys.iter().find(|key| key.ends_with(&format!(".{short}"))) {
+                let place = format!("https://releases.nixos.org/{key}");
+                let place = match self.releases.starts_with("https://") {
+                    true => place,
+                    // A test has both in one place.
+                    false => format!("{}/{key}", self.releases),
+                };
+                let whole = self.text(&format!("{place}/git-revision"), 100)?;
+                let whole = whole.map(|(_, text)| text.trim().to_owned());
+                return Ok(whole
+                    .filter(|whole| is_commit(whole) && whole.starts_with(revision))
+                    .map(|revision| Release { revision, place }));
+            }
+            match keys.last().filter(|_| list.contains("<IsTruncated>true")) {
+                Some(last) => after = (*last).to_owned(),
+                None => return Ok(None),
+            }
+        }
+        Ok(None)
+    }
+
+    fn packages(
+        &self,
+        release: &Release,
+        take: &mut dyn FnMut(Package),
+        watch: &dyn Watch,
+    ) -> Result<(), Error> {
+        let address = format!("{}/packages.json.br", release.place);
+        let Some((_, body)) = self.open(&address)? else {
+            return Err(Error::Failed(format!(
+                "There is no list of what is in {}.",
+                release.place
+            )));
+        };
+        read_packages(unpacked(Until { body, watch }), take).map_err(|error| {
+            match watch.is_cancelled() {
+                true => Error::Cancelled,
+                false => Error::Failed(error.to_string()),
+            }
+        })
+    }
+
+    fn messages(
+        &self,
+        from: &str,
+        to: &str,
+        time: i64,
+        watch: &dyn Watch,
+    ) -> Result<Vec<String>, Error> {
+        if !is_commit(from) || !is_commit(to) {
+            return Err(Error::Failed("Only whole commits can be compared.".into()));
+        }
+        let folder = folder(&self.scratch)?;
+        let mut start = git(&self.git, folder.path());
+        start.args(["init", "--quiet", "--bare", "--template="]);
+        run(start, "read what has changed in nixpkgs", watch)?;
+        // A fix can be written weeks before it gets into the release, together with many others.
+        let since = time - 60 * 24 * 60 * 60;
+        let mut fetch = git(&self.git, folder.path());
+        fetch
+            .args(["fetch", "--no-tags", "--progress", "--filter=tree:0"])
+            .arg(format!("--shallow-since=@{since}"))
+            .args(["--", &self.nixpkgs, to]);
+        run(fetch, "read what has changed in nixpkgs", watch)?;
+        let mut log = git(&self.git, folder.path());
+        log.args([
+            "log",
+            "--no-merges",
+            "--format=%B%x00",
+            &format!("{from}..{to}"),
+            "--",
+        ]);
+        let messages = run(log, "read what has changed in nixpkgs", watch)?;
+        let messages = String::from_utf8_lossy(&messages);
+        let messages = messages.split('\0').map(str::trim);
+        Ok(messages
+            .filter(|message| !message.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
+    fn branches(&self, url: &str, watch: &dyn Watch) -> Result<Vec<(String, String)>, Error> {
+        let folder = folder(&self.scratch)?;
+        let mut list = git(&self.git, folder.path());
+        list.args(["ls-remote", "--quiet", "--", url]);
+        let list = run(list, &format!("read {url}"), watch)?;
+        let list = String::from_utf8_lossy(&list);
+        let lines = list.lines().filter_map(|line| line.split_once('\t'));
+        Ok(lines
+            .filter(|(commit, _)| is_commit(commit))
+            .map(|(commit, name)| (name.to_owned(), commit.to_owned()))
+            .collect())
+    }
+
+    fn pin(
+        &self,
+        original: &Value,
+        release: Option<&Release>,
+        revision: &str,
+        watch: &dyn Watch,
+    ) -> Result<Pinned, Error> {
+        let address = address(original, release, revision)?;
+        let mut prefetch = nix(
+            &self.nix,
+            &[
+                "flake",
+                "prefetch",
+                "--json",
+                "--log-format",
+                "internal-json",
+                "-v",
+            ],
+        );
+        prefetch.arg(&address);
+        let answer = run(prefetch, "download the new versions", watch)?;
+        pinned(&answer)
+            .ok_or_else(|| Error::Failed("Nix didn't say what it has downloaded.".into()))
+    }
+}
+
+/// Ends a download that nobody wants any more.
+struct Until<'a, R> {
+    body: R,
+    watch: &'a dyn Watch,
+}
+
+impl<R: Read> Read for Until<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.watch.is_cancelled() {
+            return Err(std::io::ErrorKind::ConnectionAborted.into());
+        }
+        self.body.read(buffer)
+    }
+}
+
+/// The address of one commit of an input, as Nix wants it.
+fn address(original: &Value, release: Option<&Release>, revision: &str) -> Result<String, Error> {
+    let text = |key: &str| original[key].as_str().unwrap_or_default();
+    let odd = || {
+        Error::Refused(
+            "The flake.lock of your profile names an address that Doma doesn't know.".into(),
+        )
+    };
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+    };
+    let forge = text("type");
+    match forge {
+        "github" | "gitlab" | "sourcehut" => {
+            let (owner, repo) = (text("owner"), text("repo"));
+            // Subgroups at GitLab are written with this instead of a slash.
+            if !owner.split("%2F").all(plain) || !plain(repo) || !is_commit(revision) {
+                return Err(odd());
+            }
+            let host = match text("host") {
+                "" => String::new(),
+                host if host
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-.:".contains(&b)) =>
+                {
+                    format!("?host={host}")
+                }
+                _ => return Err(odd()),
+            };
+            Ok(format!("{forge}:{owner}/{repo}/{revision}{host}"))
+        }
+        "git" => {
+            let url = text("url");
+            let url = url.strip_prefix("git+").unwrap_or(url);
+            let safe = ["https://", "ssh://"]
+                .iter()
+                .any(|scheme| url.starts_with(scheme));
+            if !safe
+                || url.contains(['?', '#'])
+                || !url.bytes().all(|b| b.is_ascii_graphic())
+                || !is_commit(revision)
+            {
+                return Err(odd());
+            }
+            Ok(format!("git+{url}?rev={revision}&allRefs=1"))
+        }
+        "tarball" | "file" => {
+            let release = release.ok_or_else(odd)?;
+            Ok(format!("{}/nixexprs.tar.xz", release.place))
+        }
+        _ => Err(odd()),
+    }
+}
+
+/// `{"hash":"sha256-…","locked":{…},"original":{…},"storePath":"/nix/store/…-source"}`
+fn pinned(answer: &[u8]) -> Option<Pinned> {
+    let answer: Value = serde_json::from_slice(answer).ok()?;
+    let mut locked = answer["locked"].as_object()?.clone();
+    let hash = answer["hash"]
+        .as_str()
+        .filter(|hash| hash.starts_with("sha256-"))?;
+    locked.insert("narHash".into(), json!(hash));
+    // Nix adds it for its own use, and refuses it in a lock file.
+    locked.retain(|key, _| !key.starts_with("__"));
+    let folder = PathBuf::from(answer["storePath"].as_str()?);
+    folder.is_absolute().then_some(Pinned {
+        locked: Value::Object(locked),
+        folder,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const REV: &str = "a70507a5bf7d2cf17e49402ec3da4471a4d2867d";
+
+    #[test]
+    fn nix_is_asked_for_one_commit() {
+        let at = |original: Value| address(&original, None, REV);
+        let github =
+            json!({"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-26.11"});
+        assert_eq!(at(github).unwrap(), format!("github:NixOS/nixpkgs/{REV}"));
+        let own =
+            json!({"type": "gitlab", "owner": "a%2Fb", "repo": "doma", "host": "git.example.org"});
+        assert_eq!(
+            at(own).unwrap(),
+            format!("gitlab:a%2Fb/doma/{REV}?host=git.example.org")
+        );
+        let git = json!({"type": "git", "url": "https://example.org/doma.git"});
+        assert_eq!(
+            at(git).unwrap(),
+            format!("git+https://example.org/doma.git?rev={REV}&allRefs=1")
+        );
+        for odd in [
+            json!({"type": "path", "path": "/home/ada/private"}),
+            json!({"type": "git", "url": "file:///home/ada/private"}),
+            json!({"type": "git", "url": "https://example.org/x?dir=/etc"}),
+            json!({"type": "github", "owner": "a/b", "repo": "c"}),
+            json!({"type": "github", "owner": "--option", "repo": "c d"}),
+            json!({"type": "indirect", "id": "nixpkgs"}),
+            json!({}),
+        ] {
+            assert!(at(odd.clone()).is_err(), "{odd}");
+        }
+    }
+
+    /// The answer of Nix 2.36.
+    #[test]
+    fn the_answer_of_nix_goes_into_the_lock() {
+        let answer = format!(
+            r#"{{"hash":"sha256-87L3IbZXHiTMm++tTFFuX8MmiGxnsxYRj16TOZ4z6iw=","locked":{{"__final":true,"lastModified":1797992934,"owner":"NixOS","repo":"nixpkgs","rev":"{REV}","type":"github"}},"original":{{"owner":"NixOS","repo":"nixpkgs","rev":"{REV}","type":"github"}},"storePath":"/nix/store/6v4r224yjczqbklqvimrdxasdyal5y56-source"}}"#
+        );
+        let pinned = pinned(answer.as_bytes()).unwrap();
+        assert_eq!(
+            pinned.folder,
+            Path::new("/nix/store/6v4r224yjczqbklqvimrdxasdyal5y56-source")
+        );
+        assert_eq!(
+            pinned.locked["narHash"],
+            "sha256-87L3IbZXHiTMm++tTFFuX8MmiGxnsxYRj16TOZ4z6iw="
+        );
+        assert_eq!(pinned.locked.as_object().unwrap().len(), 6);
+        assert_eq!(super::pinned(b"{}"), None);
+        assert_eq!(super::pinned(b""), None);
+    }
+}

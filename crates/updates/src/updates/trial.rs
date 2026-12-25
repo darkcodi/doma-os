@@ -1,0 +1,399 @@
+//! Tries new versions out before anybody is offered them.
+//!
+//! The whole system is built, with the owner's setup and the hardware settings of this computer. So this finds a package that
+//! no longer builds, a setting that a new version doesn't know, and two parts that don't fit together. Then every app is
+//! started for a moment, apart from the owner's session and files. An app that crashes at once, or misses a library, isn't
+//! offered as an update.
+//!
+//! When the owner takes the update, all of it is on the disk already.
+
+use super::run::command;
+use super::{Error, Inside, Proposal, Watch, inside, stop};
+use crate::Catalog;
+use doma_activation_helper::flake::{Flake, Machine};
+use doma_activation_helper::nix::Nix;
+use doma_activation_helper::places::Units;
+use doma_snapshot::{Computer, Options, Snapshot, Source, resolve_with};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
+use std::process::{ExitStatus, Stdio};
+use std::time::Duration;
+
+/// Long enough to load every library, and to crash. Most apps say their version much sooner.
+const MOMENT: Duration = Duration::from_secs(20);
+
+/// Where new versions are tried out.
+pub struct Bench<'a> {
+    /// How Nix and the service manager are reached.
+    pub nix: &'a Nix,
+    /// The owner's profile. It is only read.
+    pub profile: &'a Path,
+    /// This computer: its name in the profile, and its hardware settings.
+    pub machine: &'a Machine,
+    /// Doma's state, `~/.local/state/doma`.
+    pub state: &'a Path,
+    /// The SSH key for the Git host. `None`: the usual one.
+    pub ssh_key: Option<&'a Path>,
+    /// The system that is running now.
+    pub running: &'a Path,
+    /// Knows which program starts an app.
+    pub catalog: Option<&'a Catalog>,
+}
+
+/// New versions that work together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tried {
+    /// The ID of the snapshot. The same one that the profile leads to once the owner has taken the update.
+    pub snapshot: String,
+    /// The finished system in the store.
+    pub system: PathBuf,
+    pub inside: Inside,
+    /// The apps of this computer.
+    pub apps: Vec<String>,
+}
+
+/// The link that keeps Nix from clearing away what was tried, until the next look.
+pub fn link(state: &Path) -> PathBuf {
+    state.join("tried-update")
+}
+
+/// Builds and starts what a look has found. An error of the kind [`Error::Refused`] means that the new versions don't work
+/// together, and says why. Dropping the future ends everything.
+pub async fn try_out(
+    bench: &Bench<'_>,
+    found: &super::Found,
+    watch: &dyn Watch,
+) -> Result<Tried, Error> {
+    let proposal = found
+        .candidate()
+        .ok_or_else(|| Error::Refused("Everything is up to date.".into()))?;
+    watch.say("Working out the new versions", None);
+    let folder = Folder::new(bench.state)?;
+    let frozen = freeze(bench, proposal, &folder.0);
+    let (snapshot, flake) = frozen.await?;
+    stop(watch)?;
+    let plan = bench.nix.evaluate(&flake).await.map_err(of_nix)?;
+    stop(watch)?;
+    watch.say("Building the new versions", None);
+    let keep_at = link(bench.state);
+    let progress = |now: doma_activation_helper::nix::Progress| watch.say(&now.text, now.percent);
+    let system = bench
+        .nix
+        .build(&plan, Some(&keep_at), progress)
+        .await
+        .map_err(of_nix)?;
+    stop(watch)?;
+    let (nix, built) = (bench.nix.places.nix.join("nix"), system.clone());
+    let inside = tokio::task::spawn_blocking(move || inside(&nix, &built));
+    let inside = inside
+        .await
+        .map_err(|error| Error::Failed(error.to_string()))??;
+    let apps = snapshot.setup.software.apps.clone();
+    let count = apps.len().max(1);
+    for (done, app) in apps.iter().enumerate() {
+        stop(watch)?;
+        let title = match bench.catalog {
+            Some(catalog) => catalog.title(app),
+            None => doma_profile::app_title(app),
+        };
+        watch.say(
+            &format!("Starting {title}"),
+            Some((done * 100 / count) as u8),
+        );
+        if let Some(why) = start(bench, &system, app).await {
+            return Err(Error::Refused(format!(
+                "The new {title} doesn't start: {why}"
+            )));
+        }
+    }
+    Ok(Tried {
+        snapshot: snapshot.id,
+        system,
+        inside,
+        apps,
+    })
+}
+
+/// Nix has refused the new versions, or couldn't get them.
+fn of_nix(error: doma_activation_helper::error::Error) -> Error {
+    let text = error.to_string();
+    let network = [
+        "unable to download",
+        "Could not resolve host",
+        "Couldn't resolve host",
+        "Failed to connect",
+        "Couldn't connect",
+    ];
+    match network.iter().any(|trouble| text.contains(trouble)) {
+        true => Error::Offline(text),
+        false => Error::Refused(text),
+    }
+}
+
+/// Freezes the profile with the new versions in it, in a copy.
+async fn freeze(
+    bench: &Bench<'_>,
+    proposal: Proposal,
+    folder: &Path,
+) -> Result<(Snapshot, Flake), Error> {
+    let (copy, flake) = (folder.join("profile"), folder.join("flake"));
+    let (profile, machine) = (bench.profile.to_owned(), bench.machine.clone());
+    let store = bench.state.join("snapshots");
+    let ssh_key = bench.ssh_key.map(Path::to_owned);
+    let work = tokio::task::spawn_blocking(move || {
+        lay_out(&profile, &copy)?;
+        proposal.write(&copy)?;
+        let source = Source::Folder {
+            path: copy,
+            entry: None,
+        };
+        let options = Options {
+            computer: Computer::Named(&machine.computer),
+            ssh_key: ssh_key.as_deref(),
+            ..Options::default()
+        };
+        // A profile that can't be read right now says nothing about the new versions.
+        let failed = |why: String| Error::Failed(why);
+        let snapshot =
+            resolve_with(&source, &store, &options).map_err(|e| failed(e.to_string()))?;
+        let flake = Flake::write(&snapshot.folder, Some(&machine), &flake);
+        Ok((snapshot, flake.map_err(|e| failed(e.to_string()))?))
+    });
+    work.await
+        .map_err(|error| Error::Failed(error.to_string()))?
+}
+
+/// Copies a profile without what no system is made from: Git's own files, and those of the home folder.
+fn lay_out(profile: &Path, to: &Path) -> Result<(), Error> {
+    let below = |path: &Path| path.strip_prefix(profile).unwrap_or(path).to_owned();
+    let counts = |entry: &walkdir::DirEntry| {
+        let path = below(entry.path());
+        let mut names = path.iter().map(|name| name.to_string_lossy());
+        let first = match names.next().as_deref() {
+            // `hosts/<name>/home`
+            Some("hosts") => names.nth(1).map(|name| name.into_owned()),
+            first => first.map(str::to_owned),
+        };
+        entry.file_name() != ".git" && first.as_deref() != Some("home")
+    };
+    for entry in walkdir::WalkDir::new(profile)
+        .into_iter()
+        .filter_entry(counts)
+    {
+        let entry = entry.map_err(|error| {
+            let path = error.path().unwrap_or(profile).to_owned();
+            let error = error
+                .into_io_error()
+                .unwrap_or(std::io::ErrorKind::Other.into());
+            Error::Io { path, error }
+        })?;
+        let (from, kind) = (entry.path(), entry.file_type());
+        let to = to.join(below(from));
+        let copied = if kind.is_dir() {
+            std::fs::create_dir_all(&to)
+        } else if kind.is_symlink() {
+            std::fs::read_link(from).and_then(|target| std::os::unix::fs::symlink(target, &to))
+        } else if kind.is_file() {
+            std::fs::copy(from, &to).map(|_| ())
+        } else {
+            // Nothing that a profile can name.
+            Ok(())
+        };
+        copied.map_err(Error::io(from))?;
+    }
+    Ok(())
+}
+
+/// A folder for the time of one test, however that ends.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(state: &Path) -> Result<Folder, Error> {
+        std::fs::create_dir_all(state).map_err(Error::io(state))?;
+        let folder = tempfile::Builder::new()
+            .prefix(".update-")
+            .tempdir_in(state);
+        Ok(Folder(folder.map_err(Error::io(state))?.keep()))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        // The folder of the flake is read-only, so it doesn't go away by itself.
+        for entry in walkdir::WalkDir::new(&self.0).into_iter().flatten() {
+            if entry.file_type().is_dir() {
+                let _ = std::fs::set_permissions(entry.path(), PermissionsExt::from_mode(0o700));
+            }
+        }
+        if let Err(error) = std::fs::remove_dir_all(&self.0) {
+            tracing::warn!("{}: {error}", self.0.display());
+        }
+    }
+}
+
+/// Starts an app from the new system. Returns why it doesn't start, unless the one that runs now has the same trouble.
+async fn start(bench: &Bench<'_>, system: &Path, app: &str) -> Option<String> {
+    let name = bench.catalog.and_then(|catalog| catalog.find(app)?.program);
+    let name = name.unwrap_or_else(|| app.rsplit('.').next().unwrap_or(app).to_owned());
+    let program = |system: &Path| system.join("sw/bin").join(&name);
+    // A font has nothing to start, and some packages call their program differently.
+    let new = tokio::fs::canonicalize(program(system)).await.ok()?;
+    let why = starts(bench, &new).await.err()?;
+    match tokio::fs::canonicalize(program(bench.running)).await {
+        Ok(old) if starts(bench, &old).await.is_err() => None,
+        _ => Some(why),
+    }
+}
+
+/// Runs a program for a moment, without the owner's files, session and network. Whatever it says about its options is fine:
+/// it only has to get as far as saying it.
+async fn starts(bench: &Bench<'_>, program: &Path) -> Result<(), String> {
+    let places = &bench.nix.places;
+    let mut run = match places.units {
+        Units::None => {
+            let mut run = command(program);
+            // What a real unit keeps away, as far as that goes without one.
+            for name in ["HOME", "SSH_AUTH_SOCK", "XDG_CACHE_HOME", "NIX_REMOTE"] {
+                run.env_remove(name);
+            }
+            run.env("QT_QPA_PLATFORM", "offscreen");
+            run
+        }
+        units => {
+            let mut run = command(&places.systemd.join("systemd-run"));
+            for name in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
+                if let Some(value) = std::env::var_os(name) {
+                    run.env(name, value);
+                }
+            }
+            if units == Units::User {
+                run.arg("--user");
+            }
+            run.args([
+                "--pipe",
+                "--wait",
+                "--collect",
+                "--no-ask-password",
+                "--service-type=exec",
+            ]);
+            for property in [
+                "PrivateTmp=yes",
+                "PrivateNetwork=yes",
+                "PrivateDevices=yes",
+                "ProtectHome=tmpfs",
+                "ProtectSystem=strict",
+                "CPUWeight=idle",
+                "Nice=19",
+                "MemoryMax=1G",
+                "TasksMax=256",
+                "LimitCORE=0",
+            ] {
+                run.arg(format!("--property={property}"));
+            }
+            run.arg(format!("--property=RuntimeMaxSec={}", MOMENT.as_secs()));
+            run.args([
+                "--setenv=HOME=/tmp",
+                "--setenv=QT_QPA_PLATFORM=offscreen",
+                "--",
+            ]);
+            run.arg(program);
+            run
+        }
+    };
+    run.arg("--version");
+    let mut run = tokio::process::Command::from(run);
+    run.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    // Its unit ends it a little earlier than this.
+    let output = tokio::time::timeout(MOMENT + Duration::from_secs(5), run.output());
+    match output.await {
+        Ok(Ok(output)) => judge(output.status, &String::from_utf8_lossy(&output.stderr)),
+        // Nobody can say anything about an app that couldn't be tried.
+        Ok(Err(error)) => {
+            tracing::warn!("{}: {error}", program.display());
+            Ok(())
+        }
+        // It runs and runs. That is what an app does.
+        Err(_) => Ok(()),
+    }
+}
+
+/// Whether a program got as far as doing something of its own. Most apps with a window end with an error here, because
+/// there is no screen, and that is no crash.
+fn judge(status: ExitStatus, said: &str) -> Result<(), String> {
+    const CRASHES: [(i32, &str); 5] = [
+        (11, "SEGV"),
+        (4, "ILL"),
+        (7, "BUS"),
+        (8, "FPE"),
+        (31, "SYS"),
+    ];
+    let lines = || said.lines().map(str::trim);
+    let library = lines().find(|line| {
+        [
+            "error while loading shared libraries",
+            "symbol lookup error",
+            "cannot open shared object file",
+        ]
+        .iter()
+        .any(|trouble| line.contains(trouble))
+    });
+    if let Some(line) = library {
+        return Err(line.chars().filter(|c| !c.is_control()).take(300).collect());
+    }
+    // `systemd-run` reports a signal in its own words.
+    let ended = lines().find_map(|line| {
+        line.strip_prefix("Main processes terminated with: code=")?
+            .split_once("status=")
+    });
+    let signal = |(number, name): &&(i32, &str)| {
+        status.signal() == Some(*number)
+            || ended.is_some_and(|(_, status)| status.starts_with(&format!("{number}/{name}")))
+    };
+    match (CRASHES.iter().find(signal), status.code()) {
+        (Some(_), _) => Err("it crashes at once.".into()),
+        (None, Some(126 | 127)) => Err("a file it needs is missing.".into()),
+        _ => Ok(()),
+    }
+}
+
+/// Keeps the result of a test in what was found, for the owner to see.
+pub fn note(found: &mut super::Found, result: &Result<Tried, Error>, apps: &[String]) {
+    match result {
+        Ok(tried) => found.passed(&tried.apps, apps),
+        Err(Error::Refused(why)) => found.failed(why),
+        // Nothing is known about versions that couldn't be tried. The next look tries them again.
+        Err(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAID_BY_SYSTEMD: &str = "Running as unit: run-u7.service; invocation ID: 2f\n\
+        Finished with result: core-dump\nMain processes terminated with: code=dumped, status=11/SEGV\n";
+
+    #[test]
+    fn a_crash_is_no_opinion_about_options() {
+        let ended = |code: i32| ExitStatus::from_raw(code << 8);
+        let killed = ExitStatus::from_raw;
+        assert!(judge(ended(0), "").is_ok());
+        assert!(judge(ended(1), "cannot open display:").is_ok());
+        assert!(judge(ended(2), "unrecognized option '--version'").is_ok());
+        // Qt without a screen, and the end of the moment it had.
+        assert!(judge(killed(6), "").is_ok());
+        assert!(judge(killed(15), "").is_ok());
+        assert!(judge(killed(11), "").is_err());
+        assert!(judge(killed(11 | 0x80), "").is_err(), "with a core dump");
+        assert!(judge(ended(127), "").is_err());
+        assert!(judge(ended(1), SAID_BY_SYSTEMD).is_err());
+        assert!(judge(ended(1), &SAID_BY_SYSTEMD.replace("11/SEGV", "15/TERM")).is_ok());
+        let missing =
+            "x: error while loading shared libraries: libfoo.so.1: cannot open shared object file";
+        assert_eq!(judge(ended(127), missing).unwrap_err(), missing);
+    }
+}

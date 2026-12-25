@@ -13,5 +13,7 @@
 //! | `updates` | Everything else. On by default, for the profile service |
 
 pub mod catalog;
+#[cfg(feature = "updates")]
+pub mod updates;
 
 pub use catalog::{App, Catalog};

@@ -1,0 +1,52 @@
+mesa: 26.3.2 -> 26.3.3
+
+Diff: https://gitlab.freedesktop.org/mesa/mesa/-/compare/mesa-26.3.2...26.3.3
+----
+element-desktop: fix Darwin build
+----
+docker: 29.10.1 -> 29.10.2
+----
+koito: add known vulnerability CVE-2026-72591
+----
+firefox-unwrapped: 162.0.1 -> 162.0.2
+
+https://www.firefox.com/en-US/firefox/162.0.2/releasenotes/
+----
+element-desktop: 1.12.33 -> 1.12.38
+
+Security fixes:
+- GHSA-4crj-gcvp-hvww (Critical)
+- GHSA-8fmh-74r3-896m (High)
+- GHSA-89q7-hxw8-r9wg (Moderate)
+----
+linux_6_18: 6.18.69 -> 6.18.70
+----
+wpa_supplicant: add patches for CVE-2026-151535
+
+wpa_supplicant links the same authenticator code (src/ap/wpa_auth.c) for AP, P2P GO, and mesh mode.
+----
+hostapd: add patches for CVE-2026-151535
+----
+signal-desktop: 8.38.0 -> 8.39.3
+----
+pretix: 2026.10.1 -> 2026.10.2
+
+Fixes: CVE-2026-154258, CVE-2026-154256, CVE-2026-154257, CVE-2026-154259
+----
+google-chrome: 159.0.8154.107 -> 159.0.8154.112
+----
+neovim-unwrapped: apply CVE-2026-152809.patch
+----
+chromium,chromedriver: 159.0.8154.107 -> 159.0.8154.112
+
+This update includes 16 security fixes.
+
+CVEs:
+CVE-2026-155242 CVE-2026-155243 CVE-2026-155244 CVE-2026-155245
+CVE-2026-155246 CVE-2026-155247 CVE-2026-155248 CVE-2026-155249
+CVE-2026-155250 CVE-2026-155251 CVE-2026-155252 CVE-2026-155253
+CVE-2026-155254 CVE-2026-155255 CVE-2026-155256 CVE-2026-155257
+----
+grub2: add patch for CVE-2026-92728
+
+Fixes #599405
