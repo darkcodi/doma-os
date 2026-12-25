@@ -1,0 +1,908 @@
+//! Where snapshots are kept: one read-only folder per ID.
+//!
+//! ```text
+//! snapshots/
+//!   sha256-…/             a snapshot. Appears complete or not at all, and never changes
+//!     setup.json          the setup of one computer
+//!     assets/harbor.jpg   what the setup names, at the path it names
+//!     flake.lock          the locked inputs, if the profile has them
+//!     doma-source/        the Doma source, unless the build is a release
+//!     snapshot.json       the list of all that with sizes and hashes, and the ID
+//!   .along/sha256-…/      what belongs to it and isn't covered by the ID
+//!     origin.json         where it came from. Its time says when it was last used
+//!     source/             the source as it was downloaded, or the files that were collected from a folder
+//!   .builds/<commit>      which snapshot holds the Doma source of that commit
+//! ```
+//!
+//! The ID is a hash of `snapshot.json` without the ID itself. Whoever knows an ID can therefore check every file, and
+//! needs to trust neither the folder nor the program that wrote it.
+
+use crate::beneath::{Links, Root, Trouble, inside};
+use crate::limits::{Budget, sha256};
+use crate::{Error, Limits, Source};
+use doma_profile::Setup;
+use rustix::fs::{FlockOperation, Mode, OFlags, flock};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+pub(crate) const SETUP: &str = "setup.json";
+pub(crate) const MANIFEST: &str = "snapshot.json";
+/// The folder with the Doma source in a snapshot, for a build that isn't a release.
+pub const DOMA_SOURCE: &str = "doma-source";
+
+const ALONG: &str = ".along";
+const BUILDS: &str = ".builds";
+const LOCK: &str = ".lock";
+/// Folders that aren't finished yet, and folders on their way out.
+const NEW: &str = ".new-";
+const OLD: &str = ".old-";
+
+/// What `snapshot.json` says: everything the ID covers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Manifest {
+    /// `sha256-…` over everything below.
+    pub id: String,
+    /// The format of this list.
+    pub format: u32,
+    /// The schema version of the profile.
+    pub schema: u32,
+    /// The TOML file Doma read first, relative to the root of the source.
+    pub entry: String,
+    pub build: Build,
+    /// Every other file in the folder, by its path.
+    pub files: BTreeMap<String, Frozen>,
+}
+
+/// The Doma build a snapshot is for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "from", rename_all = "kebab-case")]
+pub enum Build {
+    /// An official release, such as `1.0`.
+    Release { version: String },
+    /// A fork, pinned to a commit. Its source is in `doma-source/`.
+    Repository { url: String, commit: String },
+    /// A local source folder with its uncommitted edits. Its source is in `doma-source/`.
+    Folder,
+}
+
+/// One file of a snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Frozen {
+    File {
+        sha256: String,
+        size: u64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        executable: bool,
+    },
+    /// A symbolic link in the Doma source. It never leads out of it.
+    Link { link: String },
+}
+
+const FORMAT: u32 = 1;
+
+/// Where a snapshot came from. The same snapshot can come from several places, so this isn't part of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) struct Origin {
+    pub source: Source,
+    pub revision: Option<String>,
+    pub computer: Option<String>,
+}
+
+/// What [`collect_garbage`] removed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Garbage {
+    pub snapshots: Vec<String>,
+    /// The size of all removed files. On Btrfs less may become free, because copies can share their data.
+    pub bytes: u64,
+}
+
+/// Why a snapshot in the store can't be used.
+#[derive(Debug)]
+pub(crate) enum Unusable {
+    Missing,
+    /// A file isn't what the ID says.
+    Changed(String),
+    Newer,
+    Io(PathBuf, std::io::Error),
+}
+
+pub(crate) fn is_id(id: &str) -> bool {
+    id.strip_prefix("sha256-").is_some_and(|hash| {
+        hash.len() == 64
+            && hash
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
+/// JSON with sorted keys, so that the same content always has the same bytes.
+pub(crate) fn canonical(mut value: Value) -> String {
+    value.sort_all_objects();
+    value.to_string()
+}
+
+pub(crate) fn readable(mut value: Value) -> Vec<u8> {
+    value.sort_all_objects();
+    let mut text = format!("{value:#}");
+    text.push('\n');
+    text.into_bytes()
+}
+
+/// The ID of what `snapshot.json` says.
+fn identify(manifest: &Value) -> String {
+    let mut manifest = manifest.clone();
+    if let Value::Object(fields) = &mut manifest {
+        fields.remove("id");
+    }
+    format!("sha256-{}", sha256(canonical(manifest).as_bytes()))
+}
+
+/// Whether a link stays in the folder it is in, wherever that folder is and whatever other links are in it. `..` is
+/// only fine at the start: after a name, that name may be a link, and `..` would lead up from where it points to.
+pub(crate) fn link_stays_inside(link: &Path, target: &Path) -> bool {
+    use std::path::Component;
+    let mut depth = link.components().count().saturating_sub(1);
+    let mut named = false;
+    for part in target.components() {
+        match part {
+            Component::CurDir => {}
+            Component::Normal(_) => named = true,
+            Component::ParentDir if !named && depth > 0 => depth -= 1,
+            _ => return false,
+        }
+    }
+    !target.as_os_str().is_empty()
+}
+
+fn read_all(mut file: File, limit: u64) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    (&mut file).take(limit + 1).read_to_end(&mut bytes)?;
+    match bytes.len() as u64 > limit {
+        true => Err(std::io::Error::other("it is too large")),
+        false => Ok(bytes),
+    }
+}
+
+/// Large enough for the list of 100,000 files. The activation helper reads it as root, and anyone can write one.
+const LONGEST_MANIFEST: u64 = 32 * 1024 * 1024;
+
+/// Reads `snapshot.json` and checks that it belongs to this ID.
+fn read_manifest(root: &Root, id: &str) -> Result<Manifest, Unusable> {
+    let changed = || Unusable::Changed(MANIFEST.into());
+    let bytes = root
+        .file(MANIFEST, Links::Never)
+        .and_then(|file| read_all(file, LONGEST_MANIFEST).map_err(Trouble::Io))
+        .map_err(|_| changed())?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| changed())?;
+    // The exact bytes, because others read this file, too, and may see something else in odd JSON.
+    if value.get("id").and_then(Value::as_str) != Some(id)
+        || identify(&value) != id
+        || readable(value.clone()) != bytes
+    {
+        return Err(changed());
+    }
+    if value.get("format").and_then(Value::as_u64) != Some(FORMAT.into()) {
+        return Err(Unusable::Newer);
+    }
+    let manifest: Manifest = serde_json::from_value(value).map_err(|_| Unusable::Newer)?;
+    for (path, frozen) in &manifest.files {
+        let fine = inside(path.as_ref()).is_some_and(|inside| inside.as_os_str() == path.as_str())
+            && path != MANIFEST
+            && match (frozen, Path::new(path).strip_prefix(DOMA_SOURCE)) {
+                (Frozen::Link { link }, Ok(path)) => link_stays_inside(path, link.as_ref()),
+                (Frozen::Link { .. }, Err(_)) => false,
+                (Frozen::File { .. }, _) => true,
+            };
+        if !fine {
+            return Err(Unusable::Changed(path.clone()));
+        }
+    }
+    Ok(manifest)
+}
+
+/// The hash of a file, unless it has another size.
+fn hash(file: File, size: u64) -> std::io::Result<Option<String>> {
+    if file.metadata()?.len() != size {
+        return Ok(None);
+    }
+    let mut hash = Sha256::new();
+    // It may still grow. One byte more than expected is enough to know that it is another file.
+    let mut file = file.take(size.saturating_add(1));
+    let mut buffer = vec![0; 128 * 1024];
+    let mut count = 0;
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return Ok((count == size).then(|| hex::encode(hash.finalize()))),
+            Ok(read) => {
+                count += read as u64;
+                hash.update(&buffer[..read]);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Checks every byte of a snapshot.
+pub(crate) fn verify(folder: &Path, id: &str) -> Result<Manifest, Unusable> {
+    if std::fs::symlink_metadata(folder).is_err() {
+        return Err(Unusable::Missing);
+    }
+    let changed = |path: &str| Unusable::Changed(path.to_owned());
+    let root = Root::open(folder).map_err(|error| Unusable::Io(folder.into(), error))?;
+    let manifest = read_manifest(&root, id)?;
+
+    // Nothing may have been added either. A build would see it.
+    let mut found = 0;
+    for entry in walkdir::WalkDir::new(folder).min_depth(1) {
+        let entry = entry.map_err(|error| {
+            Unusable::Io(
+                error.path().unwrap_or(folder).to_owned(),
+                error
+                    .into_io_error()
+                    .unwrap_or(std::io::ErrorKind::Other.into()),
+            )
+        })?;
+        let path = entry
+            .path()
+            .strip_prefix(folder)
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or_else(|| changed("a file"))?;
+        if entry.file_type().is_dir() {
+            let inside = format!("{path}/");
+            let known = manifest
+                .files
+                .range(inside.clone()..)
+                .next()
+                .is_some_and(|(file, _)| file.starts_with(&inside));
+            if !known {
+                return Err(changed(path));
+            }
+        } else if path != MANIFEST {
+            if !manifest.files.contains_key(path) {
+                return Err(changed(path));
+            }
+            found += 1;
+        }
+    }
+    if found != manifest.files.len() {
+        let missing = manifest
+            .files
+            .keys()
+            .find(|path| std::fs::symlink_metadata(folder.join(path)).is_err());
+        return Err(changed(missing.map_or("a file", String::as_str)));
+    }
+
+    for (path, frozen) in &manifest.files {
+        let same = match frozen {
+            Frozen::Link { link } => root
+                .link(path)
+                .is_ok_and(|target| target.as_os_str() == link.as_str()),
+            Frozen::File {
+                sha256,
+                size,
+                executable,
+            } => match root.file(path, Links::Never) {
+                Ok(file) => {
+                    let metadata = file
+                        .metadata()
+                        .map_err(|error| Unusable::Io(folder.join(path), error))?;
+                    (metadata.permissions().mode() & 0o100 != 0) == *executable
+                        && hash(file, *size)
+                            .map_err(|error| Unusable::Io(folder.join(path), error))?
+                            .as_ref()
+                            == Some(sha256)
+                }
+                Err(_) => false,
+            },
+        };
+        if !same {
+            return Err(changed(path));
+        }
+    }
+    Ok(manifest)
+}
+
+/// A folder that disappears again unless it is moved to its place.
+pub(crate) struct Staging {
+    path: PathBuf,
+    /// Tells the garbage collection that someone is still working in here. Ends with the process, even in a crash.
+    _in_use: File,
+}
+
+impl Staging {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn folder(&self, name: &str) -> Result<PathBuf, Error> {
+        let path = self.path.join(name);
+        std::fs::create_dir(&path).map_err(Error::io(&path))?;
+        Ok(path)
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        // Nothing to tell anyone: the next garbage collection takes what is left.
+        let _ = remove(&self.path);
+    }
+}
+
+/// Removes a folder, read-only ones included.
+fn remove(folder: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(folder) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => return std::fs::remove_file(folder),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    }
+    for entry in walkdir::WalkDir::new(folder) {
+        // Changed on the way in, before the walk looks inside.
+        if let Ok(entry) = entry
+            && entry.file_type().is_dir()
+            && entry
+                .metadata()
+                .is_ok_and(|m| m.permissions().mode() & 0o700 != 0o700)
+        {
+            std::fs::set_permissions(entry.path(), PermissionsExt::from_mode(0o700))?;
+        }
+    }
+    std::fs::remove_dir_all(folder)
+}
+
+fn size_of(folder: &Path) -> u64 {
+    walkdir::WalkDir::new(folder)
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.file_type().is_file())
+        .filter_map(|entry| entry.metadata().ok())
+        .map(|metadata| metadata.len())
+        .sum()
+}
+
+fn sync(folder: &Path) -> std::io::Result<()> {
+    File::open(folder)?.sync_all()
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Store {
+    folder: PathBuf,
+}
+
+impl Store {
+    /// Opens the store, and creates it for the owner alone if it isn't there.
+    pub fn open(folder: &Path) -> Result<Store, Error> {
+        let folder = std::path::absolute(folder).map_err(Error::io(folder))?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&folder)
+            .map_err(Error::io(&folder))?;
+        Ok(Store { folder })
+    }
+
+    /// Held while something in the store gets its name or loses it. Released with the returned file.
+    fn lock(&self) -> Result<File, Error> {
+        let path = self.folder.join(LOCK);
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(Error::io(&path))?;
+        flock(&file, FlockOperation::LockExclusive)
+            .map_err(|error| Error::io(&path)(error.into()))?;
+        Ok(file)
+    }
+
+    pub fn path_of(&self, id: &str) -> PathBuf {
+        self.folder.join(id)
+    }
+
+    /// A folder to work in, on the same drive as the store.
+    pub fn staging(&self) -> Result<Staging, Error> {
+        // Under the lock, so that the garbage collection never sees it before it is marked as in use.
+        let _lock = self.lock()?;
+        let path = tempfile::Builder::new()
+            .prefix(NEW)
+            .tempdir_in(&self.folder)
+            .map_err(Error::io(&self.folder))?
+            .keep();
+        let in_use = File::open(&path).map_err(Error::io(&path))?;
+        flock(&in_use, FlockOperation::LockExclusive)
+            .map_err(|error| Error::io(&path)(error.into()))?;
+        Ok(Staging {
+            path,
+            _in_use: in_use,
+        })
+    }
+
+    /// Takes something out of the way, to be removed later. The name it had is free at once.
+    fn retire(&self, path: &Path) -> Result<PathBuf, Error> {
+        let holder = tempfile::Builder::new()
+            .prefix(OLD)
+            .tempdir_in(&self.folder)
+            .map_err(Error::io(&self.folder))?;
+        let old = holder.path().join("old");
+        let is_folder = std::fs::symlink_metadata(path)
+            .map_err(Error::io(path))?
+            .is_dir();
+        // A folder can only move to another one while it may be written to.
+        if is_folder {
+            std::fs::set_permissions(path, PermissionsExt::from_mode(0o700))
+                .map_err(Error::io(path))?;
+        }
+        std::fs::rename(path, &old).map_err(Error::io(path))?;
+        // Until here, the empty holder would have removed itself.
+        let _ = holder.keep();
+        Ok(old)
+    }
+
+    /// Notes that a snapshot was used just now. The lock must be held, or it could be gone a moment later.
+    fn touch(&self, id: &str) -> std::io::Result<()> {
+        let origin = self.folder.join(ALONG).join(id).join("origin.json");
+        File::open(origin)
+            .or_else(|_| File::open(self.path_of(id)))?
+            .set_modified(SystemTime::now())
+    }
+
+    /// Checks a snapshot and what it holds. It then counts as used.
+    pub fn read(&self, id: &str) -> Result<Manifest, Error> {
+        if !is_id(id) {
+            return Err(Error::Source(format!(
+                "\"{id}\" isn't the ID of a snapshot."
+            )));
+        }
+        {
+            let _lock = self.lock()?;
+            // If it isn't there, the check below says so.
+            let _ = self.touch(id);
+        }
+        verify(&self.path_of(id), id).map_err(|why| unusable(id, why))
+    }
+
+    /// Remembers where a snapshot came from and which files came along, and that it was used just now.
+    pub fn remember(
+        &self,
+        id: &str,
+        origin: &Origin,
+        source: Option<(Staging, PathBuf)>,
+    ) -> Result<(), Error> {
+        let _lock = self.lock()?;
+        let along = self.folder.join(ALONG).join(id);
+        let file = along.join("origin.json");
+        std::fs::create_dir_all(&along).map_err(Error::io(&along))?;
+        let there = along.join("source");
+        if let Some((_, new)) = &source {
+            let old = there.exists().then(|| self.retire(&there)).transpose()?;
+            std::fs::rename(new, &there).map_err(Error::io(&there))?;
+            if let Some(old) = old.as_deref().and_then(Path::parent) {
+                let _ = remove(old);
+            }
+        } else if there.exists() && file.exists() {
+            // The same setup was opened from elsewhere, together with files. Those stay with their origin.
+            return self.touch(id).map_err(Error::io(&file));
+        }
+        let value = serde_json::to_value(origin).map_err(|error| {
+            Error::Source(format!("Doma can't write down the source: {error}."))
+        })?;
+        write_whole(&file, &readable(value))
+    }
+
+    pub fn origin(&self, id: &str) -> Option<Origin> {
+        let file = File::open(self.folder.join(ALONG).join(id).join("origin.json")).ok()?;
+        serde_json::from_slice(&read_all(file, 1024 * 1024).ok()?).ok()
+    }
+
+    /// What was kept of the source of a snapshot.
+    pub fn source(&self, id: &str) -> PathBuf {
+        self.folder.join(ALONG).join(id).join("source")
+    }
+
+    /// A snapshot that holds the Doma source of this commit.
+    pub fn with_doma(&self, commit: &str) -> Option<(PathBuf, Manifest)> {
+        let file = File::open(self.folder.join(BUILDS).join(commit)).ok()?;
+        let id = String::from_utf8(read_all(file, 100).ok()?).ok()?;
+        let manifest = self.read(&id).ok()?;
+        let same = matches!(&manifest.build, Build::Repository { commit: c, .. } if c == commit);
+        same.then(|| (self.path_of(&id), manifest))
+    }
+
+    pub fn remember_doma(&self, commit: &str, id: &str) -> Result<(), Error> {
+        let folder = self.folder.join(BUILDS);
+        std::fs::create_dir_all(&folder).map_err(Error::io(&folder))?;
+        write_whole(&folder.join(commit), id.as_bytes())
+    }
+}
+
+/// Replaces a file in one step.
+fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    let mut file = tempfile::NamedTempFile::new_in(folder).map_err(Error::io(folder))?;
+    file.write_all(bytes).map_err(Error::io(path))?;
+    file.persist(path)
+        .map_err(|error| Error::io(path)(error.error))?;
+    Ok(())
+}
+
+pub(crate) fn unusable(id: &str, why: Unusable) -> Error {
+    match why {
+        Unusable::Missing => Error::Source(format!(
+            "The snapshot {id} isn't on this computer any more. Open its source again."
+        )),
+        Unusable::Changed(file) => Error::Source(format!(
+            "The snapshot {id} was changed on the disk: {file} isn't what it was. Open its source again."
+        )),
+        Unusable::Newer => Error::Source(format!(
+            "The snapshot {id} was made by a newer Doma. Update Doma, or open its source again."
+        )),
+        Unusable::Io(path, error) => Error::Io { path, error },
+    }
+}
+
+/// A snapshot in the making.
+pub(crate) struct Freezer<'s> {
+    store: &'s Store,
+    staging: Staging,
+    files: BTreeMap<String, Frozen>,
+    budget: Budget,
+}
+
+impl<'s> Freezer<'s> {
+    pub fn new(store: &'s Store, what: &str, limits: &Limits) -> Result<Freezer<'s>, Error> {
+        Ok(Freezer {
+            store,
+            staging: store.staging()?,
+            files: BTreeMap::new(),
+            budget: Budget::new(what, limits),
+        })
+    }
+
+    pub fn limits(&self) -> &Limits {
+        self.budget.limits()
+    }
+
+    fn create(&mut self, name: &str) -> Result<PathBuf, Error> {
+        self.budget.file()?;
+        let path = self.staging.path().join(name);
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder).map_err(Error::io(folder))?;
+        }
+        Ok(path)
+    }
+
+    pub fn bytes(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.file(name, &mut &bytes[..], false)
+    }
+
+    pub fn file(&mut self, name: &str, from: &mut dyn Read, executable: bool) -> Result<(), Error> {
+        let path = self.create(name)?;
+        let mut to = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(Error::io(&path))?;
+        let (sha256, size) = self.budget.copy(from, &mut to)?.map_err(Error::io(&path))?;
+        let mode = if executable { 0o555 } else { 0o444 };
+        to.set_permissions(PermissionsExt::from_mode(mode))
+            .map_err(Error::io(&path))?;
+        self.files.insert(
+            name.to_owned(),
+            Frozen::File {
+                sha256,
+                size,
+                executable,
+            },
+        );
+        Ok(())
+    }
+
+    /// The caller has checked where it leads.
+    pub fn link(&mut self, name: &str, target: &str) -> Result<(), Error> {
+        let path = self.create(name)?;
+        symlink(target, &path).map_err(Error::io(&path))?;
+        self.files.insert(
+            name.to_owned(),
+            Frozen::Link {
+                link: target.to_owned(),
+            },
+        );
+        Ok(())
+    }
+
+    /// Takes a file or link from a snapshot, which must be exactly what its list says.
+    pub fn take(
+        &mut self,
+        from: &Root,
+        id: &str,
+        name: &str,
+        expected: &Frozen,
+    ) -> Result<(), Error> {
+        let changed = || unusable(id, Unusable::Changed(name.to_owned()));
+        match expected {
+            Frozen::Link { link } => {
+                let target = from.link(name).map_err(|_| changed())?;
+                if target.as_os_str().as_bytes() != link.as_bytes() {
+                    return Err(changed());
+                }
+                self.link(name, link)?;
+            }
+            Frozen::File { executable, .. } => {
+                let mut file = from.file(name, Links::Never).map_err(|_| changed())?;
+                self.file(name, &mut file, *executable)?;
+            }
+        }
+        match self.files.get(name) == Some(expected) {
+            true => Ok(()),
+            false => Err(changed()),
+        }
+    }
+
+    /// Gives the snapshot its ID and its place.
+    pub fn finish(self, schema: u32, entry: &str, build: Build) -> Result<Manifest, Error> {
+        let mut manifest = Manifest {
+            id: String::new(),
+            format: FORMAT,
+            schema,
+            entry: entry.to_owned(),
+            build,
+            files: self.files,
+        };
+        let as_json = |manifest: &Manifest| {
+            serde_json::to_value(manifest).map_err(|error| {
+                Error::Source(format!("Doma can't write down the snapshot: {error}."))
+            })
+        };
+        manifest.id = identify(&as_json(&manifest)?);
+        let staging = self.staging.path();
+        // On its own level, so that the folder can be read-only before it is moved.
+        let list = staging.join(MANIFEST);
+        let text = readable(as_json(&manifest)?);
+        if text.len() as u64 > LONGEST_MANIFEST {
+            return Err(self.budget.too_large());
+        }
+        std::fs::write(&list, text).map_err(Error::io(&list))?;
+        std::fs::set_permissions(&list, PermissionsExt::from_mode(0o444))
+            .map_err(Error::io(&list))?;
+        make_durable(staging).map_err(Error::io(staging))?;
+
+        let place = self.store.path_of(&manifest.id);
+        let _lock = self.store.lock()?;
+        let mut old = None;
+        if std::fs::symlink_metadata(&place).is_ok() {
+            if verify(&place, &manifest.id).is_ok() {
+                self.store.touch(&manifest.id).map_err(Error::io(&place))?;
+                return Ok(manifest);
+            }
+            // Someone changed it on the disk. What the ID promises is right here.
+            old = Some(self.store.retire(&place)?);
+        }
+        std::fs::rename(staging, &place).map_err(Error::io(&place))?;
+        sync(&self.store.folder).map_err(Error::io(&self.store.folder))?;
+        if let Some(old) = old.as_deref().and_then(Path::parent) {
+            let _ = remove(old);
+        }
+        Ok(manifest)
+    }
+}
+
+/// Makes all folders read-only and waits until everything is on the disk. Without that, a power cut could leave the
+/// name of a snapshot with empty files behind it.
+fn make_durable(folder: &Path) -> std::io::Result<()> {
+    let mut files = Vec::new();
+    let mut folders = Vec::new();
+    for entry in walkdir::WalkDir::new(folder) {
+        let entry = entry.map_err(|error| {
+            error
+                .into_io_error()
+                .unwrap_or(std::io::ErrorKind::Other.into())
+        })?;
+        match entry.file_type() {
+            kind if kind.is_dir() => folders.push(entry.into_path()),
+            kind if kind.is_file() => files.push(entry.into_path()),
+            _ => {}
+        }
+    }
+    for folder in &folders {
+        std::fs::set_permissions(folder, PermissionsExt::from_mode(0o555))?;
+    }
+    // One by one for a profile. A whole source tree is faster in one go, although that also waits for others.
+    if files.len() > 100 {
+        let root = rustix::fs::open(
+            folder,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        rustix::fs::syncfs(&root)?;
+    } else {
+        for path in files.iter().chain(&folders) {
+            sync(path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies a snapshot from a store that may belong to someone else and change at any moment. Every byte is checked while
+/// it is copied, so what arrives is what the ID says, or nothing. `from/<id>` may be a link to the folder.
+pub(crate) fn copy(
+    id: &str,
+    from: &Path,
+    store: &Store,
+    limits: &Limits,
+) -> Result<Manifest, Error> {
+    if !is_id(id) {
+        return Err(Error::Source(format!(
+            "\"{id}\" isn't the ID of a snapshot."
+        )));
+    }
+    let folder = from.join(id);
+    let root = match Root::open(&folder) {
+        Ok(root) => root,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(unusable(id, Unusable::Missing));
+        }
+        Err(error) => return Err(Error::io(folder)(error)),
+    };
+    let expected = read_manifest(&root, id).map_err(|why| unusable(id, why))?;
+    let mut freezer = Freezer::new(store, &format!("The snapshot {id}"), limits)?;
+    for (name, frozen) in &expected.files {
+        freezer.take(&root, id, name, frozen)?;
+    }
+    let made = freezer.finish(expected.schema, &expected.entry, expected.build.clone())?;
+    match made == expected {
+        true => Ok(made),
+        // The list holds something this Doma doesn't know.
+        false => Err(unusable(id, Unusable::Newer)),
+    }
+}
+
+/// Reads the setup of a snapshot that was verified.
+pub(crate) fn read_setup(folder: &Path, id: &str) -> Result<Setup, Error> {
+    let path = folder.join(SETUP);
+    let bytes = File::open(&path)
+        .and_then(|file| read_all(file, LONGEST_MANIFEST))
+        .map_err(Error::io(&path))?;
+    serde_json::from_slice(&bytes).map_err(|_| unusable(id, Unusable::Newer))
+}
+
+/// Removes snapshots that nobody has used for `unused_for`, except those in `keep`: the ones that generations on this
+/// computer were built from, and any that are open. Using means resolving or [opening](crate::Snapshot::open) one.
+///
+/// Also removes what an interrupted Doma left behind. Safe to run at any time: a snapshot that is being made isn't
+/// touched.
+pub fn collect_garbage(
+    store: &Path,
+    keep: &[String],
+    unused_for: Duration,
+) -> Result<Garbage, Error> {
+    if !store.exists() {
+        return Ok(Garbage::default());
+    }
+    let store = Store::open(store)?;
+    let now = SystemTime::now();
+    let mut garbage = Garbage::default();
+    let mut old = Vec::new();
+    {
+        let _lock = store.lock()?;
+        let names = |folder: &Path| -> Result<Vec<(String, PathBuf)>, Error> {
+            match std::fs::read_dir(folder) {
+                Ok(entries) => Ok(entries
+                    .flatten()
+                    .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
+                    .collect()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+                Err(error) => Err(Error::io(folder)(error)),
+            }
+        };
+        for (name, path) in names(&store.folder)? {
+            if name.starts_with(OLD) {
+                old.push(path);
+            } else if name.starts_with(NEW) {
+                // If its owner still lived, it would hold this lock.
+                let abandoned = File::open(&path).is_ok_and(|folder| {
+                    flock(&folder, FlockOperation::NonBlockingLockExclusive).is_ok()
+                });
+                if abandoned {
+                    match store.retire(&path) {
+                        Ok(path) => old.push(path),
+                        // Its owner has just finished and taken it away.
+                        Err(Error::Io { error, .. })
+                            if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            } else if is_id(&name) && !keep.contains(&name) {
+                let used =
+                    std::fs::metadata(store.folder.join(ALONG).join(&name).join("origin.json"))
+                        .or_else(|_| std::fs::metadata(&path))
+                        .and_then(|metadata| metadata.modified())
+                        .map_err(Error::io(&path))?;
+                // A time in the future means that the clock was wrong once. It says nothing about the age.
+                if now.duration_since(used).is_ok_and(|age| age >= unused_for) {
+                    old.push(store.retire(&path)?);
+                    garbage.snapshots.push(name);
+                }
+            }
+        }
+        for (name, path) in names(&store.folder.join(ALONG))? {
+            if !store.path_of(&name).exists() {
+                old.push(store.retire(&path)?);
+            }
+        }
+        for (_, path) in names(&store.folder.join(BUILDS))? {
+            let id = std::fs::read_to_string(&path).unwrap_or_default();
+            if !is_id(&id) || !store.path_of(&id).exists() {
+                std::fs::remove_file(&path).map_err(Error::io(&path))?;
+            }
+        }
+    }
+    // Without the lock: erasing can take a while, and nobody looks for these names any more.
+    for path in old {
+        let holder = match path.parent() {
+            Some(parent) if parent != store.folder => parent,
+            _ => &path,
+        };
+        garbage.bytes += size_of(holder);
+        remove(holder).map_err(Error::io(holder))?;
+    }
+    garbage.snapshots.sort();
+    Ok(garbage)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_may_only_lead_around_inside() {
+        let stays = |link: &str, target: &str| link_stays_inside(link.as_ref(), target.as_ref());
+        assert!(stays("a", "b"));
+        assert!(stays("docs/a", "../LICENSE"));
+        assert!(stays("docs/a", "./b/c"));
+        assert!(!stays("a", "../b"));
+        assert!(!stays("docs/a", "../../b"));
+        assert!(!stays("a", "/etc/passwd"));
+        assert!(!stays("a", ""));
+        // If `deep` is itself a link to the top, this leads out, although it doesn't look like it.
+        assert!(!stays("a", "deep/deeper/../.."));
+    }
+
+    #[test]
+    fn an_id_is_never_a_path() {
+        assert!(is_id(&format!("sha256-{}", "0a".repeat(32))));
+        for id in [
+            "",
+            "..",
+            "sha256-",
+            "sha256-../../../etc",
+            &format!("sha256-{}", "0A".repeat(32)),
+            &format!("sha256-{}/", "0a".repeat(32)),
+        ] {
+            assert!(!is_id(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn the_id_covers_everything_but_itself() {
+        let one: Value = serde_json::json!({ "id": "x", "b": 1, "a": { "d": 1, "c": 2 } });
+        let two: Value = serde_json::json!({ "a": { "c": 2, "d": 1 }, "id": "y", "b": 1 });
+        let three: Value = serde_json::json!({ "a": { "c": 2, "d": 2 }, "b": 1 });
+        assert_eq!(identify(&one), identify(&two));
+        assert_ne!(identify(&one), identify(&three));
+        assert!(is_id(&identify(&one)));
+    }
+}
