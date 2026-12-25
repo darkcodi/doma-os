@@ -44,8 +44,11 @@ const ENCRYPTED: &str = "other-files.age";
 const OPEN: &str = "other-files.tar";
 
 const BLOCK: u64 = 512;
-/// The list at the front is the only part that is read into memory. Millions of files fit into this.
-const LONGEST_MANIFEST: u64 = 512 * 1024 * 1024;
+/// The list at the front is the only part that is read into memory. Several hundred thousand files fit into this. Anyone
+/// can send a bundle, and a list takes up to ten times its size while it is read.
+const LONGEST_SHARED: u64 = 64 * 1024 * 1024;
+/// A whole home folder can have millions of files, and only somebody with the passphrase gets this far.
+const LONGEST_OTHER: u64 = 512 * 1024 * 1024;
 /// What may stand between two files: headers, long names and padding.
 const LONGEST_HEADERS: u64 = 64 * 1024;
 pub(crate) const LONGEST_PATH: usize = 4095;
@@ -289,6 +292,15 @@ enum Part {
     Other,
 }
 
+impl Part {
+    fn longest_list(self) -> u64 {
+        match self {
+            Part::Shared => LONGEST_SHARED,
+            Part::Other => LONGEST_OTHER,
+        }
+    }
+}
+
 /// Checks a whole list, so that nothing gets written before everything in it is known to be harmless.
 fn check(items: &[Item], part: Part) -> Result<(), Error> {
     let bad = |what: String| Err(Error::Unsafe(what));
@@ -402,7 +414,7 @@ pub fn write<'a, W: Write>(
         Some(_) => OtherFiles::Encrypted,
         None => OtherFiles::Open,
     });
-    let mut archive = start(out, items, kind)?;
+    let mut archive = start(out, items, Part::Shared, kind)?;
     for item in items {
         append(&mut archive, item, open, progress)?;
     }
@@ -417,6 +429,7 @@ pub fn write<'a, W: Write>(
 fn start<W: Write>(
     out: W,
     items: &[Item],
+    part: Part,
     other_files: Option<OtherFiles>,
 ) -> Result<tar::Builder<W>, Error> {
     let manifest = Manifest {
@@ -426,7 +439,7 @@ fn start<W: Write>(
     };
     let mut json = serde_json::to_vec(&manifest).map_err(|e| while_writing(e.into()))?;
     json.push(b'\n');
-    if json.len() as u64 > LONGEST_MANIFEST {
+    if json.len() as u64 > part.longest_list() {
         return Err(Error::Io {
             path: MANIFEST.into(),
             error: io::Error::other("These are more files than a bundle can hold."),
@@ -521,7 +534,7 @@ fn append_extra<W: Write>(
         count: 0,
     };
     let mut fill = |out: &mut dyn Write, progress: &mut Progress| -> Result<(), Error> {
-        let mut inner = start(out, extra.items, None)?;
+        let mut inner = start(out, extra.items, Part::Other, None)?;
         for item in extra.items {
             append(&mut inner, item, extra.open, progress)?;
         }
@@ -560,6 +573,7 @@ fn length(items: &[Item]) -> Result<u64, Error> {
             count: 0,
         },
         items,
+        Part::Other,
         None,
     )?;
     for item in items {
@@ -900,7 +914,7 @@ impl<'a, R: Read> Entries<'a, R> {
             return Err(Error::NotABundle);
         }
         let size = entry.size();
-        if size > LONGEST_MANIFEST {
+        if size > part.longest_list() {
             return Err(Error::Unsafe("its list of files is too long".into()));
         }
         self.allowance.set(size);
@@ -1980,6 +1994,22 @@ mod tests {
             let error = unpack(endless, &around.path().join("new"), &mut go_on).unwrap_err();
             assert!(matches!(error, Error::Unsafe(_)), "{error}");
         }
+    }
+
+    /// Reading a list takes several times its size, and this happens before anyone has decided to trust the bundle.
+    #[test]
+    fn a_list_without_an_end_does_not_fill_the_memory() {
+        let start = |size| {
+            let mut head = header(tar::EntryType::Regular, size, 0o644);
+            head.set_path(MANIFEST).unwrap();
+            head.set_cksum();
+            Endless {
+                start: io::Cursor::new(head.as_bytes().to_vec()),
+                read: Rc::default(),
+            }
+        };
+        let error = read_manifest(start(100_000_000)).unwrap_err();
+        assert!(matches!(error, Error::Unsafe(_)), "{error}");
     }
 
     #[test]
