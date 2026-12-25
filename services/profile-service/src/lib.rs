@@ -12,12 +12,14 @@
 //! | [`changes`] | What isn't committed, pushed or active yet: the tray, commits, pushes |
 //! | [`builds`] | Building and activating, with the activation helper |
 //! | [`visits`] | History: the timeline, going to a version and back |
+//! | [`arrivals`] | **Get changes** from the owner's other computers |
 //! | [`others`] | Everything with other people and computers: open, try, use, share, secrets, updates |
 //!
 //! **Threads.** The bus runs on one thread and never waits for a disk. Whatever reads or writes files, runs Git or
 //! computes for long goes through [`service::Service::apart`]. **Whoever changes something holds [`service::Writer`]**,
 //! so changes happen one after another, whoever asks for them.
 
+pub mod arrivals;
 pub mod builds;
 pub mod bus;
 pub mod caller;

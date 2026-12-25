@@ -110,6 +110,15 @@ pub struct Handle {
 }
 
 impl Handle {
+    /// For work that nobody asked for. Whatever it says, nobody hears it.
+    pub fn nobodys(jobs: &Arc<Jobs>) -> Handle {
+        Handle {
+            id: String::new(),
+            stop: Stop::default(),
+            jobs: Arc::clone(jobs),
+        }
+    }
+
     /// What is going on right now, in plain words, and how far it is.
     pub fn say(&self, text: impl Into<String>, percent: Option<u8>) {
         self.change(|job| {

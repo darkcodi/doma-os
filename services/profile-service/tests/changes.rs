@@ -263,7 +263,6 @@ async fn a_version_reaches_the_other_computer() {
         ],
     );
     git(&other, &["push", "--quiet"]);
-    assert!(computer.status().await.looked.is_none());
     let job = profile.look().await.unwrap();
     assert_eq!(
         listener.end_of(&job).await.result,

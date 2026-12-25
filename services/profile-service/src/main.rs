@@ -5,7 +5,7 @@ use doma_profile_service::bus::{Interface, speak};
 use doma_profile_service::error::{Failure, Result};
 use doma_profile_service::places::Places;
 use doma_profile_service::service::Service;
-use doma_profile_service::{folders, included, watch};
+use doma_profile_service::{arrivals, folders, included, watch};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -76,6 +76,7 @@ fn serve(line: Line) -> Result<()> {
                 tracing::warn!("Included files can't be written: {failure}");
             }
         });
+        tokio::spawn(arrivals::follow(Arc::clone(&service)));
         let watching = tokio::spawn(watch::follow(Arc::clone(&service)));
         tokio::spawn(async move {
             if let Ok(Err(failure)) = watching.await {

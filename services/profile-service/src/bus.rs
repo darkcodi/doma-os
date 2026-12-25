@@ -3,7 +3,7 @@
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::service::{News, Service};
-use crate::{builds, changes, folders, others, own, visits};
+use crate::{arrivals, builds, changes, folders, others, own, visits};
 use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -21,10 +21,6 @@ type Error = doma_bus::Error;
 
 fn json(value: impl Serialize) -> std::result::Result<String, Error> {
     serde_json::to_string(&value).map_err(|error| Failure::failed(error.to_string()).into())
-}
-
-fn not_yet<T>() -> std::result::Result<T, Error> {
-    Err(Failure::unavailable("This part of Doma isn't ready yet.").into())
 }
 
 impl Interface {
@@ -115,12 +111,11 @@ impl Interface {
     }
 
     async fn incoming(&self) -> Result<String, Error> {
-        not_yet()
+        json(self.apart(|service| arrivals::incoming(service)).await?)
     }
 
     async fn get_changes(&self, answers: String) -> Result<String, Error> {
-        let _ = answers;
-        not_yet()
+        Ok(arrivals::get_changes(&self.service, &answers).await?)
     }
 
     async fn versions(&self, limit: u32) -> Result<String, Error> {
