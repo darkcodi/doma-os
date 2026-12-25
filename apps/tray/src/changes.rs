@@ -3,7 +3,7 @@
 //! [`Changes`] is told what the owner does ([`Action`]) and what the services say ([`Heard`]), and answers with what it
 //! wants done ([`Ask`]). [`Changes::shown`] says what stands in the window, word for word.
 
-use crate::alert::{self, Alert, Choice};
+use crate::alert::{self, Alert, Choice, Next};
 use crate::diff;
 use crate::service::{Ask, Call, Code, Failure, Heard, Reply, Service, Signal, needs_restart};
 use crate::words::{and, count, plain, since, title};
@@ -657,9 +657,16 @@ impl Changes {
         {
             self.trouble = Some(failure.clone());
         }
-        if let Some(alert) = alert::go_on_restarting(&mut self.service, asks, &call, &result) {
-            self.alert = Some(alert);
-            return;
+        match alert::go_on_restarting(&call, &result) {
+            Some(Next::Ask(alert)) => {
+                self.alert = Some(alert);
+                return;
+            }
+            Some(Next::Restart) => {
+                asks.push(self.service.call(Call::Restart { anyway: false }));
+                return;
+            }
+            None => {}
         }
         match (call, result) {
             (Call::Status, result) => self.has_status(result, asks),
@@ -747,7 +754,7 @@ impl Changes {
                     Ok(reply) => {
                         if matches!(&reply, Reply::Finished(result) if needs_restart(result.as_ref()))
                         {
-                            self.alert = Some(Alert::restart("You are back after a restart."));
+                            self.alert = Some(Alert::back_after_restart());
                         } else if get {
                             self.merge = Some(Merge::default());
                             self.load_merge(asks);

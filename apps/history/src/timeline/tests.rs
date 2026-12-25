@@ -151,10 +151,17 @@ fn there_and_back() {
 #[test]
 fn back_and_forward_move_one_version() {
     let (mut bench, mut app) = open(World::new());
-    act(&mut bench, &mut app, Action::Back);
-    act(&mut bench, &mut app, Action::Back);
+    // Whoever has to restart for the next one does.
+    let mut step = |app: &mut App, action: Action| {
+        act(&mut bench, app, action);
+        if app.0.alert().is_some() {
+            act(&mut bench, app, Action::Choose(Choice::Restart));
+        }
+    };
+    step(&mut app, Action::Back);
+    step(&mut app, Action::Back);
     assert_eq!(rows(&app).iter().position(|row| row.here), Some(2));
-    act(&mut bench, &mut app, Action::Forward);
+    step(&mut app, Action::Forward);
     assert_eq!(rows(&app).iter().position(|row| row.here), Some(1));
     let titles: Vec<_> = rows(&app)
         .into_iter()
@@ -163,8 +170,7 @@ fn back_and_forward_move_one_version() {
         .collect();
     assert_eq!(titles, ["Firefox and printing"], "the list follows");
     for _ in 0..10 {
-        act(&mut bench, &mut app, Action::Back);
-        act(&mut bench, &mut app, Action::Choose(Choice::Nothing));
+        step(&mut app, Action::Back);
     }
     let now = shown(&app);
     assert!(!now.can_go_back && now.can_go_forward);
@@ -196,10 +202,16 @@ fn while_going_there_nothing_else_starts() {
     assert!(!shown(&app).going);
 }
 
+fn asked(app: &App) -> (String, String) {
+    let alert = app.0.alert().expect("a question");
+    (alert.text.clone(), alert.more.clone())
+}
+
 #[test]
-fn a_restart_is_announced_before_and_asked_for_after() {
+fn a_restart_is_asked_for_before_anything_changes() {
     let mut world = World::new();
     world.at_risk = vec!["~/Scratch".into()];
+    let before = world.work.clone();
     let (mut bench, mut app) = open(world);
     act(&mut bench, &mut app, Action::Select(3));
     let now = shown(&app);
@@ -210,24 +222,123 @@ fn a_restart_is_announced_before_and_asked_for_after() {
         now.sentence
     );
     act(&mut bench, &mut app, Action::Go);
-    let alert = app.0.alert().expect("a question");
-    assert_eq!(
-        (alert.text.as_str(), alert.more.as_str()),
-        (
-            "“Plain blue wallpaper” starts after a restart.",
-            "Nothing changes until then."
-        )
+    let question = (
+        "“Plain blue wallpaper” starts after a restart.".to_owned(),
+        "Nothing changes until then.".to_owned(),
     );
+    assert_eq!(asked(&app), question);
+    // Later, and whatever else closes the window, leaves everything as it was.
+    for no in [
+        Action::Choose(Choice::Nothing),
+        Action::Close(Window::Alert),
+    ] {
+        act(&mut bench, &mut app, no);
+        assert_eq!((app.0.alert(), shown(&app).visit), (None, None));
+        act(&mut bench, &mut app, Action::Go);
+        assert_eq!(asked(&app), question);
+    }
     act(&mut bench, &mut app, Action::Choose(Choice::Restart));
     assert!(
-        app.0
-            .alert()
-            .is_some_and(|alert| alert.more.contains("Scratch")),
+        asked(&app).1.contains("Scratch"),
         "files that would be gone are named"
     );
-    assert!(bench.world.session.is_empty());
+    act(&mut bench, &mut app, Action::Choose(Choice::Nothing));
+    assert_eq!(count_of(&bench, is_visit), 0);
+    assert!(bench.world.session.is_empty() && bench.world.work == before);
+
+    // With a restart, the version is in place first.
+    act(&mut bench, &mut app, Action::Go);
+    act(&mut bench, &mut app, Action::Choose(Choice::Restart));
     act(&mut bench, &mut app, Action::Choose(Choice::RestartKnowing));
+    assert_eq!(count_of(&bench, is_visit), 1);
     assert_eq!(bench.world.session, [Call::Restart { anyway: false }]);
+    assert_eq!(app.0.alert(), None);
+    assert_eq!(
+        shown(&app).visit,
+        Some(("Plain blue wallpaper".into(), true))
+    );
+
+    // The way back asks in the same way.
+    act(&mut bench, &mut app, Action::Return);
+    assert_eq!(
+        asked(&app),
+        (
+            "You are back after a restart.".into(),
+            "Nothing changes until then.".into()
+        )
+    );
+    assert!(bench.world.visiting.is_some());
+    bench.world.at_risk.clear();
+    act(&mut bench, &mut app, Action::Choose(Choice::Restart));
+    assert_eq!(bench.world.session.len(), 2);
+    assert_eq!(
+        (shown(&app).visit, bench.world.work == before),
+        (None, true)
+    );
+}
+
+#[test]
+fn a_restart_that_only_the_build_knew_of_can_wait_too() {
+    let mut world = World::new();
+    world.versions[3].gone = true;
+    let before = world.work.clone();
+    let (mut bench, mut app) = open(world);
+    act(&mut bench, &mut app, Action::Select(3));
+    act(&mut bench, &mut app, Action::Go);
+    let (text, more) = asked(&app);
+    assert_eq!(text, "“Plain blue wallpaper” starts after a restart.");
+    // The profile has moved, so it doesn't say that nothing has changed.
+    assert!(
+        more.starts_with("Only its settings are here already."),
+        "{more}"
+    );
+    assert_eq!(shown(&app).sentence, "This version starts after a restart.");
+    act(&mut bench, &mut app, Action::Choose(Choice::Nothing));
+    assert_eq!((shown(&app).visit, app.0.alert()), (None, None));
+    assert!(bench.world.work == before && bench.world.session.is_empty());
+
+    // On a visit to another version, that is where the owner stays.
+    act(&mut bench, &mut app, Action::Back);
+    let there = shown(&app).visit;
+    act(&mut bench, &mut app, Action::Select(3));
+    act(&mut bench, &mut app, Action::Go);
+    // So quickly that nobody knows yet where the desktop is.
+    act(&mut bench, &mut app, Action::Close(Window::Alert));
+    assert_eq!(shown(&app).visit, there);
+}
+
+#[test]
+fn a_restart_that_is_refused_leaves_nothing_half_done() {
+    let mut world = World::new();
+    world.refuse.push((
+        Call::Restart { anyway: false },
+        Failure::new(Code::Busy, "Disc Burner is writing a disc."),
+    ));
+    let (mut bench, mut app) = open(world);
+    act(&mut bench, &mut app, Action::Select(3));
+    act(&mut bench, &mut app, Action::Go);
+    act(&mut bench, &mut app, Action::Choose(Choice::Restart));
+    assert_eq!(asked(&app).0, "Disc Burner is writing a disc.");
+    act(&mut bench, &mut app, Action::Choose(Choice::Nothing));
+    assert_eq!((shown(&app).visit, app.0.alert()), (None, None));
+}
+
+#[test]
+fn nobody_goes_before_the_window_says_what_would_change() {
+    let (mut bench, mut app) = open(World::new());
+    let asks = app.0.act(Action::Select(1));
+    bench.take(asks);
+    let now = shown(&app);
+    assert_eq!(
+        (now.sentence.as_str(), now.soft, now.can_go),
+        ("Looking at what would change", true, false)
+    );
+    // `Return` in the list gets here even while the button can't be clicked.
+    assert_eq!(app.0.act(Action::Go), Vec::new());
+    bench.finish(&mut app);
+    assert!(shown(&app).can_go);
+    act(&mut bench, &mut app, Action::Go);
+    assert_eq!(count_of(&bench, is_visit), 1);
 }
 
 #[test]
@@ -315,7 +426,7 @@ fn a_late_answer_belongs_to_its_own_version() {
     let now = shown(&app);
     assert_eq!(
         (now.title.as_str(), now.sentence.as_str()),
-        ("Plain blue wallpaper", ""),
+        ("Plain blue wallpaper", "Looking at what would change"),
         "nothing, rather than another version's"
     );
     bench.finish(&mut app);

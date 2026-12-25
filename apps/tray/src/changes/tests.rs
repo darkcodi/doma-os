@@ -733,13 +733,42 @@ fn files_can_both_stay_and_settings_cant() {
         .map(|question| question.sides.len())
         .collect();
     assert_eq!(sides, [2, 3, 2]);
+    assert_eq!(questions[0].title, "Both computers changed the wallpaper");
     assert_eq!(questions[1].title, "Both computers changed ~/notes.txt");
+    let said: Vec<(&str, &str)> = questions[2]
+        .sides
+        .iter()
+        .map(|side| (side.text.as_str(), side.from.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [("The one on this computer", ""), ("Removed", "thinkpad")],
+        "no computer is named twice"
+    );
     assert_eq!(questions[1].sides[2].control, "merge.both.2");
     let controls: BTreeSet<String> = questions
         .iter()
         .flat_map(|q| q.sides.iter().map(|s| s.control.clone()))
         .collect();
     assert_eq!(controls.len(), 7, "every control has a name of its own");
+}
+
+#[test]
+fn a_version_with_nothing_but_questions_isnt_called_nothing() {
+    let mut world = World::studio();
+    // thinkpad changed night light, and so did this computer.
+    let mut theirs = world.versions[0].setups.clone();
+    theirs.common.night_light.warmth = 2700;
+    world.remote.truncate(1);
+    world.remote[0].setups = theirs;
+    let (mut bench, mut changes) = open(world);
+    act(&mut bench, &mut changes, Action::GetChanges);
+    let merge = changes.merge_shown().expect("the question");
+    assert_eq!((merge.changes.len(), merge.questions.len()), (0, 1));
+    assert_eq!(
+        merge.text,
+        "1 version from thinkpad changes only what desktop has changed, too."
+    );
 }
 
 // A visit.

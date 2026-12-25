@@ -406,12 +406,12 @@ impl Changes {
                 and(&from)
             );
             let one = incoming.versions.len() == 1;
-            shown.text = match incoming.differences.is_empty() {
-                true => format!(
-                    "{versions} {} nothing on {here}.",
-                    if one { "changes" } else { "change" }
-                ),
-                false => format!("{versions} would change this on {here}:"),
+            let change = if one { "changes" } else { "change" };
+            shown.text = match (&incoming.differences[..], &incoming.questions[..]) {
+                ([], []) => format!("{versions} {change} nothing on {here}."),
+                // Whatever the answers are, it isn't nothing.
+                ([], _) => format!("{versions} {change} only what {here} has changed, too."),
+                _ => format!("{versions} would change this on {here}:"),
             };
             shown.changes = incoming
                 .differences
@@ -524,7 +524,11 @@ fn asked(merge: &Merge, at: usize, question: &Question, here: &str) -> Asked {
         },
         keep,
         text: plain(text),
-        from: from.into(),
+        // `The one from thinkpad` says it already.
+        from: match text.starts_with("The one ") || text.starts_with("The settings ") {
+            true => String::new(),
+            false => from.into(),
+        },
         picked: picked == keep,
     };
     let mut sides = vec![
@@ -545,12 +549,40 @@ fn asked(merge: &Merge, at: usize, question: &Question, here: &str) -> Asked {
     let about = plain(&question.about);
     let about = match file || question.about.starts_with("~/") {
         true => about,
-        false => inside(&about),
+        false => named(&about),
     };
     Asked {
         id: question.id.clone(),
         title: format!("Both computers changed {about}"),
         sides,
+    }
+}
+
+/// The name of a setting in a sentence: `the time zone`, `night light`, `Super + B`.
+fn named(setting: &str) -> String {
+    const THINGS: &[&str] = &[
+        "Account name",
+        "Beginning of ",
+        "Display ",
+        "DNS servers",
+        "Doma build",
+        "End of ",
+        "Kernel",
+        "Keyboard layout",
+        "Language",
+        "Name of ",
+        "Package cache ",
+        "Private repository",
+        "Proxy",
+        "Public repository",
+        "Time zone",
+        "Wallpaper",
+        "Warmth of ",
+    ];
+    let name = inside(setting);
+    match THINGS.iter().any(|thing| setting.starts_with(thing)) {
+        true => format!("the {name}"),
+        false => name,
     }
 }
 

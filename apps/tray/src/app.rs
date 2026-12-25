@@ -11,11 +11,19 @@ pub const APP: AppInfo = AppInfo {
     name: "Your changes",
 };
 
-/// So many changes that aren't active yet show at once. More of them scroll.
+/// So many changes that aren't active yet show at once, if the window is high enough. More of them scroll.
 const WAITING: usize = 4;
+
+/// The height that the rest of the window needs, besides the lines of what isn't active yet.
+const REST: f32 = 306.0;
+/// What a strip above everything adds to that.
+const STRIP: f32 = 46.0;
 
 /// How wide the bar beside a build is.
 const BAR: f32 = 120.0;
+
+/// Below this width, a name doesn't fit beside three buttons.
+const NARROW: f32 = 420.0;
 
 pub struct Tray {
     changes: Changes,
@@ -48,7 +56,7 @@ impl Tray {
             parts.push(parts::notice("tray", text, *again));
         }
         if let Some(visit) = &shown.visit {
-            parts.push(parts::visit_bar("tray", &visit.title, visit.enabled));
+            parts.push(parts::visit_bar("tray", &visit.title, visit.enabled, cx));
         }
         parts.push(section(
             true,
@@ -116,11 +124,18 @@ fn not_active(shown: &Shown, cx: &ViewCx) -> View {
         row([label("tray.waiting", shown.waiting_empty.as_str()).soft()]).min_height(sizes.line)
     } else {
         let rows = column(shown.waiting.iter().map(|waiting| waits(waiting, cx)));
-        // The changes below need room, too.
         let tall = |waiting: &Waiting| 1 + 2 * usize::from(waiting.error.is_some());
-        if shown.waiting.iter().map(tall).sum::<usize>() > WAITING {
-            scroll("tray.waiting", rows)
-                .height(WAITING as f32 * sizes.line)
+        // The changes below need room, too, and so does the button that pushes.
+        let strips = usize::from(shown.visit.is_some()) + usize::from(shown.notice.is_some());
+        let room = cx.window_size().1 - REST - STRIP * strips as f32;
+        let most = ((room / sizes.line) as usize).clamp(2, WAITING);
+        if shown.waiting.iter().map(tall).sum::<usize>() > most {
+            // The next step has a second border around it, which is cut off at the edge of what scrolls.
+            let around = cx.look().size.button.default_side;
+            scroll("tray.waiting", rows.paddings(around, around, 0.0, 0.0))
+                .height(most as f32 * sizes.line + around)
+                .margins(-around, 0.0, 0.0, 0.0)
+                .bar_when_needed()
                 .rigid()
         } else {
             rows
@@ -133,10 +148,12 @@ fn waits(waiting: &Waiting, cx: &ViewCx) -> View {
     let look = cx.look();
     let sizes = &look.size.changes;
     let picture = waiting.app.as_deref().map_or("updates", parts::app_icon);
-    let mut line = vec![
+    let what = row([
         icon(picture, look.size.icon_small),
         text(waiting.name.as_str()).grow(),
-    ];
+    ])
+    .gap(sizes.line_gap);
+    let mut line = Vec::new();
     if !waiting.state.is_empty() {
         let id = format!("tray.state.{}", crate::words::slug(&waiting.key));
         line.push(ink(waiting.tone, label(id, waiting.state.as_str()).rigid()));
@@ -154,16 +171,26 @@ fn waits(waiting: &Waiting, cx: &ViewCx) -> View {
         };
         button(b.id.as_str(), b.label).when(b.main, next)
     }));
-    let mut lines = vec![row(line).gap(sizes.line_gap).min_height(sizes.line)];
+    let line = row(line).gap(sizes.line_gap).min_height(sizes.line).rigid();
+    // Three buttons and a name are too much for one line in a narrow window. Then the buttons get one of their own.
+    let mut lines = if waiting.buttons.len() > 2 && cx.window_size().0 < NARROW {
+        vec![what.min_height(sizes.line), line.justify(Justify::End)]
+    } else {
+        vec![
+            row([what.grow(), line])
+                .gap(sizes.line_gap)
+                .min_height(sizes.line),
+        ]
+    };
     let left = look.size.icon_small + sizes.line_gap;
     if let Some(error) = &waiting.error {
         let id = format!("tray.error.{}", crate::words::slug(&waiting.key));
-        lines.push(
-            paragraph(error.as_str())
-                .id(id)
-                .ink(Paint::Warn)
-                .margins(1.0, 0.0, 4.0, left),
-        );
+        let error = paragraph(error.as_str())
+            .id(id)
+            .ink(Paint::Warn)
+            .margins(1.0, 0.0, 4.0, left);
+        // It belongs to the name, and the buttons to both.
+        lines.insert(1, error);
     }
     column(lines)
 }
@@ -225,10 +252,10 @@ fn merge_view(merge: &MergeShown, cx: &ViewCx) -> View {
     }
     let questions = merge.questions.iter().map(|question| {
         let sides = question.sides.iter().map(|side| {
-            let words = RichText::new()
-                .plain(&side.text)
-                .plain("\u{2002}")
-                .soft(&side.from);
+            let mut words = RichText::new().plain(&side.text);
+            if !side.from.is_empty() {
+                words = words.plain("\u{2002}").soft(&side.from);
+            }
             radio(side.control.as_str(), words, side.picked)
         });
         let id = format!("merge.question.{}", crate::words::slug(&question.id));
@@ -244,7 +271,9 @@ fn merge_view(merge: &MergeShown, cx: &ViewCx) -> View {
     });
     let questions = column(questions).gap(20.0).margins(12.0, 0.0, 0.0, 0.0);
     words.push(if merge.questions.len() > 3 {
-        scroll("merge.questions", questions).height(260.0).rigid()
+        scroll("merge.questions", questions.paddings(0.0, 8.0, 0.0, 0.0))
+            .height(260.0)
+            .rigid()
     } else {
         questions
     });
@@ -282,7 +311,7 @@ impl App for Tray {
         let window = |window: Window| match window {
             Window::Main => Some(
                 WindowSpec::framed("main", "Your changes", look.size.open.changes)
-                    .min_size(360.0, 380.0),
+                    .min_size(360.0, 420.0),
             ),
             Window::Diff => Some(WindowSpec::framed("diff", "Diff", look.size.open.diff)),
             Window::Details => Some(

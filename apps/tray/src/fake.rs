@@ -56,6 +56,8 @@ pub struct World {
     pub visiting: Option<String>,
     /// What the profile was before the visit.
     start: Option<Setups>,
+    /// The system that runs, if it isn't the newest version's. Only a restart changes it.
+    runs: Option<u32>,
     pub looked: Option<String>,
     pub notice: Option<String>,
     pub at_risk: Vec<String>,
@@ -240,6 +242,7 @@ impl World {
             pending: Vec::new(),
             visiting: None,
             start: None,
+            runs: None,
             looked: Some(before(now, 0, "13:45")),
             notice: None,
             at_risk: Vec::new(),
@@ -375,6 +378,10 @@ impl World {
         differences_everywhere(&self.shows().setups, &self.work, &app_title)
     }
 
+    fn running(&self) -> u32 {
+        self.runs.unwrap_or(self.head().system)
+    }
+
     fn shown(&self, made: &Made) -> Version {
         let here = self.shows();
         let mut version = made.version.clone();
@@ -382,7 +389,7 @@ impl World {
         version.reach = match () {
             _ if version.current => Reach::RightAway,
             _ if made.gone => Reach::Build,
-            _ if made.system != here.system => Reach::Restart,
+            _ if made.system != self.running() => Reach::Restart,
             _ => Reach::RightAway,
         };
         version
@@ -397,6 +404,22 @@ impl World {
         let unpushed = &self.versions[..self.versions.len() - self.pushed];
         let unpushed = unpushed.iter().filter(|made| !made.version.local);
         let news = self.found && !self.remote.is_empty();
+        let mut pending = self.pending.clone();
+        if self.shows().system != self.running() {
+            pending.push(Pending {
+                difference: Difference {
+                    key: "lock".into(),
+                    text: "Earlier system".into(),
+                    activation: Activation::Reboot,
+                    sensitive: false,
+                    computers: Vec::new(),
+                },
+                state: PendingState::NeedsRestart,
+                snapshot: None,
+                error: None,
+                log: None,
+            });
+        }
         Status {
             incoming: match news {
                 true => vec![IncomingFrom {
@@ -407,7 +430,7 @@ impl World {
             },
             newest: news.then(|| self.remote[0].version.time.clone()),
             looked: self.looked.clone(),
-            pending: self.pending.clone(),
+            pending,
             uncommitted: changes.collect(),
             unpushed: unpushed.map(|made| made.version.message.clone()).collect(),
             visiting: self.visiting.as_ref().map(|_| self.shown(self.shows())),
@@ -638,6 +661,9 @@ impl World {
             }
             Call::AtRisk => Ok(Reply::Paths(self.at_risk.clone())),
             Call::Restart { .. } | Call::OpenApp(..) => {
+                if matches!(call, Call::Restart { .. }) {
+                    self.runs = Some(self.shows().system);
+                }
                 self.session.push(call.clone());
                 Ok(Reply::Nothing)
             }
@@ -759,12 +785,12 @@ impl World {
             Effect::Visit(id) => {
                 let restart = self
                     .find(&id)
-                    .is_some_and(|made| made.system != self.shows().system);
+                    .is_some_and(|made| made.system != self.running());
                 self.go(&id);
                 result = json!({ "generation": 12, "needs-restart": restart });
             }
             Effect::EndVisit => {
-                let restart = self.shows().system != self.head().system;
+                let restart = self.running() != self.head().system;
                 self.visiting = None;
                 if let Some(start) = self.start.take() {
                     self.work = start;

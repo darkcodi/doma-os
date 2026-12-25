@@ -56,6 +56,22 @@ pub fn short(text: &str, most: usize) -> String {
     format!("{}…", kept.trim_end())
 }
 
+/// Lets a line break inside of long words, such as an address or a command without spaces. Text only breaks between words,
+/// and what doesn't fit into a line would be cut off.
+pub fn breakable(text: &str) -> String {
+    /// About a quarter of the narrowest list.
+    const PIECE: usize = 8;
+    let words = text.split(' ').map(|word| {
+        let letters: Vec<char> = word.chars().collect();
+        if letters.len() <= PIECE * 2 {
+            return word.to_owned();
+        }
+        let pieces = letters.chunks(PIECE).map(|piece| piece.iter().collect());
+        pieces.collect::<Vec<String>>().join("\u{200b}")
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
 /// The first line of a version's message.
 pub fn title(message: &str) -> String {
     let first = message.lines().map(str::trim).find(|line| !line.is_empty());

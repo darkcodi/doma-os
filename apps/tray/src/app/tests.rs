@@ -301,3 +301,69 @@ fn at_rest_nothing_happens() {
     app.pass(std::time::Duration::from_secs(3600));
     assert_eq!(app.counts().frames, before.frames);
 }
+
+#[test]
+fn a_small_window_and_long_words_leave_everything_in_reach() {
+    let mut world = World::studio();
+    world.versions[1].version.message = "A very long message about everything I changed on that \
+        long evening, with darktable, OBS Studio and so on, and nobody will ever read it to the end"
+        .into();
+    world.wait_for("software.apps.blender", PendingState::Failed);
+    let mut another = world.pending[0].clone();
+    another.difference.key = "software.apps.krita".into();
+    another.difference.text = "Krita installed".into();
+    world.pending.push(another);
+    for pending in &mut world.pending {
+        pending.error =
+            Some("This version couldn't be built. The running system is unchanged.".into());
+        pending.log = Some("error: builder failed".into());
+    }
+    let there = world.versions[1].version.id.clone();
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    let bottom = |app: &Harness<Tray>, id: &str| {
+        let place = app.node(id).bounds;
+        place.y + place.height
+    };
+    let inside = |app: &Harness<Tray>, height: f32, what: &str| {
+        assert!(bottom(app, "tray.push") <= f64::from(height), "{what}");
+        assert!(
+            bottom(app, "tray.commit") <= app.node("tray.not-pushed").bounds.y,
+            "{what}"
+        );
+        assert!(app.node("tray.changes").bounds.height >= 40.0, "{what}");
+    };
+    let (_, usual) = app.size_of("main");
+    picture(&mut app, "changes-failed");
+    inside(&app, usual, "at first");
+    // The second border of the next step is inside of what scrolls.
+    let (list, retry) = (
+        app.node("tray.waiting").bounds,
+        app.node("tray.retry").bounds,
+    );
+    assert!(list.y + 3.0 <= retry.y, "{list:?} {retry:?}");
+
+    let spec = app.windows()[0].min_size;
+    app.resize("main", spec.0, spec.1);
+    app.settle();
+    picture(&mut app, "changes-failed-small");
+    inside(&app, spec.1, "small");
+    fn named(node: &doma_screens::protocol::Node, name: &str) -> Option<f64> {
+        let own = (node.name == name && node.role == "label").then_some(node.bounds.width);
+        own.or_else(|| node.children.iter().find_map(|child| named(child, name)))
+    }
+    let name = named(&app.tree(), "Blender").expect("the name of the app");
+    assert!(name >= 45.0, "{name} pixels for a name");
+
+    stage.world.with(|world| {
+        let _ = world.answer(&Call::Visit(there));
+    });
+    app.wait_until("the visit", |app| app.has("tray.visiting"));
+    app.wait();
+    picture(&mut app, "changes-visit-small");
+    inside(&app, spec.1, "small, on a visit");
+    app.resize("main", 442.0, usual);
+    app.settle();
+    picture(&mut app, "changes-visit-long");
+    inside(&app, usual, "on a visit");
+}

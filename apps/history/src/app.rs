@@ -14,6 +14,15 @@ pub const APP: AppInfo = AppInfo {
 /// Rows that show before anybody makes the window larger.
 const ROWS: usize = 7;
 
+/// The height that the rest of the window needs, so that some of what a version does is always in sight.
+const REST: f32 = 178.0;
+/// What a strip above everything adds to that.
+const STRIP: f32 = 40.0;
+/// The part of [`REST`] around the words about a version.
+const AROUND: f32 = 130.0;
+/// How high a line of these words is.
+const LINE: f32 = 16.5;
+
 pub struct History {
     timeline: Timeline,
     link: Link,
@@ -44,21 +53,32 @@ impl History {
             parts.push(parts::notice("history", text, true));
         }
         if let Some((title, enabled)) = &shown.visit {
-            parts.push(parts::visit_bar("history", title, *enabled));
+            parts.push(parts::visit_bar("history", title, *enabled, cx));
         }
+        let rows = self.rows_in_sight(&shown, cx);
+        let strips = STRIP * parts.len() as f32;
+        let room = cx.window_size().1 - AROUND - strips - rows * cx.look().size.history.row;
         parts.push(steps(&shown));
-        parts.push(self.list(&shown, cx));
-        parts.push(about(&shown));
+        parts.push(self.list(&shown, rows, cx));
+        parts.push(about(&shown, room / LINE));
         column(parts)
     }
 
-    fn list(&self, shown: &Shown, cx: &ViewCx) -> View {
+    /// How many versions show at once.
+    fn rows_in_sight(&self, shown: &Shown, cx: &ViewCx) -> f32 {
         let sizes = &cx.look().size.history;
-        let count = self.timeline.len();
         // A taller window shows more versions, not more empty space below them.
         let open = cx.look().size.open.history[1] - parts::frame(cx.look());
         let more = ((cx.window_size().1 - open).max(0.0) / sizes.row) as usize;
-        let rows = count.clamp(1, ROWS + more) as f32;
+        let strips = usize::from(shown.visit.is_some()) + usize::from(shown.notice.is_some());
+        let room = cx.window_size().1 - REST - STRIP * strips as f32;
+        let most = ((room / sizes.row) as usize).clamp(3, ROWS + more);
+        self.timeline.len().clamp(1, most) as f32
+    }
+
+    fn list(&self, shown: &Shown, rows: f32, cx: &ViewCx) -> View {
+        let sizes = &cx.look().size.history;
+        let count = self.timeline.len();
         let list = if count == 0 {
             column([label("history.empty", shown.empty.as_str()).soft()])
                 .paddings(5.0, 8.0, 5.0, 8.0)
@@ -193,12 +213,23 @@ impl Control for Rail {
     }
 }
 
-/// What is known about the version that is picked, and the way there.
-fn about(shown: &Shown) -> View {
+/// What is known about the version that is picked, and the way there. There is room for so many lines.
+fn about(shown: &Shown, lines: f32) -> View {
+    // Where going leads comes before all that the version once changed: without scrolling, a small window names less of
+    // that.
+    let way = 2.5 + shown.also.len() as f32 + f32::from(u8::from(shown.older.is_some()));
+    let all = shown.changed.len();
+    let room = (lines - way).max(1.0) as usize;
+    let named = match all > room || shown.more > 0 {
+        true => all.min(room.saturating_sub(1).max(1)),
+        false => all,
+    };
+    let more = shown.more + all - named;
     let mut words = Vec::new();
-    words.extend(shown.changed.iter().map(|text| paragraph(text.as_str())));
-    if shown.more > 0 {
-        words.push(text(format!("and {} more", shown.more)).soft());
+    let changed = shown.changed.iter().take(named);
+    words.extend(changed.map(|text| paragraph(text.as_str())));
+    if more > 0 {
+        words.push(text(format!("and {more} more")).soft());
     }
     let mut way = Vec::new();
     if !shown.sentence.is_empty() {
@@ -228,7 +259,8 @@ fn about(shown: &Shown) -> View {
         .gap(8.0)
         .align(Align::Baseline)
         .rigid(),
-        scroll_if_needed(shown, column(words)),
+        // Nothing that a version does is ever cut off without a sign.
+        scroll("history.about", column(words)).bar_when_needed(),
         buttons([
             button("history.show-diff", "Show diff").enabled(shown.can_show_diff),
             button("history.go", "Go to this version")
@@ -239,16 +271,6 @@ fn about(shown: &Shown) -> View {
     .gap(3.0)
     .paddings(12.0, 12.0, 11.0, 12.0)
     .grow()
-}
-
-/// A scroll bar only where the words may not fit. Nothing that a version does is ever cut off.
-fn scroll_if_needed(shown: &Shown, words: View) -> View {
-    let lines = shown.changed.len() + shown.also.len() + shown.sentence.len() / 70;
-    if lines > 6 {
-        scroll("history.about", words)
-    } else {
-        words.clip().grow()
-    }
 }
 
 impl App for History {

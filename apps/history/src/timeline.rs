@@ -4,9 +4,9 @@
 //! answers with what it wants done.
 
 use crate::going::{going, older};
-use doma_bus::types::{Reach, Status, Version, Visit};
+use doma_bus::types::{PendingState, Reach, Status, Version, Visit};
 use doma_profile::{Difference, Setup};
-use doma_tray::alert::{self, Alert, Choice};
+use doma_tray::alert::{self, Alert, Choice, Next};
 use doma_tray::diff;
 use doma_tray::service::{Ask, Call, Code, Failure, Heard, Reply, Service, Signal, needs_restart};
 use doma_tray::words::{count, day, day_and_time, plain, title};
@@ -129,6 +129,14 @@ struct Diff {
     text: Option<Result<String, String>>,
 }
 
+/// Somewhere to go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Way {
+    To(String),
+    /// Where the visit began.
+    Back,
+}
+
 #[derive(Debug, Default)]
 pub struct Timeline {
     service: Service,
@@ -145,6 +153,13 @@ pub struct Timeline {
     facts: BTreeMap<String, Facts>,
     /// Where the owner is going.
     to: Option<String>,
+    /// This way needs a restart, and the owner is asked about that. Nothing has changed yet.
+    planned: Option<Way>,
+    /// The owner has agreed to a restart. It follows as soon as the version is in place.
+    then_restart: bool,
+    /// Where the desktop was before it went to a version that turned out to need a restart. Whoever doesn't want one now
+    /// stays there.
+    before: Option<Way>,
     diff: Option<Diff>,
     alert: Option<Alert>,
 }
@@ -233,7 +248,10 @@ impl Timeline {
             Action::Choose(choice) => self.choose(choice, &mut asks),
             Action::Close(Window::Main) => {}
             Action::Close(Window::Diff) => self.diff = None,
-            Action::Close(Window::Alert) => self.alert = None,
+            Action::Close(Window::Alert) => {
+                self.alert = None;
+                self.stay(&mut asks);
+            }
             Action::Again => {
                 self.trouble = None;
                 self.refresh(&mut asks);
@@ -322,22 +340,30 @@ impl Timeline {
         self.service.busy(mine) || self.service.under_way("visit").is_some()
     }
 
+    /// Only once the window says what going there would change.
     fn can_go(&self) -> bool {
         let picked = self.picked_at();
-        let refused = picked
+        let known = picked
             .and_then(|at| self.facts.get(&self.versions()[at].id))
-            .and_then(|facts| facts.visit.as_ref()?.as_ref().err())
-            .is_some_and(|f| {
+            .and_then(|facts| facts.visit.as_ref());
+        let possible = known.is_some_and(|visit| {
+            !visit.as_ref().is_err_and(|failure| {
                 matches!(
-                    f.code,
+                    failure.code,
                     Code::InvalidProfile | Code::NewerSchema | Code::NotFound
                 )
-            });
-        self.reachable()
-            && !self.travelling()
-            && !refused
-            && picked.is_some()
-            && picked != self.here()
+            })
+        });
+        self.reachable() && !self.travelling() && possible && picked != self.here()
+    }
+
+    /// How far away a version is, as far as anybody knows.
+    fn reach_of(&self, version: &Version) -> Reach {
+        let facts = self.facts.get(&version.id).filter(|facts| !facts.old);
+        match facts.and_then(|facts| facts.visit.as_ref()) {
+            Some(Ok(visit)) => visit.version.reach,
+            _ => version.reach,
+        }
     }
 
     /// The oldest version has none before it to compare with.
@@ -390,17 +416,76 @@ impl Timeline {
         if self.travelling() || !self.reachable() {
             return;
         }
-        let Some(id) = self.versions().get(at).map(|version| version.id.clone()) else {
+        let Some(version) = self.versions().get(at) else {
             return;
         };
-        self.to = Some(id.clone());
-        asks.push(self.service.call(Call::Visit(id)));
+        let way = Way::To(version.id.clone());
+        match self.reach_of(version) {
+            Reach::Restart => self.plan(way),
+            _ => self.leave(way, asks),
+        }
     }
 
     fn end_visit(&mut self, asks: &mut Vec<Ask>) {
-        if self.visiting().is_some() && !self.travelling() && self.reachable() {
-            self.to = None;
-            asks.push(self.service.call(Call::EndVisit));
+        if self.visiting().is_none() || self.travelling() || !self.reachable() {
+            return;
+        }
+        // A visit begins at the newest version. What wasn't committed is one, too.
+        match self.versions().first().map(|newest| self.reach_of(newest)) {
+            Some(Reach::Restart) => self.plan(Way::Back),
+            _ => self.leave(Way::Back, asks),
+        }
+    }
+
+    /// Asks before anything changes, because no version is ever half there.
+    fn plan(&mut self, way: Way) {
+        let text = match &way {
+            Way::To(id) => format!("“{}” starts after a restart.", self.title_of(id)),
+            Way::Back => "You are back after a restart.".into(),
+        };
+        self.alert = Some(Alert::restart(text));
+        self.planned = Some(way);
+    }
+
+    fn leave(&mut self, way: Way, asks: &mut Vec<Ask>) {
+        self.planned = None;
+        let from = self.visiting().map(|version| version.id.clone());
+        self.before = Some(from.map_or(Way::Back, Way::To));
+        let call = match way {
+            Way::To(id) => {
+                self.to = Some(id.clone());
+                Call::Visit(id)
+            }
+            Way::Back => {
+                self.to = None;
+                Call::EndVisit
+            }
+        };
+        asks.push(self.service.call(call));
+    }
+
+    /// The owner doesn't want to restart now. Then everything is as it was.
+    fn stay(&mut self, asks: &mut Vec<Ask>) {
+        self.planned = None;
+        self.then_restart = false;
+        let Some(before) = self.before.take() else {
+            return;
+        };
+        // Somebody else can have ended the visit, such as a click in Your changes.
+        let asking = self.again || self.service.busy(|call| *call == Call::Status);
+        if (self.visiting().is_some() || asking) && !self.travelling() {
+            self.leave(before, asks);
+        }
+    }
+
+    /// Nothing is in the way of a restart. What it is for comes first.
+    fn restart(&mut self, asks: &mut Vec<Ask>) {
+        match self.planned.take() {
+            Some(way) => {
+                self.then_restart = true;
+                self.leave(way, asks);
+            }
+            None => asks.push(self.service.call(Call::Restart { anyway: false })),
         }
     }
 
@@ -416,14 +501,14 @@ impl Timeline {
         self.alert = None;
         match choice {
             Choice::Restart => alert::begin_restart(&mut self.service, asks),
-            Choice::RestartKnowing => asks.push(self.service.call(Call::Restart { anyway: false })),
+            Choice::RestartKnowing => self.restart(asks),
             Choice::RestartAnyway => asks.push(self.service.call(Call::Restart { anyway: true })),
-            Choice::ShowInFiles => asks.push(self.service.call(Call::OpenApp("files", Vec::new()))),
-            Choice::Nothing
-            | Choice::GetChanges
-            | Choice::PushAnyway
-            | Choice::Return
-            | Choice::GitSettings => {}
+            Choice::ShowInFiles => {
+                asks.push(self.service.call(Call::OpenApp("files", Vec::new())));
+                self.stay(asks);
+            }
+            Choice::Nothing => self.stay(asks),
+            Choice::GetChanges | Choice::PushAnyway | Choice::Return | Choice::GitSettings => {}
         }
     }
 
@@ -435,9 +520,16 @@ impl Timeline {
         {
             self.trouble = Some(failure.clone());
         }
-        if let Some(alert) = alert::go_on_restarting(&mut self.service, asks, &call, &result) {
-            self.alert = Some(alert);
-            return;
+        match alert::go_on_restarting(&call, &result) {
+            Some(Next::Ask(alert)) => {
+                self.alert = Some(alert);
+                return;
+            }
+            Some(Next::Restart) => {
+                self.restart(asks);
+                return;
+            }
+            None => {}
         }
         match (call, result) {
             (Call::Versions, result) => {
@@ -506,6 +598,7 @@ impl Timeline {
                 }
                 Err(failure) => self.failed("Keep this version", &failure, asks),
             },
+            (Call::Restart { .. }, Ok(_)) => self.before = None,
             (Call::OpenApp(..), Err(failure)) => self.failed("Files", &failure, asks),
             _ => {}
         }
@@ -529,18 +622,33 @@ impl Timeline {
         asks: &mut Vec<Ask>,
     ) {
         self.to = None;
+        let restarts = std::mem::take(&mut self.then_restart);
         match result {
             Ok(reply) => {
-                if matches!(&reply, Reply::Finished(result) if needs_restart(result.as_ref())) {
-                    self.alert = Some(Alert::restart(match &id {
-                        Some(id) => format!("“{}” starts after a restart.", self.title_of(id)),
-                        None => "You are back after a restart.".into(),
-                    }));
+                let needs =
+                    matches!(&reply, Reply::Finished(result) if needs_restart(result.as_ref()));
+                if !needs || id.is_none() {
+                    self.before = None;
+                }
+                if needs && restarts {
+                    asks.push(self.service.call(Call::Restart { anyway: false }));
+                } else if needs {
+                    // Only the build could tell. By now, the profile has moved.
+                    self.alert = Some(match &id {
+                        Some(id) => Alert::restart_with(
+                            format!("“{}” starts after a restart.", self.title_of(id)),
+                            "Only its settings are here already. If you don't restart now, you go back to where you were.",
+                        ),
+                        None => Alert::back_after_restart(),
+                    });
                 }
                 self.picked = id;
                 self.moved(asks);
             }
-            Err(failure) => self.failed(title, &failure, asks),
+            Err(failure) => {
+                self.before = None;
+                self.failed(title, &failure, asks);
+            }
         }
     }
 
@@ -676,7 +784,10 @@ impl Timeline {
             }
         }
         if version.current {
-            shown.sentence = "This is the version you are using.".into();
+            shown.sentence = match self.waits_for_restart() {
+                true => "This version starts after a restart.".into(),
+                false => "This is the version you are using.".into(),
+            };
             shown.soft = true;
             return;
         }
@@ -709,8 +820,21 @@ impl Timeline {
                     .collect::<Vec<_>>()
                     .join("\n");
             }
+            None if self.reachable() => {
+                shown.sentence = "Looking at what would change".into();
+                shown.soft = true;
+            }
             None => {}
         }
+    }
+
+    /// A part of the version on a visit isn't running yet.
+    fn waits_for_restart(&self) -> bool {
+        self.visiting().is_some()
+            && self.status.as_ref().is_some_and(|status| {
+                let mut pending = status.pending.iter();
+                pending.any(|pending| pending.state == PendingState::NeedsRestart)
+            })
     }
 
     pub fn diff_shown(&self, now: &ZonedDateTime) -> Option<DiffShown> {

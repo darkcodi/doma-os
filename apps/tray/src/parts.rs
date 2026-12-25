@@ -1,15 +1,28 @@
 //! Pieces of windows that Your changes, History and the confirmation prompt share.
 
 use crate::alert::{Alert, Button, Choice};
+use crate::words::{breakable, short};
 use doma_toolkit::*;
 
+/// The room that the two buttons of [`visit_bar`] and everything around them take from its words.
+const BESIDE_VISIT: f32 = 236.0;
+
+/// About how wide a letter is.
+const LETTER: f32 = 6.6;
+
 /// *You are looking at …*, with the two ways out. `app` begins the IDs: `tray.return` and `tray.keep`.
-pub fn visit_bar(app: &str, title: &str, enabled: bool) -> View {
-    let words = RichText::new().plain("You are looking at ").strong(title);
+pub fn visit_bar(app: &str, title: &str, enabled: bool, cx: &ViewCx) -> View {
+    const BEFORE: &str = "You are looking at ";
+    // Two lines are enough to know it by. Whoever wants all of it rests the pointer there.
+    let letters = ((cx.window_size().0 - BESIDE_VISIT).max(0.0) / LETTER) as usize * 2;
+    let shown = short(title, letters.saturating_sub(BEFORE.len()).max(12));
+    let words = RichText::new().plain(BEFORE).strong(&shown);
+    let cut = shown != title;
     row([
         row([rich(format!("{app}.visiting"), words)
             .wrapped()
             .value(title)
+            .when(cut, |view| view.tooltip(title))
             .surface(Part::VisitingLabel)])
         .grow(),
         button(format!("{app}.return"), "Return").enabled(enabled),
@@ -55,35 +68,41 @@ pub struct Item {
     pub strong: bool,
 }
 
-/// What would change, one line each. A few lines stand there as they are, and more of them scroll.
+/// So many changes are listed. Nobody reads more of them, and each one has to be laid out.
+const LISTED: usize = 300;
+
+/// What would change, one change after the other. A long one goes on in the next line, because it can be a command, and
+/// nobody should agree to one whose end is missing. What takes more room than `most` lines scrolls.
 pub fn lines(id: &str, name: &str, items: &[Item], most: usize, cx: &ViewCx) -> View {
     let look = cx.look();
     let side = look.size.list.item_padding;
-    let line = |at: usize| {
-        let item = &items[at];
-        row([text(item.text.as_str())
-            .when(item.strong, View::strong)
-            .grow()])
-        .paddings(0.0, side, 0.0, side)
-        .name(item.text.as_str())
-        .when(!item.key.is_empty(), |view| {
-            view.profile_key(item.key.as_str())
-        })
+    // A single line is as high as in any other list.
+    let above = 3.0;
+    let line = |words: View| {
+        row([words.grow()])
+            .min_height(look.size.row)
+            .paddings(above, side, above, side)
+            .role(Kit::ListItem)
+            .rigid()
     };
-    let few = items.len() <= most;
-    let list = if few {
-        let lines = (0..items.len()).map(|at| line(at).height(look.size.row).role(Kit::ListItem));
-        column(lines)
-            .id(id)
-            .name(name)
-            .role(Kit::List)
-            .paddings(4.0, 0.0, 4.0, 0.0)
-    } else {
-        List::new(id, items.len()).name(name).show(cx, line)
-    };
+    let shown = items.iter().take(LISTED).map(|item| {
+        line(paragraph(breakable(&item.text)).when(item.strong, View::strong))
+            .name(item.text.as_str())
+            .when(!item.key.is_empty(), |view| {
+                view.profile_key(item.key.as_str())
+            })
+    });
+    let left_out = items.len().saturating_sub(LISTED);
+    let more = (left_out > 0).then(|| line(text(format!("and {left_out} more")).strong()));
     // The design leaves 4 pixels above and below the lines, beside the border.
-    let height = items.len().min(most) as f32 * look.size.row + if few { 10.0 } else { 2.0 };
-    list.surface(Part::Sunk).height(height).share(0.0).rigid()
+    scroll(id, column(shown.chain(more)).paddings(4.0, 0.0, 4.0, 0.0))
+        .name(name)
+        .role(Kit::List)
+        .bar_when_needed()
+        .surface(Part::Sunk)
+        .max_height(most as f32 * look.size.row + 10.0)
+        .share(0.0)
+        .rigid()
 }
 
 /// The icon of an app, by its name in nixpkgs: `signal-desktop` has the one of Signal.

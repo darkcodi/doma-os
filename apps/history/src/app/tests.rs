@@ -211,3 +211,54 @@ fn it_comes_back_after_a_restart() {
     app.activate_window("main");
     assert_eq!(app.node("history.title").name, "System update");
 }
+
+const LINE_OF_TEXT: f64 = 16.0;
+
+#[test]
+fn what_a_version_does_is_never_cut_off() {
+    let mut world = World::studio();
+    // Many versions, and one that changes a lot.
+    for at in 0..4 {
+        let mut more = world.versions[5].clone();
+        more.version.id = format!("{at}").repeat(40);
+        world.versions.insert(5, more);
+        world.pushed += 1;
+    }
+    let newest = &mut world.versions[0].setups;
+    for setup in newest.computers.values_mut().chain([&mut newest.common]) {
+        let apps = ["gimp", "inkscape", "krita", "darktable", "audacity"];
+        setup.software.apps.extend(apps.map(String::from));
+    }
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    app.click("history.back");
+    app.wait_until("the visit", |app| app.has("history.return"));
+    app.wait();
+    app.click("history.version.1");
+    app.wait();
+    let effect = app.node("history.effect").name;
+    assert!(effect.contains("brings back"), "{effect}");
+    for (width, height) in [app.size_of("main"), (408.0, 296.0)] {
+        app.resize("main", width, height);
+        app.settle();
+        picture(&mut app, &format!("history-{height}"));
+        let bottom = |app: &Harness<History>, id: &str| {
+            let place = app.node(id).bounds;
+            place.y + place.height
+        };
+        let about = app.node("history.about").bounds;
+        assert!(about.height >= 48.0, "room for three lines: {about:?}");
+        assert!(bottom(&app, "history.go") <= f64::from(height));
+        let first = app.node("history.effect").bounds;
+        assert!(
+            first.y + LINE_OF_TEXT <= about.y + about.height,
+            "what going there does shows without scrolling"
+        );
+        // The end of it is there for whoever scrolls.
+        app.scroll("history.about", 1000.0);
+        assert!(
+            bottom(&app, "history.effect") <= bottom(&app, "history.about") + 1.0,
+            "at {width} × {height}"
+        );
+    }
+}
