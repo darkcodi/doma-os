@@ -191,16 +191,16 @@ text = "body"
 like = "well"
 border = { start = "#4e1238", end = "#c983ae" }
 
-# Tabs. The tab in front of its stack has no line at the bottom: it opens into the frame
+# Tabs. The tab in front of its stack covers the top line of the frame, and has no dark line there: it opens into it
 [surface.tab]
-border = { top = "@edge-idle", left = "@edge-idle", right = "@edge-idle" }
+border = { top = "@edge-idle", left = "@edge-idle", right = "@edge-idle", bottom = "@tab-idle" }
 fill = "@tab-idle"
 inner = { start = "#fbfaf7", right = "#c4bfb4" }
 ink = "@ink-idle"
 text = "tab"
 [surface.tab-front]
 like = "tab"
-border = { top = "@edge", left = "@edge", right = "@edge" }
+border = { top = "@edge", left = "@edge", right = "@edge", bottom = "#ffd747" }
 fill = { down = [["#ffd849", 0.0], ["@tab", 0.6]] }
 inner = { start = "@tab-light", right = "@tab-shade" }
 ink = "@ink"

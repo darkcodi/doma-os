@@ -64,6 +64,17 @@ pub struct TextStyle {
     pub even_digits: bool,
 }
 
+impl TextStyle {
+    /// How far below the top of its line the text stands, in whole physical pixels. `ascent` and `descent` are how far
+    /// the font reaches above and below that, in parts of its size. This is the rule of the browser that shows the
+    /// design, so text in Doma is as high as there.
+    pub fn baseline(&self, ascent: f32, descent: f32, scale: f32) -> f32 {
+        let (above, below) = ((ascent * self.size).round(), (descent * self.size).round());
+        let baseline = ((self.line - above - below) / 2.0 + above).floor();
+        (baseline * scale).round()
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TextTable {

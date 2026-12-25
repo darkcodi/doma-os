@@ -125,7 +125,7 @@ fn surfaces_take_over_from_others() {
     let front = look.surface(Part::TabFront, State::Rest);
     assert_eq!(
         (front.border.bottom, front.border.top),
-        (None, Some(color("#55514a")))
+        (Some(color("#ffd747")), Some(color("#55514a")))
     );
     assert_eq!(front.fill.at(0.0), color("#ffd849"));
     assert_eq!(front.fill.at(1.0), look.color(Paint::Tab));
@@ -474,4 +474,45 @@ fn a_program_hears_of_changes_and_of_nothing_else() {
     waits("moved into place", true);
     fs::write(folder.path().join("icons/home.svg"), "<svg/>").expect("written");
     waits("a new drawing", true);
+}
+
+/// Where the browser that shows the design puts text in its line.
+#[test]
+fn text_stands_where_the_design_has_it() {
+    let look = Look::built_in();
+    // Both families of the design reach this far above and below the baseline, in parts of their size.
+    let (up, down) = (1.025, 0.275);
+    let design = [
+        (Type::Body, 12.0),
+        (Type::Small, 12.0),
+        (Type::SmallStrong, 11.0),
+        (Type::Header, 13.0),
+        (Type::Key, 11.0),
+        (Type::Badge, 11.0),
+        (Type::DeskbarMenu, 13.0),
+        (Type::Title, 16.0),
+        (Type::Welcome, 17.0),
+        (Type::About, 19.0),
+        (Type::ScreenNumber, 16.0),
+        (Type::ScreenName, 12.0),
+        (Type::CoverClock, 53.0),
+        (Type::CoverDate, 15.0),
+        (Type::Editor, 14.0),
+        (Type::Mono, 12.0),
+        (Type::Diff, 13.0),
+        (Type::Sum, 13.0),
+    ];
+    for (style, baseline) in design {
+        assert_eq!(
+            look.text(style).baseline(up, down, 1.0),
+            baseline,
+            "{}",
+            style.name()
+        );
+    }
+    let body = look.text(Type::Body);
+    assert_eq!(
+        (body.baseline(up, down, 1.5), body.baseline(up, down, 2.0)),
+        (18.0, 24.0)
+    );
 }
