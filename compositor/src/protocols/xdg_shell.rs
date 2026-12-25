@@ -15,7 +15,6 @@ use smithay::{
     wayland::{
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-            dialog::{ToplevelDialogHint, XdgDialogHandler},
         },
         xdg_toplevel_tag::XdgToplevelTagHandler,
     },
@@ -146,12 +145,6 @@ impl XdgShellHandler for State {
 
     fn popup_destroyed(&mut self, _: PopupSurface) {
         self.popup_closed();
-    }
-}
-
-impl XdgDialogHandler for State {
-    fn dialog_hint_changed(&mut self, toplevel: ToplevelSurface, hint: ToplevelDialogHint) {
-        self.app_sets_modal(toplevel.wl_surface(), hint == ToplevelDialogHint::Modal);
     }
 }
 

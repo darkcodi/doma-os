@@ -8,6 +8,7 @@
 pub mod compositor;
 pub mod cursor;
 pub mod decoration;
+mod dialog;
 pub mod output;
 pub mod presentation;
 pub mod scale;
@@ -30,7 +31,7 @@ use smithay::{
         selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
         shell::{
             kde::decoration::KdeDecorationState,
-            xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
+            xdg::{XdgShellState, decoration::XdgDecorationState},
         },
         shm::ShmState,
         single_pixel_buffer::SinglePixelBufferState,
@@ -49,7 +50,6 @@ pub struct Protocols {
     pub xdg_shell: XdgShellState,
     pub xdg_decoration: XdgDecorationState,
     pub kde_decoration: KdeDecorationState,
-    pub xdg_dialog: XdgDialogState,
     pub toplevel_tag: XdgToplevelTagManager,
     pub output_manager: OutputManagerState,
     pub data_device: DataDeviceState,
@@ -63,13 +63,13 @@ pub struct Protocols {
 
 impl Protocols {
     pub(crate) fn new(display: &DisplayHandle, clock: &Clock<Monotonic>) -> Self {
+        dialog::announce(display);
         Protocols {
             compositor: CompositorState::new_v6::<State>(display),
             shm: shm::announce(display),
             xdg_shell: xdg_shell::announce(display),
             xdg_decoration: XdgDecorationState::new::<State>(display),
             kde_decoration: decoration::announce(display),
-            xdg_dialog: XdgDialogState::new::<State>(display),
             toplevel_tag: XdgToplevelTagManager::new::<State>(display),
             output_manager: OutputManagerState::new_with_xdg_output::<State>(display),
             data_device: DataDeviceState::new::<State>(display),
