@@ -5,7 +5,7 @@ use doma_profile_service::bus::{Interface, speak};
 use doma_profile_service::error::{Failure, Result};
 use doma_profile_service::places::Places;
 use doma_profile_service::service::Service;
-use doma_profile_service::{arrivals, folders, included, watch};
+use doma_profile_service::{arrivals, folders, included, upkeep, watch};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -14,12 +14,22 @@ use std::sync::Arc;
 #[derive(Parser)]
 #[command(version)]
 struct Line {
+    #[command(subcommand)]
+    work: Option<Work>,
     /// The system that is running.
     #[arg(long, default_value = "/run/current-system")]
     system: PathBuf,
     /// The file that says who owns this computer.
     #[arg(long, default_value = "/etc/doma/system.json")]
     about: PathBuf,
+}
+
+/// What the service has other processes of its own for.
+#[derive(clap::Subcommand)]
+enum Work {
+    /// Writes a picture as PNG, no larger than a display.
+    #[command(hide = true)]
+    ShrinkPicture { from: PathBuf, to: PathBuf },
 }
 
 fn main() -> ExitCode {
@@ -32,7 +42,11 @@ fn main() -> ExitCode {
         .without_time()
         .with_ansi(false)
         .init();
-    match serve(line) {
+    let done = match &line.work {
+        Some(Work::ShrinkPicture { from, to }) => upkeep::shrink(from, to),
+        None => serve(line),
+    };
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             eprintln!("{failure}");
@@ -77,6 +91,7 @@ fn serve(line: Line) -> Result<()> {
             }
         });
         tokio::spawn(arrivals::follow(Arc::clone(&service)));
+        tokio::spawn(upkeep::follow(Arc::clone(&service)));
         let watching = tokio::spawn(watch::follow(Arc::clone(&service)));
         tokio::spawn(async move {
             if let Ok(Err(failure)) = watching.await {

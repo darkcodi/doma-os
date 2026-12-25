@@ -451,6 +451,9 @@ pub struct Activation {
     pub wait: Arc<Mutex<Option<Arc<Notify>>>>,
     pub fails: Arc<Mutex<Option<String>>>,
     pub switch_fails: Arc<Mutex<Option<String>>>,
+    /// The days of each call to clear away old versions.
+    pub tidied: Arc<Mutex<Vec<u32>>>,
+    pub changed: Arc<Notify>,
     pub needs_restart: Arc<Mutex<bool>>,
     prepared: Arc<Mutex<Vec<types::Prepared>>>,
     generations: Arc<Mutex<Vec<types::Generation>>>,
@@ -544,6 +547,12 @@ impl Activation {
 
     async fn generations(&self) -> String {
         serde_json::to_string(&*self.generations.lock().unwrap()).unwrap()
+    }
+
+    async fn tidy(&self, days: u32) -> u32 {
+        self.tidied.lock().unwrap().push(days);
+        self.changed.notify_one();
+        0
     }
 
     async fn go_to(&self, generation: u64, when: String) {

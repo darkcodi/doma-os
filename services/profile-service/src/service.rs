@@ -94,6 +94,8 @@ pub struct Service {
     visiting: Mutex<Known<Option<Version>>>,
     /// Rings when other files belong to the profile than before.
     pub(crate) files_changed: Notify,
+    /// Rings when any setting has changed.
+    pub(crate) settings_changed: Notify,
     /// Rings when the folder helper may have another list than the profile.
     pub(crate) folders_changed: Notify,
 }
@@ -225,6 +227,7 @@ impl Service {
             repository: Mutex::default(),
             visiting: Mutex::new(Known::NotYet),
             files_changed: Notify::new(),
+            settings_changed: Notify::new(),
             folders_changed: Notify::new(),
         };
         (Arc::new(service), news)
@@ -388,6 +391,11 @@ impl Service {
         let _ = self.session.set(bus.clone());
     }
 
+    /// Whether this is the owner's service. A `doma` command that works without it uses the same code.
+    pub fn is_on_the_bus(&self) -> bool {
+        self.session.get().is_some()
+    }
+
     /// The owner's session bus.
     pub fn session_bus(&self) -> Result<&zbus::Connection> {
         let bus = self.session.get();
@@ -517,6 +525,7 @@ impl Writer<'_> {
             }) {
                 service.folders_changed.notify_one();
             }
+            service.settings_changed.notify_one();
             service.tell(News::Changed(keys));
         }
         if news {

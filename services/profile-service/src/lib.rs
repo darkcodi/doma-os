@@ -13,6 +13,7 @@
 //! | [`builds`] | Building and activating, with the activation helper |
 //! | [`visits`] | History: the timeline, going to a version and back |
 //! | [`arrivals`] | **Get changes** from the owner's other computers |
+//! | [`upkeep`] | The copy for the greeter, and clearing old versions away |
 //! | [`others`] | Everything with other people and computers: open, try, use, share, secrets, updates |
 //!
 //! **Threads.** The bus runs on one thread and never waits for a disk. Whatever reads or writes files, runs Git or
@@ -33,6 +34,7 @@ pub mod others;
 pub mod own;
 pub mod places;
 pub mod service;
+pub mod upkeep;
 pub mod visits;
 pub mod watch;
 
