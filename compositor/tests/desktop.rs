@@ -1,0 +1,1886 @@
+//! What the Deskbar, Search, the lock screen and the session manager rely on: a place on the desktop, a session that stays
+//! covered, the lines of `desktop.sock`, and windows that come back in the next compositor.
+
+mod common;
+
+use std::{
+    fs::File,
+    io::{BufRead, BufReader, Write},
+    os::{
+        fd::{AsRawFd, OwnedFd},
+        unix::net::UnixListener,
+    },
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    time::{Duration, Instant},
+};
+
+use common::{
+    app::{App, Notes, Seen},
+    part::{Anchor, Layer, Part, Spot, lock_finished, locked},
+    *,
+};
+use doma_compositor::{
+    decor::{Bare, Decor, Dress, Paint},
+    options::{Listen, Options},
+    seat::LEFT,
+    wm::{Frame, StackId},
+};
+use doma_desktop::{
+    Client, ClientEvent, Command as MenuLine, Commands, LockState, Refusal, Shortcut, ToCompositor,
+    ToProgram, Topic, WindowAction, code,
+};
+use doma_screens::protocol::Window;
+use rustix::{
+    io::{FdFlags, fcntl_setfd},
+    process::{Pid, Signal, kill_process},
+};
+use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_protocols::xdg::toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::{
+    Event as TagEvent, XdgToplevelTagManagerV1,
+};
+
+const DISPLAY: &str = "HEADLESS-1";
+
+/// Long enough for a line that shouldn't come to arrive.
+const MOMENT: Duration = Duration::from_millis(150);
+
+fn start(displays: &[&str]) -> Session {
+    start_with(displays, |_| {})
+}
+
+/// A session whose desktop.sock is open, and that takes this test for the session manager.
+fn start_with(displays: &[&str], change: impl FnOnce(&mut Options)) -> Session {
+    let folder = tempfile::tempdir().unwrap().keep();
+    let session = Session::with(displays, |options| {
+        options.desktop = Listen::At(folder.join("desktop.sock"));
+        change(options);
+    });
+    session.call(|state| state.desktop.trust(std::process::id()));
+    session
+}
+
+/// A program of Doma, on its end of desktop.sock.
+struct Desk {
+    client: Client,
+    lines: Vec<ToProgram>,
+    gone: bool,
+}
+
+impl Desk {
+    fn connect(path: &Path, app: &str) -> Desk {
+        let client = Client::connect_to(path, app, "test").expect("desktop.sock");
+        Desk {
+            client,
+            lines: Vec::new(),
+            gone: false,
+        }
+    }
+
+    fn of(session: &Session, app: &str) -> Desk {
+        let path = session.call(|state| state.desktop.path().expect("a socket").to_owned());
+        Desk::connect(&path, app)
+    }
+
+    /// Asks for these, and waits for the present state of the last one.
+    fn watch(&mut self, what: &[Topic]) {
+        self.client.send(&ToCompositor::Watch {
+            what: what.to_vec(),
+        });
+        self.sync();
+    }
+
+    /// Whether anything came in time.
+    fn read(&mut self, until: Instant) -> bool {
+        if self.gone || !readable(&self.client, until) {
+            return false;
+        }
+        for event in self.client.dispatch() {
+            match event {
+                ClientEvent::Line(line) => self.lines.push(line),
+                ClientEvent::Gone => self.gone = true,
+            }
+        }
+        true
+    }
+
+    #[track_caller]
+    fn until<T>(&mut self, what: &str, look: impl Fn(&ToProgram) -> Option<T>) -> T {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            if let Some(found) = self.lines.iter().find_map(&look) {
+                return found;
+            }
+            if !self.read(deadline) {
+                panic!("waited in vain until {what}. Lines: {:#?}", self.lines);
+            }
+        }
+    }
+
+    #[track_caller]
+    fn answer(&mut self, request: u64) -> Result<serde_json::Value, Refusal> {
+        self.until("there is an answer", |line| match line {
+            ToProgram::Done(done) if done.request == request => Some(done.clone().into_result()),
+            _ => None,
+        })
+    }
+
+    /// Everything sent before was read, and all lines about it are here.
+    #[track_caller]
+    fn sync(&mut self) {
+        let request = self
+            .client
+            .ask(|request| ToCompositor::Commands { request, id: 0 });
+        assert_eq!(self.answer(request).unwrap_err().code, code::NOT_FOUND);
+    }
+
+    fn take(&mut self) -> Vec<ToProgram> {
+        std::mem::take(&mut self.lines)
+    }
+
+    /// The lock states that came, in order.
+    fn states(&self) -> Vec<LockState> {
+        let state = |line: &ToProgram| match line {
+            ToProgram::Lock { state } => Some(*state),
+            _ => None,
+        };
+        self.lines.iter().filter_map(state).collect()
+    }
+
+    #[track_caller]
+    fn until_state(&mut self, wanted: LockState) {
+        self.until("the session is in this state", |line| {
+            (*line == ToProgram::Lock { state: wanted }).then_some(())
+        });
+    }
+
+    /// The windows as this program knows them after all lines so far.
+    fn windows(&self) -> Vec<Window> {
+        let mut known: Vec<Window> = Vec::new();
+        for line in &self.lines {
+            match line {
+                ToProgram::Windows { list } => known = list.clone(),
+                ToProgram::WindowChanged { window } => {
+                    match known.iter_mut().find(|it| it.id == window.id) {
+                        Some(old) => *old = window.clone(),
+                        None => known.push(window.clone()),
+                    }
+                }
+                ToProgram::WindowClosed { id } => known.retain(|it| it.id != *id),
+                _ => {}
+            }
+        }
+        known
+    }
+
+    /// Waits until the window with this title is like that.
+    #[track_caller]
+    fn until_window(&mut self, title: &str, wanted: impl Fn(&Window) -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        while !self
+            .windows()
+            .iter()
+            .any(|it| it.title == title && wanted(it))
+        {
+            assert!(
+                self.read(deadline),
+                "{title} never got there: {:#?}",
+                self.windows()
+            );
+        }
+    }
+
+    #[track_caller]
+    fn window(&self, title: &str) -> Window {
+        let found = self.windows().into_iter().find(|it| it.title == title);
+        found.unwrap_or_else(|| panic!("{title} isn't in {:#?}", self.windows()))
+    }
+}
+
+/// Calls a window by the key its app has for it, as Doma's apps do.
+fn name_window(app: &mut App, title: &str, id: &str, key: &str) {
+    let tags: XdgToplevelTagManagerV1 = app.bind();
+    app.toplevel(title).set_app_id(id.into());
+    tags.set_toplevel_tag(app.toplevel(title), key.into());
+    app.roundtrip();
+}
+
+impl Dispatch<XdgToplevelTagManagerV1, ()> for Notes {
+    fn event(
+        _: &mut Self,
+        _: &XdgToplevelTagManagerV1,
+        _: TagEvent,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+fn pixel(session: &Session, x: i32, y: i32) -> [u8; 4] {
+    session
+        .picture(DISPLAY)
+        .pixel(x as u32, y as u32)
+        .expect("on the display")
+}
+
+/// Whether a display shows one color and nothing else but the pointer, as it was drawn and as it would be drawn again.
+#[track_caller]
+fn assert_plain(session: &Session, display: &str, color: [u8; 4]) {
+    session.rest();
+    let name = display.to_owned();
+    let pointer = session.call(move |state| {
+        let corner = state.displays.named(&name).unwrap().current_location();
+        state.seat.pointer_location() - corner.to_f64()
+    });
+    let near = |x: u32, y: u32| {
+        (f64::from(x) - pointer.x).abs() < 32.0 && (f64::from(y) - pointer.y).abs() < 32.0
+    };
+    for picture in [session.picture(display), session.panel(display)] {
+        for (x, y) in (0..picture.height).flat_map(|y| (0..picture.width).map(move |x| (x, y))) {
+            if !near(x, y) {
+                assert_eq!(picture.pixel(x, y), Some(color), "{display} at {x}, {y}");
+            }
+        }
+    }
+}
+
+fn overlay() -> Spot {
+    Spot::new(Layer::Overlay, (200, 100))
+}
+
+mod places {
+    use super::*;
+
+    #[test]
+    fn only_parts_of_the_desktop_see_the_private_protocols() {
+        let session = start(&["800x600"]);
+        let app = session.app();
+        let part = App::connect(&session.shell_socket());
+        for private in ["zwlr_layer_shell_v1", "ext_session_lock_manager_v1"] {
+            assert!(!app.has_global(private), "{private}");
+            assert!(part.has_global(private), "{private}");
+        }
+        assert!(part.has_global("xdg_wm_base"));
+    }
+
+    #[test]
+    fn a_bar_lies_over_windows_and_gets_clicks() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("Below", (800, 600), RED);
+        session.put("Below", 0, 0);
+        let mut bar = Part::connect(&session.shell_socket());
+        let corner = Anchor::Top | Anchor::Right;
+        bar.layer(
+            "deskbar",
+            Spot::new(Layer::Top, (120, 80)).at(corner),
+            GREEN,
+        );
+        assert_eq!(pixel(&session, 679, 40), RED);
+        assert_eq!(pixel(&session, 680, 0), GREEN);
+        assert_eq!(pixel(&session, 799, 79), GREEN);
+        assert_eq!(pixel(&session, 799, 80), RED);
+
+        app.take();
+        session.click(700.0, 10.0);
+        let at = (20.0, 10.0);
+        bar.until("the click arrives", |bar| {
+            bar.saw(&Seen::Button(LEFT, true))
+                && bar.saw(&Seen::PointerEnter {
+                    on: "deskbar".into(),
+                    at,
+                })
+        });
+        app.roundtrip();
+        assert!(!app.saw(&Seen::Button(LEFT, true)));
+
+        bar.close_layer("deskbar");
+        assert_eq!(pixel(&session, 799, 0), RED);
+    }
+
+    #[test]
+    fn a_zoomed_window_leaves_the_room_that_a_bar_keeps_free() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        let id = session.window("One");
+        session.call(move |state| state.zoom_window(id));
+        app.until("it fills the display", |app| app.size("One") == (800, 600));
+
+        let mut bar = Part::connect(&session.shell_socket());
+        let edge = Spot {
+            keeps_free: 40,
+            ..Spot::new(Layer::Top, (0, 40)).at(Anchor::Top | Anchor::Left | Anchor::Right)
+        };
+        bar.layer("deskbar", edge, GREEN);
+        assert_eq!(bar.asked_size("deskbar"), (800, 40));
+        app.until("it makes room", |app| app.size("One") == (800, 560));
+        assert_eq!(session.place("One"), (0, 40, 800, 560));
+        // A bar that crashes takes nothing with it.
+        drop(bar);
+        app.until("the room is back", |app| app.size("One") == (800, 600));
+    }
+
+    #[test]
+    fn search_has_the_keyboard_at_once_and_loses_it_to_a_click_elsewhere() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", 0, 0);
+        let mut search = Part::connect(&session.shell_socket());
+        search.layer("search", overlay().with_keys(), GREEN);
+        search.until("it has the keyboard", |search| {
+            search.saw(&Seen::KeyboardEnter("search".into()))
+        });
+        app.take();
+        session.tap(keys::A);
+        search.until("it gets the key", |search| {
+            search.saw(&Seen::Key(keys::A, true))
+        });
+        app.roundtrip();
+        assert!(!app.saw(&Seen::Key(keys::A, true)));
+
+        session.click(20.0, 20.0);
+        search.until("it knows that it should close", |search| {
+            search.saw(&Seen::KeyboardLeave("search".into()))
+        });
+        app.until("the window has the keyboard", |app| {
+            app.saw(&Seen::KeyboardEnter("One".into()))
+        });
+    }
+
+    #[test]
+    fn search_can_hide_and_come_back_as_the_same_surface() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        let mut search = Part::connect(&session.shell_socket());
+        let spot = overlay().with_keys();
+        search.layer("search", spot, GREEN);
+        app.take();
+        search.take();
+        search.hide("search");
+        app.until("the window has the keyboard again", |app| {
+            app.saw(&Seen::KeyboardEnter("One".into()))
+        });
+        assert_ne!(pixel(&session, 400, 300), GREEN);
+        let configured = |seen: &Seen| matches!(seen, Seen::Window { .. });
+        assert_eq!(search.count(configured), 0, "nobody asked for a size");
+
+        search.ask_again("search", spot);
+        assert_eq!(search.count(configured), 1);
+        search.fill("search", BLUE);
+        assert_eq!(pixel(&session, 400, 300), BLUE);
+        search.until("it has the keyboard again", |search| {
+            search.saw(&Seen::KeyboardEnter("search".into()))
+        });
+    }
+
+    #[test]
+    fn a_bar_takes_the_keyboard_only_after_a_click() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        let mut parts = Part::connect(&session.shell_socket());
+        let corner = Anchor::Top | Anchor::Right;
+        parts.layer(
+            "deskbar",
+            Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
+            GREEN,
+        );
+        parts.layer("notifications", Spot::new(Layer::Overlay, (100, 50)), BLUE);
+        parts.roundtrip();
+        assert_eq!(
+            parts.count(|seen| matches!(seen, Seen::KeyboardEnter(_))),
+            0
+        );
+        session.click(750.0, 10.0);
+        parts.until("the bar has the keyboard", |parts| {
+            parts.saw(&Seen::KeyboardEnter("deskbar".into()))
+        });
+        session.click(400.0, 300.0);
+        parts.roundtrip();
+        let entered = |seen: &Seen| *seen == Seen::KeyboardEnter("notifications".into());
+        assert_eq!(
+            parts.count(entered),
+            0,
+            "a notification never takes the keyboard"
+        );
+    }
+
+    #[test]
+    fn a_menu_of_the_deskbar_stays_on_the_display_and_closes_with_a_click_elsewhere() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", 0, 0);
+        let mut bar = Part::connect(&session.shell_socket());
+        let corner = Anchor::Bottom | Anchor::Right;
+        bar.layer(
+            "deskbar",
+            Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
+            GREEN,
+        );
+        session.click(750.0, 590.0);
+        bar.until("the click arrives", |bar| {
+            bar.saw(&Seen::Button(LEFT, false))
+        });
+        let serial = bar.notes.press;
+        let place = app::Place {
+            anchor: (0, 0, 100, 50),
+            size: (150, 200),
+            reactive: false,
+        };
+        bar.menu("menu", "deskbar", place, serial, BLUE);
+        // There is no room below the bar and to the right, so it opens above and moves over.
+        assert_eq!(pixel(&session, 650, 350), BLUE);
+        assert_eq!(pixel(&session, 799, 549), BLUE);
+        assert_eq!(pixel(&session, 799, 550), GREEN);
+        assert_ne!(pixel(&session, 649, 400), BLUE);
+        bar.take();
+        session.click(700.0, 400.0);
+        bar.until("the menu is clicked", |bar| {
+            bar.saw(&Seen::PointerEnter {
+                on: "menu".into(),
+                at: (50.0, 50.0),
+            }) && bar.saw(&Seen::Button(LEFT, true))
+        });
+        session.click(20.0, 20.0);
+        bar.until("the menu closes", |bar| {
+            bar.saw(&Seen::PopupDone("menu".into()))
+        });
+    }
+
+    #[test]
+    fn the_wallpaper_is_the_desktop() {
+        let session = start(&["800x600"]);
+        let mut desktop = Part::connect(&session.shell_socket());
+        let all = Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right;
+        desktop.layer(
+            "desktop",
+            Spot::new(Layer::Background, (0, 0)).at(all).with_keys(),
+            BLUE,
+        );
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", 0, 0);
+        assert_eq!(pixel(&session, 10, 10), RED);
+        assert_eq!(pixel(&session, 700, 500), BLUE);
+        let active = |session: &Session| session.call(|state| state.windows.wm.active());
+        assert!(active(&session).is_some());
+        session.click(700.0, 500.0);
+        assert_eq!(active(&session), None);
+        desktop.until("the icons have the keyboard", |desktop| {
+            desktop.saw(&Seen::KeyboardEnter("desktop".into()))
+        });
+        session.click(10.0, 10.0);
+        assert_eq!(active(&session), Some(session.window("One")));
+    }
+
+    #[test]
+    fn a_part_opens_on_the_display_that_is_in_use_or_the_one_it_asks_for() {
+        let session = start(&["800x600", "400x300"]);
+        let mut app = session.app();
+        app.window("One", (100, 100), RED);
+        session.put("One", 900, 50);
+        let mut parts = Part::connect(&session.shell_socket());
+        parts.layer("search", overlay(), GREEN);
+        let middle = |display: &str| session.picture(display).pixel(200, 150);
+        assert_eq!(middle("HEADLESS-2"), Some(GREEN));
+        parts.layer("first", overlay().on(0), BLUE);
+        assert_eq!(session.picture("HEADLESS-1").pixel(400, 300), Some(BLUE));
+
+        // Its display is unplugged.
+        parts.take();
+        session.call(|state| {
+            let mut displays = state.displays.described();
+            displays.pop();
+            state.set_displays(displays).unwrap();
+        });
+        parts.until("the part has to close", |parts| {
+            parts.saw(&Seen::CloseWindow("search".into()))
+        });
+        assert!(!parts.saw(&Seen::CloseWindow("first".into())));
+        // The one that it still knows is gone, and another one won't do.
+        parts.prepare_layer("late", overlay().on(1));
+        assert!(parts.saw(&Seen::CloseWindow("late".into())));
+    }
+}
+
+mod lock {
+    use super::*;
+
+    /// Two displays with windows, a bar and something open, and nothing of it black.
+    fn busy(change: impl FnOnce(&mut Options)) -> (Session, App, Part) {
+        let session = start_with(&["400x300", "300x200"], change);
+        let mut app = session.app();
+        app.window("Letter", (400, 300), RED);
+        app.window("Second", (300, 200), GREEN);
+        session.put("Letter", 0, 0);
+        session.put("Second", 400, 0);
+        let mut bar = Part::connect(&session.shell_socket());
+        bar.layer("deskbar", overlay().on(0).with_keys(), BLUE);
+        (session, app, bar)
+    }
+
+    fn covered(session: &Session) -> bool {
+        session.call(|state| state.is_covered())
+    }
+
+    #[test]
+    fn a_lock_screen_covers_everything_until_it_unlocks() {
+        let (session, mut app, mut bar) = busy(|_| {});
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Lock]);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock();
+        lock.until("the session is locked", |lock| lock.saw(&locked()));
+        // It hasn't drawn anything yet.
+        assert_plain(&session, "HEADLESS-1", BLACK);
+        assert_plain(&session, "HEADLESS-2", BLACK);
+        lock.cover("cover", 0, WHITE);
+        assert_eq!(lock.asked_size("cover"), (400, 300));
+        assert_plain(&session, "HEADLESS-1", WHITE);
+        assert_plain(&session, "HEADLESS-2", BLACK);
+
+        app.roundtrip();
+        app.take();
+        session.inputs([motion(50.0, 50.0), press(LEFT), release(LEFT)]);
+        session.tap(keys::A);
+        lock.until("it gets keys and clicks", |lock| {
+            lock.saw(&Seen::Key(keys::A, true)) && lock.saw(&Seen::Button(LEFT, true))
+        });
+        app.roundtrip();
+        let typed = |seen: &Seen| {
+            matches!(
+                seen,
+                Seen::Key(..) | Seen::Button(..) | Seen::PointerEnter { .. }
+            )
+        };
+        assert_eq!(app.count(typed), 0);
+
+        lock.unlock();
+        assert!(!covered(&session));
+        assert_eq!(pixel(&session, 10, 10), RED);
+        desk.sync();
+        use LockState::*;
+        assert_eq!(desk.states(), [Open, Covered, Locked, Open]);
+        // Whoever had the keyboard has it again.
+        bar.until("the keyboard is back", |bar| {
+            bar.count(|seen| *seen == Seen::KeyboardEnter("deskbar".into())) == 2
+        });
+    }
+
+    #[test]
+    fn the_lock_screen_hears_locked_only_once_nothing_else_shows() {
+        let (session, _app, _bar) = busy(|_| {});
+        session.rest();
+        let mut lock = Part::connect(&session.shell_socket());
+        let (tell, told) = std::sync::mpsc::channel();
+        session.call(move |state| {
+            state.observe(move |state, notice| {
+                // Whatever is on the panels when a covered frame arrives there.
+                if let doma_compositor::notice::Notice::Drew { .. } = notice {
+                    let _ = tell.send((state.is_covered(), state.is_cover_shown()));
+                }
+            });
+        });
+        lock.lock();
+        lock.until("the session is locked", |lock| lock.saw(&locked()));
+        assert!(session.call(|state| state.is_cover_shown()));
+        let seen: Vec<_> = told.try_iter().collect();
+        assert!(seen.iter().all(|(covered, _)| *covered), "{seen:?}");
+        assert!(seen.len() >= 2, "every display drew the cover: {seen:?}");
+    }
+
+    /// Acceptance test 21, as far as the compositor goes.
+    #[test]
+    fn locked_stays_locked_when_the_lock_screen_dies() {
+        let (session, mut app, _bar) = busy(|_| {});
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Lock]);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        assert_plain(&session, "HEADLESS-1", WHITE);
+        drop(lock);
+        desk.until_state(LockState::Abandoned);
+        for display in ["HEADLESS-1", "HEADLESS-2"] {
+            assert_plain(&session, display, BLACK);
+        }
+        app.roundtrip();
+        app.take();
+        session.click(50.0, 50.0);
+        session.tap(keys::A);
+        session.inputs([key_down(keys::SUPER), key_up(keys::SUPER)]);
+        app.paint("Letter", GREEN);
+        assert_plain(&session, "HEADLESS-1", BLACK);
+        assert!(!app.saw(&Seen::Key(keys::A, true)));
+
+        // The next one takes over and lets the owner in.
+        let mut next = Part::connect(&session.shell_socket());
+        next.lock_and_cover(2, BLUE);
+        assert_plain(&session, "HEADLESS-2", BLUE);
+        next.unlock();
+        assert_eq!(pixel(&session, 10, 10), GREEN);
+        desk.sync();
+        use LockState::*;
+        assert_eq!(
+            desk.states(),
+            [Open, Covered, Locked, Abandoned, Covered, Locked, Open]
+        );
+    }
+
+    #[test]
+    fn one_that_dies_before_it_has_locked_leaves_the_session_covered() {
+        let (session, _app, _bar) = busy(|_| {});
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Lock]);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock();
+        drop(lock);
+        desk.until_state(LockState::Abandoned);
+        assert_plain(&session, "HEADLESS-1", BLACK);
+    }
+
+    #[test]
+    fn a_second_lock_screen_is_refused_and_opens_nothing() {
+        let (session, _app, _bar) = busy(|_| {});
+        let mut first = Part::connect(&session.shell_socket());
+        first.lock_and_cover(2, WHITE);
+        let mut second = Part::connect(&session.shell_socket());
+        second.lock();
+        second.until("it hears no", |second| second.saw(&lock_finished()));
+        assert!(!second.saw(&locked()));
+        second.give_up();
+        assert_plain(&session, "HEADLESS-1", WHITE);
+        // Unlocking what one hasn't locked ends the connection.
+        let mut third = Part::connect(&session.shell_socket());
+        third.lock();
+        third.until("it hears no", |third| third.saw(&lock_finished()));
+        let cheat = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| third.unlock()));
+        assert!(cheat.is_err(), "the compositor didn't mind");
+        assert_plain(&session, "HEADLESS-1", WHITE);
+        first.unlock();
+        assert!(!covered(&session));
+    }
+
+    #[test]
+    fn giving_up_returns_to_how_it_was_before() {
+        let (session, _app, _bar) = busy(|_| {});
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_give_up();
+        assert!(!covered(&session));
+
+        // An abandoned session doesn't open like that.
+        let mut crashed = Part::connect(&session.shell_socket());
+        crashed.lock_and_cover(2, WHITE);
+        drop(crashed);
+        session.until("the lock screen is gone", |notice| {
+            matches!(notice, doma_compositor::notice::Notice::ClientLeft { .. })
+        });
+        let mut trick = Part::connect(&session.shell_socket());
+        trick.lock_and_give_up();
+        assert!(covered(&session));
+        assert_plain(&session, "HEADLESS-1", BLACK);
+    }
+
+    #[test]
+    fn a_session_that_was_locked_shows_nothing_from_the_first_frame() {
+        let session = start_with(&["400x300"], |options| options.locked = true);
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Lock]);
+        assert_eq!(desk.states(), [LockState::Abandoned]);
+        let mut app = session.app();
+        app.window("Letter", (400, 300), RED);
+        assert_plain(&session, DISPLAY, BLACK);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(1, WHITE);
+        assert_plain(&session, DISPLAY, WHITE);
+        lock.unlock();
+        assert_eq!(pixel(&session, 200, 150), RED);
+    }
+
+    #[test]
+    fn the_session_manager_covers_before_there_is_a_lock_screen() {
+        let (session, _app, _bar) = busy(|_| {});
+        let mut desk = Desk::of(&session, "session");
+        // It hears the state also without watching.
+        let request = desk.client.ask(|request| ToCompositor::Lock { request });
+        desk.answer(request).unwrap();
+        assert_eq!(desk.states(), [LockState::Covered]);
+        assert_plain(&session, "HEADLESS-1", BLACK);
+        assert_plain(&session, "HEADLESS-2", BLACK);
+        let request = desk.client.ask(|request| ToCompositor::Lock { request });
+        desk.answer(request).unwrap();
+        assert_eq!(
+            desk.states(),
+            [LockState::Covered; 2],
+            "asked again, answered again"
+        );
+        // Whoever gives up now doesn't open it.
+        let mut trick = Part::connect(&session.shell_socket());
+        trick.lock_and_give_up();
+        assert!(covered(&session));
+    }
+
+    #[test]
+    fn a_display_that_comes_while_locked_is_covered_too() {
+        let (session, mut app, _bar) = busy(|_| {});
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        lock.take();
+        session.call(|state| {
+            let mut displays = state.displays.described();
+            displays[0].width = 640;
+            displays.push(doma_screens::protocol::Display {
+                name: "HEADLESS-3".into(),
+                x: 2000,
+                width: 200,
+                height: 100,
+                ..Default::default()
+            });
+            state.set_displays(displays).unwrap();
+        });
+        app.paint("Letter", GREEN);
+        lock.until("the cover grows with its display", |lock| {
+            lock.saw(&Seen::Window {
+                on: "cover 0".into(),
+                size: (640, 300),
+                states: Vec::new(),
+            })
+        });
+        assert_plain(&session, "HEADLESS-3", BLACK);
+        lock.fill("cover 0", BLUE);
+        assert_plain(&session, "HEADLESS-1", BLUE);
+        lock.unlock();
+    }
+
+    /// Runs in a process of its own, started by [`LockScreen`].
+    #[test]
+    #[ignore = "not a test: another one starts it as its lock screen"]
+    fn lock_screen_of_another_test() {
+        let Some(socket) = std::env::var_os("DOMA_TEST_LOCK") else {
+            return;
+        };
+        let mut orders = BufReader::new(std::io::stdin()).lines();
+        let mut lock = Part::connect(Path::new(&socket));
+        println!("@connected");
+        while let Some(Ok(order)) = orders.next() {
+            match order.as_str() {
+                "lock" => lock.lock(),
+                "wait" => {
+                    lock.until("there is an answer", |lock| {
+                        lock.saw(&locked()) || lock.saw(&lock_finished())
+                    });
+                    let locked = lock.saw(&locked());
+                    println!("{}", if locked { "@locked" } else { "@refused" });
+                }
+                "cover" => {
+                    lock.cover("cover", 0, WHITE);
+                    println!("@covered");
+                }
+                "unlock" => {
+                    lock.unlock();
+                    println!("@unlocked");
+                }
+                order => panic!("{order}?"),
+            }
+        }
+    }
+
+    /// A lock screen that is a process, so that it has a number and can be killed.
+    pub struct LockScreen {
+        child: Child,
+        orders: ChildStdin,
+        words: std::sync::mpsc::Receiver<String>,
+    }
+
+    impl LockScreen {
+        pub fn start(socket: &Path) -> LockScreen {
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "lock::lock_screen_of_another_test",
+                    "--exact",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("DOMA_TEST_LOCK", socket)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("another process");
+            let (tell, words) = std::sync::mpsc::channel();
+            let output = BufReader::new(child.stdout.take().unwrap());
+            std::thread::spawn(move || {
+                for line in output.lines().map_while(Result::ok) {
+                    // The words of the test runner can stand before it.
+                    if let Some((_, word)) = line.split_once('@') {
+                        let _ = tell.send(word.to_owned());
+                    }
+                }
+            });
+            let screen = LockScreen {
+                orders: child.stdin.take().unwrap(),
+                child,
+                words,
+            };
+            screen.says("connected");
+            screen
+        }
+
+        pub fn pid(&self) -> u32 {
+            self.child.id()
+        }
+
+        pub fn order(&mut self, order: &str) {
+            writeln!(self.orders, "{order}").expect("it listens");
+        }
+
+        #[track_caller]
+        pub fn says(&self, word: &str) {
+            let said = self.words.recv_timeout(PATIENCE);
+            assert_eq!(said.as_deref(), Ok(word));
+        }
+
+        pub fn kill(mut self) {
+            self.child.kill().unwrap();
+            self.child.wait().unwrap();
+        }
+    }
+
+    impl Drop for LockScreen {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    #[test]
+    fn only_the_process_that_the_session_manager_names_may_lock_and_unlock() {
+        let (session, _app, _bar) = busy(|_| {});
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Lock]);
+        let name = |desk: &mut Desk, pid: u32| {
+            desk.client.send(&ToCompositor::LockScreen { pid });
+            desk.sync();
+        };
+        let mut lock = LockScreen::start(&session.shell_socket());
+        name(&mut desk, lock.pid());
+        // This process is another one.
+        let mut stranger = Part::connect(&session.shell_socket());
+        stranger.lock();
+        stranger.roundtrip();
+        assert!(!covered(&session));
+        lock.order("lock");
+        lock.order("wait");
+        lock.says("locked");
+        stranger.until("the stranger hears no", |it| it.saw(&lock_finished()));
+        lock.order("cover");
+        lock.says("covered");
+        assert_plain(&session, "HEADLESS-1", WHITE);
+
+        // It is killed, and the session manager starts another one. That one can be faster than its name.
+        lock.kill();
+        desk.until_state(LockState::Abandoned);
+        assert_plain(&session, "HEADLESS-1", BLACK);
+        let mut next = LockScreen::start(&session.shell_socket());
+        next.order("lock");
+        let mut stranger = Part::connect(&session.shell_socket());
+        stranger.lock();
+        stranger.roundtrip();
+        assert!(!stranger.saw(&locked()));
+        name(&mut desk, next.pid());
+        next.order("wait");
+        next.says("locked");
+        next.order("unlock");
+        next.says("unlocked");
+        assert!(!covered(&session));
+    }
+
+    #[test]
+    fn the_lock_screen_takes_over_from_another_program_that_locked() {
+        let (session, _app, _bar) = busy(|_| {});
+        let mut desk = Desk::of(&session, "session");
+        let mut by_hand = Part::connect(&session.shell_socket());
+        by_hand.lock_and_cover(2, WHITE);
+        // The session manager hears it, starts its own and says so.
+        let mut lock = LockScreen::start(&session.shell_socket());
+        desk.client
+            .send(&ToCompositor::LockScreen { pid: lock.pid() });
+        desk.sync();
+        assert_plain(&session, "HEADLESS-1", BLACK);
+        by_hand.until("it isn't the lock screen any more", |it| {
+            it.saw(&lock_finished())
+        });
+        // The protocol wants it to say this. It opens nothing.
+        by_hand.unlock();
+        assert!(covered(&session));
+        lock.order("lock");
+        lock.order("wait");
+        lock.says("locked");
+        lock.order("unlock");
+        lock.says("unlocked");
+        assert!(!covered(&session));
+    }
+}
+
+mod lines {
+    use super::*;
+
+    #[test]
+    fn a_program_is_welcomed_after_hello_and_cut_off_without() {
+        let session = start(&["400x300"]);
+        let mut desk = Desk::of(&session, "deskbar");
+        desk.until("it is welcome", |line| match line {
+            ToProgram::Welcome {
+                version: doma_desktop::VERSION,
+                ..
+            } => Some(()),
+            _ => None,
+        });
+        let path = session.call(|state| state.desktop.path().unwrap().to_owned());
+        let mut rude = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        rude.write_all(b"{\"type\":\"watch\",\"what\":[\"windows\"]}\n")
+            .unwrap();
+        rude.set_read_timeout(Some(PATIENCE)).unwrap();
+        assert_eq!(std::io::Read::read(&mut rude, &mut [0; 64]).unwrap(), 0);
+        // The others don't notice.
+        desk.sync();
+    }
+
+    #[test]
+    fn some_things_only_the_session_manager_may_ask_for() {
+        let session = start(&["400x300"]);
+        // The process that started this test, and not the test.
+        session.call(|state| state.desktop.trust(std::os::unix::process::parent_id()));
+        let mut desk = Desk::of(&session, "session");
+        let displays = Vec::new();
+        for question in [
+            Box::new(|request| ToCompositor::Lock { request }) as Box<dyn FnOnce(u64) -> _>,
+            Box::new(|request| ToCompositor::Token {
+                request,
+                app: "blender".into(),
+            }),
+            Box::new(|request| ToCompositor::SetDisplays { request, displays }),
+        ] {
+            let request = desk.client.ask(question);
+            assert_eq!(desk.answer(request).unwrap_err().code, code::DENIED);
+        }
+        desk.client.send(&ToCompositor::SetShortcuts {
+            list: vec![Shortcut {
+                id: "b".into(),
+                keys: "Super+B".into(),
+            }],
+        });
+        desk.watch(&[Topic::Shortcuts, Topic::Lock]);
+        session.inputs([
+            key_down(keys::SUPER),
+            key_down(keys::B),
+            key_up(keys::B),
+            key_up(keys::SUPER),
+        ]);
+        desk.sync();
+        assert!(
+            !desk
+                .lines
+                .iter()
+                .any(|line| matches!(line, ToProgram::Shortcut { .. }))
+        );
+        assert_eq!(desk.states(), [LockState::Open]);
+    }
+
+    #[test]
+    fn shortcuts_reach_the_session_manager_and_super_whoever_listens() {
+        let session = start(&["400x300"]);
+        let mut desk = Desk::of(&session, "session");
+        let list = [
+            ("Super+B", "Super+B"),
+            ("broken", "Super+NoSuchKey"),
+            ("lock", "Super+L"),
+        ];
+        desk.client.send(&ToCompositor::SetShortcuts {
+            list: list
+                .map(|(id, keys)| Shortcut {
+                    id: id.into(),
+                    keys: keys.into(),
+                })
+                .into(),
+        });
+        desk.watch(&[Topic::Shortcuts]);
+        let mut search = Desk::of(&session, "search");
+        search.watch(&[Topic::Super]);
+        search.take();
+        session.inputs([
+            key_down(keys::SUPER),
+            key_down(keys::B),
+            key_up(keys::B),
+            key_up(keys::SUPER),
+        ]);
+        desk.until("the shortcut arrives", |line| {
+            (*line
+                == ToProgram::Shortcut {
+                    id: "Super+B".into(),
+                })
+            .then_some(())
+        });
+        search.sync();
+        assert!(!search.lines.contains(&ToProgram::Super), "that was no tap");
+        session.tap(keys::SUPER);
+        search.until("the tap arrives", |line| {
+            (*line == ToProgram::Super).then_some(())
+        });
+
+        // Never while the session is covered.
+        search.take();
+        desk.take();
+        session.call(|state| state.cover());
+        session.tap(keys::SUPER);
+        session.inputs([
+            key_down(keys::SUPER),
+            key_down(keys::B),
+            key_up(keys::B),
+            key_up(keys::SUPER),
+        ]);
+        search.sync();
+        desk.sync();
+        assert!(!search.lines.contains(&ToProgram::Super));
+        assert!(
+            !desk
+                .lines
+                .iter()
+                .any(|line| matches!(line, ToProgram::Shortcut { .. }))
+        );
+    }
+
+    #[test]
+    fn a_tap_on_super_closes_a_menu_so_that_search_gets_the_keys() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", 0, 0);
+        session.click(10.0, 10.0);
+        app.until("the click arrives", |app| {
+            app.saw(&Seen::Button(LEFT, false))
+        });
+        let place = app::Place {
+            anchor: (0, 0, 10, 10),
+            size: (50, 50),
+            reactive: false,
+        };
+        let serial = app.notes.press;
+        app.popup("Menu", "One", place, GREEN, Some(serial));
+        let mut desk = Desk::of(&session, "search");
+        desk.watch(&[Topic::Super]);
+        session.tap(keys::SUPER);
+        app.until("the menu closes", |app| {
+            app.saw(&Seen::PopupDone("Menu".into()))
+        });
+        let mut search = Part::connect(&session.shell_socket());
+        search.layer("search", overlay().with_keys(), GREEN);
+        search.until("Search has the keyboard", |search| {
+            search.saw(&Seen::KeyboardEnter("search".into()))
+        });
+    }
+
+    #[test]
+    fn windows_come_as_a_list_and_then_as_changes() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        app.window("Two", (100, 100), GREEN);
+        session.put("One", 20, 30);
+        let mut bar = Desk::of(&session, "deskbar");
+        bar.watch(&[Topic::Windows, Topic::Workspaces]);
+        assert!(bar.lines.contains(&ToProgram::Workspaces {
+            current: 1,
+            count: 4
+        }));
+        let titles: Vec<_> = bar.windows().into_iter().map(|it| it.title).collect();
+        assert_eq!(titles, ["One", "Two"], "the oldest first");
+        let one = bar.window("One");
+        assert_eq!(
+            (one.bounds.x, one.bounds.y, one.bounds.width),
+            (20.0, 30.0, 300.0)
+        );
+        assert_eq!((one.workspace, one.active, one.visible), (1, false, true));
+        assert_eq!(one.pid, Some(std::process::id()));
+        assert!(bar.window("Two").active);
+        assert_eq!(one.stack, None);
+
+        app.window("Three", (100, 100), BLUE);
+        app.toplevel("Three").set_title("Drei".into());
+        app.roundtrip();
+        bar.sync();
+        assert!(bar.window("Drei").active);
+        assert!(!bar.window("Two").active);
+
+        // What didn't change isn't told again.
+        bar.take();
+        app.paint("One", GREEN);
+        bar.sync();
+        assert!(
+            !bar.lines
+                .iter()
+                .any(|line| matches!(line, ToProgram::WindowChanged { .. }))
+        );
+        app.close("Three");
+        bar.sync();
+        bar.until("a window closes", |line| match line {
+            ToProgram::WindowClosed { id } => Some(*id),
+            _ => None,
+        });
+    }
+
+    #[test]
+    fn a_window_that_is_dragged_is_told_once_it_is_let_go() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", 100, 100);
+        let mut bar = Desk::of(&session, "deskbar");
+        bar.watch(&[Topic::Windows]);
+        bar.take();
+        session.inputs([key_down(keys::SUPER), motion(150.0, 150.0), press(LEFT)]);
+        for step in 0..20 {
+            session.input(motion(160.0 + f64::from(step) * 10.0, 150.0));
+        }
+        assert_eq!(session.place("One").0, 300);
+        bar.sync();
+        let changes = |bar: &Desk| {
+            let changed = |line: &&ToProgram| matches!(line, ToProgram::WindowChanged { .. });
+            bar.lines.iter().filter(changed).count()
+        };
+        assert_eq!(changes(&bar), 0);
+        session.inputs([release(LEFT), key_up(keys::SUPER)]);
+        bar.sync();
+        assert_eq!(changes(&bar), 1);
+        assert_eq!(bar.window("One").bounds.x, 300.0);
+    }
+
+    #[test]
+    fn the_deskbar_shows_hides_stacks_and_closes_windows() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        app.window("Two", (100, 100), GREEN);
+        let mut bar = Desk::of(&session, "deskbar");
+        bar.watch(&[Topic::Windows, Topic::Workspaces]);
+        let (one, two) = (bar.window("One").id, bar.window("Two").id);
+        let send = |bar: &mut Desk, id: u64, action: WindowAction| {
+            bar.client.send(&ToCompositor::Window { id, action });
+        };
+        send(&mut bar, one, WindowAction::Activate);
+        bar.until_window("One", |it| it.active);
+        send(&mut bar, one, WindowAction::Hide);
+        bar.until_window("One", |it| it.minimized && !it.visible);
+        send(&mut bar, one, WindowAction::ToWorkspace { workspace: 3 });
+        bar.until_window("One", |it| it.workspace == 3);
+        bar.client
+            .send(&ToCompositor::ShowWorkspace { workspace: 3 });
+        let shows = |workspace: u32| {
+            move |line: &ToProgram| {
+                (*line
+                    == ToProgram::Workspaces {
+                        current: workspace,
+                        count: 4,
+                    })
+                .then_some(())
+            }
+        };
+        bar.until("the third one shows", shows(3));
+        // Another window comes to the front, and its workspace with it.
+        bar.take();
+        bar.watch(&[Topic::Windows]);
+        send(&mut bar, two, WindowAction::Activate);
+        bar.until("the first one shows again", shows(1));
+        send(&mut bar, one, WindowAction::StackOnto { onto: two });
+        bar.until_window("One", |it| it.stack.is_some());
+        let stack = bar.window("One").stack;
+        bar.until_window("Two", |it| it.stack == stack);
+        send(&mut bar, one, WindowAction::Unstack);
+        bar.until_window("One", |it| it.stack.is_none());
+        bar.until_window("Two", |it| it.stack.is_none());
+        send(&mut bar, two, WindowAction::Close);
+        app.until("the app is asked to close it", |app| {
+            app.saw(&Seen::CloseWindow("Two".into()))
+        });
+        // None of this breaks anything.
+        for action in [
+            WindowAction::Activate,
+            WindowAction::Zoom,
+            WindowAction::StackOnto { onto: 77 },
+        ] {
+            send(&mut bar, 9999, action);
+        }
+        send(&mut bar, one, WindowAction::ToWorkspace { workspace: 0 });
+        send(&mut bar, one, WindowAction::ToWorkspace { workspace: 99 });
+        bar.sync();
+        assert_eq!(bar.window("One").workspace, 1);
+    }
+
+    #[test]
+    fn the_deskbar_gives_the_keyboard_to_the_window_it_shows() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        let mut bar = Part::connect(&session.shell_socket());
+        let corner = Anchor::Top | Anchor::Right;
+        bar.layer(
+            "deskbar",
+            Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
+            GREEN,
+        );
+        session.click(750.0, 10.0);
+        app.until("the bar has the keyboard", |app| {
+            app.saw(&Seen::KeyboardLeave("One".into()))
+        });
+        app.take();
+        let mut desk = Desk::of(&session, "deskbar");
+        let id = session.window("One").0;
+        desk.client.send(&ToCompositor::Window {
+            id,
+            action: WindowAction::Activate,
+        });
+        app.until("the window has it", |app| {
+            app.saw(&Seen::KeyboardEnter("One".into()))
+        });
+    }
+
+    /// An app of Doma with a window called Home, and its connection.
+    fn files(session: &Session) -> (App, Desk) {
+        let mut app = session.app();
+        app.prepare_window("Home", (300, 200), RED);
+        name_window(&mut app, "Home", "files", "~");
+        app.show_window("Home");
+        (app, Desk::of(session, "files"))
+    }
+
+    fn new_folder() -> Commands {
+        Commands {
+            list: vec![MenuLine {
+                id: "files.new-folder".into(),
+                name: "New folder".into(),
+                menu: "File".into(),
+                keys: Some("Alt+N".into()),
+            }],
+        }
+    }
+
+    #[test]
+    fn search_finds_the_commands_in_the_menus_of_a_window() {
+        let session = start(&["800x600"]);
+        // The page Displays of an app has a second connection, which knows nothing of windows.
+        let mut other = Desk::of(&session, "files-displays");
+        let (_app, mut files) = files(&session);
+        files.sync();
+        let id = session.window("Home").0;
+        let mut search = Desk::of(&session, "search");
+        search.watch(&[Topic::Windows]);
+        assert!(search.window("Home").has_tree);
+
+        let request = search
+            .client
+            .ask(|request| ToCompositor::Commands { request, id });
+        let (asked, key) = files.until("the app is asked", |line| match line {
+            ToProgram::Commands { request, window } => Some((*request, window.clone())),
+            _ => None,
+        });
+        assert_eq!(key, "~", "in the words of the app");
+        files.client.answer(asked, Ok(new_folder()));
+        let list: Commands = serde_json::from_value(search.answer(request).unwrap()).unwrap();
+        assert_eq!(list, new_folder());
+
+        let command = "files.new-folder".to_owned();
+        search
+            .client
+            .send(&ToCompositor::RunCommand { id, command });
+        let (asked, id_, action) = files.until("the command arrives", |line| match line {
+            ToProgram::Invoke {
+                request,
+                id,
+                action,
+                ..
+            } => Some((*request, id.clone(), action.clone())),
+            _ => None,
+        });
+        assert_eq!((&*id_, &*action), ("files.new-folder", "click"));
+        files.client.answer(asked, Ok(()));
+
+        // The window's own connection is asked first. If it is gone, the other one is, and it doesn't know.
+        files.take();
+        let request = search
+            .client
+            .ask(|request| ToCompositor::Commands { request, id });
+        files.until("the app is asked", |line| line.request());
+        drop(files);
+        let asked = other.until("the other one is asked", |line| line.request());
+        let refusal = Refusal::new(code::UNSUPPORTED, "Only displays here.");
+        other.client.answer(asked, Err::<(), _>(refusal));
+        let none = search.answer(request).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Commands>(none).unwrap(),
+            Commands::default()
+        );
+    }
+
+    #[test]
+    fn a_window_of_another_app_has_no_commands() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("Firefox", (300, 200), RED);
+        let id = session.window("Firefox").0;
+        let mut search = Desk::of(&session, "search");
+        let request = search
+            .client
+            .ask(|request| ToCompositor::Commands { request, id });
+        let none = search.answer(request).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Commands>(none).unwrap(),
+            Commands::default()
+        );
+    }
+
+    #[test]
+    fn an_app_changes_its_own_window_by_its_key() {
+        let session = start(&["800x600"]);
+        let (app, mut files) = files(&session);
+        files.client.send(&ToCompositor::OwnWindow {
+            window: "~".into(),
+            action: WindowAction::Hide,
+        });
+        files.client.send(&ToCompositor::OwnWindow {
+            window: "~/x".into(),
+            action: WindowAction::Close,
+        });
+        files.sync();
+        let id = session.window("Home");
+        assert!(session.call(move |state| state.windows.wm.info(id).unwrap().minimized));
+        assert!(!app.saw(&Seen::CloseWindow("Home".into())));
+    }
+
+    #[test]
+    fn a_frame_can_be_wished_for_before_or_after_the_window_opens() {
+        let session = start(&["800x600"]);
+        let worn = |session: &Session, title: &str| {
+            let id = session.window(title);
+            session.call(move |state| {
+                let stack = state.windows.wm.info(id).unwrap().stack;
+                let dress = state.dress(stack).unwrap();
+                (dress.style, dress.label)
+            })
+        };
+        let words = |style: &str, label: &str| (style.to_owned(), label.to_owned());
+        let frame = |window: Option<&str>, style: &str, label: Option<&str>| ToCompositor::Frame {
+            window: window.map(Into::into),
+            pid: window.is_none().then(std::process::id),
+            style: style.into(),
+            label: label.map(Into::into),
+        };
+        let mut desk = Desk::of(&session, "files");
+        desk.client.send(&frame(Some("~"), "temporary", None));
+        desk.sync();
+        let (mut app, _files) = files(&session);
+        assert_eq!(worn(&session, "Home"), words("temporary", ""));
+        desk.client.send(&frame(Some("~"), "window", None));
+        desk.sync();
+        assert_eq!(worn(&session, "Home"), words("", ""));
+        // All windows of a process, also later ones.
+        desk.client.send(&frame(None, "preview", Some("Preview")));
+        desk.sync();
+        app.window("QEMU", (100, 100), BLUE);
+        assert_eq!(worn(&session, "Home"), words("preview", "Preview"));
+        assert_eq!(worn(&session, "QEMU"), words("preview", "Preview"));
+    }
+
+    #[test]
+    fn the_keyboard_layout_can_be_chosen_on_the_lock_screen() {
+        let session = start_with(&["400x300"], |options| {
+            options.keyboard.layout = "us,de".into();
+            options.locked = true;
+        });
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(1, WHITE);
+        let mut desk = Desk::of(&session, "lock");
+        let group = |lock: &Part| {
+            lock.last(|seen| match seen {
+                Seen::Modifiers { group, .. } => Some(*group),
+                _ => None,
+            })
+        };
+        desk.client.send(&ToCompositor::SetLayout { layout: 1 });
+        lock.until("the layout is German", |_| true);
+        desk.sync();
+        lock.roundtrip();
+        assert_eq!(group(&lock), Some(1));
+        // One that isn't set changes nothing.
+        desk.client.send(&ToCompositor::SetLayout { layout: 7 });
+        desk.sync();
+        lock.roundtrip();
+        assert_eq!(group(&lock), Some(1));
+    }
+
+    #[test]
+    fn a_layout_of_displays_goes_back_by_itself() {
+        let session = start(&["800x600"]);
+        let mut settings = Desk::of(&session, "settings");
+        settings.watch(&[Topic::Displays]);
+        let shown = |line: &ToProgram| match line {
+            ToProgram::Displays {
+                list,
+                unconfirmed,
+                seconds,
+                screens,
+            } => Some((list.clone(), *unconfirmed, *seconds, screens.clone())),
+            _ => None,
+        };
+        let (before, unconfirmed, seconds, screens) = settings.until("it knows them", shown);
+        assert_eq!((unconfirmed, seconds), (false, None));
+        assert_eq!(
+            (before.len(), before[0].width, before[0].on),
+            (1, 800, true)
+        );
+        assert_eq!(screens[0].name, DISPLAY);
+        assert!(
+            screens[0]
+                .modes
+                .iter()
+                .any(|mode| (mode.width, mode.height) == (800, 600))
+        );
+
+        // Nobody can see anything any more, and the one who asked is gone.
+        settings.take();
+        let mut dark = before.clone();
+        dark[0].on = false;
+        let request = settings.client.ask(|request| ToCompositor::TryDisplays {
+            request,
+            displays: dark,
+            seconds: 1,
+        });
+        settings.answer(request).unwrap();
+        let (list, unconfirmed, seconds, _) = settings.until("it is on trial", shown);
+        assert_eq!((list.len(), unconfirmed, seconds), (0, true, Some(1)));
+        drop(settings);
+        let mut next = Desk::of(&session, "settings");
+        next.watch(&[Topic::Displays]);
+        next.until("the old one is back", |line| {
+            shown(line).filter(|(list, unconfirmed, ..)| *list == before && !unconfirmed)
+        });
+        let request = next
+            .client
+            .ask(|request| ToCompositor::KeepDisplays { request });
+        let refusal = next.answer(request).unwrap_err();
+        assert_eq!(
+            refusal.message,
+            "The time was up, so the previous layout is back."
+        );
+    }
+
+    #[test]
+    fn a_layout_that_is_confirmed_stays() {
+        let session = start(&["800x600"]);
+        let mut settings = Desk::of(&session, "settings");
+        settings.watch(&[Topic::Displays]);
+        let mut displays = settings.until("it knows them", |line| match line {
+            ToProgram::Displays { list, .. } => Some(list.clone()),
+            _ => None,
+        });
+        displays[0].scale = 2.0;
+        displays[0].rotation = 90;
+        for seconds in [100, 200] {
+            let displays = displays.clone();
+            let request = settings.client.ask(|request| ToCompositor::TryDisplays {
+                request,
+                displays,
+                seconds,
+            });
+            settings.answer(request).unwrap();
+        }
+        let request = settings
+            .client
+            .ask(|request| ToCompositor::KeepDisplays { request });
+        settings.answer(request).unwrap();
+        let now = session.call(|state| state.displays.described());
+        assert_eq!((now[0].scale, now[0].rotation), (2.0, 90));
+        // An impossible one is refused in words, and nothing happens.
+        displays[0].scale = 100.0;
+        let request = settings.client.ask(|request| ToCompositor::TryDisplays {
+            request,
+            displays,
+            seconds: 5,
+        });
+        let refusal = settings.answer(request).unwrap_err();
+        assert!(refusal.message.contains("scale"), "{refusal}");
+        assert_eq!(session.call(|state| state.displays.described()), now);
+    }
+
+    #[test]
+    fn the_session_should_end_when_the_outer_window_is_closed() {
+        let session = start(&["400x300"]);
+        let mut desk = Desk::of(&session, "session");
+        desk.sync();
+        session.call(|state| state.leave("sign-out"));
+        let how = desk.until("the session manager hears it", |line| match line {
+            ToProgram::Leave { how } => Some(how.clone()),
+            _ => None,
+        });
+        assert_eq!(how, "sign-out");
+    }
+
+    #[test]
+    fn at_rest_nobody_wakes_up() {
+        let session = start(&["800x600"]);
+        let (mut app, mut files) = files(&session);
+        let mut parts = Part::connect(&session.shell_socket());
+        let corner = Anchor::Top | Anchor::Right;
+        parts.layer(
+            "deskbar",
+            Spot::new(Layer::Top, (100, 50)).at(corner),
+            GREEN,
+        );
+        let mut bar = Desk::of(&session, "deskbar");
+        bar.watch(&[
+            Topic::Windows,
+            Topic::Workspaces,
+            Topic::Super,
+            Topic::Lock,
+            Topic::Displays,
+        ]);
+        app.paint("Home", BLUE);
+        files.sync();
+        bar.sync();
+        session.rest();
+        let mut before = session.sleeps();
+        loop {
+            session.quiet(MOMENT);
+            let now = session.sleeps();
+            if now == before {
+                break;
+            }
+            before = now;
+        }
+        session.quiet(Duration::from_secs(2));
+        assert_eq!(session.sleeps(), before, "the compositor woke up at rest");
+        assert!(!bar.read(Instant::now()), "{:?}", bar.lines);
+    }
+}
+
+mod handover {
+    use super::*;
+
+    /// Tabs above, so that a restored window has a frame like any other one.
+    struct Tabs;
+
+    impl Decor for Tabs {
+        fn usual(&self) -> (Frame, doma_compositor::wm::Rect) {
+            Bare.usual()
+        }
+        fn layout(&mut self, dress: &Dress) -> Frame {
+            Bare.layout(dress)
+        }
+        fn paint(&mut self, _: &Dress, _: f64) -> Vec<Paint> {
+            Vec::new()
+        }
+        fn controls(&self, _: &Dress) -> Vec<doma_screens::protocol::Node> {
+            Vec::new()
+        }
+        fn forget(&mut self, _: StackId) {}
+    }
+
+    /// The session manager, played by this test, and a real compositor.
+    struct Real {
+        folder: PathBuf,
+        sockets: Vec<(&'static str, OwnedFd)>,
+        child: Option<Child>,
+    }
+
+    impl Real {
+        fn new(folder: &Path) -> Real {
+            let listen = |name: &str| {
+                let listener = UnixListener::bind(folder.join(name)).unwrap();
+                listener.set_nonblocking(true).unwrap();
+                OwnedFd::from(listener)
+            };
+            Real {
+                folder: folder.to_owned(),
+                sockets: vec![
+                    ("--wayland-fd", listen("apps")),
+                    ("--shell-fd", listen("shell")),
+                    ("--desktop-fd", listen("desktop.sock")),
+                ],
+                child: None,
+            }
+        }
+
+        fn path(&self, name: &str) -> PathBuf {
+            self.folder.join(name)
+        }
+
+        fn start(&mut self, more: &[&str]) {
+            let (ready, writer) = rustix::pipe::pipe().unwrap();
+            let pass = |descriptor: &OwnedFd| {
+                fcntl_setfd(descriptor, FdFlags::empty()).unwrap();
+                descriptor.as_raw_fd().to_string()
+            };
+            let mut command = Command::new(env!("CARGO_BIN_EXE_doma-compositor"));
+            command
+                .env_clear()
+                .env("XDG_RUNTIME_DIR", &self.folder)
+                .env("DOMA_LOG", "warn")
+                .args(["--backend", "headless", "--display", "800x600"])
+                .args(["--ready-fd", &pass(&writer), "--state"])
+                .arg(self.path("state"))
+                .args(more)
+                .stdin(Stdio::null());
+            for (option, socket) in &self.sockets {
+                command.args([option, &*pass(socket)]);
+            }
+            self.child = Some(command.spawn().expect("the compositor"));
+            drop(writer);
+            assert!(
+                readable(&ready, Instant::now() + PATIENCE),
+                "it isn't ready"
+            );
+            let mut line = String::new();
+            BufReader::new(File::from(ready))
+                .read_line(&mut line)
+                .unwrap();
+            assert!(line.contains("\"pid\""), "{line}");
+        }
+
+        fn desk(&self) -> Desk {
+            Desk::connect(&self.path("desktop.sock"), "session")
+        }
+
+        fn pid(&self) -> Pid {
+            Pid::from_raw(self.child.as_ref().unwrap().id() as i32).unwrap()
+        }
+
+        fn stop(&mut self) {
+            kill_process(self.pid(), Signal::TERM).unwrap();
+            let status = self.child.take().unwrap().wait().unwrap();
+            assert_eq!(status.code(), Some(0));
+        }
+
+        fn crash(&mut self) {
+            kill_process(self.pid(), Signal::KILL).unwrap();
+            self.child.take().unwrap().wait().unwrap();
+        }
+    }
+
+    impl Drop for Real {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.child.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    fn open(app: &mut App, title: &str, key: &str) {
+        app.prepare_window(title, (200, 100), RED);
+        name_window(app, title, "files", key);
+        app.show_window(title);
+    }
+
+    fn know(desk: &mut Desk) -> Vec<Window> {
+        desk.take();
+        desk.watch(&[Topic::Windows, Topic::Workspaces]);
+        desk.windows()
+    }
+
+    /// Acceptance test 23, for what the compositor does and with one of Doma's own apps.
+    #[test]
+    fn windows_are_back_in_their_place_in_the_next_compositor() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut session = Real::new(folder.path());
+        session.start(&[]);
+        let mut desk = session.desk();
+        let mut app = App::connect(&session.path("apps"));
+        for (title, key) in [
+            ("Home", "~"),
+            ("Projects", "~/Projects"),
+            ("Music", "~/Music"),
+        ] {
+            open(&mut app, title, key);
+        }
+        let before = know(&mut desk);
+        let id = |title: &str| before.iter().find(|it| it.title == title).unwrap().id;
+        let (home, projects, music) = (id("Home"), id("Projects"), id("Music"));
+        for (id, action) in [
+            (home, WindowAction::StackOnto { onto: projects }),
+            (music, WindowAction::ToWorkspace { workspace: 2 }),
+            (projects, WindowAction::Activate),
+        ] {
+            desk.client.send(&ToCompositor::Window { id, action });
+        }
+        desk.sync();
+        let before = know(&mut desk);
+        session.stop();
+        drop(app);
+
+        session.start(&[]);
+        let mut desk = session.desk();
+        assert_eq!(know(&mut desk), [], "nobody sees a window without its app");
+        let mut app = App::connect(&session.path("apps"));
+        // In another order than before.
+        for (title, key) in [
+            ("Music", "~/Music"),
+            ("Home", "~"),
+            ("Projects", "~/Projects"),
+        ] {
+            open(&mut app, title, key);
+        }
+        let after = know(&mut desk);
+        let same = |window: &Window| Window {
+            has_tree: false,
+            stack: window.stack.map(|_| 0),
+            // Only a frame that can be seen is laid out.
+            tab: if window.visible {
+                window.tab
+            } else {
+                Default::default()
+            },
+            ..window.clone()
+        };
+        let sorted = |windows: &[Window]| {
+            let mut windows: Vec<_> = windows.iter().map(same).collect();
+            windows.sort_by_key(|it| it.id);
+            windows
+        };
+        assert_eq!(sorted(&after), sorted(&before));
+        // And once more after a crash, which nobody could prepare for.
+        session.crash();
+        drop(app);
+        session.start(&[]);
+        let mut desk = session.desk();
+        let mut app = App::connect(&session.path("apps"));
+        open(&mut app, "Home", "~");
+        open(&mut app, "Projects", "~/Projects");
+        let after = know(&mut desk);
+        let stacks: Vec<_> = after.iter().map(|it| it.stack).collect();
+        assert!(stacks[0].is_some() && stacks[0] == stacks[1], "{after:#?}");
+        session.stop();
+    }
+
+    #[test]
+    fn a_locked_session_stays_covered_across_a_replacement() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut session = Real::new(folder.path());
+        session.start(&[]);
+        let mut desk = session.desk();
+        desk.watch(&[Topic::Lock]);
+        let mut screen = lock::LockScreen::start(&session.path("shell"));
+        desk.client
+            .send(&ToCompositor::LockScreen { pid: screen.pid() });
+        screen.order("lock");
+        screen.order("wait");
+        screen.says("locked");
+        desk.until_state(LockState::Locked);
+        session.stop();
+        while desk.read(Instant::now() + MOMENT) {}
+        assert!(desk.gone);
+        assert!(
+            !desk.states()[1..].contains(&LockState::Open),
+            "{:?}",
+            desk.states()
+        );
+        drop(screen);
+
+        session.start(&["--locked"]);
+        let mut desk = session.desk();
+        desk.watch(&[Topic::Lock]);
+        assert_eq!(desk.states(), [LockState::Abandoned]);
+        let mut screen = lock::LockScreen::start(&session.path("shell"));
+        desk.client
+            .send(&ToCompositor::LockScreen { pid: screen.pid() });
+        for order in ["lock", "wait", "unlock"] {
+            screen.order(order);
+        }
+        screen.says("locked");
+        screen.says("unlocked");
+        desk.until_state(LockState::Open);
+        session.stop();
+    }
+
+    #[test]
+    fn a_token_and_shortcuts_come_and_go_as_the_page_says() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut session = Real::new(folder.path());
+        session.start(&[]);
+        let mut desk = session.desk();
+        let request = desk.client.ask(|request| ToCompositor::Token {
+            request,
+            app: "blender".into(),
+        });
+        let token: doma_desktop::Token =
+            serde_json::from_value(desk.answer(request).unwrap()).unwrap();
+        assert!(!token.token.is_empty());
+        desk.client
+            .send(&ToCompositor::NightLight { warmth: Some(3400) });
+        let request = desk.client.ask(|request| ToCompositor::Lock { request });
+        desk.answer(request).unwrap();
+        assert_eq!(desk.states(), [LockState::Covered]);
+        session.stop();
+    }
+
+    /// Where a window of Files opens: the corner of its content.
+    fn place(session: &Session, title: &str) -> (i32, i32) {
+        let (x, y, ..) = session.place(title);
+        (x, y)
+    }
+
+    #[test]
+    fn places_outlive_the_session_and_windows_do_not() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = state.path().join("windows");
+        let with = |folder: &Path| {
+            let folder = folder.to_owned();
+            let session = start_with(&["800x600"], |options| options.state = Some(folder));
+            session.call(|state| state.set_decor(Box::new(Tabs)));
+            session
+        };
+        let session = with(&folder);
+        let mut app = session.app();
+        open(&mut app, "Projects", "~/Projects");
+        open(&mut app, "Music", "~/Music");
+        let music = session.window("Music");
+        session.call(move |state| {
+            state.windows.wm.send_to_workspace(music, 2).unwrap();
+            state.windows.wm.switch_workspace(2).unwrap();
+            state.windows_changed();
+        });
+        session.put("Projects", 222, 111);
+        session.stop();
+        let files: Vec<_> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(files.len(), 2, "{files:?}");
+
+        // The next day: another session manager.
+        let saved = folder.join("windows.json");
+        let text = std::fs::read_to_string(&saved).unwrap();
+        let mut windows: serde_json::Value = serde_json::from_str(&text).unwrap();
+        windows["session"] = "1-1".into();
+        std::fs::write(&saved, windows.to_string()).unwrap();
+        let session = with(&folder);
+        assert_eq!(session.call(|state| state.windows.wm.workspace()), 0);
+        assert_eq!(session.call(|state| state.windows.wm.missing().count()), 0);
+        let mut app = session.app();
+        open(&mut app, "Projects", "~/Projects");
+        assert_eq!(place(&session, "Projects"), (222, 111));
+        session.stop();
+
+        // Damaged files cost nothing but the memory.
+        std::fs::write(&saved, "{\"stacks\":[{").unwrap();
+        std::fs::write(folder.join("places.json"), [0xff; 100]).unwrap();
+        let session = with(&folder);
+        let mut app = session.app();
+        open(&mut app, "Projects", "~/Projects");
+        session.stop();
+        let text = std::fs::read_to_string(&saved).unwrap();
+        assert!(serde_json::from_str::<serde_json::Value>(&text).is_ok());
+    }
+}

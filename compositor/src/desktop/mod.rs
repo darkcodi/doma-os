@@ -1,49 +1,30 @@
 //! Doma's own parts: the Deskbar, Search, notifications, the wallpaper, the lock screen and the greeter, and handing the
-//! session to the next compositor. Not written yet.
+//! session to the next compositor.
 //!
 //! The parts connect through the second Wayland socket, where [`clients::is_part`](crate::clients::is_part) is true, and speak
-//! JSON lines on `desktop.sock`. What the session manager expects is in `services/session-manager/HANDOVER.md`.
+//! JSON lines on `desktop.sock`. Why it is split like this is in [`doma_desktop`], and what the session manager expects in
+//! `services/session-manager/HANDOVER.md`.
 //!
-//! # What goes here
-//!
-//! [`Desktop`] keeps the state. These functions are called already, always on the thread of the compositor:
-//!
-//! | Function | When |
+//! | File | Job |
 //! | --- | --- |
-//! | [`start`] | Once, before the first program connects. Announce globals here, with the filter `clients::is_part` |
-//! | [`listen`] | Once, with `desktop.sock`. [`Socket::open`](crate::sockets::Socket::open) opens it, [`watch`](crate::sockets::Socket::watch) reports connections |
-//! | [`committed`] | A surface that isn't a window, a popup or a cursor has a new picture. Layers and lock surfaces end up here |
-//! | [`notice`] | For everything that happens, see [`Notice`] |
-//! | [`settled`] | At the end of every turn. Send waiting lines here |
+//! | `layers.rs` | A place on the desktop for each part |
+//! | `lock.rs` | Who may cover the session, and who may open it again |
+//! | `lines.rs` | `desktop.sock`: windows, workspaces, `Super`, shortcuts, menus, tokens |
+//! | `displays.rs` | Layouts in the words of the profile. Trying one is in [`crate::backend`] |
+//! | `saved.rs` | Windows and places that outlive the compositor |
 //!
-//! ## Layers
+//! The control trees of Doma's programs come in here and are kept by [`crate::screen`]. In a live session nobody asks for them.
 //!
-//! `WlrLayerShellState::new_with_filter` and `WlrLayerShellHandler`, as in anvil. Map a surface with
-//! `layer_map_for_output(output).map_layer(…)`. **[`crate::scene`] draws, finds and scales everything in that map already**,
-//! with popups, and [`crate::seat`] gives it clicks and keys. In [`committed`], call `arrange()` on the map, send the first
-//! configure, then `state.layout_changed()` and `state.redraw(&output)`. If the free area is different, also
-//! `state.display_changed(&output)`, so that zoomed windows follow. A popup of a layer arrives as any other one.
-//!
-//! `on_demand` layers get the keyboard when they are clicked. Search wants it at once: `state.focus_layer(Some(surface))`.
-//!
-//! ## Lock and greeter
-//!
-//! `SessionLockManagerState` with the same filter. [`State::cover`] hides everything at once, `state.set_cover_surface(&output,
-//! surface)` puts the lock screen there, `state.is_cover_shown()` says when every display shows it, and `state.uncover()` opens
-//! the session. Who may do that, and what happens when the lock screen dies, is decided here. The compositor never uncovers by
-//! itself. `Options::locked` has covered the session before the first frame.
-//!
-//! ## Shortcuts, Search and Deskbar
-//!
-//! `state.seat.shortcuts.set(…)` takes the list and returns what is wrong with it. [`Notice::Shortcut`] and
-//! [`Notice::SuperTapped`] say what was pressed, never while the session is covered. `state.windows.wm.windows()` lists all
-//! windows. To change one, use the methods of [`State`] in [`crate::windows`].
-//!
-//! ## The handover
-//!
-//! On [`Notice::Stopping`], write `state.windows.wm.save()` and `save_places()` to `Options::state`. In [`start`], read them
-//! back with `Wm::restore` and `restore_places` into `state.windows.wm`, before any window opens. [`Notice::PlacesChanged`] says
-//! when the places are worth writing. `main.rs` sends the line on `--ready-fd`.
+//! **Nothing here draws or decides what is visible.** Layers are in Smithay's map, where [`crate::scene`] finds them, and the
+//! lock screen's surfaces are the cover of [`crate::cover`].
+
+mod displays;
+mod layers;
+mod lines;
+mod lock;
+mod saved;
+
+use std::path::Path;
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
@@ -56,21 +37,82 @@ use crate::{
 
 /// What this module remembers.
 #[derive(Debug, Default)]
-pub struct Desktop {}
-
-pub(crate) fn start(_: &mut State, _: &Options) -> Result<(), StartError> {
-    Ok(())
+pub struct Desktop {
+    layers: layers::Layers,
+    lock: lock::Lock,
+    lines: lines::Lines,
+    saved: saved::Saved,
 }
 
-pub(crate) fn listen(_: &mut State, listen: Listen) -> Result<(), StartError> {
-    if !matches!(listen, Listen::Off) {
-        tracing::warn!("Nobody answers on desktop.sock in this build yet.");
+impl Desktop {
+    /// Another process than the one that started this program may lock, set shortcuts and so on. For tests, which start a
+    /// compositor on a thread of their own process.
+    pub fn trust(&mut self, pid: u32) {
+        self.lines.set_session(pid);
     }
+
+    /// Where `desktop.sock` is, for programs that are started from here.
+    pub fn path(&self) -> Option<&Path> {
+        self.lines.path.as_deref()
+    }
+}
+
+pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), StartError> {
+    state.desktop = Desktop {
+        layers: layers::announce(&state.display_handle),
+        lock: lock::announce(&state.display_handle, options.locked),
+        lines: lines::Lines::new(),
+        saved: saved::Saved::default(),
+    };
+    saved::start(state, options.state.clone());
     Ok(())
 }
 
-pub(crate) fn committed(_: &mut State, _: &WlSurface) {}
+pub(crate) fn listen(state: &mut State, listen: Listen) -> Result<(), StartError> {
+    lines::listen(state, listen)
+}
 
-pub(crate) fn notice(_: &mut State, _: &Notice) {}
+/// A surface that isn't a window, a popup or a cursor has a new picture.
+pub(crate) fn committed(state: &mut State, surface: &WlSurface) {
+    state.layer_committed(surface);
+}
 
-pub(crate) fn settled(_: &mut State) {}
+pub(crate) fn notice(state: &mut State, notice: &Notice) {
+    match notice {
+        Notice::SuperTapped => state.super_tapped(),
+        Notice::Shortcut(id) => state.shortcut_pressed(id),
+        Notice::WindowOpened(id) => {
+            state.dress_new_window(*id);
+            state.news();
+            state.save_soon();
+        }
+        Notice::WindowClosed(_) | Notice::WorkspaceChanged(_) => {
+            state.news();
+            state.save_soon();
+        }
+        Notice::WindowChanged(_) | Notice::ActiveChanged(_) => state.news(),
+        Notice::PlacesChanged => state.save_soon(),
+        Notice::DisplaysChanged => {
+            state.fit_lock_surfaces();
+            state.tell_displays();
+        }
+        Notice::ClientLeft { .. } => state.lock_screen_may_be_gone(),
+        Notice::Stopping => state.save_now(),
+        _ => {}
+    }
+}
+
+/// The end of a turn.
+pub(crate) fn settled(state: &mut State) {
+    state.settle_lock();
+    // A program sends its controls before the picture that shows them, but on this other socket. Looking here once more makes
+    // sure that nobody who sees the picture finds older controls.
+    state.read_lines();
+    state.tell_news();
+    state.settle_saved();
+}
+
+/// The connections of `desktop.sock`. [`crate::screen`] asks Doma's own programs for their controls through it.
+pub(crate) fn server(state: &mut State) -> Option<&mut doma_desktop::Server> {
+    state.desktop.lines.server()
+}

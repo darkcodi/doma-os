@@ -1,0 +1,182 @@
+//! Places for the parts of the desktop: `zwlr_layer_shell_v1`.
+//!
+//! | Part | Layer | Keys |
+//! | --- | --- | --- |
+//! | Wallpaper and the icons on it | background | After a click |
+//! | Deskbar | top | After a click |
+//! | Notifications | overlay | None |
+//! | Search | overlay | At once |
+//! | Greeter | overlay | All of them |
+//!
+//! A part that lies over everything and takes keys was called by the person, so it gets the keyboard as soon as it shows. One
+//! that is always there has to be clicked first. Whoever has the keyboard loses it to the next click elsewhere, and knows by
+//! that when to close.
+
+use smithay::{
+    backend::renderer::utils::with_renderer_surface_state,
+    desktop::{LayerSurface, WindowSurfaceType, layer_map_for_output},
+    output::Output,
+    reexports::wayland_server::{
+        DisplayHandle,
+        protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    },
+    wayland::{
+        compositor::with_states,
+        shell::wlr_layer::{
+            KeyboardInteractivity, Layer, LayerSurface as Surface, LayerSurfaceData,
+            WlrLayerShellHandler, WlrLayerShellState,
+        },
+    },
+};
+
+use crate::{clients, displays::set_scale, state::State};
+
+#[derive(Debug, Default)]
+pub(super) struct Layers {
+    protocol: Option<WlrLayerShellState>,
+    /// The ones with a picture.
+    shown: Vec<WlSurface>,
+}
+
+pub(super) fn announce(display: &DisplayHandle) -> Layers {
+    Layers {
+        protocol: Some(WlrLayerShellState::new_with_filter::<State, _>(
+            display,
+            clients::is_part,
+        )),
+        shown: Vec::new(),
+    }
+}
+
+impl State {
+    /// The display that a person is looking at: the one with the active window, or else with the pointer.
+    fn display_in_use(&self) -> Option<Output> {
+        let wm = &self.windows.wm;
+        wm.active()
+            .and_then(|id| wm.display_of(id))
+            .and_then(|display| self.displays.named(&display.name))
+            .or_else(|| self.displays.near(self.seat.pointer_location()))
+            .cloned()
+    }
+
+    fn layer_of(&self, surface: &WlSurface) -> Option<(Output, LayerSurface)> {
+        self.displays.outputs().find_map(|output| {
+            let map = layer_map_for_output(output);
+            let layer = map
+                .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)?
+                .clone();
+            Some((output.clone(), layer))
+        })
+    }
+
+    /// Does something to the layers of a display. Windows follow if there is more or less room for them afterwards.
+    fn change_layers(
+        &mut self,
+        output: &Output,
+        change: impl FnOnce(&mut smithay::desktop::LayerMap),
+    ) {
+        let (before, after) = {
+            let mut map = layer_map_for_output(output);
+            let before = map.non_exclusive_zone();
+            change(&mut map);
+            (before, map.non_exclusive_zone())
+        };
+        if before != after {
+            self.arrange_windows();
+        }
+        self.layout_changed();
+        self.redraw(output);
+    }
+
+    /// Something new on a surface that may be a layer, or its first commit. Returns whether it was one.
+    pub(super) fn layer_committed(&mut self, surface: &WlSurface) -> bool {
+        let Some((output, layer)) = self.layer_of(surface) else {
+            return false;
+        };
+        let shown = &mut self.desktop.layers.shown;
+        let before = shown.iter().position(|other| other == surface);
+        let now = with_renderer_surface_state(surface, |state| state.buffer().is_some());
+        let now = now.unwrap_or(false);
+        match (before, now) {
+            (None, true) => shown.push(surface.clone()),
+            (Some(at), false) => drop(shown.swap_remove(at)),
+            _ => {}
+        }
+        self.change_layers(&output, |map| {
+            map.arrange();
+        });
+
+        let answered = with_states(surface, |states| {
+            let data = states.data_map.get::<LayerSurfaceData>();
+            data.and_then(|data| Some(data.lock().ok()?.initial_configure_sent))
+        });
+        // A part that took its picture away can show itself again, and says when.
+        if before.is_none() && answered == Some(false) {
+            // Before the size, or it would draw its first picture twice.
+            set_scale(surface, &output);
+            layer.layer_surface().send_configure();
+        }
+        match (before, now) {
+            (None, true)
+                if layer.layer() == Layer::Overlay
+                    && layer.cached_state().keyboard_interactivity
+                        == KeyboardInteractivity::OnDemand =>
+            {
+                self.focus_layer(Some(surface.clone()));
+            }
+            (Some(_), false) if self.focused_layer.as_ref() == Some(surface) => {
+                self.focus_layer(None);
+            }
+            _ => {}
+        }
+        true
+    }
+}
+
+impl WlrLayerShellHandler for State {
+    fn shell_state(&mut self) -> &mut WlrLayerShellState {
+        let protocol = &mut self.desktop.layers.protocol;
+        // Only a program that has seen the announcement can get here.
+        protocol.as_mut().expect("announced at the start")
+    }
+
+    fn new_layer_surface(
+        &mut self,
+        surface: Surface,
+        wanted: Option<WlOutput>,
+        _: Layer,
+        name: String,
+    ) {
+        let output = match &wanted {
+            // It is made for this display. On another one it would only be in the way.
+            Some(wanted) => Output::from_resource(wanted)
+                .filter(|output| self.displays.outputs().any(|other| other == output)),
+            None => self.display_in_use(),
+        };
+        let Some(output) = output else {
+            tracing::debug!("There is no display for \"{name}\".");
+            return surface.send_close();
+        };
+        let layer = LayerSurface::new(surface, name);
+        if let Err(error) = layer_map_for_output(&output).map_layer(&layer) {
+            tracing::warn!("\"{}\" can't be shown: {error}", layer.namespace());
+            layer.layer_surface().send_close();
+        }
+    }
+
+    fn layer_destroyed(&mut self, surface: Surface) {
+        let root = surface.wl_surface();
+        self.desktop.layers.shown.retain(|other| other != root);
+        if self.focused_layer.as_ref() == Some(root) {
+            self.focused_layer = None;
+        }
+        let place = self.displays.outputs().find_map(|output| {
+            let map = layer_map_for_output(output);
+            let layer = map.layers().find(|it| *it.layer_surface() == surface)?;
+            Some((output.clone(), layer.clone()))
+        });
+        if let Some((output, layer)) = place {
+            self.change_layers(&output, |map| map.unmap_layer(&layer));
+        }
+    }
+}

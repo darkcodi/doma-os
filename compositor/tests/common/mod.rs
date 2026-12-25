@@ -14,6 +14,7 @@
 #![allow(dead_code)]
 
 pub mod app;
+pub mod part;
 
 use std::{
     os::fd::AsFd,

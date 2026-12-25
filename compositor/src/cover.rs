@@ -67,6 +67,15 @@ impl State {
         self.update_keyboard_focus(SERIAL_COUNTER.next_serial());
     }
 
+    /// Takes all surfaces of the cover away. The session stays covered.
+    pub(crate) fn clear_cover(&mut self) {
+        if let Some(cover) = &mut self.cover {
+            cover.surfaces.clear();
+            self.layout_changed();
+            self.redraw_all();
+        }
+    }
+
     /// A surface of the cover has a new picture.
     pub(crate) fn cover_committed(&mut self, surface: &WlSurface) {
         let output = self.cover.as_ref().and_then(|cover| {
