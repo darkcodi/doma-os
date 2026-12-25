@@ -4,18 +4,18 @@ How Doma looks, what its apps do and what they say. [Architecture](ARCHITECTURE.
 
 ## First, the design gets chosen
 
-**No code for Doma is written before the owner has approved the design.** That is the first step of the [roadmap](ROADMAP.md#m0-design-and-foundations), and nobody has taken it yet.
+**The owner has approved a design.** It is called Workshop, and it is in [`design/`](../design/README.md). That was the first step of the [roadmap](ROADMAP.md#m0-design-and-foundations), and no code for Doma's interface was written before it.
 
-An agent prepares several designs as clickable mocks. They are web pages that open in any browser, and contain none of Doma's own code. The owner picks one, or asks for changes until one is right. The approved mock is stored in `design/`, and the approval is recorded in [Decisions](DECISIONS.md#the-product).
+Agents prepared five designs as clickable mocks. They are web pages that open in any browser, and contain none of Doma's own code. The owner picked one of them, and the approval is recorded in [Decisions](DECISIONS.md#the-product). A later change to the look goes the same way: into the mock first, and into the code once the owner has approved it. The mock's colors, sizes, fonts, icons and wallpapers are data in [`crates/look`](../crates/look).
 
-**What a design has to get right:**
+**What a design had to get right**, and what a change to it must keep:
 
 - It has the spirit of BeOS and [Haiku](https://i18n.haiku-os.org/userguide/data/export/docs/userguide/en/gui.html): yellow tabs, compact controls, spatial folders and a Deskbar.
 - It isn't a pixel-perfect copy. Modern touches and small deviations are welcome. [Olo](https://github.com/benmyles/olo) is the best example of that balance.
 - It is not a modern Linux desktop with a Haiku theme on top.
 - There is one look, and no dark mode.
 
-**What every mock shows**, so that the designs can be compared:
+**What every mock showed**, so that the designs could be compared:
 
 1. The desktop, with Deskbar, a few windows and a stack of tabs
 2. Files, with two folders open, kept, temporary and included items, and the right-click menu
@@ -29,7 +29,7 @@ An agent prepares several designs as clickable mocks. They are web pages that op
 
 Clickable means that windows move, menus open, and the README's example works from **Install** to **Push**.
 
-The rest of this page says what the apps do. The sketches show what is in a window, not how it looks. They, the words on screen and the details of **Stop keeping**, **Try** and **History** are [proposed](DECISIONS.md#filled-in-by-these-docs).
+The rest of this page says what the apps do. The sketches show what is in a window. How it looks is in the mock. The sketches, the words on screen and the details of **Stop keeping**, **Try** and **History** are [proposed](DECISIONS.md#filled-in-by-these-docs).
 
 ## How it should feel
 

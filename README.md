@@ -8,7 +8,7 @@ Install an app, arrange your displays or choose which folders survive a reboot. 
 
 **Rebuild from Git. Roll back a bad update. Share your entire setup with one link.**
 
-*Doma OS is in the design stage, so there is nothing to install yet. The [roadmap](docs/ROADMAP.md) shows what gets built first.*
+*Doma OS is being built, and there is nothing to install yet. [The design](design/README.md) opens in any browser, and the [roadmap](docs/ROADMAP.md) shows what gets built first.*
 
 ## A desktop you can boot from a link
 
@@ -47,7 +47,7 @@ Review the changes in the tray, commit them as *Set up my animation studio* and 
 ## Read more
 
 - [Vision](docs/VISION.md): why Doma exists and who it is for
-- [Design](docs/DESIGN.md): how it behaves, and how its look gets chosen
+- [Design](docs/DESIGN.md): how it behaves, and how its look was chosen
 - [Architecture](docs/ARCHITECTURE.md): what it is made of
 - [Roadmap](docs/ROADMAP.md): what gets built, in what order
 - [Decisions](docs/DECISIONS.md): what is settled and what is still open

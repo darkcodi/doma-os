@@ -1,15 +1,15 @@
 # Doma OS docs
 
-Doma OS is in the design stage. These docs describe what will be built, in the present tense. None of the apps, commands or images in them exist yet.
+Doma OS is being built. These docs describe it in the present tense, also the parts that don't exist yet. The [roadmap](ROADMAP.md) says what comes when.
 
-**No code gets written before the owner has approved [a design](DESIGN.md#first-the-design-gets-chosen).** That goes for people and coding agents alike.
+**The owner has approved [the design](../design/README.md).** People and coding agents alike build what it shows.
 
 ## Start here
 
 | You want to | Read |
 | --- | --- |
 | Know why Doma exists and who it is for | [Vision](VISION.md) |
-| See what its apps do, and how the look gets chosen | [Design](DESIGN.md) |
+| See what its apps do, and how the look was chosen | [Design](DESIGN.md) |
 | Know what gets built, and in what order | [Roadmap](ROADMAP.md) |
 | See what has been decided, and why | [Decisions](DECISIONS.md) |
 | Look up a word | [Glossary](GLOSSARY.md) |

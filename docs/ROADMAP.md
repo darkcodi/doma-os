@@ -4,7 +4,7 @@ What gets built, in what order, and how we know each step is done. The milestone
 
 ## Why this order
 
-1. **The design comes before any code.** The look and feel decide what the toolkit has to draw. So the owner [chooses a design](DESIGN.md#first-the-design-gets-chosen) from clickable mocks, and nobody writes code for Doma before that.
+1. **The design comes before any code.** The look and feel decide what the toolkit has to draw. So the owner [chose a design](DESIGN.md#first-the-design-gets-chosen) from clickable mocks before anyone wrote code for Doma's interface.
 2. **Then comes the core idea.** Doma stands or falls with a click in a window that becomes the right line in a profile. That needs only a virtual screen, so Files is built before the greeter. A greeter needs a system to sign in to, and there isn't one yet.
 3. **The way of working is next.** The test harness grows with the first window. Once two agents can work side by side without colliding, everything after that can be split up.
 4. **What runs in a VM comes before what needs real hardware.** Agents can build and test it without a person at the keyboard. Sharing belongs here: it runs in VMs from start to finish.
@@ -74,7 +74,7 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 
 **Goal:** a design the owner has approved, and a repository where the first window can be built.
 
-1. **The design.** An agent prepares several [clickable mocks](DESIGN.md#first-the-design-gets-chosen). The owner chooses one, or asks for changes. **Everything below waits for that approval.**
+1. **The design.** Done: the owner chose [Workshop](../design/README.md) from five [clickable mocks](DESIGN.md#first-the-design-gets-chosen) on 24 December 2026.
 2. Set up the pinned Nix development environment and the [Cargo workspace](ARCHITECTURE.md#where-the-code-goes).
 3. Run the same check on your own computer and in CI.
 4. Try out [the toolkit's libraries](DECISIONS.md#what-the-toolkit-is-built-from), with one window in a headless compositor, and measure what they cost.

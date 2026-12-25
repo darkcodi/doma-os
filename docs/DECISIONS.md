@@ -12,7 +12,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 
 | Decision | More |
 | --- | --- |
-| **No code for Doma is written before the owner has approved a design.** Several clickable mocks come first | [Design](DESIGN.md#first-the-design-gets-chosen) |
+| **The owner approved the design Workshop on 24 December 2026.** It was one of five clickable mocks, and code for Doma follows it from here on | [The approved design](../design/README.md), [Design](DESIGN.md#first-the-design-gets-chosen) |
 | **The owner has the last word.** Doma starts with safe settings, and then does what its owner decides | [Vision](VISION.md#what-we-hold-to) |
 | Doma OS is one system with a desktop environment of its own, on NixOS. Other desktops, apps tied to them and other distributions aren't supported or tested, and Doma can't be added to an existing NixOS installation | [Vision](VISION.md#what-doma-leaves-out) |
 | Sharing is about a setup that works, not about looks. A shared profile is always the whole portable setup | [Sharing](SHARING.md) |

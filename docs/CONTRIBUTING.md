@@ -1,6 +1,6 @@
 # Contributing
 
-Doma is in the design stage. **No code gets written before the owner has approved [a design](DESIGN.md#first-the-design-gets-chosen).** Doma is released under the [MIT License](../LICENSE), and contributions come under the same license.
+**The owner has approved [the design](../design/README.md), and Doma is being built.** The [roadmap](ROADMAP.md) says what comes when. Doma is released under the [MIT License](../LICENSE), and contributions come under the same license.
 
 ## What helps now
 
