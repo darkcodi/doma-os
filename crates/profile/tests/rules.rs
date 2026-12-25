@@ -1267,7 +1267,7 @@ mod sensitive_settings {
             text(&sensitive),
             [
                 "Doma from https://example.org/doma-fork, not an official release",
-                "Trusts the package cache: https://cache.example.org, signed by cache.example.org-1",
+                "Trusts the package cache: https://cache.example.org, with the key cache.example.org-1:abc=",
                 "Remote sign-in on",
                 "Network port 22 opened",
                 "Network port 4444 opened",
@@ -1302,7 +1302,7 @@ mod sensitive_settings {
         let new_key = only(&cache("a-1:x"), &cache("b-1:y"));
         assert_eq!(
             new_key.text,
-            "New signing key for the package cache: https://cache.example.org, signed by b-1"
+            "New signing key for the package cache: https://cache.example.org, with the key b-1:y"
         );
         assert!(new_key.sensitive);
         let same_name = only(&cache("a-1:x"), &cache("a-1:y"));
@@ -1310,12 +1310,46 @@ mod sensitive_settings {
             same_name.sensitive,
             "the name can stay while the key changes"
         );
+        assert_eq!(
+            same_name.text,
+            "New signing key for the package cache: https://cache.example.org, with the key a-1:y"
+        );
         let gone = only(&cache("a-1:x"), &setup());
         assert_eq!(
             gone.text,
             "No longer trusts the package cache: https://cache.example.org"
         );
         assert!(!gone.sensitive);
+    }
+
+    #[test]
+    fn a_key_cannot_borrow_a_name() {
+        // The part before the colon is whatever the owner of the key calls it. The rest is what counts.
+        let cache = |key: &str| {
+            with(&format!(
+                "[[nix.caches]]\nurl = \"https://cache.example.org\"\nkey = \"cache.nixos.org-1:{key}=\""
+            ))
+        };
+        let (a, b) = ("A".repeat(43), "B".repeat(43));
+        let one = only(&setup(), &cache(&a));
+        assert_eq!(
+            one.text,
+            format!(
+                "Trusts the package cache: https://cache.example.org, with the key cache.nixos.org-1:{a}="
+            )
+        );
+        assert_ne!(one, only(&setup(), &cache(&b)));
+        // Two computers that trust different keys aren't one difference either.
+        let everywhere = |desktop: Setup, thinkpad: Setup| Setups {
+            common: setup(),
+            computers: [("desktop".into(), desktop), ("thinkpad".into(), thinkpad)].into(),
+        };
+        let list = differences_everywhere(
+            &everywhere(setup(), setup()),
+            &everywhere(cache(&a), cache(&b)),
+            &app_title,
+        );
+        assert_eq!(list.len(), 2, "{list:?}");
     }
 
     #[test]

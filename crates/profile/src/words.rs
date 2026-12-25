@@ -642,8 +642,12 @@ fn network(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         } else {
             "Trusts the package cache"
         };
-        let signer = cache.key.split(':').next().unwrap_or_default();
-        let value = format!("{}, signed by {}", address(&cache.url), plain(signer));
+        // All of the key: the name in front of the colon is only what its owner calls it, and could be anybody's.
+        let value = format!(
+            "{}, with the key {}",
+            address(&cache.url),
+            plain(&cache.key)
+        );
         let key = format!("nix.caches.{}", cache.url);
         out.push(Said::new(key, rank::CACHE, what).then(": ", value));
     }
