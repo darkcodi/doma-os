@@ -1,0 +1,302 @@
+//! History: going to another version and back, with the profile and the system together.
+
+mod common;
+
+use common::{Activation, Computer, Listener, PROFILE, Prompt, error, in_time};
+use doma_bus::types::{JobState, Reach, Version, Visit};
+use doma_profile::{Change, Computers, Difference};
+use serde_json::json;
+
+fn set(key: &str, value: serde_json::Value) -> Change {
+    Change::Set {
+        key: key.into(),
+        value,
+        computers: Computers::All,
+    }
+}
+
+fn add_app(app: &str) -> Change {
+    Change::AddApp {
+        app: app.into(),
+        computers: Computers::All,
+    }
+}
+
+struct Session {
+    computer: Computer,
+    helper: Activation,
+    prompt: Prompt,
+    listener: Listener,
+    _buses: [zbus::Connection; 2],
+}
+
+impl Session {
+    async fn new() -> Session {
+        let mut computer = Computer::empty().await;
+        computer.write(".config/doma/doma.toml", PROFILE);
+        computer.commit_by_hand();
+        computer.start().await;
+        let helper = Activation::default();
+        let bus = helper.on(&computer).await;
+        let (prompt, prompt_bus) = Prompt::on(&computer, "yes").await;
+        let listener = computer.listen().await;
+        computer.status().await;
+        Session {
+            computer,
+            helper,
+            prompt,
+            listener,
+            _buses: [bus, prompt_bus],
+        }
+    }
+
+    async fn activate(&mut self) {
+        let profile = self.computer.proxy().await;
+        let job = in_time(profile.build()).await.unwrap();
+        let end = self.listener.end_of(&job).await;
+        let snapshot = end.result.unwrap()["snapshot"].as_str().unwrap().to_owned();
+        let job = in_time(profile.activate(&snapshot)).await.unwrap();
+        assert_eq!(self.listener.end_of(&job).await.state, JobState::Done);
+    }
+
+    async fn commit(&self, message: &str) -> String {
+        in_time(self.computer.proxy().await.commit(message, &[]))
+            .await
+            .unwrap()
+    }
+
+    async fn versions(&self) -> Vec<Version> {
+        let versions = in_time(self.computer.proxy().await.versions(0))
+            .await
+            .unwrap();
+        serde_json::from_str(&versions).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn there_and_back() {
+    let mut session = Session::new().await;
+    let computer = &session.computer;
+    let first = computer.git(&["rev-parse", "HEAD"]);
+    computer.write("harbor.jpg", "a picture");
+    let picture = json!({"file": "~/harbor.jpg", "fit": "fill"});
+    computer
+        .apply(&[set("appearance.wallpaper", picture)])
+        .await
+        .unwrap();
+    session.commit("Wallpaper").await;
+    session.computer.apply(&[add_app("blender")]).await.unwrap();
+    session.activate().await;
+    let with_blender = session.commit("Blender").await;
+    std::fs::create_dir_all(session.computer.home("Sample")).unwrap();
+    let keep = Change::Keep {
+        folder: "~/Sample".into(),
+        computers: Computers::All,
+    };
+    let printing = set("services.printing", json!(true));
+    session.computer.apply(&[printing, keep]).await.unwrap();
+    session.activate().await;
+    session.commit("Printing").await;
+    // One more, without committing it.
+    session
+        .computer
+        .apply(&[set("night-light.on", json!(true))])
+        .await
+        .unwrap();
+    let before = session.computer.doma_toml();
+    let calls = session.helper.calls().len();
+
+    let versions = session.versions().await;
+    let messages: Vec<&str> = versions.iter().map(|version| &*version.message).collect();
+    assert_eq!(messages, ["Printing", "Blender", "Wallpaper", "Start"]);
+    // Blender's system is on the disk, the first one was never built by Doma.
+    let reach: Vec<Reach> = versions.iter().map(|version| version.reach).collect();
+    assert_eq!(reach[..2], [Reach::RightAway, Reach::RightAway]);
+    assert_eq!(reach[3], Reach::Build);
+
+    let profile = session.computer.proxy().await;
+    let visit: Visit = serde_json::from_str(&profile.compare(&first).await.unwrap()).unwrap();
+    let keys: Vec<&str> = visit.differences.iter().map(|d| &*d.key).collect();
+    assert!(keys.contains(&"software.apps.blender") && !keys.iter().any(|k| k.starts_with("keep")));
+
+    let job = in_time(profile.visit(&first)).await.unwrap();
+    let end = session.listener.end_of(&job).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    assert_eq!(
+        end.result,
+        Some(json!({"generation": 3, "needs-restart": false}))
+    );
+    assert_eq!(session.helper.calls()[calls..], ["prepare", "switch now"]);
+    let setup = session.computer.setup().await;
+    assert_eq!(setup.software.apps, ["firefox"]);
+    assert!(setup.appearance.wallpaper.is_none() && !setup.night_light.on);
+    assert!(setup.keep.folders.contains(&"~/Sample".into()));
+    let status = session.computer.status().await;
+    assert_eq!(status.visiting.unwrap().message, "Start");
+    assert!(status.pending.is_empty(), "{:?}", status.pending);
+
+    // A change has to wait for the owner's decision.
+    let refused = session.computer.apply(&[add_app("gimp")]).await;
+    assert!(error(refused).1.contains("older version"));
+
+    // On to another one. Only its system has to be switched to.
+    let job = in_time(profile.visit(&with_blender)).await.unwrap();
+    assert_eq!(session.listener.end_of(&job).await.state, JobState::Done);
+    assert!(
+        session
+            .computer
+            .setup()
+            .await
+            .software
+            .apps
+            .contains(&"blender".into())
+    );
+
+    let job = in_time(profile.end_visit()).await.unwrap();
+    let end = session.listener.end_of(&job).await;
+    // The second system that was activated here, and not a new one.
+    assert_eq!(
+        end.result,
+        Some(json!({"generation": 2, "needs-restart": false})),
+        "{end:?}"
+    );
+    assert_eq!(session.helper.calls().last().unwrap(), "go to 2 now");
+    assert_eq!(session.computer.doma_toml(), before);
+    let status = session.computer.status().await;
+    assert!(status.visiting.is_none() && status.pending.is_empty());
+    let left: Vec<&str> = status
+        .uncommitted
+        .iter()
+        .map(|c| &*c.difference.text)
+        .collect();
+    assert_eq!(left, ["Night light on"]);
+    assert_eq!(error(profile.end_visit().await).0, "Refused");
+}
+
+#[tokio::test]
+async fn return_doesnt_activate_what_wasnt_active() {
+    let mut session = Session::new().await;
+    session
+        .computer
+        .apply(&[set("night-light.on", json!(true))])
+        .await
+        .unwrap();
+    let night = session.commit("Night light").await;
+    let first = session.computer.git(&["rev-parse", "HEAD~1"]);
+    session.computer.apply(&[add_app("blender")]).await.unwrap();
+    let profile = session.computer.proxy().await;
+    let job = in_time(profile.visit(&first)).await.unwrap();
+    let end = session.listener.end_of(&job).await;
+    // Blender was never built, so the running system is that of the first version already.
+    assert_eq!(
+        end.result,
+        Some(json!({"generation": null, "needs-restart": false}))
+    );
+    let job = in_time(profile.end_visit()).await.unwrap();
+    assert_eq!(session.listener.end_of(&job).await.state, JobState::Done);
+    assert!(session.helper.calls().is_empty());
+    let status = session.computer.status().await;
+    assert_eq!(status.pending.len(), 1);
+    assert_eq!(status.uncommitted.len(), 1);
+    assert_eq!(session.computer.git(&["rev-parse", "HEAD"]), night);
+}
+
+#[tokio::test]
+async fn a_failed_switch_takes_the_profile_back() {
+    let mut session = Session::new().await;
+    let first = session.computer.git(&["rev-parse", "HEAD"]);
+    session.computer.apply(&[add_app("blender")]).await.unwrap();
+    session.activate().await;
+    session.commit("Blender").await;
+    session
+        .computer
+        .apply(&[set("night-light.on", json!(true))])
+        .await
+        .unwrap();
+    let before = session.computer.doma_toml();
+    let profile = session.computer.proxy().await;
+
+    // It can't be built, so nothing begins.
+    *session.helper.fails.lock().unwrap() = Some("Not enough disk space.".into());
+    let job = in_time(profile.visit(&first)).await.unwrap();
+    let end = session.listener.end_of(&job).await;
+    assert_eq!(end.error.as_deref(), Some("Not enough disk space."));
+    assert_eq!(session.computer.doma_toml(), before);
+    *session.helper.fails.lock().unwrap() = None;
+
+    *session.helper.switch_fails.lock().unwrap() = Some("Back on the version before.".into());
+    let job = in_time(profile.visit(&first)).await.unwrap();
+    let end = session.listener.end_of(&job).await;
+    assert_eq!(end.error.as_deref(), Some("Back on the version before."));
+    assert_eq!(session.computer.doma_toml(), before);
+    let status = session.computer.status().await;
+    assert!(status.visiting.is_none() && status.pending.is_empty());
+    assert_eq!(status.uncommitted.len(), 1);
+}
+
+#[tokio::test]
+async fn keeping_a_version_makes_a_new_one_on_top() {
+    let mut session = Session::new().await;
+    let first = session.computer.git(&["rev-parse", "HEAD"]);
+    session
+        .computer
+        .apply(&[set("night-light.on", json!(true))])
+        .await
+        .unwrap();
+    session.commit("Night light").await;
+    let profile = session.computer.proxy().await;
+    assert_eq!(error(profile.keep_version().await).0, "Refused");
+    let job = in_time(profile.visit(&first)).await.unwrap();
+    assert_eq!(session.listener.end_of(&job).await.state, JobState::Done);
+    let kept = in_time(profile.keep_version()).await.unwrap();
+    assert_eq!(session.computer.git(&["rev-parse", "HEAD"]), kept);
+    assert_eq!(
+        session.computer.git(&["log", "-1", "--format=%s"]),
+        "Back to \"Start\""
+    );
+    assert!(session.computer.status().await.visiting.is_none());
+    session.computer.apply(&[add_app("blender")]).await.unwrap();
+
+    let said: Vec<Difference> =
+        serde_json::from_str(&profile.changes_in(&kept).await.unwrap()).unwrap();
+    assert_eq!(said[0].text, "Night light off");
+    let diff = profile.diff_of(&kept).await.unwrap();
+    assert!(
+        diff.starts_with("diff --git a/doma.toml") && diff.contains("-on = true"),
+        "{diff}"
+    );
+    let diff = profile.diff_of(&first[..10]).await.unwrap();
+    assert!(
+        diff.contains("new file") && diff.contains("+schema = 1"),
+        "{diff}"
+    );
+    for bad in ["--output=/tmp/x", "0123456789", "", "HEAD"] {
+        assert_eq!(error(profile.diff_of(bad).await).0, "NotFound", "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn another_program_cant_send_the_owner_back_in_time() {
+    let mut session = Session::new().await;
+    let first = session.computer.git(&["rev-parse", "HEAD"]);
+    session
+        .computer
+        .apply(&[set("night-light.on", json!(true))])
+        .await
+        .unwrap();
+    session.commit("Night light").await;
+    *session.prompt.answer.lock().unwrap() = "no";
+    let profile = session.computer.proxy().await;
+    assert_eq!(error(profile.visit(&first).await).0, "Denied");
+    let asked = session.prompt.asked();
+    assert_eq!(asked.last().unwrap().wants, "go to the version \"Start\"");
+    assert_eq!(asked.last().unwrap().differences[0].text, "Night light off");
+    assert_eq!(error(profile.visit("0000000").await).0, "NotFound");
+    // The visit survives a restart of the service.
+    *session.prompt.answer.lock().unwrap() = "yes";
+    let job = in_time(profile.visit(&first)).await.unwrap();
+    session.listener.end_of(&job).await;
+    session.computer.stop().await;
+    session.computer.start().await;
+    assert!(session.computer.status().await.visiting.is_some());
+}

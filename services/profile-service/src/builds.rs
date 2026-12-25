@@ -131,12 +131,17 @@ pub fn machine(places: &Places, loaded: &Loaded) -> Machine {
     }
 }
 
-/// A hash of everything in the profile folder that a build depends on. Settings that the session reads itself aren't in
+/// A hash of everything in a profile that a build depends on. `folder` holds the profile or another version of it. Settings that the session reads itself aren't in
 /// it, so a new wallpaper leads to the same key.
 pub fn key(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) -> Result<String> {
     let all = serde_json::to_value(setup)?;
     let mut parts = BTreeMap::new();
     let mut files = BTreeMap::new();
+    let read = Read {
+        folder,
+        profile: &places.profile,
+        computer: &machine.computer,
+    };
     for entry in &Schema::current().profile {
         if entry.activation < Activation::Rebuild {
             continue;
@@ -146,7 +151,7 @@ pub fn key(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) -> 
             .split('.')
             .try_fold(&all, |value, name| value.get(name));
         if let Some(value) = value {
-            files_in(&entry.value, value, folder, &mut files);
+            files_in(&entry.value, value, &read, &mut files);
             parts.insert(entry.key.clone(), value.clone());
         }
     }
@@ -162,32 +167,45 @@ pub fn key(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) -> 
 }
 
 /// The files that a setting names, such as certificates and passwords, by the hash of their content.
-fn files_in(kind: &Kind, value: &Value, folder: &Path, found: &mut BTreeMap<String, String>) {
+fn files_in(kind: &Kind, value: &Value, read: &Read, found: &mut BTreeMap<String, String>) {
     match (kind, value) {
         (Kind::Text { format }, Value::String(name)) => {
-            let path = match format {
-                Format::Asset => name.clone(),
-                Format::Secret => format!("secrets/{name}.age"),
+            let bytes = match format {
+                Format::Asset => std::fs::read(read.folder.join(name)).ok(),
+                // Passwords never travel in time, so they are those of today.
+                Format::Secret => {
+                    let own = format!("hosts/{}/secrets/{name}.age", read.computer);
+                    let places = [own, format!("secrets/{name}.age")];
+                    let mut there = places.iter().map(|path| read.profile.join(path));
+                    there.find_map(|path| std::fs::read(path).ok())
+                }
                 _ => return,
             };
-            if let Ok(bytes) = std::fs::read(folder.join(&path)) {
-                found.insert(path, hash(&bytes));
+            if let Some(bytes) = bytes {
+                found.insert(name.clone(), hash(&bytes));
             }
         }
         (Kind::List { of, .. }, Value::Array(items)) => {
             items
                 .iter()
-                .for_each(|item| files_in(of, item, folder, found));
+                .for_each(|item| files_in(of, item, read, found));
         }
         (Kind::Table { fields, .. }, Value::Object(table)) => {
             for field in fields {
                 if let Some(value) = table.get(&field.key) {
-                    files_in(&field.value, value, folder, found);
+                    files_in(&field.value, value, read, found);
                 }
             }
         }
         _ => {}
     }
+}
+
+/// Where [`files_in`] looks.
+struct Read<'a> {
+    folder: &'a Path,
+    profile: &'a Path,
+    computer: &'a str,
 }
 
 /// What the running system was made from.
@@ -231,14 +249,24 @@ impl Running {
         {
             return Ok(running);
         }
-        let running = Running::of(places, loaded);
+        let running = Running::of(places, &places.profile, loaded);
         running.write(places)?;
         Ok(running)
     }
 
-    /// The system that this profile leads to.
-    fn of(places: &Places, loaded: &Loaded) -> Running {
-        let lock = std::fs::read(places.profile.join("flake.lock")).ok();
+    /// Whether nothing has to be built to get from this system to another one.
+    pub fn leads_to(&self, wanted: &Running) -> bool {
+        let settings = differences(&self.setup, &wanted.setup);
+        settings
+            .iter()
+            .all(|difference| difference.activation < Activation::Rebuild)
+            && (wanted.lock.is_none() || self.lock == wanted.lock)
+            && (self.hardware.is_none() || self.hardware == wanted.hardware)
+    }
+
+    /// The system that the profile in this folder leads to.
+    pub fn of(places: &Places, folder: &Path, loaded: &Loaded) -> Running {
+        let lock = std::fs::read(folder.join("flake.lock")).ok();
         Running {
             setup: loaded.setup.clone(),
             lock: lock.map(|lock| hash(&lock)),
@@ -246,7 +274,7 @@ impl Running {
         }
     }
 
-    fn write(&self, places: &Places) -> Result<()> {
+    pub fn write(&self, places: &Places) -> Result<()> {
         write_whole(&Running::path(places), &serde_json::to_vec(self)?)
     }
 }
@@ -254,7 +282,7 @@ impl Running {
 /// Everything in which the profile and the running system differ and that needs a build, in plain words.
 pub fn not_active(places: &Places, loaded: &Loaded) -> Result<Vec<Difference>> {
     let running = Running::read(places, loaded)?;
-    let wanted = Running::of(places, loaded);
+    let wanted = Running::of(places, &places.profile, loaded);
     let mut found = differences(&running.setup, &loaded.setup);
     found.retain(|difference| difference.activation >= Activation::Rebuild);
     let mut also = |key: &str, text: &str, activation| {
@@ -563,6 +591,14 @@ pub struct Switched {
 }
 
 impl Switched {
+    /// Only settings changed that the session reads itself.
+    pub fn nothing() -> Switched {
+        Switched {
+            generation: None,
+            needs_restart: false,
+        }
+    }
+
     /// The result of the job.
     pub fn result(&self) -> Value {
         json!({"generation": self.generation, "needs-restart": self.needs_restart})
@@ -657,13 +693,15 @@ pub async fn activate(service: &Arc<Service>, caller: &Caller, snapshot: &str) -
     caller
         .confirm(&service.places, "activate a new version", pending)
         .await?;
-    let order = Order::new("activate", "Activating")
-        .about(snapshot)
-        .keeps_going("Doma is switching to the new version, and that can't be stopped halfway.");
+    let order = Order::new("activate", "Activating").about(snapshot);
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |job| async move {
         // It is there already, unless somebody has cleaned up. The helper also looks again what a switch would do.
-        let prepared = prepare(&service, &job, &frozen, &machine).await?;
+        let prepared = prepare(&service, &job, &frozen, &machine);
+        let prepared = job.unless_cancelled(prepared).await?;
+        job.keeps_going(
+            "Doma is switching to the new version, and that can't be stopped halfway.",
+        )?;
         job.say("Switching to the new version", None);
         let switched = switch(&service, &prepared, &key, running).await?;
         Ok(switched.result())

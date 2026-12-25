@@ -133,6 +133,25 @@ impl Handle {
         self.change(|job| job.result = Some(result));
     }
 
+    /// From here on, cancelling is refused with this sentence. Ends with an error if it was cancelled before.
+    pub fn keeps_going(&self, why: &'static str) -> Result<()> {
+        let mut list = self.jobs.list();
+        self.check()?;
+        let record = list.jobs.iter_mut().find(|record| record.job.id == self.id);
+        if let Some(record) = record {
+            record.keeps_going = Some(why);
+        }
+        Ok(())
+    }
+
+    /// Nothing has happened after all.
+    pub fn can_be_cancelled(&self) {
+        let mut list = self.jobs.list();
+        if let Some(record) = list.jobs.iter_mut().find(|record| record.job.id == self.id) {
+            record.keeps_going = None;
+        }
+    }
+
     /// Ends with an error if the job was cancelled.
     pub fn check(&self) -> Result<()> {
         match self.stop.is_set() {

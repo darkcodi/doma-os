@@ -80,6 +80,8 @@ pub struct Service {
     pub others: Others,
     /// The state of [`crate::builds`].
     pub builds: Builds,
+    /// Which system the versions in History lead to.
+    pub known_systems: crate::visits::Known,
     /// The last answer about what isn't committed, pushed or active.
     pub keeper: Keeper,
     tell: Teller,
@@ -213,6 +215,7 @@ impl Service {
             jobs: Jobs::new(tell.clone()),
             others: Others::default(),
             builds: Builds::default(),
+            known_systems: crate::visits::Known::default(),
             keeper: Keeper::default(),
             tell,
             session: OnceLock::new(),

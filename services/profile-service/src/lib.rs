@@ -11,6 +11,7 @@
 //! | [`included`] | Copies of the owner's files in the repository |
 //! | [`changes`] | What isn't committed, pushed or active yet: the tray, commits, pushes |
 //! | [`builds`] | Building and activating, with the activation helper |
+//! | [`visits`] | History: the timeline, going to a version and back |
 //! | [`others`] | Everything with other people and computers: open, try, use, share, secrets, updates |
 //!
 //! **Threads.** The bus runs on one thread and never waits for a disk. Whatever reads or writes files, runs Git or
@@ -30,6 +31,7 @@ pub mod others;
 pub mod own;
 pub mod places;
 pub mod service;
+pub mod visits;
 pub mod watch;
 
 pub use error::{Failure, Result};

@@ -3,7 +3,7 @@
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::service::{News, Service};
-use crate::{builds, changes, folders, others, own};
+use crate::{builds, changes, folders, others, own, visits};
 use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -124,36 +124,52 @@ impl Interface {
     }
 
     async fn versions(&self, limit: u32) -> Result<String, Error> {
-        let _ = limit;
-        not_yet()
+        json(
+            self.apart(move |service| visits::versions(service, limit))
+                .await?,
+        )
     }
 
     async fn compare(&self, version: String) -> Result<String, Error> {
-        let _ = version;
-        not_yet()
+        json(
+            self.apart(move |service| visits::compare(service, &version))
+                .await?,
+        )
     }
 
     async fn changes_in(&self, version: String) -> Result<String, Error> {
-        let _ = version;
-        not_yet()
+        json(
+            self.apart(move |service| visits::changes_in(service, &version))
+                .await?,
+        )
     }
 
     async fn diff_of(&self, version: String) -> Result<String, Error> {
-        let _ = version;
-        not_yet()
+        self.apart(move |service| visits::diff_of(service, &version))
+            .await
     }
 
-    async fn visit(&self, version: String) -> Result<String, Error> {
-        let _ = version;
-        not_yet()
+    async fn visit(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        version: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(visits::visit(&self.service, &caller, &version).await?)
     }
 
-    async fn end_visit(&self) -> Result<String, Error> {
-        not_yet()
+    async fn end_visit(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(visits::end_visit(&self.service, &caller).await?)
     }
 
     async fn keep_version(&self) -> Result<String, Error> {
-        not_yet()
+        self.apart(|service| visits::keep_version(service)).await
     }
 
     async fn build(&self) -> Result<String, Error> {

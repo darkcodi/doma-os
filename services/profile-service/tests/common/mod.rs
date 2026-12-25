@@ -450,6 +450,7 @@ pub struct Activation {
     /// If set, `Prepare` waits for this after it has told how far it is.
     pub wait: Arc<Mutex<Option<Arc<Notify>>>>,
     pub fails: Arc<Mutex<Option<String>>>,
+    pub switch_fails: Arc<Mutex<Option<String>>>,
     pub needs_restart: Arc<Mutex<bool>>,
     prepared: Arc<Mutex<Vec<types::Prepared>>>,
     generations: Arc<Mutex<Vec<types::Generation>>>,
@@ -519,6 +520,9 @@ impl Activation {
             .find(|p| p.id == prepared)
             .cloned();
         let found = found.ok_or_else(|| doma_bus::Error::NotFound("Never prepared.".into()))?;
+        if let Some(why) = self.switch_fails.lock().unwrap().take() {
+            return Err(doma_bus::Error::Failed(why));
+        }
         let mut generations = self.generations.lock().unwrap();
         for generation in generations.iter_mut() {
             generation.current &= when != "now";
@@ -545,6 +549,9 @@ impl Activation {
     async fn go_to(&self, generation: u64, when: String) {
         let call = format!("go to {generation} {when}");
         self.calls.lock().unwrap().push(call);
+        for known in self.generations.lock().unwrap().iter_mut() {
+            known.current = known.number == generation;
+        }
     }
 
     #[zbus(signal)]
