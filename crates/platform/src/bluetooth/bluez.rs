@@ -222,8 +222,11 @@ impl Agent {
             address: pairing.address.clone(),
             ask,
         };
-        self.state
-            .send_modify(|state| state.question = Some(question));
+        self.state.send_if_modified(|state| {
+            let new = state.question.as_ref() != Some(&question);
+            state.question = Some(question);
+            new
+        });
         Ok(())
     }
 
@@ -348,15 +351,14 @@ impl Agent {
     }
 
     /// The device doesn't want an answer any more.
-    fn cancel(&self) {
-        if let Some(pairing) = &mut *self.pairing.lock() {
-            pairing.waiting = None;
+    fn cancel(&self, #[zbus(header)] header: Header<'_>) {
+        let sender = header.sender().map(|name| name.as_str());
+        match &mut *self.pairing.lock() {
+            Some(pairing) if pairing.bluez.as_deref() == sender => pairing.waiting = None,
+            _ => return,
         }
-        self.state.send_if_modified(|state| {
-            let asked = state.question.is_some();
-            state.question = None;
-            asked
-        });
+        self.state
+            .send_if_modified(|state| state.question.take().is_some());
     }
 }
 
@@ -375,7 +377,7 @@ impl Registered {
     async fn register(&self, agent: Agent) -> std::result::Result<(), Fault> {
         let server = self.client.connection.object_server();
         server.at(self.place.as_str(), agent).await?;
-        let place = ObjectPath::try_from(self.place.as_str()).map_err(zbus::Error::from)?;
+        let place = ObjectPath::try_from(self.place.as_str())?;
         self.client
             .call(
                 "/org/bluez",

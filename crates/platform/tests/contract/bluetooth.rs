@@ -876,6 +876,16 @@ async fn only_bluez_may_ask() {
                 )
                 .await;
             assert!(service.is_err());
+            let _ = bus
+                .call_method(
+                    Some(owner.as_str()),
+                    agent.as_str(),
+                    Some(AGENT),
+                    "Cancel",
+                    &(),
+                )
+                .await;
+            assert!(state.borrow().question.is_some());
             real.bluetooth
                 .answer(Answer::Code("0042".into()))
                 .await
