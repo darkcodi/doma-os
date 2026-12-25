@@ -12,6 +12,7 @@ pub mod fake;
 pub mod link;
 pub mod model;
 pub mod service;
+pub mod single;
 pub mod ui;
 pub mod view;
 pub mod words;

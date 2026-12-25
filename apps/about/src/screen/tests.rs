@@ -1,66 +1,17 @@
 //! Against a machine that speaks like QEMU, on sockets of its own.
 
+use super::fake::{BGRX, FakeMachine};
 use super::*;
 use std::io::Write;
 use std::os::unix::net::UnixListener;
 use std::time::Duration;
 use tokio::time::timeout;
 
-const BGRX: u32 = 0x2002_0888;
-
-/// What a person did, as the machine understood it.
-type Heard = mpsc::UnboundedSender<String>;
-
-struct Keys(Heard);
-#[zbus::interface(name = "org.qemu.Display1.Keyboard")]
-impl Keys {
-    fn press(&self, key: u32) {
-        let _ = self.0.send(format!("press {key:#x}"));
-    }
-    fn release(&self, key: u32) {
-        let _ = self.0.send(format!("release {key:#x}"));
-    }
-}
-
-struct Pointer(Heard);
-#[zbus::interface(name = "org.qemu.Display1.Mouse")]
-impl Pointer {
-    fn press(&self, button: u32) {
-        let _ = self.0.send(format!("button {button} down"));
-    }
-    fn release(&self, button: u32) {
-        let _ = self.0.send(format!("button {button} up"));
-    }
-    fn set_abs_position(&self, x: u32, y: u32) {
-        let _ = self.0.send(format!("at {x},{y}"));
-    }
-}
-
-/// Gives the test the socket on which it can draw.
-struct Machine {
-    listeners: mpsc::UnboundedSender<UnixStream>,
-    heard: Heard,
-}
-#[zbus::interface(name = "org.qemu.Display1.Console")]
-impl Machine {
-    fn register_listener(&self, listener: zbus::OwnedFd) {
-        let stream = UnixStream::from(std::os::fd::OwnedFd::from(listener));
-        let _ = self.listeners.send(stream);
-    }
-    #[zbus(name = "SetUIInfo")]
-    fn set_ui_info(&self, _wmm: u16, _hmm: u16, _x: i32, _y: i32, width: u32, height: u32) {
-        let _ = self.heard.send(format!("size {width}×{height}"));
-    }
-}
-
 struct Preview {
     screen: Screen,
     say: mpsc::UnboundedSender<Say>,
     told: mpsc::UnboundedReceiver<Told>,
-    heard: mpsc::UnboundedReceiver<String>,
-    /// The machine's side of the picture.
-    draw: Option<zbus::Connection>,
-    machine: Option<zbus::Connection>,
+    machine: FakeMachine,
     _folder: tempfile::TempDir,
 }
 
@@ -76,46 +27,18 @@ impl Preview {
         let folder = tempfile::tempdir().unwrap();
         let socket = folder.path().join("display.sock");
         let door = UnixListener::bind(&socket).unwrap();
-        let (say, heard_say) = mpsc::unbounded_channel();
+        let (say, said) = mpsc::unbounded_channel();
         let (tell, told) = mpsc::unbounded_channel();
         let screen = Screen::default();
         let tell = move |what| {
             let _ = tell.send(what);
         };
-        tokio::spawn(show(socket, screen.clone(), heard_say, tell));
-        let (stream, _) = tokio::task::spawn_blocking(move || door.accept())
-            .await
-            .unwrap()
-            .unwrap();
-        let (listeners, mut arrived) = mpsc::unbounded_channel();
-        let (heard_by, heard) = mpsc::unbounded_channel();
-        let machine = Machine {
-            listeners,
-            heard: heard_by.clone(),
-        };
-        let machine = zbus::connection::Builder::unix_stream(stream)
-            .server(zbus::Guid::generate())
-            .p2p()
-            .serve_at(CONSOLE, machine)
-            .serve_at(CONSOLE, Keys(heard_by.clone()))
-            .serve_at(CONSOLE, Pointer(heard_by))
-            .build()
-            .await
-            .unwrap();
-        let stream = within(arrived.recv()).await;
-        let draw = zbus::connection::Builder::unix_stream(stream)
-            .server(zbus::Guid::generate())
-            .p2p()
-            .build()
-            .await
-            .unwrap();
+        tokio::spawn(show(socket, screen.clone(), said, tell));
         Preview {
             screen,
             say,
             told,
-            heard,
-            draw: Some(draw),
-            machine: Some(machine),
+            machine: FakeMachine::answer(door).await.unwrap(),
             _folder: folder,
         }
     }
@@ -126,18 +49,12 @@ impl Preview {
         method: &str,
         body: &(impl serde::Serialize + zbus::DynamicType),
     ) {
-        let draw = self.draw.as_ref().unwrap();
-        let none = None::<zbus::names::BusName<'_>>;
-        draw.call_method(none, LISTENER, Some(interface), method, body)
-            .await
-            .unwrap();
+        self.machine.call(interface, method, body).await.unwrap();
     }
-    async fn scanout(&self, width: u32, height: u32, bgr: [u8; 3]) {
-        let pixel = [bgr[0], bgr[1], bgr[2], 0];
+    async fn scanout(&self, width: u32, height: u32, rgb: [u8; 3]) {
+        let pixel = [rgb[0], rgb[1], rgb[2], 0];
         let data = pixel.repeat((width * height) as usize);
-        let body = (width, height, width * 4, BGRX, data);
-        self.call("org.qemu.Display1.Listener", "Scanout", &body)
-            .await;
+        self.machine.show(width, height, &data).await.unwrap();
     }
     fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let frame = self.screen.frame();
@@ -149,7 +66,7 @@ impl Preview {
 #[tokio::test]
 async fn the_picture_arrives_and_so_does_every_change() {
     let mut preview = Preview::start().await;
-    preview.scanout(8, 4, [1, 2, 3]).await;
+    preview.scanout(8, 4, [3, 2, 1]).await;
     assert_eq!(within(preview.told.recv()).await, Told::Changed);
     assert_eq!(preview.pixel(7, 3), [3, 2, 1, 255]);
     let whole = preview.screen.frame().take_changed().unwrap();
@@ -252,15 +169,15 @@ async fn keys_and_pointer_go_in() {
         "button 3 up",
         "size 920×578",
     ] {
-        assert_eq!(within(preview.heard.recv()).await, expected);
+        assert_eq!(within(preview.machine.heard.recv()).await, expected);
     }
 }
 
 #[tokio::test]
 async fn it_notices_when_the_machine_is_gone() {
     let mut preview = Preview::start().await;
-    preview.draw = None;
-    preview.machine = None;
+    preview.machine.draw = None;
+    preview.machine.machine = None;
     assert!(matches!(within(preview.told.recv()).await, Told::Over(_)));
 }
 

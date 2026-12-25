@@ -334,6 +334,7 @@ pub struct Saved {
     job: Option<String>,
     /// What the job is going to do, for the words at its end.
     drive: Option<Drive>,
+    target: Option<String>,
     /// What the job hands over.
     review: Option<String>,
     published: Option<Published>,
@@ -368,7 +369,7 @@ impl Share {
             cautions: saved.left_out,
             unfolded: BTreeSet::new(),
             rows: Vec::new(),
-            target: None,
+            target: saved.target,
             drive: saved.drive,
             handing: Handing::Nothing,
             handed: saved.review,
@@ -409,6 +410,7 @@ impl Share {
             unencrypted: self.extra.unencrypted,
             folder: (self.folder != DOCUMENTS).then(|| self.folder.clone()),
             drive: running.as_ref().and(self.drive.clone()),
+            target: running.as_ref().and(self.target.clone()),
             review: running.as_ref().and(self.handed.clone()),
             job: running,
             published: self.published.clone(),
@@ -1182,7 +1184,7 @@ impl Share {
             Some(result.to_string())
         };
         let drive = self.drive.take();
-        self.target = None;
+        let target = self.target.take();
         let outcome = match (result("link"), result("path"), drive) {
             (Some(link), ..) => {
                 if let Some(review) = self.handed.take() {
@@ -1191,7 +1193,8 @@ impl Share {
                 Outcome::Published
             }
             (None, _, Some(drive)) => Outcome::Written(drive.model),
-            (None, Some(path), None) => Outcome::Saved(path),
+            // The way the owner chose it, starting with `~/`.
+            (None, Some(path), None) => Outcome::Saved(target.unwrap_or(path)),
             (None, None, None) => Outcome::Published,
         };
         self.handing = Handing::Done(outcome);

@@ -2,7 +2,7 @@
 //! "Sensitive settings").
 
 use doma_bus::types::Opened;
-use doma_profile::Difference;
+use doma_profile::{Difference, acts_by_itself};
 use doma_share::words::{place, plain, size};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +21,8 @@ pub enum Line {
     File {
         name: String,
         detail: String,
+        /// It does something without anybody opening it, such as `.bashrc`.
+        acts: bool,
     },
     /// What the setup needs and can't bring.
     Missing(String),
@@ -55,7 +57,9 @@ pub enum For {
 fn meaning(difference: &Difference) -> &'static str {
     let key = difference.key.as_str();
     let is = |start: &str| key == start || key.starts_with(&format!("{start}."));
-    if is("build") {
+    if is("files") {
+        "It does something by itself, without you opening it."
+    } else if is("build") {
         "Not an official release. Its code runs with full rights."
     } else if is("nix.caches") {
         "Programs from there run on this computer without another check."
@@ -123,9 +127,22 @@ pub fn lines(opened: &Opened, purpose: For) -> Vec<Line> {
             For::Try => "Files that come along",
             For::Use => "Files for your home folder. None replaces one of yours",
         }));
-        lines.extend(opened.files.iter().map(|file| Line::File {
-            name: plain(place(&file.path)),
-            detail: size(file.size),
+        // An entry can be a whole folder. This says which of its files matter.
+        let (acting, quiet): (Vec<_>, Vec<_>) = opened
+            .files
+            .iter()
+            .map(|file| (file, acts_by_itself(&file.path)))
+            .partition(|(_, acts)| acts.is_some());
+        lines.extend(acting.into_iter().chain(quiet).map(|(file, acts)| {
+            let size = size(file.size);
+            Line::File {
+                name: plain(place(&file.path)),
+                detail: match acts {
+                    Some(acts) => format!("{}, {size}", acts.in_words()),
+                    None => size,
+                },
+                acts: acts.is_some(),
+            }
         }));
     }
     if !opened.missing.is_empty() {
@@ -172,6 +189,20 @@ mod tests {
             assert_eq!(first[2], "Remote sign-in on");
             assert_eq!(lines[4], Line::Heading("How it differs from yours"));
         }
+    }
+
+    #[test]
+    fn files_that_do_something_by_themselves_stand_out() {
+        let mut opened = mira();
+        opened.files.push(doma_share::fake::file("~/.bashrc", 300));
+        let lines = lines(&opened, For::Try);
+        let first = lines.iter().position(|l| matches!(l, Line::File { .. }));
+        let bashrc = Line::File {
+            name: ".bashrc".into(),
+            detail: format!("can run commands, {}", size(300)),
+            acts: true,
+        };
+        assert_eq!(lines[first.unwrap()], bashrc);
     }
 
     #[test]

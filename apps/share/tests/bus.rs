@@ -4,6 +4,7 @@ use doma_bus::types::{JobState, ShareRequest};
 use doma_share::ask::{Answer, Ask, Code, Failure, News, Passphrase};
 use doma_share::fake::{Fake, MIRA, bus};
 use doma_share::service::Service;
+use doma_share::single::{self, Call};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -201,4 +202,29 @@ async fn an_older_service_is_not_a_missing_one() {
     assert!(service.answer(Ask::Status).await.is_ok());
     let old = service.answer(Ask::Sources).await.unwrap_err();
     assert_eq!(old.code, Code::Unknown, "{old:?}");
+}
+
+#[tokio::test]
+async fn a_second_start_goes_to_the_first() {
+    let bus = Bus::start();
+    let (first, second) = (bus.connect().await, bus.connect().await);
+    let args = ["doma:sources?open=".to_string()];
+    assert!(
+        !single::tell(&second, "about", &args).await.unwrap(),
+        "nobody is there yet"
+    );
+    let (tell, mut calls) = mpsc::unbounded_channel();
+    let call = move |call| {
+        let _ = tell.send(call);
+    };
+    single::serve(&first, "about", call).await.unwrap();
+    assert!(single::tell(&second, "about", &args).await.unwrap());
+    assert!(single::tell(&second, "about", &[]).await.unwrap());
+    let mut next = async || {
+        timeout(Duration::from_secs(10), calls.recv())
+            .await
+            .unwrap()
+    };
+    assert_eq!(next().await, Some(Call::Open(args.to_vec())));
+    assert_eq!(next().await, Some(Call::Activate));
 }

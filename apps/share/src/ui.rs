@@ -6,159 +6,10 @@ use crate::words::{place, size};
 use doma_toolkit::*;
 use std::rc::Rc;
 
-/// A radio button or a check box with its words. Tells the app [`What::Activate`].
-#[derive(Debug, Clone, PartialEq)]
-struct Mark {
-    round: bool,
-}
-
-/// One of several choices.
-#[track_caller]
-pub fn radio(id: impl Into<String>, words: &str, on: bool) -> View {
-    View::of(id, Kit::RadioButton, Mark { round: true })
-        .name(words)
-        .checked(on)
-}
-
-/// Something that is on or off by itself.
-#[track_caller]
-pub fn check(id: impl Into<String>, words: &str, on: bool) -> View {
-    View::of(id, Kit::CheckBox, Mark { round: false })
-        .name(words)
-        .checked(on)
-}
-
-impl Control for Mark {
-    fn lay(&self, _: &View, look: &Look) -> Lay {
-        Lay {
-            min_height: Some(Len::Px(look.size.check.row)),
-            shrink: Some(0.0),
-            ..Lay::default()
-        }
-    }
-
-    fn measure(&self, view: &View, _: Space, cx: &mut MeasureCx) -> Size {
-        let words = cx.text(&TextSpec::new(view.name.as_str(), cx.text_style()));
-        let mark = cx.px(cx.look.size.check.size) + cx.px(cx.look.size.check.gap);
-        Size::new(mark + words.size().width, words.size().height)
-    }
-
-    fn draw(&self, cx: &mut DrawCx) {
-        let place = cx.inner();
-        let sizes = cx.look.size.check.clone();
-        let side = cx.px(sizes.size);
-        let (part, on) = match self.round {
-            true => (Part::Radio, cx.view().checked == Some(true)),
-            false => (Part::Check, cx.view().checked == Some(true)),
-        };
-        let top = place.y + (place.height - side).div_euclid(2);
-        let around = Rect::new(place.x, top, side, side);
-        cx.surface(part, around);
-        if on {
-            let mark = cx.color(if cx.view().disabled {
-                Paint::InkOff
-            } else {
-                Paint::Mark
-            });
-            if self.round {
-                let dot = around.centered(Size::new(cx.px(sizes.dot), cx.px(sizes.dot)));
-                cx.fill(dot, mark);
-            } else {
-                cx.sign("cross", mark, around);
-            }
-        }
-        let left = side + cx.px(sizes.gap);
-        let spec = TextSpec::new(cx.view().name.as_str(), cx.text_style())
-            .within((place.width - left).max(0));
-        let words = cx.lay_out_as(&spec);
-        let y = place.y + (place.height - words.size().height).div_euclid(2);
-        cx.text(&words, Point::new(place.x + left, y));
-    }
-
-    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
-        click(input, cx, |cx| cx.tell(What::Activate))
-    }
-
-    fn focusable(&self) -> bool {
-        true
-    }
-}
-
-/// A box around controls that belong together, with its title on the border.
-#[track_caller]
-pub fn group(title: &str, look: &Look, content: impl IntoIterator<Item = View>) -> View {
-    let sizes = &look.size.group;
-    let inside = column(content)
-        .surface(Part::Group)
-        .text(Type::Body)
-        .paddings(sizes.top, sizes.side, sizes.bottom, sizes.side)
-        .margins(sizes.above, 0.0, 0.0, 0.0);
-    let title = View::of("", Kit::Label, OnBorder)
-        .name(title)
-        .strong()
-        .at(sizes.title_left, 0.0);
-    stack([inside, title]).rigid()
-}
-
-/// Words that hide the line they stand on.
-#[derive(Debug, PartialEq)]
-struct OnBorder;
-
-impl Control for OnBorder {
-    fn measure(&self, view: &View, _: Space, cx: &mut MeasureCx) -> Size {
-        let words = cx.text(&TextSpec::new(view.name.as_str(), cx.text_style()));
-        let side = cx.px(cx.look.size.group.title_padding);
-        Size::new(words.size().width + 2 * side, words.size().height)
-    }
-
-    fn draw(&self, cx: &mut DrawCx) {
-        let place = cx.rect();
-        let face = cx.color(Paint::Face);
-        cx.fill(place, face);
-        let words = cx.lay_out(&cx.view().name.clone());
-        let side = cx.px(cx.look.size.group.title_padding);
-        cx.text(&words, Point::new(place.x + side, place.y));
-    }
-}
-
-/// How far something is, from 0 to 100.
-#[track_caller]
-pub fn progress(id: impl Into<String>, percent: u8, look: &Look) -> View {
-    let percent = percent.min(100);
-    let bar = View::new()
-        .surface(Part::ProgressBar)
-        .width(Len::Part(percent as f32 / 100.0))
-        .height(Len::Part(1.0));
-    let bar = if percent == 0 { View::new() } else { bar };
-    row([bar])
-        .align(Align::Stretch)
-        .id(id)
-        .role(Kit::ProgressIndicator)
-        .value(percent.to_string())
-        .surface(Part::Progress)
-        .height(look.size.progress.height)
-        .clip()
-}
-
-/// A question as in the design: an icon on a strip, words, and buttons in the lower right.
-#[track_caller]
-pub fn strip(icon_name: &str, look: &Look, body: impl IntoIterator<Item = View>) -> View {
-    let sizes = &look.size.alert;
-    let side = View::new()
-        .surface(Part::AlertStrip)
-        .width(sizes.strip)
-        .rigid();
-    let [top, right, bottom, left] = sizes.body;
-    let body = column(body).paddings(top, right, bottom, left).grow();
-    let words = row([side, body]).align(Align::Stretch);
-    let icon = icon(icon_name, look.size.icon).at(sizes.icon_left, sizes.icon_top);
-    stack([words, icon])
-}
-
 /// Buttons in the lower right corner, with something before them that takes the room that is left.
 #[track_caller]
-pub fn foot(look: &Look, before: View, buttons: impl IntoIterator<Item = View>) -> View {
-    row(std::iter::once(before.grow()).chain(buttons)).gap(look.size.button.between)
+pub fn foot(look: &Look, before: View, last: impl IntoIterator<Item = View>) -> View {
+    row([before.grow(), buttons(last)]).gap(look.size.button.between)
 }
 
 /// A few words at the bottom, in the color of what they say.
@@ -403,7 +254,10 @@ pub fn chooser_view(chooser: &Chooser, cx: &ViewCx) -> View {
         parts.push(
             row([
                 text("Name"),
-                field(choose::NAME, &chooser.name, "").first_focus().grow(),
+                text_field(choose::NAME, chooser.name.as_str())
+                    .name("Name")
+                    .first_focus()
+                    .grow(),
             ])
             .gap(8.0),
         );
@@ -412,19 +266,17 @@ pub fn chooser_view(chooser: &Chooser, cx: &ViewCx) -> View {
         Some(trouble) if !chooser.name.is_empty() => {
             label("choose.trouble", trouble).ink(Paint::No)
         }
-        _ => check(choose::HIDDEN, "Hidden files", chooser.hidden),
+        _ => check_box(choose::HIDDEN, "Hidden files", chooser.hidden),
     };
-    parts.push(
-        row([
-            hint,
-            spacer(),
+    parts.push(row([
+        hint.grow(),
+        buttons([
             button(choose::CANCEL, "Cancel").on_escape(),
             button(choose::CONFIRM, chooser.verb.as_str())
                 .on_return()
                 .enabled(chooser.can_confirm()),
-        ])
-        .gap(look.size.button.between),
-    );
+        ]),
+    ]));
     column(parts).gap(10.0).padding(12.0)
 }
 
@@ -438,7 +290,7 @@ pub fn chooser_event(chooser: &Chooser, id: &str, what: &What) -> Option<chooser
         (choose::UP, What::Activate) => chooser::Act::Up,
         (choose::CANCEL, What::Activate) | ("", What::Close) => chooser::Act::Cancel,
         (choose::CONFIRM, What::Activate) => chooser::Act::Confirm,
-        (choose::HIDDEN, What::Activate) => chooser::Act::Hidden(!chooser.hidden),
+        (choose::HIDDEN, What::Change(Value::Bool(on))) => chooser::Act::Hidden(*on),
         (choose::NAME, What::Change(Value::Text(text))) => chooser::Act::Name(text.clone()),
         (choose::LIST, What::Open(row)) => chooser::Act::Open(name_of(*row)?),
         (choose::LIST, What::Select(selection)) => {
@@ -455,20 +307,4 @@ pub fn empty(words: &str) -> View {
         .justify(Justify::Center)
         .padding(16.0)
         .grow()
-}
-
-/// Until the toolkit has text fields.
-#[track_caller]
-pub fn field(id: &str, value: &str, hint: &str) -> View {
-    row([text(if value.is_empty() { hint } else { value })])
-        .id(id)
-        .role(Kit::TextInput)
-        .surface(Part::Field)
-        .height(22.0)
-        .paddings(0.0, 6.0, 0.0, 6.0)
-}
-
-#[track_caller]
-pub fn password(id: &str, value: &str) -> View {
-    field(id, &"•".repeat(value.chars().count()), "")
 }

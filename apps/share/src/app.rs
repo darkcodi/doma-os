@@ -26,7 +26,7 @@ pub struct ShareApp {
 impl ShareApp {
     /// Opens the window at once. Everything it shows comes later.
     pub fn start(start: Start, cx: &mut Cx<Back>) -> ShareApp {
-        let link = Link::to_the_bus(cx, |back| back);
+        let link = Link::to_the_bus(APP.id, cx, |back| back);
         ShareApp::with(link, start, cx)
     }
 
@@ -77,7 +77,8 @@ impl ShareApp {
             return ui::chooser_event(chooser, id, &event.what).map(Act::Chooser);
         }
         match &event.what {
-            What::Activate => {}
+            // A radio button tells only that it is on now.
+            What::Activate | What::Change(Value::Bool(_)) => {}
             What::Open(row) if id == ids::LIST => return self.open(*row),
             What::Change(Value::Text(text)) if id == ids::PASSPHRASE => {
                 return Some(Act::Passphrase(Passphrase::new(text.as_str())));
@@ -193,7 +194,9 @@ impl App for ShareApp {
         match message {
             Back::Answer(ticket, reply) => self.share.answer(ticket, reply),
             Back::News(news) => self.share.news(news),
-            back => self.link.connected(back, cx),
+            // There is one window, and it is open.
+            Back::Called(_) => cx.raise(MAIN),
+            back => self.link.heard(back, cx),
         }
         self.carry(cx);
     }

@@ -4,8 +4,11 @@
 //! [`model`] holds all the logic and draws nothing. What it asks and how the answers travel is shared with Share, in
 //! `doma_share`.
 
+pub mod app;
 pub mod keys;
 pub mod machine;
 pub mod model;
 pub mod picture;
 pub mod screen;
+pub mod view;
+pub mod viewer;

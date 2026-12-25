@@ -630,5 +630,7 @@ fn key_number(code: u32) -> Option<u32> {
     })
 }
 
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
 #[cfg(test)]
 mod tests;

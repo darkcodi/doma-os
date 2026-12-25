@@ -1,0 +1,364 @@
+//! About Doma as a person sees it: clicks and keys through the real layout, against a service that answers when told.
+//!
+//! `DOMA_PICTURES=folder cargo test -p doma-about --test look` writes a picture of every state.
+
+use doma_about::app::{APP, AboutApp, Msg};
+use doma_about::screen::fake::FakeMachine;
+use doma_bus::types::{Opened, Pending, PendingState};
+use doma_share::ask::{Ask, Code, Failure, News};
+use doma_share::fake::{Fake, MIRA, StandIn, difference, file, mira};
+use doma_share::link::Link;
+use doma_toolkit::Harness;
+use serde_json::{Value, json};
+use std::os::unix::net::UnixListener;
+
+type App = Harness<AboutApp>;
+
+fn start(fake: Fake, args: &[&str]) -> (App, StandIn) {
+    let service = StandIn::new(fake);
+    let theirs = service.clone();
+    let args = args.iter().map(|a| a.to_string()).collect();
+    let mut app = Harness::with(APP, 1.0, Value::Null, args, move |start, cx| {
+        let link = Link::to_a_stand_in(theirs.clone(), cx, Msg::Back);
+        AboutApp::with(link, start, cx)
+    });
+    app.wait();
+    (app, service)
+}
+
+fn open(fake: Fake) -> (App, StandIn) {
+    start(fake, &[])
+}
+
+fn picture(app: &mut App, name: &str) {
+    if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
+        let path = std::path::Path::new(&folder).join(format!("{name}.png"));
+        app.save_picture(path).unwrap();
+    }
+}
+
+fn click(app: &mut App, id: &str) {
+    app.click(id);
+    app.wait();
+}
+
+/// A profile with a wallpaper that is really there.
+fn with_wallpaper(folder: &tempfile::TempDir) -> Fake {
+    let path = folder.path().join("meadow.png");
+    let meadow = image::RgbImage::from_fn(640, 400, |x, y| {
+        let light = (x / 40 + y / 25) % 2 == 0;
+        image::Rgb(if light {
+            [150, 170, 110]
+        } else {
+            [140, 160, 100]
+        })
+    });
+    meadow.save(&path).unwrap();
+    let mut fake = Fake::default();
+    let opened = Opened {
+        wallpaper: Some(path.display().to_string()),
+        ..mira()
+    };
+    fake.opened.insert(MIRA.into(), opened);
+    fake
+}
+
+fn opened(fake: Fake) -> (App, StandIn) {
+    let (mut app, service) = start(fake, &[&format!("doma:sources?open={MIRA}")]);
+    click(&mut app, "source.try");
+    (app, service)
+}
+
+#[test]
+fn it_looks_like_the_design() {
+    let (mut app, _) = open(Fake::default());
+    picture(&mut app, "about");
+    assert_eq!(app.node("about.version").name, "1.0");
+    assert_eq!(app.node("about.build").name, "Official release 1.0");
+    assert_eq!(app.node("about.profile-revision").name, "176c0b7");
+}
+
+#[test]
+fn a_new_build_waits_for_a_click() {
+    let (mut app, service) = open(Fake::default());
+    let pending = |state| Pending {
+        difference: difference("build", "Doma from codeberg.org/mira/doma", true),
+        state,
+        snapshot: Some("sha256-77".into()),
+        error: Some(
+            "The build of doma-compositor failed. Its last lines are in Your changes.".into(),
+        ),
+        log: None,
+    };
+    service.with(|f| {
+        f.setup.build = "https://codeberg.org/mira/doma".into();
+        f.status.pending = vec![pending(PendingState::Built)];
+    });
+    service.tell(News::Changed);
+    app.wait();
+    picture(&mut app, "about-next-build");
+    click(&mut app, "about.activate");
+    assert_eq!(
+        service.with(|f| f.done.last().cloned()),
+        Some(Ask::Activate("sha256-77".into()))
+    );
+    service.with(|f| f.status.pending = vec![pending(PendingState::Failed)]);
+    service.tell(News::StatusChanged);
+    app.wait();
+    picture(&mut app, "about-build-failed");
+    assert!(!app.has("about.activate"));
+}
+
+#[test]
+fn the_question_for_an_address() {
+    let mut fake = Fake::default();
+    let several = Opened {
+        computers: vec!["attic".into(), "studio".into()],
+        ..mira()
+    };
+    fake.opened.insert(MIRA.into(), several);
+    let (mut app, _) = open(fake);
+    click(&mut app, "about.change-build");
+    picture(&mut app, "source-build");
+    click(&mut app, "source.try");
+    picture(&mut app, "source-same-build");
+    click(&mut app, "source.cancel");
+    click(&mut app, "about.open-someones");
+    picture(&mut app, "source-profile");
+    assert!(app.node("source.try").disabled, "there is no address yet");
+    click(&mut app, "source.browse");
+    picture(&mut app, "source-browse");
+    app.press("Escape");
+    app.press("Escape");
+    app.wait();
+    assert!(!app.has("source.address"));
+}
+
+#[test]
+fn only_the_question_opens_for_another_program() {
+    let (mut app, _) = start(Fake::default(), &["doma:sources?open="]);
+    assert!(app.has("source.address") && !app.has("about.version"));
+    app.press("Escape");
+    app.wait();
+    assert!(app.windows().is_empty());
+}
+
+#[test]
+fn how_it_differs() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut app, service) = opened(with_wallpaper(&folder));
+    picture(&mut app, "review");
+    assert_eq!(app.node("review.name").name, "Music room");
+    assert_eq!(
+        app.node("review.list.1").value.as_deref(),
+        Some("sensitive")
+    );
+    assert!(service.with(|f| f.done.is_empty()));
+    click(&mut app, "review.save-as");
+    picture(&mut app, "alert-save");
+}
+
+#[test]
+fn a_profile_made_to_look_harmless_or_endless() {
+    let mut fake = Fake::default();
+    let long = "Runs a very long command that somebody hopes nobody reads to the end ".repeat(6);
+    let mut nasty = mira();
+    nasty.name = "x".repeat(300);
+    nasty.source = format!("https://example.org/{}/{}", "y".repeat(80), "z".repeat(200));
+    nasty.build = "https://example.org/somebody/doma".into();
+    nasty.official_build = false;
+    nasty.differences.insert(
+        0,
+        difference(
+            "build",
+            "Doma from example.org/somebody/doma, not an official release",
+            true,
+        ),
+    );
+    nasty
+        .differences
+        .insert(1, difference("startup.run.x", &long, true));
+    nasty.missing = vec!["A sign-in to Tailscale".into()];
+    nasty.gone = vec!["~/diary.txt".into()];
+    fake.opened.insert(MIRA.into(), nasty);
+    let (mut app, _) = opened(fake);
+    picture(&mut app, "review-nasty");
+    assert!(app.has("review.build.mine"));
+}
+
+#[test]
+fn use_on_this_machine() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut app, service) = opened(with_wallpaper(&folder));
+    click(&mut app, "review.use");
+    picture(&mut app, "alert-use");
+    click(&mut app, "alert.review");
+    picture(&mut app, "use");
+    assert_eq!(app.node("use.computer.desktop").checked, Some(true));
+    assert_eq!(app.node("use.computer.thinkpad").checked, Some(false));
+    click(&mut app, "use.confirm");
+    service.job(|job| {
+        job.text = "Building Ardour".into();
+        job.percent = Some(62);
+    });
+    app.wait();
+    picture(&mut app, "use-working");
+    service.finish(json!({ "generation": 13, "needs-restart": true }));
+    app.wait();
+    picture(&mut app, "use-done");
+    click(&mut app, "use.show-changes");
+    assert!(service.with(|f| {
+        f.done
+            .iter()
+            .any(|a| matches!(a, Ask::Show { app, .. } if app == "tray"))
+    }));
+}
+
+#[test]
+fn use_that_fails_says_why() {
+    let (mut app, service) = opened(Fake::default());
+    click(&mut app, "review.use");
+    click(&mut app, "alert.review");
+    click(&mut app, "use.confirm");
+    service.fail(
+        "failed",
+        "Activating it didn’t work, so the version from before is back.",
+    );
+    app.wait();
+    picture(&mut app, "use-failed");
+    assert!(!app.node("use.confirm").disabled);
+}
+
+/// A preview with a machine behind it that shows this picture.
+fn preview(app: &mut App, service: &StandIn, folder: &tempfile::TempDir) -> Machine {
+    let socket = folder.path().join("display.sock");
+    let door = UnixListener::bind(&socket).unwrap();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let machine = runtime.spawn(FakeMachine::answer(door));
+    click(app, "review.try");
+    service.job(|job| job.result = Some(json!({ "display": socket })));
+    app.wait();
+    let machine = runtime.block_on(machine).unwrap().unwrap();
+    let (width, height) = (882u32, 551u32);
+    let meadow: Vec<u8> = (0..width * height)
+        .flat_map(|n| match (n % width / 60 + n / width / 40) % 2 {
+            0 => [150, 170, 110, 255],
+            _ => [140, 160, 100, 255],
+        })
+        .collect();
+    runtime
+        .block_on(machine.show(width, height, &meadow))
+        .unwrap();
+    app.wait_until("the picture shows", |app| app.has("preview.screen"));
+    Machine { machine, runtime }
+}
+
+struct Machine {
+    machine: FakeMachine,
+    runtime: tokio::runtime::Runtime,
+}
+
+impl Machine {
+    fn hears(&mut self) -> String {
+        let heard = self.machine.heard.recv();
+        let limit = std::time::Duration::from_secs(10);
+        self.runtime
+            .block_on(async { tokio::time::timeout(limit, heard).await })
+            .unwrap()
+            .unwrap()
+    }
+}
+
+#[test]
+fn a_preview_from_start_to_end() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut app, service) = opened(Fake::default());
+    let mut machine = preview(&mut app, &service, &folder);
+    picture(&mut app, "preview");
+    assert!(machine.hears().starts_with("size "));
+    click(&mut app, "preview.screen");
+    assert_eq!(app.node("preview.screen").value.as_deref(), Some("inside"));
+    picture(&mut app, "preview-inside");
+    while machine.hears() != "button 0 up" {}
+    app.press("Super+E");
+    app.wait();
+    assert_eq!(machine.hears(), "press 0xdb", "Super goes in, too");
+
+    service.with(|f| f.inside = vec![file("~/notes.txt", 100)]);
+    click(&mut app, "preview.save-as");
+    picture(&mut app, "preview-save-as");
+    app.press("Escape");
+    app.close("preview-1");
+    app.wait();
+    picture(&mut app, "alert-one-file");
+    click(&mut app, "alert.take-it-with-me");
+    assert!(
+        app.windows().is_empty(),
+        "and the app has nothing more to do"
+    );
+}
+
+#[test]
+fn a_preview_on_its_way_and_after_a_crash() {
+    let (mut app, service) = opened(Fake::default());
+    click(&mut app, "review.try");
+    service.job(|job| {
+        job.text = "Downloading Ardour and 14 more".into();
+        job.percent = Some(30);
+    });
+    app.wait();
+    picture(&mut app, "preview-starting");
+    service.job(|job| job.result = Some(json!({})));
+    app.wait();
+    service.with(|f| {
+        f.inside = (1..=9)
+            .map(|n| file(&format!("~/Recordings/take-{n}.flac"), n * 1_300_000))
+            .collect();
+    });
+    service.fail(
+        "crashed",
+        "The preview has stopped by itself. Files you made in it are still there.",
+    );
+    app.wait();
+    picture(&mut app, "preview-stopped");
+    click(&mut app, "preview.close");
+    picture(&mut app, "alert-files");
+    click(&mut app, "alert.take.~/Recordings/take-2.flac");
+    click(&mut app, "alert.take-it-with-me");
+    let taken = service.with(|f| {
+        f.done.iter().find_map(|a| match a {
+            Ask::TakeFiles { paths, .. } => Some(paths.len()),
+            _ => None,
+        })
+    });
+    assert_eq!(taken, Some(8));
+}
+
+#[test]
+fn what_cant_be_opened_says_why() {
+    let mut fake = Fake::default();
+    let text =
+        "doma.toml:7: unknown key \"wallpapper\" in [appearance]. Did you mean \"wallpaper\"?";
+    fake.refuse
+        .push(("Open", Failure::new(Code::Refused, text)));
+    let (mut app, _) = opened(fake);
+    picture(&mut app, "source-failed");
+    assert_eq!(app.node("source.trouble").name, text);
+    assert!(!app.node("source.try").disabled);
+}
+
+#[test]
+fn without_a_service_the_window_says_so() {
+    let mut fake = Fake::default();
+    fake.refuse.push(("Sources", Failure::gone()));
+    let (mut app, service) = open(fake);
+    picture(&mut app, "about-gone");
+    assert!(app.has("about.try-again"));
+    service.tell(News::Back);
+    app.wait();
+    assert!(!app.has("about.try-again"));
+}

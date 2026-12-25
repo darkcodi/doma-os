@@ -1,8 +1,8 @@
 //! The window of Share and its questions, as in the design.
 
 use crate::ask::Load;
-use crate::model::*;
-use crate::ui::{self, TallList, foot, group, radio, strip};
+use crate::model::{Dialog, FileKind, Foot, Form, Handing, Mode, Outcome, Row, SettingIcon, Share};
+use crate::ui::{self, TallList, foot};
 use crate::words::{last, plain, size};
 use doma_toolkit::*;
 
@@ -161,12 +161,19 @@ pub fn main_view(share: &Share, at: Option<usize>, cx: &ViewCx) -> View {
         "History",
     ];
     let left = column([
-        group("Hand it over as", look, forms),
-        group("Stays behind", look, stays.map(|line| text(line).soft()))
-            .margins(6.0, 0.0, 0.0, 0.0),
+        group(
+            "share.hand-over",
+            "Hand it over as",
+            [radios("share.form", "Hand it over as", forms)],
+        ),
+        group(
+            "share.stays",
+            "Stays behind",
+            stays.map(|line| text(line).soft()),
+        )
+        .margins(14.0, 0.0, 0.0, 0.0),
     ])
     .margins(-1.0, 0.0, 0.0, 0.0)
-    .gap(8.0)
     .width(224.0)
     .rigid();
 
@@ -214,9 +221,8 @@ fn bottom(share: &Share, look: &Look) -> View {
             before.push(label(ids::STATUS, text).busy(true).grow());
             if let Some(percent) = percent {
                 before.push(
-                    ui::progress(ids::PROGRESS, percent, look)
-                        .width(120.0)
-                        .rigid(),
+                    progress(ids::PROGRESS, "How far it is", f64::from(percent) / 100.0)
+                        .width(120.0),
                 );
             }
         }
@@ -425,20 +431,8 @@ pub fn dialog_view(share: &Share, dialog: &Dialog, cx: &ViewCx) -> View {
     let bold = |words: &str| paragraph(words).strong();
     let soft = |words: &str| paragraph(words).soft();
     let cancel = || button(ids::CANCEL, "Cancel").on_escape();
-    let question = |icon: &str, parts: Vec<View>, buttons: Vec<View>| {
-        let mut body = parts;
-        body.push(spacer());
-        body.push(foot(look, View::new(), buttons));
-        // The questions of the design all have this height, and grow if there is more to say.
-        let window = &look.size.window;
-        let frame = 2.0 * (window.border + window.frame + window.well);
-        strip(
-            icon,
-            look,
-            vec![column(body).gap(7.0).min_height(
-                look.size.alert.height - frame - look.size.alert.body[0] - look.size.alert.body[2],
-            )],
-        )
+    let question = |icon: &str, parts: Vec<View>, foot: Vec<View>| {
+        doma_toolkit::dialog(icon, [column(parts).gap(7.0)], foot)
     };
     match dialog {
         Dialog::Save(save) => {
@@ -450,13 +444,14 @@ pub fn dialog_view(share: &Share, dialog: &Dialog, cx: &ViewCx) -> View {
             };
             let mut parts = vec![bold(&words), soft(more)];
             if share.form() == Form::Bundle {
-                parts.push(
-                    row([
+                parts.push(radios_across(
+                    "share.as",
+                    "Save it as",
+                    [
                         radio(ids::AS_FILE, "A single file", !share.as_folder()),
                         radio(ids::AS_FOLDER, "A folder", share.as_folder()),
-                    ])
-                    .gap(18.0),
-                );
+                    ],
+                ));
             }
             let ready = save.name.is_some();
             question(
@@ -489,7 +484,7 @@ pub fn dialog_view(share: &Share, dialog: &Dialog, cx: &ViewCx) -> View {
                 vec![
                     bold("Where should the image go?"),
                     soft(&share.image_words()),
-                    column(modes).gap(4.0),
+                    radios("share.mode", "What is on it", modes).gap(4.0),
                 ],
                 vec![
                     cancel(),
@@ -505,23 +500,27 @@ pub fn dialog_view(share: &Share, dialog: &Dialog, cx: &ViewCx) -> View {
                 Load::Ready(drives) if drives.is_empty() => {
                     ui::empty("Plug a USB drive in, and look again.")
                 }
-                Load::Ready(drives) => column(drives.iter().map(|drive| {
-                    let fits = share.fits(drive);
-                    row([
-                        radio(
-                            format!("{}{}", ids::DRIVE, drive.id),
-                            &plain(&drive.model),
-                            Some(&drive.id) == chosen.as_ref(),
-                        )
-                        .disabled(!fits)
-                        .grow(),
-                        text(match fits {
-                            true => size(drive.size),
-                            false => format!("{}, too small", size(drive.size)),
-                        })
-                        .soft(),
-                    ])
-                }))
+                Load::Ready(drives) => radios(
+                    "share.drive",
+                    "Which drive?",
+                    drives.iter().map(|drive| {
+                        let fits = share.fits(drive);
+                        row([
+                            radio(
+                                format!("{}{}", ids::DRIVE, drive.id),
+                                plain(&drive.model),
+                                Some(&drive.id) == chosen.as_ref(),
+                            )
+                            .disabled(!fits)
+                            .grow(),
+                            text(match fits {
+                                true => size(drive.size),
+                                false => format!("{}, too small", size(drive.size)),
+                            })
+                            .soft(),
+                        ])
+                    }),
+                )
                 .padding(8.0),
             };
             question(
@@ -582,7 +581,7 @@ pub fn dialog_view(share: &Share, dialog: &Dialog, cx: &ViewCx) -> View {
                     .margins(1.0, 1.0, 1.0, 1.0)
                     .height(104.0),
                 row([
-                    ui::check(
+                    check_box(
                         ids::ENCRYPT,
                         "Encrypt them with a passphrase",
                         files.encrypt,
@@ -597,9 +596,13 @@ pub fn dialog_view(share: &Share, dialog: &Dialog, cx: &ViewCx) -> View {
                         [Track::Fit, Track::Share(1.0, 0.0.into())],
                         [
                             text("Passphrase").text_right(),
-                            ui::password(ids::PASSPHRASE, files.passphrase.reveal()),
+                            password_field(ids::PASSPHRASE, files.passphrase.reveal())
+                                .name("Passphrase")
+                                .grow(),
                             text("Again").text_right(),
-                            ui::password(ids::REPEAT, files.repeat.reveal()),
+                            password_field(ids::REPEAT, files.repeat.reveal())
+                                .name("The same passphrase again")
+                                .grow(),
                         ],
                     )
                     .gap(8.0)

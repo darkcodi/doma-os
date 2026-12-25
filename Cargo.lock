@@ -1561,6 +1561,7 @@ dependencies = [
  "vello_cpu",
  "wayland-client",
  "wayland-protocols",
+ "zbus",
 ]
 
 [[package]]

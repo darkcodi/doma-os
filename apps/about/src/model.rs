@@ -1810,6 +1810,9 @@ pub fn build_words(build: &str) -> String {
         format!("Official release {build}")
     } else if build.starts_with(['/', '~']) {
         plain(place(build))
+    } else if build.contains(' ') {
+        // The service has words of its own for a folder.
+        plain(build)
     } else {
         words::address(build)
     }

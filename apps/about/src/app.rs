@@ -1,0 +1,367 @@
+//! About Doma as an app: windows, and what a click means to the model.
+
+use crate::machine::Machine;
+use crate::model::{About, Act, Build, Effect, Key as Which, PreviewState, Saved, Topic};
+use crate::picture::{self, Pixels};
+use crate::screen::Told;
+use crate::view::{self, Beside, ids, windows};
+use crate::viewer::Viewer;
+use doma_desktop::ToCompositor;
+use doma_share::link::{Back, Link};
+use doma_share::single::Call;
+use doma_share::ui;
+use doma_toolkit::*;
+use serde_json::Value as Json;
+use std::path::PathBuf;
+
+pub const APP: AppInfo = AppInfo {
+    id: "about",
+    name: "About Doma",
+};
+
+/// The address other programs open this app with: `doma:sources?open=https://…`.
+const ADDRESS: &str = "doma:sources";
+
+pub enum Msg {
+    Back(Back),
+    Machine(Machine),
+    Picture(Which, Option<Pixels>),
+    Screen(Which, Told),
+}
+
+pub struct AboutApp {
+    about: About,
+    link: Link<Msg>,
+    beside: Beside,
+    /// Previews whose frame the compositor knows about.
+    framed: Vec<Which>,
+}
+
+/// What another program wants to open, if that is why this one was started.
+fn asked_for(args: &[String]) -> Option<String> {
+    let rest = args.iter().find_map(|arg| arg.strip_prefix(ADDRESS))?;
+    let query = rest.strip_prefix('?').unwrap_or_default();
+    let open = query.split('&').find_map(|part| part.strip_prefix("open="));
+    Some(decoded(open.unwrap_or_default()))
+}
+
+/// `%20` is a blank. What isn't written like that stays as it is.
+fn decoded(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((first, more)) = rest.split_first() {
+        let code = more.get(..2).filter(|_| *first == b'%');
+        let code = code.and_then(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok());
+        match code {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = &more[2..];
+            }
+            None => {
+                bytes.push(*first);
+                rest = more;
+            }
+        }
+    }
+    String::from_utf8(bytes).unwrap_or_else(|_| text.into())
+}
+
+impl AboutApp {
+    /// Opens the window at once. Everything it shows comes later.
+    pub fn start(start: Start, cx: &mut Cx<Msg>) -> AboutApp {
+        let link = Link::to_the_bus(APP.id, cx, Msg::Back);
+        AboutApp::with(link, start, cx)
+    }
+
+    pub fn with(link: Link<Msg>, start: Start, cx: &mut Cx<Msg>) -> AboutApp {
+        let saved: Option<Saved> = start.saved.is_some().then(|| start.saved_as());
+        cx.work(|| Msg::Machine(Machine::look()));
+        let mut app = AboutApp {
+            about: About::new(saved, asked_for(&start.args)),
+            link,
+            beside: Beside::default(),
+            framed: Vec::new(),
+        };
+        app.carry(cx);
+        app
+    }
+
+    /// Does what the model left to do.
+    fn carry(&mut self, cx: &mut Cx<Msg>) {
+        self.link.send(self.about.take_asks(), cx);
+        for effect in self.about.take_effects() {
+            match effect {
+                Effect::Picture(key, path) => cx.work(move || {
+                    // Twice the size it is shown in, for displays with small pixels.
+                    let picture = picture::decode(PathBuf::from(path).as_path(), 640, 400);
+                    if let Err(why) = &picture {
+                        tracing::warn!("The wallpaper of an opened profile can't be shown: {why}");
+                    }
+                    Msg::Picture(key, picture.ok())
+                }),
+            }
+        }
+        self.look_after_previews(cx);
+        if self.about.is_over() {
+            cx.quit();
+        }
+    }
+
+    /// Joins windows with the displays behind them, and forgets the ones that are gone.
+    fn look_after_previews(&mut self, cx: &mut Cx<Msg>) {
+        let about = &self.about;
+        let running = |key: Which| {
+            let preview = about.desktop(key)?.preview.as_ref()?;
+            match &preview.state {
+                PreviewState::Running(running) => running.display.clone(),
+                _ => None,
+            }
+        };
+        self.beside.viewers.retain(|key, _| running(*key).is_some());
+        self.beside
+            .pictures
+            .retain(|key, _| about.desktop(*key).is_some());
+        self.beside
+            .at
+            .retain(|(key, _), _| about.desktop(*key).is_some());
+        self.framed
+            .retain(|key| about.desktop(*key).is_some_and(|d| d.preview.is_some()));
+        for desktop in about.desktops() {
+            let key = desktop.key;
+            if desktop.preview.is_some() && !self.framed.contains(&key) {
+                self.framed.push(key);
+                cx.desktop(ToCompositor::Frame {
+                    window: Some(format!("{}{key}", windows::PREVIEW)),
+                    pid: None,
+                    style: "preview".into(),
+                    label: Some("Preview".into()),
+                });
+            }
+            if let Some(socket) = running(key)
+                && !self.beside.viewers.contains_key(&key)
+            {
+                let viewer = Viewer::start(socket.into(), cx, move |told| Msg::Screen(key, told));
+                self.beside.viewers.insert(key, viewer);
+            }
+        }
+    }
+
+    /// The window a key belongs to: `review-3` is about desktop 3.
+    fn key_of(window: &str) -> Option<Which> {
+        window.rsplit_once('-')?.1.parse().ok()
+    }
+
+    fn act_for(&self, event: &Event) -> Option<Act> {
+        let id = event.id.as_str();
+        let window = event.window.as_str();
+        let key = AboutApp::key_of(window).unwrap_or_default();
+        if window == windows::QUESTION {
+            let question = self.about.question()?;
+            if let Topic::Choosing(chooser) = &question.topic {
+                return ui::chooser_event(chooser, id, &event.what).map(Act::Chooser);
+            }
+            if matches!(event.what, What::Close) {
+                return Some(Act::CloseQuestion);
+            }
+            if !matches!(event.what, What::Activate | What::Change(Value::Bool(_))) {
+                return None;
+            }
+            if let Some(path) = id.strip_prefix(ids::TAKE) {
+                let Topic::Files { list, .. } = &question.topic else {
+                    return None;
+                };
+                let (_, take) = list.ready()?.iter().find(|(f, _)| f.path == path)?;
+                return Some(Act::Take(path.into(), !take));
+            }
+            let name = id.strip_prefix(ids::ALERT)?;
+            let buttons = self.about.words(question).buttons;
+            return Some(Act::Answer(buttons.iter().position(|b| b.id == name)?));
+        }
+        match &event.what {
+            // A radio button tells only that it is on now.
+            What::Activate | What::Change(Value::Bool(_)) => {}
+            What::Change(Value::Text(text)) if id == ids::ADDRESS => {
+                return Some(Act::Address(text.clone()));
+            }
+            What::Submit if id == ids::ADDRESS => return Some(Act::Go),
+            What::Close => {
+                return Some(if window == windows::SOURCE {
+                    Act::CloseSource
+                } else if window.starts_with(windows::REVIEW) {
+                    Act::CloseReview(key)
+                } else if window.starts_with(windows::PREVIEW) {
+                    Act::ClosePreview(key)
+                } else if window.starts_with(windows::USE) {
+                    Act::CloseUse(key)
+                } else {
+                    Act::CloseAbout
+                });
+            }
+            _ => return None,
+        }
+        if let Some(name) = id.strip_prefix(ids::COMPUTER) {
+            return Some(Act::Computer(name.into()));
+        }
+        if let Some(name) = id.strip_prefix(ids::USE_COMPUTER) {
+            let using = self.about.desktop(key)?.using.as_ref()?;
+            return Some(Act::UseOn(key, name.into(), !using.chosen.contains(name)));
+        }
+        Some(match id {
+            ids::CHANGE_BUILD => Act::ChangeBuild,
+            ids::CHANGE_PROFILE | ids::OPEN => Act::ChangeProfile,
+            ids::SHARE => Act::Share,
+            ids::ACTIVATE => Act::Activate,
+            ids::TRY_AGAIN => Act::TryAgain,
+            ids::BROWSE => Act::Browse,
+            ids::CANCEL => Act::CloseSource,
+            ids::GO => Act::Go,
+            ids::THEIRS => Act::RunOn(key, Build::Theirs),
+            ids::MINE => Act::RunOn(key, Build::Mine),
+            ids::SAVE_AS | ids::PREVIEW_SAVE_AS => Act::SaveAs(key),
+            ids::USE | ids::PREVIEW_USE => Act::Use(key),
+            ids::TRY => Act::Try(key),
+            ids::USE_CANCEL => Act::CloseUse(key),
+            ids::USE_NOW => Act::UseNow(key),
+            ids::USE_CHANGES => Act::ShowChanges(key),
+            ids::PREVIEW_CLOSE => Act::ClosePreview(key),
+            _ => return None,
+        })
+    }
+}
+
+impl App for AboutApp {
+    type Msg = Msg;
+
+    fn windows(&self) -> Vec<WindowSpec> {
+        view::all_windows(&self.about)
+    }
+
+    fn view(&self, window: &str, cx: &ViewCx) -> View {
+        let about = &self.about;
+        let nothing = View::new;
+        if window == windows::ABOUT {
+            return view::about_view(about, &self.beside, cx);
+        }
+        if window == windows::SOURCE {
+            return about
+                .dialog()
+                .map_or_else(nothing, |d| view::source_view(d, cx));
+        }
+        if window == windows::QUESTION {
+            return about
+                .question()
+                .map_or_else(nothing, |q| view::question_view(about, q, cx));
+        }
+        let Some(desktop) = AboutApp::key_of(window).and_then(|key| about.desktop(key)) else {
+            return nothing();
+        };
+        match (&desktop.preview, &desktop.using) {
+            (Some(preview), _) if window.starts_with(windows::PREVIEW) => {
+                view::preview_view(desktop, preview, &self.beside, cx)
+            }
+            (_, Some(using)) if window.starts_with(windows::USE) => {
+                view::use_view(desktop, using, about.computer(), &self.beside, cx)
+            }
+            _ => view::review_view(about, desktop, &self.beside, cx),
+        }
+    }
+
+    fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        let key = AboutApp::key_of(&event.window).unwrap_or_default();
+        match (&event.what, event.id.as_str()) {
+            (What::Select(selection), list @ (ids::LINES | ids::USE_LINES)) => {
+                let list = (key, list == ids::USE_LINES);
+                match selection.lead {
+                    Some(at) => self.beside.at.insert(list, at),
+                    None => self.beside.at.remove(&list),
+                };
+                return;
+            }
+            (What::Custom(did), ids::PREVIEW_SCREEN) => {
+                if let Some(viewer) = self.beside.viewers.get_mut(&key) {
+                    viewer.did(did);
+                }
+                return;
+            }
+            // Whatever is held must not stay down inside.
+            (What::Active(false), _) => {
+                if let Some(viewer) = self.beside.viewers.get_mut(&key) {
+                    viewer.leave();
+                }
+                return;
+            }
+            _ => {}
+        }
+        if let Some(act) = self.act_for(&event) {
+            self.about.act(act);
+            self.carry(cx);
+        }
+    }
+
+    fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
+        match message {
+            Msg::Back(Back::Answer(ticket, reply)) => self.about.answer(ticket, reply),
+            Msg::Back(Back::News(news)) => self.about.news(news),
+            Msg::Back(Back::Called(call)) => {
+                let args = match call {
+                    Call::Open(args) => args,
+                    Call::Activate => Vec::new(),
+                };
+                match asked_for(&args) {
+                    Some(address) => {
+                        self.about.open_address(address);
+                        cx.raise(windows::SOURCE);
+                    }
+                    None => {
+                        self.about.open_about();
+                        cx.raise(windows::ABOUT);
+                    }
+                }
+            }
+            Msg::Back(back) => self.link.heard(back, cx),
+            Msg::Machine(machine) => self.beside.machine = Some(machine),
+            Msg::Picture(key, pixels) => {
+                self.about.act(Act::Pictured(key, pixels.is_some()));
+                if let Some(pixels) = pixels {
+                    self.beside.pictures.insert(key, view::to_picture(&pixels));
+                }
+            }
+            Msg::Screen(key, told) => {
+                if let Some(viewer) = self.beside.viewers.get_mut(&key) {
+                    viewer.told(told);
+                }
+                return;
+            }
+        }
+        self.carry(cx);
+    }
+
+    fn row_of(&self, _window: &str, list: &str, name: &str) -> Option<usize> {
+        let Topic::Choosing(chooser) = &self.about.question()?.topic else {
+            return None;
+        };
+        let entries = chooser.entries();
+        (list == ui::choose::LIST).then(|| entries.ready()?.iter().position(|e| e.name == name))?
+    }
+
+    fn save(&self) -> Json {
+        serde_json::to_value(self.about.save()).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_says_what_to_open() {
+        let asked = |arg: &str| asked_for(&[arg.to_string()]);
+        assert_eq!(asked("doma:sources?open="), Some(String::new()));
+        assert_eq!(
+            asked("doma:sources?open=https%3A%2F%2Fcodeberg.org/mira/my%20desktop").as_deref(),
+            Some("https://codeberg.org/mira/my desktop")
+        );
+        assert_eq!(asked("doma:sources?open=100%").as_deref(), Some("100%"));
+        assert_eq!(asked_for(&[]), None);
+    }
+}

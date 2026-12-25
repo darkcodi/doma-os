@@ -5,7 +5,7 @@
 
 pub mod bus;
 
-use crate::ask::{Answer, Ask, Code, Entry, Failure, Reply};
+use crate::ask::{Answer, Ask, Code, Entry, Failure, News, Reply};
 use doma_bus::types::{
     Applied, Drive, ImageFacts, Job, JobState, Opened, Reach, ShareRequest, ShareReview,
     SharedFile, Sources, Status, Version, Warning,
@@ -420,25 +420,69 @@ impl Fake {
 
 /// The stand-in in the hands of a test, while an app asks it.
 #[derive(Clone, Default)]
-pub struct StandIn(std::sync::Arc<std::sync::Mutex<(Fake, bool)>>);
+pub struct StandIn(std::sync::Arc<std::sync::Mutex<Inside>>);
+
+#[derive(Default)]
+struct Inside {
+    fake: Fake,
+    silent: bool,
+    /// Whoever listens to news.
+    tell: Option<Tell>,
+}
+
+type Tell = Box<dyn Fn(News) + Send>;
 
 impl StandIn {
     pub fn new(fake: Fake) -> StandIn {
-        StandIn(std::sync::Arc::new(std::sync::Mutex::new((fake, true))))
+        StandIn(std::sync::Arc::new(std::sync::Mutex::new(Inside {
+            fake,
+            ..Inside::default()
+        })))
+    }
+
+    fn inside(&self) -> std::sync::MutexGuard<'_, Inside> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Looks into it, or changes it.
     pub fn with<T>(&self, look: impl FnOnce(&mut Fake) -> T) -> T {
-        look(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()).0)
+        look(&mut self.inside().fake)
     }
 
     /// From now on, questions get no answer at all.
     pub fn be_silent(&self, silent: bool) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).1 = !silent;
+        self.inside().silent = silent;
     }
 
     pub fn answer(&self, ask: &Ask) -> Option<Reply> {
-        let mut inside = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        inside.1.then(|| inside.0.answer(ask))
+        let mut inside = self.inside();
+        (!inside.silent).then(|| inside.fake.answer(ask))
+    }
+
+    pub fn listen(&self, tell: impl Fn(News) + Send + 'static) {
+        self.inside().tell = Some(Box::new(tell));
+    }
+
+    /// Says something to the app that listens.
+    pub fn tell(&self, news: News) {
+        if let Some(tell) = &self.inside().tell {
+            tell(news);
+        }
+    }
+
+    /// Moves the latest job on, and says so.
+    pub fn job(&self, change: impl FnOnce(&mut Job)) {
+        let job = self.with(|fake| fake.move_on(change));
+        self.tell(News::Job(job));
+    }
+
+    pub fn finish(&self, result: serde_json::Value) {
+        let job = self.with(|fake| fake.finish(result));
+        self.tell(News::Job(job));
+    }
+
+    pub fn fail(&self, code: &str, error: &str) {
+        let job = self.with(|fake| fake.fail(code, error));
+        self.tell(News::Job(job));
     }
 }

@@ -27,8 +27,6 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+# Tests always have the stand-in.
+doma-share = { path = ".", features = ["fake"] }
 tempfile.workspace = true
-
-[[test]]
-name = "bus"
-required-features = ["fake"]

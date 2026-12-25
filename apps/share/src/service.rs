@@ -45,6 +45,14 @@ impl Service {
         Ok((Service { profile, session }, listener))
     }
 
+    /// Shows something in another app. With the token of a click, that app may come to the front.
+    pub async fn show(&self, app: &str, what: &[String], token: &str) -> Reply {
+        let what: Vec<String> = what.iter().map(|w| shown(w)).collect();
+        let what: Vec<&str> = what.iter().map(String::as_str).collect();
+        let pid = self.session.open(app, &what, token).await;
+        pid.map(|_| Answer::Done).map_err(|e| failure(&e))
+    }
+
     pub async fn answer(&self, ask: Ask) -> Reply {
         let profile = &self.profile;
         let done = |result: zbus::Result<()>| result.map(|()| Answer::Done);
@@ -107,12 +115,7 @@ impl Service {
             Ask::Drives => return read(profile.drives().await, Answer::Drives),
             Ask::Job(id) => return read(profile.job(&id).await, Answer::Job),
             Ask::Cancel(id) => done(profile.cancel(&id).await),
-            Ask::Show { app, what } => {
-                let what: Vec<String> = what.iter().map(|w| shown(w)).collect();
-                let what: Vec<&str> = what.iter().map(String::as_str).collect();
-                let pid = self.session.open(&app, &what, "").await;
-                pid.map(|_| Answer::Done)
-            }
+            Ask::Show { app, what } => return self.show(&app, &what, "").await,
             Ask::Folder(folder) => {
                 return beside(move || entries(&expand(&folder)).map(Answer::Entries)).await;
             }
@@ -242,6 +245,15 @@ pub fn expand(path: &str) -> PathBuf {
             home().join(rest.trim_start_matches('/'))
         }
         _ if path.is_empty() => "/".into(),
+        _ => path.into(),
+    }
+}
+
+/// A path the way people read it: `~/Documents` instead of `/home/ana/Documents`.
+pub fn shorten(path: &str) -> String {
+    let home = home();
+    match Path::new(path).strip_prefix(&home) {
+        Ok(rest) if home != Path::new("/") => format!("~/{}", rest.display()),
         _ => path.into(),
     }
 }
