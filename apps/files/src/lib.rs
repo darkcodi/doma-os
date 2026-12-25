@@ -14,5 +14,6 @@ pub mod disk;
 pub mod home;
 pub mod kinds;
 pub mod model;
+pub mod outside;
 pub mod rules;
 pub mod words;

@@ -16,12 +16,14 @@ name = "doma_files"
 [dependencies]
 doma-bus.workspace = true
 doma-profile.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
+zbus.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

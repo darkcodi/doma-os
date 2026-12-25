@@ -1,0 +1,399 @@
+//! The part of the world that is other programs: the profile service, the folder helper and the session manager.
+//!
+//! Every request has a deadline, and every failure is a sentence. A service that isn't there is started by the bus if it
+//! can be. If it ends, its requests fail and [`News::Service`] says so.
+
+use super::apps::Apps;
+use crate::home::{Home, name_of};
+use crate::model::{Ask, Moving, News, NotOpened};
+use doma_bus::{FoldersProxy, ProfileProxy, SessionProxy, types};
+use doma_profile::Setup;
+use futures_util::StreamExt;
+use serde::de::DeserializeOwned;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::sync::OnceCell;
+use zbus::Connection;
+
+/// For answers that need no work.
+const SOON: Duration = Duration::from_secs(10);
+/// For answers that need Git, or a copy of a file.
+const LATER: Duration = Duration::from_secs(120);
+
+/// The other programs. One for all of Files.
+pub struct Services {
+    home: Home,
+    apps: Apps,
+    session: OnceCell<Connection>,
+    system: OnceCell<Connection>,
+}
+
+type Said<T> = Result<T, String>;
+
+impl Services {
+    pub fn new(home: Home, apps: Apps) -> Self {
+        Services {
+            home,
+            apps,
+            session: OnceCell::new(),
+            system: OnceCell::new(),
+        }
+    }
+
+    async fn session_bus(&self) -> Said<&Connection> {
+        let bus = self.session.get_or_try_init(Connection::session).await;
+        bus.map_err(|e| format!("the session's message bus can't be reached: {e}"))
+    }
+
+    async fn system_bus(&self) -> Said<&Connection> {
+        let bus = self.system.get_or_try_init(Connection::system).await;
+        bus.map_err(|e| format!("the system's message bus can't be reached: {e}"))
+    }
+
+    async fn profile(&self) -> Said<ProfileProxy<'static>> {
+        let bus = self.session_bus().await?;
+        ProfileProxy::new(bus)
+            .await
+            .map_err(|e| say(e, "looks after your profile"))
+    }
+
+    async fn folders(&self) -> Said<FoldersProxy<'static>> {
+        let bus = self.system_bus().await?;
+        FoldersProxy::new(bus)
+            .await
+            .map_err(|e| say(e, "keeps folders"))
+    }
+
+    /// Answers an ask that goes to another program. `None` if it was none of these.
+    pub async fn answer(&self, ask: Ask) -> Option<News> {
+        Some(match ask {
+            Ask::Setup => {
+                let result = self
+                    .ask_profile(SOON, |p| async move { p.setup().await })
+                    .await;
+                News::Setup(result.and_then(|text| read::<Setup>(&text)).map(Box::new))
+            }
+            Ask::Status => {
+                let result = self
+                    .ask_profile(SOON, |p| async move { p.status().await })
+                    .await;
+                News::Status(
+                    result
+                        .and_then(|text| read::<types::Status>(&text))
+                        .map(Box::new),
+                )
+            }
+            Ask::Lapsing(folders) => {
+                let mut known = Vec::new();
+                for folder in folders {
+                    let path = folder.clone();
+                    let said = self
+                        .ask_profile(SOON, |p| async move { p.folder(&path).await })
+                        .await;
+                    match said.and_then(|text| read::<types::Folder>(&text)) {
+                        Ok(state) => known.push((folder, state.until_reboot)),
+                        // One that doesn't answer won't for the others either.
+                        Err(_) => break,
+                    }
+                }
+                News::Lapsing(known)
+            }
+            Ask::Keep(folder) => {
+                let path = folder.clone();
+                let job = self
+                    .ask_profile(LATER, |p| async move { p.keep(&path).await })
+                    .await;
+                News::KeepStarted { folder, job }
+            }
+            Ask::StopKeeping(folder) => {
+                let path = folder.clone();
+                let result = self
+                    .ask_profile(LATER, |p| async move { p.stop_keeping(&path).await })
+                    .await;
+                News::StoppedKeeping { folder, result }
+            }
+            Ask::Cancel(job) => {
+                let result = self
+                    .ask_profile(SOON, |p| async move { p.cancel(&job).await })
+                    .await;
+                match result {
+                    Ok(()) => return None,
+                    Err(why) => News::NotStarted {
+                        what: "Stop".into(),
+                        why,
+                    },
+                }
+            }
+            Ask::Apply { changes, about } => {
+                let result = match serde_json::to_string(&changes) {
+                    Ok(changes) => {
+                        self.ask_profile(LATER, |p| async move { p.apply(&changes).await })
+                            .await
+                    }
+                    Err(e) => Err(e.to_string()),
+                };
+                News::Applied {
+                    about,
+                    result: result.map(|_| ()),
+                }
+            }
+            Ask::Versions { path, turn } => {
+                let result = self
+                    .ask_profile(LATER, |p| async move { p.file_versions(&path).await })
+                    .await;
+                News::Versions {
+                    turn,
+                    result: result.and_then(|text| read::<Vec<types::Version>>(&text)),
+                }
+            }
+            Ask::BringBack { path, version } => {
+                let of = path.clone();
+                let result = self
+                    .ask_profile(LATER, |p| async move { p.bring_back(&of, &version).await })
+                    .await;
+                News::BroughtBack { path, result }
+            }
+            Ask::Cleared => {
+                let result = self
+                    .ask_folders(|p| async move { p.cleared("~/").await })
+                    .await;
+                News::Cleared(result.and_then(|text| read::<Vec<types::Cleared>>(&text)))
+            }
+            Ask::BringBackCleared(ids) => {
+                let mut results = Vec::new();
+                for id in ids {
+                    results.push(
+                        self.ask_folders(|p| async move { p.bring_back(&id).await })
+                            .await,
+                    );
+                }
+                News::BroughtBackCleared(results)
+            }
+            Ask::EraseCleared(ids) => {
+                let erase = |p: FoldersProxy<'static>| async move {
+                    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+                    p.erase(&ids).await
+                };
+                News::ErasedCleared(self.ask_folders(erase).await)
+            }
+            Ask::Open(path) => {
+                let result = self.open_file(&path).await;
+                News::Opened { path, result }
+            }
+            Ask::Terminal(folder) => {
+                let result = match self.apps_look(|apps| apps.terminal()).await {
+                    Some(app) => self.start(&app.id, &[text(&folder)]).await,
+                    None => Err("no terminal is installed. You find one in Software".into()),
+                };
+                failed("A terminal", result)?
+            }
+            Ask::Software(app) => {
+                let address: Vec<String> = app
+                    .iter()
+                    .map(|app| format!("doma:software/{app}"))
+                    .collect();
+                failed("Software", self.start("software", &address).await)?
+            }
+            Ask::Settings(page) => failed(
+                "Settings",
+                self.start("settings", &[format!("doma:settings/{page}")])
+                    .await,
+            )?,
+            _ => return None,
+        })
+    }
+
+    async fn ask_profile<T, F>(
+        &self,
+        patience: Duration,
+        call: impl FnOnce(ProfileProxy<'static>) -> F,
+    ) -> Said<T>
+    where
+        F: Future<Output = zbus::Result<T>>,
+    {
+        let proxy = self.profile().await?;
+        within(patience, call(proxy), "looks after your profile").await
+    }
+
+    async fn ask_folders<T, F>(&self, call: impl FnOnce(FoldersProxy<'static>) -> F) -> Said<T>
+    where
+        F: Future<Output = zbus::Result<T>>,
+    {
+        let proxy = self.folders().await?;
+        within(LATER, call(proxy), "keeps folders").await
+    }
+
+    /// Looking for apps reads a few hundred small files. That blocks, so it gets a thread.
+    async fn apps_look<T: Send + 'static>(
+        &self,
+        look: impl FnOnce(&Apps) -> Option<T> + Send + 'static,
+    ) -> Option<T> {
+        let apps = self.apps.clone();
+        tokio::task::spawn_blocking(move || look(&apps))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn open_file(&self, path: &Path) -> Result<(), NotOpened> {
+        let file = path.to_owned();
+        let app = self.apps_look(move |apps| apps.for_file(&file)).await;
+        let name = name_of(path);
+        let Some(app) = app else {
+            return Err(NotOpened::NoApp(crate::kinds::kind_of(&name, false)));
+        };
+        self.start(&app.id, &[text(path)])
+            .await
+            .map_err(NotOpened::Because)
+    }
+
+    /// Has the session manager start an app, or show the one that is running.
+    async fn start(&self, app: &str, files: &[String]) -> Said<()> {
+        let bus = self.session_bus().await?;
+        let proxy = SessionProxy::new(bus)
+            .await
+            .map_err(|e| say(e, "starts apps"))?;
+        let files: Vec<&str> = files.iter().map(String::as_str).collect();
+        within(SOON, proxy.open(app, &files, ""), "starts apps")
+            .await
+            .map(|_| ())
+    }
+
+    /// Listens to the services for as long as Files runs.
+    pub async fn listen(&self, tell: impl Fn(News) + Clone + Send) {
+        tokio::join!(
+            self.listen_to_profile(tell.clone()),
+            self.listen_to_folders(tell)
+        );
+    }
+
+    async fn listen_to_profile(&self, tell: impl Fn(News)) {
+        let Ok(proxy) = self.profile().await else {
+            return;
+        };
+        let streams = tokio::join!(
+            proxy.receive_changed(),
+            proxy.receive_status_changed(),
+            proxy.receive_job_changed(),
+            proxy.inner().receive_owner_changed()
+        );
+        let (Ok(mut changed), Ok(mut status), Ok(mut jobs), Ok(mut owner)) = streams else {
+            tracing::warn!("Changes of the profile don't show by themselves.");
+            return;
+        };
+        // The first one only says who is there now.
+        let mut there = true;
+        loop {
+            tokio::select! {
+                Some(signal) = changed.next() => {
+                    if let Ok(args) = signal.args() {
+                        tell(News::ProfileChanged(args.keys.clone()));
+                    }
+                }
+                Some(_) = status.next() => tell(News::StatusChanged),
+                Some(signal) = jobs.next() => {
+                    let job = signal.args().ok().and_then(|args| read::<types::Job>(&args.job).ok());
+                    if let Some(job) = job.filter(|job| job.kind == "keep") {
+                        tell(News::Job(job));
+                    }
+                }
+                Some(new) = owner.next() => {
+                    let is = new.is_some();
+                    if is != there {
+                        there = is;
+                        tell(News::Service(is));
+                    }
+                }
+                else => return,
+            }
+        }
+    }
+
+    async fn listen_to_folders(&self, tell: impl Fn(News)) {
+        let Ok(proxy) = self.folders().await else {
+            return;
+        };
+        let Ok(mut moving) = proxy.receive_moving().await else {
+            return;
+        };
+        while let Some(signal) = moving.next().await {
+            let Ok(args) = signal.args() else { continue };
+            let step = match args.phase.as_str() {
+                "copying" => Moving::Copying,
+                "checking" => Moving::Checking,
+                "waiting" => {
+                    let programs = args
+                        .detail
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty());
+                    Moving::Waiting(programs.map(String::from).collect())
+                }
+                "switching" => Moving::Switching,
+                _ => continue,
+            };
+            // The helper works for everybody on this computer, but a path without the same user looks the same.
+            tell(News::Moving {
+                folder: args.path.clone(),
+                step,
+                done: args.done,
+                total: args.total,
+            });
+        }
+    }
+
+    pub fn home(&self) -> &Home {
+        &self.home
+    }
+}
+
+fn failed(what: &str, result: Said<()>) -> Option<News> {
+    let why = result.err()?;
+    Some(News::NotStarted {
+        what: what.into(),
+        why,
+    })
+}
+
+fn text(path: &Path) -> String {
+    PathBuf::from(path).to_string_lossy().into_owned()
+}
+
+fn read<T: DeserializeOwned>(text: &str) -> Said<T> {
+    serde_json::from_str(text)
+        .map_err(|e| format!("another part of Doma gave an answer that Files can't read: {e}"))
+}
+
+async fn within<T>(
+    patience: Duration,
+    call: impl Future<Output = zbus::Result<T>>,
+    does: &str,
+) -> Said<T> {
+    match tokio::time::timeout(patience, call).await {
+        Ok(result) => result.map_err(|e| say(e, does)),
+        Err(_) => Err(format!(
+            "the part of Doma that {does} doesn't answer. Try again in a moment"
+        )),
+    }
+}
+
+/// What a service says, or what its silence means. `does` completes "the part of Doma that …".
+fn say(error: zbus::Error, does: &str) -> String {
+    let gone = || format!("the part of Doma that {does} isn't running");
+    match error {
+        zbus::Error::MethodError(_, Some(text), _) if !text.trim().is_empty() => text,
+        zbus::Error::FDO(error) => match *error {
+            zbus::fdo::Error::ServiceUnknown(_)
+            | zbus::fdo::Error::NameHasNoOwner(_)
+            | zbus::fdo::Error::NoReply(_)
+            | zbus::fdo::Error::Disconnected(_)
+            | zbus::fdo::Error::SpawnFailed(_)
+            | zbus::fdo::Error::SpawnExecFailed(_)
+            | zbus::fdo::Error::SpawnServiceNotFound(_) => gone(),
+            error => error.to_string(),
+        },
+        zbus::Error::InputOutput(_) => gone(),
+        error => error.to_string(),
+    }
+}
