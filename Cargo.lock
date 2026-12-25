@@ -862,7 +862,6 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "doma-bus",
- "doma-dev",
  "doma-history",
  "doma-profile",
  "doma-profile-service",

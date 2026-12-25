@@ -435,12 +435,18 @@ fn compile(source: &Path, stop: &Stop) -> Result<Build> {
             source.display()
         )));
     }
-    let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from);
-    let target = target.unwrap_or_else(|| source.join("target"));
+    let shared = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from);
+    // Beside what the compiler makes, copies of its programs take no space. Without Git, nobody would leave that folder
+    // out when the source is frozen.
+    let stages = match &shared {
+        Some(target) => target.join("stages"),
+        None if source.join(".git").exists() => source.join("target/stages"),
+        None => paths::state()?.join("builds"),
+    };
+    let target = shared.unwrap_or_else(|| source.join("target"));
+    make(&stages)?;
     // One place for each source folder, so that two of them don't replace each other's programs.
     let name = source.file_name().unwrap_or_default().to_string_lossy();
-    let stages = paths::state()?.join("builds");
-    make(&stages)?;
     let stage = stages.join(format!("{name}-{:016x}", number_of(source)));
     let mut child = Command::new("bash")
         .arg(&script)
