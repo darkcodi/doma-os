@@ -831,6 +831,12 @@ version = "0.1.0"
 [[package]]
 name = "doma-deskbar"
 version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-profile",
+ "jiff",
+ "serde_json",
+]
 
 [[package]]
 name = "doma-desktop"
