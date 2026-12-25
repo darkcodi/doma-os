@@ -1,0 +1,30 @@
+//! The only code that writes a profile, as `os.doma.Profile1` on the session bus (docs/ARCHITECTURE.md).
+//!
+//! | Module | Job |
+//! | --- | --- |
+//! | [`bus`] | The interface: one short method for each question, and who asks |
+//! | [`service`] | What everything shares: the last good state of the profile, one writer at a time |
+//! | [`jobs`] | Slow work: progress, cancelling, and how it ended |
+//! | [`own`] | Settings of this computer: reading, changing, which computer has what |
+//! | [`watch`], [`layers`] | Edits by hand, and which files they can be in |
+//! | [`folders`] | Folders to keep, with the folder helper |
+//! | [`others`] | Everything with other people and computers: open, try, use, share, secrets, updates |
+//!
+//! **Threads.** The bus runs on one thread and never waits for a disk. Whatever reads or writes files, runs Git or
+//! computes for long goes through [`service::Service::apart`]. **Whoever changes something holds [`service::Writer`]**,
+//! so changes happen one after another, whoever asks for them.
+
+pub mod bus;
+pub mod caller;
+pub mod error;
+pub mod folders;
+pub mod jobs;
+pub mod layers;
+pub mod others;
+pub mod own;
+pub mod places;
+pub mod service;
+pub mod watch;
+
+pub use error::{Failure, Result};
+pub use service::Service;

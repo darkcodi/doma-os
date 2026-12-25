@@ -1,0 +1,123 @@
+//! Who asks. Doma's own apps wait for the owner's click before they ask for anything big. For any other program, the
+//! confirmation prompt asks the owner (docs/SECURITY.md, "No passwords after sign-in").
+
+use crate::error::{Failure, Result};
+use crate::places::Places;
+use doma_bus::types::Ask;
+use doma_profile::Difference;
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+use zbus::names::OwnedUniqueName;
+
+/// The `doma` command. Every program can run it, so it speaks for whoever did.
+const COMMAND: &str = "doma";
+
+/// The program behind a request.
+#[derive(Debug, Clone)]
+pub struct Caller {
+    bus: zbus::Connection,
+    name: Option<OwnedUniqueName>,
+}
+
+struct Program {
+    pid: u32,
+    path: PathBuf,
+}
+
+impl Caller {
+    pub fn new(bus: &zbus::Connection, header: &zbus::message::Header<'_>) -> Caller {
+        Caller {
+            bus: bus.clone(),
+            name: header.sender().map(|name| name.to_owned().into()),
+        }
+    }
+
+    async fn program(&self) -> Option<Program> {
+        let name = self.name.clone()?;
+        let bus = zbus::fdo::DBusProxy::new(&self.bus).await.ok()?;
+        let known = bus
+            .get_connection_credentials(name.into_inner().into())
+            .await
+            .ok()?;
+        let pid = known.process_id()?;
+        // Holding on to the process makes sure that its number can't belong to another one by the time it is looked up.
+        let held: Option<OwnedFd> = rustix::process::Pid::from_raw(i32::try_from(pid).ok()?)
+            .and_then(|pid| {
+                rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).ok()
+            });
+        let path = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+        held.map(|_| Program { pid, path })
+    }
+
+    /// Returns if the owner agrees: by the click in one of Doma's own apps, or in the prompt that this opens. `wants` is
+    /// in plain words, such as "activate a new version".
+    pub async fn confirm(
+        &self,
+        places: &Places,
+        wants: &str,
+        differences: Vec<Difference>,
+    ) -> Result<()> {
+        let program = self.program().await;
+        if let Some(program) = &program
+            && is_ours(&places.programs, &program.path)
+        {
+            return Ok(());
+        }
+        let (pid, path) = program.map_or((0, "A program that has ended".into()), |program| {
+            (program.pid, program.path.display().to_string())
+        });
+        let ask = Ask {
+            program: path,
+            pid,
+            wants: wants.into(),
+            differences,
+        };
+        let prompt = doma_bus::ConfirmProxy::new(&self.bus).await?;
+        let answer = prompt.ask(&serde_json::to_string(&ask)?).await;
+        match answer.as_deref() {
+            Ok("yes") => Ok(()),
+            Ok(_) => Err(Failure::denied(format!(
+                "You didn't agree to this, so nothing has changed: {wants}."
+            ))),
+            Err(error) => {
+                tracing::warn!("The confirmation prompt doesn't answer: {error}");
+                Err(Failure::unavailable(format!(
+                    "Doma can't ask you whether a program may {wants}, because its confirmation prompt doesn't start. \
+                     Nothing has changed."
+                )))
+            }
+        }
+    }
+}
+
+/// Whether this is one of the programs that came with this one.
+fn is_ours(programs: &Path, program: &Path) -> bool {
+    let name = program.file_name().and_then(|name| name.to_str());
+    // Nix can put a small starter in front of a program, which then is `.doma-files-wrapped`.
+    let name = name.map(|name| {
+        let inner = name
+            .strip_prefix('.')
+            .and_then(|n| n.strip_suffix("-wrapped"));
+        inner.unwrap_or(name)
+    });
+    program.parent() == Some(programs)
+        && name.is_some_and(|name| name != COMMAND && name.starts_with("doma-"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_domas_own_apps_speak_for_the_owner() {
+        let ours = |path: &str| is_ours(Path::new("/nix/store/x-doma/bin"), Path::new(path));
+        assert!(ours("/nix/store/x-doma/bin/doma-tray"));
+        assert!(ours("/nix/store/x-doma/bin/.doma-tray-wrapped"));
+        assert!(!ours("/nix/store/x-doma/bin/doma"));
+        assert!(!ours("/nix/store/x-doma/bin/.doma-wrapped"));
+        assert!(!ours("/nix/store/y-doma/bin/doma-tray"));
+        assert!(!ours("/nix/store/x-doma/bin/sub/doma-tray"));
+        assert!(!ours("/usr/bin/python3"));
+        assert!(!ours("/nix/store/x-doma/bin/doma-tray (deleted)/../bash"));
+    }
+}

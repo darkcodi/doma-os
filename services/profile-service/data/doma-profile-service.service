@@ -1,0 +1,13 @@
+# What the unit needs. Doma's NixOS modules write the real one, with full paths. It is a unit of the user.
+[Unit]
+Description=The only program that writes your profile
+PartOf=doma-session.target
+
+[Service]
+Type=dbus
+BusName=os.doma.Profile
+ExecStart=doma-profile-service
+Slice=session.slice
+Restart=on-failure
+# Builds run in units of their own, with limits of their own.
+MemoryHigh=512M

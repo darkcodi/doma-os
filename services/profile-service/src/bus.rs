@@ -1,0 +1,369 @@
+//! `os.doma.Profile1` on the session bus. Every method is here, and none of them does anything itself.
+
+use crate::caller::Caller;
+use crate::error::{Failure, Result};
+use crate::service::{News, Service};
+use crate::{folders, others, own};
+use serde::Serialize;
+use std::sync::Arc;
+use tokio::sync::mpsc::UnboundedReceiver;
+use zbus::message::Header;
+use zbus::object_server::SignalEmitter;
+
+/// What is served.
+pub struct Interface {
+    pub service: Arc<Service>,
+}
+
+/// What a method answers. Spelled out in each of them, because zbus recognizes a method that can fail by the name of
+/// its result.
+type Error = doma_bus::Error;
+
+fn json(value: impl Serialize) -> std::result::Result<String, Error> {
+    serde_json::to_string(&value).map_err(|error| Failure::failed(error.to_string()).into())
+}
+
+fn not_yet<T>() -> std::result::Result<T, Error> {
+    Err(Failure::unavailable("This part of Doma isn't ready yet.").into())
+}
+
+impl Interface {
+    async fn apart<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Arc<Service>) -> Result<T> + Send + 'static,
+    ) -> std::result::Result<T, Error> {
+        Ok(self.service.apart(work).await?)
+    }
+}
+
+#[zbus::interface(name = "os.doma.Profile1")]
+impl Interface {
+    async fn setup(&self) -> Result<String, Error> {
+        json(self.service.setup()?)
+    }
+
+    async fn create(&self, name: String, computer: String) -> Result<(), Error> {
+        self.apart(move |service| own::create(service, &name, &computer))
+            .await
+    }
+
+    async fn problems(&self) -> Result<String, Error> {
+        json(self.apart(|service| own::problems(service)).await?)
+    }
+
+    async fn displays(&self) -> Result<String, Error> {
+        json(&self.service.loaded()?.displays)
+    }
+
+    async fn status(&self) -> Result<String, Error> {
+        not_yet()
+    }
+
+    async fn apply(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        changes: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        json(own::apply(&self.service, &caller, &changes).await?)
+    }
+
+    async fn folder(&self, path: String) -> Result<String, Error> {
+        json(
+            self.apart(move |service| folders::folder(service, &path))
+                .await?,
+        )
+    }
+
+    async fn keep(&self, path: String) -> Result<String, Error> {
+        Ok(folders::keep(&self.service, &path).await?)
+    }
+
+    async fn stop_keeping(&self, path: String) -> Result<(), Error> {
+        Ok(folders::stop_keeping(&self.service, &path).await?)
+    }
+
+    async fn at_risk(&self) -> Result<Vec<String>, Error> {
+        self.apart(|service| folders::at_risk(service)).await
+    }
+
+    async fn file_versions(&self, path: String) -> Result<String, Error> {
+        json(others::file_versions(&self.service, &path).await?)
+    }
+
+    async fn bring_back(&self, path: String, version: String) -> Result<String, Error> {
+        Ok(others::bring_back(&self.service, &path, &version).await?)
+    }
+
+    async fn diff(&self, changes: Vec<String>) -> Result<String, Error> {
+        let _ = changes;
+        not_yet()
+    }
+
+    async fn commit(&self, message: String, changes: Vec<String>) -> Result<String, Error> {
+        let _ = (message, changes);
+        not_yet()
+    }
+
+    async fn push(&self) -> Result<String, Error> {
+        not_yet()
+    }
+
+    async fn look(&self) -> Result<String, Error> {
+        not_yet()
+    }
+
+    async fn incoming(&self) -> Result<String, Error> {
+        not_yet()
+    }
+
+    async fn get_changes(&self, answers: String) -> Result<String, Error> {
+        let _ = answers;
+        not_yet()
+    }
+
+    async fn versions(&self, limit: u32) -> Result<String, Error> {
+        let _ = limit;
+        not_yet()
+    }
+
+    async fn compare(&self, version: String) -> Result<String, Error> {
+        let _ = version;
+        not_yet()
+    }
+
+    async fn changes_in(&self, version: String) -> Result<String, Error> {
+        let _ = version;
+        not_yet()
+    }
+
+    async fn diff_of(&self, version: String) -> Result<String, Error> {
+        let _ = version;
+        not_yet()
+    }
+
+    async fn visit(&self, version: String) -> Result<String, Error> {
+        let _ = version;
+        not_yet()
+    }
+
+    async fn end_visit(&self) -> Result<String, Error> {
+        not_yet()
+    }
+
+    async fn keep_version(&self) -> Result<String, Error> {
+        not_yet()
+    }
+
+    async fn build(&self) -> Result<String, Error> {
+        not_yet()
+    }
+
+    async fn activate(&self, snapshot: String) -> Result<String, Error> {
+        let _ = snapshot;
+        not_yet()
+    }
+
+    async fn undo(&self, change: String) -> Result<(), Error> {
+        let _ = change;
+        not_yet()
+    }
+
+    async fn apps(&self) -> Result<String, Error> {
+        json(self.apart(|service| own::apps(&*service.loaded()?)).await?)
+    }
+
+    async fn try_app(&self, app: String) -> Result<String, Error> {
+        Ok(others::try_app(&self.service, &app).await?)
+    }
+
+    async fn updates(&self) -> Result<String, Error> {
+        json(others::updates(&self.service).await?)
+    }
+
+    async fn look_for_updates(&self) -> Result<String, Error> {
+        Ok(others::look_for_updates(&self.service).await?)
+    }
+
+    async fn update(&self) -> Result<String, Error> {
+        Ok(others::update(&self.service).await?)
+    }
+
+    async fn check_repository(&self, address: String) -> Result<String, Error> {
+        json(others::check_repository(&self.service, &address).await?)
+    }
+
+    async fn git_key(&self) -> Result<String, Error> {
+        Ok(others::git_key(&self.service).await?)
+    }
+
+    async fn git_state(&self) -> Result<String, Error> {
+        json(others::git_state(&self.service).await?)
+    }
+
+    async fn choose_git_key(&self, path: String) -> Result<(), Error> {
+        Ok(others::choose_git_key(&self.service, &path).await?)
+    }
+
+    async fn own(&self) -> Result<Vec<String>, Error> {
+        Ok(own::own(&*self.service.loaded()?))
+    }
+
+    async fn computers(&self) -> Result<String, Error> {
+        json(self.apart(|service| own::computers(service)).await?)
+    }
+
+    async fn asking(&self) -> Result<String, Error> {
+        json(others::asking(&self.service).await?)
+    }
+
+    async fn allow(&self, computer: String, code: String) -> Result<(), Error> {
+        Ok(others::allow(&self.service, &computer, &code).await?)
+    }
+
+    async fn decline(&self, computer: String, code: String) -> Result<(), Error> {
+        Ok(others::decline(&self.service, &computer, &code).await?)
+    }
+
+    async fn access(&self) -> Result<String, Error> {
+        json(others::access(&self.service).await?)
+    }
+
+    async fn set_recovery_key(&self, words: zbus::OwnedFd) -> Result<(), Error> {
+        Ok(others::set_recovery_key(&self.service, words.into()).await?)
+    }
+
+    async fn recover(&self, words: zbus::OwnedFd) -> Result<(), Error> {
+        Ok(others::recover(&self.service, words.into()).await?)
+    }
+
+    async fn set_secret(&self, name: String, value: zbus::OwnedFd) -> Result<(), Error> {
+        Ok(others::set_secret(&self.service, &name, value.into()).await?)
+    }
+
+    async fn open(&self, source: String, computer: String) -> Result<String, Error> {
+        json(others::open(&self.service, &source, &computer).await?)
+    }
+
+    async fn open_on(
+        &self,
+        source: String,
+        computer: String,
+        build: String,
+    ) -> Result<String, Error> {
+        json(others::open_on(&self.service, &source, &computer, &build).await?)
+    }
+
+    async fn sources(&self) -> Result<String, Error> {
+        json(others::sources(&self.service).await?)
+    }
+
+    async fn try_desktop(&self, snapshot: String) -> Result<String, Error> {
+        Ok(others::try_desktop(&self.service, &snapshot).await?)
+    }
+
+    async fn preview_files(&self, job: String) -> Result<String, Error> {
+        json(others::preview_files(&self.service, &job).await?)
+    }
+
+    async fn take_files(&self, job: String, paths: Vec<String>) -> Result<Vec<String>, Error> {
+        Ok(others::take_files(&self.service, &job, paths).await?)
+    }
+
+    async fn preview_setup(&self, job: String) -> Result<String, Error> {
+        Ok(others::preview_setup(&self.service, &job).await?)
+    }
+
+    async fn end_preview(&self, job: String) -> Result<(), Error> {
+        Ok(others::end_preview(&self.service, &job).await?)
+    }
+
+    async fn save_as(&self, snapshot: String, folder: String) -> Result<(), Error> {
+        Ok(others::save_as(&self.service, &snapshot, &folder).await?)
+    }
+
+    async fn use_here(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        snapshot: String,
+        computers: Vec<String>,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(others::use_here(&self.service, &caller, &snapshot, computers).await?)
+    }
+
+    async fn review_share(
+        &self,
+        request: String,
+        passphrase: Vec<zbus::OwnedFd>,
+    ) -> Result<String, Error> {
+        let request = serde_json::from_str(&request).map_err(Failure::from)?;
+        let passphrase = passphrase.into_iter().next().map(Into::into);
+        json(others::review_share(&self.service, request, passphrase).await?)
+    }
+
+    async fn share(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        review: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(others::share(&self.service, &caller, &review).await?)
+    }
+
+    async fn drives(&self) -> Result<String, Error> {
+        json(others::drives(&self.service).await?)
+    }
+
+    async fn job(&self, id: String) -> Result<String, Error> {
+        json(self.service.jobs.get(&id)?)
+    }
+
+    async fn cancel(&self, id: String) -> Result<(), Error> {
+        Ok(self.service.jobs.cancel(&id)?)
+    }
+
+    #[zbus(signal)]
+    async fn changed(emitter: &SignalEmitter<'_>, keys: Vec<String>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn status_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn job_changed(emitter: &SignalEmitter<'_>, job: String) -> zbus::Result<()>;
+}
+
+/// Tells the bus what happens, one thing after another. Never ends.
+pub async fn speak(
+    service: Arc<Service>,
+    emitter: SignalEmitter<'static>,
+    mut news: UnboundedReceiver<News>,
+) {
+    while let Some(news) = news.recv().await {
+        let told = match news {
+            News::Changed(keys) => Interface::changed(&emitter, keys).await,
+            News::Status => Interface::status_changed(&emitter).await,
+            News::Job(job) => match serde_json::to_string(&job) {
+                Ok(job) => Interface::job_changed(&emitter, job).await,
+                Err(error) => {
+                    tracing::error!("A job can't be written down: {error}");
+                    Ok(())
+                }
+            },
+            News::JobLater(id, pause) => {
+                let service = Arc::clone(&service);
+                tokio::spawn(async move {
+                    tokio::time::sleep(pause).await;
+                    service.jobs.later(&id);
+                });
+                Ok(())
+            }
+        };
+        if let Err(error) = told {
+            tracing::warn!("A signal can't be sent: {error}");
+        }
+    }
+}

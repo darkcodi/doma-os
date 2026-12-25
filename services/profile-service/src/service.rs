@@ -1,0 +1,520 @@
+//! What every request shares: the last good state of the profile, one writer at a time, and what gets told.
+
+use crate::error::{Failure, Result};
+use crate::jobs::Jobs;
+use crate::layers::{self, Layered};
+use crate::others::Others;
+use crate::places::Places;
+use doma_bus::types::{Job, Version};
+use doma_history::Repository;
+use doma_profile::{Display, Problems, Profile, Setup, differences};
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
+use tokio::sync::{Notify, OnceCell, mpsc};
+
+/// What the service says by itself.
+#[derive(Debug)]
+pub enum News {
+    /// The setup has changed, in these dotted keys.
+    Changed(Vec<String>),
+    /// [`Status`](doma_bus::types::Status) may be different now.
+    Status,
+    Job(Box<Job>),
+    /// There is more to say about this job, but not before this time is over.
+    JobLater(String, Duration),
+}
+
+/// Tells news, from any thread and in order.
+#[derive(Clone)]
+pub struct Teller(mpsc::UnboundedSender<News>);
+
+impl Teller {
+    pub fn new() -> (Teller, mpsc::UnboundedReceiver<News>) {
+        let (send, receive) = mpsc::unbounded_channel();
+        (Teller(send), receive)
+    }
+
+    pub fn send(&self, news: News) {
+        // While the service ends, nobody listens any more.
+        let _ = self.0.send(news);
+    }
+}
+
+/// A profile without a mistake in it, and what it says for this computer.
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    pub profile: Profile,
+    pub setup: Setup,
+    pub displays: Vec<Display>,
+    /// Every TOML file as it was on the disk.
+    pub files: Vec<Layered>,
+    /// This computer's name.
+    pub computer: String,
+}
+
+/// The profile, as far as anybody could read it.
+#[derive(Debug, Clone, Default)]
+pub enum Now {
+    /// There is none yet.
+    #[default]
+    Nothing,
+    Good(Arc<Loaded>),
+    /// Somebody is in the middle of editing it, or a newer Doma made it. The desktop goes on with what it had.
+    Broken {
+        problems: Problems,
+        last: Option<Arc<Loaded>>,
+        /// The copy in the running system, for a session that started with a broken profile.
+        copy: Option<Box<Setup>>,
+    },
+}
+
+/// The service without the bus.
+pub struct Service {
+    pub places: Places,
+    pub jobs: Arc<Jobs>,
+    /// The state of [`crate::others`].
+    pub others: Others,
+    tell: Teller,
+    /// Set once the service is on the bus.
+    session: OnceLock<zbus::Connection>,
+    system: OnceCell<Option<zbus::Connection>>,
+    now: Mutex<Now>,
+    writing: Mutex<()>,
+    repository: Mutex<Option<Open>>,
+    visiting: Mutex<Known<Option<Version>>>,
+    /// Rings when other files belong to the profile than before.
+    pub(crate) files_changed: Notify,
+    /// Rings when the folder helper may have another list than the profile.
+    pub(crate) folders_changed: Notify,
+}
+
+/// Something that takes a moment to find out, and is remembered then.
+#[derive(Debug, Clone)]
+enum Known<T> {
+    NotYet,
+    Is(T),
+}
+
+/// The repository, opened with these options.
+struct Open {
+    options: (Option<String>, String, Option<std::path::PathBuf>),
+    repository: Arc<Repository>,
+}
+
+/// The right to change the profile. There is one, so changes happen one after another.
+pub struct Writer<'a> {
+    pub service: &'a Service,
+    _turn: MutexGuard<'a, ()>,
+    /// Keeps a `doma` command away that works without the service.
+    _lock: Option<File>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Loaded {
+    /// Reads the profile. `None` if there is none.
+    pub fn read(places: &Places) -> Option<Result<Loaded, Problems>> {
+        if !places.profile.join("doma.toml").exists() && !has_versions(places) {
+            return None;
+        }
+        Some(Profile::load(&places.profile, None).and_then(|profile| Loaded::of(places, profile)))
+    }
+
+    /// The state of a profile that has no unsaved changes.
+    pub fn of(places: &Places, profile: Profile) -> Result<Loaded, Problems> {
+        let computer = this_computer(places);
+        let known = profile.computers().contains(&computer);
+        let known = known.then_some(computer.as_str());
+        let setup = profile.setup(known)?;
+        // No hardware settings are fine. The compositor then has a layout of its own.
+        let hardware = known.and_then(|name| profile.hardware(name).ok());
+        Ok(Loaded {
+            displays: hardware.map(|h| h.displays).unwrap_or_default(),
+            files: layers::files(&places.profile),
+            setup,
+            computer,
+            profile,
+        })
+    }
+
+    /// This computer, if the profile has files for it. For everything in `doma_profile` that takes a computer.
+    pub fn known(&self) -> Option<&str> {
+        let known = self.profile.computers().contains(&self.computer);
+        known.then_some(self.computer.as_str())
+    }
+}
+
+/// A profile whose `doma.toml` is gone is broken, and not new.
+fn has_versions(places: &Places) -> bool {
+    places.profile.join(".git/refs/heads/main").exists()
+}
+
+/// This computer's name: what Doma was told, or else the name it has in the network.
+pub fn this_computer(places: &Places) -> String {
+    #[derive(serde::Deserialize)]
+    struct Local {
+        computer: String,
+    }
+    let text = std::fs::read_to_string(places.local()).unwrap_or_default();
+    if let Ok(local) = toml::from_str::<Local>(&text) {
+        return local.computer;
+    }
+    if let Some(name) = places.about().computer {
+        return name;
+    }
+    let name = rustix::system::uname()
+        .nodename()
+        .to_string_lossy()
+        .to_lowercase();
+    let name = name.split('.').next().unwrap_or_default();
+    if doma_profile::check_computer_name(name).is_ok() {
+        name.to_owned()
+    } else {
+        "desktop".into()
+    }
+}
+
+/// The dotted keys in which two states differ.
+pub fn keys_between(old: &Loaded, new: &Loaded) -> Vec<String> {
+    let mut keys: Vec<String> = differences(&old.setup, &new.setup)
+        .into_iter()
+        .map(|difference| difference.key)
+        .collect();
+    if old.displays != new.displays {
+        keys.push("display".into());
+    }
+    if keys.is_empty() && old.setup != new.setup {
+        // Something that has no words of its own, such as the order of what starts at sign-in.
+        let parts = |setup: &Setup| serde_json::to_value(setup).unwrap_or_default();
+        let (old, new) = (parts(&old.setup), parts(&new.setup));
+        let names = new.as_object().into_iter().flatten().map(|(name, _)| name);
+        keys.extend(names.filter(|name| old.get(name) != new.get(name)).cloned());
+    }
+    let mut seen = BTreeSet::new();
+    keys.retain(|key| seen.insert(key.clone()));
+    keys
+}
+
+impl Service {
+    pub fn new(places: Places) -> (Arc<Service>, mpsc::UnboundedReceiver<News>) {
+        let (tell, news) = Teller::new();
+        let service = Service {
+            places,
+            jobs: Jobs::new(tell.clone()),
+            others: Others::default(),
+            tell,
+            session: OnceLock::new(),
+            system: OnceCell::new(),
+            now: Mutex::default(),
+            writing: Mutex::default(),
+            repository: Mutex::default(),
+            visiting: Mutex::new(Known::NotYet),
+            files_changed: Notify::new(),
+            folders_changed: Notify::new(),
+        };
+        (Arc::new(service), news)
+    }
+
+    /// Runs something beside the bus, so that no other request waits for it.
+    pub async fn apart<T: Send + 'static>(
+        self: &Arc<Self>,
+        work: impl FnOnce(&Arc<Service>) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let service = Arc::clone(self);
+        let done = tokio::task::spawn_blocking(move || work(&service)).await;
+        done.unwrap_or_else(|error| {
+            tracing::error!("A request broke: {error}");
+            Err(Failure::failed(
+                "Something in Doma's profile service broke.",
+            ))
+        })
+    }
+
+    // The profile.
+
+    pub fn now(&self) -> Now {
+        locked(&self.now).clone()
+    }
+
+    /// The last good state, for everything that only looks.
+    pub fn loaded(&self) -> Result<Arc<Loaded>> {
+        match self.now() {
+            Now::Nothing => Err(Failure::no_profile()),
+            Now::Good(loaded) => Ok(loaded),
+            Now::Broken {
+                last: Some(last), ..
+            } => Ok(last),
+            Now::Broken { problems, .. } => Err(problems.into()),
+        }
+    }
+
+    /// What this computer's setup is right now.
+    pub fn setup(&self) -> Result<Setup> {
+        match self.now() {
+            Now::Broken {
+                last: None,
+                copy: Some(copy),
+                ..
+            } => Ok(*copy),
+            _ => self.loaded().map(|loaded| loaded.setup.clone()),
+        }
+    }
+
+    /// Waits for its turn to change something. Only for threads that may wait, as in [`Service::apart`].
+    pub fn write(&self) -> Result<Writer<'_>> {
+        let turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let folder = self.places.profile.join(".git");
+        let lock = match folder.is_dir() {
+            true => {
+                let path = folder.join("doma.lock");
+                let lock = File::options()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(&path);
+                let lock = lock.map_err(Failure::io(&path))?;
+                rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive)
+                    .map_err(Failure::os(&path))?;
+                Some(lock)
+            }
+            false => None,
+        };
+        Ok(Writer {
+            service: self,
+            _turn: turn,
+            _lock: lock,
+        })
+    }
+
+    /// Reads the profile again after somebody may have changed it, and tells what is different. Returns whether
+    /// anything is.
+    pub fn reload(&self) -> Result<bool> {
+        Ok(self.write()?.reload())
+    }
+
+    // The repository.
+
+    /// The repository of the profile. Creates it if there is none, so ask only for a profile that is there.
+    pub fn repository(&self) -> Result<Arc<Repository>> {
+        let loaded = self.loaded().ok();
+        let account = loaded
+            .as_ref()
+            .and_then(|loaded| loaded.setup.account.clone());
+        let author = account.map(|account| account.full_name.unwrap_or(account.name));
+        let author = author
+            .or_else(|| std::env::var("USER").ok().filter(|name| !name.is_empty()))
+            .unwrap_or_else(|| "Doma".into());
+        let key = crate::places::git_key(&self.places);
+        let options = (
+            loaded.as_ref().and_then(|l| l.known().map(String::from)),
+            author,
+            Some(key),
+        );
+        let mut open = locked(&self.repository);
+        if let Some(open) = &*open
+            && open.options == options
+        {
+            return Ok(Arc::clone(&open.repository));
+        }
+        let (computer, author, key) = options.clone();
+        let repository = Arc::new(Repository::open(
+            &self.places.profile,
+            doma_history::Options {
+                computer: computer.or_else(|| loaded.map(|loaded| loaded.computer.clone())),
+                author,
+                home: Some(self.places.home.clone()),
+                key,
+                ..doma_history::Options::default()
+            },
+        )?);
+        *open = Some(Open {
+            options,
+            repository: Arc::clone(&repository),
+        });
+        Ok(repository)
+    }
+
+    /// The version that the owner is looking at, if it isn't the current one.
+    pub fn visiting(&self) -> Result<Option<Version>> {
+        if let Known::Is(version) = &*locked(&self.visiting) {
+            return Ok(version.clone());
+        }
+        let version = match self.places.profile.join(".git").exists() {
+            true => self.repository()?.visiting()?,
+            false => None,
+        };
+        *locked(&self.visiting) = Known::Is(version.clone());
+        Ok(version)
+    }
+
+    /// A visit has begun or ended.
+    pub fn forget_visit(&self) {
+        *locked(&self.visiting) = Known::NotYet;
+    }
+
+    // Telling.
+
+    pub fn tell(&self, news: News) {
+        self.tell.send(news);
+    }
+
+    // Other programs.
+
+    /// Called once, when the service is on the bus.
+    pub fn is_on(&self, bus: &zbus::Connection) {
+        let _ = self.session.set(bus.clone());
+    }
+
+    /// The owner's session bus.
+    pub fn session_bus(&self) -> Result<&zbus::Connection> {
+        let bus = self.session.get();
+        bus.ok_or_else(|| Failure::unavailable("The profile service isn't ready yet."))
+    }
+
+    /// The bus with the helpers that run as root. `None` where there is none.
+    pub async fn system_bus(&self) -> Option<&zbus::Connection> {
+        let connect = || async {
+            match zbus::Connection::system().await {
+                Ok(bus) => Some(bus),
+                Err(error) => {
+                    tracing::warn!("There is no system bus: {error}");
+                    None
+                }
+            }
+        };
+        self.system.get_or_init(connect).await.as_ref()
+    }
+
+    /// The bus, if somebody there has this name or can be started for it. Doma without NixOS has no helpers: on a
+    /// developer's computer and in some tests.
+    pub async fn helper(&self, name: doma_bus::types::Name) -> Result<Option<zbus::Connection>> {
+        let Some(bus) = self.system_bus().await else {
+            return Ok(None);
+        };
+        let names = zbus::fdo::DBusProxy::new(bus).await?;
+        let is_it = |known: &zbus::names::OwnedBusName| known.as_str() == name.bus;
+        let there = names
+            .list_names()
+            .await
+            .map_err(zbus::Error::from)?
+            .iter()
+            .any(is_it)
+            || names
+                .list_activatable_names()
+                .await
+                .map_err(zbus::Error::from)?
+                .iter()
+                .any(is_it);
+        Ok(there.then(|| bus.clone()))
+    }
+}
+
+impl Writer<'_> {
+    /// The profile as it is on the disk now, for changing it. Refuses a broken one, and any change on a visit.
+    pub fn loaded(&self) -> Result<Arc<Loaded>> {
+        if self.service.visiting()?.is_some() {
+            return Err(Failure::on_a_visit());
+        }
+        if let Now::Good(loaded) = self.service.now() {
+            return Ok(loaded);
+        }
+        // Somebody may have repaired it a moment ago.
+        self.reload();
+        match self.service.now() {
+            Now::Nothing => Err(Failure::no_profile()),
+            Now::Good(loaded) => Ok(loaded),
+            Now::Broken { problems, .. } => {
+                let mut failure = Failure::from(problems);
+                if failure.code == "profile-has-problems" {
+                    failure.text = format!(
+                        "Nothing was changed, because the profile has a problem.\n{}",
+                        failure.text
+                    );
+                }
+                Err(failure)
+            }
+        }
+    }
+
+    /// Reads the profile again. Returns whether anything is different.
+    pub fn reload(&self) -> bool {
+        let read = Loaded::read(&self.service.places);
+        self.take(read)
+    }
+
+    /// Makes this the present state, and tells what is different.
+    pub fn take(&self, read: Option<Result<Loaded, Problems>>) -> bool {
+        let service = self.service;
+        let before = service.now();
+        let last = match &before {
+            Now::Good(loaded) => Some(Arc::clone(loaded)),
+            Now::Broken { last, .. } => last.clone(),
+            Now::Nothing => None,
+        };
+        let now = match read {
+            None => Now::Nothing,
+            Some(Ok(loaded)) => Now::Good(Arc::new(loaded)),
+            Some(Err(problems)) => Now::Broken {
+                problems,
+                copy: match &before {
+                    Now::Broken { copy, .. } => copy.clone(),
+                    _ if last.is_none() => recorded(&service.places),
+                    _ => None,
+                },
+                last: last.clone(),
+            },
+        };
+        *locked(&service.now) = now.clone();
+        let (keys, news) = match (&before, &now) {
+            (Now::Nothing, Now::Nothing) => (Vec::new(), false),
+            (_, Now::Good(new)) => {
+                let keys = match &last {
+                    Some(old) => keys_between(old, new),
+                    // Everything is new.
+                    None => vec!["profile".into()],
+                };
+                let same = matches!(&before, Now::Good(old) if old.files == new.files);
+                let news = !same || !keys.is_empty();
+                (keys, news)
+            }
+            (Now::Broken { problems: old, .. }, Now::Broken { problems: new, .. }) => {
+                (Vec::new(), old != new)
+            }
+            (_, Now::Nothing) => (vec!["profile".into()], true),
+            (_, Now::Broken { .. }) => (Vec::new(), true),
+        };
+        if news {
+            service.files_changed.notify_one();
+        }
+        if !keys.is_empty() {
+            if keys.iter().any(|key| {
+                ["profile", "keep", "files", "storage"]
+                    .iter()
+                    .any(|part| key == part || key.starts_with(&format!("{part}.")))
+            }) {
+                service.folders_changed.notify_one();
+            }
+            service.tell(News::Changed(keys));
+        }
+        if news {
+            service.tell(News::Status);
+        }
+        news
+    }
+}
+
+/// What the running system was built from.
+fn recorded(places: &Places) -> Option<Box<Setup>> {
+    let text = std::fs::read(places.recorded("setup.json")).ok()?;
+    match serde_json::from_slice(&text) {
+        Ok(setup) => Some(Box::new(setup)),
+        Err(error) => {
+            tracing::warn!("The copy of the profile in the running system can't be read: {error}");
+            None
+        }
+    }
+}

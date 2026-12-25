@@ -887,6 +887,10 @@ dependencies = [
  "doma-bus",
  "doma-profile",
  "doma-tray",
+ "futures-util",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

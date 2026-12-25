@@ -1,0 +1,176 @@
+//! Where everything is. Tests put all of it into a temporary folder.
+
+use crate::error::{Failure, Result};
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+/// Folders and files that the service works with.
+#[derive(Debug, Clone)]
+pub struct Places {
+    /// The owner's home folder.
+    pub home: PathBuf,
+    /// The profile repository.
+    pub profile: PathBuf,
+    /// Doma's own state of this user.
+    pub state: PathBuf,
+    /// The system that is running. What it was made from is in its folder `doma/`.
+    pub system: PathBuf,
+    /// Says who owns this computer and which Doma build it runs. Written by Doma's NixOS modules.
+    pub about: PathBuf,
+    /// Where the greeter finds the wallpaper. Not there on a virtual screen.
+    pub greeter: PathBuf,
+    /// The programs of this Doma build, next to this one.
+    pub programs: PathBuf,
+}
+
+/// `/etc/doma/system.json`
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct About {
+    pub computer: Option<String>,
+    pub build: Option<String>,
+    pub platform: Option<String>,
+}
+
+impl Places {
+    /// The places on this computer, as the environment has them.
+    pub fn here() -> Result<Places> {
+        let home = std::env::var_os("HOME").filter(|home| Path::new(home).is_absolute());
+        let home = PathBuf::from(home.ok_or_else(|| {
+            Failure::failed("HOME isn't set, so nobody knows whose profile this is about.")
+        })?);
+        let or = |name: &str, usual: &str| match std::env::var_os(name) {
+            Some(folder) if Path::new(&folder).is_absolute() => PathBuf::from(folder),
+            _ => home.join(usual),
+        };
+        let persistent = match std::env::var_os("DOMA_SCREEN") {
+            Some(_) => std::env::var_os("DOMA_PERSISTENT"),
+            None => None,
+        };
+        let persistent = PathBuf::from(persistent.unwrap_or_else(|| "/persistent".into()));
+        let program = std::env::current_exe().map_err(Failure::io("/proc/self/exe"))?;
+        Ok(Places {
+            profile: or("DOMA_PROFILE", ".config/doma"),
+            state: or("DOMA_STATE", ".local/state/doma"),
+            home,
+            system: "/run/current-system".into(),
+            about: "/etc/doma/system.json".into(),
+            greeter: persistent.join("doma/greeter"),
+            programs: program.parent().unwrap_or(Path::new("/")).to_owned(),
+        })
+    }
+
+    /// Where frozen snapshots are.
+    pub fn snapshots(&self) -> PathBuf {
+        self.state.join("snapshots")
+    }
+
+    /// Holds this computer's name in the profile.
+    pub fn local(&self) -> PathBuf {
+        self.state.join("local.toml")
+    }
+
+    /// This computer's key for secrets.
+    pub fn key(&self) -> PathBuf {
+        self.state.join("key")
+    }
+
+    /// A file that says what the running system was made from, such as `setup.json`.
+    pub fn recorded(&self, name: &str) -> PathBuf {
+        self.system.join("doma").join(name)
+    }
+
+    pub fn about(&self) -> About {
+        let text = std::fs::read(&self.about).unwrap_or_default();
+        serde_json::from_slice(&text).unwrap_or_default()
+    }
+
+    /// `~/Sample` as a path on the disk.
+    pub fn at_home(&self, path: &str) -> PathBuf {
+        match path.strip_prefix("~/") {
+            Some(rest) if !rest.is_empty() => self.home.join(rest),
+            _ => self.home.clone(),
+        }
+    }
+
+    /// The other way round. `None` if it isn't in the home folder.
+    pub fn from_home(&self, path: &Path) -> Option<String> {
+        let inside = path.strip_prefix(&self.home).ok()?.to_str()?;
+        Some(format!("~/{inside}"))
+    }
+}
+
+/// The SSH key that opens the Git host: the one the owner chose, or else the one that Doma makes.
+pub fn git_key(places: &Places) -> PathBuf {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "kebab-case")]
+    struct Local {
+        git_key: Option<String>,
+    }
+    let text = std::fs::read_to_string(places.local()).unwrap_or_default();
+    let chosen = toml::from_str::<Local>(&text)
+        .ok()
+        .and_then(|local| local.git_key);
+    match chosen {
+        Some(path) if path.starts_with("~/") => places.at_home(&path),
+        Some(path) => path.into(),
+        None => places.home.join(".ssh/doma_ed25519"),
+    }
+}
+
+/// Changes one line of `local.toml`, what only this computer knows about itself. `None` removes it.
+pub fn set_local(places: &Places, key: &str, value: Option<&str>) -> Result<()> {
+    let text = std::fs::read_to_string(places.local()).unwrap_or_default();
+    let mut local: toml::Table = toml::from_str(&text).unwrap_or_default();
+    match value {
+        Some(value) => local.insert(key.into(), value.into()),
+        None => local.remove(key),
+    };
+    write_whole(&places.local(), local.to_string().as_bytes())
+}
+
+/// Replaces a file of Doma's own in one step, readable only by the owner.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(folder)?;
+        let mut file = tempfile::NamedTempFile::new_in(folder)?;
+        file.write_all(bytes)?;
+        file.as_file().sync_all()?;
+        file.persist(path).map_err(|error| error.error)?;
+        Ok(())
+    };
+    write().map_err(Failure::io(path))
+}
+
+/// Which start of the computer this is. Files in temporary folders are gone after another one.
+pub fn boot() -> String {
+    let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
+    id.trim().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_in_the_home_folder() {
+        let places = Places {
+            home: "/home/amber".into(),
+            profile: "/home/amber/.config/doma".into(),
+            state: "/home/amber/.local/state/doma".into(),
+            system: "/run/current-system".into(),
+            about: "/etc/doma/system.json".into(),
+            greeter: "/persistent/doma/greeter".into(),
+            programs: "/bin".into(),
+        };
+        assert_eq!(places.at_home("~/Sample"), Path::new("/home/amber/Sample"));
+        assert_eq!(places.at_home("~/"), Path::new("/home/amber"));
+        assert_eq!(
+            places.from_home(Path::new("/home/amber/a/b")).as_deref(),
+            Some("~/a/b")
+        );
+        assert_eq!(places.from_home(Path::new("/home/ambers/a")), None);
+    }
+}

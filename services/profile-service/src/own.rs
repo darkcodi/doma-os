@@ -1,0 +1,660 @@
+//! The settings of the owner's computers: reading them, changing them, and which computer has what.
+
+use crate::caller::Caller;
+use crate::error::{Failure, Result};
+use crate::layers::{self, Layered};
+use crate::others;
+use crate::places::{Places, set_local};
+use crate::service::{Loaded, Service};
+use doma_bus::types::{Applied, Computer};
+use doma_history::Repository;
+use doma_profile::{
+    Activation, Change, Computers, Difference, Format, Hardware, Kind, Problem, Profile, Schema,
+    Scope, app_title, canonical_keys, check_computer_name, check_folder, differences,
+};
+use serde::Deserialize;
+use serde_json::Value as Json;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// The release that a new profile is made with, if this computer doesn't say which Doma it runs.
+const RELEASE: &str = "1.0";
+
+/// Makes the first profile. It has one computer, this one.
+pub fn create(service: &Service, name: &str, computer: &str) -> Result<()> {
+    check_computer_name(computer)?;
+    let writer = service.write()?;
+    let places = &service.places;
+    let build = places.about().build.unwrap_or_else(|| RELEASE.into());
+    Profile::create(&places.profile, name, &build)?;
+    set_local(places, "computer", Some(computer))?;
+    // What this computer has inside is known from its installation, and so are the versions it runs.
+    if let Some(hardware) = running_hardware(places) {
+        let file = format!("hosts/{computer}/hardware.toml");
+        let text = toml::to_string(&hardware)
+            .map_err(|error| Failure::failed(format!("{file}: {error}")))?;
+        let path = places.profile.join(&file);
+        crate::places::write_whole(&path, text.as_bytes())?;
+    }
+    if let Ok(lock) = std::fs::read(places.recorded("flake.lock")) {
+        crate::places::write_whole(&places.profile.join("flake.lock"), &lock)?;
+    }
+    service.forget_visit();
+    writer.reload();
+    service.loaded()?;
+    // The first version is what everything later is compared with, and where History can always go back to. Without
+    // Git, Doma still works, and says later what is missing.
+    let first = || -> Result<()> {
+        let repository: Arc<Repository> = service.repository()?;
+        repository.commit("Start", &[])?;
+        Ok(())
+    };
+    if let Err(failure) = first() {
+        tracing::warn!("The new profile has no first version yet: {failure}");
+    }
+    Ok(())
+}
+
+/// The hardware settings that the running system was built with.
+pub fn running_hardware(places: &Places) -> Option<Hardware> {
+    #[derive(Deserialize)]
+    struct Recorded {
+        hardware: Hardware,
+    }
+    let text = std::fs::read(places.recorded("hardware.json")).ok()?;
+    let recorded: Recorded = serde_json::from_slice(&text).ok()?;
+    Some(recorded.hardware)
+}
+
+/// Everything wrong with the files as they are now.
+pub fn problems(service: &Service) -> Result<Vec<Problem>> {
+    match Loaded::read(&service.places) {
+        None => Err(Failure::no_profile()),
+        Some(Ok(_)) => Ok(Vec::new()),
+        Some(Err(problems)) => Ok(problems.0),
+    }
+}
+
+// Changing something.
+
+/// What came of a wish.
+pub enum Outcome {
+    Done(Applied),
+    /// The owner has to agree to these sensitive settings first. Nothing has changed.
+    Ask(Vec<Difference>),
+}
+
+/// Who has agreed to what.
+#[derive(Debug, Clone)]
+pub enum Agreed {
+    /// The owner clicked, or the change comes from Doma itself.
+    ToAll,
+    /// Only to changes with these sensitive settings.
+    To(Vec<Difference>),
+}
+
+/// Changes the profile for a program on the bus. `changes` is a list of [`Change`].
+pub async fn apply(service: &Arc<Service>, caller: &Caller, changes: &str) -> Result<Applied> {
+    let changes: Arc<Vec<Change>> = Arc::new(serde_json::from_str(changes)?);
+    let mut agreed = Agreed::To(Vec::new());
+    // Asked twice at most: if the profile changes while the prompt is open, the question may be another one.
+    for _ in 0..3 {
+        let (wish, to) = (Arc::clone(&changes), agreed.clone());
+        match service
+            .apart(move |service| change(service, &wish, &to))
+            .await?
+        {
+            Outcome::Done(applied) => return Ok(applied),
+            Outcome::Ask(sensitive) => {
+                let wants = "change sensitive settings";
+                caller
+                    .confirm(&service.places, wants, sensitive.clone())
+                    .await?;
+                agreed = Agreed::To(sensitive);
+            }
+        }
+    }
+    Err(Failure::new(
+        "changed",
+        "Your profile keeps changing while Doma asks you. Nothing was saved. Try again.",
+    ))
+}
+
+/// Makes all of these changes, or none of them.
+pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<Outcome> {
+    let writer = service.write()?;
+    let before = writer.loaded()?;
+    let places = &service.places;
+    let mut profile = before.profile.clone();
+    let mut applied = Applied {
+        changed: false,
+        activation: Activation::Immediate,
+        files: Vec::new(),
+    };
+    let mut copies = Copies::default();
+    // From the disk, because somebody may have edited a file a moment ago.
+    let mut own = own_in(&layers::files(&places.profile), &before.computer);
+    for change in changes {
+        let mut change = for_this_computer(&before, &mut own, change);
+        copies.bring_in(places, &mut change)?;
+        let edited = profile.apply(&change)?;
+        if edited.changed {
+            applied.changed = true;
+            applied.activation = applied.activation.max(edited.activation);
+            for file in edited.files {
+                if !applied.files.contains(&file) {
+                    applied.files.push(file);
+                }
+            }
+        }
+    }
+    if !applied.changed {
+        return Ok(Outcome::Done(applied));
+    }
+    let after = profile.setup(before.known().filter(|name| {
+        // It may just have been renamed or removed.
+        profile.computers().iter().any(|known| known == name)
+    }))?;
+    if let Agreed::To(agreed) = agreed {
+        let mut sensitive = differences(&before.setup, &after);
+        sensitive.retain(|difference| difference.sensitive);
+        if sensitive.iter().any(|one| !agreed.contains(one)) {
+            return Ok(Outcome::Ask(sensitive));
+        }
+    }
+    profile.save()?;
+    copies.stay();
+    for change in changes {
+        if let Change::RenameComputer { from, to } = change
+            && *from == before.computer
+        {
+            set_local(places, "computer", Some(to))?;
+        }
+    }
+    let after = Loaded::of(places, profile)?;
+    others::profile_changed(&writer, &before, &after, changes);
+    writer.take(Some(Ok(after)));
+    Ok(Outcome::Done(applied))
+}
+
+/// A click changes the file that already holds the setting. So if this computer has a value of its own, a change for
+/// all computers is about that value, and the others keep theirs (docs/PROFILES.md, "Imports and assets").
+///
+/// `own` is what this computer has of its own at this point in a list of changes.
+fn for_this_computer(before: &Loaded, own: &mut BTreeSet<String>, change: &Change) -> Change {
+    let mut change = change.clone();
+    let key = match &change {
+        Change::Set { key, .. } | Change::Unset { key, .. } => key.clone(),
+        Change::SetShortcut { shortcut, .. } => shortcut_key(&shortcut.keys),
+        Change::RemoveShortcut { keys, .. } => shortcut_key(keys),
+        Change::SetFile { path, .. } => format!("files.{path}"),
+        _ => return change,
+    };
+    let inside = |a: &str, b: &str| {
+        a.strip_prefix(b)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    let has = own.iter().any(|own| inside(&key, own));
+    let removes = matches!(
+        change,
+        Change::Unset { .. }
+            | Change::RemoveShortcut { .. }
+            | Change::SetFile {
+                include: None,
+                encrypted: None,
+                ..
+            }
+    );
+    if let Change::Set { computers, .. }
+    | Change::Unset { computers, .. }
+    | Change::SetShortcut { computers, .. }
+    | Change::RemoveShortcut { computers, .. }
+    | Change::SetFile { computers, .. } = &mut change
+    {
+        if has && *computers == Computers::All {
+            *computers = Computers::Only(vec![before.computer.clone()]);
+        }
+        if let Computers::Only(names) = computers
+            && names.contains(&before.computer)
+        {
+            let everybody = before
+                .profile
+                .computers()
+                .iter()
+                .all(|name| names.contains(name));
+            if removes || everybody {
+                own.retain(|own| !inside(own, &key));
+            } else {
+                own.insert(key);
+            }
+        }
+    }
+    change
+}
+
+fn shortcut_key(keys: &str) -> String {
+    let keys = canonical_keys(keys).unwrap_or_else(|_| keys.to_owned());
+    format!("shortcut.{keys}")
+}
+
+/// Files that a change brings into the profile, such as a new wallpaper. They go away again if the change fails.
+#[derive(Default)]
+struct Copies(Vec<PathBuf>);
+
+impl Drop for Copies {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            if let Err(error) = std::fs::remove_file(path) {
+                tracing::warn!("{}: {error}", path.display());
+            }
+        }
+    }
+}
+
+impl Copies {
+    fn stay(&mut self) {
+        self.0.clear();
+    }
+
+    /// Copies every file that the change names outside of the profile to `assets/`, and names the copy instead.
+    fn bring_in(&mut self, places: &Places, change: &mut Change) -> Result<()> {
+        let Change::Set { key, value, .. } = change else {
+            return Ok(());
+        };
+        let entries = &Schema::current().profile;
+        for entry in entries {
+            let inside = key.strip_prefix(entry.key.as_str());
+            let Some(inside) = inside else { continue };
+            match (inside.strip_prefix('.'), &entry.value) {
+                (None, kind) if inside.is_empty() => return self.look_in(places, kind, value),
+                (Some(name), Kind::Table { fields, .. }) => {
+                    let field = fields.iter().find(|field| field.key == name);
+                    if let Some(field) = field {
+                        return self.look_in(places, &field.value, value);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn look_in(&mut self, places: &Places, kind: &Kind, value: &mut Json) -> Result<()> {
+        match (kind, value) {
+            (
+                Kind::Text {
+                    format: Format::Asset,
+                },
+                Json::String(path),
+            ) => {
+                if let Some(copy) = self.copy(places, path)? {
+                    *path = copy;
+                }
+                Ok(())
+            }
+            (Kind::List { of, .. }, Json::Array(items)) => items
+                .iter_mut()
+                .try_for_each(|item| self.look_in(places, of, item)),
+            (Kind::Table { fields, .. }, Json::Object(table)) => {
+                fields.iter().try_for_each(|field| {
+                    let value = table.get_mut(&field.key);
+                    value.map_or(Ok(()), |value| self.look_in(places, &field.value, value))
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The path in the profile that this file has from now on. `None` if it is a path in the profile already.
+    fn copy(&mut self, places: &Places, path: &str) -> Result<Option<String>> {
+        let from = match path {
+            _ if path.starts_with("~/") => places.at_home(path),
+            _ if path.starts_with('/') => PathBuf::from(path),
+            _ => return Ok(None),
+        };
+        if let Ok(inside) = from.strip_prefix(&places.profile)
+            && let Some(inside) = inside.to_str()
+        {
+            return Ok(Some(inside.to_owned()));
+        }
+        let bytes = read_file(&from, path)?;
+        let name = from
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.chars().any(char::is_control))
+            .ok_or_else(|| {
+                Failure::refused(format!(
+                    "The name of \"{}\" can't be written into a profile. Give the file another name.",
+                    path.escape_debug()
+                ))
+            })?;
+        let folder = places.profile.join("assets");
+        std::fs::create_dir_all(&folder).map_err(Failure::io(&folder))?;
+        let (stem, ending) = match name.rsplit_once('.') {
+            Some((stem, ending)) if !stem.is_empty() => (stem, format!(".{ending}")),
+            _ => (name, String::new()),
+        };
+        let mut number = 1;
+        loop {
+            let name = match number {
+                1 => name.to_owned(),
+                _ => format!("{stem}-{number}{ending}"),
+            };
+            let place = folder.join(&name);
+            match std::fs::read(&place) {
+                Ok(there) if there == bytes => return Ok(Some(format!("assets/{name}"))),
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::NotFound
+                        && self.write(&place, &bytes)? =>
+                {
+                    return Ok(Some(format!("assets/{name}")));
+                }
+                // Something else has this name.
+                _ => {}
+            }
+            number += 1;
+        }
+    }
+
+    /// Returns false if something has this name by now.
+    fn write(&mut self, place: &Path, bytes: &[u8]) -> Result<bool> {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = place.parent().unwrap_or(Path::new("/"));
+        let mut file = tempfile::Builder::new()
+            .prefix(".doma-")
+            .permissions(std::fs::Permissions::from_mode(0o644))
+            .tempfile_in(folder)
+            .map_err(Failure::io(place))?;
+        file.write_all(bytes)
+            .and_then(|()| file.as_file().sync_all())
+            .map_err(Failure::io(place))?;
+        match file.persist_noclobber(place) {
+            Ok(_) => {
+                self.0.push(place.to_owned());
+                Ok(true)
+            }
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(Failure::io(place)(error.error)),
+        }
+    }
+}
+
+/// Reads an ordinary file that the owner chose, through a link if it is one.
+fn read_file(path: &Path, named: &str) -> Result<Vec<u8>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let shown = named.escape_debug();
+    let open = std::fs::File::options()
+        .read(true)
+        // A pipe would never open otherwise.
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path);
+    let mut file = match open {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(Failure::not_found(format!("{shown} doesn't exist.")));
+        }
+        Err(error) => return Err(Failure::failed(format!("{shown}: {error}"))),
+    };
+    if !file.metadata().map_err(Failure::io(path))?.is_file() {
+        return Err(Failure::refused(format!("{shown} isn't an ordinary file.")));
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(Failure::io(path))?;
+    Ok(bytes)
+}
+
+// Which computer has what.
+
+/// The settings for which this computer has a value of its own.
+pub fn own(loaded: &Loaded) -> Vec<String> {
+    if loaded.profile.computers().len() < 2 {
+        return Vec::new();
+    }
+    own_in(&loaded.files, &loaded.computer)
+        .into_iter()
+        .collect()
+}
+
+/// The dotted keys of everything that is in a computer's own files, except for what always belongs to one computer.
+fn own_in(files: &[Layered], computer: &str) -> BTreeSet<String> {
+    let mut keys = BTreeSet::new();
+    let files = files
+        .iter()
+        .filter(|file| !file.hardware && file.computer.as_deref() == Some(computer));
+    for file in files {
+        let Some(text) = file.value() else { continue };
+        for entry in &Schema::current().profile {
+            if entry.scope == Scope::Host || ["schema", "name", "build"].contains(&&*entry.key) {
+                continue;
+            }
+            let value = entry
+                .key
+                .split('.')
+                .try_fold(&text, |value, name| value.get(name));
+            let Some(value) = value else { continue };
+            match (&entry.value, value) {
+                (Kind::List { of, identity, .. }, Json::Array(items)) => {
+                    for item in items {
+                        let id = identity
+                            .as_ref()
+                            .map_or(item, |field| &item[field.as_str()]);
+                        keys.insert(format!("{}.{}", entry.key, item_name(of, id)));
+                    }
+                }
+                (Kind::Map { .. }, Json::Object(items)) => {
+                    keys.extend(items.keys().map(|item| format!("{}.{item}", entry.key)));
+                }
+                _ => {
+                    keys.insert(entry.key.clone());
+                }
+            }
+        }
+    }
+    keys
+}
+
+/// An item of a list as it is in a dotted key.
+fn item_name(kind: &Kind, id: &Json) -> String {
+    let text = match id {
+        Json::String(text) => text.clone(),
+        // Something to start at sign-in has a name in one of two fields.
+        Json::Object(fields) => {
+            let named = fields.values().find_map(Json::as_str);
+            named.unwrap_or_default().to_owned()
+        }
+        other => other.to_string(),
+    };
+    match kind {
+        Kind::Text {
+            format: Format::Folder,
+        } => check_folder(&text).unwrap_or(text),
+        Kind::Table { fields, .. }
+            if fields.iter().any(|field| {
+                matches!(
+                    field.value,
+                    Kind::Text {
+                        format: Format::Keys
+                    }
+                )
+            }) =>
+        {
+            canonical_keys(&text).unwrap_or(text)
+        }
+        _ => text,
+    }
+}
+
+/// Which computers have which app.
+pub fn apps(loaded: &Loaded) -> Result<BTreeMap<String, Vec<String>>> {
+    let mut apps: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let computers = loaded.profile.computers();
+    if computers.is_empty() {
+        for app in &loaded.setup.software.apps {
+            apps.insert(app.clone(), vec![loaded.computer.clone()]);
+        }
+    }
+    for computer in computers {
+        for app in loaded.profile.setup(Some(&computer))?.software.apps {
+            apps.entry(app).or_default().push(computer.clone());
+        }
+    }
+    Ok(apps)
+}
+
+/// The computers in the profile, and what is different on each.
+pub fn computers(service: &Service) -> Result<Vec<Computer>> {
+    let loaded = service.loaded()?;
+    let names = loaded.profile.computers();
+    if names.is_empty() {
+        return Ok(vec![Computer {
+            name: loaded.computer.clone(),
+            this: true,
+            ..Computer::default()
+        }]);
+    }
+    let seen = last_seen(service);
+    let everywhere = apps(&loaded)?;
+    let several = names.len() > 1;
+    names
+        .into_iter()
+        .map(|name| {
+            let hardware = loaded.profile.hardware(&name).ok();
+            let mut different = Vec::new();
+            if several {
+                let shown = hardware.iter().flat_map(|hardware| &hardware.displays);
+                match shown.filter(|display| display.on).count() {
+                    0 | 1 => {}
+                    2 => different.push("Two displays".into()),
+                    many => different.push(format!("{many} displays")),
+                }
+                different.extend(differences_on(&loaded, &name, &everywhere));
+            }
+            Ok(Computer {
+                this: name == loaded.computer,
+                laptop: hardware.as_ref().is_some_and(has_built_in_display),
+                about: String::new(),
+                seen: seen.get(&name).cloned(),
+                different,
+                name,
+            })
+        })
+        .collect()
+}
+
+/// What a computer's own files say, in words.
+fn differences_on(
+    loaded: &Loaded,
+    name: &str,
+    everywhere: &BTreeMap<String, Vec<String>>,
+) -> Vec<String> {
+    let own = own_in(&loaded.files, name);
+    let (Ok(common), Ok(here)) = (loaded.profile.setup(None), loaded.profile.setup(Some(name)))
+    else {
+        return Vec::new();
+    };
+    let mut said: Vec<String> = Vec::new();
+    for difference in differences(&common, &here) {
+        if !own
+            .iter()
+            .any(|key| *key == difference.key || difference.key.starts_with(&**key))
+        {
+            continue;
+        }
+        let app = difference.key.strip_prefix("software.apps.");
+        said.push(match app.map(|app| (app, everywhere.get(app))) {
+            Some((app, Some(on))) if on.len() == 1 => {
+                format!("{} is only here", app_title(app))
+            }
+            _ => difference.text,
+        });
+    }
+    said
+}
+
+/// Laptops have a display with a connector of this kind, which never has another name.
+fn has_built_in_display(hardware: &Hardware) -> bool {
+    let names = ["eDP", "LVDS", "DSI"];
+    hardware
+        .displays
+        .iter()
+        .any(|display| names.iter().any(|name| display.name.contains(name)))
+}
+
+/// When each computer made its last version, as far as this repository knows.
+fn last_seen(service: &Service) -> BTreeMap<String, String> {
+    let versions = || -> Result<Vec<doma_bus::types::Version>> {
+        if !service.places.profile.join(".git").exists() {
+            return Ok(Vec::new());
+        }
+        Ok(service.repository()?.versions(0)?)
+    };
+    let mut seen = BTreeMap::new();
+    for version in versions().unwrap_or_default() {
+        // The newest comes first.
+        seen.entry(version.computer).or_insert(version.time);
+    }
+    seen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_computers_own_settings_by_their_keys() {
+        let folder = tempfile::tempdir().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = folder.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("doma.toml", "schema = 1\nname = \"A\"\nbuild = \"1.0\"\n");
+        write(
+            "hosts/desktop/doma.toml",
+            r#"
+[changes]
+automatic = true
+
+[night-light]
+on = true
+
+[software]
+apps = ["blender"]
+
+[keep]
+folders = ["~/Films/"]
+
+[[shortcut]]
+keys = "super + b"
+open = "blender"
+
+[[startup]]
+run = "foot"
+
+[files]
+"~/a.txt" = { include = true }
+"#,
+        );
+        write(
+            "hosts/thinkpad/hardware.toml",
+            "platform = \"x86_64-linux\"\n",
+        );
+        Profile::load(folder.path(), None).unwrap();
+        let files = layers::files(folder.path());
+        let own: Vec<String> = own_in(&files, "desktop").into_iter().collect();
+        assert_eq!(
+            own,
+            [
+                "files.~/a.txt",
+                "keep.folders.~/Films",
+                "night-light.on",
+                "shortcut.Super+B",
+                "software.apps.blender",
+                "startup.foot",
+            ]
+        );
+        assert!(own_in(&files, "thinkpad").is_empty());
+    }
+}

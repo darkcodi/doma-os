@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=os.doma.Profile
+Exec=doma-profile-service
+SystemdService=doma-profile-service.service
