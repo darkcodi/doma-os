@@ -271,6 +271,30 @@ fn included_files_change_one_by_one() {
 }
 
 #[test]
+fn a_value_that_makes_no_difference_has_a_name_too() {
+    let computer = Computer::with_profile("desktop");
+    // The default of both.
+    computer.edit(
+        "doma.toml",
+        "[keep]",
+        "[night-light]\non = false\nwarmth = 3400\n\n[keep]",
+    );
+    let mut said = computer.said();
+    said.sort();
+    assert_eq!(
+        said,
+        [
+            "Night light: the same as before",
+            "Warmth of the night light: the same as before"
+        ]
+    );
+    // While nobody can read the profile, nobody can tell what it does.
+    computer.edit("doma.toml", "warmth = 3400", "warmth = \"warm\"");
+    let said = computer.said();
+    assert!(said.contains(&"Night light changed".into()), "{said:?}");
+}
+
+#[test]
 fn updates_displays_and_passwords_have_names() {
     let computer = Computer::with_profile("desktop");
     let display = "[[display]]\nname = \"DP-1\"\nx = 0\ny = 0\nwidth = 1920\nheight = 1080\nrefresh = 60000\n";

@@ -447,7 +447,7 @@ pub(crate) fn question_id(parts: &[&str]) -> String {
 }
 
 /// A setting as Settings calls it.
-fn label(address: &Address) -> String {
+pub(crate) fn label(address: &Address) -> String {
     let key = address.key();
     let known = match key.as_str() {
         "appearance.wallpaper" => "Wallpaper",
@@ -476,6 +476,7 @@ fn label(address: &Address) -> String {
     match (key.as_str(), item) {
         ("shortcut", Some(keys)) => keys.split('+').collect::<Vec<_>>().join(" + "),
         ("files" | "keep.folders", Some(path)) => path.into(),
+        ("software.apps", Some(app)) => app_title(app),
         ("wifi", Some(name)) => format!("Wi-Fi {name}"),
         ("display", Some(name)) => format!("Display {name}"),
         ("nix.caches", Some(url)) => format!("Package cache {url}"),

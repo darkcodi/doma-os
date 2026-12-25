@@ -3,6 +3,7 @@
 
 use crate::error::{Error, Result};
 use crate::layers::{self, KEYS, LOCK, Layer, Layers, beside, home_path};
+use crate::merge::label;
 use crate::parts::{Address, take};
 use crate::repository::{Repository, Turn};
 use crate::step::Step;
@@ -370,9 +371,15 @@ impl<'t> Changes<'t> {
             .filter_map(|(l, _)| l.computer().map(str::to_owned))
             .collect();
         let on = computers.first().map(|name| on(name)).unwrap_or_default();
+        let name = label(address);
+        let text = match setups {
+            // Such as a switch that somebody turned on and off again: the file says now what was so anyway.
+            Some(_) => format!("{name}{on}: the same as before"),
+            None => format!("{name} changed{on}"),
+        };
         Difference {
             computers,
-            ..difference(&key, format!("{key} changed{on}"), activation)
+            ..difference(&key, text, activation)
         }
     }
 
