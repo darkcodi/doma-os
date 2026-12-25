@@ -326,6 +326,18 @@ enum Spot {
     Section(Vec<&'static Entry>),
 }
 
+/// What a computer says about one file, or with [`Layer::Shared`] what all have in common.
+struct View {
+    layer: Layer,
+    rules: BTreeMap<String, FileRule>,
+    /// Whether its own file names exactly this path.
+    has_own: bool,
+    now: FileRule,
+    wanted: FileRule,
+    /// Whether what is wanted makes a difference to anybody.
+    matters: bool,
+}
+
 /// An item of something that adds up.
 struct Found {
     file: usize,
@@ -1250,73 +1262,166 @@ impl Profile {
                 ),
             ));
         }
-        let layers = match reach {
-            Reach::Common => vec![Layer::Shared],
-            Reach::Every => vec![self.common(|own| Ok(self.find(own, entry, path)?.is_some()))?],
-            Reach::Only(names) => names.iter().cloned().map(Layer::Own).collect(),
-        };
-        const NOT_LISTED: FileRule = FileRule {
-            include: false,
+        let probe = FileRule {
+            include: true,
             encrypted: false,
         };
-        for layer in &layers {
-            let rules = self.switches(layer)?;
-            let mut others = rules.clone();
-            others.remove(path);
-            if *layer != Layer::Shared
-                && let Some(shared) = self.switches(&Layer::Shared)?.remove(path)
-            {
-                others.insert(path.to_owned(), shared);
+        if file_rule(&BTreeMap::from([(path.to_owned(), probe)]), path).is_none() {
+            // An entry would change nothing.
+            if include == Some(true) || encrypted == Some(true) {
+                return Err(refuse(
+                    "never-included",
+                    format!(
+                        "{} belongs to Doma itself, so it never goes into the repository. Choose another file.",
+                        shown(path)
+                    ),
+                ));
             }
-            let without = file_rule(&others, path).map_or(NOT_LISTED, |(_, rule)| rule);
-            let now = file_rule(&rules, path).map_or(NOT_LISTED, |(_, rule)| rule);
-            let mut wanted = now;
-            if let Some(include) = include {
-                wanted.include = include;
+            return Ok(());
+        }
+        let only;
+        let reach = match self.common(|own| Ok(self.find(own, entry, path)?.is_some()))? {
+            // The only computer there is, and its own file has the entry already.
+            Layer::Own(name) if *reach == Reach::Every => {
+                only = Reach::Only(vec![name]);
+                &only
             }
-            if let Some(encrypted) = encrypted {
-                wanted.encrypted = encrypted;
-                wanted.include |= encrypted;
-            }
-            if *reach == Reach::Every && encrypted.is_none() {
-                // The entries of single computers go away. What one of them encrypted has to stay encrypted.
-                for own in self.own() {
-                    let own = self.find(&own, entry, path)?;
-                    wanted.encrypted |= own.is_some_and(|own| own.value["encrypted"] == true);
-                }
-            }
-            wanted.encrypted &= wanted.include;
-            for other in others.keys() {
-                let inside = is_below(other, path);
-                if wanted != now && inside && !edited.below.contains(other) {
-                    edited.below.push(other.clone());
-                }
-            }
-            if wanted == without {
-                // What stands above it says the same already.
-                self.drop_item(layer, entry, path)?;
-            } else {
-                let value = serde_json::to_value(wanted).map_err(|_| text::stuck())?;
-                self.put_in(layer, entry, path, &value, None)?;
+            _ => reach,
+        };
+
+        // What each of the named computers has now, and in the first place what all have in common. That counts for
+        // computers that come later.
+        let named = |layer: &Layer| match (reach, layer) {
+            (Reach::Only(names), Layer::Own(name)) => names.contains(name),
+            (Reach::Only(_), _) => false,
+            _ => true,
+        };
+        let mut views = Vec::new();
+        for layer in [vec![Layer::Shared], self.own()].concat() {
+            if named(&layer) {
+                let rules = self.switches(&layer)?;
+                let now = rule_for(&rules, path);
+                let has_own = layer != Layer::Shared && self.find(&layer, entry, path)?.is_some();
+                views.push(View {
+                    layer,
+                    rules,
+                    has_own,
+                    now,
+                    wanted: now,
+                    matters: false,
+                });
             }
         }
-        for own in self.own() {
-            if layers.contains(&own) || matches!(reach, Reach::Only(_)) {
+        let one_encrypts = views.iter().any(|view| view.now.encrypted);
+        let computers = self.own().len();
+        for view in &mut views {
+            let now = view.now;
+            if *reach == Reach::Common && view.has_own {
+                // It keeps its own switches. It may leave the file out, but it can't make public what all others encrypt.
+                view.wanted.encrypted |= encrypted == Some(true) && now.include;
+            } else {
+                if let Some(include) = include {
+                    view.wanted.include = include;
+                    // Who gets the file only now gets it as the one that has it.
+                    view.wanted.encrypted |= include && !now.include && one_encrypts;
+                }
+                if let Some(encrypted) = encrypted {
+                    view.wanted.encrypted = encrypted;
+                    view.wanted.include |= encrypted;
+                }
+                view.wanted.encrypted &= view.wanted.include;
+            }
+            // If all computers are as wanted, `doma.toml` still has to say so for those that come later. It needs nothing
+            // about a file that it doesn't list.
+            view.matters = view.wanted != now
+                && match (&view.layer, computers) {
+                    (Layer::Shared, 1) => false,
+                    (Layer::Shared, 2..) => file_rule(&view.rules, path).is_some(),
+                    _ => true,
+                };
+        }
+        if !views.iter().any(|view| view.matters) {
+            return Ok(());
+        }
+        for view in views.iter().filter(|view| view.now != view.wanted) {
+            let inside = view.rules.keys().filter(|other| is_below(other, path));
+            edited.below.extend(inside.cloned());
+        }
+        edited.below.sort();
+        edited.below.dedup();
+        self.write_rules(path, &views, reach)
+    }
+
+    /// Writes what is wanted for a file: into `doma.toml` what suits most, and only what is different into the computers'
+    /// own files.
+    fn write_rules(&mut self, path: &str, views: &[View], reach: &Reach) -> Result<(), Problem> {
+        let entry = entry("files")?;
+        if let Some(common) = views.iter().find(|view| view.layer == Layer::Shared) {
+            // Those that an entry in `doma.toml` is right for.
+            let wanted = common.wanted;
+            let reached: Vec<&View> = views
+                .iter()
+                .filter(|view| view.wanted == wanted && (*reach == Reach::Every || !view.has_own))
+                .collect();
+            if reached.iter().any(|view| view.matters) {
+                let is_right_without = |view: &&View| {
+                    let mut rules = view.rules.clone();
+                    rules.remove(path);
+                    rule_for(&rules, path) == wanted
+                };
+                if reached.iter().all(is_right_without) {
+                    // What stands above it says the same already.
+                    self.drop_item(&Layer::Shared, entry, path)?;
+                } else {
+                    let own = views.iter().find(|view| view.has_own);
+                    let along = match own {
+                        Some(own) if *reach == Reach::Every => {
+                            self.along(&own.layer, entry, path)?
+                        }
+                        _ => None,
+                    };
+                    self.put_rule(&Layer::Shared, path, wanted, along.as_ref())?;
+                }
+            }
+        }
+        for view in views.iter().filter(|view| view.layer != Layer::Shared) {
+            let is_right = rule_for(&self.switches(&view.layer)?, path) == view.wanted;
+            if is_right && !(view.has_own && *reach == Reach::Every) {
                 continue;
             }
-            match self.find(&own, entry, path)? {
-                Some(_) if *reach == Reach::Every => {
-                    self.drop_item(&own, entry, path)?;
+            let mut rules = self.switches(&Layer::Shared)?;
+            for item in self.items(&view.layer, entry)? {
+                if item.id != path
+                    && let Ok(rule) = serde_json::from_value(item.value)
+                {
+                    rules.insert(item.id, rule);
                 }
-                // A computer may leave the file out, but it can't make public what all others encrypt.
-                Some(item) if encrypted == Some(true) && item.value["include"] == true => {
-                    let value = serde_json::json!({ "include": true, "encrypted": true });
-                    self.put_in(&own, entry, path, &value, None)?;
-                }
-                _ => {}
+            }
+            if rule_for(&rules, path) == view.wanted {
+                self.drop_item(&view.layer, entry, path)?;
+            } else {
+                self.put_rule(&view.layer, path, view.wanted, None)?;
             }
         }
         Ok(())
+    }
+
+    fn put_rule(
+        &mut self,
+        layer: &Layer,
+        path: &str,
+        rule: FileRule,
+        along: Option<&Along>,
+    ) -> Result<(), Problem> {
+        let value = serde_json::to_value(rule).map_err(|_| text::stuck())?;
+        self.put_in(layer, entry("files")?, path, &value, along)
+    }
+
+    fn along(&self, layer: &Layer, entry: &Entry, id: &str) -> Result<Option<Along>, Problem> {
+        Ok(match self.find(layer, entry, id)? {
+            Some(found) => self.text(found.file)?.along(&found.path),
+            None => None,
+        })
     }
 
     fn moved(&mut self, from: &str, to: &str, edited: &mut Edited) -> Result<(), Problem> {
@@ -2110,8 +2215,22 @@ fn home_path(path: &str) -> Result<String, Problem> {
 }
 
 fn is_below(path: &str, folder: &str) -> bool {
-    path.strip_prefix(folder)
-        .is_some_and(|rest| rest.starts_with('/'))
+    // The home folder itself is `~/`.
+    path != folder
+        && path
+            .strip_prefix(folder.trim_end_matches('/'))
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Both switches of a file. What isn't listed is left out.
+fn rule_for(rules: &BTreeMap<String, FileRule>, path: &str) -> FileRule {
+    file_rule(rules, path).map_or(
+        FileRule {
+            include: false,
+            encrypted: false,
+        },
+        |(_, rule)| rule,
+    )
 }
 
 fn folder_of(path: &str) -> &str {

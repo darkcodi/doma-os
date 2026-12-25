@@ -1274,6 +1274,86 @@ mod included_files {
         assert_eq!(two.read("hosts/desktop/doma.toml"), "[files]\n");
     }
 
+    /// What counts for a file on one computer: whether it is included, and whether it is encrypted.
+    #[track_caller]
+    fn rule(fixture: &Fixture, computer: &str, path: &str) -> (bool, bool) {
+        let files = fixture.profile.setup(Some(computer)).unwrap().files;
+        file_rule(&files, path).map_or((false, false), |(_, rule)| (rule.include, rule.encrypted))
+    }
+
+    const FILM: &str = "[files]\n\"~/film\" = { include = true }\n";
+    const FILM_ENCRYPTED: &str = "[files]\n\"~/film\" = { include = true, encrypted = true }\n";
+
+    #[test]
+    fn left_out_for_all_counts_in_a_folder_that_one_includes() {
+        // A large folder can stay on the desktop, and the contract in it stays out.
+        let wanted = "\n[files]\n\"~/film/contract.pdf\" = { include = false }\n";
+        for computers in [All, only(&["desktop", "thinkpad"])] {
+            let mut two = Fixture::two("", FILM, "");
+            two.click(file("~/film/contract.pdf", Some(false), None, computers));
+            assert_eq!(two.shared(), wanted);
+            assert_eq!(two.read("hosts/desktop/doma.toml"), FILM);
+            assert_eq!(rule(&two, "desktop", "~/film/contract.pdf"), (false, false));
+            assert_eq!(rule(&two, "desktop", "~/film/a"), (true, false));
+        }
+        let mut one = Fixture::new(&[("doma.toml", ""), ("hosts/desktop/doma.toml", FILM)]);
+        one.click(file("~/film/contract.pdf", Some(false), None, All));
+        assert_eq!(rule(&one, "desktop", "~/film/contract.pdf"), (false, false));
+    }
+
+    #[test]
+    fn encrypted_for_all_counts_in_a_folder_that_one_has_as_it_is() {
+        let mut two = Fixture::two(&format!("\n{FILM_ENCRYPTED}"), "", FILM);
+        two.click(file("~/film/contract.pdf", Some(true), Some(true), All));
+        for computer in ["desktop", "thinkpad"] {
+            assert_eq!(rule(&two, computer, "~/film/contract.pdf"), (true, true));
+        }
+        assert_eq!(rule(&two, "thinkpad", "~/film/a"), (true, false));
+    }
+
+    #[test]
+    fn including_for_all_never_opens_up_what_a_folder_encrypts() {
+        let mut two = Fixture::two("", FILM_ENCRYPTED, "");
+        two.click(file("~/film/contract.pdf", Some(true), None, All));
+        // One file for all of them, and nobody can read it on the way.
+        assert_eq!(
+            two.shared(),
+            "\n[files]\n\"~/film/contract.pdf\" = { include = true, encrypted = true }\n"
+        );
+        assert_eq!(rule(&two, "thinkpad", "~/film/contract.pdf"), (true, true));
+        // Who asks for it gets it.
+        two.click(file("~/film/contract.pdf", Some(true), Some(false), All));
+        assert_eq!(rule(&two, "desktop", "~/film/contract.pdf"), (true, false));
+    }
+
+    #[test]
+    fn one_switch_for_all_leaves_the_other_one_of_each_alone() {
+        let mut two = Fixture::two("", FILM_ENCRYPTED, "");
+        // The thinkpad doesn't have the file, and this doesn't bring it there.
+        two.click(file("~/film/a", None, Some(false), All));
+        assert_eq!(rule(&two, "desktop", "~/film/a"), (true, false));
+        assert_eq!(rule(&two, "thinkpad", "~/film/a"), (false, false));
+        assert_eq!(two.shared(), "");
+    }
+
+    #[test]
+    fn what_keeps_its_own_switches_is_named_on_every_computer() {
+        let own = "[files]\n\"~/film/a\" = { include = false }\n";
+        let mut two = Fixture::two(&format!("\n{FILM}"), own, "");
+        let edited = two.click(file("~/film", None, Some(true), All));
+        assert_eq!(edited.below, ["~/film/a"]);
+    }
+
+    #[test]
+    fn domas_own_files_never_go_in() {
+        let mut one = Fixture::new(&[("doma.toml", "")]);
+        for path in ["~/.config/doma", "~/.local/state/doma/key"] {
+            let problem = one.refused(file(path, Some(true), None, All));
+            assert_eq!(problem.code, "never-included");
+            assert!(!one.click(file(path, Some(false), None, All)).changed);
+        }
+    }
+
     #[test]
     fn entries_and_kept_folders_follow_a_move() {
         let mut two = Fixture::two(
@@ -1932,5 +2012,124 @@ mod generated {
                 );
             }
         }
+    }
+    const FILES: &[&str] = &["~/a", "~/a/b", "~/a/b/c", "~/ab", "~/d"];
+
+    fn switches(dice: &mut Dice) -> String {
+        let mut out = String::from("[files]\n");
+        for path in FILES {
+            let rule = match dice.roll(9) {
+                0 => "include = true",
+                1 => "include = true, encrypted = true",
+                2 => "include = false",
+                _ => continue,
+            };
+            out += &format!("\"{path}\" = {{ {rule} }}\n");
+        }
+        out
+    }
+
+    /// What counts for each file on each computer, with the entry that says so.
+    type Rules = BTreeMap<(String, &'static str), (String, FileRule)>;
+
+    fn rules(profile: &Profile, known: &[&str]) -> Rules {
+        let mut all = Rules::new();
+        for name in known {
+            let files = profile.setup(Some(name)).unwrap().files;
+            for path in FILES {
+                let out = FileRule {
+                    include: false,
+                    encrypted: false,
+                };
+                let rule = file_rule(&files, path).unwrap_or((String::new(), out));
+                all.insert((name.to_string(), *path), rule);
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn switches_do_what_was_asked_and_open_nothing_else() {
+        let (mut shared, mut kept) = (0, 0);
+        for seed in 0..500 {
+            let dice = &mut Dice(seed);
+            let known = &NAMES[..1 + dice.roll(3)];
+            let mut texts = vec![("doma.toml".to_owned(), format!("\n{}", switches(dice)))];
+            for name in known {
+                texts.push((format!("hosts/{name}/doma.toml"), switches(dice)));
+            }
+            let texts: Vec<(&str, &str)> = texts
+                .iter()
+                .map(|(p, t)| (p.as_str(), t.as_str()))
+                .collect();
+            let mut fixture = Fixture::new(&texts);
+            for step in 0..3 {
+                let path = *dice.pick(FILES);
+                let mut switch = || *dice.pick(&[None, Some(true), Some(false)]);
+                let (include, encrypted) = (switch(), switch());
+                if (include, encrypted) == (Some(false), Some(true)) {
+                    continue;
+                }
+                let computers = computers(dice, known);
+                let named = names(&computers, known);
+                let own: Vec<&&str> = known
+                    .iter()
+                    .filter(|name| {
+                        let entries = fixture.profile.file_entries(Some(name)).unwrap();
+                        let mut own = entries.iter().filter(|entry| entry.computer.is_some());
+                        own.any(|entry| entry.path == path)
+                    })
+                    .collect();
+                let before = rules(&fixture.profile, known);
+                let change = file(path, include, encrypted, computers.clone());
+                // Saved only at the end, as with several clicks before a save.
+                let edited = fixture.apply(change.clone());
+                let after = rules(&fixture.profile, known);
+                let texts: Vec<String> = std::iter::once(None)
+                    .chain(known.iter().map(Some))
+                    .map(|name| format!("{:?}", fixture.profile.file_entries(name.copied())))
+                    .collect();
+                let show = format!("seed {seed}, step {step}: {change:?}\n{before:#?}\n{texts:#?}");
+                shared += usize::from(edited.files.iter().any(|file| file == "doma.toml"));
+                for ((name, other), (entry, rule)) in &after {
+                    let (old_entry, old) = &before[&(name.clone(), *other)];
+                    let is_inside = *other == path || other.starts_with(&format!("{path}/"));
+                    // The closest entry wins, so only what had none of its own below the path follows it.
+                    let follows = is_inside
+                        && (old_entry == path || !old_entry.starts_with(&format!("{path}/")));
+                    if !named.contains(name) || !follows {
+                        assert_eq!((name, other, rule), (name, other, old), "{show}");
+                        continue;
+                    }
+                    let is_open = |rule: &FileRule| rule.include && !rule.encrypted;
+                    if (include, encrypted) == (None, None) {
+                        assert_ne!(entry, path, "{show}");
+                        continue;
+                    }
+                    if old.encrypted && encrypted != Some(false) {
+                        assert!(!is_open(rule), "{name} opens up {other}, {show}");
+                    }
+                    if encrypted == Some(true) {
+                        assert!(!is_open(rule), "{name} doesn't encrypt {other}, {show}");
+                    }
+                    if computers == All && known.len() > 1 && own.iter().any(|own| **own == name) {
+                        // What a computer has of its own stays.
+                        kept += 1;
+                        assert_eq!(rule.include, old.include, "{show}");
+                        continue;
+                    }
+                    let included = include.unwrap_or(old.include || encrypted == Some(true));
+                    assert_eq!(rule.include, included, "{name} {other}, {show}");
+                    if let Some(encrypted) = encrypted.filter(|_| included) {
+                        assert_eq!(rule.encrypted, encrypted, "{name} {other}, {show}");
+                    } else if included && old.include {
+                        assert_eq!(rule.encrypted, old.encrypted, "{name} {other}, {show}");
+                    }
+                }
+                assert!(!fixture.apply(change).changed, "twice, {show}");
+            }
+            fixture.click(file("~/none", None, None, All));
+        }
+        assert!(shared > 100 && kept > 100, "{shared} {kept}");
     }
 }
