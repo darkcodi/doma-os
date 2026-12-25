@@ -190,7 +190,7 @@ impl std::fmt::Debug for Screen {
 
 /// The socket for the parts of the desktop. Whoever the session manager starts has it in `WAYLAND_DISPLAY`. The bus starts
 /// this program, with the socket for apps in there, so it looks in the usual place.
-fn socket() -> PathBuf {
+pub(crate) fn socket() -> PathBuf {
     let given = std::env::var_os("WAYLAND_DISPLAY").map(PathBuf::from);
     if let Some(given) = given.filter(|path| path.is_absolute()) {
         return given;

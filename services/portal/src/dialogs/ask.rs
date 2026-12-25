@@ -5,6 +5,7 @@
 
 use super::{Answer, Request};
 use std::io::{BufRead, Read, Write};
+use std::path::Path;
 use std::process::Stdio;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
@@ -26,9 +27,20 @@ static OPEN: Semaphore = Semaphore::const_new(AT_ONCE);
 pub async fn ask(request: &Request) -> Result<Answer, String> {
     let program = std::env::current_exe()
         .map_err(|error| format!("This program can't find itself: {error}"))?;
+    ask_with(window(&program, &crate::screen::socket()), request).await
+}
+
+/// This program once more, for one window.
+///
+/// The bus gives every program the socket for third-party apps. A window that came through that one would be a stranger's:
+/// tests, agents and screen readers would learn nothing about its controls.
+fn window(program: &Path, socket: &Path) -> Command {
     let mut command = Command::new(program);
     command.arg(DIALOG);
-    ask_with(command, request).await
+    if socket.exists() {
+        command.env("WAYLAND_DISPLAY", socket);
+    }
+    command
 }
 
 async fn ask_with(mut command: Command, request: &Request) -> Result<Answer, String> {
@@ -101,6 +113,22 @@ mod tests {
         let mut command = Command::new("sh");
         command.args(["-c", script]);
         command
+    }
+
+    #[test]
+    fn a_window_uses_the_socket_for_the_parts_of_the_desktop() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("wayland-shell");
+        let given = |command: Command| {
+            let mut all = command.as_std().get_envs();
+            let found = all.find(|(name, _)| *name == "WAYLAND_DISPLAY");
+            found.and_then(|(_, value)| value.map(ToOwned::to_owned))
+        };
+        // Without a desktop of Doma around it, it goes where everybody goes.
+        assert_eq!(given(window(Path::new("doma-portal"), &socket)), None);
+        std::fs::write(&socket, "").unwrap();
+        let command = window(Path::new("doma-portal"), &socket);
+        assert_eq!(given(command), Some(socket.into_os_string()));
     }
 
     #[tokio::test]
