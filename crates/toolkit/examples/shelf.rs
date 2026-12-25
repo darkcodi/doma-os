@@ -12,7 +12,10 @@ use doma_toolkit::*;
 use shelf::{APP, Shelf};
 
 fn main() -> std::process::ExitCode {
-    let Some(path) = std::env::args().nth(1).filter(|path| path.ends_with(".png")) else {
+    let Some(path) = std::env::args()
+        .nth(1)
+        .filter(|path| path.ends_with(".png"))
+    else {
         return run(APP, Shelf::new);
     };
     match Harness::new(APP, Shelf::new).save_picture(&path) {
