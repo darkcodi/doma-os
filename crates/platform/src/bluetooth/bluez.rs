@@ -498,10 +498,23 @@ impl Bluetooth for BlueZ {
             true => "turn Bluetooth on",
             false => "turn Bluetooth off",
         };
-        self.client
-            .set(&adapter, ADAPTER, "Powered", on.into())
-            .await
-            .map_err(|fault| self.client.explain(fault, doing))?;
+        // A computer with a radio on a stick often has another one inside. One is enough, but off means all of them.
+        let radios: Vec<String> = match on {
+            true => vec![adapter],
+            false => self
+                .following
+                .mirror()
+                .with(ADAPTER)
+                .filter(|adapter| adapter.flag(ADAPTER, "Powered"))
+                .map(|adapter| adapter.path.to_owned())
+                .collect(),
+        };
+        for radio in radios {
+            self.client
+                .set(&radio, ADAPTER, "Powered", on.into())
+                .await
+                .map_err(|fault| self.client.explain(fault, doing))?;
+        }
         self.shows(|state| (state.radio == Radio::On) == on).await;
         Ok(())
     }

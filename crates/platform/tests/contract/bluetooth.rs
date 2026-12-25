@@ -746,7 +746,7 @@ async fn answer(air: Arc<Mutex<Air>>, call: Call) {
         }
         "Set Powered" => {
             let on = bool::try_from(call.value()).unwrap();
-            power(&mock, on, if on { "on" } else { "off" }).await;
+            power(&mock, &call.path, on, if on { "on" } else { "off" }).await;
             call.answer(&()).await;
         }
         other => panic!("nobody told the mock about {other}"),
@@ -756,13 +756,15 @@ async fn answer(air: Arc<Mutex<Air>>, call: Call) {
     }
 }
 
-async fn power(mock: &Mock, on: bool, state: &str) {
-    mock.set(RADIO, ADAPTER, "PowerState", state.into()).await;
-    mock.set(RADIO, ADAPTER, "Powered", on.into()).await;
+async fn power(mock: &Mock, radio: &str, on: bool, state: &str) {
+    mock.set(radio, ADAPTER, "PowerState", state.into()).await;
+    mock.set(radio, ADAPTER, "Powered", on.into()).await;
     if !on {
-        mock.set(RADIO, ADAPTER, "Discovering", false.into()).await;
+        mock.set(radio, ADAPTER, "Discovering", false.into()).await;
         let devices: Vec<String> = mock.read(|objects| {
-            let devices = objects.keys().filter(|path| path.contains("/dev_"));
+            let devices = objects
+                .keys()
+                .filter(|path| path.starts_with(&format!("{radio}/dev_")));
             devices.cloned().collect()
         });
         for device in devices {
@@ -795,7 +797,7 @@ impl World for Real {
         outcome.send_modify(|(count, typed)| (*count, *typed) = (*count + 1, true));
     }
     async fn block(&self) {
-        power(&self.mock, false, "off-blocked").await;
+        power(&self.mock, RADIO, false, "off-blocked").await;
     }
     async fn lose_radio(&self) {
         let all: Vec<String> = self
@@ -906,6 +908,28 @@ async fn a_paired_device_is_trusted() {
         let (_, address) = found(&real, buds()).await;
         real.bluetooth.pair(&address).await.unwrap();
         assert_eq!(real.mock.get(&at(BUDS), DEVICE, "Trusted"), Some(true));
+    })
+    .await;
+}
+
+/// A radio on a stick, beside the one inside.
+#[tokio::test]
+async fn off_means_every_radio() {
+    crate::soon(async {
+        let real = Real::new().await;
+        let stick = "/org/bluez/hci1";
+        let radio = values([("Powered", true.into()), ("PowerState", "on".into())]);
+        real.mock.add(stick, [(ADAPTER, radio)]).await;
+        // What comes after the radio on the bus is known, so the radio is, too.
+        let (state, _) = found(&real, buds()).await;
+        real.bluetooth.set_on(false).await.unwrap();
+        assert_eq!(state.borrow().radio, Radio::Off);
+        for radio in [RADIO, stick] {
+            assert_eq!(real.mock.get(radio, ADAPTER, "Powered"), Some(false));
+        }
+        real.bluetooth.set_on(true).await.unwrap();
+        assert_eq!(state.borrow().radio, Radio::On);
+        assert_eq!(real.mock.get(stick, ADAPTER, "Powered"), Some(false));
     })
     .await;
 }
