@@ -463,15 +463,17 @@ fn nothing_outlives_the_program_that_started_it() {
     owner.kill().unwrap();
     owner.wait().unwrap();
 
-    // Everyone who works for the preview holds this.
-    let lock = File::open(computer.path("state/previews").join(&id).join("lock")).unwrap();
-    let (done, wait) = channel();
-    std::thread::spawn(move || {
-        lock.lock().unwrap();
-        done.send(()).unwrap();
-    });
-    wait.recv_timeout(SOON).unwrap();
-    assert_eq!(leftovers(&computer.places()).unwrap()[0].id(), id);
+    // Whoever comes next finds the files, and by then the machine and its helpers are gone.
+    let found = leftovers(&computer.places()).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id(), id);
+    found[0].clone().discard().unwrap();
+    assert_eq!(
+        std::fs::read_dir(computer.path("run/doma"))
+            .unwrap()
+            .count(),
+        0
+    );
 }
 
 /// The owner in the test above, in a process that can be killed.

@@ -20,6 +20,8 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::sync_channel;
+use std::time::{Duration, Instant};
 
 const HOME: &str = "home";
 const NOTE: &str = "preview.json";
@@ -357,7 +359,15 @@ impl Kept {
 
 /// Previews that ended without anybody deciding about their files, because this program or the computer stopped, the
 /// oldest first. The ones in which nothing at all was made or changed are removed at once.
+///
+/// Call it at the start of the program, before any preview runs. If its predecessor has just crashed, a machine may
+/// still be on its way out. This waits a few seconds for it.
 pub fn leftovers(places: &Places) -> Result<Vec<Kept>> {
+    leftovers_within(places, Duration::from_secs(5))
+}
+
+fn leftovers_within(places: &Places, patience: Duration) -> Result<Vec<Kept>> {
+    let deadline = Instant::now() + patience;
     let entries = match std::fs::read_dir(&places.previews) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -370,7 +380,7 @@ pub fn leftovers(places: &Places) -> Result<Vec<Kept>> {
             continue;
         };
         // Whoever holds the lock is still at it.
-        let Ok(free) = lock(&entry.path()) else {
+        let Some(free) = lock_until(&entry.path(), deadline) else {
             continue;
         };
         _ = std::fs::remove_dir_all(places.sockets.join(id));
@@ -428,6 +438,22 @@ fn lock(folder: &Path) -> Result<Lock> {
         Err(Errno::WOULDBLOCK) => Err(Error::Running),
         Err(error) => Err(at(&path)(error)),
     }
+}
+
+/// Waits for the lock. If that takes too long, a thread goes on waiting for it, and lets go at once.
+fn lock_until(folder: &Path, deadline: Instant) -> Option<Lock> {
+    if let Ok(lock) = lock(folder) {
+        return Some(lock);
+    }
+    let left = deadline.checked_duration_since(Instant::now())?;
+    let file = File::open(folder.join(LOCK)).ok()?;
+    let (done, wait) = sync_channel(0);
+    std::thread::spawn(move || {
+        if rustix::fs::flock(&file, FlockOperation::LockExclusive).is_ok() {
+            _ = done.send(Lock(file.into()));
+        }
+    });
+    wait.recv_timeout(left).ok()
 }
 
 /// All files and links in a home folder, from this folder on, sorted. A stranger may be changing it, so whatever can't
@@ -850,7 +876,8 @@ mod tests {
         computer.inside("notes.txt", "from the preview");
 
         // As long as the machine runs, nobody touches it.
-        assert!(leftovers(&places).unwrap().is_empty());
+        let soon = Duration::from_millis(1);
+        assert!(leftovers_within(&places, soon).unwrap().is_empty());
         let error = computer.kept.clone().discard().unwrap_err();
         assert_eq!(error.code(), "busy");
         assert!(computer.kept.home().join("notes.txt").exists());
