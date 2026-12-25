@@ -386,6 +386,15 @@ impl State {
             for rect in &changes.damage {
                 self.redraw_area(from_rect(*rect));
             }
+            let elsewhere = [&changes.shown, &changes.hidden, &changes.moved];
+            if elsewhere
+                .into_iter()
+                .flatten()
+                .any(|id| self.has_popup(*id))
+            {
+                // A menu can reach onto a display that its window isn't on.
+                self.redraw_all();
+            }
             self.announce(&changes);
             self.layout_changed();
         }
@@ -667,6 +676,11 @@ impl State {
             (Some(surface), Some(window)) => surface.id().same_client_as(&window.id()),
             _ => false,
         }
+    }
+
+    fn has_popup(&self, id: WindowId) -> bool {
+        let surface = self.windows.surface(id);
+        surface.is_some_and(|surface| PopupManager::popups_for_surface(&surface).next().is_some())
     }
 
     fn redraw_window(&mut self, id: WindowId) {

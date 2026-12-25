@@ -117,6 +117,38 @@ fn drawing_only_what_changed_leaves_nothing_behind() {
 }
 
 #[test]
+fn a_menu_that_reaches_onto_another_display_goes_with_its_window() {
+    let session = Session::with(&["400x300", "400x300"], |_| {});
+    let mut app = session.app();
+    app.window("One", (200, 150), RED);
+    session.put("One", 390, 50);
+    let place = Place {
+        anchor: (0, 0, 5, 5),
+        size: (100, 80),
+        reactive: false,
+    };
+    app.popup("Menu", "One", place, BLUE, None);
+    // The window goes to the other display, and its menu still reaches back.
+    session.put("One", 401, 50);
+    session.rest();
+    let blue = |session: &Session| {
+        let picture = session.panel("HEADLESS-1");
+        picture
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| **pixel == BLUE)
+            .count()
+    };
+    assert!(blue(&session) > 0, "the menu isn't on the other display");
+    let one = session.window("One");
+    session.call(move |state| state.minimize_window(one));
+    session.rest();
+    assert_eq!(blue(&session), 0);
+}
+
+#[test]
 fn a_window_has_its_picture_also_where_others_cover_it() {
     let (session, _app) = busy("600x400");
     let one = session.window("One");
