@@ -175,7 +175,7 @@ impl Plan {
     ///
     /// The passphrase is a key file and not a `passwordFile`. disko would send that one through `echo`, which swallows a
     /// passphrase such as `-n`.
-    pub fn layout(&self, key: Option<&str>) -> Value {
+    pub(crate) fn layout(&self, key: Option<&str>) -> Value {
         let subvolumes: serde_json::Map<String, Value> = SUBVOLUMES
             .iter()
             .map(|subvolume| {

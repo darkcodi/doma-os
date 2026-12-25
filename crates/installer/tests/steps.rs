@@ -526,28 +526,6 @@ fn without_encryption_if_the_owner_wants_that() {
     );
 }
 
-/// `tests/vm/disk.nix` hands these to the real disko in a virtual machine.
-#[test]
-fn layouts_for_the_real_disko() {
-    let it = Try::offline();
-    for encrypted in [true, false] {
-        let plan = it
-            .installer
-            .plan(&it.computer.find("sda"), encrypted, &quiet())
-            .unwrap();
-        let hardware = plan.hardware();
-        let name = if encrypted { "encrypted" } else { "open" };
-        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("layouts");
-        fs::create_dir_all(&folder).unwrap();
-        let text = serde_json::json!({
-            "devices": plan.layout(encrypted.then_some("/run/passphrase")),
-            "device": hardware.device,
-            "boot": hardware.boot,
-        });
-        fs::write(folder.join(format!("{name}.json")), text.to_string()).unwrap();
-    }
-}
-
 #[test]
 fn a_new_computer_leaves_out_what_was_unticked() {
     let it = Try::offline();
