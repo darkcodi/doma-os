@@ -14,6 +14,10 @@ workspace = true
 # A machine that speaks like QEMU, for tests.
 fake = ["doma-share/fake"]
 
+[[example]]
+name = "preview"
+required-features = ["fake"]
+
 [dependencies]
 doma-bus.workspace = true
 doma-desktop.workspace = true
