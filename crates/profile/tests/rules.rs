@@ -932,6 +932,52 @@ mod differences_in_plain_words {
     }
 
     #[test]
+    fn two_packages_of_one_app_are_told_apart() {
+        let apps = |names: &str| with(&format!("[software]\napps = [{names}]"));
+        assert_eq!(
+            texts(
+                &apps("\"godot\", \"krita\""),
+                &apps("\"godot_4\", \"krita\", \"blender\"")
+            ),
+            [
+                "Godot (godot_4) installed",
+                "Blender installed",
+                "Godot (godot) removed"
+            ]
+        );
+        // One of them stays.
+        assert_eq!(
+            texts(
+                &apps("\"libreoffice\""),
+                &apps("\"libreoffice\", \"libreoffice-stable\"")
+            ),
+            ["LibreOffice (libreoffice-stable) installed"]
+        );
+        // A shortcut can be all that changes.
+        let opens = |name: &str| {
+            with(&format!(
+                "[software]\napps = [\"godot\", \"godot_4\"]\n[[shortcut]]\nkeys = \"Super+G\"\nopen = \"{name}\""
+            ))
+        };
+        assert_eq!(
+            texts(&opens("godot"), &opens("godot_4")),
+            ["Super + G opens Godot (godot_4)"]
+        );
+        // An app that a shortcut opens is the same app, and not a second one.
+        let both = with(
+            "[software]\napps = [\"godot\"]\n[[shortcut]]\nkeys = \"Super+G\"\nopen = \"godot\"\n[[startup]]\nopen = \"godot\"",
+        );
+        assert_eq!(
+            texts(&setup(), &both),
+            [
+                "Godot installed",
+                "Super + G opens Godot",
+                "Godot opens at sign-in"
+            ]
+        );
+    }
+
+    #[test]
     fn every_setting_has_words() {
         for (from, to, text) in [
             (
@@ -1775,6 +1821,22 @@ mod several_computers {
         assert_eq!(
             list(&old, &new),
             [said("thinkpad is now called travel", &[])]
+        );
+    }
+
+    #[test]
+    fn two_packages_of_one_app_have_one_name_on_all_computers() {
+        let apps = |names: &str| format!("[software]\napps = [{names}]");
+        let godot = apps("\"godot\"");
+        let old = setups("", &[("desktop", &godot), ("thinkpad", "")]);
+        let new = apps("\"godot_4\"");
+        let new = setups(&new, &[("desktop", &new), ("thinkpad", &new)]);
+        assert_eq!(
+            list(&old, &new),
+            [
+                said("Godot (godot_4) installed", &[]),
+                said("Godot (godot) removed on desktop", &["desktop"]),
+            ]
         );
     }
 

@@ -8,7 +8,7 @@ use crate::{
     Profile, Schema, Setup, Shortcut, Wallpaper, acts_by_itself, check_folder, file_rule,
     folder_state, setting_for,
 };
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Turns the name of an app in nixpkgs into the one people know. [`app_title`] does, and so can Software's catalog.
 pub type Titles<'a> = &'a dyn Fn(&str) -> String;
@@ -23,7 +23,8 @@ pub fn differences(old: &Setup, new: &Setup) -> Vec<Difference> {
 
 /// Like [`differences`], with app titles from somewhere else.
 pub fn differences_with(old: &Setup, new: &Setup, titles: Titles) -> Vec<Difference> {
-    let mut said = compare(old, new, titles);
+    let shared = shared_titles([old, new], titles);
+    let mut said = compare(old, new, &|app| told_apart(app, &shared, titles));
     said.sort_by_key(|s| s.rank);
     said.into_iter()
         .map(|s| s.difference(Vec::new(), false))
@@ -59,6 +60,13 @@ pub fn differences_everywhere(old: &Setups, new: &Setups, titles: Titles) -> Vec
     let several = old.computers.len().max(new.computers.len()) > 1;
     let added: Vec<&String> = missing_in(&new.computers, &old.computers);
     let removed: Vec<&String> = missing_in(&old.computers, &new.computers);
+    let all = [old, new].into_iter().flat_map(|setups| {
+        let computers = setups.computers.values();
+        computers.chain([&setups.common])
+    });
+    let shared = shared_titles(all, titles);
+    let titles: Titles = &|app| told_apart(app, &shared, titles);
+
     // A computer with a new name is still the same computer. With several of them, only an equal setup proves it.
     let renamed = match (added.as_slice(), removed.as_slice()) {
         ([now], [before]) => {
@@ -145,6 +153,41 @@ fn missing_in<'a>(
         .keys()
         .filter(|name| !those.contains_key(*name))
         .collect()
+}
+
+/// The titles that more than one app in these setups has. nixpkgs offers some apps in several packages.
+fn shared_titles<'a>(
+    setups: impl IntoIterator<Item = &'a Setup>,
+    titles: Titles,
+) -> HashSet<String> {
+    let apps: HashSet<&str> = setups
+        .into_iter()
+        .flat_map(|setup| {
+            let shortcuts = setup.shortcuts.iter().filter_map(|s| s.open.as_ref());
+            let startup = setup.startup.iter().filter_map(|s| s.open.as_ref());
+            let opened = shortcuts
+                .chain(startup)
+                .filter(|name| own_title(name).is_none());
+            setup.software.apps.iter().chain(opened)
+        })
+        .map(String::as_str)
+        .collect();
+    let mut with_title: HashMap<String, usize> = HashMap::new();
+    for app in apps {
+        *with_title.entry(titles(app)).or_default() += 1;
+    }
+    let shared = with_title.into_iter().filter(|(_, apps)| *apps > 1);
+    shared.map(|(title, _)| title).collect()
+}
+
+/// "Blender", or "Godot (godot_4)" if there is another Godot to tell it from.
+fn told_apart(app: &str, shared: &HashSet<String>, titles: Titles) -> String {
+    let title = titles(app);
+    if shared.contains(&title) {
+        format!("{title} ({app})")
+    } else {
+        title
+    }
 }
 
 /// The title of an app by its name in nixpkgs. Knows the well-known ones and makes the best of the others.
@@ -237,6 +280,11 @@ const OWN: &[(&str, &str)] = &[
     ("software", "Software"),
     ("updates", "Updates"),
 ];
+
+fn own_title(name: &str) -> Option<&'static str> {
+    let own = OWN.iter().find(|(own, _)| *own == name);
+    own.map(|(_, title)| *title)
+}
 
 fn capital(name: &str) -> String {
     let name = plain(name);
@@ -419,10 +467,7 @@ fn keys(keys: &str) -> String {
 }
 
 fn opens(name: &str, titles: Titles) -> String {
-    match OWN.iter().find(|(own, _)| *own == name) {
-        Some((_, title)) => (*title).into(),
-        None => plain(&titles(name)),
-    }
+    own_title(name).map_or_else(|| plain(&titles(name)), String::from)
 }
 
 fn shortcuts(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
