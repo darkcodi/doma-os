@@ -1,9 +1,8 @@
 //! The timeline: every commit is a version, with its message, its computer and what it changed.
 
 use crate::error::{Error, Result};
-use crate::layers::LOCK;
 use crate::repository::{Repository, Turn, refs};
-use crate::setups::Loaded;
+use crate::setups::{Loaded, Seen};
 use crate::step::Step;
 use crate::tree::{Id, Name, Store, Tree};
 use crate::visit::travels;
@@ -176,24 +175,15 @@ impl Turn<'_> {
     }
 
     /// How far away a version is, as far as the repository can tell.
-    fn reach(
-        &self,
-        store: &Store,
-        version: &Id,
-        now: Option<(&Setup, Option<&Id>)>,
-    ) -> Result<Reach> {
-        let Some((now, lock_now)) = now else {
+    fn reach(&self, store: &Store, version: &Id, now: Option<&Seen>) -> Result<Reach> {
+        let there = self.seen(store, version)?;
+        let (Some(now), Some(loaded)) = (now, &there.loaded) else {
             return Ok(Reach::Build);
         };
-        let tree = store.tree(version)?;
-        let lock = tree.get(&Name::from(LOCK)).map(|e| &e.id);
-        if lock != lock_now {
-            return Ok(Reach::Build);
-        }
-        let Ok(there) = self.load(store, &tree)? else {
+        let Some(current) = now.loaded.as_ref().filter(|_| now.lock == there.lock) else {
             return Ok(Reach::Build);
         };
-        let build = differences(now, self.setup(&there))
+        let build = differences(self.setup(current), self.setup(loaded))
             .iter()
             .any(|d| travels(&d.key) && d.activation >= Activation::Rebuild);
         Ok(if build {
@@ -259,24 +249,16 @@ impl Repository {
 
         let current = turn.current()?;
         let now = match &current {
-            Some(id) => Some(store.tree(id)?),
+            Some(id) => Some(turn.seen(&store, id)?),
             None => None,
         };
-        let loaded = match &now {
-            Some(tree) => turn.load(&store, tree)?.ok(),
-            None => None,
-        };
-        let now = loaded.as_ref().zip(now.as_ref()).map(|(loaded, tree)| {
-            let lock = tree.get(&Name::from(LOCK)).map(|e| &e.id);
-            (turn.setup(loaded), lock)
-        });
         commits
             .into_iter()
             .map(|commit| {
                 let reach = if current.as_ref() == Some(&commit.id) {
                     Reach::RightAway
                 } else {
-                    turn.reach(&store, &commit.id, now)?
+                    turn.reach(&store, &commit.id, now.as_ref())?
                 };
                 let local = local.values().any(|id| *id == commit.id);
                 Ok(turn.shown(commit, current.as_ref(), local, reach))

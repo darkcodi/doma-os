@@ -1,6 +1,7 @@
 //! What a version says, read by the profile library.
 
 use crate::error::{Result, at};
+use crate::layers::LOCK;
 use crate::repository::Turn;
 use crate::tree::{Entry, Id, Kind, Name, Store, Tree};
 use doma_profile::{Problems, Profile, Setups};
@@ -20,10 +21,23 @@ pub(crate) struct Loaded {
 
 /// Versions never change, so nobody has to read one twice. History asks for the same ones again and again.
 #[derive(Debug, Default)]
-pub(crate) struct Known(HashMap<[u8; 32], Result<Arc<Loaded>, Problems>>);
+pub(crate) struct Known {
+    /// By the settings files.
+    settings: HashMap<[u8; 32], Result<Arc<Loaded>, Problems>>,
+    /// By the commit.
+    versions: HashMap<Id, Seen>,
+}
+
+/// What decides how far away a version is.
+#[derive(Debug, Clone)]
+pub(crate) struct Seen {
+    pub lock: Option<Id>,
+    /// `None` if that version can't be read.
+    pub loaded: Option<Arc<Loaded>>,
+}
 
 /// More than anybody looks at in one go.
-const MOST_KNOWN: usize = 1000;
+const MOST_KNOWN: usize = 5000;
 
 /// Whether a file can make a difference to the settings. Those from the home folder can't, and there can be many.
 fn counts(name: &Name) -> bool {
@@ -57,7 +71,7 @@ impl Turn<'_> {
             ));
         }
         let key: [u8; 32] = hash.finalize().into();
-        if let Some(known) = self.known().0.get(&key) {
+        if let Some(known) = self.known().settings.get(&key) {
             return Ok(known.clone());
         }
         let folder = store.temporary("profile");
@@ -65,11 +79,29 @@ impl Turn<'_> {
         let loaded = read(&folder);
         std::fs::remove_dir_all(&folder).map_err(at(&folder))?;
         let mut known = self.known();
-        if known.0.len() >= MOST_KNOWN {
-            known.0.clear();
+        if known.settings.len() >= MOST_KNOWN {
+            known.settings.clear();
         }
-        known.0.insert(key, loaded.clone());
+        known.settings.insert(key, loaded.clone());
         Ok(loaded)
+    }
+
+    /// A version of the timeline, as far as it matters for the way there.
+    pub(crate) fn seen(&self, store: &Store, version: &Id) -> Result<Seen> {
+        if let Some(seen) = self.known().versions.get(version) {
+            return Ok(seen.clone());
+        }
+        let tree = store.tree(version)?;
+        let seen = Seen {
+            lock: tree.get(&Name::from(LOCK)).map(|entry| entry.id.clone()),
+            loaded: self.load(store, &tree)?.ok(),
+        };
+        let mut known = self.known();
+        if known.versions.len() >= MOST_KNOWN {
+            known.versions.clear();
+        }
+        known.versions.insert(version.clone(), seen.clone());
+        Ok(seen)
     }
 }
 
