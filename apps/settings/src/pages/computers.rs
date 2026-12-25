@@ -214,7 +214,7 @@ impl Computers {
         self.problem.as_deref()
     }
 
-    /// Whether **Rename** can be used.
+    /// Whether there is a new name.
     pub fn can_rename(&self, desk: &Desk) -> bool {
         !self.renaming
             && desk.setup().is_some()
@@ -224,8 +224,12 @@ impl Computers {
                 .is_some_and(|name| !name.trim().is_empty())
     }
 
+    /// Takes the new name. If there is none yet, the field gets the keyboard for it.
     pub fn rename(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         if !self.can_rename(desk) {
+            if !self.renaming {
+                cx.focus("settings.computer.name");
+            }
             return;
         }
         let (Some(from), Some(to)) = (self.selected(desk).map(str::to_owned), &self.name) else {

@@ -5,7 +5,6 @@ pub mod chooser;
 pub mod computers;
 pub mod git;
 pub mod parts;
-pub mod recorder;
 pub mod services;
 pub mod shortcuts;
 pub mod storage;

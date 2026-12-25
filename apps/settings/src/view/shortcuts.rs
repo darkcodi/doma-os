@@ -1,11 +1,10 @@
 use super::parts;
-use super::recorder::recorder;
 use crate::desk::Desk;
 use crate::page::Cx;
 use crate::pages::shortcuts::{Does, Form, Row, Shortcuts};
 use doma_toolkit::{
     Choice, Event, Key, List, Paint, Part, Selection, Track, Value, View, ViewCx, What, button,
-    buttons, column, drop_down, group, header, icon, key_caps, label, row, text,
+    buttons, column, drop_down, group, header, icon, key_caps, keys_field, label, row, text,
 };
 
 const LIST: &str = "settings.shortcuts";
@@ -22,16 +21,23 @@ pub fn view(page: &Shortcuts, desk: &Desk, cx: &ViewCx) -> View {
     let rows = page.rows(desk);
     let at = rows.iter().position(|r| Some(&*r.keys) == page.selected());
     let cell = |words: &str| text(words).paddings(0.0, padding, 0.0, padding);
+    // Room for `Ctrl` + `Alt` + `Shift` + `Super` and a key, if somebody has one like that.
+    let most = rows.iter().map(|row| row.keys.matches('+').count()).max();
+    let keys_wide = match most.unwrap_or_default() {
+        0..=2 => KEYS_WIDE,
+        3 => KEYS_WIDE + 50.0,
+        _ => KEYS_WIDE + 110.0,
+    };
     let list = List::new(LIST, rows.len())
         .name("Shortcuts")
         .selection(&Selection::maybe(at))
         .row_height(ROW)
         .header(header([
-            cell("Keys").width(KEYS_WIDE).rigid(),
+            cell("Keys").width(keys_wide).rigid(),
             cell("What they do").grow(),
             cell("").width(WHOSE_WIDE).rigid(),
         ]))
-        .show(cx, |at| line(at, &rows[at], cx))
+        .show(cx, |at| line(at, &rows[at], keys_wide, cx))
         .surface(Part::Sunk);
     let foot = buttons([
         button("settings.shortcut.remove", "Remove").enabled(page.can_remove(desk)),
@@ -47,19 +53,24 @@ pub fn view(page: &Shortcuts, desk: &Desk, cx: &ViewCx) -> View {
     )
 }
 
-fn line(at: usize, shortcut: &Row, cx: &ViewCx) -> View {
+fn line(at: usize, shortcut: &Row, keys_wide: f32, cx: &ViewCx) -> View {
     let look = cx.look();
     let padding = look.size.list.padding;
     let picture = shortcut
         .app
         .as_deref()
         .map(|app| icon(parts::app_icon(app), look.size.icon_small));
-    let whose = if shortcut.built_in { "Part of Doma" } else { "" };
+    let whose = if shortcut.built_in {
+        "Part of Doma"
+    } else {
+        ""
+    };
     let does = text(shortcut.text.as_str()).grow();
     row([
         row([key_caps(&shortcut.keys, "+")])
             .paddings(0.0, padding, 0.0, padding)
-            .width(KEYS_WIDE)
+            .width(keys_wide)
+            .clip()
             .rigid(),
         row(picture.into_iter().chain([does]))
             .gap(6.0)
@@ -79,9 +90,7 @@ fn line(at: usize, shortcut: &Row, cx: &ViewCx) -> View {
 
 fn form(page: &Shortcuts, form: &Form, desk: &Desk, cx: &ViewCx) -> View {
     let all = page.choices(desk);
-    let chosen = all
-        .iter()
-        .position(|does| Some(does) == form.does.as_ref());
+    let chosen = all.iter().position(|does| Some(does) == form.does.as_ref());
     let choices = all.iter().map(|does| {
         let choice = Choice::new(does.name()).id(format!("{OPEN}.{}", does.id()));
         match does {
@@ -89,7 +98,10 @@ fn form(page: &Shortcuts, form: &Form, desk: &Desk, cx: &ViewCx) -> View {
             Does::Do(_) => choice,
         }
     });
-    let keys = recorder(KEYS, &form.keys, "Press the keys", form.problem.is_some()).width(FIELD);
+    let keys = keys_field(KEYS, form.keys.as_str())
+        .hint("Press the keys")
+        .invalid(form.problem.is_some())
+        .width(FIELD);
     let opens = drop_down(OPEN, chosen, choices)
         .unchosen("Choose an app")
         .min_width(FIELD);
@@ -136,7 +148,7 @@ pub fn event(page: &mut Shortcuts, event: &Event, desk: &Desk, cx: &mut Cx<()>) 
         (KEYS, What::Change(Value::Text(keys))) => page.set_keys(keys.as_str()),
         // The field has recorded what was pressed.
         (KEYS, What::Custom(keys)) => {
-            if let Some(keys) = keys["keys"].as_str() {
+            if let Some(keys) = keys.as_str() {
                 page.set_keys(keys);
             }
         }

@@ -52,7 +52,12 @@ pub fn labeled<'a>(
     lines: impl IntoIterator<Item = (&'a str, View)>,
     _: &ViewCx,
 ) -> View {
-    form(lines.into_iter().map(|(words, control)| line(words, control))).label_width(width)
+    form(
+        lines
+            .into_iter()
+            .map(|(words, control)| line(words, control)),
+    )
+    .label_width(width)
 }
 
 /// Buttons in the lower right corner (`.foot`).
@@ -115,6 +120,14 @@ pub fn scope(key: &str, scope: &Scope, desk: &Desk) -> Option<View> {
         .paddings(4.0, 0.0, 0.0, 0.0)
         .rigid();
     Some(line)
+}
+
+/// A list whose rows all fit. In the design such a list has no scroll bar.
+pub fn without_bar(mut list: View) -> View {
+    if let Some(scroll) = &mut list.scroll {
+        scroll.down = false;
+    }
+    list
 }
 
 /// Words that do something when they are clicked.

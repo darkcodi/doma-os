@@ -15,6 +15,8 @@ const VERSIONS: &str = "settings.storage.versions";
 const CLEARED: &str = "settings.storage.cleared";
 /// The list of what is gone after the next reboot is never lower than this.
 const LEAST: f32 = 62.0;
+/// How high everything else on the page is, with the gaps between.
+const AROUND: f32 = 336.0;
 
 /// What a part of the disk looks like.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,7 +95,7 @@ pub fn view(page: &Storage, desk: &Desk, cx: &ViewCx) -> View {
         heading("Gone after the next reboot")
             .margins(4.0, 0.0, 0.0, 0.0)
             .rigid(),
-        items(page, look).margins(-4.0, 0.0, 0.0, 0.0),
+        items(page, cx).margins(-4.0, 0.0, 0.0, 0.0),
         group(
             "settings.storage.stays",
             "How long things stay",
@@ -128,10 +130,14 @@ fn days(page: &Storage, id: &str, what: Stays, desk: &Desk) -> View {
     let choices = choices
         .iter()
         .map(|days| Choice::new(words::days(*days)).id(format!("{id}.{days}")));
-    drop_down(id, chosen, choices).enabled(now.is_some())
+    // As wide as "7 days", also while that isn't known.
+    drop_down(id, chosen, choices)
+        .min_width(70.0)
+        .enabled(now.is_some())
 }
 
-fn items(page: &Storage, look: &Look) -> View {
+fn items(page: &Storage, cx: &ViewCx) -> View {
+    let look = cx.look();
     let items = page.temporary().unwrap_or_default();
     let mut lines: Vec<View> = items.iter().map(|item| line(item, look)).collect();
     if lines.is_empty() {
@@ -142,13 +148,15 @@ fn items(page: &Storage, look: &Look) -> View {
         let nothing = label("settings.storage.nothing", words).soft();
         lines.push(in_line(row([nothing]), look));
     }
-    let list = scroll(TEMPORARY, column(lines))
-        .surface(Part::Temporary)
-        .grow();
-    column([list])
-        .surface(Part::Sunk)
-        .min_height(LEAST)
-        .grow()
+    // In the design there is no scroll bar while everything fits.
+    let room = cx.window_size().1 - AROUND;
+    let fits = lines.len() as f32 * look.size.row <= room.max(LEAST);
+    let list = match fits {
+        true => column(lines),
+        false => scroll(TEMPORARY, column(lines)),
+    };
+    let list = list.surface(Part::Temporary).grow();
+    column([list]).surface(Part::Sunk).min_height(LEAST).grow()
 }
 
 fn in_line(view: View, look: &Look) -> View {

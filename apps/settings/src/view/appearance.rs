@@ -22,8 +22,17 @@ pub fn view(page: &Appearance, desk: &Desk, cx: &ViewCx) -> View {
         .gap(sizes.wallpaper_gap[0])
         .line_gap(sizes.wallpaper_gap[1])
         .paddings(1.0, ring, 1.0, ring);
-    let all = if pictures.len() > ROOM_FOR {
-        scroll("settings.wallpapers", all.padding(ring)).grow()
+    // In a window of the usual size or a larger one, four pictures always fit.
+    let (width, height) = cx.window_size();
+    let usual = &cx.look().size.open.settings;
+    let window = &cx.look().size.window;
+    let frame = 2.0 * (window.border + window.frame + window.well);
+    let fits = width + frame >= usual[0] && height + frame >= usual[1];
+    let scrolls = pictures.len() > ROOM_FOR || !fits;
+    let all = if scrolls {
+        // The scroll bar takes some of the room for two pictures beside each other.
+        let closer = sizes.wallpaper_gap[0] - 2.0 * ring;
+        scroll("settings.wallpapers", all.gap(closer).padding(ring)).grow()
     } else {
         all.rigid()
     };
@@ -51,7 +60,7 @@ pub fn view(page: &Appearance, desk: &Desk, cx: &ViewCx) -> View {
         [heading("Wallpaper"), all, choices]
             .into_iter()
             .chain(problem)
-            .chain([spacer()])
+            .chain((!scrolls).then(spacer))
             .chain(parts::scope("wall", &page.scope, desk)),
     )
 }

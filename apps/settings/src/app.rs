@@ -8,8 +8,8 @@ use crate::service::{FaultKind, Service};
 use crate::view::parts;
 use crate::words::Clock;
 use doma_toolkit::{
-    Align, App, AppInfo, Cx, Event, List, Look, MenuItem, Mods, Part, Selection, Start, View, ViewCx,
-    What, WindowSpec, alert, button, column, icon, row, text,
+    Align, App, AppInfo, Choice, Cx, Event, Look, MenuItem, Mods, Start, View, ViewCx, What,
+    WindowSpec, alert, button, pages, row,
 };
 use std::sync::Arc;
 
@@ -72,38 +72,14 @@ impl Settings {
     }
 
     fn pages(&self, cx: &ViewCx) -> View {
-        let look = cx.look();
-        let sizes = &look.size.settings;
         let keys: Vec<&str> = self.frame.keys().collect();
         let open = keys.iter().position(|key| *key == self.frame.current());
-        let list = List::new("settings.pages", keys.len())
-            .name("Pages")
-            .selection(&Selection::maybe(open))
-            .row_height(sizes.page_row)
-            .show(cx, |at| {
-                let name = places::page_name(keys[at]).unwrap_or(keys[at]);
-                row([icon(keys[at], look.size.icon_medium), text(name).grow()])
-                    .gap(look.size.list.gap)
-                    .paddings(
-                        0.0,
-                        look.size.list.item_padding,
-                        0.0,
-                        look.size.list.item_padding,
-                    )
-                    .id(format!("settings.page.{}", keys[at]))
-                    .name(name)
-            });
-        column([list])
-            .surface(Part::Sunk)
-            .paddings(2.0, 0.0, 2.0, 0.0)
-            .width(sizes.pages)
-            .margins(
-                sizes.pages_margin,
-                0.0,
-                sizes.pages_margin,
-                sizes.pages_margin,
-            )
-            .rigid()
+        let choices = keys.iter().map(|key| {
+            Choice::new(places::page_name(key).unwrap_or(key))
+                .id(format!("settings.page.{key}"))
+                .icon(*key)
+        });
+        pages("settings.pages", "Pages", open.unwrap_or(0), choices, cx)
     }
 
     fn main(&self, cx: &ViewCx) -> View {
@@ -168,9 +144,9 @@ impl App for Settings {
         let size = Look::built_in().size.open.settings;
         let main = WindowSpec::framed(WINDOW, "Settings", size).min_size(560.0, 420.0);
         let desk = self.frame.desk();
-        let question = desk.keep_first().map(|_| {
-            WindowSpec::alert(KEEP_FIRST, "Keep this version?", WINDOW)
-        });
+        let question = desk
+            .keep_first()
+            .map(|_| WindowSpec::alert(KEEP_FIRST, "Keep this version?", WINDOW));
         std::iter::once(main)
             .chain(self.frame.windows())
             .chain(question)

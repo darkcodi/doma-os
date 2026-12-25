@@ -2,14 +2,14 @@ use super::parts;
 use crate::desk::Desk;
 use crate::page::Cx;
 use crate::pages::services::{Service, Services};
-use doma_toolkit::{
-    Event, Part, Value, View, What, check_box_with, column, label, row, scroll, text,
-};
+use doma_toolkit::{Event, Part, Value, View, What, check_box_with, column, label, row, text};
 
 pub fn view(page: &Services, desk: &Desk) -> View {
     let switches = page.list(desk);
-    let list = scroll("settings.services", column(switches.iter().map(line)))
+    // Few enough to fit into the smallest window.
+    let list = column(switches.iter().map(line))
         .surface(Part::Sunk)
+        .clip()
         .grow();
     let about = "What runs in the background. Switching one on or off needs a short build.";
     column(

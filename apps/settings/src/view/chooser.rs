@@ -101,7 +101,7 @@ pub fn view(chooser: &Chooser, folders: &Folders, other: Vec<View>, cx: &ViewCx)
                 .enabled(at.is_some()),
         ]))
         .gap(look.size.button.between)
-        .paddings(2.0, look.size.window.grip, 0.0, 0.0)
+        .paddings(2.0, 0.0, 0.0, 0.0)
         .rigid()]),
     )
     .gap(9.0)

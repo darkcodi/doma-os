@@ -363,15 +363,19 @@ fn find(folders: &Folders, names: &'static [&'static str], chosen: Option<&str>)
     if let Some(chosen) = chosen {
         add(chosen.to_owned());
     }
-    let own = names.iter().map(|&name| {
-        // The profile may have it already.
-        let file = format!("{name}.jpg");
-        others
-            .remove(&file)
-            .unwrap_or_else(|| picture(file, Source::Doma(name)))
-    });
-    let mut pictures: Vec<Picture> = own.collect();
-    pictures.extend(others.into_values());
+    let domas: Vec<Picture> = names
+        .iter()
+        .map(|&name| {
+            // The profile may have it already.
+            let file = format!("{name}.jpg");
+            others
+                .remove(&file)
+                .unwrap_or_else(|| picture(file, Source::Doma(name)))
+        })
+        .collect();
+    // A picture that was just chosen shows at the top, without scrolling to it.
+    let mut pictures: Vec<Picture> = others.into_values().collect();
+    pictures.extend(domas);
     // Two files can lead to the same ID, such as `sea.jpg` and `sea.png`.
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for picture in &mut pictures {
@@ -645,9 +649,9 @@ mod tests {
         room.bench.settle();
         assert!(room.bench.page::<Appearance>().chooser().is_none());
         assert_eq!(room.chosen(), ["Our boat.jpg"]);
-        assert_eq!(room.names().last(), Some(&"Our boat.jpg"));
+        assert_eq!(room.names().first(), Some(&"Our boat.jpg"));
         let page = room.bench.page::<Appearance>();
-        assert_eq!(page.pictures().unwrap().last().unwrap().id, "our-boat");
+        assert_eq!(page.pictures().unwrap()[0].id, "our-boat");
         assert!(
             room.bench
                 .fake

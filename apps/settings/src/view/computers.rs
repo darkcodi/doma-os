@@ -4,8 +4,8 @@ use crate::page::{Cx, WINDOW};
 use crate::pages::computers::{Computers, Msg, RECOVERY, REMOVE, Recovery, Row};
 use doma_toolkit::{
     Align, Event, List, Part, Selection, Track, Type, Value, View, ViewCx, What, WindowSpec, alert,
-    button, check_box, column, dialog, grid, group, icon, label, paragraph, row, spacer, text,
-    text_field,
+    button, check_box, column, dialog, form, grid, group, icon, label, paragraph, row, spacer,
+    text, text_field,
 };
 use zeroize::Zeroizing;
 
@@ -13,8 +13,9 @@ const LIST: &str = "settings.computers";
 const NAME: &str = "settings.computer.name";
 const TYPED: &str = "settings.recovery.typed";
 const ROW: f32 = 42.0;
-/// Room for two computers, however much stands below.
-const LEAST: f32 = 86.0;
+/// Room for this many computers, however much stands below.
+const ALWAYS_SHOW: usize = 2;
+const LEAST: f32 = ALWAYS_SHOW as f32 * ROW + 2.0;
 
 pub fn view(page: &Computers, desk: &Desk, cx: &ViewCx) -> View {
     let rows = page.rows(desk);
@@ -26,7 +27,8 @@ pub fn view(page: &Computers, desk: &Desk, cx: &ViewCx) -> View {
         .row_height(ROW)
         .show(cx, |at| line(&rows[at], cx))
         .surface(Part::Sunk)
-        .min_height(LEAST);
+        .min_height(LEAST)
+        .when(rows.len() <= ALWAYS_SHOW, parts::without_bar);
     let by_itself = page.gets_by_itself(desk).map(|on| {
         let words = "Get changes from my other computers by itself";
         check_box("settings.computer.auto-get", words, on)
@@ -122,18 +124,22 @@ fn about(page: &Computers, desk: &Desk, cx: &ViewCx) -> View {
             .invalid(page.problem().is_some())
             .enabled(desk.setup().is_some())
             .width(170.0),
-        button("settings.computer.rename", "Rename").enabled(page.can_rename(desk)),
+        button("settings.computer.rename", "Rename").enabled(desk.setup().is_some()),
     ]))
     .gap(8.0);
     let different = page.different(desk);
-    let different = different.iter().enumerate().map(|(at, line)| {
-        parts::words(format!("settings.computer.different.{at}"), line.as_str())
-    });
-    let lines = parts::labeled(
-        Track::Is(110.0.into()),
-        [("Name", name), ("Different here", column(different).grow())],
-        cx,
-    );
+    let different = different
+        .iter()
+        .enumerate()
+        .map(|(at, line)| parts::words(format!("settings.computer.different.{at}"), line.as_str()));
+    // What is different can take several lines, and its label stands beside the first.
+    let beside = (line_height - cx.look().text(Type::Body).line) / 2.0;
+    let lines = form([
+        doma_toolkit::line(text("Name").margins(beside, 0.0, 0.0, 0.0), name),
+        doma_toolkit::line("Different here", column(different).grow()),
+    ])
+    .label_width(Track::Is(110.0.into()))
+    .align(Align::Start);
     let problem = page.problem().map(|problem| {
         parts::warning("settings.computer.problem", problem).margins(8.0, 0.0, 0.0, 120.0)
     });
@@ -241,8 +247,12 @@ fn recovery(step: &Recovery) -> View {
                 more("You have one already. A new one takes its place, and the old one opens nothing any more.")
             });
             let content = [
-                say("This key opens your passwords and encrypted files when none of your computers can."),
-                more("It is 24 words. Write them down and store them away from your devices. Doma doesn't keep them."),
+                say(
+                    "This key opens your passwords and encrypted files when none of your computers can.",
+                ),
+                more(
+                    "It is 24 words. Write them down and store them away from your devices. Doma doesn't keep them.",
+                ),
             ];
             dialog(
                 "key",
@@ -257,10 +267,7 @@ fn recovery(step: &Recovery) -> View {
         ),
         Recovery::Words { words } => dialog(
             "key",
-            [
-                say("Write these words down, in this order."),
-                sheet(words),
-            ],
+            [say("Write these words down, in this order."), sheet(words)],
             [cancel(), next("I have written them down")],
         ),
         Recovery::Repeat {

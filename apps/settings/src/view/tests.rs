@@ -237,16 +237,28 @@ fn without_the_profile_service_it_says_so_and_tries_again() {
     screen.fake.world_is_back();
     screen.click("settings.try-again");
     assert!(!screen.app.has("settings.trouble"));
-    assert_eq!(screen.app.node("settings.service.printing").checked, Some(true));
+    assert_eq!(
+        screen.app.node("settings.service.printing").checked,
+        Some(true)
+    );
 }
 
 #[test]
 fn a_wallpaper_changes_with_a_click() {
     let mut screen = Screen::at(fake(), "doma:settings/appearance");
-    assert_eq!(screen.app.node("settings.wallpaper.default").checked, Some(true));
+    assert_eq!(
+        screen.app.node("settings.wallpaper.default").checked,
+        Some(true)
+    );
     screen.click("settings.wallpaper.harbor");
-    assert_eq!(screen.app.node("settings.wallpaper.harbor").checked, Some(true));
-    assert_eq!(screen.app.node("settings.wallpaper.default").checked, Some(false));
+    assert_eq!(
+        screen.app.node("settings.wallpaper.harbor").checked,
+        Some(true)
+    );
+    assert_eq!(
+        screen.app.node("settings.wallpaper.default").checked,
+        Some(false)
+    );
     assert!(
         screen
             .profile()
@@ -271,7 +283,10 @@ fn only_on_this_computer_says_so_and_can_be_taken_back() {
     assert!(screen.profile().contains("default.jpg"));
     screen.click("settings.same-as-others");
     assert_eq!(screen.value("settings.scope.wall"), "For all my computers");
-    assert_eq!(screen.app.node("settings.wallpaper.default").checked, Some(true));
+    assert_eq!(
+        screen.app.node("settings.wallpaper.default").checked,
+        Some(true)
+    );
 }
 
 #[test]
@@ -295,7 +310,10 @@ fn a_picture_of_ones_own() {
     screen.press("Return");
     assert_eq!(screen.app.active_window(), "main");
     assert!(screen.profile().contains("assets/family.jpg"));
-    assert_eq!(screen.app.node("settings.wallpaper.family").checked, Some(true));
+    assert_eq!(
+        screen.app.node("settings.wallpaper.family").checked,
+        Some(true)
+    );
     screen.picture("five-pictures");
     screen.click("settings.wallpaper.choose");
     screen.press("Escape");
@@ -318,7 +336,11 @@ fn a_new_shortcut_from_start_to_end() {
     assert!(!screen.app.has("settings.shortcut.keys"));
     assert_eq!(screen.value("settings.shortcut.0"), "Super+B");
     assert_eq!(screen.name("settings.shortcut.0"), "Super+B Opens Firefox");
-    assert!(screen.profile().contains("keys = \"Super+B\"\nopen = \"firefox\""));
+    assert!(
+        screen
+            .profile()
+            .contains("keys = \"Super+B\"\nopen = \"firefox\"")
+    );
     // It is selected, so that it can go again.
     screen.click("settings.shortcut.remove");
     assert!(!screen.profile().contains("Super+B"));
@@ -349,7 +371,11 @@ fn keys_that_are_taken_or_wrong_say_so() {
     }
     screen.app.type_text("Supr+E");
     screen.click("settings.shortcut.save");
-    assert!(screen.name("settings.shortcut.note").contains("Did you mean \"Super\"?"));
+    assert!(
+        screen
+            .name("settings.shortcut.note")
+            .contains("Did you mean \"Super\"?")
+    );
     screen.picture("wrong-shortcut");
     screen.click("settings.shortcut.cancel");
     assert!(!screen.app.has("settings.shortcut.keys"));
@@ -360,7 +386,10 @@ fn a_service_is_switched_with_the_space_bar() {
     let mut screen = Screen::at(fake(), "doma:settings/services/tailscale");
     assert!(screen.app.node("settings.service.tailscale").focused);
     screen.press("Space");
-    assert_eq!(screen.app.node("settings.service.tailscale").checked, Some(true));
+    assert_eq!(
+        screen.app.node("settings.service.tailscale").checked,
+        Some(true)
+    );
     assert!(screen.profile().contains("tailscale = true"));
     assert_eq!(screen.fake.sent("build").len(), 1);
 }
@@ -377,7 +406,10 @@ fn storage_shows_what_wont_last() {
         until: NOW.into(),
     }];
     let mut screen = Screen::at(fake, "doma:settings/storage");
-    assert_eq!(screen.value("settings.storage.temporary.shopping.txt"), "1 KB");
+    assert_eq!(
+        screen.value("settings.storage.temporary.shopping.txt"),
+        "1 KB"
+    );
     assert!(!screen.app.has("settings.storage.temporary.Documents"));
     assert_eq!(screen.name("settings.storage.size.away"), "1.2 MB");
     screen.choose("settings.storage.versions", "settings.storage.versions.30");
@@ -388,16 +420,26 @@ fn storage_shows_what_wont_last() {
     screen.click("settings.storage.show-cleared");
     assert_eq!(
         screen.fake.sent("open"),
-        ["files doma:files/show/~/Scratch", "files doma:files/cleared-away"]
+        [
+            "files doma:files/show/~/Scratch",
+            "files doma:files/cleared-away"
+        ]
     );
 }
 
 #[test]
 fn a_computer_gets_a_name_and_another_one_leaves() {
     let mut screen = Screen::at(fake(), "doma:settings/computers");
+    // Without a new name, the button leads to the field.
+    screen.click("settings.computer.rename");
+    assert!(screen.app.node("settings.computer.name").focused);
     screen.fill("settings.computer.name", "My Studio");
     screen.click("settings.computer.rename");
-    assert!(screen.name("settings.computer.problem").contains("small letters"));
+    assert!(
+        screen
+            .name("settings.computer.problem")
+            .contains("small letters")
+    );
     screen.picture("wrong-name");
     screen.fill("settings.computer.name", "studio");
     screen.press("Return");
@@ -415,7 +457,11 @@ fn a_computer_gets_a_name_and_another_one_leaves() {
     screen.click("settings.computer.remove");
     screen.click("settings.computer.remove.confirm");
     assert!(!screen.app.has("settings.computer.thinkpad"));
-    assert!(screen.name("settings.computer.note").starts_with("thinkpad is removed."));
+    assert!(
+        screen
+            .name("settings.computer.note")
+            .starts_with("thinkpad is removed.")
+    );
     screen.picture("removed");
 }
 
@@ -491,10 +537,17 @@ fn an_address_is_saved_with_return_and_checked() {
     screen.picture("strangers");
     screen.fill("settings.git.private", "codeberg");
     screen.press("Return");
-    assert!(screen.name("settings.git.private.standing").contains("codeberg"));
+    assert!(
+        screen
+            .name("settings.git.private.standing")
+            .contains("codeberg")
+    );
     screen.picture("wrong-address");
     screen.press("Escape");
-    assert_eq!(screen.value("settings.git.private"), "https://example.org/open.git");
+    assert_eq!(
+        screen.value("settings.git.private"),
+        "https://example.org/open.git"
+    );
 }
 
 #[test]
@@ -523,11 +576,17 @@ fn a_change_during_a_visit_asks_first() {
     assert_eq!(screen.app.active_window(), "keep-first");
     screen.picture("keep-first");
     screen.press("Escape");
-    assert_eq!(screen.app.node("settings.service.printing").checked, Some(true));
+    assert_eq!(
+        screen.app.node("settings.service.printing").checked,
+        Some(true)
+    );
     screen.click("settings.service.printing");
     screen.press("Return");
     assert_eq!(screen.app.active_window(), "main");
-    assert_eq!(screen.app.node("settings.service.printing").checked, Some(false));
+    assert_eq!(
+        screen.app.node("settings.service.printing").checked,
+        Some(false)
+    );
     assert!(screen.profile().contains("printing = false"));
 }
 
@@ -540,7 +599,10 @@ fn a_refusal_shows_below_the_page_until_something_works() {
     );
     screen.click("settings.service.printing");
     assert!(screen.name("settings.trouble").contains("wallpapper"));
-    assert_eq!(screen.app.node("settings.service.printing").checked, Some(true));
+    assert_eq!(
+        screen.app.node("settings.service.printing").checked,
+        Some(true)
+    );
     screen.picture("refused");
     screen.click("settings.service.printing");
     assert!(!screen.app.has("settings.trouble"));
@@ -560,14 +622,18 @@ fn very_long_things_stay_in_their_places() {
         "Blender is only here".into(),
         "One display, at 125%".into(),
     ];
-    fake.world().computers[1].about = "Lenovo ThinkPad T460s with a dock and a second battery".into();
+    fake.world().computers[1].about =
+        "Lenovo ThinkPad T460s with a dock and a second battery".into();
     if let Some(key) = &mut fake.world().git.key {
         key.made_by_doma = false;
         key.path = format!("~/.ssh/{}", "a-key-with-a-long-name-".repeat(6));
     }
     let mut screen = Screen::at(fake, "doma:settings/shortcuts");
     fs::write(
-        screen.home.path().join(format!("{}.txt", "long name ".repeat(20))),
+        screen
+            .home
+            .path()
+            .join(format!("{}.txt", "long name ".repeat(20))),
         "x",
     )
     .unwrap();

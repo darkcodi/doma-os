@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 fn main() -> ExitCode {
-    doma_toolkit::run(APP, |start, cx| {
+    doma_toolkit::run_once(APP, |start, cx| {
         let system: Arc<dyn devices::system::System> = Arc::new(devices::live::Live::new());
         let gallery = Arc::new(gallery::Look(LookPlace::find()));
         let mut pages: Vec<Box<dyn AnyPage>> = vec![
