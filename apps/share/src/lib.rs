@@ -4,10 +4,14 @@
 //! for an answer. [`service`] carries the questions to Doma's profile service. What About Doma needs as well is here,
 //! too: asking, following jobs, choosing files and the words for sizes and names.
 
+pub mod app;
 pub mod ask;
 pub mod chooser;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+pub mod link;
 pub mod model;
 pub mod service;
+pub mod ui;
+pub mod view;
 pub mod words;

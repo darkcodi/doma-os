@@ -417,3 +417,28 @@ impl Fake {
         })
     }
 }
+
+/// The stand-in in the hands of a test, while an app asks it.
+#[derive(Clone, Default)]
+pub struct StandIn(std::sync::Arc<std::sync::Mutex<(Fake, bool)>>);
+
+impl StandIn {
+    pub fn new(fake: Fake) -> StandIn {
+        StandIn(std::sync::Arc::new(std::sync::Mutex::new((fake, true))))
+    }
+
+    /// Looks into it, or changes it.
+    pub fn with<T>(&self, look: impl FnOnce(&mut Fake) -> T) -> T {
+        look(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()).0)
+    }
+
+    /// From now on, questions get no answer at all.
+    pub fn be_silent(&self, silent: bool) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).1 = !silent;
+    }
+
+    pub fn answer(&self, ask: &Ask) -> Option<Reply> {
+        let mut inside = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        inside.1.then(|| inside.0.answer(ask))
+    }
+}

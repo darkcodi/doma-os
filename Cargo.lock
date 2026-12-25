@@ -859,8 +859,10 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "doma-bus",
+ "doma-dev",
  "doma-history",
  "doma-profile",
+ "doma-profile-service",
  "doma-screens",
  "doma-snapshot",
  "futures-util",
@@ -873,6 +875,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "tracing-subscriber",
  "zbus",
 ]
 
