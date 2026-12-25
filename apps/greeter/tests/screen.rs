@@ -140,15 +140,15 @@ fn the_boot_hears_that_the_greeter_shows() {
 #[test]
 fn several_people_are_a_choice() {
     let mut screen = Screen::with(&["Ana", "Bo"], "us");
-    assert_eq!(screen.app.node("greeter.who").name, "Ana");
+    let who = |screen: &Screen| screen.app.node("greeter.who").value;
+    assert_eq!(who(&screen).as_deref(), Some("Ana"));
     screen.app.type_text("half");
     screen.app.click("greeter.who");
-    let people = screen.app.open_menu();
-    assert_eq!((people.len(), people[0].checked), (2, Some(true)));
+    assert_eq!(screen.app.open_menu().len(), 2);
     screen.app.press("Down");
     screen.app.press("Down");
     screen.app.press("Return");
-    assert_eq!(screen.app.node("greeter.who").name, "Bo");
+    assert_eq!(who(&screen).as_deref(), Some("Bo"));
     assert!(screen.app.node("greeter.password").focused);
     screen.enter("amber");
     screen

@@ -8,7 +8,7 @@ use doma_platform::login::{self, Login, Logind};
 pub async fn leave(how: Leave) -> Result<(), String> {
     let bus = zbus::Connection::system()
         .await
-        .map_err(|e| format!("it doesn't answer: {e}"))?;
+        .map_err(|e| format!("The system bus doesn't answer: {e}."))?;
     let session = std::env::var("XDG_SESSION_ID").ok();
     leave_through(&Logind::start(&bus, session.as_deref()).await, how).await
 }

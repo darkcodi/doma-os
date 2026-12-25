@@ -16,8 +16,8 @@ use doma_lock::sleep::{self, Sleep};
 use doma_lock::talk::Say;
 use doma_lock::wallpaper::Wallpaper;
 use doma_toolkit::{
-    App, AppInfo, Bar, BarKeyboard, Cx, Event, Extent, Layer, MenuItem, Sender, Type, View, ViewCx,
-    What, WindowSpec, button, label, row,
+    App, AppInfo, Bar, BarKeyboard, Cx, Event, Extent, Layer, Sender, Value, View, ViewCx, What,
+    WindowSpec, button, drop_down, label, row,
 };
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -189,12 +189,14 @@ impl GreeterScreen {
         if self.greeter.people().len() == 1 {
             return vec![who("greeter.who".into(), &person.name, computer)];
         }
-        let choice = button("greeter.who", person.name.as_str())
-            .compact()
-            .text(Type::Lead)
-            .tooltip("Somebody else")
-            .disabled(self.greeter.is_busy())
-            .with_menu();
+        let names = self
+            .greeter
+            .people()
+            .iter()
+            .map(|person| person.name.as_str());
+        let choice = drop_down("greeter.who", Some(self.greeter.chosen()), names)
+            .name("Who signs in")
+            .disabled(self.greeter.is_busy());
         let on = computer.map(|computer| label("", format!("on {computer}")).soft());
         vec![
             row([choice].into_iter().chain(on))
@@ -278,19 +280,6 @@ impl App for GreeterScreen {
         .view(cx)
     }
 
-    fn menu(&self, _: &str, id: &str) -> Vec<MenuItem> {
-        if id != "greeter.who" {
-            return vec![];
-        }
-        let people = self.greeter.people().iter().enumerate();
-        people
-            .map(|(index, person)| {
-                MenuItem::new(format!("greeter.person.{index}"), person.name.as_str())
-                    .checked(self.greeter.person() == Some(person))
-            })
-            .collect()
-    }
-
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let next = match (event.id.as_str(), event.what) {
             (_, What::Cancel) => self.greeter.cancel(),
@@ -303,17 +292,10 @@ impl App for GreeterScreen {
                 cx.focus(event.window, "greeter.password");
                 vec![]
             }
-            ("greeter.who", What::Activate) => {
-                cx.open_menu(event.window, event.id);
-                vec![]
+            ("greeter.who", What::Change(Value::Choice(index))) => {
+                cx.focus(event.window, "greeter.password");
+                self.greeter.choose(index)
             }
-            (id, What::Activate) => match id.strip_prefix("greeter.person.").map(str::parse) {
-                Some(Ok(index)) => {
-                    cx.focus(event.window, "greeter.password");
-                    self.greeter.choose(index)
-                }
-                _ => vec![],
-            },
             ("greeter.password", what) => {
                 if let Some(edit) = edit(what) {
                     self.greeter.edit(edit);

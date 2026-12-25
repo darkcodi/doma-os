@@ -84,6 +84,11 @@ impl Greeter {
         &self.people
     }
 
+    /// The number of [`Greeter::person`] among [`Greeter::people`].
+    pub fn chosen(&self) -> usize {
+        self.chosen
+    }
+
     /// Who is about to sign in. `None`: nobody is known here, so the account has to be typed.
     pub fn person(&self) -> Option<&Person> {
         self.people.get(self.chosen)
@@ -221,7 +226,7 @@ impl Greeter {
         next
     }
 
-    /// The computer doesn't restart or shut down after all.
+    /// The computer doesn't restart or shut down after all. `why` is a sentence.
     pub fn stays(&mut self, why: &str) {
         if let Stage::Leaving(how) = self.stage {
             let what = match how {
@@ -229,8 +234,7 @@ impl Greeter {
                 Leave::ShutDown => "shut down",
             };
             self.stage = Stage::SigningIn;
-            let why = why.trim().trim_end_matches('.');
-            let note = wrong(&format!("The computer can't {what}: {why}."));
+            let note = wrong(&format!("The computer can't {what}. {}", why.trim()));
             self.card.forget(note);
         }
     }
@@ -397,7 +401,7 @@ mod tests {
         greeter.stays("Somebody else is signed in.");
         assert_eq!(
             text(&greeter),
-            "The computer can't shut down: Somebody else is signed in."
+            "The computer can't shut down. Somebody else is signed in."
         );
         assert!(greeter.can_leave());
         begun(&mut greeter, "amber");
