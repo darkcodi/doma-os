@@ -184,13 +184,13 @@ impl Files {
         true
     }
 
-    /// The menu on the wallpaper, or on what is selected there.
-    pub fn desk_menu(&self, on_ground: bool) -> Vec<Item> {
+    /// The menu on what is selected on the desktop, or on the wallpaper if nothing is.
+    pub fn desk_menu(&self) -> Vec<Item> {
         let Some(folder) = self.folder(DESK) else {
             return Vec::new();
         };
         let fixed = self.fixed_chosen();
-        if !on_ground && !fixed.is_empty() {
+        if !fixed.is_empty() {
             let mut items = vec![Item::new("files.open", "Open", "Alt+O")];
             if let [one] = fixed.as_slice() {
                 match &one.thing {
@@ -206,7 +206,7 @@ impl Files {
             }
             return items;
         }
-        if !on_ground && !folder.chosen().is_empty() {
+        if !folder.chosen().is_empty() {
             return self.context_menu(folder);
         }
         let mut items = vec![Item::new("files.new-folder", "New folder", "Alt+N")];

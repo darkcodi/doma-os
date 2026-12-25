@@ -346,6 +346,32 @@ impl Field {
             }
             return true;
         }
+        if press.is(Key::Menu) || press.key == Key::F(10) && press.mods == Mods::SHIFT {
+            // At the file it is about, or at the edge if that is scrolled away.
+            let place = lead.or_else(|| self.selection.rows().next());
+            let place = place.filter(|item| self.selection.contains(*item));
+            let Some(place) = place.and_then(|item| self.places.of(item)) else {
+                return false;
+            };
+            let (from, shows) = (cx.content_origin(), cx.shows());
+            let place = place.translate(from.x, from.y);
+            let top = place.y.clamp(shows.y, shows.bottom());
+            let bottom = place.bottom().clamp(top, shows.bottom());
+            // Below the icon in a list, and below the whole of an icon that has its name under it.
+            let left = place.x
+                + if self.free {
+                    0
+                } else {
+                    cx.px(cx.look().size.list.item_padding)
+                };
+            cx.open_own_menu(MenuPlace::Below(Rect::from_edges(
+                left,
+                top,
+                place.right(),
+                bottom,
+            )));
+            return true;
+        }
         if press.key == Key::Char('a') && press.mods == Mods::CTRL {
             cx.tell(What::Select(Selection::all(count)));
             return true;

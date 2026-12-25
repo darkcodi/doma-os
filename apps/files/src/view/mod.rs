@@ -615,14 +615,14 @@ impl<W: World> App for FilesApp<W> {
         }
     }
 
-    fn menu(&self, window: &str, id: &str) -> Vec<MenuItem> {
+    fn menu(&self, window: &str, _: &str) -> Vec<MenuItem> {
         let window = self.key_of(window);
         let Some(folder) = self.files.folder(window) else {
             return Vec::new();
         };
         let items = if window == DESK {
-            self.files.desk_menu(id == desk::ICONS)
-        } else if id == LIST || folder.chosen().is_empty() {
+            self.files.desk_menu()
+        } else if folder.chosen().is_empty() {
             self.files.ground_menu(folder)
         } else {
             self.files.context_menu(folder)

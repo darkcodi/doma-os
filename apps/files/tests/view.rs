@@ -367,6 +367,49 @@ fn everything_works_by_keyboard() {
 }
 
 #[test]
+fn the_menu_of_a_file_opens_by_keyboard() {
+    let mut s = home("menu-key");
+    s.app.type_text("scr");
+    s.app.wait();
+    s.press("Menu");
+    s.look("open");
+    assert!(s.app.has("files.keep-after-reboot"));
+    let (row, item) = (s.app.node("files.item.Scratch"), s.app.node("files.open"));
+    let near = item.bounds.y - row.bounds.y;
+    assert!((0.0..60.0).contains(&near), "it opens at the file: {near}");
+    s.press("Escape");
+    s.press("Shift+F10");
+    assert!(s.app.has("files.keep-after-reboot"));
+    // From the first item to the third.
+    s.press("Down");
+    s.press("Down");
+    s.press("Return");
+    assert!(s.service().kept().contains(&"~/Scratch"));
+    // With nothing selected, it is the menu of the window, wherever it is asked for.
+    s.press("Escape");
+    s.press("Menu");
+    assert!(s.app.has("files.new-folder") && !s.app.has("files.encrypted"));
+    s.press("Escape");
+    // Icons have the same menu, also on the desktop.
+    s.click("files.menu.view");
+    s.click("files.view-icons");
+    s.app.pass(Duration::from_secs(1));
+    s.app.type_text("doc");
+    s.app.wait();
+    s.press("Menu");
+    s.look("icons");
+    assert!(s.app.has("files.stop-keeping"));
+}
+
+#[test]
+fn the_name_of_the_kept_folder_shows() {
+    let mut s = home("kept-with");
+    s.app.double_click("files.item.Documents");
+    s.app.wait();
+    s.look("documents");
+}
+
+#[test]
 fn icons_stay_where_they_are_put() {
     let mut s = screen("icons", HOME, &["~/Scratch"], |_| {});
     s.look("list");
