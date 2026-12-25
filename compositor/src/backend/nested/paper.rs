@@ -40,6 +40,7 @@ use crate::{
     options::Renderer as Wanted,
     scene::{Element, View},
     state::State,
+    steady::{Pointer, Tracker},
 };
 
 /// While one is on the screen, one is on its way and one is drawn. More than that means that the other side forgot some.
@@ -224,7 +225,7 @@ impl Paper {
         outer: &Outer,
         state: &mut State,
         output: &Output,
-        tracker: &mut OutputDamageTracker,
+        tracker: &mut Tracker,
     ) -> Result<Drawn, BackendError> {
         match (self, engine) {
             (
@@ -252,11 +253,19 @@ impl Paper {
                     .take()
                     .map_or(0, |drawn| (*count - drawn + 1) as usize);
                 let elements = state.elements(renderer, &View::of(output));
+                let steady = &mut tracker.steady;
+                let elements = steady.place(elements, output, Pointer::InPicture);
                 let mut target = renderer
                     .bind(&mut sheet.picture.image)
                     .map_err(|error| failed("There is nothing to draw on", error))?;
-                let (states, damage) =
-                    paint(state, renderer, &mut target, tracker, age, &elements)?;
+                let (states, damage) = paint(
+                    state,
+                    renderer,
+                    &mut target,
+                    &mut tracker.damage,
+                    age,
+                    &elements,
+                )?;
                 drop(target);
                 let Some(damage) = damage else {
                     // It is still the picture from then.
@@ -284,12 +293,20 @@ impl Paper {
                     .export()
                     .map_err(|error| failed("A picture can't be shared", error))?;
                 let elements = state.elements(renderer, &View::of(output));
+                let steady = &mut tracker.steady;
+                let elements = steady.place(elements, output, Pointer::InPicture);
                 let mut target = renderer
                     .bind(&mut picture)
                     .map_err(|error| failed("There is nothing to draw on", error))?;
                 let age = usize::from(slot.age());
-                let (states, damage) =
-                    paint(state, renderer, &mut target, tracker, age, &elements)?;
+                let (states, damage) = paint(
+                    state,
+                    renderer,
+                    &mut target,
+                    &mut tracker.damage,
+                    age,
+                    &elements,
+                )?;
                 drop(target);
                 let Some(damage) = damage else {
                     return Ok(Drawn {

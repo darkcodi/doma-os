@@ -112,6 +112,7 @@ pub mod screen;
 pub mod seat;
 pub mod sockets;
 pub mod state;
+pub mod steady;
 pub mod tabs;
 pub mod thirdparty;
 pub mod windows;

@@ -5,7 +5,10 @@ mod common;
 
 use std::time::Duration;
 
-use common::{app::Seen, *};
+use common::{
+    app::{Place, Seen},
+    *,
+};
 use doma_compositor::notice::Notice;
 
 /// Long enough that anything which repeats would show up many times.
@@ -168,6 +171,46 @@ fn a_small_change_costs_little() {
     assert_eq!(after.frames, before.frames + 1);
     let pixels = after.damaged_pixels - before.damaged_pixels;
     assert!((100..=400).contains(&pixels), "{pixels} pixels for 100");
+}
+
+/// How many pixels are drawn again because of this.
+fn drawn_for(session: &Session, change: impl FnOnce()) -> u64 {
+    session.rest();
+    let before = session.stats().damaged_pixels;
+    change();
+    session.rest();
+    session.stats().damaged_pixels - before
+}
+
+/// Everything behind it is drawn already.
+#[test]
+fn what_comes_in_front_costs_its_own_size() {
+    let session = Session::start("1920x1080");
+    let mut app = session.app();
+    app.window("Behind", (1700, 900), RED);
+    session.put("Behind", 100, 100);
+    app.window("Front", (400, 300), GREEN);
+    session.put("Front", 300, 300);
+    let pointer = drawn_for(&session, || session.input(motion(1000.0, 800.0)));
+    assert!((1..=20_000).contains(&pointer), "{pointer} for the pointer");
+
+    let menu = Place {
+        anchor: (20, 10, 60, 20),
+        size: (100, 200),
+        reactive: false,
+    };
+    let opened = drawn_for(&session, || app.popup("Menu", "Front", menu, WHITE, None));
+    assert!((20_000..=30_000).contains(&opened), "{opened} for a menu");
+    let closed = drawn_for(&session, || {
+        app.close("Menu");
+        app.roundtrip();
+    });
+    assert!(
+        (20_000..=30_000).contains(&closed),
+        "{closed} for closing it"
+    );
+    let hidden = drawn_for(&session, || session.input(motion(1000.0, 1079.0)));
+    assert!(hidden <= 20_000, "{hidden} for the pointer at the edge");
 }
 
 #[test]

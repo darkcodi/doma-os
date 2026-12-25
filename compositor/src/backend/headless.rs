@@ -9,7 +9,6 @@ use doma_screens::protocol::Display;
 use smithay::{
     backend::renderer::{
         Bind, Renderer, TextureFilter,
-        damage::OutputDamageTracker,
         pixman::{PixmanError, PixmanRenderer},
     },
     output::{Output, PhysicalProperties, Subpixel},
@@ -24,6 +23,7 @@ use crate::{
     picture::{self, Picture, PictureError},
     scene::{Element, View},
     state::State,
+    steady::{Pointer, Tracker},
 };
 
 type Image = pixman::Image<'static, 'static>;
@@ -32,7 +32,7 @@ struct Screen {
     output: Output,
     picture: SharedPicture,
     size: Size<i32, Buffer>,
-    tracker: OutputDamageTracker,
+    tracker: Tracker,
     /// It holds the picture before this one.
     drawn: bool,
 }
@@ -117,6 +117,8 @@ impl Backend for Headless {
             .ok_or_else(|| BackendError::Gone(output.name()))?;
         let elements: Vec<Element<PixmanRenderer>> =
             state.elements(&mut self.renderer, &View::of(output));
+        let steady = &mut screen.tracker.steady;
+        let elements = steady.place(elements, output, Pointer::InPicture);
         let failed = |error: String| BackendError::Draw(error);
         let mut framebuffer = self
             .renderer
@@ -126,6 +128,7 @@ impl Backend for Headless {
         let age = usize::from(std::mem::replace(&mut screen.drawn, false));
         let result = screen
             .tracker
+            .damage
             .render_output(
                 &mut self.renderer,
                 &mut framebuffer,
@@ -212,7 +215,7 @@ impl Backend for Headless {
                         output.set_preferred(mode);
                     }
                     self.screens.push(Screen {
-                        tracker: OutputDamageTracker::from_output(&output),
+                        tracker: Tracker::of(&output),
                         output: output.clone(),
                         picture,
                         size: buffer_size(display),

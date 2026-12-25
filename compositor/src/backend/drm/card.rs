@@ -7,7 +7,7 @@ use smithay::{
             compositor::{FrameError, FrameFlags, PrimaryPlaneElement, RenderFrameError},
             output::DrmOutputRenderElements,
         },
-        renderer::{Color32F, damage::OutputDamageTracker, element::RenderElementStates},
+        renderer::{Color32F, element::RenderElementStates},
     },
     output::{Output, PhysicalProperties},
     reexports::{
@@ -29,6 +29,7 @@ use crate::{
     displays::configure,
     scene::Element,
     state::State,
+    steady::{Pointer, Tracker},
 };
 use doma_screens::protocol::Display;
 
@@ -70,7 +71,7 @@ pub(super) struct Lit<W: Way> {
     pub crtc: crtc::Handle,
     pub placed: Placed,
     /// Only counts what changed.
-    tracker: OutputDamageTracker,
+    tracker: Tracker,
     pub rhythm: Rhythm,
     /// The tick that is held back.
     pub held: Option<RegistrationToken>,
@@ -304,7 +305,7 @@ impl<W: Way> Card<W> {
             surface,
             crtc,
             placed,
-            tracker: OutputDamageTracker::from_output(output),
+            tracker: Tracker::of(output),
             rhythm: Rhythm::default(),
             held: None,
         });
@@ -331,6 +332,11 @@ impl<W: Way> Card<W> {
         let renderer: &mut W::Renderer<'_> = std::borrow::BorrowMut::borrow_mut(&mut renderer);
         let elements: Vec<Element<W::Renderer<'_>>> =
             state.elements(renderer, &crate::scene::View::of(output));
+        let pointer = match W::FLAGS.contains(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT) {
+            true => Pointer::Apart,
+            false => Pointer::InPicture,
+        };
+        let elements = lit.tracker.steady.place(elements, output, pointer);
         let behind = state.backdrop();
         match frame::<W>(lit, renderer, &elements, behind) {
             Ok(drawing) => Ok(drawing),
@@ -391,7 +397,7 @@ fn frame<'a, W: Way>(
         tracing::debug!("A picture may show before it is done: {error}");
     }
     let damaged = result
-        .damage_from_age(&mut lit.tracker, 1, [])
+        .damage_from_age(&mut lit.tracker.damage, 1, [])
         .ok()
         .and_then(|(damage, _)| damage)
         .map_or(0, |damage| {

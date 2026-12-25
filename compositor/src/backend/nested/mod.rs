@@ -25,7 +25,6 @@ use std::{
 
 use doma_screens::protocol::Display;
 use smithay::{
-    backend::renderer::damage::OutputDamageTracker,
     output::{Output, PhysicalProperties, Subpixel},
     reexports::{
         calloop::{Interest, Mode, PostAction, generic::Generic},
@@ -48,6 +47,7 @@ use crate::{
     scene::View,
     seat::Input,
     state::State,
+    steady::Tracker,
 };
 
 /// How long the outer desktop may take to answer at the start.
@@ -58,7 +58,7 @@ struct Pane {
     window: Window,
     output: Output,
     paper: Paper,
-    tracker: OutputDamageTracker,
+    tracker: Tracker,
     /// Pixels of the outer display for each of its logical ones.
     scale: f64,
     /// The size that the outer desktop insisted on, in its logical pixels.
@@ -413,7 +413,7 @@ impl Nested {
         self.outer.grab(&mut window, true);
         Pane {
             paper: Paper::new(&self.engine, (display.width as i32, display.height as i32)),
-            tracker: OutputDamageTracker::from_output(&output),
+            tracker: Tracker::of(&output),
             output,
             window,
             scale: 1.0,
@@ -446,7 +446,7 @@ impl Backend for Nested {
             .unwrap_or_default();
         if pane.paper.size() != size {
             pane.paper = Paper::new(&self.engine, size);
-            pane.tracker = OutputDamageTracker::from_output(output);
+            pane.tracker = Tracker::of(output);
         }
         let drawn = pane.paper.draw(
             &mut self.engine,
