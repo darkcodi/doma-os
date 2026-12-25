@@ -50,6 +50,7 @@ mod visit;
 
 pub use cancel::Cancel;
 pub use error::{Error, Result};
+pub use git::standing_clock;
 pub use incoming::{FileChange, Got, Outcome, Place};
 pub use merge::{KeyHolder, NoKey, Side};
 pub use remote::Pushed;

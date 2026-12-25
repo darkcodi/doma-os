@@ -231,6 +231,9 @@ impl Looks {
 
 /// This moment, as the interface wants it.
 pub fn timestamp() -> String {
+    if let Some(time) = doma_history::standing_clock() {
+        return time;
+    }
     let now = jiff::ZonedDateTime::now();
     now.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
 }

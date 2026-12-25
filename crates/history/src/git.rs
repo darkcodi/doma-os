@@ -112,6 +112,15 @@ pub(crate) struct Call<'a> {
     cancel: Option<&'a Cancel>,
 }
 
+/// When it is on a virtual screen, whose clock stands still: `DOMA_CLOCK`. So pictures of History are the same every time.
+pub fn standing_clock() -> Option<String> {
+    std::env::var_os("DOMA_SCREEN")?;
+    let time = std::env::var("DOMA_CLOCK").ok()?;
+    // Git would refuse to work with anything that isn't a time.
+    let is_time = time.starts_with(|c: char| c.is_ascii_digit()) && time.contains('T');
+    is_time.then_some(time)
+}
+
 impl Git {
     pub(crate) fn new(program: &Path, work: &Path, dir: &Path) -> Git {
         Git {
@@ -143,6 +152,11 @@ impl Git {
             .env("GIT_WORK_TREE", &self.work)
             .current_dir(&self.work)
             .arg("--no-pager");
+        if let Some(time) = standing_clock() {
+            command
+                .env("GIT_AUTHOR_DATE", &time)
+                .env("GIT_COMMITTER_DATE", &time);
+        }
         for setting in SETTINGS {
             command.arg("-c").arg(setting);
         }
