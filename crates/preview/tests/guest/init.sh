@@ -39,13 +39,12 @@ echo "from root" > /home/me/root.txt
 echo x > /nix/store/new 2>/dev/null && echo "store: writable" >> /home/me/report
 echo x > /nix/store/aaa-system/init 2>/dev/null && echo "store: writable" >> /home/me/report
 
+# Somebody may press the button right after hearing that the system is ready, so it is watched before that.
+for place in /sys/class/input/event*; do
+  [ "$(cat "$place/device/name")" = "Power Button" ] && exec 4< "/dev/input/${place##*/}"
+done
+{ head -c 24 <&4 > /dev/null; echo o > /proc/sysrq-trigger; } &
 echo ready >&3
-(
-  for place in /sys/class/input/event*; do
-    [ "$(cat "$place/device/name")" = "Power Button" ] && head -c 24 "/dev/input/${place##*/}" > /dev/null
-  done
-  echo o > /proc/sysrq-trigger
-) &
 while read -r order <&3; do
   case $order in
     off) echo o > /proc/sysrq-trigger ;;

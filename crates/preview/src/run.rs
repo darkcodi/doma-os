@@ -49,6 +49,8 @@ pub struct Request<'a> {
     /// Entries among [`Yours::gone`] that the owner has seen and wants to go on with.
     pub seen: Vec<String>,
     /// Whose setup and files are in the home folder inside. Without one, it holds only the copy of the owner's files.
+    /// For a profile in a folder of this computer, the files are only there if it was resolved with
+    /// `Options { along: Some(true), .. }`.
     pub author: Option<&'a Snapshot>,
     pub options: Options,
 }
