@@ -300,6 +300,33 @@ mod places {
     }
 
     #[test]
+    fn a_bar_stays_away_from_a_window_that_fills_the_display() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        let mut bar = Part::connect(&session.shell_socket());
+        let corner = Anchor::Top | Anchor::Right;
+        bar.layer(
+            "deskbar",
+            Spot::new(Layer::Top, (120, 80)).at(corner),
+            GREEN,
+        );
+        app.window("Film", (300, 200), RED);
+        app.toplevel("Film").set_fullscreen(None);
+        app.roundtrip();
+        app.roundtrip();
+        assert_eq!(pixel(&session, 799, 0), RED);
+        // Its own dialog changes nothing about that, and another window does.
+        app.prepare_window("Dialog", (100, 100), BLUE);
+        let film = app.toplevel("Film").clone();
+        app.toplevel("Dialog").set_parent(Some(&film));
+        app.show_window("Dialog");
+        assert_eq!(pixel(&session, 400, 300), BLUE);
+        assert_eq!(pixel(&session, 799, 0), RED);
+        app.window("Other", (100, 100), WHITE);
+        assert_eq!(pixel(&session, 799, 0), GREEN);
+    }
+
+    #[test]
     fn a_zoomed_window_leaves_the_room_that_a_bar_keeps_free() {
         let session = start(&["800x600"]);
         let mut app = session.app();

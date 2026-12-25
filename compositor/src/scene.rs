@@ -4,8 +4,8 @@
 //! frame callbacks and the scale that surfaces are told all come from it.
 //!
 //! From the front: the cover, or else what is being dragged, the overlay layer, the top layer, windows with their popups and
-//! frames, the bottom layer and the background. The top layer goes away on a display whose front window fills the screen. The
-//! pointer is on top of it all.
+//! frames, the bottom layer and the background. The top layer goes away on a display that a window fills, also while a dialog
+//! of that window is open. The pointer is on top of it all.
 
 use std::time::Duration;
 
@@ -296,9 +296,7 @@ impl State {
             layers(output, Layer::Overlay, &mut items);
         }
         for output in &outputs {
-            let area = crate::displays::geometry(output);
-            let front = windows.iter().find(|shown| shown.whole.overlaps(area));
-            if front.is_none_or(|shown| shown.fullscreen.is_none()) {
+            if self.windows.wm.covering(&output.name()).is_none() {
                 layers(output, Layer::Top, &mut items);
             }
         }
