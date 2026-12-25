@@ -373,7 +373,7 @@ fn marked(row: &Row) -> View {
     for mark in &row.marks {
         words = words
             .plain(&row.name[at..mark.start])
-            .strong(&row.name[mark.clone()]);
+            .styled(&row.name[mark.clone()], Type::SearchMark);
         at = mark.end;
     }
     let name = rich("", words.plain(&row.name[at..]));
