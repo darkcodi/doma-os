@@ -326,7 +326,17 @@ impl App for AboutApp {
             _ => {}
         }
         if let Some(act) = self.act_for(&event) {
+            let question = |about: &About| {
+                let question = about.question()?;
+                Some((question.key, std::mem::discriminant(&question.topic)))
+            };
+            let before = question(&self.about);
             self.about.act(act);
+            let now = question(&self.about);
+            // It takes the window of the question before, and that may be anywhere below the one that was clicked.
+            if now.is_some() && now != before {
+                cx.raise(windows::QUESTION);
+            }
             self.carry(cx);
         }
     }
