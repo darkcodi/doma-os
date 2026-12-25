@@ -19,6 +19,25 @@ leave() {
 }
 trap leave EXIT
 
+# The system writes its accounts to the new root before anybody can sign in, so a disk without any room would lock its
+# owner out. That is why some is set aside while there is plenty. The start that needs it gives it up, and a later one
+# takes it back.
+make_room() {
+  local reserve=$top/persistent/doma/reserve blocks size free
+  [ -d "$top/persistent" ] || return 0
+  read -r blocks size < <(stat --file-system --format "%a %S" "$top") || return
+  free=$((blocks * size / 1024 / 1024))
+  if [ "$free" -lt 256 ] && [ -e "$reserve" ]; then
+    echo "The disk is full. Giving up the room that was set aside."
+    rm "$reserve" && btrfs filesystem sync "$top" || return
+  elif [ "$free" -gt 2048 ] && [ ! -e "$reserve" ]; then
+    mkdir -p "$top/persistent/doma" &&
+      rm -f "$reserve.new" &&
+      fallocate --length 512MiB "$reserve.new" &&
+      mv --no-copy "$reserve.new" "$reserve" || return
+  fi
+}
+
 replace() {
   [ -e "$top/old-roots" ] || btrfs --quiet subvolume create "$top/old-roots" || return
   if [ -e "$top/root.new" ]; then
@@ -42,6 +61,7 @@ replace() {
   mv --no-copy --no-target-directory "$top/root.new" "$top/root"
 }
 
+make_room || echo "No room could be set aside or given up." >&2
 if ! replace; then
   # Most likely the disk is full. With the root from before, the computer starts and its owner can make room. The folder
   # helper notices that this root was in use already.

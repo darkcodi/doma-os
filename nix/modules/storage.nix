@@ -80,6 +80,7 @@ in
             ExecStart = "/bin/doma-root-reset ${lib.escapeShellArg file-system}";
           };
         };
+      boot.initrd.systemd.extraBin.fallocate = "${pkgs.util-linux}/bin/fallocate";
       boot.initrd.systemd.extraBin.doma-root-reset = pkgs.writeScript "doma-root-reset" (
         "#!/bin/bash\n" + builtins.readFile ./root-reset.sh
       );
