@@ -131,7 +131,7 @@ impl Prompts {
                 short(wants.trim_end_matches('.'), LONGEST)
             ),
             changes,
-            program: format!("{}, process {}", short(&path, LONGEST), ask.pid),
+            program: format!("{path}, process {}", ask.pid),
             more: "This program isn't part of Doma. If you don't know why it asks, don't allow it.",
             can_allow: question.seen,
             behind: self.waiting.len() - 1,

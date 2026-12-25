@@ -1,0 +1,188 @@
+//! The profile service asks over a bus, and the owner clicks.
+
+use super::*;
+use doma_bus::types::Ask;
+use doma_bus::{ConfirmProxy, PROFILE};
+use doma_profile::{Activation, Difference};
+use doma_tray::fake_bus::TestBus;
+use std::sync::mpsc::{Receiver, channel};
+
+fn open(bus: &TestBus) -> Harness<Confirm> {
+    let address = bus.address().to_owned();
+    Harness::new(APP, move |start, cx| {
+        Confirm::on(Some(address.clone()), start, cx)
+    })
+}
+
+fn ask(program: &str, differences: usize) -> Ask {
+    let difference = |at: usize| Difference {
+        key: format!("services.number-{at}"),
+        text: match at {
+            0 => "Remote sign-in on".into(),
+            _ => format!("Service {at} on"),
+        },
+        activation: Activation::Rebuild,
+        sensitive: at == 0,
+        computers: Vec::new(),
+    };
+    Ask {
+        program: program.into(),
+        pid: 4711,
+        wants: "activate a new version".into(),
+        differences: (0..differences).map(difference).collect(),
+    }
+}
+
+/// Asks as the profile service would, all at once, and hands out the answers as they come.
+fn service(bus: &TestBus, asks: Vec<Ask>) -> Receiver<(usize, String)> {
+    let (say, said) = channel();
+    let address = bus.address().to_owned();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        runtime.expect("a runtime").block_on(async move {
+            let builder = zbus::connection::Builder::address(address.as_str()).name(PROFILE.bus);
+            let connection = builder.build().await.expect("a connection");
+            let mut asking = tokio::task::JoinSet::new();
+            for (at, ask) in asks.into_iter().enumerate() {
+                let proxy = ConfirmProxy::new(&connection).await.expect("a proxy");
+                let ask = serde_json::to_string(&ask).expect("JSON");
+                asking.spawn(async move {
+                    // The prompt may still be on its way to the bus.
+                    loop {
+                        match proxy.ask(&ask).await {
+                            Ok(answer) => return (at, answer),
+                            Err(_) => tokio::task::yield_now().await,
+                        }
+                    }
+                });
+            }
+            while let Some(Ok(answer)) = asking.join_next().await {
+                let _ = say.send(answer);
+            }
+        });
+    });
+    said
+}
+
+fn next(said: &Receiver<(usize, String)>) -> (usize, String) {
+    said.recv_timeout(Duration::from_secs(20))
+        .expect("an answer within 20 seconds")
+}
+
+fn picture(app: &mut Harness<Confirm>, name: &str) {
+    if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
+        let file = std::path::Path::new(&folder).join(format!("{name}.png"));
+        app.save_picture(&file).expect("a picture");
+    }
+}
+
+fn shows(app: &mut Harness<Confirm>) {
+    app.wait_until("a question", |app| app.has("confirm.text"));
+}
+
+#[test]
+fn a_click_that_is_meant_allows_it() {
+    let bus = TestBus::start();
+    let mut app = open(&bus);
+    assert!(app.windows().is_empty(), "nobody asks, so nothing shows");
+    let said = service(&bus, vec![ask("/home/ana/bin/backup-tool", 3)]);
+    shows(&mut app);
+    assert_eq!(
+        app.node("confirm.text").name,
+        "backup-tool wants to activate a new version."
+    );
+    assert!(
+        app.node("confirm.allow").disabled,
+        "it has only just appeared"
+    );
+    app.pass(LOOK_FIRST);
+    picture(&mut app, "confirm");
+    app.click("confirm.allow");
+    assert_eq!(next(&said).1, "yes");
+    assert!(app.windows().is_empty());
+}
+
+#[test]
+fn keys_that_were_meant_for_something_else_say_no_at_worst() {
+    let bus = TestBus::start();
+    let mut app = open(&bus);
+    for key in ["Return", "Space", "Escape"] {
+        let said = service(&bus, vec![ask("tool", 0)]);
+        shows(&mut app);
+        app.press(key);
+        assert_eq!(next(&said).1, "no", "{key}");
+        app.wait_until("the end of the question", |app| app.windows().is_empty());
+    }
+}
+
+#[test]
+fn closing_the_window_says_no() {
+    let bus = TestBus::start();
+    let mut app = open(&bus);
+    let said = service(&bus, vec![ask("tool", 1)]);
+    shows(&mut app);
+    app.pass(LOOK_FIRST);
+    let window = app.active_window().to_owned();
+    app.close(&window);
+    assert_eq!(next(&said).1, "no");
+}
+
+#[test]
+fn one_question_after_the_other_each_in_its_own_window() {
+    let bus = TestBus::start();
+    let mut app = open(&bus);
+    let said = service(&bus, vec![ask("one", 0), ask("two", 0)]);
+    app.wait_until("both questions", |app| app.has("confirm.behind"));
+    let first = app.active_window().to_owned();
+    app.pass(LOOK_FIRST);
+    app.click("confirm.allow");
+    assert_eq!(next(&said).1, "yes");
+    assert_ne!(app.active_window(), first);
+    assert!(
+        app.node("confirm.allow").disabled,
+        "the second half of a double-click hits nothing"
+    );
+    app.click("confirm.deny");
+    assert_eq!(next(&said).1, "no");
+}
+
+#[test]
+fn it_ends_when_nobody_needs_it() {
+    let bus = TestBus::start();
+    let mut app = open(&bus);
+    app.pass(STAY / 2);
+    let said = service(&bus, vec![ask("tool", 0)]);
+    shows(&mut app);
+    app.pass(STAY * 10);
+    assert!(!app.has_quit(), "the owner may take their time");
+    app.click("confirm.deny");
+    next(&said);
+    app.pass(STAY / 2);
+    assert!(!app.has_quit());
+    app.pass(STAY);
+    assert!(app.has_quit());
+}
+
+#[test]
+fn a_long_list_scrolls_and_leaves_the_buttons_in_sight() {
+    let bus = TestBus::start();
+    let mut app = open(&bus);
+    let _said = service(
+        &bus,
+        vec![ask(
+            &format!("/home/ana/{}/tool", "very-long-name/".repeat(20)),
+            200,
+        )],
+    );
+    shows(&mut app);
+    app.pass(LOOK_FIRST);
+    let (_, height) = app.size_of(&app.active_window().to_owned());
+    assert!(height < 400.0, "{height}");
+    assert_eq!(
+        app.node("confirm.changes").children[0].name,
+        "Remote sign-in on"
+    );
+    picture(&mut app, "confirm-long");
+}
