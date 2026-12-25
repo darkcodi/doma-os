@@ -199,6 +199,14 @@ impl Session {
             .expect("the kernel counts")
     }
 
+    /// How long its thread has been at work since it exists, in nanoseconds.
+    pub fn processor(&self) -> u64 {
+        std::fs::read_to_string(format!("/proc/self/task/{}/schedstat", self.tid))
+            .ok()
+            .and_then(|text| text.split_whitespace().next()?.parse().ok())
+            .expect("the kernel counts")
+    }
+
     /// What a display shows, drawn again. Without the pointer.
     pub fn picture(&self, display: &str) -> Picture {
         let name = display.to_owned();
