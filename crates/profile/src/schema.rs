@@ -810,9 +810,7 @@ impl Format {
             }
             // A colon separates the fields of /etc/passwd.
             Format::PersonName => text.chars().count() <= 80 && !text.contains(':'),
-            Format::Locale => {
-                text.starts_with(|c: char| c.is_ascii_alphabetic()) && only(text, "_.@-")
-            }
+            Format::Locale => is_locale(text),
             Format::Keyboard => {
                 text.starts_with(|c: char| c.is_ascii_alphabetic()) && only(text, "_-,()+")
             }
@@ -896,6 +894,34 @@ fn is_cache_key(text: &str) -> bool {
             && key.len() == 44
             && key.strip_suffix('=').is_some_and(|k| only(k, "+/"))
     })
+}
+
+/// `en_US.UTF-8`, `de_AT@euro` or `C.UTF-8`: a language, a country, an encoding and a variant. A name such as `german` or
+/// `en-US` would only fail much later, when the system is built.
+fn is_locale(text: &str) -> bool {
+    let (text, variant) = match text.split_once('@') {
+        Some((text, variant)) => (text, Some(variant)),
+        None => (text, None),
+    };
+    let (text, encoding) = match text.split_once('.') {
+        Some((text, encoding)) => (text, Some(encoding)),
+        None => (text, None),
+    };
+    let (language, country) = match text.split_once('_') {
+        Some((language, country)) => (language, Some(country)),
+        None => (text, None),
+    };
+    let is_language =
+        (2..=3).contains(&language.len()) && language.bytes().all(|b| b.is_ascii_lowercase());
+    let is_country = |c: &str| {
+        c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase())
+            || c.len() == 3 && c.bytes().all(|b| b.is_ascii_digit())
+    };
+    let is_name = |text: &str| !text.is_empty() && only(text, "-");
+    (is_language && country.is_none_or(is_country)
+        || country.is_none() && matches!(language, "C" | "POSIX"))
+        && encoding.is_none_or(is_name)
+        && variant.is_none_or(is_name)
 }
 
 /// What Git understands, without the forms that run a program (`ext::`) or look like an option.
@@ -1294,6 +1320,11 @@ mod tests {
             (PersonName, "Zoë O'Neil, Jr."),
             (Locale, "en_US.UTF-8"),
             (Locale, "de_DE@euro"),
+            (Locale, "zh_CN.GB18030"),
+            (Locale, "sr_RS.UTF-8@latin"),
+            (Locale, "eo.UTF-8"),
+            (Locale, "C.UTF-8"),
+            (Locale, "C"),
             (Keyboard, "us(intl)"),
             (TimeZone, "UTC"),
             (TimeZone, "America/Argentina/Buenos_Aires"),
@@ -1351,6 +1382,12 @@ mod tests {
             (LoginName, "a23456789012345678901234567890123"),
             (PersonName, "a:0:0"),
             (Locale, "en US"),
+            (Locale, "en-US"),
+            (Locale, "klingon"),
+            (Locale, "en_us.UTF-8"),
+            (Locale, "en_US."),
+            (Locale, "en_US.UTF-8@"),
+            (Locale, "c"),
             (Keyboard, "us\""),
             (TimeZone, "../../etc/passwd"),
             (TimeZone, "/etc/passwd"),
