@@ -1,0 +1,714 @@
+//! Which computers can read the secrets: letting one in, removing one, and the recovery key.
+
+use crate::cipher::{self, Closed};
+use crate::content::{Copy, copy};
+use crate::disk::{Found, Over};
+use crate::key::{self, Own, Public, Role};
+use crate::keys::{Entry, Keys, check_computer};
+use crate::place::Place;
+use crate::trust::{self, Belief, Doubt, Memory};
+use crate::{Error, Reason, RecoveryKey, Result, Secrets};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::{BufReader, Seek};
+use std::os::unix::fs::MetadataExt;
+use std::sync::OnceLock;
+
+/// Whether this computer can read the secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum Access {
+    /// This profile has no recovery key yet, and therefore no secrets. See [`Secrets::set_up`].
+    NotSetUp,
+    /// It can.
+    Allowed {
+        /// The name it has on the list.
+        computer: String,
+    },
+    /// It has asked. Another computer has to allow it, and shows the same code.
+    Asking { computer: String, code: String },
+    /// It hasn't asked yet.
+    NotAsked,
+    /// It could once, and was removed. It can ask again, and gets a new key for that.
+    Removed,
+}
+
+/// A computer that asks to read the secrets, or one on the list that this computer doesn't trust.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Asking {
+    pub computer: String,
+    /// The same on both screens, such as `4821 0937 5512`. Derived from the public keys, so a swapped key shows another
+    /// code.
+    pub code: String,
+    /// The age key.
+    pub public_key: String,
+    /// The key that checks its signatures. Covered by the code as well.
+    pub signer: String,
+    pub reason: Reason,
+}
+
+/// What encrypting again has done. The paths are relative to the root of the repository, and
+/// [`describe`](crate::describe) turns them into words.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Renewed {
+    /// Encrypted again, for exactly the computers that should have them now.
+    pub renewed: Vec<String>,
+    /// Should be encrypted again, but this computer can't open them. The computer they are for can do it, or the
+    /// recovery key.
+    pub locked: Vec<String>,
+    /// Can't be opened by anybody.
+    pub damaged: Vec<String>,
+}
+
+/// The list as it is now, and what this computer believes of it.
+pub(crate) struct Book {
+    pub keys: Keys,
+    pub belief: Belief,
+}
+
+/// How a secret compares with the list.
+enum State {
+    /// Encrypted for the right computers, or none of Doma's business.
+    Fine,
+    Damaged,
+    Outdated {
+        file: File,
+        /// Who can read it now, by fingerprint. Empty if the file doesn't say.
+        readers: BTreeSet<String>,
+        wanted: Vec<Public>,
+    },
+}
+
+impl Secrets {
+    /// Reads the list again. Nothing is remembered between two calls, because the file can change at any time.
+    pub(crate) fn book(&self) -> Result<Book> {
+        let keys = Keys::load(&self.root)?;
+        let memory = Memory::load(&self.state, &self.memory_name)?;
+        let belief = trust::judge(&keys, &memory, &self.me.public);
+        // For a computer that isn't one of the readers, the list says nothing about whom to trust.
+        if belief.allowed {
+            self.remember(belief.memory())?;
+        }
+        Ok(Book { keys, belief })
+    }
+
+    /// Why nothing works without a list. There may be secrets that it was for.
+    fn no_list(&self) -> Result<Error> {
+        Ok(if self.paths()?.is_empty() {
+            Error::NotSetUp
+        } else {
+            Error::Other(
+                "secrets/keys.toml is missing, although there are secrets. Bring back an earlier version of it."
+                    .into(),
+            )
+        })
+    }
+
+    fn remember(&self, mut memory: Memory) -> Result<()> {
+        // Whether this computer itself is on the list is for the list to say. Otherwise a line that somebody added by
+        // mistake would lock it out for good, even after the line is gone again.
+        memory.removed.remove(&self.me.public.fingerprint());
+        memory.save(&self.state, &self.memory_name)
+    }
+
+    /// The same, but only if this computer can read the secrets. `what` is what the owner wants to open.
+    pub(crate) fn allowed(&self, what: &str) -> Result<Book> {
+        let book = self.book()?;
+        if book.belief.allowed {
+            Ok(book)
+        } else if book.keys.is_empty() {
+            Err(self.no_list()?)
+        } else {
+            Err(Error::NotAllowed(what.to_owned()))
+        }
+    }
+
+    fn save(&self, keys: &Keys, belief: &Belief) -> Result<()> {
+        // What this computer believes goes first. If the power fails in between, the list in the repository is the old
+        // one, and an entry that is missing there is simply not used.
+        self.remember(belief.memory())?;
+        keys.save(&self.root)
+    }
+
+    /// Whether this computer can read the secrets, and what to show if it can't.
+    pub fn access(&self) -> Result<Access> {
+        let book = self.book()?;
+        let me = &self.me.public;
+        if let Some(name) = self.name(&book.belief) {
+            return Ok(Access::Allowed { computer: name });
+        }
+        if book.keys.is_empty() {
+            return Ok(Access::NotSetUp);
+        }
+        if book.belief.is_removed(me) {
+            return Ok(Access::Removed);
+        }
+        Ok(match book.keys.asking.iter().find(|(_, e)| e.is(me)) {
+            Some((name, _)) => Access::Asking {
+                computer: name.clone(),
+                code: self.code().to_owned(),
+            },
+            None => Access::NotAsked,
+        })
+    }
+
+    /// The name of this computer on the list.
+    pub(crate) fn name(&self, belief: &Belief) -> Option<String> {
+        belief
+            .computers
+            .iter()
+            .find(|(_, public)| **public == self.me.public)
+            .map(|(name, _)| name.clone())
+    }
+
+    /// The names of the computers that can read the secrets, as far as this one can tell.
+    pub fn computers(&self) -> Result<Vec<String>> {
+        Ok(self.book()?.belief.computers.into_keys().collect())
+    }
+
+    /// Things about `secrets/keys.toml` that the owner should know, in full sentences.
+    pub fn notices(&self) -> Result<Vec<String>> {
+        let Book { keys, belief } = self.book()?;
+        let mut notices = Vec::new();
+        if keys.is_empty()
+            && let error @ Error::Other(_) = self.no_list()?
+        {
+            notices.push(error.to_string());
+        } else if belief.recovery_replaced {
+            notices.push(
+                "secrets/keys.toml doesn't name your recovery key any more. Somebody else may have changed the file. \
+                 Doma goes on using the right key."
+                    .into(),
+            );
+        }
+        for name in belief.unreadable {
+            notices.push(format!(
+                "secrets/keys.toml has an entry that can't be read: {}. Doma ignores it.",
+                name.escape_debug()
+            ));
+        }
+        Ok(notices)
+    }
+
+    /// Starts to use secrets in this profile. `recovery` opens all of them, and Doma forgets it afterwards.
+    ///
+    /// Do this once per profile, after the owner has written the key down and typed it back.
+    pub fn set_up(&self, computer: &str, recovery: &RecoveryKey) -> Result<Renewed> {
+        check_computer(computer)?;
+        let mut keys = Keys::load(&self.root)?;
+        if !keys.is_empty() {
+            return Err(Error::AlreadySetUp);
+        }
+        let mut entry = Entry::new(&recovery.0.public);
+        entry
+            .proofs
+            .insert(recovery.0.vouch(Role::Recovery, "", &recovery.0.public));
+        keys.recovery = Some(entry);
+        self.let_in(&mut keys, computer, &self.me.public, &recovery.0);
+        keys.asking.retain(|_, entry| !entry.is(&self.me.public));
+        keys.removed.remove(&self.me.public.fingerprint());
+        // Whoever was trusted in another repository doesn't matter in this one.
+        let belief = trust::judge(&keys, &Memory::default(), &self.me.public);
+        self.change(keys, belief, &[&self.me])
+    }
+
+    /// Asks to be let in. The result has the code for this screen. Commit and push `secrets/keys.toml` afterwards, so
+    /// that the other computers see it.
+    ///
+    /// A computer that was removed gets a new key first. Somebody may have copied the old one.
+    pub fn ask(&mut self, computer: &str) -> Result<Asking> {
+        check_computer(computer)?;
+        let Book { mut keys, belief } = self.book()?;
+        if keys.is_empty() {
+            return Err(self.no_list()?);
+        }
+        if belief.allowed {
+            return Err(Error::Other(
+                "This computer can already read your secrets.".into(),
+            ));
+        }
+        if belief.is_removed(&self.me.public) {
+            self.renew_key()?;
+        }
+        // It will trust whoever lets it in, and only remembers whom not to trust.
+        self.remember(Memory {
+            removed: Memory::load(&self.state, &self.memory_name)?.removed,
+            ..Memory::default()
+        })?;
+        let me = &self.me.public;
+        keys.asking.retain(|_, entry| !entry.is(me));
+        keys.asking.insert(computer.to_owned(), Entry::new(me));
+        keys.save(&self.root)?;
+        Ok(Asking {
+            computer: computer.to_owned(),
+            code: self.code().to_owned(),
+            public_key: me.key.clone(),
+            signer: me.signer.clone(),
+            reason: Reason::New,
+        })
+    }
+
+    fn renew_key(&mut self) -> Result<()> {
+        let new = Own::generate();
+        key::write(&self.key_path, &new, Over::Anything)?;
+        self.me = new;
+        self.my_code = OnceLock::new();
+        Ok(())
+    }
+
+    /// The code of this computer, which stays the same for as long as its key does.
+    fn code(&self) -> &str {
+        self.my_code.get_or_init(|| self.me.public.code())
+    }
+
+    /// The computers that wait for an answer, with their codes. Empty while this computer can't read the secrets itself.
+    ///
+    /// Each code takes a noticeable moment, on purpose. Don't call this while something waits for it.
+    pub fn asking(&self) -> Result<Vec<Asking>> {
+        let book = self.book()?;
+        if !book.belief.allowed {
+            return Ok(Vec::new());
+        }
+        Ok(book
+            .belief
+            .doubts
+            .iter()
+            .map(|doubt| Asking {
+                computer: doubt.computer.clone(),
+                code: doubt.public.code(),
+                public_key: doubt.public.key.clone(),
+                signer: doubt.public.signer.clone(),
+                reason: doubt.reason,
+            })
+            .collect())
+    }
+
+    /// The request the owner has looked at, if it is still the same.
+    fn find<'a>(&self, belief: &'a Belief, asking: &Asking) -> Result<&'a Doubt> {
+        belief
+            .doubts
+            .iter()
+            .find(|doubt| {
+                doubt.computer == asking.computer
+                    && doubt.public.key == asking.public_key
+                    && doubt.public.signer == asking.signer
+                    && doubt.public.code() == asking.code
+            })
+            .ok_or_else(|| {
+                if belief.doubts.iter().any(|d| d.computer == asking.computer) {
+                    Error::KeyChanged(asking.computer.clone())
+                } else {
+                    Error::Other(format!(
+                        "{} doesn't ask to read your secrets any more.",
+                        asking.computer
+                    ))
+                }
+            })
+    }
+
+    /// Lets a computer in, after the owner has compared the code on both screens. Encrypts everything it should have
+    /// again, for this computer too.
+    ///
+    /// Takes the request that was on the screen. If its key has changed since, nothing happens.
+    pub fn allow(&self, asking: &Asking) -> Result<Renewed> {
+        let Book {
+            mut keys,
+            mut belief,
+        } = self.allowed("your secrets")?;
+        let public = self.find(&belief, asking)?.public.clone();
+        let name = asking.computer.as_str();
+        if self.name(&belief).as_deref() == Some(name) {
+            return Err(Error::Other(format!(
+                "This computer is called {name} too. Give one of them another name first."
+            )));
+        }
+        for old in [
+            belief.computers.get(name).cloned(),
+            keys.computers.get(name).and_then(Entry::public),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|old| *old != public)
+        {
+            keys.removed.insert(old.fingerprint());
+            belief.removed.insert(old.fingerprint());
+        }
+        // The owner has the last word, also about a computer that was removed once.
+        keys.removed.remove(&public.fingerprint());
+        belief.removed.remove(&public.fingerprint());
+
+        self.let_in(&mut keys, name, &public, &self.me);
+        keys.asking
+            .retain(|other, entry| other != name && !entry.is(&public));
+        // One key, one name.
+        belief.computers.retain(|_, known| *known != public);
+        belief.computers.insert(name.to_owned(), public);
+        self.change(keys, belief, &[&self.me])
+    }
+
+    /// Turns a computer away. The key is never asked about again.
+    pub fn decline(&self, asking: &Asking) -> Result<Renewed> {
+        let Book {
+            mut keys,
+            mut belief,
+        } = self.allowed("your secrets")?;
+        let doubt = self.find(&belief, asking)?.clone();
+        keys.asking.retain(|_, entry| !entry.is(&doubt.public));
+        keys.computers.retain(|_, entry| !entry.is(&doubt.public));
+        // Somebody may have put this entry in the place of a good one. Put that back.
+        for (name, right) in &belief.computers {
+            if !keys.computers.contains_key(name) {
+                self.let_in(&mut keys, name, right, &self.me);
+            }
+        }
+        // The good one can have the same key, if only its name was changed.
+        if !belief
+            .computers
+            .values()
+            .any(|known| *known == doubt.public)
+        {
+            keys.removed.insert(doubt.public.fingerprint());
+            belief.removed.insert(doubt.public.fingerprint());
+        }
+        self.change(keys, belief, &[&self.me])
+    }
+
+    /// Takes a computer off the list and encrypts everything again without it. A computer that isn't on the list is fine
+    /// too.
+    ///
+    /// Tell the owner what it could read, which is in `renewed`. If the computer was lost or stolen, those passwords
+    /// have to be changed. If another one asks under the same name, such as its replacement, it goes on asking.
+    pub fn remove_computer(&self, computer: &str) -> Result<Renewed> {
+        let Book {
+            mut keys,
+            mut belief,
+        } = self.allowed("your secrets")?;
+        let listed = keys.computers.remove(computer);
+        let known = belief.computers.remove(computer);
+        for public in listed
+            .and_then(|entry| entry.public())
+            .into_iter()
+            .chain(known)
+        {
+            // Unless the same key is there under another name as well.
+            if !belief.computers.values().any(|other| *other == public) {
+                keys.removed.insert(public.fingerprint());
+                belief.removed.insert(public.fingerprint());
+            }
+        }
+        belief.doubts.retain(|doubt| doubt.computer != computer);
+        belief.allowed = self.name(&belief).is_some();
+        self.change(keys, belief, &[&self.me])
+    }
+
+    /// Gives a computer another name. Its folder under `hosts/` is renamed by whoever edits the profile.
+    pub fn rename_computer(&self, from: &str, to: &str) -> Result<()> {
+        check_computer(to)?;
+        let Book {
+            mut keys,
+            mut belief,
+        } = self.allowed("your secrets")?;
+        if from == to {
+            return Ok(());
+        }
+        if belief.computers.contains_key(to) || keys.computers.contains_key(to) {
+            return Err(Error::Other(format!(
+                "There is a computer called {to} already."
+            )));
+        }
+        let Some(public) = belief.computers.remove(from) else {
+            // It has no key, so there is nothing to rename here.
+            return Ok(());
+        };
+        keys.computers.remove(from);
+        self.let_in(&mut keys, to, &public, &self.me);
+        belief.computers.insert(to.to_owned(), public);
+        trust::vouch_for_all(&mut keys, &belief, &self.me);
+        self.save(&keys, &belief)
+    }
+
+    /// Lets this computer in with the recovery key, without any other computer. Also opens what
+    /// [`refresh`](Secrets::refresh) calls locked. If there is a computer with this name already, this one takes its
+    /// place, as after a new installation.
+    ///
+    /// The computers that the recovery key can't vouch for show up in [`asking`](Secrets::asking) afterwards. They
+    /// keep what they can read already, and get nothing new before the owner allows them.
+    pub fn recover(&mut self, computer: &str, recovery: &RecoveryKey) -> Result<Renewed> {
+        check_computer(computer)?;
+        let Book { mut keys, belief } = self.book()?;
+        let Some(listed) = &keys.recovery else {
+            return Err(self.no_list()?);
+        };
+        let recovery = &recovery.0;
+        if !listed.is(&recovery.public) {
+            return Err(if self.opens_something(recovery)? {
+                Error::Other(
+                    "This key opens your secrets, but secrets/keys.toml names another one. Somebody may have changed \
+                     that file. Bring back an earlier version of it."
+                        .into(),
+                )
+            } else {
+                Error::WrongRecoveryKey
+            });
+        }
+        if belief.is_removed(&self.me.public) {
+            self.renew_key()?;
+        }
+        let me = self.me.public.clone();
+        let already = self.name(&belief);
+        let name = already.as_deref().unwrap_or(computer);
+        if let Some(old) = keys.computers.get(name).and_then(Entry::public)
+            && old != me
+        {
+            keys.removed.insert(old.fingerprint());
+        }
+        self.let_in(&mut keys, name, &me, recovery);
+        keys.asking.retain(|_, entry| !entry.is(&me));
+
+        // The right words are proof enough that this is the owner's recovery key. Everything else follows from it.
+        let mut memory = if belief.allowed {
+            belief.memory()
+        } else {
+            Memory::default()
+        };
+        memory.removed = belief.removed.union(&keys.removed).cloned().collect();
+        memory.recovery = Some(Entry::new(&recovery.public));
+        let belief = trust::judge(&keys, &memory, &me);
+        self.change(keys, belief, &[&self.me, recovery])
+    }
+
+    /// Whether a key opens any secret there is.
+    fn opens_something(&self, key: &Own) -> Result<bool> {
+        for path in self.paths()? {
+            if let Found::File(file) = self.root.look(&path)?
+                && cipher::open(&[key], BufReader::new(file)).is_ok()
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Replaces the recovery key, because the old one was lost or seen by somebody. The old one opens nothing any more,
+    /// apart from what is in older commits.
+    pub fn change_recovery_key(&self, recovery: &RecoveryKey) -> Result<Renewed> {
+        let Book {
+            mut keys,
+            mut belief,
+        } = self.allowed("your secrets")?;
+        let new = &recovery.0.public;
+        for old in [
+            belief.recovery.clone(),
+            keys.recovery.as_ref().and_then(Entry::public),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|old| old != new)
+        {
+            keys.removed.insert(old.fingerprint());
+            belief.removed.insert(old.fingerprint());
+        }
+        belief.recovery = Some(new.clone());
+        belief.recovery_replaced = true;
+        self.change(keys, belief, &[&self.me])
+    }
+
+    /// Encrypts again whatever isn't encrypted for exactly the computers that should have it.
+    ///
+    /// Call it at every start and after **Get changes**. It finishes what a power cut has interrupted, and takes care of
+    /// secrets that another computer has encrypted before it knew about a new one. It changes nothing if there is
+    /// nothing to do. Before this computer was let in, it fails with [`Error::NotAllowed`], and in a profile without
+    /// secrets with [`Error::NotSetUp`].
+    pub fn refresh(&self) -> Result<Renewed> {
+        let Book { keys, belief } = self.allowed("your secrets")?;
+        self.finish(keys, belief, &[&self.me])
+    }
+
+    /// The secrets that [`refresh`](Secrets::refresh) would encrypt again. Commit only when this is empty: otherwise a
+    /// computer that should be able to read them can't, or one that shouldn't still can.
+    pub fn unfinished(&self) -> Result<Vec<String>> {
+        let book = self.allowed("your secrets")?;
+        let mine = self.me.public.fingerprint();
+        let mut unfinished = Vec::new();
+        for path in self.paths()? {
+            if let State::Outdated { file, readers, .. } = self.state(&path, &book.belief)?
+                && (readers.contains(&mine)
+                    || cipher::open(&[&self.me], BufReader::new(file)).is_ok())
+            {
+                unfinished.push(path);
+            }
+        }
+        Ok(unfinished)
+    }
+
+    fn let_in(&self, keys: &mut Keys, name: &str, public: &Public, by: &Own) {
+        let mut entry = match keys.computers.remove(name) {
+            Some(old) if old.is(public) => old,
+            _ => Entry::new(public),
+        };
+        entry.proofs.insert(by.vouch(Role::Computer, name, public));
+        keys.computers.insert(name.to_owned(), entry);
+    }
+
+    /// Finishes a change to the list. Signs whatever a computer that trusts only this one couldn't check otherwise.
+    fn change(&self, mut keys: Keys, belief: Belief, with: &[&Own]) -> Result<Renewed> {
+        if belief.allowed {
+            trust::vouch_for_all(&mut keys, &belief, &self.me);
+        }
+        self.finish(keys, belief, with)
+    }
+
+    /// Writes the list and then brings every secret in line with it. In this order, because what is left over after a
+    /// power cut can be told from the list.
+    fn finish(&self, mut keys: Keys, belief: Belief, with: &[&Own]) -> Result<Renewed> {
+        if belief.recovery_replaced
+            && let Some(right) = &belief.recovery
+        {
+            let mut entry = Entry::new(right);
+            entry
+                .proofs
+                .insert(self.me.vouch(Role::Recovery, "", right));
+            keys.recovery = Some(entry);
+            keys.removed.remove(&right.fingerprint());
+        }
+        self.save(&keys, &belief)?;
+
+        let mut done = Renewed::default();
+        self.sweep()?;
+        for path in self.paths()? {
+            let (file, wanted) = match self.state(&path, &belief)? {
+                State::Fine => continue,
+                State::Damaged => {
+                    done.damaged.push(path);
+                    continue;
+                }
+                State::Outdated { file, wanted, .. } => (file, wanted),
+            };
+            match self.encrypt_again(&path, file, &wanted, with)? {
+                Ok(()) => done.renewed.push(path),
+                Err(Closed::ForOthers) => done.locked.push(path),
+                Err(Closed::Damaged) => done.damaged.push(path),
+            }
+        }
+        Ok(done)
+    }
+
+    fn state(&self, path: &str, belief: &Belief) -> Result<State> {
+        let Some(place) = Place::parse(path) else {
+            return Ok(State::Fine);
+        };
+        let Found::File(mut file) = self.root.look(path)? else {
+            return Ok(State::Fine);
+        };
+        let Ok(readers) = cipher::readers(BufReader::new(&file)) else {
+            return Ok(State::Damaged);
+        };
+        let Some(mut wanted) = belief.readers(place.computer.as_deref()) else {
+            // For a computer that isn't on the list, or not any more. Encrypting it for the recovery key alone would
+            // take it away from its only reader.
+            return Ok(State::Fine);
+        };
+        // Whoever can read this very content already may go on doing so while the owner thinks about it. Otherwise using
+        // the recovery key once would lock out the other computers.
+        for doubt in &belief.doubts {
+            let here = place.computer.as_ref().is_none_or(|c| *c == doubt.computer);
+            if here
+                && !doubt.asks
+                && !belief.is_removed(&doubt.public)
+                && readers.contains(&doubt.public.fingerprint())
+                && !wanted.contains(&doubt.public)
+            {
+                wanted.push(doubt.public.clone());
+            }
+        }
+        if readers == cipher::fingerprints(&wanted.iter().collect::<Vec<_>>()) {
+            return Ok(State::Fine);
+        }
+        file.rewind()
+            .map_err(|e| Error::io(&self.root.path_of(path), e))?;
+        Ok(State::Outdated {
+            file,
+            readers,
+            wanted,
+        })
+    }
+
+    /// The new file takes the place of the old one in one step, and only once the old one was read to its end.
+    fn encrypt_again(
+        &self,
+        path: &str,
+        file: File,
+        readers: &[Public],
+        with: &[&Own],
+    ) -> Result<Result<(), Closed>> {
+        let failed = |e| Error::io(&self.root.path_of(path), e);
+        let mode = file.metadata().map_err(failed)?.mode();
+        let mut content = match cipher::open(with, BufReader::new(file)) {
+            Ok(content) => content,
+            Err(closed) => return Ok(Err(closed)),
+        };
+        let draft = self.root.draft(path, 0o644 | (mode & 0o111), 0o755)?;
+        let mut output =
+            cipher::encrypt(&readers.iter().collect::<Vec<_>>(), draft).map_err(failed)?;
+        match copy(&mut content, &mut output) {
+            Ok(_) => {}
+            Err(Copy::Reading(_)) => return Ok(Err(Closed::Damaged)),
+            Err(Copy::Writing(e)) => return Err(failed(e)),
+        }
+        output.finish().map_err(failed)?.place(Over::Anything)?;
+        Ok(Ok(()))
+    }
+
+    /// Removes files that a crash left behind in the folders for secrets.
+    fn sweep(&self) -> Result<()> {
+        for folder in self.secret_folders()? {
+            for path in self.root.files(&folder)? {
+                let name = path.rsplit('/').next().unwrap_or_default();
+                if crate::is_leftover(name) {
+                    self.root.remove(&path, &folder)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `secrets`, and the same folder of each computer.
+    pub(crate) fn secret_folders(&self) -> Result<Vec<String>> {
+        let mut folders = vec!["secrets".to_owned()];
+        for computer in self.root.folders("hosts")? {
+            if check_computer(&computer).is_ok() {
+                folders.push(format!("hosts/{computer}/secrets"));
+            }
+        }
+        Ok(folders)
+    }
+
+    /// Every secret in the repository.
+    pub(crate) fn paths(&self) -> Result<Vec<String>> {
+        let mut paths = Vec::new();
+        for folder in self.secret_folders()? {
+            paths.extend(
+                self.root
+                    .files(&folder)?
+                    .into_iter()
+                    .filter(|path| Place::parse(path).is_some()),
+            );
+        }
+        Ok(paths)
+    }
+}
+
+impl Belief {
+    /// Who should be able to read a secret for this computer, or for all of them. `None` if the computer has no key.
+    pub fn readers(&self, computer: Option<&str>) -> Option<Vec<Public>> {
+        let mut readers: Vec<Public> = match computer {
+            Some(name) => vec![self.computers.get(name)?.clone()],
+            None => self.computers.values().cloned().collect(),
+        };
+        readers.push(self.recovery.clone()?);
+        Some(readers)
+    }
+}
