@@ -583,6 +583,11 @@ fn off_dims_the_list_and_on_looks_around_again() {
     system.hear(&mut page, asks);
     assert!(page.is_dimmed());
     assert_eq!(status(&page, "Atelier"), "Saved");
+    // The system can't see any network then, and the page doesn't say that they are out of range.
+    system.network("Atelier").in_range = false;
+    system.show(&mut page);
+    assert_eq!(status(&page, "Atelier"), "Saved");
+    assert_eq!(details(&page).text, Some("The password is saved."));
     assert_eq!(
         buttons(&page),
         [(FORGET, "Forget", true), (CONNECT, "Connect", false)]

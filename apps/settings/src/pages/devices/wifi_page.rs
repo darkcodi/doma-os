@@ -4,12 +4,13 @@ use std::sync::Arc;
 
 use doma_platform::Error;
 use doma_platform::network::{self, NetworkState, Security};
+use doma_toolkit::{Event, View, ViewCx};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::system::System;
 use super::wifi::{self, Ask, Link, Listed, Lock, Network, Seen, Wifi};
-use super::{Failure, Radio, Ticket};
+use super::{Failure, Radio, Ticket, view};
 use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Page, Watch};
 use crate::service::Fault;
@@ -182,7 +183,14 @@ impl Page for WifiPage {
                 self.model.gone(fault.text);
             }
             Msg::Seen(state) => self.take(state, cx),
-            Msg::Done(ticket, result) => self.act(cx, |wifi| wifi.done(ticket, result)),
+            Msg::Done(ticket, result) => {
+                let again = matches!(result, Err(Failure::WrongPassword(_)));
+                self.act(cx, |wifi| wifi.done(ticket, result));
+                // The field was gone while it was connecting.
+                if again && self.model.details().is_some_and(|details| details.password) {
+                    cx.focus(wifi::PASSWORD);
+                }
+            }
         }
     }
 
@@ -190,6 +198,19 @@ impl Page for WifiPage {
         ["on", "networks", "password", "password-in-repo"]
             .contains(&place)
             .then(|| format!("settings.wifi.{place}"))
+    }
+
+    fn view(&self, _: &Desk, cx: &ViewCx) -> View {
+        view::wifi::view(self, cx)
+    }
+
+    fn event(&mut self, event: &Event, _: &Desk, cx: &mut Cx<Msg>) {
+        view::wifi::event(self, event, cx);
+    }
+
+    fn row_of(&self, list: &str, name: &str, _: &Desk) -> Option<usize> {
+        let networks = list == wifi::NETWORKS;
+        networks.then(|| self.model.row_of(name)).flatten()
     }
 
     fn save(&self) -> Value {

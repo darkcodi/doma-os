@@ -5,6 +5,7 @@ use std::sync::Arc;
 use doma_platform::bluetooth::Bluetooth;
 use doma_platform::network::Network;
 use doma_profile::Display;
+use doma_toolkit::Picture;
 use zeroize::Zeroizing;
 
 use super::screens::Screens;
@@ -25,4 +26,7 @@ pub trait System: Send + Sync + 'static {
 
     /// The layout in the hardware settings of this computer, with screens that aren't plugged in now.
     fn saved_displays(&self) -> Answer<Vec<Display>>;
+
+    /// A small picture of a wallpaper, by its name in the profile, or of the one that every desktop starts with. Blocks.
+    fn wallpaper(&self, file: Option<&str>) -> Option<Arc<Picture>>;
 }

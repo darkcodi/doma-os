@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use doma_platform::bluetooth::{Bluetooth, FakeBluetooth};
 use doma_platform::network::{FakeNetwork, Network};
 use doma_profile::Display;
+use doma_toolkit::Picture;
 use zeroize::Zeroizing;
 
 use super::displays_page::Desktop;
@@ -20,6 +21,8 @@ pub struct Computer {
     pub bluetooth: Arc<FakeBluetooth>,
     /// `None` until a test starts one.
     pub desktop: Option<Arc<Desktop>>,
+    /// Instead of the desktop: screens without a socket.
+    pub screens: Option<Arc<dyn Screens>>,
     pub kept: Arc<Mutex<Kept>>,
 }
 
@@ -73,6 +76,9 @@ impl System for Computer {
     }
 
     fn screens(&self) -> Answer<Arc<dyn Screens>> {
+        if let Some(screens) = self.screens.clone() {
+            return Box::pin(async move { Ok(screens) });
+        }
         let socket = self.desktop.as_ref().map(|desktop| desktop.socket());
         Box::pin(async move { Compositor::connect_to(&socket.unwrap_or_default()) })
     }
@@ -85,5 +91,10 @@ impl System for Computer {
 
     fn saved_displays(&self) -> Answer<Vec<Display>> {
         self.answer(|kept| kept.displays.clone())
+    }
+
+    fn wallpaper(&self, _: Option<&str>) -> Option<Arc<Picture>> {
+        let look = doma_look::LookPlace::find();
+        look.wallpaper("default", 160, 100).map(Arc::new)
     }
 }

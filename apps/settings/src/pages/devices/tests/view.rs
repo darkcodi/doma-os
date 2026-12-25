@@ -1,0 +1,421 @@
+//! The pages as they look and as a person uses them: clicks and keys, through layout and hit test.
+//!
+//! With `DOMA_PICTURES` set to a folder, each state leaves a picture there to look at.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use doma_platform::network::Network as _;
+use doma_profile::Display;
+use doma_toolkit::{Harness, MouseButton};
+use tokio::sync::watch;
+
+use super::system::Computer;
+use crate::app::{APP, Settings as Window};
+use crate::page::AnyPage;
+use crate::pages::devices::Known;
+use crate::pages::devices::bluetooth_page::BluetoothPage;
+use crate::pages::devices::displays::{Mode, SECONDS, Screen, Seen};
+use crate::pages::devices::displays_page::DisplaysPage;
+use crate::pages::devices::screens::Screens;
+use crate::pages::devices::view::displays::LAYOUT;
+use crate::pages::devices::wifi_page::WifiPage;
+use crate::service::{Answer, Fault};
+use crate::testing::{Fake, NOW};
+use crate::words::Clock;
+
+/// The two screens of the mock, without a socket.
+struct Desk {
+    state: watch::Sender<Known<Seen>>,
+    before: Mutex<Option<Vec<Screen>>>,
+}
+
+impl Desk {
+    fn new() -> Arc<Desk> {
+        let screen = |name: &str, x, y, width, height, modes: &[(u32, u32, u32)]| Screen {
+            display: Display {
+                name: format!("Maker {name} 001"),
+                on: true,
+                x,
+                y,
+                width,
+                height,
+                refresh: modes[0].2,
+                scale: 1.0,
+                rotation: 0,
+            },
+            title: name.into(),
+            modes: modes
+                .iter()
+                .map(|&(width, height, refresh)| Mode {
+                    width,
+                    height,
+                    refresh,
+                })
+                .collect(),
+        };
+        let screens = vec![
+            screen(
+                "Studio 27",
+                0,
+                0,
+                2560,
+                1440,
+                &[
+                    (2560, 1440, 144_000),
+                    (2560, 1440, 60_000),
+                    (1920, 1200, 60_000),
+                    (1920, 1080, 60_000),
+                    (1280, 720, 60_000),
+                ],
+            ),
+            screen("Side 24", 2560, 140, 1920, 1200, &[(1920, 1200, 60_000)]),
+        ];
+        Arc::new(Desk {
+            state: watch::Sender::new(Known::Seen(Seen {
+                screens,
+                trial: None,
+            })),
+            before: Mutex::default(),
+        })
+    }
+
+    fn screens(&self) -> Vec<Screen> {
+        let state = self.state.borrow();
+        state.seen().expect("screens").screens.clone()
+    }
+
+    fn go_back_now(&self) {
+        if let Some(screens) = self.before.lock().expect("no panic").take() {
+            self.state.send_replace(Known::Seen(Seen {
+                screens,
+                trial: None,
+            }));
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Shared(Arc<Desk>);
+
+impl Screens for Shared {
+    fn state(&self) -> watch::Receiver<Known<Seen>> {
+        self.0.state.subscribe()
+    }
+
+    fn try_layout(&self, displays: Vec<Display>) -> Answer<()> {
+        let mut screens = self.0.screens();
+        let old = screens.clone();
+        self.0.before.lock().expect("no panic").get_or_insert(old);
+        for (screen, display) in screens.iter_mut().zip(displays) {
+            screen.display = display;
+        }
+        self.0.state.send_replace(Known::Seen(Seen {
+            screens,
+            trial: Some(SECONDS),
+        }));
+        Box::pin(async { Ok(()) })
+    }
+
+    fn keep(&self) -> Answer<()> {
+        let kept = self.0.before.lock().expect("no panic").take().is_some();
+        let screens = self.0.screens();
+        self.0.state.send_replace(Known::Seen(Seen {
+            screens,
+            trial: None,
+        }));
+        Box::pin(async move { kept.then_some(()).ok_or_else(|| Fault::new("Too late.")) })
+    }
+
+    fn go_back(&self) -> Answer<()> {
+        self.0.go_back_now();
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// What a control says about itself.
+struct Shown {
+    name: String,
+    value: Option<String>,
+    checked: Option<bool>,
+    disabled: bool,
+    rows: usize,
+}
+
+struct Settings {
+    app: Harness<Window>,
+    computer: Computer,
+    service: Fake,
+    desk: Arc<Desk>,
+}
+
+impl Settings {
+    fn open(page: &'static str) -> Settings {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime");
+        let mut computer = runtime.block_on(Computer::new());
+        let desk = Desk::new();
+        computer.screens = Some(Arc::new(Shared(desk.clone())));
+        let service = Fake::new();
+        let (system, services) = (Arc::new(computer.clone()), service.clone());
+        let app = Harness::new(APP, move |mut start, cx| {
+            let pages: Vec<Box<dyn AnyPage>> = vec![
+                Box::new(WifiPage::new(system.clone())),
+                Box::new(BluetoothPage::new(system.clone())),
+                Box::new(DisplaysPage::new(system.clone())),
+            ];
+            start.args = vec![format!("doma:settings/{page}")];
+            Window::new(
+                Arc::new(services.clone()),
+                Clock::fixed(NOW),
+                pages,
+                start,
+                cx,
+            )
+        });
+        Settings {
+            app,
+            computer,
+            service,
+            desk,
+        }
+    }
+
+    fn until(&mut self, what: &str, id: &str, is_so: impl Fn(&Shown) -> bool) {
+        self.app.wait_until(what, |app| {
+            if !app.has(id) {
+                return false;
+            }
+            let node = app.node(id);
+            is_so(&Shown {
+                name: node.name,
+                value: node.value,
+                checked: node.checked,
+                disabled: node.disabled,
+                rows: node.children.len(),
+            })
+        });
+    }
+
+    fn picture(&mut self, name: &str) {
+        if let Some(folder) = std::env::var_os("DOMA_PICTURES").map(PathBuf::from) {
+            std::fs::create_dir_all(&folder).expect("a folder for pictures");
+            let path = folder.join(format!("{name}.png"));
+            self.app.save_picture(path).expect("a picture");
+        }
+        let window = self.app.active_window().to_owned();
+        let (forgotten, _) = self.app.repaint(&window);
+        assert_eq!(forgotten, 0, "{name}: something changed and wasn't drawn");
+    }
+
+    fn names(&self, list: &str) -> Vec<String> {
+        let rows = self.app.node(list).children;
+        rows.into_iter().map(|row| row.name).collect()
+    }
+}
+
+#[test]
+fn connects_to_a_network_by_mouse_and_keyboard() {
+    let mut settings = Settings::open("wifi");
+    settings.picture("wifi-1-opening");
+    settings.until("the networks", "settings.wifi.network.atelier", |_| true);
+    settings.picture("wifi-2-connected");
+    assert_eq!(
+        settings.names("settings.wifi.networks"),
+        [
+            "Atelier",
+            "Atelier Guests",
+            "Harbor Cafe",
+            "Lindqvist",
+            "Printer-7F20"
+        ]
+    );
+    let app = &mut settings.app;
+    app.click("settings.wifi.network.lindqvist");
+    assert!(app.node("settings.wifi.connect").disabled);
+    app.click("settings.wifi.password");
+    app.type_text("just a guess");
+    let field = app.node("settings.wifi.password");
+    assert_ne!(field.value.as_deref(), Some("just a guess"));
+    settings.picture("wifi-3-password");
+    settings.app.press("Return");
+    settings.until("a sentence", "settings.wifi.trouble", |node| {
+        node.name.contains("Lindqvist")
+    });
+    assert!(settings.app.node("settings.wifi.password").focused);
+    settings.picture("wifi-4-wrong-password");
+
+    // The keyboard alone is enough.
+    settings.app.click("settings.wifi.network.lindqvist");
+    settings.app.press("Down");
+    settings.app.press("Up");
+    settings.app.press("Up");
+    settings.app.press("Return");
+    settings.until(
+        "a connection",
+        "settings.wifi.network.harbor-cafe",
+        |node| node.value.as_deref() == Some("Connected"),
+    );
+    settings.picture("wifi-5-open-network");
+}
+
+#[test]
+fn includes_a_password() {
+    let mut settings = Settings::open("wifi");
+    let include = "settings.wifi.password-in-repo";
+    settings.until("the tick box", include, |node| node.checked == Some(false));
+    settings.app.click(include);
+    settings.until("a tick", include, |node| node.checked == Some(true));
+    let service = settings.service.clone();
+    settings.app.wait_until("an entry", |_| {
+        service
+            .file("doma.toml")
+            .contains("password = \"wifi-atelier\"")
+    });
+    settings.picture("wifi-6-included");
+}
+
+#[test]
+fn wifi_off_dims_the_list_and_long_names_are_cut() {
+    use doma_platform::network::Security;
+    let mut settings = Settings::open("wifi");
+    let air = settings.computer.network.clone();
+    for n in 0..30 {
+        let name = format!("{n:02} The network of number {n}");
+        air.router(&name, Security::Password, Some("long enough"), 1 + n % 4);
+    }
+    settings.until("more networks", "settings.wifi.networks", |node| {
+        node.rows > 10
+    });
+    settings.picture("wifi-7-many");
+    settings.app.click("settings.wifi.on");
+    settings.until("the switch", "settings.wifi.on", |node| {
+        node.checked == Some(false)
+    });
+    settings.app.wait_until("a state without Wi-Fi", |_| {
+        air.state()
+            .borrow()
+            .wifi
+            .as_ref()
+            .is_some_and(|wifi| !wifi.on)
+    });
+    settings.picture("wifi-8-off");
+    air.stop();
+    settings.until("words", "settings.wifi.state", |_| true);
+    settings.picture("wifi-9-gone");
+    assert!(settings.app.has("settings.wifi.try-again"));
+}
+
+#[test]
+fn pairs_a_device() {
+    let mut settings = Settings::open("bluetooth");
+    settings.until("the devices", "settings.bluetooth.device.0", |_| true);
+    settings.picture("bluetooth-1-devices");
+    settings.app.click("settings.bluetooth.add");
+    settings.until("devices nearby", "settings.bluetooth.near.1", |_| true);
+    settings.picture("bluetooth-2-near");
+    settings.app.click("settings.bluetooth.near.0");
+    settings.app.click("settings.bluetooth.pair");
+    settings.until("a question", "settings.bluetooth.question", |node| {
+        node.name.contains("493 021")
+    });
+    settings.picture("bluetooth-3-question");
+    settings.app.press("Return");
+    settings.app.wait_until("a new device", |app| {
+        let names = app.node("settings.bluetooth.devices").children;
+        names.iter().any(|row| row.name == "Ana's phone")
+    });
+    settings.picture("bluetooth-4-paired");
+}
+
+#[test]
+fn drags_a_screen_and_keeps_the_layout() {
+    let mut settings = Settings::open("displays");
+    settings.picture("displays-0-opening");
+    let screen = "settings.displays.screen.1";
+    settings.until("the screens", screen, |_| true);
+    settings.app.wait();
+    settings.picture("displays-1");
+    let before = settings.desk.screens()[0].display.clone();
+
+    settings.app.point_at(screen, 0.5, 0.5);
+    settings.app.press_button(MouseButton::Left);
+    let from = settings.app.node(screen).bounds;
+    let (x, y) = (from.x + from.width / 2.0, from.y + from.height / 2.0);
+    settings.app.move_to(x + 100.0, y + 20.0);
+    settings.app.move_to(x + 220.0, y + 10.0);
+    settings.picture("displays-2-dragging");
+    settings.app.release_button(MouseButton::Left);
+    let confirm = "settings.displays.confirm";
+    settings.app.wait_until("the question", |app| {
+        app.windows().iter().any(|window| window.key == LAYOUT)
+    });
+    settings.app.activate_window(LAYOUT);
+    settings.picture("displays-3-countdown");
+    settings.app.pass(Duration::from_secs(1));
+    assert_eq!(
+        settings.app.node("settings.displays.trial.more").name,
+        "The previous one returns in 14 seconds."
+    );
+    settings.app.click(confirm);
+    settings
+        .app
+        .wait_until("the answer", |app| app.windows().len() == 1);
+    assert_ne!(settings.desk.screens()[0].display, before);
+    let service = settings.service.clone();
+    settings.app.wait_until("the hardware settings", |_| {
+        service
+            .file("hosts/desktop/hardware.toml")
+            .contains("Studio 27")
+    });
+    settings.app.activate_window(crate::page::WINDOW);
+    settings.picture("displays-4-kept");
+}
+
+#[test]
+fn changes_a_screen_by_keyboard_and_goes_back() {
+    let mut settings = Settings::open("displays");
+    settings.until("the menus", "settings.displays.scale", |node| {
+        node.value.as_deref() == Some("100%")
+    });
+    settings.app.click("settings.displays.scale");
+    let items = settings.app.open_menu();
+    let texts: Vec<&str> = items.iter().map(|item| item.text.as_str()).collect();
+    assert_eq!(texts, ["100%", "125%", "150%", "200%"]);
+    settings.picture("displays-5-menu");
+    settings.app.click("settings.displays.scale.3");
+    settings.app.wait_until("the question", |app| {
+        app.windows().iter().any(|window| window.key == LAYOUT)
+    });
+    settings.app.activate_window(LAYOUT);
+    // Closing the question means no.
+    settings.app.close(LAYOUT);
+    settings
+        .app
+        .wait_until("one window", |app| app.windows().len() == 1);
+    assert_eq!(settings.desk.screens()[0].display.scale, 1.0);
+
+    // With the arrow keys, the screen goes to the other side.
+    settings.app.activate_window(crate::page::WINDOW);
+    settings.app.click("settings.displays.screen.2");
+    settings.app.press("Left");
+    let desk = settings.desk.clone();
+    settings
+        .app
+        .wait_until("a new layout", |_| desk.screens()[1].display.x == 0);
+}
+
+#[test]
+fn night_light_is_chosen() {
+    let mut settings = Settings::open("displays");
+    let warmer = "settings.night-light.warmer";
+    settings.until("the choices", warmer, |node| !node.disabled);
+    settings.app.click(warmer);
+    assert_eq!(settings.app.node(warmer).checked, Some(true));
+    let service = settings.service.clone();
+    settings.app.wait_until("the profile", |_| {
+        service.file("doma.toml").contains("warmth = 2700")
+    });
+}

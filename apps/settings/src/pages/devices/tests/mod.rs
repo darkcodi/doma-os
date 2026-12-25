@@ -5,6 +5,7 @@ mod bluetooth_page;
 mod displays;
 mod displays_page;
 mod system;
+mod view;
 mod wifi;
 mod wifi_page;
 

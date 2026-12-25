@@ -270,7 +270,7 @@ fn a_dragged_screen_is_on_trial_and_then_stays() {
     system.second(&mut page);
     let countdown = page.countdown().expect("a countdown");
     assert_eq!(countdown.text, "The previous one returns in 14 seconds.");
-    assert!((countdown.left - 14.0 / 15.0).abs() < 1e-9);
+    assert_eq!((countdown.left, countdown.of), (14, 15));
 
     let asks = page.keep();
     assert!(page.countdown().is_some_and(|c| c.busy));
@@ -410,7 +410,8 @@ fn a_countdown_goes_on_when_settings_starts_again() {
     let mut second = Displays::new(first.save());
     system.show(&mut second);
     assert_eq!(text(&second), "The previous one returns in 9 seconds.");
-    assert!((second.countdown().expect("a countdown").left - 0.6).abs() < 1e-9);
+    let countdown = second.countdown().expect("a countdown");
+    assert_eq!((countdown.left, countdown.of), (9, 15));
 }
 
 #[test]

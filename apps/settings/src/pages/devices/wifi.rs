@@ -569,7 +569,9 @@ impl Wifi {
                 .push(connect.when(can_connect && !self.password.is_empty()));
             return Some(details);
         }
-        details.text = Some(match (network.lock, network.saved, network.in_range) {
+        // Without a radio, nobody knows what is in range.
+        let near = network.in_range || !on;
+        details.text = Some(match (network.lock, network.saved, near) {
             (Lock::Open, _, true) => "An open network. Others on it can see which sites you visit.",
             (Lock::Open, _, false) => "An open network. It is out of range.",
             (Lock::Password, _, true) => "The password is saved.",
@@ -641,7 +643,7 @@ impl Wifi {
         match network.lock {
             _ if on && matches!(network.link, Link::Connected { .. }) => "Connected",
             _ if on && connecting => "Connecting…",
-            _ if !network.in_range => "Out of range",
+            _ if on && !network.in_range => "Out of range",
             _ if network.saved && !self.needs_password(network) => "Saved",
             Lock::Open => "Open",
             Lock::Password => "Needs a password",

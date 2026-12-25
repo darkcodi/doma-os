@@ -3,12 +3,13 @@
 use std::sync::Arc;
 
 use doma_platform::bluetooth::{self as platform, BluetoothState, Question};
+use doma_toolkit::{Event, View, ViewCx};
 use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::bluetooth::{self, Ask, Bluetooth, LOOK_FOR, Seen};
 use super::system::System;
-use super::{Failure, Ticket};
+use super::{Failure, Ticket, view};
 use crate::desk::Desk;
 use crate::page::{Cx, Page, Watch, Wish};
 use crate::service::Fault;
@@ -61,6 +62,14 @@ impl BluetoothPage {
         }
     }
 
+    /// **Try again** after the service was gone.
+    pub fn again(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.model.again();
+        self.bluetooth = None;
+        self.model.open(desk.now().date());
+        self.follow(cx);
+    }
+
     fn carry_out(&mut self, ask: Ask, cx: &mut Cx<Msg>) {
         let Some(bluetooth) = self.bluetooth.clone() else {
             return;
@@ -88,7 +97,7 @@ impl BluetoothPage {
                 let (looking, over) = oneshot::channel::<()>();
                 self.looking = Some(looking);
                 let tell = cx.sender();
-                cx.wish(Wish::Work(Box::pin(async move {
+                cx.wish(Wish::Watch(Box::pin(async move {
                     let result = bluetooth.look().await;
                     let looks = result.is_ok();
                     tell.send(done(ticket, result));
@@ -214,6 +223,18 @@ impl Page for BluetoothPage {
         ["on", "devices", "add"]
             .contains(&place)
             .then(|| format!("settings.bluetooth.{place}"))
+    }
+
+    fn view(&self, _: &Desk, cx: &ViewCx) -> View {
+        view::bluetooth::view(self, cx)
+    }
+
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
+        view::bluetooth::event(self, event, desk, cx);
+    }
+
+    fn row_of(&self, list: &str, name: &str, _: &Desk) -> Option<usize> {
+        view::bluetooth::row_of(self, list, name)
     }
 
     fn save(&self) -> Value {

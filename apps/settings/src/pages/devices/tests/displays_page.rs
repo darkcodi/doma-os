@@ -296,20 +296,20 @@ async fn the_compositor_can_stop() {
 }
 
 #[tokio::test]
-async fn a_trial_that_goes_on_is_there_again_when_the_page_comes_back() {
+async fn a_trial_goes_on_while_another_page_is_open_and_nothing_after_it() {
     let (mut bench, desktop, _) = start().await;
     act(&mut bench, drag);
     until(&mut bench, &desktop, |page| page.countdown().is_some()).await;
     bench.act(|frame, cx| frame.with_page(cx, |page, _, _| page.hide()));
     bench.settle();
-    assert_eq!(model(&bench).countdown(), None);
-    desktop.with(|state| state.left = 8);
-    bench.act(|frame, cx| frame.with_page(cx, |page, desk, cx| page.show(desk, cx)));
-    until(&mut bench, &desktop, |page| page.countdown().is_some()).await;
+    bench.pass();
     assert_eq!(
         model(&bench).countdown().expect("a countdown").text,
-        "The previous one returns in 8 seconds."
+        "The previous one returns in 14 seconds."
     );
+    desktop.time_is_up();
+    until(&mut bench, &desktop, |page| page.countdown().is_none()).await;
+    assert_eq!(bench.running(), 1, "only the profile is still followed");
 }
 
 #[tokio::test]

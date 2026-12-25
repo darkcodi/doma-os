@@ -17,6 +17,8 @@ pub const SCALE: &str = "settings.displays.scale";
 pub const ROTATION: &str = "settings.displays.rotation";
 pub const TURN_ON: &str = "settings.displays.turn-on";
 pub const TURN_OFF: &str = "settings.displays.turn-off";
+/// The question whether a new layout stays.
+pub const TRIAL: &str = "settings.displays.trial";
 pub const CONFIRM: &str = "settings.displays.confirm";
 pub const REVERT: &str = "settings.displays.revert";
 pub const SAVE: &str = "settings.displays.save";
@@ -160,11 +162,12 @@ pub struct Details {
 }
 
 /// The window **New display layout**.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Countdown {
     pub text: String,
-    /// What is left of the time, from 1 to 0.
-    pub left: f64,
+    /// Seconds, and how many there were at first.
+    pub left: u32,
+    pub of: u32,
     /// A button was pressed already.
     pub busy: bool,
 }
@@ -247,14 +250,17 @@ impl Displays {
 
     // What the person does.
 
-    /// Another page takes its place. The compositor goes on counting. If this page comes back in time, it hears about that.
+    /// Another page takes its place. The question whether a layout stays has a window of its own, so it goes on.
     pub fn leave(&mut self) {
         self.drag = None;
-        self.trial = None;
-        self.wanted = None;
         if self.unsaved.is_none() {
             self.trouble = None;
         }
+    }
+
+    /// Whether an answer about a layout is still to come: from the owner, the compositor or the profile service.
+    pub fn is_waiting(&self) -> bool {
+        self.trial.is_some() || self.wanted.is_some() || matches!(self.unsaved, Some((Some(_), _)))
     }
 
     /// **Try again** after the compositor was gone.
@@ -678,7 +684,8 @@ impl Displays {
                 1 => "The previous one returns in 1 second.".into(),
                 left => format!("The previous one returns in {left} seconds."),
             },
-            left: f64::from(trial.left) / f64::from(trial.of),
+            left: trial.left,
+            of: trial.of,
             busy: trial.answer.is_some(),
         })
     }

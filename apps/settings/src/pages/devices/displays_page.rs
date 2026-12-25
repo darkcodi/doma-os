@@ -4,12 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use doma_profile::Change;
+use doma_toolkit::{Event, MenuItem, Picture, View, ViewCx, WindowSpec};
 use serde_json::Value;
 
 use super::displays::{self, Ask, Displays, Seen, together};
 use super::screens::Screens;
 use super::system::System;
-use super::{Failure, Known, Ticket};
+use super::{Failure, Known, Ticket, view};
 use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Page, Watch};
 use crate::service::Fault;
@@ -20,6 +21,8 @@ pub enum Msg {
     Seen(Known<Seen>),
     Done(Ticket, Result<(), Failure>),
     Tick(u64),
+    /// The wallpaper of this name in the profile, small. `None` if it can't be shown.
+    Wallpaper(Option<String>, Option<Arc<Picture>>),
 }
 
 pub struct DisplaysPage {
@@ -29,6 +32,8 @@ pub struct DisplaysPage {
     starting: bool,
     visible: bool,
     watch: Option<Watch>,
+    /// What the pictures of the screens show, and the wallpaper it was made from.
+    wallpaper: Option<(Option<String>, Option<Arc<Picture>>)>,
 }
 
 impl DisplaysPage {
@@ -40,6 +45,7 @@ impl DisplaysPage {
             starting: false,
             visible: false,
             watch: None,
+            wallpaper: None,
         }
     }
 
@@ -52,6 +58,15 @@ impl DisplaysPage {
     ) {
         for ask in run(&mut self.model) {
             self.carry_out(ask, desk, cx);
+        }
+        self.rest();
+    }
+
+    /// Out of sight, nobody follows the screens, except while a layout is on trial.
+    fn rest(&mut self) {
+        if !self.visible && !self.model.is_waiting() {
+            self.watch = None;
+            self.screens = None;
         }
     }
 
@@ -137,12 +152,29 @@ impl DisplaysPage {
         }
     }
 
-    fn read(&mut self, desk: &Desk) {
-        if let Some(setup) = desk.setup() {
-            let own = desk.is_own("night-light");
-            let reach = desk.reach(if own { Reach::Here } else { Reach::All });
-            self.model.profile(setup.night_light.clone(), reach);
+    fn read(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        let Some(setup) = desk.setup() else { return };
+        let own = desk.is_own("night-light");
+        let reach = desk.reach(if own { Reach::Here } else { Reach::All });
+        self.model.profile(setup.night_light.clone(), reach);
+
+        let wallpaper = setup.appearance.wallpaper.as_ref();
+        let file = wallpaper.map(|wallpaper| wallpaper.file.clone());
+        if self.wallpaper.as_ref().is_none_or(|(old, _)| *old != file) {
+            // The old one stays until the new one is there.
+            let shown = self.wallpaper.take().and_then(|(_, picture)| picture);
+            self.wallpaper = Some((file.clone(), shown));
+            let system = self.system.clone();
+            cx.block(move || {
+                let picture = system.wallpaper(file.as_deref());
+                Msg::Wallpaper(file, picture)
+            });
         }
+    }
+
+    /// What the pictures of the screens show.
+    pub fn wallpaper(&self) -> Option<&Arc<Picture>> {
+        self.wallpaper.as_ref()?.1.as_ref()
     }
 }
 
@@ -155,20 +187,18 @@ impl Page for DisplaysPage {
 
     fn show(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         self.visible = true;
-        self.read(desk);
+        self.read(desk, cx);
         self.follow(desk, cx);
     }
 
     fn hide(&mut self) {
         self.visible = false;
-        self.watch = None;
-        // The next time, the compositor says anew how many seconds are left.
-        self.screens = None;
         self.model.leave();
+        self.rest();
     }
 
-    fn desk_changed(&mut self, desk: &Desk, _: &mut Cx<Msg>) {
-        self.read(desk);
+    fn desk_changed(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.read(desk, cx);
     }
 
     fn message(&mut self, message: Msg, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -189,6 +219,13 @@ impl Page for DisplaysPage {
                 self.act(desk, cx, |displays| displays.done(ticket, result));
             }
             Msg::Tick(round) => self.act(desk, cx, |displays| displays.tick(round)),
+            Msg::Wallpaper(file, picture) => {
+                if let Some((now, shown)) = &mut self.wallpaper
+                    && *now == file
+                {
+                    *shown = picture;
+                }
+            }
         }
     }
 
@@ -201,6 +238,31 @@ impl Page for DisplaysPage {
         ["resolution", "rate", "scale", "rotation"]
             .contains(&place)
             .then(|| format!("settings.displays.{place}"))
+    }
+
+    fn view(&self, _: &Desk, cx: &ViewCx) -> View {
+        view::displays::view(self, cx)
+    }
+
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
+        view::displays::event(self, event, desk, cx);
+    }
+
+    fn menu(&self, id: &str, _: &Desk) -> Vec<MenuItem> {
+        view::displays::menu(self, id)
+    }
+
+    fn windows(&self, _: &Desk) -> Vec<WindowSpec> {
+        view::displays::windows(self)
+    }
+
+    /// A layout on trial is about the whole desk, whatever page is open.
+    fn keeps_windows(&self) -> bool {
+        true
+    }
+
+    fn window_view(&self, _: &str, _: &Desk, _: &ViewCx) -> View {
+        view::displays::window_view(self)
     }
 
     fn save(&self) -> Value {
