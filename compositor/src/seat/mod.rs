@@ -32,7 +32,12 @@ use smithay::{
     utils::{Logical, Point},
 };
 
-use crate::{decor::Spot, options::Keyboard, state::State, wm::StackId};
+use crate::{
+    decor::Spot,
+    options::Keyboard,
+    state::State,
+    wm::{StackId, WindowId},
+};
 
 pub use pointer::{Owner, Under};
 use shortcuts::{Shortcuts, Tap};
@@ -162,6 +167,8 @@ pub struct Seat {
     hover: pointer::Hover,
     clicks: pointer::Clicks,
     drag: Option<drags::Drag>,
+    /// Comes to the front when the left button is let go, unless something is dragged out of it.
+    pub(crate) raise: Option<WindowId>,
     /// Where the last finger was.
     finger: Point<f64, Logical>,
     /// A finger on a tab or a frame, the stack, and where on it.
@@ -194,6 +201,7 @@ impl Seat {
             hover: pointer::Hover::default(),
             clicks: pointer::Clicks::default(),
             drag: None,
+            raise: None,
             finger: Point::default(),
             decor_finger: None,
         })

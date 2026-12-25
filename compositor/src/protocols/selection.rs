@@ -74,6 +74,7 @@ impl WaylandDndGrabHandler for State {
         serial: Serial,
         kind: GrabType,
     ) {
+        self.seat.raise = None;
         // Smithay has checked that the app holds the button or the finger this comes from.
         match kind {
             GrabType::Pointer => {

@@ -710,6 +710,49 @@ fn something_is_dragged_from_one_app_to_another() {
 }
 
 #[test]
+fn a_covered_window_comes_to_the_front_unless_something_is_dragged_out_of_it() {
+    let session = Session::start("800x600");
+    let mut from = session.app();
+    let mut to = session.app();
+    from.window("From", (300, 200), RED);
+    to.window("To", (300, 200), GREEN);
+    session.put("From", 50, 50);
+    session.put("To", 200, 100);
+    let shared = |session: &Session| {
+        session.rest();
+        session.picture("HEADLESS-1").pixel(250, 150)
+    };
+    let front = session.window("From");
+    let active = |session: &Session| session.call(|state| state.windows.wm.active());
+
+    // The press makes it active. What it does shows only when the button is up.
+    session.inputs([motion(60.0, 60.0), press(LEFT)]);
+    from.until("the press arrives", |app| {
+        app.saw(&Seen::Button(LEFT, true)) && app.saw(&Seen::KeyboardEnter("From".into()))
+    });
+    assert_eq!(active(&session), Some(front));
+    assert_eq!(shared(&session), Some(GREEN));
+    session.input(release(LEFT));
+    assert_eq!(shared(&session), Some(RED));
+
+    let goal = session.window("To");
+    session.call(move |state| state.activate_window(goal));
+    from.take();
+    session.input(press(LEFT));
+    from.until("the press arrives", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
+    from.drag("From", "a file", None);
+    session.input(motion(250.0, 150.0));
+    to.until("it hovers over the window in front", |app| {
+        app.saw(&Seen::DragEnter("To".into()))
+    });
+    session.input(release(LEFT));
+    to.until("it is dropped", |app| app.saw(&Seen::Dropped));
+    assert_eq!(shared(&session), Some(GREEN));
+}
+
+#[test]
 fn an_app_has_its_own_pointer_only_while_it_is_there() {
     let session = Session::start("800x600");
     let mut app = two_windows(&session);

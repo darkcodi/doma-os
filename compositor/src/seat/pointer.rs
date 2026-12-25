@@ -276,6 +276,12 @@ impl State {
             },
         };
         if !pressed {
+            if button == LEFT
+                && let Some(window) = self.seat.raise.take()
+                && self.windows.wm.active() == Some(window)
+            {
+                self.activate_window(window);
+            }
             let dragged = self.drag_released(Holder::Pointer, button);
             let swallowed = &mut self.seat.hover.swallowed;
             let count = swallowed.len();
@@ -324,7 +330,18 @@ impl State {
                 self.seat.hover.swallowed.push(button);
             }
             _ => {
-                self.click(&under);
+                // A file that is dragged from one window to another would lose its goal if the first one covered it.
+                match &under {
+                    Under::Surface {
+                        of: Owner::Window(window),
+                        ..
+                    } if button == LEFT && self.windows.wm.activate_in_place(*window) => {
+                        self.seat.raise = Some(*window);
+                        self.focused_layer = None;
+                        self.windows_changed();
+                    }
+                    _ => self.click(&under),
+                }
                 pointer.button(self, &event);
                 pointer.frame(self);
             }

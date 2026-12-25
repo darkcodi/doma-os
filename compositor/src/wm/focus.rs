@@ -27,6 +27,34 @@ impl Wm {
         }
     }
 
+    /// Makes a window active that others cover, and leaves it behind them. Returns whether it did: there has to be something in
+    /// front of it, and nothing else may be in the way, such as a dialog or a minimized stack.
+    pub fn activate_in_place(&mut self, id: WindowId) -> bool {
+        if !self.is_covered(id) || self.past_modals(id) != id {
+            return false;
+        }
+        self.waking = None;
+        self.focus(id);
+        self.settle();
+        true
+    }
+
+    /// Whether any other window that isn't its own dialog lies over a part of it. False if it can't be seen at all.
+    fn is_covered(&self, id: WindowId) -> bool {
+        let drawn = self.drawn();
+        let mut above = drawn.iter().skip_while(|drawn| drawn.window != id);
+        let Some(own) = above.next() else {
+            return false;
+        };
+        let root = self.root_stack(id).map(|root| root.id);
+        above
+            .filter(|other| self.root_stack(other.window).map(|root| root.id) != root)
+            .any(|other| {
+                let mut pieces = other.pieces();
+                pieces.any(|piece| own.pieces().any(|own| own.common(piece).is_some()))
+            })
+    }
+
     /// A click on the desktop: no window is active, and all stay where they are.
     pub fn activate_desktop(&mut self) {
         self.waking = None;
