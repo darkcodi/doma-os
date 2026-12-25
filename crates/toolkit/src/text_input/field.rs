@@ -36,6 +36,8 @@ pub struct Field {
     pub invalid: bool,
     /// It holds a number, and the text is only how that is written.
     pub number: Option<Number>,
+    /// Whether the app hears that the keyboard went elsewhere.
+    pub tells_leave: bool,
 }
 
 /// What a field is for.
@@ -170,6 +172,12 @@ impl View {
         })
     }
 
+    /// Tells [`What::Leave`](crate::What::Leave) when the keyboard goes from this field to another control or window. For
+    /// a form without a button to save it.
+    pub fn tells_leave(self) -> View {
+        self.with_control::<Field>(|field| field.tells_leave = true)
+    }
+
     /// The text of a field can be selected and copied, not changed.
     pub fn read_only(self) -> View {
         self.with_control::<Field>(|field| field.fixed = true)
@@ -294,6 +302,9 @@ impl Control for Field {
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        if self.tells_leave && matches!(input, Input::Blur) {
+            cx.tell(crate::What::Leave);
+        }
         let hand = self.hand(cx.text_style);
         if self.kind == FieldKind::Keys && keys::input(input, cx) {
             return true;

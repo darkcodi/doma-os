@@ -50,6 +50,53 @@ fn letters_arrive_one_by_one() {
 }
 
 #[test]
+fn a_field_that_asks_for_it_says_when_the_keyboard_goes_elsewhere() {
+    use std::{cell::RefCell, rc::Rc};
+    struct Form(Rc<RefCell<Vec<String>>>);
+    impl App for Form {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            let window = |key: &str| WindowSpec::framed(key, key, [300.0, 200.0]);
+            vec![window("form"), window("other")]
+        }
+        fn view(&self, _: &str, _: &ViewCx) -> View {
+            column([
+                text_field("form.address", "x").tells_leave(),
+                text_field("form.name", "y"),
+                button("form.done", "Done"),
+            ])
+        }
+        fn event(&mut self, event: Event, _: &mut Cx<()>) {
+            if event.what == What::Leave {
+                self.0.borrow_mut().push(event.id);
+            }
+        }
+        fn message(&mut self, _: (), _: &mut Cx<()>) {}
+        fn save(&self) -> serde_json::Value {
+            serde_json::Value::Null
+        }
+    }
+    let info = AppInfo {
+        id: "form",
+        name: "Form",
+    };
+    let left = Rc::new(RefCell::new(Vec::new()));
+    let told = left.clone();
+    let mut app = Harness::new(info, move |_, _| Form(told.clone()));
+    app.activate_window("form");
+    app.click("form.address");
+    assert!(left.borrow().is_empty());
+    app.press("Tab");
+    assert_eq!(*left.borrow(), ["form.address"]);
+    // The other field didn't ask.
+    app.press("Tab");
+    assert_eq!(left.borrow().len(), 1);
+    app.click("form.address");
+    app.activate_window("other");
+    assert_eq!(left.borrow().len(), 2);
+}
+
+#[test]
 fn the_app_has_the_last_word_about_the_text() {
     LOUD.set(true);
     let mut app = writing_in("writing.search");
