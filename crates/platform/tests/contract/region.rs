@@ -190,10 +190,9 @@ impl World for Real {
         fs::rename(&new, self.etc.path().join("locale.conf")).unwrap();
     }
     fn profile_decides(&self) {
-        let text =
-            "Changing timezone via systemd is not supported when it is set in NixOS configuration.";
+        // As the real one says it when `SYSTEMD_ETC_LOCALTIME` is in a read-only place, which is how NixOS starts it.
         self.time
-            .fail("org.freedesktop.DBus.Error.NotSupported", text);
+            .fail("System.Error.EROFS", "Read-only file system");
     }
     fn deny(&self) {
         self.time.fail(

@@ -29,8 +29,8 @@ pub trait Region: Send + Sync {
     /// The names of all time zones, in the order of the alphabet.
     async fn time_zones(&self) -> Result<Vec<String>>;
 
-    /// Changes the time zone at once, until a version of the system says otherwise. If the profile sets one, NixOS doesn't
-    /// allow it, and the profile is the place to change it.
+    /// Changes the time zone at once, until a version of the system says otherwise. If the profile sets one, NixOS keeps it
+    /// where nothing can be changed, and the profile is the place to change it.
     async fn set_time_zone(&self, name: &str) -> Result<()>;
 }
 
@@ -142,7 +142,8 @@ impl Region for SystemRegion {
             .await;
         answer.map_err(|fault| match fault.kind() {
             "InvalidArgs" => no_such_zone(name),
-            "NotSupported" => from_profile(),
+            // NixOS sends timedated to `/etc/static`, which is in the Nix store.
+            "EROFS" => from_profile(),
             _ => self.client.explain(fault, "change the time zone"),
         })?;
         shows(&self.state, self.client.patience, |state| {
