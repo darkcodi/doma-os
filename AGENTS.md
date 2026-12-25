@@ -28,9 +28,11 @@ Each step sends your whole conversation again, so a long conversation and many s
 
 Without Nix you need the toolchain in `rust-toolchain.toml`, which rustup gets by itself, and the development files of pixman, xkbcommon, libinput, libudev, libseat, libdisplay-info, gbm and PipeWire. Tests also start `git`, `ssh-keygen`, `sshd`, `dbus-daemon`, `dbus-run-session`, `bwrap` (bubblewrap) and `jq`.
 
+For everything that does need Nix, `tests/nix.sh` takes its place: the same commands, in a container that podman runs without root.
+
 ## Builds stand in line
 
-The owner works on this computer while you build. Put `tests/queue.sh` in front of every heavy command: `cargo` with `check`, `test`, `clippy`, `build` or `run`, `tests/stage.sh`, and `nix build`.
+The owner works on this computer while you build. Put `tests/queue.sh` in front of every heavy command: `cargo` with `check`, `test`, `clippy`, `build` or `run`, `tests/stage.sh`, and `nix build`. `tests/head.sh` does that by itself.
 
 ```sh
 tests/queue.sh cargo test -p doma-files
@@ -71,7 +73,7 @@ cargo fmt -p doma-files
 | `crates/preview` | `doma-preview` | Boots somebody's desktop in a virtual machine | With a stand-in for QEMU |
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
 | `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
-| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests `tests/run-screen.sh` and `tests/queue.sh` | On a bus of its own |
+| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests the scripts in `tests/` | On a bus of its own |
 
 ## Services
 
@@ -150,10 +152,10 @@ Test the package you changed, then the packages that use it: `cargo tree --works
 
 ## The system, in virtual machines
 
-These need Nix and KVM, and take minutes. Run one at a time.
+These need Nix and KVM, and take minutes. Run one at a time. On a computer without Nix, write `tests/nix.sh` instead of `nix`. Only `nix run .#vm` doesn't work that way, because it opens a window.
 
 ```sh
-nix flake check                                       # Everything: format, clippy, tests, modules and VMs
+nix run .#check                                       # Everything: format, clippy, tests, modules and VMs
 nix build .#checks.x86_64-linux.settings              # The NixOS modules, without a VM
 nix build .#checks.x86_64-linux.vm-kept               # One VM test: nix/tests/kept.nix
 nix run .#vm                                          # A Doma computer to look around in
@@ -163,7 +165,12 @@ nix run .#vm                                          # A Doma computer to look 
 | --- | --- |
 | `nix/package.nix` | The programs and what is beside them |
 | `nix/modules` | What a profile becomes on NixOS |
-| `nix/checks`, `nix/tests` | What `nix flake check` runs. Each file in `nix/tests` is a VM test named `vm-<file>` |
+| `nix/checks`, `nix/tests` | What `nix run .#check` runs. Each file in `nix/tests` is a VM test named `vm-<file>` |
+
+## Several agents in one folder
+
+- **Commit with `tests/commit.sh`.** It takes exactly the files you name, even if others have staged something, and one commit at a time: `tests/commit.sh -m "Refuse import cycles" crates/profile/src/load.rs`. A file is committed whole, so look at its diff first if somebody else works on it too.
+- **Check the last commit with `tests/head.sh`** after a change that other crates use. It compiles what is committed, not what lies in the folder. A file you forgot is there for you, but for nobody who clones the repository.
 
 ## Before you commit
 
