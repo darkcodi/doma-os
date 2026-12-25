@@ -1,16 +1,15 @@
-//! Real devices: what libinput and the outer desktop report becomes [`Input`](crate::seat::Input). Not written yet.
-//!
-//! # What goes here
+//! Real devices: what libinput reports becomes [`Input`](crate::seat::Input).
 //!
 //! Only translation and settings of devices. What an event *means* is decided in [`crate::seat`], which is the same for
 //! devices, for the nested mode and for `doma screen`.
 //!
-//! - `libinput.rs`: a function `state, InputEvent<LibinputInputBackend>` that calls `state.input(…)` for every event. Keys are
-//!   the kernel's numbers, 8 less than Smithay's `Keycode`. Positions of touch and tablets are on the display the device
-//!   belongs to: `event.position_transformed(size)` plus `output.current_location()`.
-//! - `devices.rs`: speed, tapping, natural scrolling and so on for each device, and `cursor.visible = false` once there is
-//!   no pointer.
-//! - Tablets with a pen need `Input::Pen…` in [`crate::seat`], and Smithay's `TabletManagerState` in [`crate::thirdparty`]. The
-//!   trait it asks for is there already, in `protocols/cursor.rs`.
+//! | File | Job |
+//! | --- | --- |
+//! | [`translate`] | One event becomes one [`Input`](crate::seat::Input), or a few |
+//! | [`devices`] | Speed, tapping, direction of scrolling, the lights on keyboards |
 //!
-//! A device that goes away while a key is held leaves it down: call `state.release_keys()`.
+//! [`crate::backend::drm`] opens libinput, because devices belong to the same session as displays. The nested mode gets its
+//! events from the desktop around it and speaks [`Input`](crate::seat::Input) itself.
+
+pub mod devices;
+pub mod translate;
