@@ -1809,6 +1809,94 @@ mod sharing {
         assert!(file.contains("https://b.example/@x"), "{file}");
     }
 
+    /// What a profile with this at the top looks like in a single file.
+    fn single_file(toml: &str) -> String {
+        Folder::new(&[("doma.toml", toml)])
+            .load()
+            .to_single_file(None)
+            .unwrap_or_else(|p| panic!("{p}"))
+    }
+
+    #[test]
+    fn a_token_in_the_address_of_the_build_stays_behind() {
+        for (build, shared) in [
+            (
+                "https://amber:ghp_token@github.com/amber/doma#main",
+                "https://github.com/amber/doma#main",
+            ),
+            // The token alone is a usual way to write it, too.
+            (
+                "https://ghp_token@github.com/amber/doma",
+                "https://github.com/amber/doma",
+            ),
+            (
+                "https://amber:ghp/token@github.com/amber/doma",
+                "https://github.com/amber/doma",
+            ),
+            (
+                "ssh://git:ghp_token@example.org/amber/doma",
+                "ssh://git@example.org/amber/doma",
+            ),
+            // Nothing in these opens a door.
+            (
+                "ssh://git@example.org/amber/doma#main",
+                "ssh://git@example.org/amber/doma#main",
+            ),
+            (
+                "https://example.org:8443/@amber/doma#a@b",
+                "https://example.org:8443/@amber/doma#a@b",
+            ),
+            (
+                "https://[2001:db8::1]/@amber/doma",
+                "https://[2001:db8::1]/@amber/doma",
+            ),
+            ("1.0", "1.0"),
+        ] {
+            let file = single_file(&format!("schema = 1\nbuild = \"{build}\"\n"));
+            assert!(!file.contains("token"), "{file}");
+            assert!(
+                file.contains(&format!("build = \"{shared}\"\n")),
+                "{shared} isn't in\n{file}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_password_with_a_slash_stays_behind_too() {
+        let key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        for password in ["pa/ss", "pa?ss", "pa#ss", "12/ss"] {
+            let file = single_file(&format!(
+                "{TOP}[network]\nproxy = \"http://amber:{password}@proxy.example:8080\"\n"
+            ));
+            assert!(!file.contains("proxy"), "{file}");
+        }
+        let file = single_file(&format!(
+            "{TOP}[[nix.caches]]\nurl = \"https://amber:pa/ss@a.example\"\nkey = \"{key}\"\n"
+        ));
+        assert!(!file.contains("amber"), "{file}");
+    }
+
+    /// Whoever hands over a setup in another form starts from the same data.
+    #[test]
+    fn passwords_can_be_left_out_of_any_setup() {
+        let key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        let folder = Folder::new(&[(
+            "doma.toml",
+            &format!(
+                "schema = 1\nbuild = \"https://amber:hunter2@example.org/doma\"\n[network]\nproxy = \"http://amber:hunter2@proxy.example\"\n\
+                 [[nix.caches]]\nurl = \"https://amber:hunter2@a.example\"\nkey = \"{key}\"\n[[nix.caches]]\nurl = \"https://b.example\"\nkey = \"{key}\"\n"
+            ),
+        )]);
+        let merged = folder.load().merged(None, Schema::current());
+        let mut merged = merged.unwrap_or_else(|p| panic!("{p}"));
+        leave_out_passwords(&mut merged);
+        assert!(!merged.to_string().contains("hunter2"), "{merged}");
+        assert_eq!(merged["build"], "https://example.org/doma");
+        assert_eq!(merged["nix"]["caches"][0]["url"], "https://b.example");
+        let setup: Setup = serde_json::from_value(merged).expect("still a setup");
+        assert_eq!(setup.network.proxy, None);
+    }
+
     #[test]
     fn odd_texts_survive() {
         let toml = "schema = 1\nname = 'a \"b\" \\ c'\n[[shortcut]]\nkeys = \"F5\"\nrun = \"\"\"\necho 'a' \"b\" \\\\\n\techo c\"\"\"\n";

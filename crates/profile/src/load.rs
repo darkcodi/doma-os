@@ -2198,6 +2198,16 @@ fn fill_in_fields(kind: &Kind, value: &mut Json) {
     }
 }
 
+fn take_out(json: &mut Json, key: &str) {
+    let (outer, last) = match key.rsplit_once('.') {
+        Some((outer, last)) => (at_mut(json, outer), last),
+        None => (Some(json), key),
+    };
+    if let Some(Json::Object(map)) = outer {
+        map.remove(last);
+    }
+}
+
 fn put(json: &mut Json, key: &str, value: Json) {
     // Never anything else, unless the schema of another build has a setting inside of a setting.
     let Json::Object(map) = json else { return };
@@ -2266,24 +2276,53 @@ fn is_a_usual_name(folder: &str) -> bool {
     folder.starts_with("~/.") || crate::default_folders().iter().any(|usual| usual == folder)
 }
 
-/// An address can hold a name and a password: `https://amber:secret@cache.example.org`.
-fn leave_out_passwords(setup: &mut Json) {
-    let is_open = |address: Option<&Json>| {
+/// Takes everything that opens a door out of the addresses in a setup, in the form that [`Profile::merged`] returns.
+/// Whoever hands a setup to somebody else has to call this first. [`Profile::to_single_file`] does.
+///
+/// A proxy or a package cache with a password is of no use to anyone else, so it stays behind as a whole. The address of
+/// the Doma build goes along without the password, because it says what the setup was made with.
+pub fn leave_out_passwords(setup: &mut Json) {
+    let has_sign_in = |address: Option<&Json>| {
         let address = address.and_then(Json::as_str).unwrap_or_default();
-        let (_, rest) = address.split_once("://").unwrap_or(("", address));
-        !rest
-            .split('/')
-            .next()
-            .is_some_and(|host| host.contains('@'))
+        sign_in(address).is_some()
     };
-    if let Some(Json::Object(network)) = setup.get_mut("network")
-        && !is_open(network.get("proxy"))
+    if let Some(Json::String(build)) = setup.get_mut("build")
+        && let Some((scheme, who, rest)) = sign_in(build)
     {
-        network.remove("proxy");
+        // With SSH, the name says how to reach the host: `git@`. With HTTPS, it is a person or even the token itself.
+        let name = who.split(':').next().unwrap_or_default();
+        *build = match scheme {
+            "ssh://" if !name.is_empty() => format!("{scheme}{name}@{rest}"),
+            _ => format!("{scheme}{rest}"),
+        };
+    }
+    // The address of a proxy ends with its port, so an `@` anywhere in it belongs to a password.
+    let proxy = at(setup, "network.proxy").and_then(Json::as_str);
+    if proxy.is_some_and(|address| address.contains('@')) {
+        take_out(setup, "network.proxy");
     }
     if let Some(Json::Array(caches)) = setup.pointer_mut("/nix/caches") {
-        caches.retain(|cache| is_open(cache.get("url")));
+        caches.retain(|cache| !has_sign_in(cache.get("url")));
     }
+}
+
+/// Splits `https://amber:secret@example.org/doma` into `https://`, `amber:secret` and `example.org/doma`. `None` if
+/// nobody signs in.
+fn sign_in(address: &str) -> Option<(&str, &str, &str)> {
+    let (scheme, rest) = address.split_at(address.find("://")? + "://".len());
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let end = match host.rfind('@') {
+        Some(end) => end,
+        // In `amber:pa/ss@example.org`, the password goes on behind the slash. What stands for the port gives it away.
+        None => {
+            let (_, port) = host.rsplit_once(':')?;
+            if host.ends_with(']') || port.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            rest.rfind('@')?
+        }
+    };
+    Some((scheme, &rest[..end], &rest[end + 1..]))
 }
 
 /// Writes a setup the way that people write it: settings at the top, then sections, then tables that can repeat, and
