@@ -745,8 +745,15 @@ impl Host {
         if !active {
             return;
         }
-        if let Some(old) = old.and_then(|old| self.wins[win].element(old)) {
-            self.dispatch_one(win, old, &Input::Blur);
+        match old.map(|old| self.wins[win].element(old)) {
+            Some(Some(old)) => {
+                self.dispatch_one(win, old, &Input::Blur);
+            }
+            // It is gone from the view, so it can't give back any more what it had asked for.
+            Some(None) => self
+                .requests
+                .extend([Request::AllKeys(id, false), Request::TextArea(id, None)]),
+            None => {}
         }
         if let Some(win) = self.at(id)
             && let Some(new) = key.and_then(|key| self.wins[win].element(key))

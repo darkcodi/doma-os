@@ -528,6 +528,8 @@ impl Shell {
             self.keyboard_on = None;
         }
         self.shown.remove(at);
+        // Its field is gone with it, and the next window may have none.
+        self.write_in(id, None);
     }
 
     /// The compositor says how large the window is.
