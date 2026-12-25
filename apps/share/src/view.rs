@@ -466,11 +466,8 @@ pub fn dialog_view(share: &Share, dialog: &Dialog, cx: &ViewCx) -> View {
                         mode.title(),
                         share.mode() == mode,
                     ),
-                    paragraph(mode.detail())
-                        .soft()
-                        .small()
-                        .paddings(0.0, 0.0, 0.0, 20.0)
-                        .margins(-1.0, 0.0, 0.0, 0.0),
+                    // Below the words of the radio button.
+                    row([gap(20.0), paragraph(mode.detail()).soft().small().grow()]),
                 ])
             });
             question(
