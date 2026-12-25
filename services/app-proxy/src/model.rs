@@ -315,6 +315,11 @@ pub enum Kind {
         on: bool,
         spent: bool,
     },
+    /// Chooses among the usual pointers.
+    CursorShape {
+        /// The seat of the `wl_pointer` it was made for. None for the tool of a tablet.
+        seat: Option<u32>,
+    },
     /// Something that is on or off: a gesture, an idle app, an inhibitor.
     Switch(bool),
     Tool {

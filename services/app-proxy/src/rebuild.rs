@@ -292,6 +292,13 @@ impl App {
                 self.make_pool(&pool, Peer::App(one.id))
             }
             (_, Kind::Device { needs, .. }) if !self.seat_has(object, *needs) => Err(Unsent::Later),
+            (_, Kind::CursorShape { seat: Some(seat) }) => {
+                let seat = *seat;
+                match self.request_again(one, object.parent.clone(), object.request.clone()) {
+                    Err(Unsent::Never) => self.make_cursor_shape(one, seat),
+                    made => made,
+                }
+            }
             _ if object.global.is_some() => {
                 self.bind_again(one.id, object.global.unwrap_or(0), version)
             }
@@ -372,6 +379,46 @@ impl App {
             &request,
             Some(Peer::App(one.id)),
         )?;
+        Ok((made, version))
+    }
+
+    /// An app may give its pointer back and still choose what it looks like. Chrome does. The compositor wants to see a
+    /// pointer once more before it makes this object.
+    fn make_cursor_shape(&mut self, one: Ref, seat: u32) -> Result<(u32, u32), Unsent> {
+        let parent = self
+            .objects
+            .find(one)
+            .and_then(|object| object.parent.clone())
+            .ok_or(Unsent::Never)?;
+        let (manager, version) = self.stand_in(&parent)?;
+        let all = self.objects.in_order();
+        let seat = all
+            .into_iter()
+            .filter_map(|other| self.objects.find(other))
+            .find(|object| object.global == Some(seat) && matches!(object.up, Up::At(_)));
+        let Some(Object {
+            up: Up::At(seat),
+            up_version,
+            kind: Kind::Seat { capabilities },
+            ..
+        }) = seat
+        else {
+            return Err(Unsent::Never);
+        };
+        if capabilities & 1 == 0 {
+            return Err(Unsent::Later);
+        }
+        let known = Interfaces::get().known("wl_pointer");
+        let release = known.destructor(*up_version);
+        let link = self.link.as_mut().ok_or(Unsent::Later)?;
+        let pointer = link.allocate(Peer::Own(known, Own::Tool));
+        link.out.message(*seat, op::SEAT_GET_POINTER, &[pointer]);
+        let made = link.allocate(Peer::App(one.id));
+        link.out
+            .message(manager, op::SHAPE_GET_POINTER, &[made, pointer]);
+        if let Some(release) = release {
+            self.discard(pointer, release);
+        }
         Ok((made, version))
     }
 

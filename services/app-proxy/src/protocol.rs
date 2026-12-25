@@ -68,6 +68,8 @@ pub mod op {
     pub const POINTER_AXIS_VALUE120: u16 = 9;
     pub const KEYBOARD_LEAVE: u16 = 2;
     pub const TOUCH_CANCEL: u16 = 4;
+    pub const SEAT_GET_POINTER: u16 = 0;
+    pub const SHAPE_GET_POINTER: u16 = 1;
     pub const DATA_DEVICE_SET_SELECTION: u16 = 1;
     pub const DATA_DEVICE_LEAVE: u16 = 2;
     pub const DATA_DEVICE_SELECTION: u16 = 5;
@@ -251,6 +253,7 @@ pub enum Class {
     Token,
     Icon,
     FractionalScale,
+    CursorShape,
     /// Locked and confined pointers.
     Constraint,
     IdleNotification,
@@ -624,6 +627,7 @@ fn class(interface: &str) -> Class {
         "xdg_activation_token_v1" => Class::Token,
         "xdg_toplevel_icon_v1" => Class::Icon,
         "wp_fractional_scale_v1" => Class::FractionalScale,
+        "wp_cursor_shape_device_v1" => Class::CursorShape,
         "zwp_locked_pointer_v1" | "zwp_confined_pointer_v1" => Class::Constraint,
         "ext_idle_notification_v1" => Class::IdleNotification,
         "zwp_keyboard_shortcuts_inhibitor_v1" => Class::Inhibitor,
@@ -944,6 +948,12 @@ mod tests {
                 "xdg_toplevel",
                 "set_fullscreen",
             ),
+            (op::SEAT_GET_POINTER, "wl_seat", "get_pointer"),
+            (
+                op::SHAPE_GET_POINTER,
+                "wp_cursor_shape_manager_v1",
+                "get_pointer",
+            ),
             (
                 op::DATA_DEVICE_SET_SELECTION,
                 "wl_data_device",
@@ -1140,6 +1150,21 @@ mod tests {
                     }
                 }
                 assert!(since >= 1);
+            }
+        }
+    }
+
+    /// The proxy passes on such requests without looking for anything in them.
+    #[test]
+    fn requests_that_destroy_have_no_arguments() {
+        for interface in Interfaces::get().iter() {
+            for request in interface.requests.iter().filter(|request| request.destroys) {
+                assert!(
+                    request.args.is_empty(),
+                    "{}.{}",
+                    interface.name,
+                    request.name
+                );
             }
         }
     }

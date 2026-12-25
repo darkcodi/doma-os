@@ -753,6 +753,12 @@ impl App {
                 spent: false,
             },
             Class::Gesture | Class::IdleNotification | Class::Inhibitor => Kind::Switch(false),
+            Class::CursorShape => Kind::CursorShape {
+                seat: match self.objects.get(call.word(1)).map(|object| &object.kind) {
+                    Some(Kind::Device { seat, .. }) => *seat,
+                    _ => None,
+                },
+            },
             _ => Kind::Plain,
         };
         let Some(made) = self.insert(call, kind) else {

@@ -531,6 +531,42 @@ fn input_ends_and_starts_again() {
     assert_eq!(requests, ["wl_pointer#3.set_cursor(4, none, 0, 0)"]);
 }
 
+/// Chrome gives its pointer back and goes on choosing what it looks like.
+#[test]
+fn the_shape_of_the_pointer_comes_back_without_the_pointer() {
+    let stage = Stage::new();
+    let more = [(8, "wp_cursor_shape_manager_v1", 1)];
+    let (mut app, mut compositor) = stage.pair(&with(&more));
+    compositor.say(7, "capabilities", &[A::N(1)]);
+    round(&mut app, &mut compositor);
+    let (pointer, shape) = (
+        app.make("wl_pointer"),
+        app.make("wp_cursor_shape_device_v1"),
+    );
+    app.say(SEAT, "get_pointer", &[A::New(pointer)]);
+    app.say(11, "get_pointer", &[A::New(shape), A::N(pointer)]);
+    app.say(pointer, "release", &[]);
+    round(&mut app, &mut compositor);
+
+    drop(compositor);
+    let mut compositor = stage.compositor(&with(&more));
+    let said = compositor.heard();
+    assert!(said.iter().all(|text| text.contains(".bind(")), "{said:#?}");
+    compositor.say(8, "capabilities", &[A::N(1)]);
+    let (requests, _) = round(&mut app, &mut compositor);
+    assert_eq!(
+        requests,
+        [
+            "wl_seat#8.get_pointer(new wl_pointer#12)",
+            "wp_cursor_shape_manager_v1#11.get_pointer(new wp_cursor_shape_device_v1#3, wl_pointer#12)",
+            "wl_pointer#12.release()",
+        ]
+    );
+    app.say(shape, "set_shape", &[A::N(0), A::N(4)]);
+    let (requests, _) = round(&mut app, &mut compositor);
+    assert_eq!(requests, ["wp_cursor_shape_device_v1#3.set_shape(0, 4)"]);
+}
+
 /// The buffer a window shows may be gone, or the app may be drawing into it. Its picture has to appear all the same.
 #[test]
 fn pictures_come_back_without_their_buffers() {
