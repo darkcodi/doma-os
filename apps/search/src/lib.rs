@@ -2,7 +2,10 @@
 //!
 //! This part of the crate has everything Search knows and decides, and draws nothing. The window is in the program.
 
+pub mod apps;
 pub mod files;
+pub mod ids;
+pub mod installed;
 pub mod learn;
 pub mod rank;
 pub mod sum;
