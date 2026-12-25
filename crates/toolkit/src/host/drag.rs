@@ -1,0 +1,247 @@
+//! Things that are dragged from one control to another. On Wayland the compositor says where they are. Without that,
+//! such as in tests, the pointer does.
+
+use super::{HeldBy, Host, Mark, Request, WinId};
+use crate::{
+    collections::Carried,
+    control::Input,
+    controls::{Icon, icon_as, text},
+    event::MouseButton,
+    geometry::{Point, Size},
+    layout::flatten,
+    look::Type,
+    memory::Memory,
+    view::row,
+};
+
+/// What is dragged at the moment.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Drag {
+    /// If it comes from this program.
+    pub carried: Option<Carried>,
+    /// The forms it has.
+    pub kinds: Vec<String>,
+    /// The control it is over, if that would take it.
+    pub over: Option<(WinId, u64)>,
+    /// The form that control would take.
+    pub accepted: Option<String>,
+}
+
+impl Host {
+    /// The app says what the person is dragging out. Only while the button is held.
+    pub(super) fn carry(&mut self, carried: Carried) {
+        let held = self.wins.iter().position(|win| {
+            win.held
+                .is_some_and(|held| held.by == HeldBy::Button(MouseButton::Left))
+        });
+        let Some(at) = held.filter(|_| !carried.forms.is_empty()) else {
+            return;
+        };
+        let id = self.wins[at].id;
+        self.drag = Some(Drag {
+            kinds: carried.forms.iter().map(|(form, _)| form.clone()).collect(),
+            carried: Some(carried),
+            over: None,
+            accepted: None,
+        });
+        if let Some(held) = self.wins[at].held.take()
+            && let Some(element) = self.wins[at].element(held.key)
+        {
+            self.dispatch_one(at, element, &Input::Lost);
+        }
+        self.requests.push(Request::Drag(id));
+    }
+
+    pub fn drag(&self) -> Option<&Drag> {
+        self.drag.as_ref()
+    }
+
+    /// Something from another program comes in, in one of these forms.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn drag_enters(&mut self, kinds: Vec<String>) {
+        match &mut self.drag {
+            // Told anew for each window.
+            Some(drag) if drag.carried.is_some() => drag.accepted = None,
+            _ => {
+                self.drag = Some(Drag {
+                    carried: None,
+                    kinds,
+                    over: None,
+                    accepted: None,
+                });
+            }
+        }
+    }
+
+    /// It is at this place of a window, in logical pixels.
+    pub fn drag_moved(&mut self, id: WinId, x: f64, y: f64) {
+        let Some(win) = self.at(id) else { return };
+        let at = self.to_canvas(win, x, y);
+        self.wins[win].pointer = Some(at);
+        self.drag_is_at(id, at);
+    }
+
+    /// Finds out who would take it.
+    pub(super) fn drag_is_at(&mut self, id: WinId, at: Point) {
+        let (Some(win), Some(drag)) = (self.at(id), &mut self.drag) else {
+            return;
+        };
+        let (before, old) = (drag.accepted.take(), drag.over.take());
+        let kinds = drag.kinds.clone();
+        let chain = self.chain_at(win, at);
+        let make = |at| Input::DragOver {
+            at,
+            kinds: kinds.clone(),
+        };
+        let now = self.dispatch(win, &chain, make, at).map(|key| (id, key));
+        if old != now {
+            self.drag_leaves(old);
+        }
+        if let Some(win) = self.at(id) {
+            self.wins[win].needs(Mark::Paint);
+        }
+        let Some(drag) = &mut self.drag else { return };
+        drag.over = now;
+        if now.is_none() {
+            drag.accepted = None;
+        }
+        if drag.accepted != before {
+            let accepted = drag.accepted.clone();
+            self.requests.push(Request::Accept(id, accepted));
+        }
+    }
+
+    fn drag_leaves(&mut self, over: Option<(WinId, u64)>) {
+        if let Some((id, key)) = over
+            && let Some(win) = self.at(id)
+            && let Some(element) = self.wins[win].element(key)
+        {
+            self.dispatch_one(win, element, &Input::DragLeave);
+            if let Some(win) = self.at(id) {
+                self.wins[win].needs(Mark::Paint);
+            }
+        }
+    }
+
+    /// It left the windows of this app. What this app drags itself may come back.
+    pub fn drag_left(&mut self) {
+        let over = self.drag.as_mut().and_then(|drag| {
+            drag.accepted = None;
+            drag.over.take()
+        });
+        self.drag_leaves(over);
+        if self
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.carried.is_none())
+        {
+            self.drag = None;
+        }
+    }
+
+    /// Nothing is dragged any more.
+    pub fn drag_ended(&mut self) {
+        self.drag_left();
+        self.drag = None;
+    }
+
+    /// It was let go. Returns who takes it, and in which form.
+    pub fn drag_dropped(&mut self) -> Option<Landing> {
+        let drag = self.drag.take()?;
+        let landing = drag.over.zip(drag.accepted);
+        let Some(((win, key), kind)) = landing else {
+            self.drag_leaves(drag.over);
+            return None;
+        };
+        let at = self.at(win).and_then(|at| self.wins[at].pointer)?;
+        let data = drag.carried.and_then(|carried| carried.data(&kind));
+        Some(Landing {
+            win,
+            key,
+            at,
+            kind,
+            data,
+        })
+    }
+
+    /// Hands over what was dropped.
+    pub fn land(&mut self, landing: &Landing, data: &[u8]) {
+        let Some(win) = self.at(landing.win) else {
+            return;
+        };
+        let Some(element) = self.wins[win].element(landing.key) else {
+            return;
+        };
+        let corner = self.wins[win].elements[element].rect.origin();
+        let drop = Input::Drop {
+            at: landing.at.offset(-corner.x, -corner.y),
+            kind: landing.kind.clone(),
+            data: data.to_vec(),
+        };
+        self.dispatch_one(win, element, &drop);
+    }
+
+    /// Lets go of what this app drags, where the pointer is.
+    pub(super) fn drop_here(&mut self) {
+        if let Some(landing) = self.drag_dropped()
+            && let Some(data) = landing.data.clone()
+        {
+            self.land(&landing, &data);
+        }
+    }
+
+    /// Draws what hangs on the pointer: an icon and a name. Returns red, green, blue and alpha.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn drag_picture(&mut self, scale: f32) -> Option<(Size, Vec<u8>)> {
+        let carried = self.drag.as_ref()?.carried.as_ref()?;
+        let gap = self.look.size.files.icon_gap;
+        let mut parts = Vec::new();
+        if !carried.icon.is_empty() {
+            parts.push(icon_as(Icon {
+                name: carried.icon.clone(),
+                size: self.look.size.icon_small,
+                temporary: carried.temporary,
+                dims: false,
+            }));
+        }
+        parts.push(
+            text(carried.words.as_str())
+                .text(Type::Strong)
+                .max_width(240.0),
+        );
+        let elements = flatten(row(parts).gap(gap), &self.look);
+        let spec = crate::app::WindowSpec::new("", "", 1.0, 1.0);
+        let mut win = self.new_win(spec, super::Content::Menu, Memory::default());
+        win.scale = scale;
+        win.elements = elements;
+        let id = win.id;
+        self.wins.push(win);
+        let at = self.wins.len() - 1;
+        let size = self.arrange(at, None, None);
+        self.wins[at].size = (
+            (size.width.max(1) as f32 / scale).ceil(),
+            (size.height.max(1) as f32 / scale).ceil(),
+        );
+        self.lay_out(at);
+        self.draw(at);
+        let picture = self.paint_all(id);
+        self.wins.retain(|win| win.id != id);
+        let (size, mut pixels) = picture?;
+        // What it hangs over shows through a little.
+        for part in &mut pixels {
+            *part = (u32::from(*part) * 217 / 255) as u8;
+        }
+        Some((size, pixels))
+    }
+}
+
+/// Where something was dropped.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Landing {
+    win: WinId,
+    key: u64,
+    at: Point,
+    pub kind: String,
+    /// If it comes from this app. Otherwise the program it comes from has to be asked.
+    pub data: Option<std::sync::Arc<[u8]>>,
+}

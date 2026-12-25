@@ -417,12 +417,15 @@ impl Items {
         true
     }
 
-    fn target(&self, at: Point, cx: &InputCx) -> Target {
+    fn target(&self, at: Point, cx: &mut InputCx) -> Target {
         let Some(place) = Items::inside(at, cx) else {
             return Target::default();
         };
-        let item = self.places.at(place);
-        if let Some(item) = item.filter(|item| self.drops.into.contains(item)) {
+        let own = cx.state::<Hold>().pull == Pull::Out;
+        let takes = |item: &usize| {
+            self.drops.into.contains(item) && !(own && self.selection.contains(*item))
+        };
+        if let Some(item) = self.places.at(place).filter(takes) {
             return Target {
                 item: Some(item),
                 group: self.places.span_of(item),
@@ -491,7 +494,11 @@ impl Control for Items {
                 true
             }
             Input::Lost => {
-                *cx.state::<Hold>() = Hold::default();
+                // Items that are on their way out can't be dropped into themselves.
+                let hold = std::mem::take(cx.state::<Hold>());
+                if hold.pull == Pull::Out {
+                    cx.state::<Hold>().pull = Pull::Out;
+                }
                 true
             }
             // A field or a switch in a row has keys of its own.
@@ -503,6 +510,8 @@ impl Control for Items {
                 if pull == Pull::Frame {
                     self.moved(at, cx);
                 } else if *cx.state::<Target>() != Target::default() {
+                    let target = self.target(at, cx);
+                    *cx.state::<Target>() = target;
                     let near = cx.px(cx.look().size.row);
                     self.scroll_at_edge(at, near, cx);
                 }

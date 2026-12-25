@@ -311,6 +311,114 @@ fn a_frame_around_rows_begins_beside_them() {
 }
 
 #[test]
+fn a_name_is_changed_where_it_stands() {
+    let mut app = shelf();
+    app.click("shelf.item.studio-notes.txt");
+    app.press("F2");
+    let field = app.node("shelf.rename");
+    assert!(field.focused);
+    assert!(field.bounds.height <= app.node("shelf.item.studio-notes.txt").bounds.height);
+    painted(&mut app);
+    if let Ok(folder) = std::env::var("PICTURES") {
+        app.save_picture(format!("{folder}/rename.png")).unwrap();
+    }
+    // The ending stays, and arrows don't lead out of the row.
+    app.type_text("plans");
+    app.press("Down");
+    app.press("Return");
+    assert!(app.has("shelf.item.plans.txt"));
+    assert!(app.node("shelf.list").focused);
+    app.press("F2");
+    app.type_text("nothing");
+    app.press("Esc");
+    assert!(app.has("shelf.item.plans.txt"));
+    painted(&mut app);
+}
+
+#[test]
+fn a_click_beside_a_name_ends_changing_it() {
+    let mut app = shelf();
+    app.click("shelf.item.Builds");
+    app.press("F2");
+    app.type_text("Results");
+    app.click("shelf.item.Music");
+    assert!(!app.has("shelf.rename"));
+    assert!(app.has("shelf.item.Results"));
+    assert_eq!(selected(&app, "shelf.list"), ["Music"]);
+}
+
+fn landed(app: &Harness<Shelf>) -> String {
+    app.node("shelf.landing").children[0].name.clone()
+}
+
+#[test]
+fn something_temporary_is_dragged_to_what_stays() {
+    let mut app = shelf();
+    app.take_hold("shelf.item.Renders");
+    app.hover("shelf.item.studio-notes.txt");
+    painted(&mut app);
+    if let Ok(folder) = std::env::var("PICTURES") {
+        app.save_picture(format!("{folder}/drop.png")).unwrap();
+    }
+    app.release_button(MouseButton::Left);
+    assert_eq!(
+        app.node("shelf.item.Renders").value.as_deref(),
+        Some("persistent")
+    );
+    painted(&mut app);
+}
+
+#[test]
+fn several_things_are_dropped_into_a_folder_but_not_into_themselves() {
+    let mut app = shelf();
+    app.click("shelf.item.Desktop");
+    app.click_with("shelf.item.Music", MouseButton::Left, Mods::SHIFT);
+    app.take_hold("shelf.item.Documents");
+    app.hover("shelf.item.Projects");
+    app.release_button(MouseButton::Left);
+    assert_eq!(
+        landed(&app),
+        "Desktop, Documents, Downloads, Music to Projects"
+    );
+    assert_eq!(selected(&app, "shelf.list").len(), 4);
+    // Over one of them, it is only about the ground.
+    app.take_hold("shelf.item.Documents");
+    app.hover("shelf.item.Music");
+    app.release_button(MouseButton::Left);
+    assert_eq!(landed(&app), "Desktop, Documents, Downloads, Music to kept");
+}
+
+#[test]
+fn escape_and_places_that_take_nothing_change_nothing() {
+    let mut app = shelf();
+    app.take_hold("shelf.item.Renders");
+    app.hover("shelf.item.Music");
+    app.press("Esc");
+    painted(&mut app);
+    app.release_button(MouseButton::Left);
+    app.take_hold("shelf.item.Renders");
+    app.hover("shelf.icon.Music");
+    app.release_button(MouseButton::Left);
+    assert_eq!(
+        app.node("shelf.item.Renders").value.as_deref(),
+        Some("temporary")
+    );
+    assert_eq!(landed(&app), "Drop something here");
+    painted(&mut app);
+}
+
+#[test]
+fn any_box_can_take_what_is_dropped() {
+    let mut app = shelf();
+    app.take_hold("shelf.item.Renders");
+    app.hover("shelf.landing");
+    painted(&mut app);
+    app.release_button(MouseButton::Left);
+    assert_eq!(landed(&app), "1 landed");
+    painted(&mut app);
+}
+
+#[test]
 fn ten_thousand_rows_cost_no_more_than_fifty() {
     let made = |count: usize| {
         let mut app = Harness::new(APP, move |_, _| Shelf::huge(count));

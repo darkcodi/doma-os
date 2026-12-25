@@ -24,6 +24,8 @@ pub struct Shelf {
     pub open: Vec<String>,
     pub node: Selection,
     pub log: Vec<String>,
+    /// The row whose name is being changed, and what it is so far.
+    pub renaming: Option<(usize, String)>,
 }
 
 pub enum Msg {}
@@ -65,6 +67,7 @@ impl Shelf {
             open: vec!["apps".into()],
             node: Selection::none(),
             log: Vec::new(),
+            renaming: None,
         };
         shelf.sort();
         shelf
@@ -87,6 +90,7 @@ impl Shelf {
             open: Vec::new(),
             node: Selection::none(),
             log: Vec::new(),
+            renaming: None,
         }
     }
 
@@ -137,6 +141,12 @@ impl Shelf {
                     temporary: !item.kept,
                     dims: false,
                 });
+                let name = match &self.renaming {
+                    Some((row, name)) if *row == at => {
+                        rename_field("shelf.rename", name.as_str(), cx)
+                    }
+                    _ => text(item.name.as_str()).cut_middle().grow(),
+                };
                 let peg = if item.kept {
                     Part::PegKept
                 } else {
@@ -147,7 +157,7 @@ impl Shelf {
                     .row(
                         cx,
                         [
-                            row([icon.rigid(), text(item.name.as_str()).cut_middle().grow()])
+                            row([icon.rigid(), name])
                                 .gap(files.icon_gap)
                                 .paddings(0.0, 8.0, 0.0, 7.0),
                             row([
@@ -248,6 +258,20 @@ impl Shelf {
                         })
                         .surface(Part::Sunk),
                     self.tree(cx),
+                    row([text(
+                        self.log
+                            .last()
+                            .map_or("Drop something here", String::as_str),
+                    )
+                    .soft()
+                    .grow()])
+                    .id("shelf.landing")
+                    .role(Kit::Group)
+                    .name("Landing")
+                    .accepts(&[FILES])
+                    .surface(Part::Sunk)
+                    .padding(6.0)
+                    .rigid(),
                 ])
                 .gap(12.0)
                 .share(2.0),
@@ -279,6 +303,63 @@ impl Shelf {
                     cx.reveal(event.window.as_str(), list, next.lead.unwrap_or(0));
                     self.selection = next;
                 }
+            }
+            ("", What::Key(press)) if press.is(Key::F(2)) => {
+                if let Some(at) = self.selection.single() {
+                    self.renaming = Some((at, self.items[at].name.clone()));
+                    cx.focus(event.window.as_str(), "shelf.rename");
+                }
+            }
+            ("shelf.rename", What::Change(Value::Text(text))) => {
+                if let Some((_, name)) = &mut self.renaming {
+                    *name = text.clone();
+                }
+            }
+            ("shelf.rename", What::Submit | What::Cancel) => {
+                if let Some((at, name)) = self.renaming.take()
+                    && event.what == What::Submit
+                    && !name.is_empty()
+                {
+                    self.items[at].name = name;
+                }
+                cx.focus(event.window.as_str(), "shelf.list");
+            }
+            ("shelf.list", What::PickUp) => {
+                let names: Vec<&str> = self
+                    .selection
+                    .rows()
+                    .map(|at| self.items[at].name.as_str())
+                    .collect();
+                let words = match names.as_slice() {
+                    [one] => one.to_string(),
+                    many => format!("{} items", many.len()),
+                };
+                let paths = names.iter().map(|name| format!("/home/ada/{name}"));
+                cx.carry(Carried::files(paths).icon("folder").words(words));
+            }
+            ("shelf.list", What::Drop(dropped)) => {
+                let files = dropped.files();
+                let names = files.iter().filter_map(|path| path.file_name()?.to_str());
+                let names: Vec<&str> = names.collect();
+                let into = match (dropped.row, dropped.group) {
+                    (Some(row), _) => self.items[row].name.clone(),
+                    (None, Some(0)) => "kept".into(),
+                    _ => "temporary".into(),
+                };
+                self.log.push(format!("{} to {into}", names.join(", ")));
+                if dropped.row.is_none() {
+                    let kept = dropped.group == Some(0);
+                    for item in &mut self.items {
+                        if names.contains(&item.name.as_str()) {
+                            item.kept = kept;
+                        }
+                    }
+                    self.selection = Selection::none();
+                    self.sort();
+                }
+            }
+            ("shelf.landing", What::Drop(dropped)) => {
+                self.log.push(format!("{} landed", dropped.files().len()));
             }
             ("shelf.tree", What::Select(selection)) => self.node = selection.clone(),
             ("shelf.tree", What::Expand { row, open }) => {
