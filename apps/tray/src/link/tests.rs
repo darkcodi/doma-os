@@ -95,6 +95,14 @@ async fn a_service_that_comes_and_goes_is_noticed() {
     assert_eq!(next(&mut heard).await, Signal::Here);
     assert!(link.ask(Call::Status).await.is_ok());
 
+    // The session manager alone isn't the profile.
+    service.release_name(doma_bus::SESSION.bus).await.unwrap();
+    let Err(failure) = link.ask(Call::Restart { anyway: false }).await else {
+        panic!("nobody was there");
+    };
+    assert_eq!(failure.code, Code::Failed);
+    assert!(link.ask(Call::Status).await.is_ok());
+
     service.close().await.unwrap();
     assert_eq!(next(&mut heard).await, Signal::Gone);
     assert_eq!(link.ask(Call::Status).await, Err(Failure::unavailable()));

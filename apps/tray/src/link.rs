@@ -165,12 +165,15 @@ impl Lines {
             Call::AtRisk => Reply::Paths(profile.at_risk().await.map_err(failure)?),
             Call::Restart { anyway } => {
                 let how = if anyway { "restart-anyway" } else { "restart" };
-                self.session.leave(how).await.map_err(failure)?;
+                self.session.leave(how).await.map_err(session_failure)?;
                 Reply::Nothing
             }
             Call::OpenApp(app, what) => {
                 let what: Vec<&str> = what.iter().map(String::as_str).collect();
-                self.session.open(app, &what, "").await.map_err(failure)?;
+                self.session
+                    .open(app, &what, "")
+                    .await
+                    .map_err(session_failure)?;
                 Reply::Nothing
             }
         })
@@ -206,14 +209,23 @@ fn failure(error: zbus::Error) -> Failure {
         Error::InvalidProfile(text) => (Code::InvalidProfile, text),
         Error::NewerSchema(text) => (Code::NewerSchema, text),
         Error::BuildFailed(text) => (Code::BuildFailed, text),
-        Error::Unavailable(text) => (Code::Unavailable, text),
+        // The service is there and misses something itself, such as the helper that switches the system.
+        Error::Unavailable(text) => (Code::Failed, text),
         Error::Failed(text) => (Code::Failed, text),
         Error::Bus(error) => return from_the_bus(error),
     };
     match text.trim() {
-        "" if code == Code::Unavailable => Failure::unavailable(),
         "" => Failure::new(code, "That didn't work."),
         text => Failure::new(code, text),
+    }
+}
+
+/// Without the session manager, the profile is still there.
+fn session_failure(error: zbus::Error) -> Failure {
+    let failure = failure(error);
+    match failure.code {
+        Code::Unavailable => Failure::new(Code::Failed, "This session can't do that right now."),
+        _ => failure,
     }
 }
 

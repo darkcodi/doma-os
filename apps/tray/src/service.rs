@@ -299,7 +299,8 @@ fn outcome(job: Job) -> Result<Reply, Failure> {
     }
 }
 
-/// The codes of docs and jobs, such as `needs-changes`.
+/// The codes of docs and jobs, such as `needs-changes`. `unavailable` isn't [`Code::Unavailable`] here: whoever says it
+/// is there, and misses somebody else.
 pub fn code_named(name: &str) -> Code {
     match name {
         "not-found" => Code::NotFound,
@@ -313,7 +314,6 @@ pub fn code_named(name: &str) -> Code {
         "profile-has-problems" | "invalid-profile" => Code::InvalidProfile,
         "newer-schema" => Code::NewerSchema,
         "build-failed" => Code::BuildFailed,
-        "unavailable" => Code::Unavailable,
         _ => Code::Failed,
     }
 }
