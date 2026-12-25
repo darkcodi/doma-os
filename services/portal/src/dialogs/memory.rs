@@ -34,12 +34,17 @@ struct Used {
 }
 
 impl Memory {
-    /// Below `DOMA_STATE`, or where Doma keeps its state.
+    /// Below `DOMA_STATE`, or where Doma keeps its state. Not in `apps/`: the toolkit writes the windows of every app
+    /// there, and one of two writers would take away what the other one wrote.
     pub fn place() -> Option<PathBuf> {
         let state = std::env::var_os("DOMA_STATE")
             .map(PathBuf::from)
             .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state/doma")))?;
-        Some(state.join("apps/portal.json"))
+        Some(Memory::below(&state))
+    }
+
+    fn below(state: &Path) -> PathBuf {
+        state.join("dialogs.json")
     }
 
     /// A missing or broken file is an empty memory.
@@ -119,7 +124,7 @@ mod tests {
     #[test]
     fn every_app_has_a_folder_of_its_own() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("apps/portal.json");
+        let file = Memory::below(dir.path());
         assert_eq!(Memory::load(&file), Memory::default());
         let mut memory = Memory::default();
         memory.used(
@@ -145,6 +150,13 @@ mod tests {
 
         std::fs::write(&file, "{\"folders\": 3").unwrap();
         assert_eq!(Memory::load(&file), Memory::default());
+    }
+
+    #[test]
+    fn nobody_else_writes_to_the_file() {
+        // The toolkit has `apps/<app>.json` for the windows of each app, also for these dialogs.
+        let file = Memory::below(Path::new("/state"));
+        assert_eq!(file.parent(), Some(Path::new("/state")));
     }
 
     #[test]
