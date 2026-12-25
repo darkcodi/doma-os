@@ -1,0 +1,13 @@
+[package]
+name = "doma-tray"
+description = "Your changes: get, activate, commit and push"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

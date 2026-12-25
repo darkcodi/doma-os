@@ -1,0 +1,13 @@
+[package]
+name = "doma-lock"
+description = "Covers the session until you sign in again"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

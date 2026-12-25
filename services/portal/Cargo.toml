@@ -1,0 +1,13 @@
+[package]
+name = "doma-portal"
+description = "What third-party apps ask of a desktop: dialogs, settings, screen sharing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

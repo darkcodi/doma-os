@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["cli", "compositor", "crates/*", "services/*"]
+members = ["apps/*", "cli", "compositor", "crates/*", "services/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,10 @@ publish = false
 # One place for versions. A crate names what it uses with `workspace = true`.
 [workspace.dependencies]
 doma-bus = { path = "crates/bus" }
+doma-desktop = { path = "crates/desktop" }
+doma-look = { path = "crates/look" }
+doma-toolkit = { path = "crates/toolkit" }
+doma-updates = { path = "crates/updates" }
 doma-dev = { path = "crates/dev" }
 doma-history = { path = "crates/history" }
 doma-installer = { path = "crates/installer" }
