@@ -212,7 +212,8 @@ fn sign_live(places: &Places, job: &Job) -> Result<String> {
             .arg(&secret)
             .arg(&public)
             .run(places, job, doing)?;
-        let signed = nix(&["store", "sign", "--all", "--key-file"])
+        let signed = nix(&["store", "sign", "--all"])
+            .arg("--key-file")
             .arg(&secret)
             .run(places, job, doing);
         if let Err(error) = signed {
