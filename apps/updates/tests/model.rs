@@ -149,7 +149,11 @@ fn one_of_each_is_said_in_the_singular() {
     );
     assert_eq!(window.nothing.as_deref(), Some("Nothing new"));
     doma.updates.checked = None;
-    assert_eq!(World::new(doma).window().title, "Not checked yet");
+    let window = World::new(doma).window();
+    assert_eq!(
+        (window.title.as_str(), window.nothing.as_deref()),
+        ("Not checked yet", Some("New versions are listed here."))
+    );
 }
 
 #[test]

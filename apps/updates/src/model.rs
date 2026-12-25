@@ -371,6 +371,9 @@ impl Model {
                     .unknown
                     .clone()
                     .unwrap_or_else(|| "Asking what is new".into()),
+                (Some(updates), None) if updates.checked.is_none() => {
+                    "New versions are listed here.".into()
+                }
                 (Some(_), None) => "Nothing new".into(),
             }),
             rows: list
