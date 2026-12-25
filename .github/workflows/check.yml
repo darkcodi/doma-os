@@ -30,6 +30,9 @@ jobs:
       # Turns on KVM as well, which the tests in virtual machines need.
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
+      # Doma's tests run in sandboxes of their own. Ubuntu allows those only to programs that it knows.
+      - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+
       # Compiled dependencies and the toolchain. They change with these files only.
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
