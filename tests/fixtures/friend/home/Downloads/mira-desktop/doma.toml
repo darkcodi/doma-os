@@ -1,0 +1,33 @@
+schema = 1
+name = "Music room"
+build = "0.1.0"
+
+[appearance]
+wallpaper = { file = "assets/meadow.jpg", fit = "fill" }
+
+[software]
+apps = [
+  "ardour",
+  "audacity",
+  "musescore",
+  "vlc",
+]
+
+[services]
+printing = true
+remote-sign-in = true
+
+[[nix.caches]]
+url = "https://cache.example.org"
+key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+[files]
+"~/bin/record" = { include = true }
+
+[[shortcut]]
+keys = "Super+R"
+run = "~/bin/record --start"
+
+[[shortcut]]
+keys = "Super+A"
+open = "audacity"
