@@ -22,7 +22,7 @@ use crate::{Computer, Options, Snapshot, Source, git, lock, resolve_with};
 use age::secrecy::{ExposeSecret, SecretString};
 use doma_profile::{
     FileRule, Format, Kind, Problems, Profile, Schema, Scope, Setup, check_folder, default_folders,
-    differences, file_rule, looks_secret,
+    differences, file_rule, leave_out_passwords, looks_secret,
 };
 use rustix::fs::{Dir, FileType, Mode, OFlags, ResolveFlags};
 use rustix::io::Errno;
@@ -83,8 +83,14 @@ impl From<bundle::Error> for Error {
 fn some(names: &[String]) -> String {
     match names {
         [] => "Something".into(),
-        all if all.len() <= 3 => all.join(", "),
-        [first @ .., _] => format!("{} and {} more", first[..3].join(", "), names.len() - 3),
+        names => at_most(3, names),
+    }
+}
+
+fn at_most(most: usize, names: &[String]) -> String {
+    match names.len().saturating_sub(most) {
+        0 => names.join(", "),
+        more => format!("{} and {more} more", names[..most].join(", ")),
     }
 }
 
@@ -155,10 +161,12 @@ pub struct SharedFile {
 #[serde(rename_all = "kebab-case")]
 pub struct Warning {
     /// - `looks-secret`: it usually holds keys or passwords
+    /// - `elsewhere`: an entry keeps this file back, and the file goes along from another place
     /// - `own-picture`: the wallpaper isn't one of Doma's
     /// - `name`: a name goes along that says something about the owner
     /// - `history`: a Git repository without files, which is nothing but its history
     /// - `large`: over 10 MB on the way to a Git host
+    /// - `too-much`: more than Doma reads from a repository
     /// - `unencrypted`: other files that everyone can read
     /// - `lock`: whoever opens this can't get one of the locked versions
     /// - `stays-behind`: it was included and still can't go along
@@ -269,6 +277,10 @@ pub fn review(request: Request, progress: &mut Progress) -> Result<Review, Error
             "The other files aren't encrypted. Whoever gets this can read them.",
         ));
     }
+    if request.form == Form::Git {
+        let bytes = listing.shared.iter().map(|f| f.item.size()).sum();
+        warnings.extend(too_much(listing.shared.len(), bytes));
+    }
     warnings.extend(own_picture(&request, &listing));
     warnings.extend(names(&request, &listing));
     warnings.sort_by_key(|w| {
@@ -311,10 +323,12 @@ pub fn review(request: Request, progress: &mut Progress) -> Result<Review, Error
 /// The most important ones first.
 const KINDS: &[&str] = &[
     "looks-secret",
+    "elsewhere",
     "unencrypted",
     "own-picture",
     "name",
     "history",
+    "too-much",
     "large",
     "lock",
     "stays-behind",
@@ -350,6 +364,27 @@ fn check(request: &Request) -> Result<(), Error> {
             "Choose a passphrase for the other files, or turn off their encryption.".into(),
         )),
     }
+}
+
+/// Whoever opens a repository has limits, too. Nobody should learn about them from the person who got the link.
+fn too_much(files: usize, bytes: u64) -> Option<Warning> {
+    let limits = Limits::default();
+    let what = if files > limits.files {
+        format!(
+            "These are {files} files, and Doma opens no repository with more than {}.",
+            limits.files
+        )
+    } else if bytes > limits.bytes {
+        format!(
+            "This is {} in size, and Doma opens no repository larger than {}.",
+            size(bytes),
+            size(limits.bytes)
+        )
+    } else {
+        return None;
+    };
+    let text = format!("{what} Exclude a folder, or share a bundle: it can have any size.");
+    Some(Warning::new("too-much", None, text))
 }
 
 /// `home/test.txt` is shown as `~/test.txt`, the way the owner knows it.
@@ -579,23 +614,38 @@ fn list(request: &Request) -> Result<Listing, Error> {
     let mut shared = BTreeMap::new();
     // The entries that something goes along for.
     let mut entries = BTreeSet::new();
+    // The entries that keep something back, and where that really is.
+    let mut elsewhere = Vec::new();
     for (entry, rule) in &full.files {
         let entry = check_folder(entry).map_err(Problems::from)?;
         let path = in_home(&entry);
-        match home.look(path) {
+        let there = home.look(path);
+        // What an entry keeps back, it keeps back under its own name. Behind a link, the file has another one.
+        let link = match &there {
+            Ok(stat) => FileType::from_raw_mode(stat.st_mode) == FileType::Symlink,
+            Err(error) => *error == Errno::LOOP,
+        };
+        if link && !goes_along(*rule) {
+            match real_place(&request.home, path) {
+                Ok(Some(real)) => elsewhere.push((entry, real)),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => gone.push(entry),
+                // Outside of the home folder, or out of reach. Nothing goes along from there.
+                Ok(None) | Err(_) => {}
+            }
+            continue;
+        }
+        match there {
             Err(Errno::NOENT | Errno::NOTDIR) => {
                 gone.push(entry);
                 continue;
             }
             // Its folder is only a link, and a link never brings along what is behind it.
             Err(Errno::LOOP) => {
-                if goes_along(*rule) {
-                    stays.push(Warning::new(
-                        "stays-behind",
-                        Some(&entry),
-                        "It is reached through a link. Include it at the place where it really is.",
-                    ));
-                }
+                stays.push(Warning::new(
+                    "stays-behind",
+                    Some(&entry),
+                    "It is reached through a link. Include it at the place where it really is.",
+                ));
                 continue;
             }
             _ if !goes_along(*rule) => continue,
@@ -620,6 +670,16 @@ fn list(request: &Request) -> Result<Listing, Error> {
         }
     }
 
+    for (entry, real) in elsewhere {
+        if something_goes(&shared, &real) {
+            let text = format!(
+                "It leads to {}, and that goes along as it is. Exclude it there, too, if others shouldn't see it.",
+                shown(&real)
+            );
+            stays.push(Warning::new("elsewhere", Some(&entry), text));
+        }
+    }
+
     let mut other = BTreeMap::new();
     for path in &request.other_files {
         let entry = check_folder(path).map_err(Problems::from)?;
@@ -632,6 +692,23 @@ fn list(request: &Request) -> Result<Listing, Error> {
                 return Err(Error::Refused(format!(
                     "{entry} is reached through a link. Add it at the place where it really is."
                 )));
+            }
+            // All your files. What the next restart clears isn't worth taking along.
+            _ if path == Path::new("") => {
+                let kept = kept_places(request, &full);
+                for path in &kept {
+                    if home.look(path).is_ok() {
+                        home.collect(path, &Rules::Other, &mut other, &mut stays)?;
+                    }
+                }
+                let temporary = home.others(&kept)?;
+                if !temporary.is_empty() {
+                    let text = format!(
+                        "Only what you keep goes along. This doesn't, because the next restart clears it anyway: {}.",
+                        at_most(20, &temporary)
+                    );
+                    stays.push(Warning::new("stays-behind", Some("~/"), text));
+                }
             }
             _ => home.collect(path, &Rules::Other, &mut other, &mut stays)?,
         }
@@ -715,6 +792,45 @@ fn goes_along(rule: FileRule) -> bool {
     rule.include && !rule.encrypted
 }
 
+/// Where in the home folder a path leads once every link is followed. `None` if that is somewhere else.
+fn real_place(home: &Path, path: &Path) -> io::Result<Option<PathBuf>> {
+    let real = std::fs::canonicalize(home.join(path))?;
+    let inside = real.strip_prefix(std::fs::canonicalize(home)?);
+    Ok(inside.ok().map(Path::to_owned))
+}
+
+/// Whether something of the home folder goes along: the file itself, or anything in the folder.
+fn something_goes(shared: &BTreeMap<Vec<u8>, Found>, path: &Path) -> bool {
+    let file = [b"home/", path.as_os_str().as_bytes()].concat();
+    let folder = [&file[..], b"/"].concat();
+    shared.contains_key(&file)
+        || shared
+            .range(folder.clone()..)
+            .next()
+            .is_some_and(|(path, _)| path.starts_with(&folder))
+}
+
+/// Everything in the home folder that survives a restart: folders to keep, included files and the profile itself. Without
+/// those that are in another one anyway.
+fn kept_places(request: &Request, full: &Setup) -> BTreeSet<PathBuf> {
+    let folders = full.keep.folders.iter();
+    let files = full.files.iter().filter(|(_, rule)| rule.include);
+    let all: BTreeSet<PathBuf> = folders
+        .chain(files.map(|(path, _)| path))
+        .filter_map(|path| check_folder(path).ok())
+        .map(|path| in_home(&path).to_owned())
+        .chain(
+            request
+                .profile
+                .strip_prefix(&request.home)
+                .ok()
+                .map(Path::to_owned),
+        )
+        .collect();
+    let inner = |path: &PathBuf| path.ancestors().skip(1).any(|above| all.contains(above));
+    all.iter().filter(|path| !inner(path)).cloned().collect()
+}
+
 /// The name as Git can store it, or `None` if nothing is left of it.
 fn author(name: &str) -> Option<String> {
     let name: String = name
@@ -737,7 +853,10 @@ fn shared_setup(
     shared: &BTreeMap<Vec<u8>, Found>,
     left_out: &mut Vec<String>,
 ) -> Result<(Setup, String, BTreeMap<String, String>), Error> {
-    let merged = profile.merged(computer, Schema::current())?;
+    let mut merged = profile.merged(computer, Schema::current())?;
+    let with_passwords = merged.clone();
+    leave_out_passwords(&mut merged);
+    left_out.extend(kept_back(&with_passwords, &merged));
     // Knows which settings somebody wrote down. In `merged`, all others have their defaults.
     let written: toml::Table =
         toml::from_str(&profile.to_single_file(computer)?).map_err(unreadable)?;
@@ -810,6 +929,49 @@ fn shared_setup(
     Ok((setup, toml, assets))
 }
 
+/// What [`leave_out_passwords`] took out, in plain words. The owner would otherwise believe that it went along.
+fn kept_back(before: &Json, after: &Json) -> Vec<String> {
+    fn text<'a>(setup: &'a Json, place: &str) -> Option<&'a str> {
+        setup.pointer(place).and_then(Json::as_str)
+    }
+    // Everything up to the last @ can belong to the password.
+    let host = |address: &str| {
+        let host = address.rsplit('@').next().unwrap_or_default();
+        plain(host.split(['/', '?', '#']).next().unwrap_or_default())
+    };
+    let mut kept_back = Vec::new();
+    if let Some(build) = text(before, "/build")
+        && text(after, "/build") != Some(build)
+    {
+        kept_back.push(format!(
+            "The sign-in to {}, where the Doma build comes from",
+            host(build)
+        ));
+    }
+    if let Some(proxy) = text(before, "/network/proxy")
+        && text(after, "/network/proxy").is_none()
+    {
+        kept_back.push(format!(
+            "The proxy {}, because its address holds a password",
+            host(proxy)
+        ));
+    }
+    let caches = |setup: &Json| -> Vec<Json> {
+        let caches = setup.pointer("/nix/caches").and_then(Json::as_array);
+        caches.cloned().unwrap_or_default()
+    };
+    let still = caches(after);
+    for cache in caches(before) {
+        if !still.contains(&cache) {
+            kept_back.push(format!(
+                "The package cache {}, because its address holds a password",
+                host(text(&cache, "/url").unwrap_or_default())
+            ));
+        }
+    }
+    kept_back
+}
+
 fn unreadable(error: toml::de::Error) -> Error {
     Error::Refused(format!(
         "The shared doma.toml can't be read back, so nothing was shared. This is a mistake in Doma: {error}"
@@ -828,13 +990,7 @@ fn may_be_named(
     }
     match file_rule(rules, folder) {
         // Only if something from it goes along. Its name is then in the share anyway.
-        Some((_, rule)) if goes_along(rule) => {
-            let start = [b"home/", in_home(folder).as_os_str().as_bytes(), b"/"].concat();
-            shared
-                .range(start.clone()..)
-                .next()
-                .is_some_and(|(path, _)| path.starts_with(&start))
-        }
+        Some((_, rule)) if goes_along(rule) => something_goes(shared, in_home(folder)),
         // The owner said that this one is nobody's business.
         Some(_) => false,
         None => folder.starts_with("~/."),
@@ -1139,6 +1295,44 @@ impl Home {
         self.doma.iter().find(|own| own.id == id)
     }
 
+    /// The names in a folder. Any of them can be gone by the time somebody looks.
+    fn names(&self, path: &Path) -> rustix::io::Result<BTreeSet<Vec<u8>>> {
+        let folder = self.handle(path, OFlags::RDONLY | OFlags::DIRECTORY)?;
+        let mut names = BTreeSet::new();
+        for entry in Dir::new(folder)? {
+            let entry = entry?;
+            let name = entry.file_name().to_bytes();
+            if name != b"." && name != b".." {
+                names.insert(name.to_vec());
+            }
+        }
+        Ok(names)
+    }
+
+    /// What is beside these places and in none of them, named by the topmost folder.
+    fn others(&self, places: &BTreeSet<PathBuf>) -> Result<Vec<String>, Error> {
+        let above: BTreeSet<&Path> = places
+            .iter()
+            .flat_map(|place| place.ancestors().skip(1))
+            .collect();
+        let mut others = Vec::new();
+        for folder in &above {
+            let names = match self.names(folder) {
+                Ok(names) => names,
+                // Nothing goes along from there, and nothing could.
+                Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP | Errno::ACCESS) => continue,
+                Err(e) => return Err(io_error(shown(folder))(e.into())),
+            };
+            let paths = names.iter().map(|n| folder.join(OsStr::from_bytes(n)));
+            others.extend(
+                paths
+                    .filter(|path| !places.contains(path) && !above.contains(&**path))
+                    .map(|path| shown(&path)),
+            );
+        }
+        Ok(others)
+    }
+
     /// Adds a file, or everything in a folder.
     fn collect(
         &self,
@@ -1278,8 +1472,8 @@ impl Home {
                     add(what, 0o777, Origin::Nothing);
                 }
                 FileType::Directory => {
-                    let folder = match self.handle(&path, OFlags::RDONLY | OFlags::DIRECTORY) {
-                        Ok(folder) => folder,
+                    let names = match self.names(&path) {
+                        Ok(names) => names,
                         Err(Errno::ACCESS) => {
                             stay("Doma may not look into it. Change its permissions if it should go along.".into());
                             continue;
@@ -1287,14 +1481,6 @@ impl Home {
                         Err(Errno::NOENT | Errno::NOTDIR) => continue,
                         Err(e) => return Err(failed(e)),
                     };
-                    let mut names = BTreeSet::new();
-                    for entry in Dir::new(folder).map_err(failed)? {
-                        let entry = entry.map_err(failed)?;
-                        let name = entry.file_name().to_bytes();
-                        if name != b"." && name != b".." {
-                            names.insert(name.to_vec());
-                        }
-                    }
                     match rules {
                         Rules::Shared { .. } => {
                             let bare = [&b"HEAD"[..], b"objects", b"refs"];
@@ -1520,6 +1706,29 @@ fn names(request: &Request, listing: &Listing) -> Vec<Warning> {
     let commands = setup.shortcuts.iter().filter_map(|s| s.run.as_ref());
     for run in commands.chain(setup.startup.iter().filter_map(|s| s.run.as_ref())) {
         look(doma(), run, &format!("The command \"{}\"", plain(run)));
+    }
+    let network = &setup.network;
+    for server in network.proxy.iter().chain(&network.dns) {
+        look(
+            doma(),
+            server,
+            &format!("The address \"{}\"", plain(server)),
+        );
+    }
+    for cache in &setup.nix.caches {
+        // A key begins with the name of the computer that signs with it.
+        let subject = format!("The package cache \"{}\"", plain(&cache.url));
+        look(doma(), &format!("{} {}", cache.url, cache.key), &subject);
+    }
+    for folder in &setup.keep.folders {
+        // Included ones follow with their files.
+        if file_rule(&setup.files, folder).is_none() {
+            look(
+                doma(),
+                folder,
+                &format!("The folder to keep \"{}\"", plain(folder)),
+            );
+        }
     }
     for found in &listing.shared {
         // A folder is named once, and not again for each file in it.

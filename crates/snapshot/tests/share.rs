@@ -1186,6 +1186,99 @@ fn entries_whose_file_is_gone_are_named() {
     }
 }
 
+/// `mv` and a link in the old place, or a program that keeps the settings of others in one folder: the entry is still
+/// there, and what it was made for goes along under another name.
+#[test]
+fn a_file_that_an_entry_keeps_back_only_under_its_old_name_is_pointed_out() {
+    let ada = Computer::new(&format!(
+        r#"{SIMPLE}
+[files]
+"~/Projects" = {{ include = true }}
+"~/Projects/film/contract.pdf" = {{ include = false }}
+"~/Projects/film/gone.pdf" = {{ include = false }}
+"~/Projects/film/kept.pdf" = {{ include = false }}
+"~/Projects/film-2026/kept.pdf" = {{ include = false }}
+"~/dotfiles" = {{ include = true }}
+"~/.config/mail/account" = {{ include = true, encrypted = true }}
+"~/.config/mail/old" = {{ include = true, encrypted = true }}
+"~/.config/mail/system" = {{ include = false }}
+"#
+    ));
+    for name in ["contract.pdf", "kept.pdf", "cut.txt"] {
+        ada.home(&format!("Projects/film-2026/{name}"), "x");
+    }
+    symlink("film-2026", ada.path("ada/Projects/film")).unwrap();
+    ada.home("dotfiles/mail/account", "x");
+    ada.home(".config/mail/rules", "x");
+    for (name, target) in [
+        ("account", "../../dotfiles/mail/account"),
+        ("old", "../../dotfiles/mail/old"),
+        ("system", "/etc/passwd"),
+    ] {
+        symlink(target, ada.path(format!("ada/.config/mail/{name}"))).unwrap();
+    }
+    let ready = ada.review(Form::Folder);
+    assert_eq!(
+        kinds(&ready, "elsewhere"),
+        ["~/.config/mail/account", "~/Projects/film/contract.pdf"]
+    );
+    assert_eq!(
+        warning(&ready, "elsewhere", "~/Projects/film/contract.pdf").text,
+        "It leads to ~/Projects/film-2026/contract.pdf, and that goes along as it is. Exclude it there, too, if others shouldn't see it."
+    );
+    // Nobody knows where these two are now.
+    assert_eq!(
+        ready.gone,
+        ["~/.config/mail/old", "~/Projects/film/gone.pdf"]
+    );
+    // Without files, there is nothing to warn about.
+    assert!(kinds(&ada.review(Form::SingleFile), "elsewhere").is_empty());
+}
+
+/// docs/SECURITY.md: "Shares never contain secrets", and "The other person sees what is missing instead".
+#[test]
+fn passwords_in_addresses_stay_behind_and_are_named() {
+    let ada = Computer::new(&format!(
+        r#"{SIMPLE}
+[network]
+proxy = "http://amber:hunter2@proxy.example.org:3128"
+
+[[nix.caches]]
+url = "https://open.example.org"
+key = "open.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+[[nix.caches]]
+url = "https://amber:hunter2@cache.example.org/desk"
+key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+"#
+    ));
+    for form in [
+        Form::Git,
+        Form::Folder,
+        Form::Bundle,
+        Form::SingleFile,
+        Form::Image,
+    ] {
+        let ready = ada.review(form);
+        assert!(ready.toml.contains("open.example.org"), "{}", ready.toml);
+        for kept_back in ["hunter2", "amber", "cache.example.org", "proxy"] {
+            assert!(!ready.toml.contains(kept_back), "{}", ready.toml);
+        }
+        assert_eq!(
+            ready.missing,
+            [
+                "The proxy proxy.example.org:3128, because its address holds a password",
+                "The package cache cache.example.org, because its address holds a password",
+            ]
+        );
+    }
+    ada.publish();
+    assert!(!holds(
+        &all_objects(&ada.path("host/public.git")),
+        "hunter2"
+    ));
+}
+
 #[test]
 fn a_wallpaper_of_your_own_is_pointed_out() {
     let ada = Computer::new(&format!(
@@ -1284,6 +1377,43 @@ run = "ssh nautilus"
     assert_eq!(
         warning(&ready, "name", "doma.toml").text,
         "The command \"ssh nautilus\" contains \"nautilus\", the name of one of your computers."
+    );
+}
+
+#[test]
+fn names_in_addresses_and_kept_folders_are_pointed_out_too() {
+    let ada = Computer::new(&format!(
+        r#"{SIMPLE}
+[network]
+proxy = "http://nautilus:3128"
+
+[keep]
+folders = [
+  "~/.config",
+  "~/.config/nautilus-notes",
+]
+
+[[nix.caches]]
+url = "http://192.168.0.4:5000"
+key = "nautilus-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+"#
+    ));
+    ada.profile("hosts/nautilus/doma.toml", "");
+    let ready = ada.review(Form::Git);
+    let what = "contains \"nautilus\", the name of one of your computers.";
+    let said: Vec<&str> = ready
+        .warnings
+        .iter()
+        .filter(|w| w.kind == "name")
+        .map(|w| w.text.strip_suffix(what).unwrap_or(&w.text))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "The address \"http://nautilus:3128\" ",
+            "The folder to keep \"~/.config/nautilus-notes\" ",
+            "The package cache \"http://192.168.0.4:5000\" ",
+        ]
     );
 }
 
@@ -1495,6 +1625,73 @@ fn other_files_go_along_once_and_encrypted() {
             .text
             .contains("key")
     );
+}
+
+/// docs/SHARING.md, "Moving to a new computer": all your files, without the temporary ones and what belongs to the old
+/// computer.
+#[test]
+fn the_whole_home_folder_is_everything_you_keep() {
+    let ada = Computer::new(&format!(
+        r#"{SIMPLE}
+[keep]
+folders = [
+  "~/Documents",
+  "~/.local/share",
+  "~/.local/state",
+  "~/none",
+]
+
+[files]
+"~/Projects/film" = {{ include = true }}
+"~/Letters/one.txt" = {{ include = true, encrypted = true }}
+"~/Letters/two.txt" = {{ include = false }}
+"#
+    ));
+    for path in [
+        "Documents/plan.txt",
+        ".local/share/app/data",
+        ".local/bin/tool",
+        "Projects/film/cut.txt",
+        "Projects/other/cut.txt",
+        "Letters/one.txt",
+        "Letters/two.txt",
+        ".cache/browser/junk",
+        "scratch/tmp.bin",
+    ] {
+        ada.home(path, "x");
+    }
+    let everything = |ada: &Computer| Request {
+        other_files: vec!["~/".into()],
+        passphrase: Some(SecretString::from("p")),
+        ..ada.request(Form::Image)
+    };
+    let ready = review(everything(&ada), &mut go_on).unwrap();
+    let paths: Vec<&str> = ready.other_files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "~/.config/doma/doma.toml",
+            "~/.local/share/app/data",
+            "~/Documents/plan.txt",
+            "~/Letters/one.txt",
+            "~/Projects/film/cut.txt",
+        ]
+    );
+    // In case something of it matters after all.
+    assert_eq!(
+        warning(&ready, "stays-behind", "~/").text,
+        "Only what you keep goes along. This doesn't, because the next restart clears it anyway: ~/.cache, ~/scratch, ~/.local/bin, ~/Letters/two.txt, ~/Projects/other."
+    );
+    assert_eq!(kinds(&ready, "stays-behind"), ["~/", "~/.local/state/doma"]);
+    ready.to_bundle(&ada.path("move.doma"), &mut go_on).unwrap();
+
+    // Whoever asks for a folder by its name gets it.
+    let by_name = Request {
+        other_files: vec!["~/scratch".into()],
+        ..everything(&ada)
+    };
+    let ready = review(by_name, &mut go_on).unwrap();
+    assert_eq!(ready.other_files[0].path, "~/scratch/tmp.bin");
 }
 
 #[test]
