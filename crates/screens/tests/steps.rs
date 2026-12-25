@@ -761,6 +761,36 @@ fn an_app_that_takes_a_moment_gets_one_press_for_a_drag() {
 }
 
 #[test]
+fn a_drag_into_an_app_that_says_nothing_rests_there_before_the_drop() {
+    let mut screen = FakeScreen::default();
+    screen.open(
+        "files",
+        "Home",
+        (0.0, 50.0, 300.0, 300.0),
+        Some(vec![folder("Sample", 0)]),
+    );
+    screen.open("firefox", "Page", (400.0, 50.0, 300.0, 300.0), None);
+    let mut bench = Bench::new(screen);
+    bench.send(json!([{"do": "drag", "from": {"window": "files", "role": "folder", "name": "Sample"}, "to": {"at": [500, 200]}}]));
+    for _ in 0..3 {
+        bench.later(Duration::from_millis(150));
+    }
+    assert!(bench.reply().ok);
+    let sent = &bench.screen.sent;
+    let released = sent
+        .iter()
+        .position(|input| matches!(input, Input::Release { .. }))
+        .unwrap();
+    assert!(
+        matches!(
+            sent[released - 2..released],
+            [Input::Move { x: 500.0, .. }, Input::Move { x: 501.0, .. }]
+        ),
+        "{sent:?}"
+    );
+}
+
+#[test]
 fn a_mistake_in_the_look_file_is_reported() {
     let mut bench = Bench::new(FakeScreen::default());
     bench

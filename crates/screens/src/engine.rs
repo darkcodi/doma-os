@@ -121,6 +121,8 @@ enum Phase {
         from: Aim,
         aim: Aim,
         tries: u32,
+        /// An app that says nothing about itself has seen the pointer rest there.
+        rested: bool,
     },
     /// Clicked, so that the text goes to the right place.
     Focusing {
@@ -175,6 +177,18 @@ enum Flow {
     Wait(Option<Instant>),
     Done(Box<Outcome>),
     Fail(Box<Trouble>),
+}
+
+/// How long an app that says nothing has for each part of a drag. A person is slower than that.
+const REST: Duration = Duration::from_millis(150);
+
+/// Leaves the pointer where it is for a moment.
+fn rest(job: &Job, now: Instant) -> Step<()> {
+    let until = job.since + REST;
+    if now < until {
+        return Err(Flow::Wait(Some(until)));
+    }
+    Ok(())
 }
 
 /// A failure on its way to becoming one.
@@ -1084,15 +1098,36 @@ impl Engine {
             Phase::Dragging { from: start } => {
                 let start = start.clone();
                 self.answered(job, screen, now)?;
+                let end = bare_point(to).unwrap_or(start.point);
+                if self.is_silent(start.point, screen) || self.is_silent(end, screen) {
+                    rest(job, now)?;
+                }
                 self.carry_to(job, start, to, 0, screen, now)
             }
             Phase::Dropping {
                 from: start,
                 aim,
                 tries,
+                rested,
             } => {
-                let (start, aim, tries) = (start.clone(), aim.clone(), *tries);
+                let (start, aim, tries, rested) = (start.clone(), aim.clone(), *tries, *rested);
                 self.answered(job, screen, now)?;
+                if self.is_silent(start.point, screen) || self.is_silent(aim.point, screen) {
+                    rest(job, now)?;
+                    if !rested {
+                        // The drag may have begun after the pointer had arrived. Only the next move tells the app below.
+                        let (x, y) = aim.point;
+                        self.send(screen, now, &Input::Move { x: x + 1.0, y })?;
+                        job.phase = Phase::Dropping {
+                            from: start,
+                            aim,
+                            tries,
+                            rested: true,
+                        };
+                        job.since = now;
+                        return Ok(Flow::Again);
+                    }
+                }
                 let again = self.drop_point(job, &start, to, screen, now)?;
                 let still = again
                     .control
@@ -1134,9 +1169,23 @@ impl Engine {
         let aim = self.drop_point(job, &from, to, screen, now)?;
         let (x, y) = aim.point;
         self.send(screen, now, &Input::Move { x, y })?;
-        job.phase = Phase::Dropping { from, aim, tries };
+        job.phase = Phase::Dropping {
+            from,
+            aim,
+            tries,
+            rested: false,
+        };
         job.since = now;
         Ok(Flow::Again)
+    }
+
+    /// Whether the window at this place belongs to an app that doesn't answer, so that nobody hears when it has caught up.
+    fn is_silent(&mut self, point: (f64, f64), screen: &dyn Screen) -> bool {
+        let Some(id) = screen.window_at(point.0, point.1) else {
+            return false;
+        };
+        let view = self.view(screen);
+        view.window(id).is_some_and(|seen| !seen.window.has_tree)
     }
 
     fn look_for_drop(
