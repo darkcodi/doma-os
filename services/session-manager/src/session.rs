@@ -1709,6 +1709,17 @@ impl PrivateBus {
         ] {
             environment.insert(key.into(), value.to_owned());
         }
+        // The apps of the system that runs, as on a real computer, and before those of the computer it runs on.
+        let shared = environment
+            .get(OsStr::new("XDG_DATA_DIRS"))
+            .filter(|folders| !folders.is_empty())
+            .cloned()
+            .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        let installed = folder.join("system/sw/share");
+        let folders = std::iter::once(installed).chain(std::env::split_paths(&shared));
+        let folders = std::env::join_paths(folders)
+            .context("The folder of a virtual screen has to have an ordinary name.")?;
+        environment.insert("XDG_DATA_DIRS".into(), folders);
 
         let config = folder.join("bus.conf");
         // Only services of this build. The standard folders would start the owner's own programs in here.
