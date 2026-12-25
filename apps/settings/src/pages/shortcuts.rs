@@ -1,0 +1,725 @@
+//! Shortcuts: which keys open or do what.
+
+use super::scope::Scope;
+use crate::desk::{Desk, Reach};
+use crate::page::{Cx, Page};
+use doma_profile::{Change, Setup, Shortcut, app_title, canonical_keys};
+use serde_json::{Value, json};
+
+/// Shortcuts that Doma has from the start. One of the owner's on the same keys takes their place.
+const BUILT_IN: &[(&str, &str, &str)] = &[
+    ("Super", "Super", "Opens Search"),
+    ("Super+Q", "Super+Q", "Close the window"),
+    ("Super+1 … 4", "Super+1", "Go to a workspace"),
+];
+
+/// Doma's own apps that a shortcut can open, by the names that the profile has for them.
+const OWN_APPS: &[(&str, &str)] = &[
+    ("files", "Files"),
+    ("settings", "Settings"),
+    ("software", "Software"),
+    ("updates", "Updates"),
+    ("history", "History"),
+    ("search", "Search"),
+    ("share", "Share"),
+    ("about", "About Doma"),
+];
+
+/// What Doma itself can do. The words are the ones in the list, and the menu of a new shortcut has them too.
+const ACTIONS: &[(&str, &str)] = &[
+    ("lock", "Lock the screen"),
+    ("screenshot", "Take a picture of the screen"),
+    ("close-window", "Close the window"),
+    ("next-window", "Go to the next window"),
+    ("hide-window", "Hide the window"),
+    ("zoom-window", "Zoom the window"),
+    ("nothing", "Do nothing"),
+];
+
+/// One line of the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// As they are written, such as `Super+B`. Each part is a key to press.
+    pub keys: String,
+    /// The app whose icon goes with it.
+    pub app: Option<String>,
+    pub text: String,
+    /// **Part of Doma**: can be replaced but not removed.
+    pub built_in: bool,
+}
+
+/// What a shortcut does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Does {
+    /// By its name in the profile.
+    Open(String),
+    Do(String),
+}
+
+impl Does {
+    /// For a control's ID and for the saved state: `blender`, `do.lock`.
+    pub fn id(&self) -> String {
+        match self {
+            Does::Open(app) => app.clone(),
+            Does::Do(action) => format!("do.{action}"),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Does {
+        match id.strip_prefix("do.") {
+            Some(action) => Does::Do(action.into()),
+            None => Does::Open(id.into()),
+        }
+    }
+
+    /// As the chooser shows it: `Blender`, `Lock the screen`.
+    pub fn name(&self) -> String {
+        match self {
+            Does::Open(app) => app_name(app),
+            Does::Do(action) => action_name(action),
+        }
+    }
+}
+
+/// The form below the list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Form {
+    /// As it was pressed or typed.
+    pub keys: String,
+    pub does: Option<Does>,
+    /// Why it can't be saved like this.
+    pub problem: Option<String>,
+}
+
+pub struct Shortcuts {
+    pub scope: Scope,
+    /// The keys of the line that is selected.
+    selected: Option<String>,
+    form: Option<Form>,
+}
+
+impl Shortcuts {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Shortcuts {
+        Shortcuts {
+            scope: Scope::new("shortcut"),
+            selected: None,
+            form: None,
+        }
+    }
+
+    /// The owner's shortcuts by their keys, and then what Doma has from the start.
+    pub fn rows(&self, desk: &Desk) -> Vec<Row> {
+        let Some(setup) = desk.setup() else {
+            return Vec::new();
+        };
+        // The profile has them in an order of its own. A new one goes to its place at once and stays there.
+        let mut own: Vec<&Shortcut> = setup.shortcuts.iter().collect();
+        own.sort_by(|a, b| a.keys.cmp(&b.keys));
+        let own = own.into_iter().map(|shortcut| {
+            let (app, text) = says(shortcut);
+            Row {
+                keys: shortcut.keys.clone(),
+                app,
+                text,
+                built_in: false,
+            }
+        });
+        let built_in = BUILT_IN
+            .iter()
+            .filter(|(_, first, _)| !setup.shortcuts.iter().any(|s| s.keys == *first))
+            .map(|(keys, _, text)| Row {
+                keys: (*keys).into(),
+                app: None,
+                text: (*text).into(),
+                built_in: true,
+            });
+        own.chain(built_in).collect()
+    }
+
+    pub fn selected(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
+    pub fn select(&mut self, keys: &str) {
+        self.selected = Some(keys.to_owned());
+    }
+
+    /// Whether **Remove** can be used.
+    pub fn can_remove(&self, desk: &Desk) -> bool {
+        self.selected.as_ref().is_some_and(|keys| {
+            desk.setup()
+                .is_some_and(|setup| setup.shortcuts.iter().any(|s| s.keys == *keys))
+        })
+    }
+
+    pub fn remove(&mut self, desk: &Desk, cx: &mut Cx<()>) {
+        if !self.can_remove(desk) {
+            return;
+        }
+        // The selection stays where it was, so that several can go one after the other.
+        let rows = self.rows(desk);
+        let Some(keys) = self.selected.take() else {
+            return;
+        };
+        let at = rows.iter().position(|row| row.keys == keys).unwrap_or(0);
+        self.selected = rows
+            .get(at + 1)
+            .filter(|row| !row.built_in)
+            .or_else(|| at.checked_sub(1).and_then(|before| rows.get(before)))
+            .map(|row| row.keys.clone());
+        cx.apply(vec![Change::RemoveShortcut {
+            keys,
+            computers: self.scope.computers(desk),
+        }]);
+    }
+
+    /// **Add…**
+    pub fn add(&mut self, cx: &mut Cx<()>) {
+        if self.form.is_none() {
+            self.form = Some(Form::default());
+        }
+        cx.focus("settings.shortcut.keys");
+    }
+
+    pub fn form(&self) -> Option<&Form> {
+        self.form.as_ref()
+    }
+
+    pub fn cancel(&mut self) {
+        self.form = None;
+    }
+
+    /// A combination was pressed, or something was typed.
+    pub fn set_keys(&mut self, keys: impl Into<String>) {
+        if let Some(form) = &mut self.form {
+            form.keys = keys.into();
+            form.problem = None;
+        }
+    }
+
+    pub fn set_does(&mut self, does: Does) {
+        if let Some(form) = &mut self.form {
+            form.does = Some(does);
+            form.problem = None;
+        }
+    }
+
+    /// What the chooser offers: the owner's apps, Doma's own, and what Doma can do.
+    pub fn choices(&self, desk: &Desk) -> Vec<Does> {
+        let mut apps: Vec<String> = desk
+            .setup()
+            .map(|setup| setup.software.apps.clone())
+            .unwrap_or_default();
+        apps.sort_by_key(|app| app_name(app).to_lowercase());
+        let own = OWN_APPS.iter().map(|(app, _)| app.to_string());
+        apps.into_iter()
+            .chain(own)
+            .map(Does::Open)
+            .chain(ACTIONS.iter().map(|(name, _)| Does::Do(name.to_string())))
+            .collect()
+    }
+
+    /// What the form has to say: why it can't be saved, or what saving it does to a shortcut that is there already.
+    /// Not while something is still being typed.
+    pub fn note(&self, desk: &Desk) -> Option<String> {
+        let form = self.form.as_ref()?;
+        if let Some(problem) = &form.problem {
+            return Some(problem.clone());
+        }
+        let keys = canonical_keys(&form.keys).ok()?;
+        if let Some(now) = in_use(desk.setup()?, &keys) {
+            return Some(format!("Now {now}. Saving replaces that."));
+        }
+        types(&keys).map(|key| format!("Then you can't type {key} any more."))
+    }
+
+    /// Whether **Save** can be used.
+    pub fn can_save(&self, desk: &Desk) -> bool {
+        desk.setup().is_some()
+            && self
+                .form
+                .as_ref()
+                .is_some_and(|form| !form.keys.trim().is_empty() && form.does.is_some())
+    }
+
+    pub fn save(&mut self, desk: &Desk, cx: &mut Cx<()>) {
+        if !self.can_save(desk) {
+            return;
+        }
+        let Some(form) = &mut self.form else { return };
+        let keys = match canonical_keys(&form.keys) {
+            Ok(keys) => keys,
+            Err(problem) => {
+                form.problem = Some(capital(&problem.message));
+                cx.focus("settings.shortcut.keys");
+                return;
+            }
+        };
+        let mut shortcut = Shortcut {
+            keys: keys.clone(),
+            open: None,
+            action: None,
+            run: None,
+        };
+        match form.does.take() {
+            Some(Does::Open(app)) => shortcut.open = Some(app),
+            Some(Does::Do(action)) => shortcut.action = Some(action),
+            None => return,
+        }
+        self.form = None;
+        self.selected = Some(keys);
+        cx.apply(vec![Change::SetShortcut {
+            shortcut,
+            computers: self.scope.computers(desk),
+        }]);
+    }
+
+    pub fn choose(&mut self, reach: Reach, desk: &Desk, cx: &mut Cx<()>) {
+        match (reach, desk.setup()) {
+            (Reach::All, Some(setup)) => self.scope.for_all(desk, cx, |key| {
+                let keys = key.strip_prefix("shortcut.")?;
+                let shortcut = setup.shortcuts.iter().find(|s| s.keys == keys)?;
+                Some(Change::SetShortcut {
+                    shortcut: shortcut.clone(),
+                    computers: desk.reach(Reach::All),
+                })
+            }),
+            (Reach::All, None) => {}
+            (Reach::Here, _) => self.scope.only_here(),
+        }
+    }
+}
+
+fn app_name(app: &str) -> String {
+    match OWN_APPS.iter().find(|(name, _)| *name == app) {
+        Some((_, title)) => (*title).into(),
+        None => app_title(app),
+    }
+}
+
+fn action_name(action: &str) -> String {
+    if let Some((_, words)) = ACTIONS.iter().find(|(name, _)| *name == action) {
+        return (*words).into();
+    }
+    match action.strip_prefix("workspace-") {
+        Some(number) => format!("Go to workspace {number}"),
+        // Something a newer Doma can do.
+        None => capital(&action.replace('-', " ")),
+    }
+}
+
+/// What a shortcut does, for the list, and the app whose icon goes with it.
+fn says(shortcut: &Shortcut) -> (Option<String>, String) {
+    match (&shortcut.open, &shortcut.action, &shortcut.run) {
+        (Some(app), ..) => (Some(app.clone()), format!("Opens {}", app_name(app))),
+        (_, Some(action), _) => (None, action_name(action)),
+        (.., Some(command)) => (None, format!("Runs {command}")),
+        _ => (None, String::new()),
+    }
+}
+
+/// What these keys do so far, for the middle of a sentence.
+fn in_use(setup: &Setup, keys: &str) -> Option<String> {
+    if let Some(there) = setup.shortcuts.iter().find(|s| s.keys == keys) {
+        return Some(match (&there.open, &there.action, &there.run) {
+            (Some(app), ..) => format!("opens {}", app_name(app)),
+            (_, Some(action), _) => does_words(action),
+            (.., Some(command)) => format!("runs {command}"),
+            _ => return None,
+        });
+    }
+    let workspace = keys
+        .strip_prefix("Super+")
+        .and_then(|k| k.parse::<u8>().ok());
+    match keys {
+        "Super+Q" => Some("closes the window".into()),
+        _ => workspace
+            .filter(|number| (1..=4).contains(number))
+            .map(|number| format!("goes to workspace {number}")),
+    }
+}
+
+fn does_words(action: &str) -> String {
+    match action {
+        "lock" => "locks the screen".into(),
+        "screenshot" => "takes a picture of the screen".into(),
+        "close-window" => "closes the window".into(),
+        "next-window" => "goes to the next window".into(),
+        "hide-window" => "hides the window".into(),
+        "zoom-window" => "zooms the window".into(),
+        "nothing" => "does nothing".into(),
+        other => match other.strip_prefix("workspace-") {
+            Some(number) => format!("goes to workspace {number}"),
+            None => format!("does something else: {}", other.replace('-', " ")),
+        },
+    }
+}
+
+/// The character that a combination takes away, because nothing but Shift comes with it.
+fn types(keys: &str) -> Option<String> {
+    let key = keys.strip_prefix("Shift+").unwrap_or(keys);
+    let named = [
+        "Return",
+        "Tab",
+        "space",
+        "BackSpace",
+        "Delete",
+        "minus",
+        "equal",
+        "comma",
+        "period",
+        "slash",
+        "backslash",
+        "semicolon",
+        "apostrophe",
+        "grave",
+    ];
+    if key.chars().count() == 1 {
+        Some(key.into())
+    } else {
+        named.contains(&key).then(|| match key {
+            "space" => "a space".into(),
+            _ => key.into(),
+        })
+    }
+}
+
+fn capital(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+impl Page for Shortcuts {
+    type Msg = ();
+
+    fn key(&self) -> &'static str {
+        "shortcuts"
+    }
+
+    fn show(&mut self, _: &Desk, _: &mut Cx<()>) {}
+
+    fn message(&mut self, _: (), _: &Desk, _: &mut Cx<()>) {}
+
+    fn go_to(&mut self, place: &str, _: &Desk, cx: &mut Cx<()>) -> Option<String> {
+        (place == "add").then(|| {
+            self.add(cx);
+            "settings.shortcut.keys".into()
+        })
+    }
+
+    fn save(&self) -> Value {
+        let form = self
+            .form
+            .as_ref()
+            .map(|form| json!({"keys": form.keys, "does": form.does.as_ref().map(Does::id)}));
+        json!({ "only-here": self.scope.save(), "selected": self.selected, "new": form })
+    }
+
+    fn restore(&mut self, saved: &Value) {
+        self.scope.restore(saved["only-here"] == true);
+        self.selected = saved["selected"].as_str().map(str::to_owned);
+        self.form = saved["new"].as_object().map(|new| Form {
+            keys: new
+                .get("keys")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .into(),
+            does: new.get("does").and_then(Value::as_str).map(Does::from_id),
+            problem: None,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{Bench, Fake, PROFILE};
+
+    fn bench() -> Bench {
+        let mut bench = Bench::of(Shortcuts::new());
+        bench.settle();
+        bench
+    }
+
+    fn rows(bench: &Bench) -> Vec<(String, String)> {
+        let rows = bench.page::<Shortcuts>().rows(bench.frame.desk());
+        rows.into_iter().map(|row| (row.keys, row.text)).collect()
+    }
+
+    fn note(bench: &Bench) -> Option<String> {
+        bench.page::<Shortcuts>().note(bench.frame.desk())
+    }
+
+    fn act(bench: &mut Bench, run: impl FnOnce(&mut Shortcuts, &Desk, &mut Cx<()>)) {
+        bench.on::<Shortcuts>(run);
+    }
+
+    fn save(bench: &mut Bench, keys: &str, does: Does) {
+        act(bench, |page, desk, cx| {
+            page.add(cx);
+            page.set_keys(keys);
+            page.set_does(does);
+            page.save(desk, cx);
+        });
+        bench.settle();
+    }
+
+    fn open(app: &str) -> Does {
+        Does::Open(app.into())
+    }
+
+    #[test]
+    fn lists_the_owners_by_keys_and_domas_own_at_the_end() {
+        let bench = bench();
+        assert_eq!(
+            rows(&bench),
+            [
+                ("Super+E", "Opens Files"),
+                ("Super+Return", "Opens Software"),
+                ("Super", "Opens Search"),
+                ("Super+Q", "Close the window"),
+                ("Super+1 … 4", "Go to a workspace"),
+            ]
+            .map(|(k, t)| (k.to_string(), t.to_string()))
+        );
+    }
+
+    #[test]
+    fn a_new_shortcut_goes_into_the_profile_without_a_build() {
+        let mut bench = bench();
+        act(&mut bench, |page, _, cx| page.add(cx));
+        assert_eq!(bench.focused.as_deref(), Some("settings.shortcut.keys"));
+        let can_save = |bench: &Bench| bench.page::<Shortcuts>().can_save(bench.frame.desk());
+        assert!(!can_save(&bench));
+        act(&mut bench, |page, _, _| page.set_keys("super + b"));
+        assert!(!can_save(&bench));
+        act(&mut bench, |page, _, _| page.set_does(open("blender")));
+        assert!(can_save(&bench));
+        act(&mut bench, |page, desk, cx| page.save(desk, cx));
+        assert_eq!(rows(&bench)[0], ("Super+B".into(), "Opens Blender".into()));
+        bench.settle();
+        assert_eq!(rows(&bench)[0], ("Super+B".into(), "Opens Blender".into()));
+        assert!(bench.page::<Shortcuts>().form().is_none());
+        assert_eq!(bench.page::<Shortcuts>().selected(), Some("Super+B"));
+        let file = bench.fake.file("doma.toml");
+        assert!(
+            file.contains("keys = \"Super+B\"\nopen = \"blender\""),
+            "{file}"
+        );
+        assert!(bench.fake.sent("build").is_empty());
+    }
+
+    #[test]
+    fn keys_in_use_say_what_they_do_now() {
+        let mut bench = bench();
+        act(&mut bench, |page, _, cx| page.add(cx));
+        for (keys, says) in [
+            ("Super+E", Some("Now opens Files. Saving replaces that.")),
+            ("super+e", Some("Now opens Files. Saving replaces that.")),
+            (
+                "Super+Q",
+                Some("Now closes the window. Saving replaces that."),
+            ),
+            (
+                "Super+3",
+                Some("Now goes to workspace 3. Saving replaces that."),
+            ),
+            ("Super+7", None),
+            ("Super+B", None),
+            // Still being typed.
+            ("Super+", None),
+            ("Su", None),
+            ("", None),
+            ("B", Some("Then you can't type B any more.")),
+            ("Shift+Return", Some("Then you can't type Return any more.")),
+            ("F5", None),
+        ] {
+            act(&mut bench, |page, _, _| page.set_keys(keys));
+            assert_eq!(note(&bench).as_deref(), says, "{keys}");
+        }
+    }
+
+    #[test]
+    fn a_shortcut_on_the_same_keys_replaces_the_old_one() {
+        let mut bench = bench();
+        save(&mut bench, "Super+E", open("firefox"));
+        let rows = rows(&bench);
+        assert_eq!(rows.iter().filter(|(keys, _)| keys == "Super+E").count(), 1);
+        assert!(rows.contains(&("Super+E".into(), "Opens Firefox".into())));
+    }
+
+    #[test]
+    fn a_built_in_one_is_replaced_and_comes_back() {
+        let mut bench = bench();
+        save(&mut bench, "Super+Q", Does::Do("nothing".into()));
+        assert!(rows(&bench).contains(&("Super+Q".into(), "Do nothing".into())));
+        assert!(!rows(&bench).contains(&("Super+Q".into(), "Close the window".into())));
+        act(&mut bench, |page, desk, cx| page.remove(desk, cx));
+        bench.settle();
+        assert!(rows(&bench).contains(&("Super+Q".into(), "Close the window".into())));
+    }
+
+    #[test]
+    fn what_isnt_a_shortcut_says_why_and_keeps_the_form() {
+        let mut bench = bench();
+        save(&mut bench, "Supr+B", open("blender"));
+        let page = bench.page::<Shortcuts>();
+        assert_eq!(page.form().unwrap().keys, "Supr+B");
+        assert_eq!(page.form().unwrap().does, Some(open("blender")));
+        assert_eq!(
+            note(&bench).unwrap(),
+            "Unknown key \"Supr\" in \"Supr+B\". Did you mean \"Super\"?"
+        );
+        assert!(bench.fake.sent("apply").is_empty());
+        act(&mut bench, |page, _, _| page.set_keys("Super+B"));
+        assert_eq!(note(&bench), None);
+    }
+
+    #[test]
+    fn removes_what_the_owner_added_and_nothing_else() {
+        let mut bench = bench();
+        let can = |bench: &Bench| bench.page::<Shortcuts>().can_remove(bench.frame.desk());
+        assert!(!can(&bench));
+        act(&mut bench, |page, _, _| page.select("Super+Q"));
+        assert!(!can(&bench));
+        act(&mut bench, |page, desk, cx| page.remove(desk, cx));
+        act(&mut bench, |page, _, _| page.select("Super+Return"));
+        assert!(can(&bench));
+        act(&mut bench, |page, desk, cx| page.remove(desk, cx));
+        assert_eq!(rows(&bench)[0].0, "Super+E");
+        assert_eq!(bench.page::<Shortcuts>().selected(), Some("Super+E"));
+        bench.settle();
+        assert!(!bench.fake.file("doma.toml").contains("Super+Return"));
+        assert_eq!(bench.fake.sent("apply").len(), 1);
+    }
+
+    #[test]
+    fn a_shortcut_only_for_this_computer() {
+        let mut bench = bench();
+        act(&mut bench, |page, desk, cx| {
+            page.choose(Reach::Here, desk, cx)
+        });
+        save(&mut bench, "Super+B", open("blender"));
+        assert!(
+            bench
+                .fake
+                .file("hosts/desktop/doma.toml")
+                .contains("Super+B")
+        );
+        assert!(!bench.fake.file("doma.toml").contains("Super+B"));
+        // Everybody gets it.
+        act(&mut bench, |page, desk, cx| {
+            page.choose(Reach::All, desk, cx)
+        });
+        bench.settle();
+        assert!(
+            !bench
+                .fake
+                .file("hosts/desktop/doma.toml")
+                .contains("Super+B")
+        );
+        assert!(bench.fake.file("doma.toml").contains("Super+B"));
+        assert_eq!(rows(&bench)[0].0, "Super+B");
+    }
+
+    #[test]
+    fn same_as_the_others_brings_back_theirs() {
+        let mut bench = bench();
+        act(&mut bench, |page, desk, cx| {
+            page.choose(Reach::Here, desk, cx)
+        });
+        save(&mut bench, "Super+E", open("firefox"));
+        act(&mut bench, |page, desk, cx| {
+            page.scope.same_as_others(desk, cx)
+        });
+        bench.settle();
+        assert!(rows(&bench).contains(&("Super+E".into(), "Opens Files".into())));
+        assert_eq!(
+            bench.page::<Shortcuts>().scope.reach(bench.frame.desk()),
+            Reach::All
+        );
+    }
+
+    #[test]
+    fn a_refused_shortcut_disappears_again() {
+        let mut bench = bench();
+        bench
+            .fake
+            .refuse("apply", "doma.toml can't be saved: no space left.");
+        save(&mut bench, "Super+B", open("blender"));
+        assert_eq!(rows(&bench)[0].0, "Super+E");
+        assert!(bench.frame.desk().trouble().is_some());
+    }
+
+    #[test]
+    fn commands_and_actions_written_by_hand_are_listed() {
+        let profile = format!(
+            "{PROFILE}\n[[shortcut]]\nkeys = \"Super+T\"\nrun = \"echo hello\"\n\n[[shortcut]]\nkeys = \"Super+L\"\ndo = \"lock\"\n\n[[shortcut]]\nkeys = \"Super+8\"\ndo = \"workspace-8\"\n"
+        );
+        let mut bench = Bench::new(
+            Fake::with(&profile, &["desktop"]),
+            vec![Box::new(Shortcuts::new())],
+        );
+        bench.settle();
+        let texts: Vec<String> = rows(&bench).into_iter().map(|(_, text)| text).collect();
+        assert_eq!(
+            texts[..5],
+            [
+                "Go to workspace 8",
+                "Opens Files",
+                "Lock the screen",
+                "Opens Software",
+                "Runs echo hello"
+            ]
+        );
+    }
+
+    #[test]
+    fn offers_installed_apps_first() {
+        let bench = bench();
+        let choices = bench.page::<Shortcuts>().choices(bench.frame.desk());
+        let names: Vec<String> = choices.iter().map(Does::name).collect();
+        assert_eq!(names[..3], ["Firefox", "Files", "Settings"]);
+        assert!(names.contains(&"Lock the screen".to_string()));
+        for does in choices {
+            assert_eq!(Does::from_id(&does.id()), does);
+        }
+    }
+
+    #[test]
+    fn a_form_that_is_half_filled_in_outlives_a_restart() {
+        let mut bench = bench();
+        act(&mut bench, |page, _, cx| {
+            page.add(cx);
+            page.set_keys("Super+B");
+            page.set_does(open("blender"));
+        });
+        let saved = bench.frame.save();
+        let again = Bench::start(
+            Fake::new(),
+            vec![Box::new(Shortcuts::new())],
+            Some(&saved),
+            &[],
+        );
+        assert_eq!(
+            again.page::<Shortcuts>().form(),
+            bench.page::<Shortcuts>().form()
+        );
+    }
+
+    #[test]
+    fn search_opens_the_form() {
+        let bench = Bench::start(
+            Fake::new(),
+            vec![Box::new(Shortcuts::new())],
+            None,
+            &["doma:settings/shortcuts/add"],
+        );
+        assert!(bench.page::<Shortcuts>().form().is_some());
+        assert_eq!(bench.focused.as_deref(), Some("settings.shortcut.keys"));
+    }
+}
