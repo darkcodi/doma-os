@@ -1,6 +1,6 @@
 # Roadmap
 
-What gets built, in what order, and how we know each step is done. The milestones have an order and no dates.
+What gets built, in what order, and how we know each step is done. The milestones have an order and no dates. [Status](STATUS.md) says how far each of them is.
 
 ## Why this order
 
