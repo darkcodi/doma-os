@@ -1,0 +1,68 @@
+{
+  "appearance": {
+    "wallpaper": {
+      "file": "assets/two-colors.png",
+      "fit": "fill"
+    }
+  },
+  "build": "1.0",
+  "changes": {
+    "automatic": false
+  },
+  "files": {
+    "~/Documents/tips.txt": {
+      "include": true
+    }
+  },
+  "git": {
+    "private": null,
+    "public": null
+  },
+  "keep": {
+    "folders": [
+      "~/Documents"
+    ]
+  },
+  "name": "A small desktop",
+  "network": {
+    "certificates": [],
+    "dns": [],
+    "open-ports": [],
+    "proxy": null
+  },
+  "night-light": {
+    "from": "20:00",
+    "on": false,
+    "to": "07:00",
+    "warmth": 3400
+  },
+  "nix": {
+    "caches": []
+  },
+  "schema": 1,
+  "services": {
+    "bluetooth": true,
+    "printing": true,
+    "remote-sign-in": false,
+    "tailscale": false
+  },
+  "shortcut": [],
+  "software": {
+    "apps": [
+      "foot",
+      "hello"
+    ]
+  },
+  "startup": [],
+  "storage": {
+    "cleared-days": 7,
+    "versions-days": 7
+  },
+  "system": {
+    "kernel": "default",
+    "keyboard": "us",
+    "language": "en_US.UTF-8",
+    "time-zone": "UTC"
+  },
+  "wifi": []
+}

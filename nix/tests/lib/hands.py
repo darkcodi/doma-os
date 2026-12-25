@@ -81,23 +81,31 @@ def where(window: str, user: str = "amber", **target: Any) -> tuple[float, float
         time.sleep(0.2)
 
 
-def photo(name: str) -> None:
-    """A picture of the display, taken by the machine and not by Doma. Checks that there is something on it."""
-    screen_settles()
-    machine.screenshot(name)
+def pixels() -> tuple[bytes, bytes]:
+    """The size of the display and the colors on it, as the machine shows them, three bytes for each pixel."""
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "display.ppm")
         machine.send_monitor_command(f"screendump {path}")
         with open(path, "rb") as file:
-            kind, size, _, pixels = file.read().split(b"\n", 3)
+            kind, size, _, found = file.read().split(b"\n", 3)
     assert kind == b"P6", kind
-    colors = {pixels[at : at + 3] for at in range(0, len(pixels) - 2, 3 * 97)}
+    return size, found
+
+
+def photo(name: str) -> None:
+    """A picture of the display, taken by the machine and not by Doma. Checks that there is something on it."""
+    screen_settles()
+    machine.screenshot(name)
+    size, found = pixels()
+    colors = {found[at : at + 3] for at in range(0, len(found) - 2, 3 * 97)}
     assert len(colors) > 30, f"{name}: the display of {size.decode()} shows only {len(colors)} colors"
 
 
 def screen_settles() -> None:
     """Waits until nothing has moved for a moment."""
-    user = "amber" if machine.execute("test -S /run/user/1000/doma-seen.sock")[0] == 0 else "greeter"
+    # The account of whoever sits here. Only when nobody has signed in is it the greeter's.
+    owner = "stat -c %U $(ls /run/user/1000/doma-seen.sock /run/user/*/doma-seen.sock 2> /dev/null | head -n 1)"
+    user = machine.succeed(owner).strip()
     screen({"do": "settle", "quiet-ms": 400, "timeout-ms": SOON * 1000}, user=user)
 
 
