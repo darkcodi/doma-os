@@ -130,6 +130,8 @@ pub struct Options {
     pub state: Option<PathBuf>,
     /// The program that shows X11 apps, as a name in `PATH` or a path. `None` leaves these apps out.
     pub satellite: Option<PathBuf>,
+    /// This process is the app proxy, whatever its program is called. For tests, which run the proxy themselves.
+    pub app_proxy: Option<i32>,
 }
 
 impl Default for Options {
@@ -154,6 +156,7 @@ impl Default for Options {
             backdrop: [0.0; 3],
             state: None,
             satellite: None,
+            app_proxy: None,
         }
     }
 }

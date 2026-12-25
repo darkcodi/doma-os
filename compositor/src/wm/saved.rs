@@ -146,6 +146,11 @@ pub struct SavedWindow {
         deserialize_with = "or_default"
     )]
     pub key: Option<String>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "or_default"
+    )]
+    pub number: Option<u32>,
     #[serde(deserialize_with = "or_default")]
     pub title: String,
     #[serde(

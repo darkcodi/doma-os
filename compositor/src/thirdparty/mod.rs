@@ -34,6 +34,7 @@ pub mod idle;
 pub mod input_method;
 pub mod keys;
 pub mod pointer;
+pub(crate) mod proxy;
 pub mod sandbox;
 pub mod tablet;
 pub mod x11;
@@ -69,6 +70,7 @@ pub struct ThirdParty {
     foreign: XdgForeignState,
     _content_type: ContentTypeState,
     pub(crate) x11: Option<x11::Satellite>,
+    pub(crate) proxy: proxy::Proxied,
 }
 
 impl ThirdParty {
@@ -78,6 +80,7 @@ impl ThirdParty {
         event_loop: &LoopHandle<'static, State>,
         seat: &smithay::input::Seat<State>,
     ) -> Self {
+        proxy::announce(display);
         ThirdParty {
             activation: activation::Activation::new(display),
             idle: idle::Idle::new(display, event_loop),
@@ -93,6 +96,7 @@ impl ThirdParty {
             foreign: XdgForeignState::new::<State>(display),
             _content_type: ContentTypeState::new::<State>(display),
             x11: None,
+            proxy: proxy::Proxied::default(),
         }
     }
 }

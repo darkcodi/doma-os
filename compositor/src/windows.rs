@@ -40,6 +40,8 @@ struct Wishes {
     minimized: bool,
     key: Option<String>,
     modal: bool,
+    /// From the app proxy, see `wm::NewWindow::number`.
+    number: Option<u32>,
 }
 
 /// A window of an app, with or without a picture.
@@ -264,6 +266,7 @@ impl State {
         Some(NewWindow {
             app,
             key: entry.wishes.key.clone(),
+            number: entry.wishes.number,
             title,
             pid: surface
                 .client()
@@ -879,6 +882,13 @@ impl State {
         if let Some(id) = entry.id {
             self.windows.wm.set_key(id, Some(&key));
             self.windows_changed();
+        }
+    }
+
+    /// The app proxy says which window this is. It does so before anything else is known about it.
+    pub(crate) fn proxy_numbers(&mut self, surface: &WlSurface, number: u32) {
+        if let Some(entry) = self.windows.entry_of(surface) {
+            entry.wishes.number = Some(number);
         }
     }
 

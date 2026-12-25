@@ -135,6 +135,7 @@ impl Arguments {
             greeter: self.greeter,
             state: self.state,
             satellite: Some(self.satellite).filter(|program| program.as_os_str() != "off"),
+            app_proxy: None,
             ..Options::default()
         })
     }

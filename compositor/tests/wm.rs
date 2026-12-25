@@ -1465,6 +1465,29 @@ fn a_choice_after_the_restart_wins_over_the_old_focus() {
 }
 
 #[test]
+fn a_window_with_a_number_never_takes_the_place_of_another() {
+    let numbered = |number, title: &str| NewWindow {
+        number: Some(number),
+        title: title.into(),
+        ..new("terminal")
+    };
+    let mut desk = Desk::new();
+    let one = desk.open_as(numbered(1, "~"));
+    let two = desk.open_as(numbered(2, "~"));
+    desk.wm.send_to_workspace(two, 1).unwrap();
+    let saved = serde_json::to_string(&desk.wm.save()).unwrap();
+    let mut wm = Wm::restore(serde_json::from_str(&saved).unwrap());
+    // In the other order, and with titles that say nothing or the wrong thing.
+    assert_eq!(wm.open(numbered(2, "top")), two);
+    assert_eq!(wm.open(numbered(1, "~")), one);
+    // The desktop before this one gave no numbers.
+    let mut desk = Desk::new();
+    let old = desk.open("terminal");
+    let mut wm = Wm::restore(desk.wm.save());
+    assert_eq!(wm.open(numbered(7, "terminal")), old);
+}
+
+#[test]
 fn windows_that_do_not_come_back_are_forgotten() {
     let mut desk = Desk::new();
     let a = desk.open("a");

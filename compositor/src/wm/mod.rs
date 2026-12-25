@@ -166,9 +166,10 @@ impl Wm {
             ..Ask::default()
         };
 
-        if let Some(id) = self.expected(&app, &key, &title) {
+        if let Some(id) = self.expected(&app, &key, new.number, &title) {
             if let Some(window) = self.windows.get_mut(&id) {
                 window.title = title;
+                window.number = new.number;
                 window.pid = new.pid;
                 window.hints = new.hints.sensible();
                 window.size = new.size.limited();
@@ -204,6 +205,7 @@ impl Wm {
                 id,
                 app: app.clone(),
                 key: key.clone(),
+                number: new.number,
                 title,
                 pid: new.pid,
                 parent: None,
@@ -995,6 +997,7 @@ impl Wm {
                 id: id.0,
                 app: window.app.to_string(),
                 key: window.key.as_deref().map(str::to_owned),
+                number: window.number,
                 title: window.title.to_string(),
                 parent: window.parent.map(|parent| parent.0),
                 modal: window.modal,
@@ -1069,6 +1072,7 @@ impl Wm {
                         id,
                         app: window.app.into(),
                         key: window.key.map(Into::into),
+                        number: window.number,
                         title: window.title.into(),
                         pid: None,
                         parent: None,
@@ -1140,11 +1144,22 @@ impl Wm {
         self.settle();
     }
 
-    /// The window from before the restart that this one is. The title decides between several of the same app and key.
-    fn expected(&self, app: &str, key: &Option<Arc<str>>, title: &str) -> Option<WindowId> {
-        self.windows
-            .values()
-            .filter(|window| !window.here && &*window.app == app && window.key == *key)
+    /// The window from before the restart that this one is. The proxy's number says it for sure. Without one, the title decides
+    /// between several of the same app and key.
+    fn expected(
+        &self,
+        app: &str,
+        key: &Option<Arc<str>>,
+        number: Option<u32>,
+        title: &str,
+    ) -> Option<WindowId> {
+        let missing = || self.windows.values().filter(|window| !window.here);
+        let same = |window: &&Window| number.is_some() && window.number == number;
+        if let Some(window) = missing().find(same) {
+            return Some(window.id);
+        }
+        missing()
+            .filter(|window| &*window.app == app && window.key == *key)
             .max_by_key(|window| (&*window.title == title, std::cmp::Reverse(window.id)))
             .map(|window| window.id)
     }

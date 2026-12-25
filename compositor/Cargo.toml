@@ -34,6 +34,9 @@ tracing-subscriber.workspace = true
 # The nested mode is a client of the desktop around it.
 wayland-client.workspace = true
 wayland-protocols.workspace = true
+# For the protocol between the app proxy and this program.
+wayland-backend = "0.3"
+wayland-scanner = "0.31"
 xcursor = "0.3"
 
 # The 0.7.1 release is Smithay from June 2025 with one fix. This commit has a year and a half of fixes on top, among them for

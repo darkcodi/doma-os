@@ -85,6 +85,8 @@ pub struct State {
     pub part_socket: Option<OsString>,
     /// Nobody has signed in yet: no shortcuts, and no apps.
     pub(crate) greeter: bool,
+    /// See [`Options::app_proxy`].
+    pub(crate) app_proxy: Option<i32>,
     pub(crate) left: clients::Left,
     /// Sockets that programs connect to. They are closed first when the compositor stops.
     pub(crate) listeners: Vec<RegistrationToken>,
@@ -134,6 +136,7 @@ impl State {
             app_socket: None,
             part_socket: None,
             greeter: options.greeter,
+            app_proxy: options.app_proxy,
             left: clients::Left::default(),
             listeners: Vec::new(),
             backdrop: Color32F::new(red, green, blue, 1.0),
@@ -253,6 +256,7 @@ impl State {
         for pid in left {
             self.tell(Notice::ClientLeft { pid });
         }
+        self.forget_dead_clipboard();
     }
 
     fn settle_layout(&mut self) {

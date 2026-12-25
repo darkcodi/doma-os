@@ -1258,6 +1258,7 @@ mod real {
             let session = Session::with(&["640x480"], |options: &mut Options| {
                 options.satellite = Some("/usr/bin/xwayland-satellite".into());
                 options.wayland = Listen::Given(self.direct.try_clone().unwrap().into());
+                options.app_proxy = i32::try_from(std::process::id()).ok();
             });
             let x11 = session.call(|state| doma_compositor::thirdparty::x11_display(state));
             (session, x11.expect("a display for X11"))
@@ -1332,6 +1333,50 @@ mod real {
         );
         opened(&session);
         assert!(runs(&session) && stays.note().exists());
+    }
+
+    #[test]
+    fn the_app_proxy_says_who_is_behind_a_window() {
+        if !is_there("wl-copy") || !is_there("wl-paste") {
+            return;
+        }
+        let stays = Stays::new();
+        let app = |session: &Session, name: &str| {
+            let mut app = program(session, name);
+            app.env(
+                "WAYLAND_DISPLAY",
+                stays.folder.path().join("wayland-doma-0"),
+            );
+            app
+        };
+        let paste = |session: &Session| {
+            let mut paste = app(session, "wl-paste");
+            let said = paste.arg("--no-newline").stdout(Stdio::piped()).output();
+            String::from_utf8(said.unwrap().stdout).unwrap()
+        };
+        let (session, _) = stays.desktop();
+        let mut copied = Ends(
+            app(&session, "wl-copy")
+                .args(["--foreground", "from before"])
+                .spawn()
+                .unwrap(),
+        );
+        let window = opened(&session);
+        let pid = session.call(move |state| state.windows.info(window).unwrap().pid);
+        assert_eq!(pid, Some(copied.0.id()), "not the proxy");
+        session.until("it has copied", |notice| {
+            *notice == Notice::WindowClosed(window)
+        });
+        assert_eq!(paste(&session), "from before");
+        // Somebody copies something else, and the first one hears that it is over.
+        let _second = Ends(
+            app(&session, "wl-copy")
+                .args(["--foreground", "new"])
+                .spawn()
+                .unwrap(),
+        );
+        assert!(copied.0.wait().unwrap().success());
+        assert_eq!(paste(&session), "new");
     }
 
     #[test]

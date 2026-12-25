@@ -73,6 +73,8 @@ pub struct NewWindow {
     pub app: String,
     /// What it shows, such as the path of a folder. App and key together find its place again.
     pub key: Option<String>,
+    /// The number that the app proxy gave it. It stays the same on every compositor of this session.
+    pub number: Option<u32>,
     pub title: String,
     pub pid: Option<u32>,
     /// It is a dialog of this window.
@@ -142,6 +144,7 @@ pub(super) struct Window {
     pub id: WindowId,
     pub app: Arc<str>,
     pub key: Option<Arc<str>>,
+    pub number: Option<u32>,
     pub title: Arc<str>,
     pub pid: Option<u32>,
     pub parent: Option<WindowId>,

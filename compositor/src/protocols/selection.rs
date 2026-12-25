@@ -2,6 +2,8 @@
 //!
 //! The compositor only introduces two programs to each other. The data goes from one to the other and never through here.
 
+use std::os::fd::OwnedFd;
+
 use smithay::{
     input::{
         Seat,
@@ -13,14 +15,14 @@ use smithay::{
     wayland::{
         compositor::{SurfaceAttributes, with_states},
         selection::{
-            SelectionHandler,
+            SelectionHandler, SelectionSource, SelectionTarget,
             data_device::{DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler},
             primary_selection::{PrimarySelectionHandler, PrimarySelectionState},
         },
     },
 };
 
-use crate::state::State;
+use crate::{state::State, thirdparty::proxy::Restored};
 
 /// The picture that follows the pointer during a drag between apps.
 #[derive(Debug, Clone)]
@@ -31,7 +33,24 @@ pub struct Dragged {
 }
 
 impl SelectionHandler for State {
-    type SelectionUserData = ();
+    type SelectionUserData = Restored;
+
+    fn new_selection(&mut self, kind: SelectionTarget, _: Option<SelectionSource>, _: Seat<Self>) {
+        if matches!(kind, SelectionTarget::Clipboard) {
+            self.thirdparty.proxy.somebody_copied();
+        }
+    }
+
+    fn send_selection(
+        &mut self,
+        _: SelectionTarget,
+        mime_type: String,
+        fd: OwnedFd,
+        _: Seat<Self>,
+        source: &Restored,
+    ) {
+        source.send(mime_type, fd);
+    }
 }
 
 impl DataDeviceHandler for State {

@@ -39,7 +39,17 @@ pub struct ClientState {
     pub kind: Kind,
     pub(crate) compositor: CompositorClientState,
     pid: OnceLock<i32>,
+    /// It is the app proxy, which speaks for the app behind this connection.
+    is_proxy: bool,
+    /// That app's process, as the proxy says.
+    behind: OnceLock<i32>,
     left: Left,
+}
+
+impl ClientState {
+    fn process(&self) -> Option<i32> {
+        self.behind.get().or(self.pid.get()).copied()
+    }
 }
 
 impl ClientData for ClientState {
@@ -48,12 +58,12 @@ impl ClientData for ClientState {
     fn disconnected(&self, _: ClientId, reason: DisconnectReason) {
         if let DisconnectReason::ProtocolError(error) = reason {
             tracing::warn!(
-                pid = self.pid.get(),
+                pid = self.process(),
                 "A program broke the rules and was cut off: {error}"
             );
         }
         if let Ok(mut left) = self.left.lock() {
-            left.push(self.pid.get().copied());
+            left.push(self.process());
         }
     }
 }
@@ -65,9 +75,44 @@ pub fn is_part(client: &Client) -> bool {
         .is_some_and(|state| state.kind == Kind::Part)
 }
 
-/// Its process, from the kernel. A program can't lie about it.
+/// Its process, from the kernel. A program can't lie about it. For an app behind the app proxy, the proxy has asked the
+/// kernel.
 pub fn pid(client: &Client) -> Option<i32> {
-    client.get_data::<ClientState>()?.pid.get().copied()
+    client.get_data::<ClientState>()?.process()
+}
+
+/// Whether it is the app proxy.
+pub fn is_proxy(client: &Client) -> bool {
+    client
+        .get_data::<ClientState>()
+        .is_some_and(|state| state.is_proxy)
+}
+
+/// The proxy says who is behind this connection. Counts once.
+pub(crate) fn speaks_for(client: &Client, process: i32) {
+    if let Some(state) = client.get_data::<ClientState>()
+        && state.is_proxy
+        && process > 0
+    {
+        let _ = state.behind.set(process);
+    }
+}
+
+/// Whether a process is the app proxy: it runs that program, and the session manager started it, as it did this compositor.
+/// The proxy may come from another build than this one, so its folder doesn't count.
+fn runs_proxy(pid: i32) -> bool {
+    let program = std::fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_default();
+    let name = program.file_name().unwrap_or_default().to_string_lossy();
+    // The kernel adds this once the file is replaced on the disk.
+    if name.trim_end_matches(" (deleted)") != "doma-app-proxy" {
+        return false;
+    }
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    let parent = stat
+        .rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse().ok());
+    let own = rustix::process::getppid().map(|pid| pid.as_raw_nonzero().get());
+    own.is_some() && parent == own
 }
 
 impl State {
@@ -82,15 +127,21 @@ impl State {
             .filter_map(|client| {
                 let data = backend.get_client_data(client).ok()?;
                 let state = data.downcast_arc::<ClientState>().ok()?;
-                state.pid.get().copied()
+                state.process()
             })
             .collect()
     }
 
     /// Takes in a program that has just connected.
     pub fn add_client(&mut self, stream: UnixStream, kind: Kind) -> Option<Client> {
+        let pid = rustix::net::sockopt::socket_peercred(&stream)
+            .ok()
+            .map(|peer| peer.pid.as_raw_nonzero().get());
         let state = Arc::new(ClientState {
             kind,
+            is_proxy: kind == Kind::App
+                && pid.is_some_and(|pid| self.app_proxy == Some(pid) || runs_proxy(pid)),
+            behind: OnceLock::new(),
             compositor: CompositorClientState::default(),
             pid: OnceLock::new(),
             left: self.left.clone(),
