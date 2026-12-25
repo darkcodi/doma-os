@@ -1,0 +1,316 @@
+//! A button that shows what is chosen, and opens a menu to choose something else.
+
+use accesskit::Role as Kit;
+
+use crate::{
+    app::{Menu, MenuItem},
+    control::{Control, Input, InputCx, MeasureCx, MenuPlace, Refusal, Space},
+    draw::DrawCx,
+    event::{Key, KeyPress, MouseButton, Value, What},
+    geometry::{Point, Rect, Size},
+    look::{IconState, Look, Paint, Part},
+    style::{Lay, Len},
+    text::TextSpec,
+    view::View,
+};
+
+/// One of the things to choose from. Plain words are one too: `"Fill the screen".into()`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Choice {
+    pub text: String,
+    /// What tests call it. Otherwise the ID of the drop-down and its number, such as `settings.fit.0`.
+    pub id: Option<String>,
+    /// The name of an icon of the look.
+    pub icon: Option<String>,
+    pub disabled: bool,
+}
+
+impl Choice {
+    pub fn new(text: impl Into<String>) -> Choice {
+        Choice {
+            text: text.into(),
+            ..Choice::default()
+        }
+    }
+
+    pub fn id(mut self, id: impl Into<String>) -> Choice {
+        self.id = Some(id.into());
+        self
+    }
+
+    pub fn icon(mut self, name: impl Into<String>) -> Choice {
+        self.icon = Some(name.into());
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Choice {
+        self.disabled = disabled;
+        self
+    }
+}
+
+impl From<&str> for Choice {
+    fn from(text: &str) -> Choice {
+        Choice::new(text)
+    }
+}
+
+impl From<String> for Choice {
+    fn from(text: String) -> Choice {
+        Choice::new(text)
+    }
+}
+
+/// Shows the chosen one of several, and the others in a menu. Tells the app [`What::Change`] with [`Value::Choice`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct DropDown {
+    pub choices: Vec<Choice>,
+    pub chosen: Option<usize>,
+    /// Shows while nothing is chosen.
+    pub hint: String,
+    menu: Menu,
+}
+
+/// A button with the chosen one of these. A click opens a menu with all of them.
+///
+/// ```
+/// use doma_toolkit::{Choice, drop_down};
+/// drop_down("settings.wallpaper.fit", Some(0), ["Fill the screen", "Show all of it", "Repeat"]).name("Fit");
+/// drop_down("settings.shortcut.open", None, [Choice::new("Files").icon("files")]).unchosen("Choose an app");
+/// ```
+///
+/// Its name isn't shown: put it beside it, for example with [`line`](crate::line), which also gives it that name.
+/// Its value is the text of the choice.
+#[track_caller]
+pub fn drop_down<C: Into<Choice>>(
+    id: impl Into<String>,
+    chosen: Option<usize>,
+    choices: impl IntoIterator<Item = C>,
+) -> View {
+    let id = id.into();
+    let choices: Vec<Choice> = choices.into_iter().map(Into::into).collect();
+    let chosen = chosen.filter(|at| *at < choices.len());
+    let pictures = choices.iter().any(|choice| choice.icon.is_some());
+    let items = choices.iter().enumerate().map(|(at, choice)| {
+        let own = choice.id.clone().unwrap_or_else(|| format!("{id}.{at}"));
+        let mut item = MenuItem::new(own, choice.text.as_str()).disabled(choice.disabled);
+        item.icon = choice.icon.clone();
+        // Where every line has a picture, there is no room for check marks.
+        item.checked = (!pictures).then_some(chosen == Some(at));
+        item
+    });
+    let menu = Menu::new(id.as_str(), "", items);
+    let value = chosen.map(|at| choices[at].text.clone());
+    let control = DropDown {
+        menu,
+        choices,
+        chosen,
+        hint: String::new(),
+    };
+    let mut view = View::of(id, Kit::ComboBox, control);
+    view.value = value;
+    view
+}
+
+impl View {
+    /// What a drop-down shows while nothing is chosen.
+    pub fn unchosen(mut self, hint: impl Into<String>) -> View {
+        let own = self
+            .control
+            .as_ref()
+            .and_then(|control| control.as_any().downcast_ref::<DropDown>());
+        if let Some(own) = own {
+            let mut own = own.clone();
+            own.hint = hint.into();
+            self.control = Some(std::rc::Rc::new(own));
+        }
+        self
+    }
+}
+
+impl DropDown {
+    fn shown(&self) -> (&str, Option<&str>) {
+        match self.chosen.and_then(|at| self.choices.get(at)) {
+            Some(choice) => (choice.text.as_str(), choice.icon.as_deref()),
+            None => (self.hint.as_str(), None),
+        }
+    }
+
+    fn open(&self, cx: &mut InputCx) {
+        let size = cx.rect().size();
+        cx.open_menu(
+            self.menu.items.clone(),
+            MenuPlace::Below(Rect::from_size(size)),
+        );
+    }
+
+    fn choose(&self, at: usize, cx: &mut InputCx) {
+        if self.chosen != Some(at) {
+            cx.tell(What::Change(Value::Choice(at)));
+        }
+    }
+
+    /// The next choice that begins with what was typed.
+    fn typed(&self, press: &KeyPress) -> Option<usize> {
+        let letter = press.text.as_deref()?.to_lowercase();
+        if letter.trim().is_empty() || press.mods.is_command() {
+            return None;
+        }
+        let count = self.choices.len();
+        let from = self.chosen.map_or(0, |at| at + 1);
+        (0..count).map(|step| (from + step) % count).find(|at| {
+            let choice = &self.choices[*at];
+            !choice.disabled && choice.text.to_lowercase().starts_with(&letter)
+        })
+    }
+}
+
+impl Control for DropDown {
+    fn lay(&self, _: &View, look: &Look) -> Lay {
+        let sizes = &look.size.drop_down;
+        Lay {
+            height: Some(Len::Px(look.size.control)),
+            padding: [
+                None,
+                Some(Len::Px(sizes.right)),
+                None,
+                Some(Len::Px(sizes.left)),
+            ],
+            shrink: Some(1.0),
+            min_width: Some(Len::Px(sizes.left + sizes.right)),
+            ..Lay::default()
+        }
+    }
+
+    fn surface(&self, _: &View) -> Option<Part> {
+        Some(Part::DropDown)
+    }
+
+    fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
+        let (words, icon) = self.shown();
+        let words = cx.text(&TextSpec::new(words, cx.text_style())).size();
+        let icon = icon.map_or(0, |_| {
+            cx.px(cx.look.size.icon_small) + cx.px(cx.look.size.drop_down.gap)
+        });
+        Size::new(words.width + icon, words.height)
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        let look = cx.look;
+        let sizes = &look.size.drop_down;
+        let mut place = cx.inner();
+        let (words, icon) = self.shown();
+        if let Some(name) = icon {
+            let wide = cx.px(look.size.icon_small);
+            let at = Rect::new(place.x, place.y, wide, place.height);
+            cx.icon(name, look.size.icon_small, IconState::default(), at);
+            place = place.inset_by(wide + cx.px(sizes.gap), 0, 0, 0);
+        }
+        let words = cx.lay_out_as(&TextSpec::new(words, cx.text_style()).within(place.width));
+        let y = place.y + (place.height - words.size().height).div_euclid(2);
+        let ink = if self.chosen.is_none() && !cx.mood().disabled {
+            cx.color(Paint::InkSoft)
+        } else {
+            cx.ink()
+        };
+        cx.text_in(&words, Point::new(place.x, y), ink);
+        let line = cx.px(1.0);
+        let rect = cx.rect();
+        let arrow = Size::new(cx.px(sizes.arrow[0]), cx.px(sizes.arrow[1]));
+        let arrow = Rect::new(
+            rect.right() - line - cx.px(sizes.arrow_right) - arrow.width,
+            rect.y + line + cx.px(sizes.arrow_top),
+            arrow.width,
+            arrow.height,
+        );
+        let ink = if cx.mood().disabled {
+            Paint::InkOff
+        } else {
+            Paint::Arrow
+        };
+        cx.sign("down", cx.color(ink), arrow);
+    }
+
+    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        match input {
+            Input::Press {
+                button: MouseButton::Left,
+                ..
+            } => {
+                if cx.menu_open_at() == Some(cx.id()) {
+                    cx.close_menus();
+                } else {
+                    self.open(cx);
+                }
+                true
+            }
+            // Pressing, pulling down to a choice and letting go is one movement.
+            Input::Release { .. } => true,
+            // While the menu is open, the keys are the menu's.
+            Input::Key(_) if cx.menu_open_at().is_some() => false,
+            Input::Key(press) => {
+                let opens = press.is(Key::Char(' '))
+                    || press.is(Key::Up)
+                    || press.is(Key::Down)
+                    || press.key == Key::Down && press.mods == crate::Mods::ALT;
+                if opens {
+                    if !press.repeat {
+                        self.open(cx);
+                    }
+                    return true;
+                }
+                match self.typed(press) {
+                    Some(at) => {
+                        self.choose(at, cx);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            Input::Chosen(at) => {
+                self.choose(*at, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn focusable(&self) -> bool {
+        true
+    }
+
+    fn actions(&self) -> &'static [&'static str] {
+        &["set-value"]
+    }
+
+    /// Takes the text of a choice.
+    fn act(&self, action: &str, value: Option<&str>, cx: &mut InputCx) -> Result<(), Refusal> {
+        if action != "set-value" {
+            return Err(Refusal::unsupported(action));
+        }
+        let wanted = value.unwrap_or_default();
+        let found = self.choices.iter().position(|choice| choice.text == wanted);
+        match found {
+            Some(at) if self.choices[at].disabled => Err(Refusal::new(
+                "disabled",
+                format!("\"{wanted}\" is turned off at the moment."),
+            )),
+            Some(at) => {
+                self.choose(at, cx);
+                Ok(())
+            }
+            None => Err(Refusal::new(
+                "not-found",
+                format!("\"{}\" has no choice \"{wanted}\".", cx.id()),
+            )),
+        }
+    }
+
+    fn describe(&self, node: &mut accesskit::Node) {
+        node.set_has_popup(accesskit::HasPopup::Menu);
+    }
+
+    fn menu(&self) -> Option<&Menu> {
+        Some(&self.menu)
+    }
+}

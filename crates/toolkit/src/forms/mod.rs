@@ -1,0 +1,32 @@
+//! What a person fills in and answers: check boxes, choices, sliders, group boxes, forms and dialogs. Each is one file.
+//!
+//! None of them changes itself. A check box says [`What::Change`](crate::What::Change) with the new value, and looks
+//! different once the app has put that value into its state.
+
+mod check;
+mod dialog;
+mod drop_down;
+mod form;
+mod progress;
+mod slider;
+
+pub use check::{CheckBox, CheckKind, check_box, check_box_with, radio, radio_with, radios, radios_across, switch};
+pub use dialog::{Countdown, alert, buttons, countdown, dialog};
+pub use drop_down::{Choice, DropDown, drop_down};
+pub use form::{Form, GroupBox, form, group, heading, line};
+pub use progress::{Progress, progress};
+pub use slider::{Slider, slider};
+
+use crate::controls::RichText;
+
+impl From<&str> for RichText {
+    fn from(text: &str) -> RichText {
+        RichText::new().plain(text)
+    }
+}
+
+impl From<String> for RichText {
+    fn from(text: String) -> RichText {
+        RichText::new().plain(&text)
+    }
+}
