@@ -11,8 +11,7 @@ use common::{
 use doma_compositor::{
     notice::Notice,
     options::{Listen, Mode, Options, Renderer},
-    seat::{LEFT, RIGHT},
-    state::State,
+    seat::LEFT,
 };
 
 /// A desktop, and another one in its windows.
@@ -165,6 +164,41 @@ fn a_held_key_is_let_go_when_the_window_loses_the_keyboard() {
         app.saw(&Seen::Key(keys::A, false))
     });
     two.outer.input(key_up(keys::A));
+}
+
+#[test]
+fn super_belongs_to_the_desktop_inside_until_ctrl_and_alt_give_it_back() {
+    let two = Two::start(&["300x200"]);
+    let super_was_tapped = |session: &Session| {
+        // Everything up to a mark that comes after the keys.
+        session.call(|state| state.tell(Notice::PlacesChanged));
+        let mut tapped = false;
+        session.until("the mark comes", |notice| {
+            tapped |= *notice == Notice::SuperTapped;
+            *notice == Notice::PlacesChanged
+        });
+        tapped
+    };
+    two.point(50.0, 50.0);
+    two.outer.inputs([press(LEFT), release(LEFT)]);
+    two.outer.tap(keys::SUPER);
+    two.inner
+        .until("Super arrives", |notice| *notice == Notice::SuperTapped);
+    assert!(!super_was_tapped(&two.outer), "both got it");
+
+    let both = [keys::CTRL, keys::ALT];
+    two.outer.inputs(both.map(key_down));
+    two.outer.inputs(both.map(key_up));
+    wait("the outer desktop has its keys back", || {
+        two.outer.tap(keys::SUPER);
+        super_was_tapped(&two.outer)
+    });
+    // A click takes them again.
+    two.outer.inputs([press(LEFT), release(LEFT)]);
+    wait("the desktop inside has the keys again", || {
+        two.outer.tap(keys::SUPER);
+        !super_was_tapped(&two.outer)
+    });
 }
 
 #[test]
@@ -348,5 +382,4 @@ fn it_stops_when_the_desktop_around_it_goes() {
     let Two { inner, outer } = two;
     outer.stop();
     inner.until("it stops, too", |notice| *notice == Notice::Stopping);
-    let _ = (RIGHT, State::stop);
 }
