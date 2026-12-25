@@ -1,4 +1,4 @@
-# The same check as on your own computer: `nix flake check`.
+# The same check as on your own computer: `nix run .#check`.
 name: Check
 
 on:
@@ -41,4 +41,4 @@ jobs:
           gc-max-store-size-linux: 8G
 
       # One virtual machine at a time: the runner has 16 GB of memory.
-      - run: nix flake check --print-build-logs --max-jobs 1 --cores 0
+      - run: nix run .#check -- --max-jobs 1 --cores 0

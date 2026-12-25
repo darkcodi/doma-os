@@ -162,7 +162,35 @@ in
     }
   );
 
-  # What has to hold before a change to Doma is good. `nix flake check` runs all of it, here and in CI.
+  # `nix run .#check` in the folder of the source does the same as `nix flake check`, and is what CI runs. It takes one check
+  # after the other, each in a Nix of its own. A single Nix holds on to every system that it has worked out, and all of
+  # them together are more than 16 GB. Options go to `nix build`.
+  apps = forEach (system: {
+    check = {
+      type = "app";
+      meta.description = "Runs every check of Doma";
+      program = lib.getExe (
+        pkgsFor.${system}.writeShellApplication {
+          name = "doma-check";
+          text = ''
+            failed=()
+            for name in ${lib.escapeShellArgs (lib.attrNames inputs.self.checks.${system})}; do
+              echo "== $name"
+              nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
+                ".#checks.${system}.$name" || failed+=("$name")
+            done
+            if [ ''${#failed[@]} -gt 0 ]; then
+              echo "These checks failed: ''${failed[*]}" >&2
+              exit 1
+            fi
+            echo "Every check passed."
+          '';
+        }
+      );
+    };
+  });
+
+  # What has to hold before a change to Doma is good.
   checks = forEach (
     system:
     buildFor.${system}.checks
