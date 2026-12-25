@@ -516,7 +516,7 @@ fn a_push_is_never_hidden() {
 
 #[test]
 fn the_window_waits_neither_for_the_network_nor_for_the_drive() {
-    let never = Networks::new(|| std::future::pending());
+    let never = Networks::new(std::future::pending);
     let (mut app, _) = open_with(quick("offline"), never);
     app.wait();
     // An installation from a full drive needs no network.
