@@ -138,15 +138,16 @@ finish() {
 trap finish EXIT
 
 export LC_ALL=C.UTF-8
-clean=(env -i "PATH=/run/current-system/sw/bin:/usr/bin:/bin" "USER=${USER:-doma}" "LOGNAME=${USER:-doma}"
+clean=(env -i "PATH=$stage/bin:/run/current-system/sw/bin:/usr/bin:/bin" "USER=${USER:-doma}" "LOGNAME=${USER:-doma}"
   "HOME=$folder/home" "TMPDIR=$folder/tmp" "DOMA_SCREEN=$name" "DOMA_PERSISTENT=$folder/persistent"
-  "DOMA_STATE=$folder/home/.local/state/doma" "DOMA_PROFILE=$folder/home/.config/doma")
+  "DOMA_STATE=$folder/home/.local/state/doma" "DOMA_PROFILE=$folder/home/.config/doma"
+  "DOMA_PICTURES=$folder/captures" "DOMA_LOGS=$folder/logs")
 # Under Nix, programs aren't in /usr/bin.
-[ -x /usr/bin/bash ] || clean+=("PATH=$PATH")
+[ -x /usr/bin/bash ] || clean+=("PATH=$stage/bin:$PATH")
 for variable in TERM DOMA_LOG RUST_BACKTRACE LD_LIBRARY_PATH; do
   [ -z "${!variable:-}" ] || clean+=("$variable=${!variable}")
 done
-mkdir "$folder/persistent" "$folder/tmp"
+mkdir "$folder/persistent" "$folder/tmp" "$folder/captures" "$folder/logs"
 prepared=$("${clean[@]}" "$stage/bin/doma-fake" home "$repository/tests/fixtures/$fixture")
 while IFS= read -r variable; do clean+=("$variable"); done \
   < <(jq -r '.environment | to_entries[] | "\(.key)=\(.value)"' <<<"$prepared")
@@ -160,6 +161,10 @@ if command -v bwrap >/dev/null && bwrap --unshare-all --ro-bind / / --proc /proc
     --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run/user)
   # Where your own files are. What a session needs from there comes back below, to read only.
   [ ! -d "${HOME:-/}" ] || [ "${HOME:-/}" = / ] || sandbox+=(--tmpfs "$HOME")
+  # Which apps you have. A menu would show others on each computer.
+  for apps in /usr/share/applications /usr/local/share/applications; do
+    [ ! -d "$apps" ] || sandbox+=(--tmpfs "$apps")
+  done
   sandbox+=(--ro-bind "$repository" "$repository" --ro-bind "$stage" "$stage" --bind "$folder" "$folder")
   [ -z "$network" ] || sandbox+=(--share-net)
   sandbox+=(--chdir "$folder/home")
