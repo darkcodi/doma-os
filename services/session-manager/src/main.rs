@@ -2,9 +2,11 @@
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
+use doma_session_manager::journal;
 use doma_session_manager::process::Environment;
 use doma_session_manager::session::{self, Mode, Options};
 use std::ffi::OsString;
+use std::io::IsTerminal;
 use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -58,6 +60,10 @@ struct Arguments {
 
 fn main() -> ExitCode {
     keep_descriptors();
+    let arguments = Arguments::parse();
+    if on_a_covered_terminal(&arguments) {
+        journal::take_over("doma-session-manager");
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("DOMA_LOG")
@@ -66,13 +72,25 @@ fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .with_target(false)
         .init();
-    match run(Arguments::parse()) {
+    match run(arguments) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!("{e:#}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Whether this writes to a terminal that the desktop covers in a moment, as it does after a sign-in.
+fn on_a_covered_terminal(arguments: &Arguments) -> bool {
+    let elsewhere = arguments.virtual_screen.is_some() || inside_a_desktop();
+    std::io::stderr().is_terminal() && (arguments.greeter || !elsewhere)
+}
+
+fn inside_a_desktop() -> bool {
+    ["WAYLAND_DISPLAY", "DISPLAY"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }
 
 fn run(arguments: Arguments) -> Result<()> {
@@ -89,12 +107,11 @@ fn run(arguments: Arguments) -> Result<()> {
         bail!("Every descriptor needs a number of its own.");
     }
     let environment: Environment = std::env::vars_os().collect();
-    let has = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
     let mode = if arguments.greeter {
         Mode::Greeter
     } else if let Some(folder) = arguments.virtual_screen {
         Mode::Virtual(std::path::absolute(folder)?)
-    } else if has("WAYLAND_DISPLAY") || has("DISPLAY") {
+    } else if inside_a_desktop() {
         Mode::Window
     } else {
         Mode::Real

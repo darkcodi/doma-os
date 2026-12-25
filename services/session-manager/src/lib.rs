@@ -12,6 +12,7 @@
 //! | [`session`] | Carries out what the machine decides |
 //! | [`sockets`], [`process`], [`link`], [`saved`] | Listening sockets, child processes, `desktop.sock`, saved state |
 //! | [`bus`], [`surroundings`], [`apps`], [`setup`] | `os.doma.Session1`, logind and systemd, third-party apps, the profile |
+//! | [`journal`] | Where the session and its parts write what happens |
 //! | [`windows`] | Shortcuts that close or hide a window |
 
 pub mod handover;
@@ -20,6 +21,8 @@ pub mod handover;
 pub mod apps;
 #[cfg(feature = "manager")]
 pub mod bus;
+#[cfg(feature = "manager")]
+pub mod journal;
 #[cfg(feature = "manager")]
 pub mod link;
 #[cfg(feature = "manager")]

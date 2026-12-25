@@ -1,5 +1,6 @@
 //! Child processes: starting them with the right descriptors, ending them, and noticing how they ended.
 
+use crate::journal;
 use crate::machine::{Exit, Signal};
 use rustix::event::{PollFd, PollFlags};
 use rustix::io::{FdFlags, fcntl_setfd};
@@ -51,6 +52,12 @@ pub fn start(program: &Program) -> io::Result<Started> {
         .stdin(Stdio::null())
         // A group of its own, so that what it starts can be ended together with it.
         .process_group(0);
+    let name = program.path.file_name().unwrap_or_default();
+    if let Some(journal) = journal::stream_for(&name.to_string_lossy()) {
+        command
+            .stdout(journal.try_clone()?)
+            .stderr(Stdio::from(journal));
+    }
     let descriptors: Vec<RawFd> = program
         .descriptors
         .iter()
