@@ -474,6 +474,26 @@ mod several_computers {
     }
 
     #[test]
+    fn the_comment_of_a_file_or_shortcut_moves_along() {
+        let file_entry = "\"~/x\" = { include = true, encrypted = true } # important\n";
+        let shortcut = "[[shortcut]]\n# the big one\nkeys = 'Super+B'\nopen = \"files\" # why\n";
+        let mut two = Fixture::two(&format!("\n[files]\n{file_entry}\n{shortcut}"), "", "");
+        two.click(file("~/x", None, None, only(&["desktop"])));
+        two.click(Change::RemoveShortcut {
+            keys: "Super+B".into(),
+            computers: only(&["desktop"]),
+        });
+        assert_eq!(two.shared(), "\n[files]\n");
+        assert_eq!(
+            two.read("hosts/thinkpad/doma.toml"),
+            format!("[files]\n{file_entry}\n{shortcut}")
+        );
+        // For all of them, it goes back with what it says about it.
+        two.click(opens("Super+B", "files", only(&["desktop", "thinkpad"])));
+        assert_eq!(two.shared(), format!("\n[files]\n\n{shortcut}"));
+    }
+
+    #[test]
     fn of_three_computers_two_have_it() {
         let mut three = Fixture::new(&[
             ("doma.toml", "\n[software]\napps = [\n  \"blender\",\n]\n"),

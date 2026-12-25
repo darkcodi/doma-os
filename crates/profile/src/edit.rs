@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use text::{Step, Text, below};
+use text::{Along, Step, Text, below};
 
 const ENTRY: &str = "doma.toml";
 const HARDWARE: &str = "hardware.toml";
@@ -641,7 +641,7 @@ impl Profile {
         entry: &Entry,
         id: &str,
         value: &Json,
-        comment: Option<&str>,
+        along: Option<&Along>,
     ) -> Result<(), Problem> {
         let kind = item_kind(entry);
         if let Some(old) = self.find(layer, entry, id)? {
@@ -655,24 +655,24 @@ impl Profile {
         let file = self.home(layer, &list)?;
         let value = localized(&self.files[file].path, kind, value);
         self.edit(file, |text| match &entry.value {
-            Kind::Map { .. } => text.set(&below(&list, id), &value),
-            _ => text.insert(&list, usize::MAX, &value, comment),
+            Kind::Map { .. } => text.put(&below(&list, id), &value, along),
+            _ => text.insert(&list, usize::MAX, &value, along),
         })
     }
 
-    /// Takes an item out of a layer, however often it is there. Returns the comment on its line.
+    /// Takes an item out of a layer, however often it is there. Returns what it had besides its value.
     fn drop_item(
         &mut self,
         layer: &Layer,
         entry: &Entry,
         id: &str,
-    ) -> Result<Option<String>, Problem> {
-        let mut comment = None;
+    ) -> Result<Option<Along>, Problem> {
+        let mut along = None;
         while let Some(found) = self.find(layer, entry, id)? {
-            comment = comment.or(self.text(found.file)?.comment(&found.path));
+            along = along.or(self.text(found.file)?.along(&found.path));
             self.edit(found.file, |text| text.remove(&found.path))?;
         }
-        Ok(comment)
+        Ok(along)
     }
 
     fn own(&self) -> Vec<Layer> {
@@ -906,11 +906,11 @@ impl Profile {
         if self.common(|own| Ok(self.find(own, entry, &id)?.is_some()))? != Layer::Shared {
             return Ok(());
         }
-        let mut comment = None;
+        let mut along = None;
         for layer in &own {
-            comment = comment.or(self.drop_item(layer, entry, &id)?);
+            along = along.or(self.drop_item(layer, entry, &id)?);
         }
-        self.put_in(&Layer::Shared, entry, &id, item, comment.as_deref())
+        self.put_in(&Layer::Shared, entry, &id, item, along.as_ref())
     }
 
     /// Makes sure that these computers don't have an item. Nothing is subtracted, so an entry for all moves into the
@@ -930,11 +930,11 @@ impl Profile {
         let Some(shared) = shared else {
             return Ok(());
         };
-        let comment = self.drop_item(&Layer::Shared, entry, &id)?;
+        let along = self.drop_item(&Layer::Shared, entry, &id)?;
         for own in self.own() {
             let others = !matches!(&own, Layer::Own(name) if names.contains(name));
             if others && self.find(&own, entry, &id)?.is_none() {
-                self.put_in(&own, entry, &id, &shared.value, comment.as_deref())?;
+                self.put_in(&own, entry, &id, &shared.value, along.as_ref())?;
             }
         }
         Ok(())
@@ -959,13 +959,13 @@ impl Profile {
             Reach::Common => self.put_in(&Layer::Shared, entry, id, item, None),
             Reach::Every => {
                 let layer = self.common(|own| Ok(self.find(own, entry, id)?.is_some()))?;
-                self.put_in(&layer, entry, id, item, None)?;
+                let mut along = None;
                 for own in self.own() {
                     if own != layer {
-                        self.drop_item(&own, entry, id)?;
+                        along = along.or(self.drop_item(&own, entry, id)?);
                     }
                 }
-                Ok(())
+                self.put_in(&layer, entry, id, item, along.as_ref())
             }
             Reach::Only(names) => {
                 for layer in own_layers(entry, names) {
@@ -1124,7 +1124,7 @@ impl Profile {
             if already {
                 return Ok(());
             }
-            return self.edit(file, |text| text.sync(&list, &local, &alike));
+            return self.edit(file, |text| text.sync(&list, &local, &alike, &[]));
         }
         for item in self.items(layer, entry)? {
             if !target.iter().any(|(id, _)| *id == item.id) {
@@ -2218,6 +2218,15 @@ pub(crate) mod text {
         path
     }
 
+    /// What an entry has besides its value. It goes along when the entry gets another place.
+    #[derive(Debug, Clone, PartialEq)]
+    pub(crate) enum Along {
+        /// The comment behind an entry that has its line for itself.
+        Comment(String),
+        /// A whole `[[shortcut]]` as it is written, with the comments in it.
+        Block { value: Json, text: String },
+    }
+
     /// Always valid TOML: an edit that would break it is refused and changes nothing.
     #[derive(Debug, Clone, PartialEq, Eq, Default)]
     pub(crate) struct Text(String);
@@ -2274,41 +2283,62 @@ pub(crate) mod text {
             )
         }
 
+        /// The same for an entry that may have been somewhere else before.
+        pub fn put(
+            &mut self,
+            path: &[Step],
+            value: &Json,
+            along: Option<&Along>,
+        ) -> Result<(), Problem> {
+            self.checked(
+                |json| put(json, path, value),
+                |text| {
+                    let is_new = text.get(path).is_none();
+                    text.write(path, value)?;
+                    if is_new {
+                        text.add_comment(path, along)
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+        }
+
         /// Takes out a value, a whole table or an item of a list. Comments on lines of their own stay.
         pub fn remove(&mut self, path: &[Step]) -> Result<(), Problem> {
             self.checked(|json| take(json, path), |text| text.cut(path))
         }
 
         /// Makes a list hold exactly these items, in this order. `alike` tells which items are the same setting, and may
-        /// then differ in the rest: those are changed where they are.
+        /// then differ in the rest: those are changed where they are. `along` belongs to items that come from another file.
         pub fn sync(
             &mut self,
             list: &[Step],
             target: &[Json],
             alike: &dyn Fn(&Json, &Json) -> bool,
+            along: &[(Json, Along)],
         ) -> Result<(), Problem> {
             let whole = Json::Array(target.to_vec());
             self.checked(
                 |json| put(json, list, &whole),
-                |text| text.write_list(list, target, alike),
+                |text| text.write_list(list, target, alike, along),
             )
         }
 
         /// Puts an item into a list, which is created if there is none. `at` can be the number of items: the end.
-        /// `comment` goes on the item's line if it gets one of its own.
         pub fn insert(
             &mut self,
             list: &[Step],
             at: usize,
             item: &Json,
-            comment: Option<&str>,
+            along: Option<&Along>,
         ) -> Result<(), Problem> {
             let mut items = self.list(list);
             items.insert(at.min(items.len()), item.clone());
             let items = Json::Array(items);
             self.checked(
                 |json| put(json, list, &items),
-                |text| text.write_item(list, at, item, comment),
+                |text| text.write_item(list, at, item, along),
             )
         }
 
@@ -2391,7 +2421,7 @@ pub(crate) mod text {
                     }
                     Ok(())
                 }
-                (Plan::Items, Json::Array(items)) => self.write_list(path, items, &same),
+                (Plan::Items, Json::Array(items)) => self.write_list(path, items, &same, &[]),
                 _ => {
                     self.cut(path)?;
                     self.write(path, value)
@@ -2404,22 +2434,29 @@ pub(crate) mod text {
             list: &[Step],
             target: &[Json],
             alike: &dyn Fn(&Json, &Json) -> bool,
+            along: &[(Json, Along)],
         ) -> Result<(), Problem> {
             let current = self.list(list);
             if current.is_empty() && self.get(list).is_none() && target.is_empty() {
                 return Ok(());
             }
             let kept = common(&current, target, alike);
+            // An item that only gets another place in the list is taken out and put in again.
+            let mut moving = Vec::new();
             for i in (0..current.len()).rev() {
                 if !kept.iter().any(|(old, _)| *old == i) {
-                    self.cut(&below(list, Step::Item(i)))?;
+                    let place = below(list, Step::Item(i));
+                    moving.extend(self.along(&place).map(|along| (current[i].clone(), along)));
+                    self.cut(&place)?;
                 }
             }
+            moving.extend_from_slice(along);
             for (at, item) in target.iter().enumerate() {
                 if kept.iter().any(|(_, new)| *new == at) {
                     self.write(&below(list, Step::Item(at)), item)?;
                 } else {
-                    self.write_item(list, at, item, None)?;
+                    let along = moving.iter().find(|(old, _)| alike(old, item));
+                    self.write_item(list, at, item, along.map(|(_, along)| along))?;
                 }
             }
             Ok(())
@@ -2430,13 +2467,21 @@ pub(crate) mod text {
             list: &[Step],
             at: usize,
             item: &Json,
-            comment: Option<&str>,
+            along: Option<&Along>,
         ) -> Result<(), Problem> {
             enum Found {
                 Nothing,
                 Block(usize, String),
                 Splice(Edits),
             }
+            let comment = match along {
+                Some(Along::Comment(comment)) => Some(comment.as_str()),
+                _ => None,
+            };
+            let as_it_was = match along {
+                Some(Along::Block { value, text }) if same(value, item) => Some(text),
+                _ => None,
+            };
             let found = {
                 let document = self.document()?;
                 let nodes = walk(document.as_table(), list);
@@ -2444,7 +2489,10 @@ pub(crate) mod text {
                     _ if nodes.len() <= list.len() => Found::Nothing,
                     Node::Tables(tables) => {
                         let item = item.as_object().ok_or_else(stuck)?;
-                        let block = block(&format!("[[{}]]", header(list)?), item)?;
+                        let block = match as_it_was {
+                            Some(text) => text.clone(),
+                            None => block(&format!("[[{}]]", header(list)?), item)?,
+                        };
                         let place = match at.min(tables.len()).checked_sub(1) {
                             Some(before) => tables
                                 .get(before)
@@ -2470,30 +2518,36 @@ pub(crate) mod text {
             match found {
                 Found::Splice(edits) => self.splice(edits),
                 Found::Block(place, block) => self.add_block(place, &block),
-                Found::Nothing => {
-                    self.write(list, &Json::Array(vec![item.clone()]))?;
-                    let (Some(comment), None) = (comment, item.as_object()) else {
-                        return Ok(());
-                    };
-                    // The new list has one entry per line, so there is room behind the first one.
-                    let place = {
-                        let document = self.document()?;
-                        match walk(document.as_table(), &below(list, Step::Item(0))).last() {
-                            Some(Node::Value(value)) if own_line(&self.0, value.span()) => {
-                                value.span().map(|s| line_end(&self.0, s.end))
-                            }
-                            _ => None,
-                        }
-                    };
-                    match place {
-                        Some(end) => {
-                            let end = self.0[..end].trim_end().len();
-                            self.splice(vec![(end..end, format!(" {comment}"))])
-                        }
-                        None => Ok(()),
+                Found::Nothing => match as_it_was {
+                    Some(block) if list.len() == 1 => self.add_block(self.0.len(), block),
+                    _ => {
+                        self.write(list, &Json::Array(vec![item.clone()]))?;
+                        self.add_comment(&below(list, Step::Item(0)), along)
                     }
-                }
+                },
             }
+        }
+
+        /// Puts a comment behind an entry that was just written, if there is room for it.
+        fn add_comment(&mut self, path: &[Step], along: Option<&Along>) -> Result<(), Problem> {
+            let Some(Along::Comment(comment)) = along else {
+                return Ok(());
+            };
+            let place = {
+                let document = self.document()?;
+                let nodes = walk(document.as_table(), path);
+                match nodes.get(path.len()) {
+                    Some(Node::Value(value)) if !is_dotted(value) => value.span().map(|s| s.end),
+                    _ => None,
+                }
+            };
+            let Some(end) = place else { return Ok(()) };
+            let rest = self.0[end..line_end(&self.0, end)].trim_end();
+            if !matches!(rest.trim_start(), "" | ",") {
+                return Ok(());
+            }
+            let end = end + rest.len();
+            self.splice(vec![(end..end, format!(" {comment}"))])
         }
 
         fn cut(&mut self, path: &[Step]) -> Result<(), Problem> {
@@ -2616,22 +2670,42 @@ pub(crate) mod text {
             }
         }
 
-        /// The comment behind an item of a list, if the item has the line for itself.
-        pub fn comment(&self, path: &[Step]) -> Option<String> {
+        /// What an entry of a list or table has besides its value.
+        pub fn along(&self, path: &[Step]) -> Option<Along> {
             let document = self.document().ok()?;
             let nodes = walk(document.as_table(), path);
-            let (Some(Node::Value(list)), Some(Step::Item(i))) =
-                (nodes.get(path.len().checked_sub(1)?), path.last())
-            else {
-                return None;
+            let (parent, node) = (
+                nodes.get(path.len().checked_sub(1)?)?,
+                nodes.get(path.len())?,
+            );
+            let after = match (parent, path.last()?, node) {
+                (Node::Tables(_), _, Node::Table(table)) => {
+                    let mut blocks = Vec::new();
+                    find_blocks(&self.0, *node, &mut blocks);
+                    let [block] = joined(blocks).try_into().ok()?;
+                    // Another table may stand in between, or the last line may have no end.
+                    let text = self.0[block].replace("\r\n", "\n");
+                    return Some(Along::Block {
+                        value: Node::Table(table).json(),
+                        text: format!("{}\n", text.trim_end_matches('\n')),
+                    });
+                }
+                (Node::Value(list), Step::Item(i), _) => {
+                    let sequence = Sequence::of(&self.0, list)?;
+                    let (item, after, ends) = sequence.item(&self.0, *i)?;
+                    if !ends || !own_line(&self.0, Some(item)) {
+                        return None;
+                    }
+                    after
+                }
+                (Node::Table(_), Step::Key(_), Node::Value(value)) if !is_dotted(value) => {
+                    value.span()?.end
+                }
+                _ => return None,
             };
-            let sequence = Sequence::of(&self.0, list)?;
-            let (item, after, ends) = sequence.item(&self.0, *i)?;
-            if !ends || !own_line(&self.0, Some(item)) {
-                return None;
-            }
             let rest = self.0[after..line_end(&self.0, after)].trim();
-            rest.starts_with('#').then(|| rest.to_owned())
+            rest.starts_with('#')
+                .then(|| Along::Comment(rest.to_owned()))
         }
 
         /// Where the value at `path` begins, counted in lines from 1.
@@ -3495,7 +3569,7 @@ pub(crate) mod text {
 
 #[cfg(test)]
 mod tests {
-    use super::text::{Step, Text, below, same, without_empty};
+    use super::text::{Along, Step, Text, below, same, without_empty};
     use super::*;
     use serde_json::json;
 
@@ -3541,6 +3615,84 @@ mod tests {
                 json!("blender")
             ),
             "apps = [\n  \"firefox\",  # work\n  \"blender\",\n]\n"
+        );
+    }
+
+    #[test]
+    fn a_comment_goes_where_its_item_goes() {
+        let sync = |before: &str, target: Json, along: &[(Json, Along)]| {
+            let target = target.as_array().unwrap().clone();
+            edited(before, |text| {
+                text.sync(&path("dns"), &target, &same, along)
+            })
+        };
+        let before = "dns = [\n  \"a\", # fast\n  # home\n  \"b\",\n  \"c\", # far\n]\n";
+        assert_eq!(
+            sync(before, json!(["b", "c", "a"]), &[]),
+            "dns = [\n  # home\n  \"b\",\n  \"c\", # far\n  \"a\", # fast\n]\n"
+        );
+        assert_eq!(
+            sync(before, json!(["c", "a", "b"]), &[]),
+            "dns = [\n  \"c\", # far\n  \"a\", # fast\n  # home\n  \"b\",\n]\n"
+        );
+        // One that comes from another file.
+        let note = [(json!("d"), Along::Comment("# new".into()))];
+        assert_eq!(
+            sync("dns = []\n", json!(["d"]), &note),
+            "dns = [\n  \"d\", # new\n]\n"
+        );
+        assert_eq!(
+            sync("", json!(["d"]), &note),
+            "dns = [\n  \"d\", # new\n]\n"
+        );
+    }
+
+    #[test]
+    fn a_table_goes_with_everything_in_it() {
+        let one = "[[startup]]\nrun = 'a' # first\n";
+        let two = "[[startup]]\n# why\nrun = \"b\"\n";
+        let target = [json!({"run": "b"}), json!({"run": "a"})];
+        for end in ["\n", "\r\n"] {
+            let before = format!("x = 1\n\n{one}\n{two}").replace('\n', end);
+            let after = edited(&before, |text| {
+                text.sync(&path("startup"), &target, &same, &[])
+            });
+            assert_eq!(after, format!("x = 1\n\n{two}\n{one}").replace('\n', end));
+        }
+        // Into a file that has none yet, and only as long as it still says the same.
+        let text = Text::new(one).unwrap();
+        let along = text.along(&below(&path("startup"), Step::Item(0)));
+        for (item, wanted) in [
+            (json!({"run": "a"}), format!("x = 1\n\n{one}")),
+            (
+                json!({"run": "c"}),
+                "x = 1\n\n[[startup]]\nrun = \"c\"\n".into(),
+            ),
+        ] {
+            let after = edited("x = 1\n", |text| {
+                text.insert(&path("startup"), 0, &item, along.as_ref())
+            });
+            assert_eq!(after, wanted);
+        }
+    }
+
+    #[test]
+    fn a_comment_goes_only_where_there_is_room() {
+        let note = Along::Comment("# c".into());
+        let value = json!({"include": true});
+        let put = |before: &str| {
+            edited(before, |text| {
+                text.put(&[path("files"), path("~")].concat(), &value, Some(&note))
+            })
+        };
+        assert_eq!(put(""), "[files]\n\"~\" = { include = true } # c\n");
+        assert_eq!(
+            put("[files]\na = { include = false } # d\n"),
+            "[files]\na = { include = false } # d\n\"~\" = { include = true } # c\n"
+        );
+        assert_eq!(
+            put("files = { a = { include = false } }\n"),
+            "files = { a = { include = false }, \"~\" = { include = true } }\n"
         );
     }
 
@@ -4220,6 +4372,7 @@ mod tests {
 
     #[test]
     fn random_text_never_panics() {
+        let note = Along::Comment("# c".into());
         const PIECES: &[&str] = &[
             "a", "=", "1", "[", "]", "[[", "]]", "{", "}", ",", "\n", "\r\n", "#", "'", "\"", ".",
             " ", "\"\"\"", "é", "\u{feff}", "s", "k", "true", "\t",
@@ -4247,7 +4400,7 @@ mod tests {
                         assert_eq!(edited, text);
                     }
                     let mut edited = text.clone();
-                    if edited.insert(&path, 1, &value, Some("# c")).is_err() {
+                    if edited.insert(&path, 1, &value, Some(&note)).is_err() {
                         assert_eq!(edited, text);
                     }
                 }
@@ -4255,7 +4408,7 @@ mod tests {
                 if edited.remove(&path).is_err() {
                     assert_eq!(edited, text);
                 }
-                let _ = text.comment(&below(&path, Step::Item(0)));
+                let _ = text.along(&below(&path, Step::Item(0)));
                 let _ = text.line(&path);
             }
         }

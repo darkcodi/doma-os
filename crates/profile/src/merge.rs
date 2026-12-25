@@ -418,7 +418,7 @@ impl Merge {
                         }
                         None => same(a, b),
                     };
-                    text.sync(path, items, &alike)?;
+                    text.sync(path, items, &alike, &[])?;
                 }
             }
         }
