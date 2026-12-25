@@ -193,6 +193,7 @@ fn frame(windows: &[WindowId]) -> Frame {
         margin: 3,
         corner: 16,
         smallest: Size::new(80, 40),
+        ..Frame::default()
     }
 }
 

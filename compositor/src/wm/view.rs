@@ -77,10 +77,19 @@ impl Wm {
         if let Some((window, _)) = tab {
             return Some(hit(*window, Part::Tab));
         }
+        let frame = &self.stacks.get(&drawn.stack)?.frame;
         if drawn.content.contains(at) {
+            let from_corner = Point::new(drawn.content.right() - at.x, drawn.content.bottom() - at.y);
+            if from_corner.x.max(from_corner.y) <= frame.grip {
+                let corner = Edges {
+                    right: true,
+                    bottom: true,
+                    ..Edges::default()
+                };
+                return Some(hit(drawn.window, Part::Border(corner)));
+            }
             return Some(hit(drawn.window, Part::Content));
         }
-        let frame = &self.stacks.get(&drawn.stack)?.frame;
         let all = Insets::new(frame.margin, frame.margin, frame.margin, frame.margin);
         drawn.outer.grown(all).contains(at).then(|| {
             hit(

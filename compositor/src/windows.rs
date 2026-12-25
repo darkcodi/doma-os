@@ -87,6 +87,7 @@ pub struct Windows {
     pub wm: Wm,
     entries: Vec<Entry>,
     styles: HashMap<WindowId, String>,
+    labels: HashMap<WindowId, String>,
     switch: Option<Switch>,
     drop: Option<wm::Drop>,
     /// Stacks whose frame was laid out.
@@ -186,6 +187,7 @@ impl State {
 
     fn forget_window(&mut self, id: WindowId) {
         self.windows.styles.remove(&id);
+        self.windows.labels.remove(&id);
         self.windows.wm.close(id);
         self.windows_changed();
     }
@@ -486,6 +488,7 @@ impl State {
             })
             .collect();
         let style = self.windows.styles.get(&info.front);
+        let label = self.windows.labels.get(&info.front);
         Some(Dress {
             apps,
             drop: self
@@ -494,6 +497,7 @@ impl State {
                 .filter(|drop| drop.onto == stack)
                 .map(|drop| drop.index),
             style: style.cloned().unwrap_or_default(),
+            label: label.cloned().unwrap_or_default(),
             stack: info,
         })
     }
@@ -718,13 +722,31 @@ impl State {
 
     /// Another word for [`Dress::style`]. An empty one is the usual frame.
     pub fn set_window_style(&mut self, id: WindowId, style: &str) {
+        self.dress_window(id, style, |windows| &mut windows.styles);
+    }
+
+    /// Another text for [`Dress::label`]. An empty one takes it away.
+    pub fn set_window_label(&mut self, id: WindowId, label: &str) {
+        self.dress_window(id, label, |windows| &mut windows.labels);
+    }
+
+    fn dress_window(
+        &mut self,
+        id: WindowId,
+        word: &str,
+        words: impl Fn(&mut Windows) -> &mut HashMap<WindowId, String>,
+    ) {
         let Some(info) = self.windows.wm.info(id) else {
             return;
         };
-        if style.is_empty() {
-            self.windows.styles.remove(&id);
+        let words = words(&mut self.windows);
+        if words.get(&id).map_or("", String::as_str) == word {
+            return;
+        }
+        if word.is_empty() {
+            words.remove(&id);
         } else {
-            self.windows.styles.insert(id, style.to_owned());
+            words.insert(id, word.to_owned());
         }
         self.lay_out(info.stack);
         self.windows_changed();

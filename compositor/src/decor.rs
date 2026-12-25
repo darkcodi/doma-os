@@ -1,9 +1,8 @@
 //! The seam for a window's tab and frame.
 //!
-//! Every window gets a tab and a frame from Doma, and what they look like isn't decided yet. The compositor therefore knows
-//! only this trait. A later module implements [`Decor`] and hands it over with [`State::set_decor`]. Until then [`Bare`] is in
-//! place: no tab, no frame, no color. Windows are moved with `Super` and the left button, and resized with `Super` and the
-//! right one.
+//! Every window gets a tab and a frame from Doma. The compositor knows only this trait. [`Tabs`](crate::tabs::Tabs) implements
+//! it with the approved design, and the program hands it over with [`State::set_decor`]. Until then [`Bare`] is in place: no
+//! tab, no frame, no color. Windows are moved with `Super` and the left button, and resized with `Super` and the right one.
 //!
 //! What the implementation gets and gives, always in logical pixels from the top left corner of the *content* of the window in
 //! front, so that a tab above it has a negative `y`:
@@ -31,10 +30,10 @@ use smithay::{
         utils::CommitCounter,
     },
     input::pointer::CursorIcon,
-    utils::{Logical, Point, Rectangle},
+    utils::{Buffer, Logical, Point, Rectangle},
 };
 
-use crate::wm::{Edges, Frame, Part, StackId, StackInfo, WindowId};
+use crate::wm::{Edges, Frame, Insets, Part, StackId, StackInfo, WindowId};
 
 /// The pointer that shows where dragging these edges goes.
 pub fn edge_cursor(edges: Edges) -> CursorIcon {
@@ -59,6 +58,8 @@ pub struct Dress {
     /// Empty for ordinary windows, `preview` for a desktop that is being tried. Whoever set it with
     /// [`State::set_window_style`](crate::state::State::set_window_style) chose the word.
     pub style: String,
+    /// What this frame says about the window, such as `Preview`. Usually empty.
+    pub label: String,
 }
 
 /// A rectangle in one color. Clones are the same rectangle.
@@ -108,6 +109,17 @@ pub enum Paint {
     Picture {
         at: Point<i32, Logical>,
         picture: MemoryRenderBuffer,
+    },
+    /// A part of a picture that keeps to an edge or a corner of the content, so that both meet without a gap at any scale.
+    Edge {
+        /// Two corners of an area. Along an edge of the content they lie on it, and at a corner both are the same.
+        from: Point<i32, Logical>,
+        to: Point<i32, Logical>,
+        /// How far it reaches out of that area, in pixels of the screen. A negative number makes it smaller.
+        beyond: Insets,
+        picture: MemoryRenderBuffer,
+        /// The pixel of the picture that is at its top left corner. The picture has to be large enough to the right and below.
+        skip: Point<i32, Buffer>,
     },
 }
 
@@ -219,6 +231,13 @@ pub trait Decor {
     /// All pictures for one scale. Called for every frame of a display that shows the stack, so keep what was painted.
     fn paint(&mut self, dress: &Dress, scale: f64) -> Vec<Paint>;
 
+    /// What lies over the content, such as the corner that resizes. Where the pointer gets hold of it is
+    /// [`Frame::grip`]. As with [`Decor::paint`], keep what was painted.
+    fn over(&mut self, dress: &Dress, scale: f64) -> Vec<Paint> {
+        let _ = (dress, scale);
+        Vec::new()
+    }
+
     /// Something happens on the tab or the frame.
     fn pointer(&mut self, dress: &Dress, spot: Spot, event: Pointer) -> Answer {
         let _ = dress;
@@ -232,7 +251,7 @@ pub trait Decor {
     fn forget(&mut self, stack: StackId);
 }
 
-/// No tab and no frame. In place until the owner has chosen a design.
+/// No tab and no frame. In place until something else is, and in tests that aren't about tabs.
 #[derive(Debug, Default)]
 pub struct Bare;
 

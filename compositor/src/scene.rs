@@ -33,7 +33,7 @@ use smithay::{
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
     output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Buffer, IsAlive, Logical, Physical, Point, Rectangle, Scale, Transform},
+    utils::{Buffer, IsAlive, Logical, Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::{
         compositor::{SurfaceAttributes, with_states},
         shell::wlr_layer::Layer,
@@ -332,6 +332,13 @@ impl State {
             for (popup, at) in item.popups() {
                 tree(renderer, view, popup.wl_surface(), at, &mut elements);
             }
+            if let Item::Window(shown) = &item
+                && let Some(dress) = &shown.dress
+            {
+                for paint in self.decor.over(dress, view.scale) {
+                    self::paint(renderer, view, shown.content.loc, paint, &mut elements);
+                }
+            }
             if let Some((root, at)) = item.root() {
                 tree(renderer, view, &root, at, &mut elements);
             }
@@ -484,7 +491,8 @@ fn layers(output: &Output, layer: Layer, items: &mut Vec<Item>) {
     let map = layer_map_for_output(output);
     // The one that came last lies on top.
     for surface in map.layers_on(layer).rev() {
-        if let Some(mut area) = map.layer_geometry(surface) {
+        // One without a picture isn't there yet, or not any more. It mustn't get clicks or keys.
+        if let Some(mut area) = map.layer_geometry(surface).filter(|area| !area.is_empty()) {
             area.loc += corner;
             items.push(Item::Layer {
                 output: output.clone(),
@@ -542,6 +550,34 @@ fn paint<R>(
         Paint::Picture { at, picture } => {
             let at = view.place(content + at);
             self::picture(renderer, at, &picture, Kind::Unspecified, elements);
+        }
+        Paint::Edge {
+            from,
+            to,
+            beyond,
+            picture,
+            skip,
+        } => {
+            let start = view.place(content + from) - Point::new(beyond.left, beyond.top);
+            let end = view.place(content + to) + Point::new(beyond.right, beyond.bottom);
+            let size = end - start;
+            if size.x <= 0 || size.y <= 0 {
+                return;
+            }
+            let size = Size::<i32, Logical>::new(size.x, size.y);
+            let part = Rectangle::new(Point::new(skip.x, skip.y), size).to_f64();
+            match MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                start.to_f64(),
+                &picture,
+                None,
+                Some(part),
+                Some(size),
+                Kind::Unspecified,
+            ) {
+                Ok(element) => elements.push(Element::Picture(Exact(element))),
+                Err(error) => tracing::warn!("A part of a frame can't be drawn: {error}"),
+            }
         }
     }
 }

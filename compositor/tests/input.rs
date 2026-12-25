@@ -500,6 +500,7 @@ impl Decor for Tabs {
             margin: 2,
             corner: 20,
             smallest: Size::new(50, 20),
+            ..Frame::default()
         }
     }
 

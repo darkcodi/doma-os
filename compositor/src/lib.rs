@@ -1,6 +1,6 @@
 //! The compositor of Doma OS: windows, input and displays. Built on [Smithay](https://github.com/Smithay/smithay).
 //!
-//! It has no look yet, because the owner hasn't chosen a design. Nothing in here has a color, a font or a size of its own.
+//! Colors, fonts and sizes come from `crates/look`, and only [`tabs`] knows them.
 //!
 //! # One turn of the loop
 //!
@@ -29,6 +29,7 @@
 //! | [`scene`] | The one list of everything that shows, and how it becomes a picture |
 //! | [`cover`] | Hiding the session, for the lock screen |
 //! | [`decor`] | The seam for tabs and frames |
+//! | [`tabs`] | The tabs and frames of the approved design |
 //! | [`cursor`], [`picture`] | The pointer's picture, and pictures for tests |
 //! | [`notice`] | What happened, for everybody who listens |
 //!
@@ -55,7 +56,8 @@
 //! **4. More protocols for apps:** [`thirdparty`]. Announce a global in `start` and implement its handler for `State`. That is
 //! all Smithay needs, because [`protocols`] dispatches for every protocol there is.
 //!
-//! **And, once there is a design, tabs and frames:** implement [`Decor`](decor::Decor) and pass it to `state.set_decor(…)`.
+//! **Tabs and frames** are [`Tabs`](tabs::Tabs), an implementation of [`Decor`](decor::Decor). The program passes it to
+//! `state.set_decor(…)`. Without it, as in most tests, windows have neither.
 //!
 //! # Rules that keep it working
 //!
@@ -105,6 +107,7 @@ pub mod screen;
 pub mod seat;
 pub mod sockets;
 pub mod state;
+pub mod tabs;
 pub mod thirdparty;
 pub mod windows;
 pub mod wm;

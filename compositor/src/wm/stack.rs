@@ -24,6 +24,8 @@ pub struct Frame {
     pub corner: i32,
     /// The smallest content it can go around.
     pub smallest: Size,
+    /// How much of the content belongs to the frame at the bottom right corner, on both sides. It resizes, too.
+    pub grip: i32,
 }
 
 impl Frame {
@@ -54,6 +56,7 @@ impl Frame {
             margin: self.margin.clamp(0, 1000),
             corner: self.corner.clamp(0, 1000),
             smallest: self.smallest.limited(),
+            grip: self.grip.clamp(0, 1000),
         }
     }
 }
