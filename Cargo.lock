@@ -899,6 +899,14 @@ dependencies = [
 [[package]]
 name = "doma-greeter"
 version = "0.1.0"
+dependencies = [
+ "doma-lock",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "zeroize",
+]
 
 [[package]]
 name = "doma-history"
@@ -956,7 +964,6 @@ version = "0.1.0"
 name = "doma-look"
 version = "0.1.0"
 dependencies = [
- "image",
  "resvg",
  "rustix",
  "serde",
@@ -1209,6 +1216,15 @@ version = "0.1.0"
 [[package]]
 name = "doma-welcome"
 version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-lock",
+ "doma-profile",
+ "serde",
+ "serde_json",
+ "tracing",
+ "zbus",
+]
 
 [[package]]
 name = "downcast-rs"
