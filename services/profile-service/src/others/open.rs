@@ -134,24 +134,31 @@ impl Opener {
                 resolve_with(&source, &here.places.snapshots(), &options)?,
             )
         };
-        let before = match snapshot.manifest()?.build {
-            Build::Folder => Some(
-                self.build_folder(&snapshot.id)
-                    .ok_or_else(|| copies::lost_build(snapshot))?,
-            ),
-            _ => {
-                let build = chosen_setup(snapshot)?.build;
-                (build != snapshot.setup.build).then_some(build)
-            }
-        };
-        if with(before.as_deref())?.reference() != snapshot.reference() {
-            return Err(Failure::new(
-                "changed",
-                format!(
-                    "{} has changed since you opened it. Open it again.",
-                    Origin::of(here.places, snapshot).source
+        // The address of anything else says exactly which version it was.
+        let on_disk = matches!(
+            source,
+            Source::File { .. } | Source::Folder { .. } | Source::Bundle { .. }
+        );
+        if on_disk {
+            let before = match snapshot.manifest()?.build {
+                Build::Folder => Some(
+                    self.build_folder(&snapshot.id)
+                        .ok_or_else(|| copies::lost_build(snapshot))?,
                 ),
-            ));
+                _ => {
+                    let build = chosen_setup(snapshot)?.build;
+                    (build != snapshot.setup.build).then_some(build)
+                }
+            };
+            if with(before.as_deref())?.reference() != snapshot.reference() {
+                return Err(Failure::new(
+                    "changed",
+                    format!(
+                        "{} has changed since you opened it. Open it again.",
+                        Origin::of(here.places, snapshot).source
+                    ),
+                ));
+            }
         }
         let snapshot = with(Some(build))?;
         if snapshot.manifest()?.build == Build::Folder {

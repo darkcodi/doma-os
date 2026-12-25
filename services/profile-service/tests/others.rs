@@ -717,6 +717,34 @@ fn what_is_open_can_change_its_build_until_somebody_changes_its_file() {
     assert_eq!(error.code, "changed", "{error:?}");
 }
 
+#[test]
+fn a_branch_that_moves_doesnt_change_what_is_open() {
+    let me = mine();
+    let (theirs, host) = (me.at("theirs"), me.at("theirs.git"));
+    let host = host.to_str().unwrap();
+    git(
+        me.folder.path(),
+        &["init", "--quiet", "--bare", "-b", "main", host],
+    );
+    std::fs::create_dir(&theirs).unwrap();
+    git(&theirs, &["init", "--quiet", "-b", "main"]);
+    let push = |name: &str| {
+        let text = format!("schema = 1\nname = \"{name}\"\nbuild = \"0.9\"\n");
+        write(theirs.join("doma.toml"), &text);
+        commit(&theirs);
+        git(&theirs, &["push", "--quiet", host, "main"]);
+    };
+    push("As I saw it");
+    let opener = open::Opener::default();
+    let first = opener.open(me.here(), host, None, None).unwrap();
+    push("Something else");
+    let on_mine = opener
+        .open(me.here(), &first.snapshot, None, Some("1.0"))
+        .unwrap();
+    assert_eq!(on_mine.name, "As I saw it");
+    assert_eq!(on_mine.revision, first.revision);
+}
+
 /// As in `profiles/amber`, which says whose it is.
 #[test]
 fn a_profile_with_an_account_opens_for_somebody_without_one() {
