@@ -2,6 +2,8 @@
 //!
 //! An app that ignores both shows two title bars. That is known and accepted.
 
+use std::cell::Cell;
+
 use smithay::{
     reexports::{
         wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode,
@@ -11,9 +13,12 @@ use smithay::{
         },
         wayland_server::{DisplayHandle, WEnum, protocol::wl_surface::WlSurface},
     },
-    wayland::shell::{
-        kde::decoration::{KdeDecorationHandler, KdeDecorationState},
-        xdg::{ToplevelSurface, decoration::XdgDecorationHandler},
+    wayland::{
+        compositor::with_states,
+        shell::{
+            kde::decoration::{KdeDecorationHandler, KdeDecorationState},
+            xdg::{ToplevelSurface, decoration::XdgDecorationHandler},
+        },
     },
 };
 
@@ -51,6 +56,9 @@ impl XdgDecorationHandler for State {
     fn decoration_destroyed(&mut self, _: ToplevelSurface) {}
 }
 
+/// The app behind this surface has heard twice that it should draw no title bar.
+struct Told(Cell<bool>);
+
 impl KdeDecorationHandler for State {
     fn kde_decoration_state(&self) -> &KdeDecorationState {
         &self.protocols.kde_decoration
@@ -58,13 +66,17 @@ impl KdeDecorationHandler for State {
 
     fn request_mode(
         &mut self,
-        _: &WlSurface,
+        surface: &WlSurface,
         decoration: &OrgKdeKwinServerDecoration,
         mode: WEnum<KdeMode>,
     ) {
-        // An app that asks for its own title bar is told once more, and then agrees by asking for ours. Answering that too
-        // would go back and forth forever.
-        if mode != WEnum::Value(KdeMode::Server) {
+        // An app that asks for its own title bar is told once more. Most then agree by asking for ours, and Firefox asks for
+        // its own again. Answering any of that would go back and forth forever.
+        let told = with_states(surface, |states| {
+            let told = states.data_map.get_or_insert(|| Told(Cell::new(false)));
+            told.0.replace(true)
+        });
+        if !told && mode != WEnum::Value(KdeMode::Server) {
             decoration.mode(KdeMode::Server);
         }
     }
