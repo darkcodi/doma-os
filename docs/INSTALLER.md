@@ -32,7 +32,7 @@ Before it finishes an offline image, Doma verifies that everything needed for th
 
 ## Starting from the drive
 
-Turn off Secure Boot in the computer's firmware first. Doma doesn't support it yet, so the drive wouldn't start.
+The computer has to start with UEFI. Turn off Secure Boot in its firmware first. Doma doesn't support it yet, so the drive wouldn't start.
 
 The drive offers two choices, and the second is also inside the live desktop:
 
@@ -67,6 +67,8 @@ If your profile repository came along, or you installed from it, your secrets ar
 ## Building the images
 
 The [NixOS ISO builder](https://nix.dev/tutorials/nixos/building-bootable-iso-image.html) makes both images. [`isoImage.storeContents`](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/installer/cd-dvd/iso-image.nix) adds the target system, separate from the live environment.
+
+With a small desktop, a fully offline image has about 2.8 GB. A lightweight one has about 2.0 GB, and the destination downloads 1 GB more. Both were measured with fast compression.
 
 Three things are harder than they look:
 
