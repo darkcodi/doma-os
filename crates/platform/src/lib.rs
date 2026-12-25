@@ -13,7 +13,7 @@
 //! | [`backlight::Backlight`] | The kernel and logind | [`backlight::FakeBacklight`] |
 //! | [`power::Power`] | UPower | [`power::FakePower`] |
 //! | [`drives::Drives`] | UDisks | [`drives::FakeDrives`] |
-//! | [`region::Region`] | timedated and localed | [`region::FakeRegion`] |
+//! | [`region::Region`] | Files in `/etc` and timedated | [`region::FakeRegion`] |
 //!
 //! They all work alike:
 //!

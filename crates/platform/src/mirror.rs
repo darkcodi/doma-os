@@ -119,17 +119,6 @@ impl<'a> Object<'a> {
         }
     }
 
-    pub fn texts(&self, interface: &str, name: &str) -> Vec<&'a str> {
-        let Some(Variant::Array(array)) = self.value(interface, name) else {
-            return Vec::new();
-        };
-        let texts = array.iter().filter_map(|value| match value {
-            Variant::Str(text) => Some(text.as_str()),
-            _ => None,
-        });
-        texts.collect()
-    }
-
     /// The path of another object. `/` is how a service says that there is none.
     pub fn link(&self, interface: &str, name: &str) -> Option<&'a str> {
         match self.value(interface, name)? {

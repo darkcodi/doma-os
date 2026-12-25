@@ -76,7 +76,6 @@ impl Logind {
             service: SERVICE,
             source: Source::Objects(objects),
             interfaces: &[MANAGER, SESSION],
-            on_demand: false,
             details: None,
         };
         let news = News {

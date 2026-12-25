@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use zbus::message::{Message, Sequence, Type};
 use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, fdo::DBusProxy};
@@ -29,8 +29,6 @@ pub(crate) struct Plan {
     pub source: Source,
     /// Everything else that the service shows is ignored.
     pub interfaces: &'static [&'static str],
-    /// The service ends by itself when nobody asks anything, and the bus starts it again. That it is gone means nothing then.
-    pub on_demand: bool,
     pub details: Option<Details>,
 }
 
@@ -91,7 +89,6 @@ impl Drop for Task {
 #[derive(Debug)]
 pub(crate) struct Following {
     mirror: Arc<Mutex<Mirror>>,
-    again: Arc<Notify>,
     known: watch::Receiver<bool>,
     owner: watch::Receiver<Option<String>>,
     _task: Task,
@@ -100,14 +97,12 @@ pub(crate) struct Following {
 impl Following {
     pub fn start(connection: &Connection, plan: Plan, listener: impl Listener) -> Following {
         let mirror = Arc::default();
-        let again = Arc::new(Notify::new());
         let (tell_known, known) = watch::channel(false);
         let (tell_owner, owner) = watch::channel(None);
         let run = run(
             connection.clone(),
             plan,
             Arc::clone(&mirror),
-            Arc::clone(&again),
             tell_known,
             tell_owner,
             listener,
@@ -119,7 +114,6 @@ impl Following {
         });
         Following {
             mirror,
-            again,
             known,
             owner,
             _task: task,
@@ -139,11 +133,6 @@ impl Following {
 
     pub fn mirror(&self) -> MutexGuard<'_, Mirror> {
         lock(&self.mirror)
-    }
-
-    /// Reads the service once more, for changes that it doesn't announce.
-    pub fn read_again(&self) -> Arc<Notify> {
-        Arc::clone(&self.again)
     }
 }
 
@@ -181,7 +170,8 @@ struct Follower<L> {
     count: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a signal leads to. Of several, the greatest counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Effect {
     Nothing,
     Changed,
@@ -192,7 +182,6 @@ async fn run(
     connection: Connection,
     plan: Plan,
     mirror: Arc<Mutex<Mirror>>,
-    again: Arc<Notify>,
     known: watch::Sender<bool>,
     owner: watch::Sender<Option<String>>,
     mut listener: impl Listener,
@@ -246,7 +235,6 @@ async fn run(
             Some((path, count, parts)) = follower.asking.next() => {
                 follower.has_details(path, count, parts);
             }
-            () = again.notified() => follower.read(),
             message = signals.next() => {
                 let Some(message) = message else { break };
                 // Services often send several changes at once. They make one update.
@@ -264,18 +252,6 @@ async fn run(
     }
     follower.gone();
     Ok(())
-}
-
-impl PartialOrd for Effect {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Effect {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (*self as u8).cmp(&(*other as u8))
-    }
 }
 
 /// Everything that the service sends, or everything about the objects that count if they are known.
@@ -325,9 +301,7 @@ impl<L: Listener> Follower<L> {
             Err(e) => {
                 tracing::info!("{} doesn't answer: {e}", self.plan.service);
                 self.early.clear();
-                if !(self.there && self.plan.on_demand) {
-                    self.gone();
-                }
+                self.gone();
                 return;
             }
         };
@@ -375,9 +349,6 @@ impl<L: Listener> Follower<L> {
         }
         let gone = owner.is_none();
         self.owner.send_replace(owner);
-        if self.plan.on_demand && self.there {
-            return;
-        }
         if gone {
             self.reading = None;
             self.gone();

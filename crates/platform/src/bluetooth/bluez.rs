@@ -50,7 +50,6 @@ impl BlueZ {
             service: SERVICE,
             source: Source::Tree("/"),
             interfaces: &[ADAPTER, DEVICE, BATTERY],
-            on_demand: false,
             details: None,
         };
         let following = Following::start(system_bus, plan, News(Arc::clone(&state)));

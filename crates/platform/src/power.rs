@@ -79,9 +79,11 @@ impl UPower {
         let (tell, state) = watch::channel(PowerState::default());
         let plan = Plan {
             service: SERVICE,
-            source: Source::Objects(vec![(ROOT.into(), MANAGER), (SUMMARY.into(), DEVICE)]),
+            source: Source::Objects(vec![
+                (ROOT.to_owned(), MANAGER),
+                (SUMMARY.to_owned(), DEVICE),
+            ]),
             interfaces: &[MANAGER, DEVICE],
-            on_demand: false,
             details: None,
         };
         let following = Following::start(system_bus, plan, News(tell));

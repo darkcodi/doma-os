@@ -42,7 +42,6 @@ impl UDisks {
             service: SERVICE,
             source: Source::Tree("/org/freedesktop/UDisks2"),
             interfaces: &[DRIVE, BLOCK, PARTITION, FILESYSTEM, ENCRYPTED],
-            on_demand: false,
             details: None,
         };
         let following = Following::start(system_bus, plan, News(tell));

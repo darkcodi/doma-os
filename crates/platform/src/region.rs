@@ -4,19 +4,17 @@
 
 use crate::client::{Client, PATIENCE, shows};
 use crate::fake::{Script, Stage};
-use crate::files::{Files, NAMES};
-use crate::follow::{Following, Listener, Plan, Source, Task};
-use crate::mirror::Mirror;
+use crate::files::{Change, Files, NAMES};
+use crate::follow::Task;
 use crate::{Error, Result};
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use zbus::Connection;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RegionState {
-    /// Such as `Europe/Berlin`. `None` while it isn't known.
+    /// Such as `Europe/Berlin`. `None` if the computer has a time zone without a name.
     pub time_zone: Option<String>,
     /// Such as `de_DE.UTF-8`. Only a new version of the system changes it, so there is no request for it.
     pub language: Option<String>,
@@ -38,50 +36,34 @@ pub trait Region: Send + Sync {
 
 const TIME: &str = "org.freedesktop.timedate1";
 const TIME_AT: &str = "/org/freedesktop/timedate1";
-const LOCALE: &str = "org.freedesktop.locale1";
-const LOCALE_AT: &str = "/org/freedesktop/locale1";
 
-/// timedated and localed, on the system bus. Both start when they are asked, and end soon after.
+/// `/etc/localtime` and `/etc/locale.conf` for what is, and timedated on the system bus for what should be.
+///
+/// timedated has a property with the time zone, too. But it only looks at the file when it starts, so it goes on giving the old
+/// one after a new version of the system has changed it.
 #[derive(Debug)]
 pub struct SystemRegion {
     client: Client,
     state: watch::Receiver<RegionState>,
-    _following: [Following; 2],
     _files: Task,
 }
 
 impl SystemRegion {
-    /// Returns once the state is known, or after a few seconds if the services are slow. The state then follows later.
-    pub async fn start(system_bus: &Connection) -> SystemRegion {
-        SystemRegion::with(system_bus, Path::new("/etc"), PATIENCE).await
+    pub fn start(system_bus: &Connection) -> SystemRegion {
+        SystemRegion::with(system_bus, Path::new("/etc"), PATIENCE)
     }
 
     /// As [`start`](SystemRegion::start), with another place for `/etc` and another deadline for answers.
-    pub async fn with(system_bus: &Connection, etc: &Path, patience: Duration) -> SystemRegion {
-        let tell = Arc::new(watch::Sender::new(RegionState::default()));
-        let state = tell.subscribe();
-        let plan = |service, path: &str| Plan {
-            service,
-            source: Source::Objects(vec![(path.into(), service)]),
-            interfaces: &[TIME, LOCALE],
-            on_demand: true,
-            details: None,
-        };
-        let following = [
-            Following::start(system_bus, plan(TIME, TIME_AT), News(Arc::clone(&tell))),
-            Following::start(system_bus, plan(LOCALE, LOCALE_AT), News(tell)),
-        ];
-        // A new version of the system changes the files without telling the services.
+    pub fn with(system_bus: &Connection, etc: &Path, patience: Duration) -> SystemRegion {
+        let (tell, state) = watch::channel(read(etc));
         let etc = etc.to_owned();
-        let again = [following[0].read_again(), following[1].read_again()];
         let files = Task::spawn(async move {
-            if let Err(e) = follow(&etc, &again).await {
+            if let Err(e) = follow(&etc, &tell).await {
                 tracing::warn!("a new time zone is only noticed after the next sign-in: {e}");
+                // What is known now stays, and requests still work.
+                tell.closed().await;
             }
         });
-        for following in &following {
-            following.known(patience).await;
-        }
         SystemRegion {
             client: Client {
                 connection: system_bus.clone(),
@@ -91,47 +73,49 @@ impl SystemRegion {
                 patience,
             },
             state,
-            _following: following,
             _files: files,
         }
     }
 }
 
-struct News(Arc<watch::Sender<RegionState>>);
-
-impl Listener for News {
-    fn update(&mut self, mirror: Option<&Mirror>) {
-        let Some(mirror) = mirror else { return };
-        let time = mirror.object(TIME_AT);
-        let locale = mirror.object(LOCALE_AT);
-        self.0.send_if_modified(|state| {
-            let mut now = state.clone();
-            if time.has(TIME) {
-                now.time_zone = time.text(TIME, "Timezone").map(str::to_owned);
-            }
-            if locale.has(LOCALE) {
-                let variables = locale.texts(LOCALE, "Locale");
-                let language = variables.iter().find_map(|text| text.strip_prefix("LANG="));
-                now.language = language.map(str::to_owned);
-            }
+async fn follow(etc: &Path, tell: &watch::Sender<RegionState>) -> std::io::Result<()> {
+    let files = Files::new()?;
+    files.watch(etc, NAMES)?;
+    loop {
+        // Also the first time, for what happened before the watch.
+        let now = read(etc);
+        tell.send_if_modified(|state| {
             let changed = *state != now;
             *state = now;
             changed
         });
+        let ours = |change: &Change| {
+            let name = change.name.as_deref().and_then(|name| name.to_str());
+            matches!(name, Some("localtime" | "locale.conf"))
+        };
+        while !files.changed().await?.iter().any(ours) {}
     }
 }
 
-async fn follow(etc: &Path, again: &[Arc<Notify>; 2]) -> std::io::Result<()> {
-    let files = Files::new()?;
-    files.watch(etc, NAMES)?;
-    loop {
-        for change in files.changed().await? {
-            match change.name.as_deref().and_then(|name| name.to_str()) {
-                Some("localtime") => again[0].notify_one(),
-                Some("locale.conf") => again[1].notify_one(),
-                _ => {}
-            }
-        }
+fn read(etc: &Path) -> RegionState {
+    let time_zone = match std::fs::read_link(etc.join("localtime")) {
+        Ok(target) => target
+            .to_str()
+            .and_then(|target| target.rsplit_once("/zoneinfo/"))
+            .map(|(_, name)| name.to_owned()),
+        // Without the file, everything uses this one.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some("UTC".into()),
+        Err(_) => None,
+    };
+    let locale = std::fs::read_to_string(etc.join("locale.conf")).unwrap_or_default();
+    let language = locale.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("LANG=")?;
+        let value = value.trim_matches(['"', '\'']);
+        (!value.is_empty()).then(|| value.to_owned())
+    });
+    RegionState {
+        time_zone,
+        language,
     }
 }
 
@@ -246,5 +230,32 @@ impl Region for FakeRegion {
         self.stage
             .change(|state| state.time_zone = Some(name.into()));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn reads_what_nixos_and_timedated_write() {
+        let etc = tempfile::tempdir().unwrap();
+        let state = |time_zone: Option<&str>, language: Option<&str>| RegionState {
+            time_zone: time_zone.map(str::to_owned),
+            language: language.map(str::to_owned),
+        };
+        assert_eq!(read(etc.path()), state(Some("UTC"), None));
+        let link = etc.path().join("localtime");
+        symlink("/etc/zoneinfo/America/Argentina/Ushuaia", &link).unwrap();
+        let locale = etc.path().join("locale.conf");
+        std::fs::write(&locale, "LC_TIME=de_DE.UTF-8\nLANG=\"en_GB.UTF-8\"\n").unwrap();
+        let zone = Some("America/Argentina/Ushuaia");
+        assert_eq!(read(etc.path()), state(zone, Some("en_GB.UTF-8")));
+        // Somebody has copied the file instead.
+        std::fs::remove_file(&link).unwrap();
+        std::fs::write(&link, "TZif2").unwrap();
+        std::fs::write(&locale, [0xff, 0xfe]).unwrap();
+        assert_eq!(read(etc.path()), state(None, None));
     }
 }

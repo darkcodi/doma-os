@@ -88,7 +88,6 @@ impl NetworkManager {
                 IP4,
                 IP6,
             ],
-            on_demand: false,
             details: Some(Details {
                 interface: SAVED,
                 method: "GetSettings",
