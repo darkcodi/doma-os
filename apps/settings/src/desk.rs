@@ -12,7 +12,7 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub enum Msg {
     /// The setup, and the settings that this computer has for itself. Without the second, the last ones still count.
-    Setup(u64, Result<(Setup, Option<Vec<String>>), Fault>),
+    Setup(u64, Result<(Box<Setup>, Option<Vec<String>>), Fault>),
     Status(u64, Result<Status, Fault>),
     Applied(u64, Result<Applied, Fault>),
     /// The visited version is the current one now, so the change that waited for it can go on.
@@ -117,7 +117,7 @@ impl Desk {
         let (setup, own) = (self.service.setup(), self.service.own());
         cx.ask(async move {
             let (setup, own) = tokio::join!(setup, own);
-            Msg::Setup(asked, setup.map(|setup| (setup, own.ok())))
+            Msg::Setup(asked, setup.map(|setup| (Box::new(setup), own.ok())))
         });
     }
 
@@ -267,7 +267,7 @@ impl Desk {
                 }
                 match answer {
                     Ok((setup, own)) => {
-                        self.confirmed = Some(setup);
+                        self.confirmed = Some(*setup);
                         if let Some(own) = own {
                             self.own_confirmed = own;
                         }
