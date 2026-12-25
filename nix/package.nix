@@ -346,6 +346,22 @@ in
     }
   );
 
+  # Calls everything of the installer that writes to a disk, for a test on disks that don't exist.
+  virtual-disks = craneLib.buildPackage (
+    common
+    // {
+      pname = "doma-virtual-disks";
+      cargoArtifacts = devDeps;
+      env.CARGO_PROFILE = "dev";
+      cargoExtraArgs = "--locked --package doma-installer --example virtual_disks";
+      doCheck = false;
+      doNotPostBuildInstallCargoBinaries = true;
+      installPhaseCommand = ''
+        install -D target/debug/examples/virtual_disks $out/bin/virtual_disks
+      '';
+    }
+  );
+
   checks = {
     formatting = craneLib.cargoFmt {
       inherit (common) pname version;

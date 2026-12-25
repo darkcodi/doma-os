@@ -180,6 +180,12 @@ in
           }
         } -name '*.nix' -exec ${lib.getExe pkgsFor.${system}.nixfmt} --check {} + && touch $out
       '';
+      vm-installer-disks = import ../crates/installer/tests/vm/disks.nix {
+        pkgs = pkgsFor.${system};
+        inherit (inputs) disko;
+        diskoPackage = inputs.disko.packages.${system}.disko;
+        program = "${buildFor.${system}.virtual-disks}/bin/virtual_disks";
+      };
       preview = import ./checks/preview.nix {
         pkgs = pkgsFor.${system};
         inherit nixosSystem;
