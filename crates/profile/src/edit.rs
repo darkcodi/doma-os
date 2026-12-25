@@ -899,6 +899,29 @@ impl Profile {
         if self.find(&Layer::Shared, entry, &id)?.is_some() {
             return Ok(());
         }
+        if is_ordered(entry) {
+            let mut lists = self.lists(entry)?;
+            let has_it = |list: &[(String, Json)]| list.iter().any(|(other, _)| *other == id);
+            // The end of the shared list isn't the end for a computer that adds something to it.
+            let mut own_ends = false;
+            for own in self.own() {
+                own_ends |= !self.items(&own, entry)?.is_empty();
+            }
+            let for_each = match reach {
+                Reach::Common => lists.values().any(|list| has_it(list)),
+                Reach::Every => own_ends,
+                Reach::Only(_) => true,
+            };
+            if for_each {
+                for (name, list) in &mut lists {
+                    let named = !matches!(reach, Reach::Only(names) if !names.contains(name));
+                    if named && !has_it(list) {
+                        list.push((id.clone(), item.clone()));
+                    }
+                }
+                return self.set_lists(entry, &lists);
+            }
+        }
         let own = self.own();
         let mut wanted = Vec::new();
         for layer in &own {
@@ -936,6 +959,15 @@ impl Profile {
             }
             return Ok(());
         };
+        if is_ordered(entry) {
+            let mut lists = self.lists(entry)?;
+            for (name, list) in &mut lists {
+                if names.contains(name) {
+                    list.retain(|(other, _)| *other != id);
+                }
+            }
+            return self.set_lists(entry, &lists);
+        }
         let shared = self.find(&Layer::Shared, entry, &id)?;
         for name in names {
             self.drop_item(&Layer::Own(name.clone()), entry, &id)?;
@@ -951,6 +983,63 @@ impl Profile {
             }
         }
         Ok(())
+    }
+
+    /// What each computer has in a list, put together from the files.
+    fn lists(&self, entry: &Entry) -> Result<Lists, Problem> {
+        let mut lists = Lists::new();
+        for name in self.computers() {
+            let mut list: Vec<(String, Json)> = Vec::new();
+            for layer in [Layer::Shared, Layer::Own(name.clone())] {
+                for item in self.items(&layer, entry)? {
+                    if !list.iter().any(|(id, _)| *id == item.id) {
+                        list.push((item.id, item.value));
+                    }
+                }
+            }
+            lists.insert(name, list);
+        }
+        Ok(lists)
+    }
+
+    /// Gives every computer exactly this list, where the order counts.
+    ///
+    /// What `doma.toml` has comes first on all of them. So it keeps only what they all begin with, and the rest moves into
+    /// their own files.
+    fn set_lists(&mut self, entry: &Entry, lists: &Lists) -> Result<(), Problem> {
+        let mut shared = self.items(&Layer::Shared, entry)?;
+        let mut seen = BTreeSet::new();
+        shared.retain(|item| seen.insert(item.id.clone()));
+        let begins_like = |list: &Vec<(String, Json)>| {
+            let pairs = shared.iter().zip(list);
+            pairs
+                .take_while(|(a, (id, value))| a.id == *id && text::same(&a.value, value))
+                .count()
+        };
+        let stays = lists.values().map(begins_like).min();
+        let stays = stays.unwrap_or(shared.len());
+        let along = self.all_along(&shared[stays..])?;
+        let before = self.lists(entry)?;
+        for (name, list) in lists {
+            if stays < shared.len() || before.get(name) != Some(list) {
+                self.sync_layer(&Layer::Own(name.clone()), entry, &list[stays..], &along)?;
+            }
+        }
+        if stays == shared.len() {
+            return Ok(());
+        }
+        shared.truncate(stays);
+        let shared = shared.into_iter().map(|item| (item.id, item.value));
+        self.sync_layer(&Layer::Shared, entry, &shared.collect::<Vec<_>>(), &[])
+    }
+
+    fn all_along(&self, items: &[Found]) -> Result<Vec<(Json, Along)>, Problem> {
+        let mut along = Vec::new();
+        for item in items {
+            let what = self.text(item.file)?.along(&item.path);
+            along.extend(what.map(|what| (item.value.clone(), what)));
+        }
+        Ok(along)
     }
 
     /// Adds an item, or replaces the one that is the same setting.
@@ -1022,7 +1111,7 @@ impl Profile {
         match reach {
             Reach::Common => {
                 let before = self.items(&Layer::Shared, entry)?;
-                self.sync_layer(&Layer::Shared, entry, &target)?;
+                self.sync_layer(&Layer::Shared, entry, &target, &[])?;
                 if is_keyed(entry) {
                     return Ok(());
                 }
@@ -1037,8 +1126,12 @@ impl Profile {
             }
             Reach::Every => {
                 let mut shared = target.clone();
+                let mut along = Vec::new();
                 let own = self.own();
-                if let [only] = own.as_slice() {
+                if let [only @ Layer::Own(name)] = own.as_slice() {
+                    if is_ordered(entry) && !self.items(only, entry)?.is_empty() {
+                        return self.set_lists(entry, &Lists::from([(name.clone(), target)]));
+                    }
                     // What its own file has stays there.
                     let there: Vec<String> = self
                         .items(only, entry)?
@@ -1052,23 +1145,31 @@ impl Profile {
                     let only_there =
                         self.items(&Layer::Shared, entry)?.is_empty() && !there.is_empty();
                     if only_there {
-                        return self.sync_layer(only, entry, &target);
+                        return self.sync_layer(only, entry, &target, &[]);
                     }
-                    self.sync_layer(only, entry, &mine)?;
+                    self.sync_layer(only, entry, &mine, &[])?;
                     shared = rest;
                 } else {
                     for own in &own {
-                        self.sync_layer(own, entry, &[])?;
+                        along.extend(self.all_along(&self.items(own, entry)?)?);
+                        self.sync_layer(own, entry, &[], &[])?;
                     }
                 }
-                self.sync_layer(&Layer::Shared, entry, &shared)
+                self.sync_layer(&Layer::Shared, entry, &shared, &along)
             }
             Reach::Only(names) => {
                 if is_hardware(entry) {
                     for layer in own_layers(entry, names) {
-                        self.sync_layer(&layer, entry, &target)?;
+                        self.sync_layer(&layer, entry, &target, &[])?;
                     }
                     return Ok(());
+                }
+                if is_ordered(entry) {
+                    let mut lists = self.lists(entry)?;
+                    for name in names {
+                        lists.insert(name.clone(), target.clone());
+                    }
+                    return self.set_lists(entry, &lists);
                 }
                 for item in self.items(&Layer::Shared, entry)? {
                     if !wanted(&item.id) {
@@ -1086,19 +1187,20 @@ impl Profile {
                     .cloned()
                     .collect();
                 for layer in own_layers(entry, names) {
-                    self.sync_layer(&layer, entry, &more)?;
+                    self.sync_layer(&layer, entry, &more, &[])?;
                 }
                 Ok(())
             }
         }
     }
 
-    /// Makes the files of a layer together hold exactly these items.
+    /// Makes the files of a layer together hold exactly these items. `along` is for those that come from another file.
     fn sync_layer(
         &mut self,
         layer: &Layer,
         entry: &Entry,
         target: &[(String, Json)],
+        along: &[(Json, Along)],
     ) -> Result<(), Problem> {
         let list = keys(&entry.key);
         let mut holding = Vec::new();
@@ -1111,15 +1213,32 @@ impl Profile {
             return Ok(());
         }
         let is_map = matches!(entry.value, Kind::Map { .. });
-        if holding.len() <= 1 && !is_map {
-            // One list, so the order can be the wanted one, too.
-            let file = self.home(layer, &list)?;
-            let path = self.files[file].path.clone();
+        if holding.len() <= 1 && !is_map || is_ordered(entry) {
+            let now = self.items(layer, entry)?;
+            let is_same = |item: &Found, (id, value): &(String, Json)| {
+                item.id == *id && text::same(&item.value, value)
+            };
+            // Another spelling of the same item is no change.
+            if now.len() == target.len() && now.iter().zip(target).all(|(a, b)| is_same(a, b)) {
+                return Ok(());
+            }
+            // One list, so the order can be the wanted one, too. If several files have a part of it, what is new goes
+            // where the item before it is.
+            let first = self.home(layer, &list)?;
+            let ids: Vec<&String> = now.iter().map(|item| &item.id).collect();
+            let wanted: Vec<&String> = target.iter().map(|(id, _)| id).collect();
+            let stay = text::common(&ids, &wanted, &|a, b| a == b);
+            let mut parts: BTreeMap<usize, Vec<Json>> = BTreeMap::from([(first, Vec::new())]);
+            parts.extend(holding.iter().map(|file| (*file, Vec::new())));
+            let mut file = first;
+            for (i, (_, value)) in target.iter().enumerate() {
+                if let Some((old, _)) = stay.iter().find(|(_, new)| *new == i) {
+                    file = now[*old].file;
+                }
+                let value = localized(&self.files[file].path, item_kind(entry), value);
+                parts.entry(file).or_default().push(value);
+            }
             let kind = item_kind(entry);
-            let local: Vec<Json> = target
-                .iter()
-                .map(|(_, value)| localized(&path, kind, value))
-                .collect();
             let alike = |a: &Json, b: &Json| {
                 let canonical = |value: &Json| {
                     let value = tidy(&entry.key, kind, value).unwrap_or_else(|_| value.clone());
@@ -1127,17 +1246,11 @@ impl Profile {
                 };
                 canonical(a) == canonical(b)
             };
-            // Another spelling of the same item is no change.
-            let now = self.items(layer, entry)?;
-            let already = now.len() == target.len()
-                && now
-                    .iter()
-                    .zip(target)
-                    .all(|(item, (id, value))| item.id == *id && text::same(&item.value, value));
-            if already {
-                return Ok(());
+            let along = [along, &self.all_along(&now)?].concat();
+            for (file, part) in parts {
+                self.edit(file, |text| text.sync(&list, &part, &alike, &along))?;
             }
-            return self.edit(file, |text| text.sync(&list, &local, &alike, &[]));
+            return Ok(());
         }
         for item in self.items(layer, entry)? {
             if !target.iter().any(|(id, _)| *id == item.id) {
@@ -2160,6 +2273,14 @@ fn own_layers(entry: &Entry, names: &[String]) -> Vec<Layer> {
     } else {
         names.map(Layer::Own).collect()
     }
+}
+
+/// What single computers have in a list: each item with its identity.
+type Lists = BTreeMap<String, Vec<(String, Json)>>;
+
+/// Whether the order of a list says something, such as which server is asked first.
+pub(crate) fn is_ordered(entry: &Entry) -> bool {
+    matches!(entry.value, Kind::List { ordered: true, .. })
 }
 
 /// Whether two items with different values can be the same setting.

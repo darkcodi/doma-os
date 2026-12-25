@@ -960,6 +960,132 @@ mod any_setting {
         assert_eq!(two.shared(), "\n[software]\napps = [\n  \"b\",\n]\n");
     }
 
+    /// The servers that a computer asks, in this order.
+    #[track_caller]
+    fn servers(fixture: &Fixture, computer: &str) -> Vec<String> {
+        fixture.profile.setup(Some(computer)).unwrap().network.dns
+    }
+
+    const DNS: &str = "\n[network]\ndns = [\n  \"1.1.1.1\", # fast\n  \"9.9.9.9\", # safe\n]\n";
+
+    #[test]
+    fn a_list_whose_order_counts_for_one_computer() {
+        let both = ["1.1.1.1", "9.9.9.9"];
+        for wanted in [
+            &["9.9.9.9", "1.1.1.1"][..],
+            &["192.168.1.2", "1.1.1.1"],
+            &["1.1.1.1", "192.168.1.2"],
+            &["9.9.9.9"],
+            &["1.1.1.1", "9.9.9.9", "8.8.8.8"],
+            &[],
+        ] {
+            let mut two = Fixture::two(DNS, "", "");
+            two.click(set("network.dns", json!(wanted), only(&["desktop"])));
+            assert_eq!(servers(&two, "desktop"), wanted);
+            assert_eq!(servers(&two, "thinkpad"), both, "{wanted:?}");
+            assert!(
+                !two.click(set("network.dns", json!(wanted), only(&["desktop"])))
+                    .changed
+            );
+            // And the same for both again.
+            two.click(set(
+                "network.dns",
+                json!(both),
+                only(&["desktop", "thinkpad"]),
+            ));
+            assert_eq!(servers(&two, "desktop"), both);
+            assert_eq!(servers(&two, "thinkpad"), both);
+        }
+    }
+
+    #[test]
+    fn as_much_as_possible_of_an_ordered_list_stays_shared() {
+        let mut two = Fixture::two(DNS, "", "");
+        two.click(set(
+            "network.dns",
+            json!(["1.1.1.1", "192.168.1.2"]),
+            only(&["desktop"]),
+        ));
+        assert_eq!(
+            two.shared(),
+            "\n[network]\ndns = [\n  \"1.1.1.1\", # fast\n]\n"
+        );
+        assert_eq!(
+            two.read("hosts/thinkpad/doma.toml"),
+            "[network]\ndns = [\n  \"9.9.9.9\", # safe\n]\n"
+        );
+        assert_eq!(
+            two.read("hosts/desktop/doma.toml"),
+            "[network]\ndns = [\n  \"192.168.1.2\",\n]\n"
+        );
+        two.click(set(
+            "network.dns",
+            json!(["9.9.9.9", "1.1.1.1"]),
+            only(&["desktop", "thinkpad"]),
+        ));
+        assert_eq!(
+            two.shared(),
+            "\n[network]\ndns = [\n  \"9.9.9.9\", # safe\n  \"1.1.1.1\", # fast\n]\n"
+        );
+    }
+
+    #[test]
+    fn what_starts_first_still_does_on_the_others() {
+        let start = |what: &str| format!("[[startup]]\nrun = \"{what}\" # {what}\n");
+        let all = format!("\n{}\n{}", start("first"), start("second"));
+        let runs = |fixture: &Fixture, computer: &str| -> Vec<Option<String>> {
+            let setup = fixture.profile.setup(Some(computer)).unwrap();
+            setup.startup.into_iter().map(|one| one.run).collect()
+        };
+        let [first, second] = ["first", "second"].map(|s| Some(s.to_owned()));
+        for change in [
+            set("startup", json!([{"run": "second"}]), only(&["desktop"])),
+            unset("startup.{\"run\":\"first\"}", only(&["desktop"])),
+        ] {
+            let mut two = Fixture::two(&all, "", "");
+            two.click(change);
+            assert_eq!(runs(&two, "desktop"), [second.clone()]);
+            assert_eq!(runs(&two, "thinkpad"), [first.clone(), second.clone()]);
+            assert_eq!(
+                two.read("hosts/thinkpad/doma.toml"),
+                format!("{}\n{}", start("first"), start("second"))
+            );
+        }
+    }
+
+    #[test]
+    fn an_ordered_list_in_several_files() {
+        let mut one = Fixture::new(&[
+            (
+                "doma.toml",
+                "imports = [\"more.toml\"]\n\n[network]\ndns = [\"1.1.1.1\", \"8.8.8.8\"]\n",
+            ),
+            ("more.toml", "[network]\ndns = [\"9.9.9.9\", \"4.4.4.4\"]\n"),
+            ("hosts/desktop/doma.toml", ""),
+        ]);
+        for wanted in [
+            &["1.1.1.1", "9.9.9.9", "10.0.0.1", "4.4.4.4"][..],
+            &["4.4.4.4", "1.1.1.1", "9.9.9.9"],
+            &["9.9.9.9", "8.8.8.8"],
+        ] {
+            one.click(set("network.dns", json!(wanted), All));
+            assert_eq!(servers(&one, "desktop"), wanted);
+        }
+    }
+
+    #[test]
+    fn an_ordered_list_of_a_single_computer_with_a_file_of_its_own() {
+        let own = "[network]\ndns = [\n  \"9.9.9.9\",\n]\n";
+        let shared = "\n[network]\ndns = [\n  \"1.1.1.1\",\n]\n";
+        let mut one = Fixture::new(&[("doma.toml", shared), ("hosts/desktop/doma.toml", own)]);
+        one.click(set("network.dns", json!(["9.9.9.9", "1.1.1.1"]), All));
+        assert_eq!(servers(&one, "desktop"), ["9.9.9.9", "1.1.1.1"]);
+        let mut one = Fixture::new(&[("doma.toml", shared), ("hosts/desktop/doma.toml", "")]);
+        one.click(set("network.dns", json!(["9.9.9.9", "1.1.1.1"]), All));
+        assert_eq!(servers(&one, "desktop"), ["9.9.9.9", "1.1.1.1"]);
+        assert_eq!(one.read("hosts/desktop/doma.toml"), "");
+    }
+
     #[test]
     fn a_whole_section() {
         let mut one = Fixture::new(&[("doma.toml", "\n[night-light]\non = true\nwarmth = 3000\n")]);
@@ -2260,5 +2386,82 @@ mod generated {
             }
         }
         assert!(reported > 20, "{reported}");
+    }
+    #[test]
+    fn every_computer_asks_its_servers_in_the_wanted_order() {
+        let some = |dice: &mut Dice| -> Vec<String> {
+            let mut servers: Vec<usize> = (0..6).filter(|_| dice.roll(2) == 0).collect();
+            for i in (1..servers.len()).rev() {
+                servers.swap(i, dice.roll(i + 1));
+            }
+            servers.iter().map(|i| format!("10.0.0.{i}")).collect()
+        };
+        for seed in 0..300 {
+            let dice = &mut Dice(seed);
+            let known = &NAMES[..1 + dice.roll(3)];
+            let part = |dice: &mut Dice| {
+                let servers = some(dice).into_iter();
+                let lines: String = servers.map(|s| format!("  \"{s}\", # {s}\n")).collect();
+                format!("\n[network]\ndns = [\n{lines}]\n")
+            };
+            let mut texts = vec![("doma.toml".to_owned(), part(dice))];
+            for name in known {
+                texts.push((format!("hosts/{name}/doma.toml"), part(dice)));
+            }
+            let texts: Vec<(&str, &str)> = texts
+                .iter()
+                .map(|(p, t)| (p.as_str(), t.as_str()))
+                .collect();
+            let mut fixture = Fixture::new(&texts);
+            let asks = |fixture: &Fixture, name: &str| {
+                fixture.profile.setup(Some(name)).unwrap().network.dns
+            };
+            for step in 0..4 {
+                let before: Vec<_> = known.iter().map(|name| asks(&fixture, name)).collect();
+                let computers = computers(dice, known);
+                let server = format!("10.0.0.{}", dice.roll(6));
+                let key = format!("network.dns.{server}");
+                let (change, wanted): (_, Box<dyn Fn(&mut Vec<String>)>) = match dice.roll(3) {
+                    0 => (
+                        unset(&key, computers.clone()),
+                        Box::new(|list| list.retain(|s| *s != server)),
+                    ),
+                    1 => {
+                        let add = |list: &mut Vec<String>| {
+                            if !list.contains(&server) {
+                                list.push(server.clone());
+                            }
+                        };
+                        (set(&key, json!(server), computers.clone()), Box::new(add))
+                    }
+                    _ => {
+                        let servers = some(dice);
+                        let change = set("network.dns", json!(servers), computers.clone());
+                        (change, Box::new(move |list| *list = servers.clone()))
+                    }
+                };
+                fixture.apply(change.clone());
+                let show = format!("seed {seed}, step {step}: {change:?}, {before:?}");
+                for (name, mut list) in known.iter().zip(before) {
+                    // For all of them together, those of single computers stay behind the shared ones.
+                    if computers == All && known.len() > 1 {
+                        break;
+                    }
+                    if names(&computers, known).contains(&name.to_string()) {
+                        wanted(&mut list);
+                    }
+                    assert_eq!(asks(&fixture, name), list, "{name}, {show}");
+                }
+                assert!(!fixture.apply(change).changed, "twice, {show}");
+            }
+            fixture.click(file("~/none", None, None, All));
+            // Each comment is still behind the server that it is about.
+            for text in fixture.all().values() {
+                for line in text.lines().filter(|line| line.contains('#')) {
+                    let (server, note) = line.trim().split_once(", # ").unwrap();
+                    assert_eq!(server, format!("\"{note}\""), "seed {seed}: {text}");
+                }
+            }
+        }
     }
 }

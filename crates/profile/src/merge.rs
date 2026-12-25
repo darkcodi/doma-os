@@ -4,7 +4,7 @@
 //! comments of both sides along, and whatever it gets wrong is corrected setting by setting.
 
 use crate::edit::text::{Step, Text, below, common, key_text, newline, same, stuck, without_empty};
-use crate::edit::{identity, is_keyed, item_kind, newer_schema, refuse, tidy};
+use crate::edit::{identity, is_keyed, is_ordered, item_kind, newer_schema, refuse, tidy};
 use crate::{Entry, Format, Kind, Problem, SCHEMA, Schema, shown};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -451,11 +451,6 @@ impl Merge {
         }
         Ok(())
     }
-}
-
-/// Whether the order of a list says something, such as which server is asked first.
-fn is_ordered(entry: &Entry) -> bool {
-    matches!(entry.value, Kind::List { ordered: true, .. })
 }
 
 /// The order of two lists put together, and whether it is clear. If both sides have moved the same items, it is ours.
