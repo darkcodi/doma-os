@@ -670,9 +670,14 @@ fn a_small_and_a_large_window_and_small_pixels() {
         screen.picture(&format!("large-{page}"));
     }
     screen.app.resize("main", 630.0, 476.0);
+    // Moved to another display while a page is open that never asks how large the window is, and while one is that does.
     screen.app.set_scale(1.5);
     screen.click("settings.page.appearance");
+    assert!(screen.app.node("settings.page.appearance").selected);
     screen.picture("sharp-appearance");
+    screen.app.set_scale(1.0);
+    screen.click("settings.page.computers");
+    assert!(screen.app.node("settings.page.computers").selected);
 }
 
 #[test]

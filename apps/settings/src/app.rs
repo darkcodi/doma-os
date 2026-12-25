@@ -83,6 +83,9 @@ impl Settings {
     }
 
     fn main(&self, cx: &ViewCx) -> View {
+        // Lists count their rows in physical pixels, and the toolkit makes a view again at another scale only if it asked
+        // for the size. Without this, a click after moving to a sharper display hits the wrong row.
+        let _ = cx.window_size();
         let sizes = &cx.look().size.settings;
         let desk = self.frame.desk();
         let mut page = self.frame.current_page().view(desk, cx);
