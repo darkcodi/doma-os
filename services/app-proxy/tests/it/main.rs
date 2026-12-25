@@ -3,6 +3,7 @@
 
 mod hostile;
 mod passing;
+mod rare;
 mod real_client;
 mod replacing;
 mod stage;

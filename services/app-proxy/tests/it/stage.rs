@@ -227,7 +227,7 @@ impl Side {
 
     /// Sends a message by its name.
     pub fn say(&mut self, object: u32, name: &str, args: &[A<'_>]) {
-        let interface = self
+        let interface = *self
             .objects
             .get(&object)
             .unwrap_or_else(|| panic!("nobody has made {object}"));
@@ -258,6 +258,10 @@ impl Side {
         }
         out.finish(start);
         self.push(&mut out);
+        // As libwayland does: a number of the other side is free as soon as the app has let go of it.
+        if self.is_app && object >= FIRST_SERVER_ID && interface.requests[opcode].destroys {
+            self.objects.remove(&object);
+        }
     }
 
     /// Sends whatever is given, as fast as the other side takes it.
