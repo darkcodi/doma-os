@@ -62,7 +62,7 @@ pub struct UpdatesApp {
 }
 
 impl UpdatesApp {
-    /// The real one: `doma_toolkit::run(APP, UpdatesApp::new)`.
+    /// The real one: `doma_toolkit::run_once(APP, UpdatesApp::new)`.
     pub fn new(start: Start, cx: &mut Cx<Msg>) -> UpdatesApp {
         UpdatesApp::with(Desktop::default(), start, cx)
     }

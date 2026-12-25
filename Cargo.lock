@@ -1279,6 +1279,7 @@ dependencies = [
  "doma-desktop",
  "doma-files",
  "doma-profile",
+ "doma-screens",
  "doma-toolkit",
  "futures-util",
  "image",

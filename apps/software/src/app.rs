@@ -115,7 +115,7 @@ pub struct Software {
 }
 
 impl Software {
-    /// The real one: `doma_toolkit::run(APP, Software::new)`.
+    /// The real one: `doma_toolkit::run_once(APP, Software::new)`.
     pub fn new(start: Start, cx: &mut Cx<Msg>) -> Software {
         Software::with(Desktop::default(), start, cx)
     }
@@ -304,6 +304,15 @@ impl App for Software {
             Msg::Pictures(pictures) => return self.pictures.loaded(pictures),
         }
         self.carry_out(cx);
+    }
+
+    /// Somebody wants to see an app while the window is open already.
+    fn called(&mut self, files: Vec<String>, cx: &mut Cx<Msg>) {
+        if let Some(app) = files.first() {
+            self.model.show(app);
+            self.reveal_selected(cx);
+            self.carry_out(cx);
+        }
     }
 
     fn row_of(&self, _: &str, list: &str, name: &str) -> Option<usize> {

@@ -1,0 +1,31 @@
+# Search opens an app that isn't installed in Software (docs/DESIGN.md, "Search"). If Software is open already, its window
+# shows that app, and there is no second one.
+schema = 1
+title = "Software shows the app that another program asks for, in the window that is open"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["software"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "software.title" }
+until = { name = "Firefox" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-software doma:software/krita"]
+
+[[step]]
+do = "wait"
+target = { id = "software.title" }
+until = { name = "Krita" }
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { id = "software.app.krita" }
+until = { value = "" }

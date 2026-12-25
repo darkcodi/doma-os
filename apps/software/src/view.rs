@@ -23,6 +23,10 @@ const ABOUT: usize = 280;
 const CHANGES: usize = 6;
 /// Lower than this, a window has no room for the picture of an app.
 const ROOM_FOR_PICTURE: f32 = 420.0;
+/// The size of the window with its frame, and the height of the picture, as in `design/apps.js`. The look file still has the
+/// numbers from before the last change of the design.
+const OPEN: [f32; 2] = [716.0, 500.0];
+const PICTURE: f32 = 170.0;
 
 /// The computer of a tick box: `install.computer.desktop`.
 pub fn computer_of(id: &str) -> Option<&str> {
@@ -32,7 +36,7 @@ pub fn computer_of(id: &str) -> Option<&str> {
 
 pub fn windows(software: &Software) -> Vec<WindowSpec> {
     let look = Look::built_in();
-    let main = WindowSpec::framed(MAIN, "Software", look.size.open.software).min_size(560.0, 340.0);
+    let main = WindowSpec::framed(MAIN, "Software", OPEN).min_size(560.0, 340.0);
     let question = software.model.dialog().map(|dialog| match dialog.confirm {
         "Install" => WindowSpec::dialog(QUESTION, dialog.title, MAIN, install_size(look).0),
         _ => WindowSpec::alert(QUESTION, dialog.title, MAIN),
@@ -240,11 +244,15 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
         .filter(|_| room)
         .and_then(|source| software.pictures.get(source))
         .map(|picture| {
-            image(picture, Fit::Fill)
+            let picture = image(picture, Fit::Fill)
                 .name(format!("{} at work", app.title))
+                .grow();
+            column([picture])
                 .surface(Part::Picture)
-                .height(sizes.picture)
-                .rigid()
+                .height(PICTURE)
+                // It gives way to a long text.
+                .min_height(PICTURE / 2.0)
+                .share(0.0)
         });
     // Why a build failed needs the room of what everybody knows.
     let failed = matches!(detail.going, Some(Going::Failed { .. }));
@@ -267,9 +275,13 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
         .gap(12.0)
         .line_gap(3.0)
         .rigid();
-    let hint = text("Try runs it once and throws its settings away.")
-        .soft()
-        .small();
+    let hint = label(
+        "software.try-hint",
+        "Try runs it once and throws its settings away.",
+    )
+    .soft()
+    .small()
+    .rigid();
     let all = column(
         [heading, buttons]
             .into_iter()
@@ -283,7 +295,7 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
     .gap(sizes.detail_gap)
     .paddings(4.0, 10.0, 8.0, 2.0);
     // As it opens, everything fits. In a smaller window it has to scroll.
-    let [_, height] = cx.look().size.open.software;
+    let [_, height] = OPEN;
     if cx.window_size().1 + 10.0 < height {
         scroll("software.detail", all)
     } else {

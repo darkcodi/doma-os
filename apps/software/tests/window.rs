@@ -308,6 +308,42 @@ fn an_app_that_somebody_asks_for_is_in_sight() {
 }
 
 #[test]
+fn the_picture_gives_way_to_a_long_text() {
+    let mut shelf = FakeShelf::new();
+    // As nixpkgs has it.
+    shelf.apps[1].about = Some(
+        "Blender is the free and open source 3D creation suite. It supports the entirety of the 3D pipeline \u{2014} \
+         modeling, rigging, animation, simulation, rendering, compositing, motion tracking, and video editing."
+            .into(),
+    );
+    let mut doma = FakeDoma::new();
+    doma.setup.software.apps.push("blender".into());
+    doma.apps
+        .insert("blender".into(), vec!["desktop".into(), "thinkpad".into()]);
+    let mut window = Window::with(FakeDesktop::new(doma, shelf));
+    window.click("software.app.blender");
+    window.picture("long-text");
+    let list = window.app.node("software.apps").bounds;
+    let hint = window.app.node("software.try-hint").bounds;
+    assert!(
+        hint.y + hint.height <= list.y + list.height,
+        "{hint:?} below {list:?}"
+    );
+}
+
+#[test]
+fn it_is_sharp_on_other_displays() {
+    let mut window = Window::open(FakeDoma::new());
+    window.click("software.app.blender");
+    window.app.set_scale(1.5);
+    window.picture("scale-150");
+    window.click("software.menu.show");
+    window.click("software.show.installed");
+    assert_eq!(window.name("software.hint"), "1 installed");
+    window.picture("installed-only");
+}
+
+#[test]
 fn a_visit_asks_first() {
     let mut window = Window::open(FakeDoma::new());
     window
