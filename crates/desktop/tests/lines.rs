@@ -226,11 +226,17 @@ fn the_session_manager_speaks_the_same() {
     let mut theirs = 0;
     for line in to_compositor() {
         let read: handover::ToCompositor = serde_json::from_str(&line).unwrap();
-        // It never answers with a result, so it doesn't keep one.
-        if read == handover::ToCompositor::Unknown || line.contains("\"result\"") {
+        if read == handover::ToCompositor::Unknown {
             continue;
         }
-        assert_eq!(serde_json::to_string(&read).unwrap(), line);
+        // It may leave out what it has no use for, but what it writes has to mean the same here.
+        let written = serde_json::to_value(&read).unwrap();
+        assert!(
+            holds(&serde_json::from_str(&line).unwrap(), &written),
+            "{line}\nbecame\n{written}"
+        );
+        let here: ToCompositor = serde_json::from_value(written).unwrap();
+        assert_ne!(here, ToCompositor::Unknown, "{line}");
         theirs += 1;
     }
     assert!(theirs >= 7, "only {theirs} of its lines are known here");
