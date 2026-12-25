@@ -27,7 +27,22 @@ in
   # meanwhile is Doma's own greeter.
   services.greetd = {
     enable = true;
-    settings.default_session.command = lib.mkDefault "${package}/bin/doma-session-manager --greeter";
+    # The greeter's user has no home folder, so what its compositor remembers goes to the folder below.
+    settings.default_session.command = lib.mkDefault "${pkgs.coreutils}/bin/env DOMA_STATE=/run/doma-greeter/state ${package}/bin/doma-session-manager --greeter";
+  };
+  systemd.tmpfiles.settings.doma = {
+    # Where the greeter says that it is there, see `boot.nix`.
+    "/run/doma-greeter".d = {
+      user = "greeter";
+      group = "greeter";
+      mode = "0755";
+    };
+    # What it shows: a copy of the owner's wallpaper and name, which the profile service puts here.
+    "/persistent/doma/greeter".d = {
+      user = config.doma.owner;
+      group = "users";
+      mode = "0755";
+    };
   };
   security.pam.services = {
     # The lock screen asks PAM under a name of its own.
