@@ -17,6 +17,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::CStr;
 use std::time::{Duration, Instant};
 
+/// What a comparison says about one file or folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Found {
+    /// The copy is like the original.
+    Same,
+    /// The original isn't what was copied any more. Somebody works with it, and the next pass copies it again.
+    Changed,
+    /// The original is as it was, and the copy is different.
+    Wrong,
+}
+
 /// How often a folder that never comes to rest is copied. What changes after that is caught once the copy is in place.
 const ROUNDS: u32 = 5;
 const BLOCK: usize = 1 << 20;
@@ -643,23 +654,22 @@ impl<'a> Copier<'a> {
                     _ => None,
                 };
             }
-            let agrees = match &folders {
+            let found = match &folders {
                 Some((_, source, copy)) => {
                     self.agrees(source.as_fd(), copy.as_fd(), name, &relative)?
                 }
-                None => false,
+                None => Found::Changed,
             };
             let Some(known) = self.manifest.0.get_mut(&relative) else {
                 continue;
             };
-            if agrees {
+            if found == Found::Same {
                 known.proven = true;
                 continue;
             }
             wrong += 1;
-            let held_still = known.settled;
             known.settled = false;
-            if held_still {
+            if found == Found::Wrong {
                 let failures = self.failures.entry(relative.clone()).or_default();
                 *failures += 1;
                 if *failures > ROUNDS {
@@ -679,26 +689,24 @@ impl<'a> Copier<'a> {
         to: BorrowedFd<'_>,
         name: &[u8],
         relative: &[u8],
-    ) -> Result<bool> {
+    ) -> Result<Found> {
         let Some(known) = self.manifest.0.get(relative) else {
-            return Ok(true);
+            return Ok(Found::Same);
         };
         if !known.settled {
-            return Ok(false);
+            return Ok(Found::Changed);
         }
         let (proven, known) = (known.proven, known.stat);
         let name = disk::c_name(if name.is_empty() { b"." } else { name })
             .or_say(|| self.cant(relative, "compared"))?;
-        let (Some(source), Some(copy)) = (
-            self.look(from, &name, relative)?,
-            disk::look(to, &name).or_say(|| self.cant(relative, "compared"))?,
-        ) else {
-            return Ok(false);
+        let source = self.look(from, &name, relative)?;
+        let Some(source) = source.filter(|s| s.untouched(&known)) else {
+            return Ok(Found::Changed);
+        };
+        let Some(copy) = disk::look(to, &name).or_say(|| self.cant(relative, "compared"))? else {
+            return Ok(Found::Wrong);
         };
         let size = if source.is_file() { source.size } else { 0 };
-        if !source.untouched(&known) {
-            return Ok(false);
-        }
         let (a, b) = (
             Side {
                 folder: from,
@@ -717,10 +725,12 @@ impl<'a> Copier<'a> {
             self.advance(size);
         }
         // Not while this ran either.
-        Ok(same
-            && self
-                .look(from, &name, relative)?
-                .is_some_and(|s| s.untouched(&known)))
+        let after = self.look(from, &name, relative)?;
+        Ok(match after.is_some_and(|s| s.untouched(&known)) {
+            false => Found::Changed,
+            true if same => Found::Same,
+            true => Found::Wrong,
+        })
     }
 
     fn look(&self, folder: BorrowedFd<'_>, name: &CStr, relative: &[u8]) -> Result<Option<Stat>> {
@@ -1004,6 +1014,42 @@ mod tests {
     fn write(path: &Path, content: impl AsRef<[u8]>) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_never_comes_to_rest_is_no_broken_disk() {
+        let f = Fixture::new();
+        for i in 0..200 {
+            write(&f.from().join(format!("file {i}")), "quiet");
+        }
+        write(&f.from().join("log"), "0");
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            // Saves the way most programs do, again and again: long enough for one copy, and too short for a comparison.
+            scope.spawn(|| {
+                let (new, log) = (f.from().join("log.new"), f.from().join("log"));
+                let mut i = 0;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    i += 1;
+                    write(&new, i.to_string());
+                    fs::rename(&new, &log).unwrap();
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+            let (from, to) = f.fds();
+            let mut copier = f.copier(Skip::default());
+            // As often as a move does it before it goes on.
+            let mut copied = copier.copy(from.as_fd(), to.as_fd());
+            for _ in 0..ROUNDS {
+                copied = copied.and_then(|_| copier.round(from.as_fd(), to.as_fd()));
+            }
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            copied.unwrap();
+        });
+        assert_eq!(
+            fs::read_to_string(f.to().join("file 199")).unwrap(),
+            "quiet"
+        );
     }
 
     #[test]
