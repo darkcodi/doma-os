@@ -97,6 +97,7 @@ fn get(service: &Arc<Service>, answers: &[Answer]) -> Result<Option<String>> {
         }
     }
     included::are_here(&service.places, arrived)?;
+    included::open_secrets(here);
     Ok(Some(got.version))
 }
 

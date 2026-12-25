@@ -6,6 +6,7 @@
 
 use crate::error::{Failure, Result};
 use crate::others::place::{Content, Home, Placed, copy, open, same_bytes};
+use crate::others::{Here, secrets};
 use crate::places::{Places, boot, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
 use doma_profile::{FileEntry, FileRule, FolderState, file_rule, folder_state};
@@ -313,6 +314,27 @@ pub fn settle(service: &Service) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Puts encrypted files that this computer can read and doesn't have into the home folder. Never replaces one.
+pub fn open_secrets(here: Here) {
+    let own = here
+        .places
+        .profile
+        .join("hosts")
+        .join(here.computer)
+        .join("secrets");
+    if !here.places.profile.join("secrets").is_dir() && !own.is_dir() {
+        return;
+    }
+    match secrets::open_files(here) {
+        Ok(differ) if differ.is_empty() => {}
+        Ok(differ) => tracing::info!(
+            "Other files stay in place of encrypted ones: {}",
+            differ.join(", ")
+        ),
+        Err(failure) => tracing::warn!("Encrypted files stay closed: {failure}"),
+    }
 }
 
 /// Remembers that these files are here now, after something else than [`place`] has written them.

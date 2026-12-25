@@ -21,8 +21,10 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// For how many versions of the timeline somebody looks whether their system is still on the disk. Working that out
-/// means putting the version together with what is here today.
+/// means putting the version together with what is here today, which takes a moment for each.
 const LOOKED_AT: usize = 60;
+/// For so many of them, the timeline waits. The rest follows.
+const AT_ONCE: usize = 8;
 
 const HALFWAY: &str = "Doma is going to the other version, and that can't be stopped halfway.";
 
@@ -32,43 +34,72 @@ pub struct Known(Mutex<HashMap<(String, String), Option<String>>>);
 
 // The timeline.
 
-pub fn versions(service: &Service, limit: u32) -> Result<Vec<Version>> {
-    let repository = service.repository()?;
-    let mut versions = repository.versions(limit)?;
-    let systems = builds::systems(&service.places);
+pub fn versions(service: &Arc<Service>, limit: u32) -> Result<Vec<Version>> {
+    let mut versions = service.repository()?.versions(limit)?;
     let Now::Good(loaded) = service.now() else {
         return Ok(versions);
     };
+    let present = present_key(service, &loaded)?;
+    let mut systems = builds::systems(&service.places);
+    systems.remove(&present);
     if systems.is_empty() {
+        // No other version was ever built here.
         return Ok(versions);
     }
-    let present = present_key(service, &loaded)?;
     let to_build = versions
         .iter_mut()
         .filter(|version| version.reach == Reach::Build);
-    for version in to_build.take(LOOKED_AT) {
-        let known = &service.known_systems.0;
-        let wanted = (version.id.clone(), present.clone());
-        let found = known
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&wanted)
-            .cloned();
-        let key = match found {
+    let mut left = Vec::new();
+    for (number, version) in to_build.take(LOOKED_AT).enumerate() {
+        let key = match service.known_systems.get(&version.id, &present) {
             Some(key) => key,
+            None if number < AT_ONCE => find_out(service, &version.id, &present),
             None => {
-                // A version that can't be used here has no system. Going there says why.
-                let key = lay_out(service, &version.id).ok().map(|laid| laid.key);
-                let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
-                known.insert(wanted, key.clone());
-                key
+                left.push(version.id.clone());
+                continue;
             }
         };
         if let Some(ready) = key.and_then(|key| systems.get(&key)) {
             version.reach = reach(&service.places, ready);
         }
     }
+    if !left.is_empty() {
+        let service = Arc::clone(service);
+        std::thread::spawn(move || {
+            let mut found = left
+                .iter()
+                .filter_map(|id| find_out(&service, id, &present));
+            // Whoever shows the timeline then asks for it again. Looks through all of them in any case.
+            let news = found
+                .by_ref()
+                .fold(false, |news, key| news | systems.contains_key(&key));
+            if news {
+                service.tell(News::Status);
+            }
+        });
+    }
     Ok(versions)
+}
+
+impl Known {
+    fn get(&self, version: &str, present: &str) -> Option<Option<String>> {
+        let known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        known
+            .get(&(version.to_owned(), present.to_owned()))
+            .cloned()
+    }
+}
+
+/// Which system a version leads to here. `None` if it can't be used here. Going there says why.
+fn find_out(service: &Service, version: &str, present: &str) -> Option<String> {
+    let key = lay_out(service, version).ok().map(|laid| laid.key);
+    let mut known = service
+        .known_systems
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    known.insert((version.to_owned(), present.to_owned()), key.clone());
+    key
 }
 
 fn present_key(service: &Service, loaded: &Loaded) -> Result<String> {
