@@ -9,6 +9,7 @@
     inputs.home-manager.nixosModules.home-manager
     inputs.impermanence.nixosModules.impermanence
     ./boot.nix
+    ./clipboard.nix
     ./hardware.nix
     ./helpers.nix
     ./home.nix
