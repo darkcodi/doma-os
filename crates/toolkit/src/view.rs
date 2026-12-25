@@ -54,6 +54,8 @@ pub struct Scroll {
     pub down: bool,
     /// Room below the scroll bar in logical pixels, where the corner that resizes the window is.
     pub grip: bool,
+    /// The bar is only there while something doesn't fit.
+    pub when_needed: bool,
     /// Only a part of the content exists: see [`Virtual`].
     pub part: Option<Virtual>,
 }
@@ -462,6 +464,15 @@ impl View {
     /// Stays at the top of the scroll view it is in.
     pub fn sticky(mut self) -> View {
         self.sticky = true;
+        self
+    }
+
+    /// For a list or a scroll view: the bar, and the room for it, is only there while something doesn't fit. Without this,
+    /// an idle bar stays.
+    pub fn bar_when_needed(mut self) -> View {
+        if let Some(scroll) = &mut self.scroll {
+            scroll.when_needed = true;
+        }
         self
     }
 

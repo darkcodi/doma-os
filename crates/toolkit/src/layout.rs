@@ -57,6 +57,8 @@ pub(crate) struct Element {
     pub clip: Rect,
     /// For scroll views.
     pub scroll: Option<Scrolled>,
+    /// There is a scroll bar, as far as the last attempt to lay everything out knows.
+    pub has_bar: bool,
 }
 
 /// Where a scroll view is and what it could show.
@@ -173,6 +175,7 @@ fn add(
         inner: Rect::EMPTY,
         clip: Rect::EMPTY,
         scroll: None,
+        has_bar: false,
     });
     for (place, child) in children.into_iter().enumerate() {
         add(child, Some(at), place, inherited, look, elements, seen);
@@ -192,6 +195,32 @@ pub(crate) struct LayoutCx<'a> {
 /// Puts every element in its place. `width` and `height` are the room there is; `None` takes what the content
 /// needs. Returns the size of the whole.
 pub(crate) fn lay_out(
+    elements: &mut [Element],
+    width: Option<i32>,
+    height: Option<i32>,
+    cx: &mut LayoutCx,
+) -> Size {
+    for element in elements.iter_mut() {
+        let scroll = element.view.scroll;
+        element.has_bar = scroll.is_some_and(|scroll| scroll.down && !scroll.when_needed);
+    }
+    let size = attempt(elements, width, height, cx);
+    // Whether a bar is needed only shows once everything has its place. With it, there is less room.
+    let mut again = false;
+    for element in elements.iter_mut() {
+        let wants = element.view.scroll.is_some_and(|scroll| scroll.down) && !element.has_bar;
+        if wants && element.scroll.is_some_and(|scrolled| scrolled.most().y > 0) {
+            element.has_bar = true;
+            again = true;
+        }
+    }
+    if again {
+        return attempt(elements, width, height, cx);
+    }
+    size
+}
+
+fn attempt(
     elements: &mut [Element],
     width: Option<i32>,
     height: Option<i32>,
@@ -469,10 +498,10 @@ fn style_of(elements: &[Element], at: usize, cx: &LayoutCx) -> Style {
         }
         _ => {}
     }
-    if let Some(scroll) = scroll {
+    if scroll.is_some() {
         style.overflow = taffy::Point {
             x: taffy::Overflow::Hidden,
-            y: if scroll.down {
+            y: if elements[at].has_bar {
                 taffy::Overflow::Scroll
             } else {
                 taffy::Overflow::Hidden
@@ -570,7 +599,7 @@ fn place(
         );
         let scroll = elements[at].view.scroll.map(|scroll| {
             let width = px(cx.look.size.scroll.width, cx.scale).min(inside.width);
-            let bar = scroll.down.then(|| {
+            let bar = elements[at].has_bar.then(|| {
                 Rect::from_edges(
                     inside.right() - width,
                     inside.y,

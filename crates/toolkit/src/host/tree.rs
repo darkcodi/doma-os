@@ -7,7 +7,7 @@ use accesskit::{Action, NodeId, Role as Kit, Toggled, TreeId, TreeInfo, TreeUpda
 use doma_desktop::Command;
 use doma_screens::protocol::{Node, Rect as Bounds};
 
-use super::{Host, Win, WinId};
+use super::{Content, Host, Win, WinId};
 use crate::{
     app::MenuItem,
     control::{MenuPlace, Refusal},
@@ -18,7 +18,14 @@ use crate::{
 };
 
 impl Host {
-    /// The controls of a window, with its open menus.
+    /// The window that the tree of a menu or a popup is a part of.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn top_of(&self, id: WinId) -> WinId {
+        let above = self.win(id).and_then(|win| win.owner.or(win.parent));
+        above.map_or(id, |above| self.top_of(above))
+    }
+
+    /// The controls of a window, with its open menus and with the popups that hang on it.
     pub fn tree(&self, id: WinId) -> Option<Node> {
         let win = self.win(id)?;
         let mut root = Node {
@@ -34,18 +41,32 @@ impl Host {
             focused: win.active && win.focus.is_none(),
             ..Node::default()
         };
-        if !win.elements.is_empty() {
-            self.add_node(win, 0, Point::default(), &mut root.children);
-        }
-        for (_, menu) in self.menus_of(id) {
-            let from = self.offset_of(menu, id);
-            self.add_node(menu, 0, from, &mut root.children);
-        }
-        if let Some(tip) = self.tip_of(id).filter(|tip| !tip.elements.is_empty()) {
-            let from = self.offset_of(tip, id);
-            self.add_node(tip, 0, from, &mut root.children);
-        }
+        self.add_window(win, id, &mut root.children);
         Some(root)
+    }
+
+    /// Adds what is in a window, and in everything that hangs on it. `top` is the window that places count from.
+    fn add_window(&self, win: &Win, top: WinId, into: &mut Vec<Node>) {
+        if win.elements.is_empty() {
+            return;
+        }
+        self.add_node(win, 0, self.offset_of(win, top), into);
+        let menus = self.menus_of(win.id).map(|(_, menu)| menu);
+        for more in menus.chain(self.tip_of(win.id)) {
+            if !more.elements.is_empty() {
+                self.add_node(more, 0, self.offset_of(more, top), into);
+            }
+        }
+        for popup in self.popups_of(win.id) {
+            self.add_window(popup, top, into);
+        }
+    }
+
+    /// The popups of the app that hang on this window.
+    pub fn popups_of(&self, id: WinId) -> impl Iterator<Item = &Win> + '_ {
+        self.wins.iter().filter(move |win| {
+            matches!(win.content, Content::App) && win.parent == Some(id) && win.id != id
+        })
     }
 
     /// Where the content of a menu begins, in pixels from the content of the window it belongs to.
@@ -290,19 +311,27 @@ impl Host {
     /// Finds a control of a window by its ID, also in its open menus.
     pub(super) fn find(&self, window: &str, id: &str) -> Option<(usize, usize)> {
         let own = self.with_key(window)?;
-        let owner = self.wins[own].id;
+        let mut windows = vec![self.wins[own].id];
+        let mut next = 0;
+        while let Some(owner) = windows.get(next).copied() {
+            next += 1;
+            windows.extend(self.popups_of(owner).map(|popup| popup.id));
+        }
         let menus = self
             .menus
             .iter()
-            .filter(|menu| menu.owner == owner)
-            .filter_map(|menu| self.at(menu.win));
-        std::iter::once(own).chain(menus).find_map(|win| {
-            let elements = &self.wins[win].elements;
-            let element = elements
-                .iter()
-                .position(|element| !id.is_empty() && element.view.id == id)?;
-            Some((win, element))
-        })
+            .filter(|menu| windows.contains(&menu.owner))
+            .map(|menu| menu.win);
+        let all: Vec<WinId> = windows.iter().copied().chain(menus).collect();
+        all.into_iter()
+            .filter_map(|id| self.at(id))
+            .find_map(|win| {
+                let elements = &self.wins[win].elements;
+                let element = elements
+                    .iter()
+                    .position(|element| !id.is_empty() && element.view.id == id)?;
+                Some((win, element))
+            })
     }
 
     /// Does what a test asks for, without the pointer.

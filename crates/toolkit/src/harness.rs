@@ -230,7 +230,12 @@ impl<A: App> Harness<A> {
             Request::Token(asked) => self.host.token(asked, "a-token".into()),
             Request::AllKeys(_, all) => self.all_keys = all,
             Request::Quit => self.quit = true,
-            Request::Changed(_) | Request::Save | Request::TextArea(..) | Request::Accept(..) | Request::Drag(_) | Request::DragOver => {}
+            Request::Changed(_)
+            | Request::Save
+            | Request::TextArea(..)
+            | Request::Accept(..)
+            | Request::Drag(_)
+            | Request::DragOver => {}
         }
     }
 
@@ -272,6 +277,29 @@ impl<A: App> Harness<A> {
 
     /// Puts menus where a compositor with a large display would.
     fn place_menus(&mut self) {
+        let popups: Vec<(WinId, WinId, String)> = self
+            .host
+            .wins
+            .iter()
+            .filter_map(|win| match &win.spec.kind {
+                Kind::Popup { anchor, .. } if win.owner.is_none() => {
+                    Some((win.id, win.parent?, anchor.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        for (id, parent, anchor) in popups {
+            let anchor = self.host.win(parent).and_then(|parent| {
+                let mut elements = parent.elements.iter();
+                let element = elements.find(|element| element.view.id == anchor)?;
+                let corner = parent.corner();
+                Some(element.rect.translate(-corner.x, -corner.y))
+            });
+            if let (Some(anchor), Some(at)) = (anchor, self.host.at(id)) {
+                self.host.wins[at].shown_at =
+                    crate::geometry::Point::new(anchor.x, anchor.bottom());
+            }
+        }
         let menus: Vec<WinId> = self.host.menu_windows().collect();
         for id in menus {
             let Some(at) = self.host.at(id) else { continue };

@@ -99,6 +99,13 @@ impl Shell {
     pub(super) fn open(&mut self, id: WinId) {
         let Some(win) = self.host.win(id) else { return };
         let spec = win.spec.clone();
+        if let Kind::Bar(bar) = &spec.kind
+            && let Some(name) = &bar.display
+            && self.output_named(name).is_none()
+        {
+            self.host.waits_for_display(id);
+            return;
+        }
         let is_menu = !matches!(win.content, Content::App);
         // Menus are drawn at the scale of their window from the start, so that they don't jump.
         let parent = win.parent.or_else(|| match &spec.kind {

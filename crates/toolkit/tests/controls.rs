@@ -503,3 +503,159 @@ fn places_in_a_bar_count_from_its_content_and_not_from_its_shadow() {
     assert!(app.has("dock.item"));
     app.click("dock.item");
 }
+
+#[test]
+fn a_popup_is_a_part_of_the_window_it_hangs_on() {
+    #[derive(Default)]
+    struct Volume {
+        open: bool,
+        used: u32,
+    }
+    impl App for Volume {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            let mut windows = vec![WindowSpec::new("main", "Main", 300.0, 200.0)];
+            if self.open {
+                windows.push(WindowSpec::popup(
+                    "level",
+                    "main",
+                    "volume.open",
+                    Extent::Fit,
+                ));
+            }
+            windows
+        }
+        fn view(&self, window: &str, _: &ViewCx) -> View {
+            match window {
+                "level" => column([button("volume.less", self.used.to_string())]).padding(10.0),
+                _ => column([button("volume.open", "Volume")]).padding(20.0),
+            }
+        }
+        fn event(&mut self, event: Event, _: &mut Cx<()>) {
+            match (event.id.as_str(), event.what) {
+                ("volume.open", What::Activate) => self.open = true,
+                ("volume.less", What::Activate) => self.used += 1,
+                ("", What::Close) if event.window == "level" => self.open = false,
+                _ => {}
+            }
+        }
+    }
+    let info = AppInfo {
+        id: "volume",
+        name: "Volume",
+    };
+    let mut app = Harness::new(info, |_, _| Volume::default());
+    app.click("volume.open");
+    fn find<'a>(
+        node: &'a doma_screens::protocol::Node,
+        id: &str,
+    ) -> Option<&'a doma_screens::protocol::Node> {
+        if node.id == id {
+            return Some(node);
+        }
+        node.children.iter().find_map(|child| find(child, id))
+    }
+    let tree = app.tree_of("main");
+    let (above, below) = (find(&tree, "volume.open"), find(&tree, "volume.less"));
+    let (above, below) = (above.unwrap().bounds, below.expect("the popup").bounds);
+    assert!(
+        below.y >= above.y + above.height,
+        "below the button: {below:?}"
+    );
+    app.invoke("main", "volume.less", "click", None).unwrap();
+    assert_eq!(app.tree_of("level").children[0].name, "1");
+}
+
+#[test]
+fn an_idle_scroll_bar_can_go_away() {
+    struct Pages(usize);
+    impl App for Pages {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            vec![WindowSpec::new("main", "Pages", 300.0, 200.0)]
+        }
+        fn view(&self, _: &str, cx: &ViewCx) -> View {
+            List::new("pages.list", self.0)
+                .show(cx, |at| {
+                    row([text(at.to_string())]).id(format!("pages.{at}"))
+                })
+                .bar_when_needed()
+        }
+        fn event(&mut self, event: Event, _: &mut Cx<()>) {
+            if let What::Open(_) = event.what {
+                self.0 += 100;
+            }
+        }
+    }
+    let info = AppInfo {
+        id: "pages",
+        name: "Pages",
+    };
+    let mut app = Harness::new(info, |_, _| Pages(3));
+    assert_eq!(app.node("pages.1").bounds.width, 300.0);
+    app.double_click("pages.1");
+    let bar = f64::from(Look::built_in().size.scroll.width);
+    assert_eq!(app.node("pages.1").bounds.width, 300.0 - bar);
+    app.press("End");
+    assert!(app.has("pages.102"));
+}
+
+#[test]
+fn a_click_hits_the_right_row_after_the_scale_changed() {
+    let mut app = gallery();
+    app.click("gallery.item.1");
+    app.set_scale(1.5);
+    app.click("gallery.item.6");
+    assert_eq!(selected(&app), ["Item 6"]);
+    let row = app.node("gallery.item.6").bounds;
+    let list = app.node("gallery.list").bounds;
+    app.move_to(row.x + 20.0, row.y + 5.0);
+    app.press_button(MouseButton::Left);
+    app.release_button(MouseButton::Left);
+    assert_eq!(selected(&app), ["Item 6"], "{row:?} in {list:?}");
+}
+
+#[test]
+fn the_keyboard_waits_for_a_control_that_is_still_turned_off() {
+    #[derive(Default)]
+    struct Wifi {
+        on: bool,
+        asked: bool,
+    }
+    impl App for Wifi {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            vec![WindowSpec::new("main", "Wi-Fi", 300.0, 200.0)]
+        }
+        fn view(&self, _: &str, _: &ViewCx) -> View {
+            column([
+                button("wifi.other", "Other"),
+                button("wifi.join", "Join").disabled(!self.on),
+            ])
+        }
+        fn event(&mut self, event: Event, cx: &mut Cx<()>) {
+            if event.id == "wifi.other" && !self.asked {
+                self.asked = true;
+                cx.focus("main", "wifi.join");
+                cx.after(std::time::Duration::from_secs(1), ());
+            }
+        }
+        fn message(&mut self, (): (), _: &mut Cx<()>) {
+            self.on = true;
+        }
+    }
+    let info = AppInfo {
+        id: "wifi",
+        name: "Wi-Fi",
+    };
+    for goes_elsewhere in [false, true] {
+        let mut app = Harness::new(info, |_, _| Wifi::default());
+        app.click("wifi.other");
+        assert!(!app.node("wifi.join").focused);
+        if goes_elsewhere {
+            app.click("wifi.other");
+        }
+        app.pass(std::time::Duration::from_secs(2));
+        assert_eq!(app.node("wifi.join").focused, !goes_elsewhere);
+    }
+}

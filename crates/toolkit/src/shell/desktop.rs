@@ -257,17 +257,18 @@ impl Shell {
             return;
         }
         if self.host.describing {
-            let changed: Vec<_> = self
+            let changed: Vec<WinId> = self
                 .host
                 .wins
                 .iter_mut()
                 .filter_map(|win| {
                     let changed = win.opened && std::mem::take(&mut win.tree_changed);
-                    changed.then(|| win.owner.unwrap_or(win.id))
+                    changed.then_some(win.id)
                 })
                 .collect();
             let mut sent = HashSet::new();
             for id in changed {
+                let id = self.host.top_of(id);
                 let Some(win) = self.host.win(id).filter(|_| sent.insert(id)) else {
                     continue;
                 };

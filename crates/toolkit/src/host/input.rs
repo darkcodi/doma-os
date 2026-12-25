@@ -29,11 +29,12 @@ impl Host {
         if !first && win.size == size && win.scale == scale {
             return;
         }
-        let other_size = win.size != size;
+        let (other_size, other_scale) = (win.size != size, win.scale != scale);
         win.size = size;
         win.scale = scale;
         win.resized |= by_person;
-        if win.told.contains(&Told::Size) || matches!(win.content, Content::Menu) {
+        // Views can count in physical pixels, as lists do for their rows.
+        if other_scale || win.told.contains(&Told::Size) || matches!(win.content, Content::Menu) {
             win.needs(Mark::State);
         }
         win.needs(Mark::Layout);
@@ -572,6 +573,7 @@ impl Host {
                 Ask::Focus => self.focus(win, Some(element), self.wins[win].ring),
                 Ask::FocusOn(other) => {
                     self.wins[win].wants_focus = Some(other);
+                    self.wins[win].wish_shown = false;
                     self.wins[win].needs(Mark::Paint);
                 }
                 Ask::OpenMenu { items, at } => self.open_menu(win, element, items, at),
@@ -750,13 +752,26 @@ impl Host {
                 .elements
                 .iter()
                 .position(|element| element.view.id == *wanted);
-            if let Some(element) = found {
+            // Its service may still be on the way to say that it can be used. Until then the wish stays, unless somebody
+            // clicks something else or goes there with a key.
+            let waits = found.filter(|element| {
+                let element = &window.elements[*element];
+                let control = element.view.control.as_ref();
+                element.disabled && control.is_some_and(|control| control.focusable())
+            });
+            if let Some(element) = waits {
+                if !window.wish_shown {
+                    self.wins[win].wish_shown = true;
+                    self.reveal_whole(win, element);
+                }
+            } else if let Some(element) = found {
                 let ring = window.ring;
                 self.focus(win, Some(element), ring);
                 self.reveal_whole(win, element);
                 return;
             }
         }
+        let window = &self.wins[win];
         let still = window
             .focus
             .and_then(|key| window.element(key))

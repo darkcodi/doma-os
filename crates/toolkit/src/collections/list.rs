@@ -335,10 +335,10 @@ impl Base {
             .children(children)
             .grow();
         view.scroll = Some(Scroll {
-            across: false,
             down: true,
             grip: self.grip,
             part: (plain && rows).then_some(Virtual { start, total }),
+            ..Scroll::default()
         });
         view
     }

@@ -149,6 +149,8 @@ pub(crate) struct Win {
     pub focus: Option<u64>,
     /// The ID that should get the keyboard once it exists.
     pub wants_focus: Option<String>,
+    /// That control is still turned off, but it was scrolled to.
+    pub wish_shown: bool,
     /// The keyboard was used to get there, so the ring shows.
     pub ring: bool,
     pub cursor: Cursor,
@@ -503,6 +505,7 @@ impl Host {
                 Wanted::Focus { window, id } => {
                     if let Some(at) = self.with_key(&window) {
                         self.wins[at].wants_focus = Some(id);
+                        self.wins[at].wish_shown = false;
                         self.wins[at].mark = self.wins[at].mark.max(Mark::Paint);
                     } else {
                         self.record_focus(&window, id);
@@ -671,6 +674,9 @@ impl Host {
             );
             win.resized = true;
         }
+        if let Kind::Popup { parent, .. } = &win.spec.kind {
+            win.parent = self.with_key(parent).map(|at| self.wins[at].id);
+        }
         let id = win.id;
         for (window, list, row) in std::mem::take(&mut self.reveals) {
             if window == win.spec.key {
@@ -721,6 +727,7 @@ impl Host {
             last_press: None,
             focus: None,
             wants_focus: None,
+            wish_shown: false,
             ring: false,
             cursor: Cursor::Default,
             reveal: Vec::new(),
@@ -805,14 +812,29 @@ impl Host {
         self.house();
     }
 
-    /// Opens what lost its display, if there is another one.
+    /// A bar asks for a display that isn't there, or not yet: an app can hear of a new one before Wayland says so. It
+    /// opens as soon as the display is there, and never on another one.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn waits_for_display(&mut self, id: WinId) {
+        self.homeless.push(id);
+    }
+
+    /// Opens what has no display, if there is one for it now.
     fn house(&mut self) {
-        if self.displays.is_empty() {
-            return;
-        }
         for id in std::mem::take(&mut self.homeless) {
-            if self.at(id).is_some() {
+            let Some(win) = self.win(id) else { continue };
+            let wanted = match &win.spec.kind {
+                Kind::Bar(bar) => bar.display.as_deref(),
+                _ => None,
+            };
+            let is_there = match wanted {
+                Some(name) => self.displays.iter().any(|display| display.name == name),
+                None => !self.displays.is_empty(),
+            };
+            if is_there {
                 self.requests.push(Request::Open(id));
+            } else {
+                self.homeless.push(id);
             }
         }
     }
