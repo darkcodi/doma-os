@@ -102,7 +102,9 @@ pub(crate) struct Win {
     pub id: WinId,
     pub spec: WindowSpec,
     pub content: Content,
-    /// For menus: the window or menu they hang on, and where, in logical pixels of it.
+    /// For menus: the window whose control opened them.
+    pub owner: Option<WinId>,
+    /// For menus: the window or menu they hang on, and where, in physical pixels of its content.
     pub parent: Option<WinId>,
     pub anchor: Rect,
     /// For menus: where the content ended up, in physical pixels from the content of the window it hangs on.
@@ -112,7 +114,7 @@ pub(crate) struct Win {
     pub scale: f32,
     /// The content in logical pixels.
     pub size: (f32, f32),
-    /// Room around the content for its shadow, in physical pixels: top, right, bottom, left.
+    /// Room around the content for its shadow, in logical pixels: top, right, bottom, left.
     pub around: [i32; 4],
     pub elements: Vec<Element>,
     pub drawn: Vec<Drawn>,
@@ -243,6 +245,9 @@ pub(crate) struct Host {
     pub counts: Counts,
     /// Somebody wants to read the trees.
     pub describing: bool,
+    wants_lock: bool,
+    /// Bars whose display is gone.
+    homeless: Vec<WinId>,
     quitting: bool,
 }
 
@@ -301,6 +306,8 @@ impl Host {
             last_saved: saved,
             counts: Counts::default(),
             describing: false,
+            wants_lock: false,
+            homeless: Vec::new(),
             quitting: false,
         };
         host.grant(wanted);
@@ -335,14 +342,14 @@ impl Host {
         self.app.running()
     }
 
-    /// Whether there is anything to do right now, without waiting for anybody.
+    /// Whether there is nothing to do right now, without waiting for anybody.
     pub fn is_settled(&self) -> bool {
-        !self.stale
-            && self.app.waiting() == 0
-            && self
-                .wins
-                .iter()
-                .all(|win| win.mark == Mark::Nothing && win.damage.is_empty())
+        self.is_settled_but(|win| win.mark == Mark::Nothing && win.damage.is_empty())
+    }
+
+    /// The same, if somebody else decides about each window.
+    pub fn is_settled_but(&self, is_done: impl Fn(&Win) -> bool) -> bool {
+        !self.stale && self.app.waiting() == 0 && self.wins.iter().all(is_done)
     }
 
     /// When [`Host::settle`] has to be called next even if nothing happens.
@@ -528,7 +535,10 @@ impl Host {
     /// Opens, changes and closes windows until they are the ones the app wants.
     fn reconcile(&mut self) {
         let mut specs = Vec::new();
-        for spec in self.app.windows() {
+        let wanted = self.app.windows();
+        self.wants_lock = wanted.iter().any(|spec| spec.kind == Kind::Lock);
+        let none = wanted.is_empty();
+        for spec in wanted {
             if spec.kind == Kind::Lock {
                 specs.extend(self.displays.iter().map(|display| WindowSpec {
                     key: format!("{}@{}", spec.key, display.name),
@@ -550,7 +560,6 @@ impl Host {
         for id in gone {
             self.close(id);
         }
-        let none = specs.is_empty();
         for spec in specs {
             match self.with_key(&spec.key) {
                 Some(at) => {
@@ -627,6 +636,7 @@ impl Host {
             id,
             spec,
             content,
+            owner: None,
             parent: None,
             anchor: Rect::EMPTY,
             shown_at: Point::default(),
@@ -705,10 +715,40 @@ impl Host {
         })
     }
 
+    /// Whether the app wants the session locked. Never true before it said so once, and never false because a display
+    /// or the app is gone.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn wants_lock(&self) -> bool {
+        self.wants_lock
+    }
+
     pub fn set_displays(&mut self, displays: Vec<Display>) {
         if displays != self.displays {
             self.displays = displays;
             self.stale = true;
+            self.house();
+        }
+    }
+
+    /// A bar lost its display. It opens again where there is one.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn shown_elsewhere(&mut self, id: WinId) {
+        let Some(at) = self.at(id) else { return };
+        self.wins[at].opened = false;
+        self.wins[at].display = None;
+        self.homeless.push(id);
+        self.house();
+    }
+
+    /// Opens what lost its display, if there is another one.
+    fn house(&mut self) {
+        if self.displays.is_empty() {
+            return;
+        }
+        for id in std::mem::take(&mut self.homeless) {
+            if self.at(id).is_some() {
+                self.requests.push(Request::Open(id));
+            }
         }
     }
 
@@ -794,22 +834,34 @@ fn record_of(win: &Win) -> Value {
 impl Win {
     /// The content with the room around it, in physical pixels.
     pub fn canvas_size(&self) -> Size {
-        let content = self.content_size();
-        Size::new(
-            content.width + self.around[1] + self.around[3],
-            content.height + self.around[0] + self.around[2],
-        )
+        let (width, height) = self.canvas_logical();
+        Size::new(self.px(width), self.px(height))
+    }
+
+    /// The same in logical pixels.
+    pub fn canvas_logical(&self) -> (f32, f32) {
+        let [top, right, bottom, left] = self.around.map(|px| px as f32);
+        (self.size.0 + left + right, self.size.1 + top + bottom)
+    }
+
+    fn px(&self, logical: f32) -> i32 {
+        ((logical * self.scale).round() as i32).max(1)
     }
 
     pub fn content_size(&self) -> Size {
-        let px = |logical: f32| ((logical * self.scale).round() as i32).max(1);
-        Size::new(px(self.size.0), px(self.size.1))
+        Size::new(self.px(self.size.0), self.px(self.size.1))
+    }
+
+    /// Where the content begins in the canvas, in physical pixels.
+    pub fn corner(&self) -> Point {
+        let px = |logical: i32| (logical as f32 * self.scale).round() as i32;
+        Point::new(px(self.around[3]), px(self.around[0]))
     }
 
     /// The content within the canvas.
     pub fn content_rect(&self) -> Rect {
-        let size = self.content_size();
-        Rect::new(self.around[3], self.around[0], size.width, size.height)
+        let (corner, size) = (self.corner(), self.content_size());
+        Rect::new(corner.x, corner.y, size.width, size.height)
     }
 
     /// Whether something can show through around its content.

@@ -51,6 +51,7 @@ impl Host {
             return;
         }
         self.wins[at].active = active;
+        self.wins[at].tree_changed = true;
         let mark = if self.wins[at].told.contains(&Told::Active) {
             Mark::State
         } else {
@@ -58,9 +59,9 @@ impl Host {
         };
         self.wins[at].needs(mark);
         if !active && self.menus.iter().any(|menu| menu.owner == id) {
-            // The keyboard goes to the menu itself, and that isn't somebody else.
-            return;
+            self.close_menus();
         }
+        let Some(at) = self.at(id) else { return };
         let focus = self.wins[at]
             .focus
             .and_then(|key| self.wins[at].element(key));
@@ -102,10 +103,10 @@ impl Host {
 
     fn to_canvas(&self, win: usize, x: f64, y: f64) -> Point {
         let scale = f64::from(self.wins[win].scale);
-        let around = self.wins[win].around;
+        let corner = self.wins[win].corner();
         Point::new(
-            (x * scale).floor() as i32 + around[3],
-            (y * scale).floor() as i32 + around[0],
+            (x * scale).floor() as i32 + corner.x,
+            (y * scale).floor() as i32 + corner.y,
         )
     }
 
@@ -648,6 +649,12 @@ impl Host {
                 self.wins[win].needs(Mark::Paint);
             }
         }
+    }
+
+    /// There is no text on the clipboard.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn nothing_pasted(&mut self) {
+        self.pasting.clear();
     }
 
     /// The text from the clipboard is here.

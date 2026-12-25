@@ -49,6 +49,7 @@ impl Host {
             },
         );
         self.wins[win].needs(Mark::Paint);
+        self.wins[win].tree_changed = true;
     }
 
     /// `anchor` is in the canvas of the window at `parent`.
@@ -69,6 +70,7 @@ impl Host {
         };
         let mut win = self.new_win(spec, Content::Menu, Memory::default());
         win.scale = scale;
+        win.owner = Some(menu.owner);
         win.parent = Some(parent_id);
         win.anchor = anchor.translate(-content.x, -content.y);
         win.active = true;
@@ -122,6 +124,7 @@ impl Host {
             && let Some(at) = self.at(win)
         {
             self.wins[at].needs(Mark::Paint);
+            self.wins[at].tree_changed = true;
             if let Some(element) = self.wins[at].element(key) {
                 self.dispatch_one(at, element, &Input::MenuClosed);
             }

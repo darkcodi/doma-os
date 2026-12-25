@@ -704,7 +704,8 @@ impl<A: App> Harness<A> {
             }
             if let Some((_, size, pixels)) = self.canvases.iter().find(|(other, ..)| *other == win)
             {
-                let corner = from.offset(-shown.around[3], -shown.around[0]);
+                let own = shown.corner();
+                let corner = from.offset(-own.x, -own.y);
                 let place = Rect::new(corner.x, corner.y, size.width, size.height);
                 layers.push((place, pixels));
             }

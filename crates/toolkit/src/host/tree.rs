@@ -4,12 +4,15 @@
 use std::collections::HashMap;
 
 use accesskit::{Action, NodeId, Role as Kit, Toggled, TreeId, TreeInfo, TreeUpdate};
+use doma_desktop::Command;
 use doma_screens::protocol::{Node, Rect as Bounds};
 
 use super::{Host, Win, WinId};
 use crate::{
+    app::MenuItem,
     control::{MenuPlace, Refusal},
     draw::key_of,
+    event::What,
     geometry::{Point, Rect},
     layout::{Element, children},
     view::Role,
@@ -111,6 +114,62 @@ impl Host {
             return Some(self.menu_owner(win.id) == Some(element.view.id.as_str()));
         }
         element.view.expanded
+    }
+
+    /// Every command in the menu bar that could be used now, with the title of its menu. For Search.
+    pub fn commands(&self, window: &str) -> Vec<Command> {
+        fn add(items: &[MenuItem], menu: &str, list: &mut Vec<Command>) {
+            for item in items.iter().filter(|item| item.can_be_chosen()) {
+                if item.children.is_empty() {
+                    list.push(Command {
+                        id: item.id.clone(),
+                        name: item.text.clone(),
+                        menu: menu.to_string(),
+                        keys: item.keys.map(|keys| keys.to_string()),
+                    });
+                } else {
+                    add(&item.children, &item.text, list);
+                }
+            }
+        }
+        let mut list = Vec::new();
+        if let Some(at) = self.with_key(window) {
+            for element in &self.wins[at].elements {
+                let control = element.view.control.as_ref();
+                if let Some(menu) = control.and_then(|control| control.menu())
+                    && element.view.role == Role::Is(Kit::MenuItem)
+                {
+                    add(&menu.items, &menu.title, &mut list);
+                }
+            }
+        }
+        list
+    }
+
+    /// Uses a command of the menu bar while the menu is closed.
+    fn use_command(&mut self, win: usize, id: &str) -> Option<Result<(), Refusal>> {
+        fn find<'a>(items: &'a [MenuItem], id: &str) -> Option<&'a MenuItem> {
+            items.iter().find_map(|item| {
+                if item.id == id && item.children.is_empty() {
+                    Some(item)
+                } else {
+                    find(&item.children, id)
+                }
+            })
+        }
+        let item = self.wins[win]
+            .elements
+            .iter()
+            .filter_map(|element| element.view.control.as_ref()?.menu())
+            .find_map(|menu| find(&menu.items, id))?;
+        if !item.can_be_chosen() {
+            return Some(Err(Refusal::new(
+                "disabled",
+                format!("\"{id}\" is turned off at the moment."),
+            )));
+        }
+        self.tell(win, id, "", What::Activate);
+        Some(Ok(()))
     }
 
     /// The same for screen readers.
@@ -254,6 +313,12 @@ impl Host {
             ));
         }
         let Some((win, element)) = self.find(window, id) else {
+            if action == "click"
+                && let Some(win) = self.with_key(window)
+                && let Some(done) = self.use_command(win, id)
+            {
+                return done;
+            }
             return Err(Refusal::new(
                 "not-found",
                 format!("The window \"{window}\" has no control \"{id}\"."),

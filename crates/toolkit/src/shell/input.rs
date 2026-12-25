@@ -1,0 +1,548 @@
+//! The pointer and the keyboard.
+
+use calloop::LoopHandle;
+use smithay_client_toolkit::{
+    activation::RequestData,
+    data_device_manager::data_device::DataDevice,
+    seat::{
+        Capability, SeatHandler, SeatState,
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        pointer::{
+            CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer,
+        },
+    },
+};
+use wayland_client::{
+    Connection, QueueHandle,
+    protocol::{
+        wl_keyboard::WlKeyboard, wl_pointer::WlPointer, wl_seat::WlSeat, wl_surface::WlSurface,
+    },
+};
+
+use super::Shell;
+use crate::{
+    app::Keyboard,
+    control::Cursor,
+    event::{Key, KeyPress, Mods, MouseButton},
+    host::WinId,
+};
+
+/// The keyboard and mouse of the person at the computer.
+pub(super) struct Seat {
+    pub seat: WlSeat,
+    keyboard: Option<WlKeyboard>,
+    pointer: Option<ThemedPointer>,
+    pub device: Option<DataDevice>,
+    mods: Mods,
+    /// The window the pointer is on.
+    over: Option<WinId>,
+}
+
+impl Shell {
+    pub(super) fn set_cursor(&mut self, id: WinId, cursor: Cursor) {
+        let Some(seat) = &self.seat else { return };
+        if seat.over != Some(id) {
+            return;
+        }
+        let icon = match cursor {
+            Cursor::Default => CursorIcon::Default,
+            Cursor::Text => CursorIcon::Text,
+            Cursor::Pointer => CursorIcon::Pointer,
+            Cursor::Move => CursorIcon::Move,
+            Cursor::ResizeColumn => CursorIcon::ColResize,
+            Cursor::ResizeRow => CursorIcon::RowResize,
+            Cursor::NotAllowed => CursorIcon::NotAllowed,
+            Cursor::Wait => CursorIcon::Wait,
+        };
+        if let Some(pointer) = &seat.pointer
+            && let Err(error) = pointer.set_cursor(&self.conn, icon)
+        {
+            tracing::debug!("the pointer keeps its shape: {error}");
+        }
+    }
+
+    pub(super) fn ask_token(&mut self, asked: u64) {
+        let Some(activation) = &self.activation else {
+            self.host.token(asked, String::new());
+            return;
+        };
+        let seat = self
+            .seat
+            .as_ref()
+            .and_then(|seat| Some((seat.seat.clone(), self.serial?)));
+        let surface = self
+            .keyboard_on
+            .or(self.seat.as_ref().and_then(|seat| seat.over))
+            .and_then(|id| self.shown(id))
+            .map(|at| self.shown[at].surface.clone());
+        activation.request_token(
+            &self.qh,
+            RequestData {
+                app_id: Some(self.host.info.id.to_string()),
+                seat_and_serial: seat,
+                surface,
+                udata: asked,
+            },
+        );
+    }
+
+    /// Tells the host which window has the keyboard. The keyboard goes from a window to its menu and back in two
+    /// steps, and the window shouldn't look deserted in between.
+    pub(super) fn follow_keyboard(&mut self) {
+        let now = self.keyboard_on;
+        let others: Vec<WinId> = self
+            .host
+            .wins
+            .iter()
+            .filter(|win| win.active && win.owner.is_none() && Some(win.id) != now)
+            .map(|win| win.id)
+            .collect();
+        for id in others {
+            self.host.set_active(id, false);
+        }
+        if let Some(id) = now {
+            self.host.set_active(id, true);
+        }
+    }
+
+    pub(super) fn press(&mut self, press: &KeyPress) {
+        if let Some(id) = self.keyboard_on {
+            self.host.key(id, press);
+        }
+    }
+
+    /// The window a surface belongs to. For a menu, the window it was opened in.
+    fn window_of(&self, surface: &WlSurface) -> Option<WinId> {
+        let id = self.shown[self.by_surface(surface)?].id;
+        let win = self.host.win(id)?;
+        Some(win.owner.unwrap_or(id))
+    }
+}
+
+impl SeatHandler for Shell {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seats
+    }
+
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
+
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: WlSeat,
+        capability: Capability,
+    ) {
+        if self.seat.as_ref().is_some_and(|own| own.seat != seat) {
+            // One person per computer.
+            return;
+        }
+        let device = self
+            .copying
+            .as_ref()
+            .map(|manager| manager.get_data_device(qh, &seat));
+        let own = self.seat.get_or_insert_with(|| Seat {
+            seat: seat.clone(),
+            keyboard: None,
+            pointer: None,
+            device,
+            mods: Mods::NONE,
+            over: None,
+        });
+        match capability {
+            Capability::Keyboard if own.keyboard.is_none() => {
+                let events: LoopHandle<'static, Shell> = self.events.clone();
+                let keyboard = self.seats.get_keyboard_with_repeat(
+                    qh,
+                    &seat,
+                    None,
+                    events,
+                    // Called while the library holds its own lock, so only note it.
+                    Box::new(|shell: &mut Shell, _, event| shell.key_repeats(&event)),
+                );
+                match keyboard {
+                    Ok(keyboard) => own.keyboard = Some(keyboard),
+                    Err(error) => tracing::error!("The keyboard doesn't work: {error}"),
+                }
+            }
+            Capability::Pointer if own.pointer.is_none() => {
+                let surface = self.compositor.create_surface(qh);
+                let pointer = self.seats.get_pointer_with_theme::<Shell, ()>(
+                    qh,
+                    &seat,
+                    self.shm.wl_shm(),
+                    surface,
+                    ThemeSpec::System,
+                );
+                match pointer {
+                    Ok(pointer) => own.pointer = Some(pointer),
+                    Err(error) => tracing::error!("The mouse doesn't work: {error}"),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        seat: WlSeat,
+        capability: Capability,
+    ) {
+        let Some(own) = self.seat.as_mut().filter(|own| own.seat == seat) else {
+            return;
+        };
+        match capability {
+            Capability::Keyboard => {
+                if let Some(keyboard) = own.keyboard.take() {
+                    keyboard.release();
+                }
+                self.keyboard_on = None;
+            }
+            Capability::Pointer => {
+                own.pointer = None;
+                if let Some(over) = own.over.take() {
+                    self.host.pointer_left(over);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, seat: WlSeat) {
+        if self.seat.as_ref().is_some_and(|own| own.seat == seat) {
+            self.seat = None;
+        }
+    }
+}
+
+impl KeyboardHandler for Shell {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        surface: &WlSurface,
+        _: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+        self.keyboard_on = self.window_of(surface);
+    }
+
+    fn leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        surface: &WlSurface,
+        _: u32,
+    ) {
+        // The menu may be gone already, and the keyboard with it.
+        if self
+            .window_of(surface)
+            .is_none_or(|id| Some(id) == self.keyboard_on)
+        {
+            self.keyboard_on = None;
+        }
+    }
+
+    fn press_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        serial: u32,
+        event: KeyEvent,
+    ) {
+        self.serial = Some(serial);
+        self.by_person = true;
+        // Keys that repeated before this one come first.
+        for press in std::mem::take(&mut self.repeated) {
+            self.press(&press);
+        }
+        self.follow_keyboard();
+        let press = self.translate(&event, false);
+        self.press(&press);
+    }
+
+    fn repeat_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        event: KeyEvent,
+    ) {
+        self.key_repeats(&event);
+    }
+
+    fn release_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
+
+    fn update_modifiers(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        modifiers: Modifiers,
+        _: RawModifiers,
+        layout: u32,
+    ) {
+        let mods = Mods {
+            shift: modifiers.shift,
+            ctrl: modifiers.ctrl,
+            alt: modifiers.alt,
+            logo: modifiers.logo,
+        };
+        if let Some(seat) = &mut self.seat {
+            seat.mods = mods;
+        }
+        self.host.mods = mods;
+        self.host.set_keyboard(Keyboard {
+            caps_lock: modifiers.caps_lock,
+            layout,
+        });
+    }
+}
+
+impl Shell {
+    fn key_repeats(&mut self, event: &KeyEvent) {
+        // The library repeats finished compositions, such as "é". One is enough.
+        let long = event
+            .utf8
+            .as_ref()
+            .is_some_and(|text| text.chars().count() > 1);
+        // A window that can't keep up shouldn't scroll on after the key is let go.
+        if !long && self.repeated.len() < 4 {
+            let press = self.translate(event, true);
+            self.repeated.push(press);
+        }
+    }
+
+    fn translate(&self, event: &KeyEvent, repeat: bool) -> KeyPress {
+        let mods = self.seat.as_ref().map_or(Mods::NONE, |seat| seat.mods);
+        translate(event, mods, repeat)
+    }
+}
+
+pub(super) fn translate(event: &KeyEvent, mods: Mods, repeat: bool) -> KeyPress {
+    let symbol = event.keysym;
+    let key = match symbol {
+        Keysym::Return | Keysym::KP_Enter => Key::Return,
+        Keysym::Escape => Key::Escape,
+        Keysym::Tab | Keysym::ISO_Left_Tab => Key::Tab,
+        Keysym::BackSpace => Key::Backspace,
+        Keysym::Delete | Keysym::KP_Delete => Key::Delete,
+        Keysym::Insert | Keysym::KP_Insert => Key::Insert,
+        Keysym::Up | Keysym::KP_Up => Key::Up,
+        Keysym::Down | Keysym::KP_Down => Key::Down,
+        Keysym::Left | Keysym::KP_Left => Key::Left,
+        Keysym::Right | Keysym::KP_Right => Key::Right,
+        Keysym::Home | Keysym::KP_Home => Key::Home,
+        Keysym::End | Keysym::KP_End => Key::End,
+        Keysym::Prior | Keysym::KP_Prior => Key::PageUp,
+        Keysym::Next | Keysym::KP_Next => Key::PageDown,
+        Keysym::Menu => Key::Menu,
+        Keysym::Shift_L
+        | Keysym::Shift_R
+        | Keysym::Control_L
+        | Keysym::Control_R
+        | Keysym::Alt_L
+        | Keysym::Alt_R
+        | Keysym::Meta_L
+        | Keysym::Meta_R
+        | Keysym::Super_L
+        | Keysym::Super_R
+        | Keysym::Hyper_L
+        | Keysym::Hyper_R
+        | Keysym::Caps_Lock
+        | Keysym::Num_Lock
+        | Keysym::ISO_Level3_Shift
+        | Keysym::ISO_Next_Group => Key::Modifier,
+        _ => {
+            let number = symbol.raw();
+            let first = Keysym::F1.raw();
+            if (first..first + 35).contains(&number) {
+                Key::F((number - first + 1) as u8)
+            } else {
+                match symbol.key_char().filter(|letter| !letter.is_control()) {
+                    Some(letter) => Key::Char(letter.to_lowercase().next().unwrap_or(letter)),
+                    None => Key::Other(number),
+                }
+            }
+        }
+    };
+    let text = event
+        .utf8
+        .clone()
+        .filter(|text| !mods.is_command() && !text.is_empty())
+        .filter(|text| !text.starts_with(|letter: char| letter.is_control()));
+    KeyPress {
+        key,
+        mods,
+        text,
+        latin: us_layout(event.raw_code),
+        repeat,
+    }
+}
+
+/// The letter or digit this key has on a US keyboard.
+fn us_layout(code: u32) -> Option<char> {
+    const ROWS: [(u32, &str); 4] = [
+        (2, "1234567890"),
+        (16, "qwertyuiop"),
+        (30, "asdfghjkl"),
+        (44, "zxcvbnm"),
+    ];
+    ROWS.iter().find_map(|(first, letters)| {
+        let at = code.checked_sub(*first)? as usize;
+        letters.chars().nth(at)
+    })
+}
+
+impl PointerHandler for Shell {
+    fn pointer_frame(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlPointer,
+        events: &[PointerEvent],
+    ) {
+        for event in events {
+            let Some(at) = self.by_surface(&event.surface) else {
+                continue;
+            };
+            let id = self.shown[at].id;
+            // Surfaces are larger than what they show by the room for a shadow.
+            let [top, _, _, left] = self.host.win(id).map_or([0; 4], |win| win.around);
+            let (x, y) = (
+                event.position.0 - f64::from(left),
+                event.position.1 - f64::from(top),
+            );
+            match event.kind {
+                PointerEventKind::Enter { .. } => {
+                    if let Some(seat) = &mut self.seat {
+                        seat.over = Some(id);
+                    }
+                    // The compositor forgets the shape each time.
+                    let cursor = self.host.win(id).map_or(Cursor::Default, |win| win.cursor);
+                    self.set_cursor(id, cursor);
+                    self.host.pointer_moved(id, x, y);
+                }
+                PointerEventKind::Leave { .. } => {
+                    if let Some(seat) = &mut self.seat
+                        && seat.over == Some(id)
+                    {
+                        seat.over = None;
+                    }
+                    self.host.pointer_left(id);
+                }
+                PointerEventKind::Motion { .. } => self.host.pointer_moved(id, x, y),
+                PointerEventKind::Press {
+                    time,
+                    button,
+                    serial,
+                } => {
+                    self.serial = Some(serial);
+                    self.by_person = true;
+                    // The click may be what brought the keyboard here.
+                    self.follow_keyboard();
+                    if let Some(button) = to_button(button) {
+                        self.host.pointer_moved(id, x, y);
+                        self.host.pointer_pressed(id, button, time);
+                    }
+                }
+                PointerEventKind::Release { button, serial, .. } => {
+                    self.serial = Some(serial);
+                    self.by_person = true;
+                    if let Some(button) = to_button(button) {
+                        self.host.pointer_released(id, button);
+                    }
+                }
+                PointerEventKind::Axis {
+                    horizontal,
+                    vertical,
+                    ..
+                } => {
+                    // One notch of a wheel is three rows.
+                    let notch = f64::from(self.host.look.size.row) * 3.0;
+                    let far = |axis: smithay_client_toolkit::seat::pointer::AxisScroll| {
+                        if axis.value120 != 0 {
+                            f64::from(axis.value120) / 120.0 * notch
+                        } else if axis.discrete != 0 {
+                            f64::from(axis.discrete) * notch
+                        } else {
+                            axis.absolute
+                        }
+                    };
+                    let (mut dx, mut dy) = (far(horizontal), far(vertical));
+                    if self.host.mods.shift && dx == 0.0 {
+                        (dx, dy) = (dy, 0.0);
+                    }
+                    self.host.scrolled(id, dx, dy);
+                }
+            }
+        }
+    }
+}
+
+fn to_button(code: u32) -> Option<MouseButton> {
+    match code {
+        0x110 => Some(MouseButton::Left),
+        0x111 => Some(MouseButton::Right),
+        0x112 => Some(MouseButton::Middle),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(keysym: Keysym, raw_code: u32, utf8: Option<&str>) -> KeyEvent {
+        KeyEvent {
+            time: 0,
+            raw_code,
+            keysym,
+            utf8: utf8.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn letters_type_and_commands_do_not() {
+        let plain = translate(&event(Keysym::O, 24, Some("O")), Mods::SHIFT, false);
+        assert_eq!(plain.key, Key::Char('o'));
+        assert_eq!(plain.text.as_deref(), Some("O"));
+        let command = translate(&event(Keysym::o, 24, Some("\u{f}")), Mods::CTRL, false);
+        assert_eq!(command.text, None);
+        assert_eq!(command.latin, Some('o'));
+    }
+
+    #[test]
+    fn return_types_nothing() {
+        let press = translate(&event(Keysym::Return, 28, Some("\r")), Mods::NONE, false);
+        assert_eq!((press.key, press.text), (Key::Return, None));
+    }
+
+    #[test]
+    fn function_keys_and_places_on_the_keyboard() {
+        assert_eq!(
+            translate(&event(Keysym::F5, 63, None), Mods::NONE, false).key,
+            Key::F(5)
+        );
+        assert_eq!(us_layout(2), Some('1'));
+        assert_eq!(us_layout(38), Some('l'));
+        assert_eq!(us_layout(50), Some('m'));
+        assert_eq!(us_layout(28), None);
+    }
+}

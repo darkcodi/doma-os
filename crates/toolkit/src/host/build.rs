@@ -10,7 +10,7 @@ use crate::{
     control::{MeasureCx, px},
     controls::{draw_bar, menu_view},
     draw::{DrawCx, Drawn, Mood, Op, difference, key_of, surface, tone},
-    geometry::{Rect, Region, Size},
+    geometry::{Point, Rect, Region, Size},
     layout::{Element, LayoutCx, ScrollPos, flatten, lay_out},
     look::{Color, Paint, Part, State},
     style::Len,
@@ -50,7 +50,8 @@ impl Host {
         };
         let least = self.wins[at].spec.min_size;
         let size = self.arrange(at, width, None);
-        let logical = |px: i32| px as f32 / scale;
+        // Windows are a whole number of logical pixels large.
+        let logical = |px: i32| (px as f32 / scale - 0.01).ceil();
         // Whatever is in it, a window isn't larger than the display. What doesn't fit scrolls.
         let most = self.display_of(&self.wins[at]);
         (
@@ -183,7 +184,7 @@ impl Host {
             win.around = around;
             win.damage = Region::of(Rect::from_size(win.canvas_size()));
         }
-        let (dx, dy) = (around[3], around[0]);
+        let Point { x: dx, y: dy } = win.corner();
         if (dx, dy) != (0, 0) {
             for element in &mut win.elements {
                 element.rect = element.rect.translate(dx, dy);
@@ -506,7 +507,7 @@ fn mood_of(
     focus: Option<u64>,
     ring: bool,
     active: bool,
-    pointer: Option<crate::geometry::Point>,
+    pointer: Option<Point>,
     open_menus: &[(u64, WinId)],
     win: WinId,
 ) -> Mood {
@@ -602,7 +603,7 @@ fn shadow_room(win: &Win, look: &crate::look::Look) -> [i32; 4] {
         room[2] = room[2].max(shadow.blur + shadow.y);
         room[3] = room[3].max(shadow.blur - shadow.x);
     }
-    let mut room = room.map(|px| (px * win.scale).ceil() as i32);
+    let mut room = room.map(|px| px.ceil() as i32);
     // At the edge of the display there is no room for a shadow, and nobody would see it.
     if let Kind::Bar(bar) = &win.spec.kind {
         for (side, room) in room.iter_mut().enumerate() {

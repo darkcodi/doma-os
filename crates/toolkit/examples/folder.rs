@@ -299,5 +299,5 @@ fn main() -> std::process::ExitCode {
             }
         };
     }
-    std::process::ExitCode::SUCCESS
+    run(APP, Folder::new)
 }
