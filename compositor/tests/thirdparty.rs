@@ -1026,15 +1026,6 @@ fn a_shared_display_is_what_is_on_it_and_comes_only_when_something_changes() {
     app.paint("One", GREEN);
     let picture = viewer.receive(asked);
     assert_eq!(picture.pixel(30, 30), Some(GREEN));
-
-    // The lock screen isn't shared, and nothing behind it either.
-    session.call(|state| state.cover());
-    let asked = viewer.ask();
-    app.paint("One", BLUE);
-    session.rest();
-    assert!(viewer.waits());
-    session.call(|state| state.uncover());
-    assert_eq!(viewer.receive(asked).pixel(30, 30), Some(BLUE));
 }
 
 #[test]
@@ -1113,6 +1104,30 @@ fn a_shared_window_is_that_window_and_nothing_else() {
     let _asked = viewer.ask();
     app.close("One");
     waits_for(&mut viewer.app, "stopped");
+}
+
+#[test]
+fn locking_ends_what_is_shared_for_good() {
+    let session = Session::start("300x200");
+    let mut app = session.app();
+    app.window("One", (100, 60), RED);
+    let look = || {
+        let viewer = part(&session);
+        let output: wayland_client::protocol::wl_output::WlOutput = viewer.bind();
+        let sources: ExtOutputImageCaptureSourceManagerV1 = viewer.bind();
+        let source = sources.create_source(&output, viewer.handle(), ());
+        (viewer, source)
+    };
+    let (viewer, source) = look();
+    let mut viewer = Viewer::new(viewer, &source, Copying::empty());
+    viewer.picture();
+    let _asked = viewer.ask();
+    session.call(|state| state.cover());
+    waits_for(&mut viewer.app, "stopped");
+    session.call(|state| state.uncover());
+    // Whoever comes afterwards sees something again.
+    let (viewer, source) = look();
+    Viewer::new(viewer, &source, Copying::empty()).picture();
 }
 
 #[test]

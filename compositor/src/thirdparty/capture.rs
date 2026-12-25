@@ -5,7 +5,7 @@
 //!
 //! What is never in a shared picture:
 //!
-//! - **The lock screen and everything behind it.** While the session is covered, the last picture stays.
+//! - **The lock screen and everything behind it.** Sharing ends as soon as the session is covered, and doesn't come back.
 //! - **A question for the owner** that asks for a yes or a password. While one shows, a shared display keeps its last picture.
 //! - **The tabs of other windows.** One window is its content, without the frame, and also without what lies over it.
 //!
@@ -327,6 +327,11 @@ impl State {
         if self.thirdparty.capture.shares.is_empty() {
             return;
         }
+        if self.is_covered() {
+            // Nobody sees what happens after the owner has left. Unlocking doesn't bring it back.
+            self.thirdparty.capture.shares.clear();
+            return;
+        }
         let mut shares = std::mem::take(&mut self.thirdparty.capture.shares);
         shares.retain_mut(|share| {
             let Some(target) = target(&share.session.source()) else {
@@ -445,6 +450,10 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn new_session(&mut self, session: Session) {
+        if self.is_covered() {
+            // Dropping it tells the other side that it is over.
+            return;
+        }
         self.thirdparty.capture.shares.push(Share {
             session,
             waiting: None,
