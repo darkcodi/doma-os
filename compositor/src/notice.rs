@@ -43,6 +43,10 @@ pub enum Notice {
     ClientLeft {
         pid: Option<i32>,
     },
+    /// An app rang the bell. A window that nobody is using is marked already.
+    Bell {
+        window: Option<WindowId>,
+    },
     /// The loop ends after this turn.
     Stopping,
 }

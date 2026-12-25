@@ -1,10 +1,11 @@
 //! The programs that are connected.
 //!
-//! There are two doors. Apps come through the usual one. Doma's own parts, such as the Deskbar and the lock screen, come
-//! through another socket and see the private protocols as well. A global that is meant for them only is announced with a
-//! filter: `|client| clients::is_part(client)`.
+//! There are two doors, and sandboxes make more of them for their apps. Apps come through the usual one. Doma's own parts, such
+//! as the Deskbar and the lock screen, come through another socket and see the private protocols as well. A global that is
+//! meant for them only is announced with a filter: `|client| clients::is_part(client)`.
 
 use std::{
+    collections::BTreeSet,
     os::unix::net::UnixStream,
     sync::{Arc, Mutex, OnceLock},
 };
@@ -25,6 +26,8 @@ pub enum Kind {
     App,
     /// A part of the desktop.
     Part,
+    /// An app that came through the socket of its sandbox.
+    Sandboxed,
 }
 
 /// Programs that have left and nobody has heard of yet, by their process.
@@ -68,6 +71,22 @@ pub fn pid(client: &Client) -> Option<i32> {
 }
 
 impl State {
+    /// The processes of all programs that are connected, each one once.
+    pub fn connected_processes(&self) -> BTreeSet<i32> {
+        let backend = self.display_handle.backend_handle();
+        let mut clients = Vec::new();
+        // The list is locked meanwhile, so nothing else can be asked in there.
+        backend.with_all_clients(|client| clients.push(client));
+        clients
+            .into_iter()
+            .filter_map(|client| {
+                let data = backend.get_client_data(client).ok()?;
+                let state = data.downcast_arc::<ClientState>().ok()?;
+                state.pid.get().copied()
+            })
+            .collect()
+    }
+
     /// Takes in a program that has just connected.
     pub fn add_client(&mut self, stream: UnixStream, kind: Kind) -> Option<Client> {
         let state = Arc::new(ClientState {

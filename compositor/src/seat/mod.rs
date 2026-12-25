@@ -92,6 +92,8 @@ pub enum Input {
     FingerCancel,
     /// Several fingers on a touchpad.
     Gesture(Gesture),
+    /// A pen on a tablet.
+    Pen(crate::thirdparty::tablet::Pen),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -242,6 +244,7 @@ impl State {
     /// A person did something, or a test did it in their place. Everything that follows has happened when this returns,
     /// except for what apps answer. The picture follows at the end of the turn.
     pub fn input(&mut self, input: Input) {
+        crate::thirdparty::before_input(self, &input);
         match input {
             Input::Key { key, pressed, time } => self.key(key, pressed, time),
             Input::Motion {
@@ -262,6 +265,7 @@ impl State {
             Input::FingerFrame => self.finger_frame(),
             Input::FingerCancel => self.finger_cancel(),
             Input::Gesture(gesture) => self.gesture(gesture),
+            Input::Pen(pen) => self.pen(pen),
         }
     }
 

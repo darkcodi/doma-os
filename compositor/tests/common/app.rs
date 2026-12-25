@@ -110,6 +110,8 @@ pub enum Seen {
     Dropped,
     DragDone,
     DragCancelled,
+    /// Something of a protocol that only one test speaks, in its own words.
+    Other(String),
 }
 
 #[derive(Default)]
@@ -147,6 +149,8 @@ pub struct Notes {
     pub key: u32,
     pub enter: u32,
     pub touch: u32,
+    /// When the pointer's button went down, in milliseconds, for every time.
+    pub presses: Vec<u32>,
     names: HashMap<u32, String>,
     looks: HashMap<String, Look>,
     /// The size of the next picture, from the last configure.
@@ -240,6 +244,7 @@ impl App {
                 key: 0,
                 enter: 0,
                 touch: 0,
+                presses: Vec::new(),
                 names: HashMap::new(),
                 looks: HashMap::new(),
                 asked: HashMap::new(),
@@ -273,13 +278,52 @@ impl App {
             .with_list(|list| list.iter().any(|global| global.interface == interface))
     }
 
-    fn bind<I>(&self) -> I
+    /// For protocols that only one test speaks. It implements `Dispatch` for [`Notes`] itself.
+    pub fn handle(&self) -> &QueueHandle<Notes> {
+        &self.handle
+    }
+
+    pub fn pointer(&self) -> &wl_pointer::WlPointer {
+        &self.pointer
+    }
+
+    pub fn output(&self, index: usize) -> &wl_output::WlOutput {
+        &self.notes.outputs[index].0
+    }
+
+    pub fn flush(&self) {
+        self.queue.flush().expect("the connection");
+    }
+
+    /// Readable when the compositor has said something. For an app that waits for something else at the same time.
+    pub fn descriptor(&self) -> OwnedFd {
+        let backend = self.connection.backend();
+        let descriptor = backend.poll_fd().try_clone_to_owned();
+        descriptor.expect("the connection")
+    }
+
+    /// A surface without a role yet.
+    pub fn bare_surface(&mut self, name: &str) -> wl_surface::WlSurface {
+        self.surface_named(name)
+    }
+
+    pub fn bind<I>(&self) -> I
     where
         I: Proxy + 'static,
         Notes: Dispatch<I, ()>,
     {
+        self.bind_with(())
+    }
+
+    /// `data` goes to the test's own `Dispatch` with every event.
+    pub fn bind_with<I, U>(&self, data: U) -> I
+    where
+        I: Proxy + 'static,
+        U: Send + Sync + 'static,
+        Notes: Dispatch<I, U>,
+    {
         self.globals
-            .bind(&self.handle, 1..=I::interface().version, ())
+            .bind(&self.handle, 1..=I::interface().version, data)
             .unwrap_or_else(|_| panic!("{} isn't offered", I::interface().name))
     }
 
@@ -368,7 +412,7 @@ impl App {
         surface
     }
 
-    fn buffer(&self, (width, height): (i32, i32), color: [u8; 4]) -> wl_buffer::WlBuffer {
+    pub fn buffer(&self, (width, height): (i32, i32), color: [u8; 4]) -> wl_buffer::WlBuffer {
         let [red, green, blue, alpha] = color;
         let dark = |part: u8| (u16::from(part) * u16::from(alpha) / 255) as u8;
         let pixel = [dark(blue), dark(green), dark(red), alpha];
@@ -1074,11 +1118,12 @@ hears!(wl_pointer::WlPointer, (), |notes, _proxy, event, _user| {
             serial,
             button,
             state,
-            ..
+            time,
         } => {
             let pressed = state == WEnum::Value(wl_pointer::ButtonState::Pressed);
             if pressed {
                 notes.press = serial;
+                notes.presses.push(time);
             }
             notes.seen.push(Seen::Button(button, pressed));
         }

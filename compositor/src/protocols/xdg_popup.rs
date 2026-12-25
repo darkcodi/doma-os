@@ -73,8 +73,12 @@ impl State {
     pub(crate) fn follow_with_popups(&self) {
         for item in self.items() {
             for (popup, _) in item.popups() {
-                let PopupKind::Xdg(popup) = popup else {
-                    continue;
+                let popup = match popup {
+                    PopupKind::Xdg(popup) => popup,
+                    PopupKind::InputMethod(popup) => {
+                        self.place_input_method_popup(&popup);
+                        continue;
+                    }
                 };
                 let reactive = popup.with_pending_state(|state| state.positioner.reactive);
                 if !reactive || !popup.is_initial_configure_sent() {
