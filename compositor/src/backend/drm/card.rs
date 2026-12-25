@@ -1,0 +1,502 @@
+//! One graphics card and the displays that are plugged into it.
+
+use smithay::{
+    backend::{
+        drm::{
+            DrmDevice, DrmError, DrmEvent, DrmNode,
+            compositor::{FrameError, FrameFlags, PrimaryPlaneElement, RenderFrameError},
+            output::DrmOutputRenderElements,
+        },
+        renderer::{Color32F, damage::OutputDamageTracker, element::RenderElementStates},
+    },
+    output::{Output, PhysicalProperties},
+    reexports::{
+        calloop::RegistrationToken,
+        drm::control::{Device as _, ModeFlags, ModeTypeFlags, connector, crtc},
+    },
+};
+use smithay_drm_extras::drm_scanner::ConnectorScanner;
+
+use super::{
+    layout::{Mode, Placed, Plugged},
+    light,
+    names::{Identity, identify},
+    rhythm::Rhythm,
+    way::{Manager, Opened, Surface, Way},
+};
+use crate::{
+    backend::{BackendError, Drawing},
+    displays::configure,
+    scene::Element,
+    state::State,
+};
+use doma_screens::protocol::Display;
+
+/// A graphics card.
+pub(super) struct Card<W: Way> {
+    /// The device that displays hang on.
+    pub node: DrmNode,
+    /// The device that draws, if this card can.
+    pub render: Option<DrmNode>,
+    // Before the manager, because each of them is a part of it.
+    pub heads: Vec<Head<W>>,
+    pub manager: Manager<W>,
+    connectors: ConnectorScanner,
+    pub events: RegistrationToken,
+}
+
+/// A display that is plugged in, on or off.
+pub(super) struct Head<W: Way> {
+    connector: connector::Handle,
+    /// `DP-1`
+    pub label: String,
+    pub identity: Identity,
+    pub plugged: Plugged,
+    /// The same modes in the same order, as the kernel wants them.
+    modes: Vec<smithay::reexports::drm::control::Mode>,
+    subpixel: smithay::output::Subpixel,
+    /// The pipes it can use.
+    pub pipes: Vec<crtc::Handle>,
+    pub lit: Option<Lit<W>>,
+    /// What apps know it as. It stays while a layout is tried and taken back, so that they notice nothing.
+    pub output: Option<Output>,
+    /// What the rest of the compositor was told last.
+    pub told: Option<Display>,
+}
+
+/// A display that shows pictures.
+pub(super) struct Lit<W: Way> {
+    pub surface: Surface<W>,
+    pub crtc: crtc::Handle,
+    pub placed: Placed,
+    /// Only counts what changed.
+    tracker: OutputDamageTracker,
+    pub rhythm: Rhythm,
+    /// The tick that is held back.
+    pub held: Option<RegistrationToken>,
+}
+
+/// Why there is no picture.
+enum Failure {
+    /// Another session has the displays.
+    Away,
+    /// Somebody else has changed something about the card.
+    Confused(String),
+    Other(String),
+}
+
+impl From<Failure> for BackendError {
+    fn from(failure: Failure) -> Self {
+        BackendError::Draw(match failure {
+            Failure::Away => "Another session has the displays.".into(),
+            Failure::Confused(why) | Failure::Other(why) => why,
+        })
+    }
+}
+
+fn from_drm(error: &DrmError) -> Failure {
+    match error {
+        DrmError::DeviceInactive => Failure::Away,
+        DrmError::Access(access)
+            if access.source.kind() == std::io::ErrorKind::PermissionDenied =>
+        {
+            Failure::Away
+        }
+        DrmError::TestFailed(_) => Failure::Confused(error.to_string()),
+        _ => Failure::Other(error.to_string()),
+    }
+}
+
+fn from_frame<A, B, F>(error: FrameError<A, B, F>) -> Failure
+where
+    A: std::error::Error + Send + Sync + 'static,
+    B: std::error::Error + Send + Sync + 'static,
+    F: std::error::Error + Send + Sync + 'static,
+{
+    match &error {
+        FrameError::DrmError(error) => from_drm(error),
+        _ => Failure::Other(error.to_string()),
+    }
+}
+
+fn from_render<A, B, F, R>(error: RenderFrameError<A, B, F, R>) -> Failure
+where
+    A: std::error::Error + Send + Sync + 'static,
+    B: std::error::Error + Send + Sync + 'static,
+    F: std::error::Error + Send + Sync + 'static,
+    R: std::error::Error,
+{
+    match error {
+        RenderFrameError::PrepareFrame(error) => from_frame(error),
+        RenderFrameError::RenderFrame(error) => Failure::Other(error.to_string()),
+    }
+}
+
+/// Nothing new, and nobody has seen anything, so apps wait until the displays are back.
+pub(super) fn nothing() -> Drawing {
+    Drawing {
+        states: RenderElementStates::default(),
+        damaged: None,
+    }
+}
+
+impl<W: Way> Card<W> {
+    /// Takes over a card and turns off whatever it shows.
+    pub fn new(
+        state: &State,
+        engine: &mut W::Engine,
+        opened: &Opened,
+        others: &[&Manager<W>],
+        event: impl FnMut(DrmEvent, &mut Option<smithay::backend::drm::DrmEventMetadata>, &mut State)
+        + 'static,
+    ) -> Result<Self, BackendError> {
+        let failed = |error: &dyn std::fmt::Display| {
+            BackendError::Draw(format!("A graphics card can't be used: {error}"))
+        };
+        let (device, notifier) =
+            DrmDevice::new(opened.fd.clone(), true).map_err(|error| failed(&error))?;
+        let manager = W::manage(engine, opened, device, others)?;
+        let events = state
+            .loop_handle
+            .insert_source(notifier, event)
+            .map_err(|error| failed(&error))?;
+        Ok(Card {
+            node: opened.node,
+            render: opened.gpu.as_ref().map(|(_, node)| *node),
+            heads: Vec::new(),
+            manager,
+            connectors: ConnectorScanner::new(),
+            events,
+        })
+    }
+
+    /// Looks which displays are plugged in now. Returns the outputs of the ones that are gone.
+    pub fn scan(&mut self) -> Vec<Output> {
+        let device = self.manager.device();
+        let found = match self.connectors.scan(device) {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::error!("It isn't known which displays are plugged in: {error}");
+                return Vec::new();
+            }
+        };
+        let mut gone = Vec::new();
+        // A display with other modes than before is another display. So is one that was swapped while the computer slept.
+        let leaving: Vec<_> = found
+            .disconnected
+            .iter()
+            .chain(&found.changed)
+            .map(|info| info.handle())
+            .collect();
+        self.heads.retain_mut(|head| {
+            let stays = !leaving.contains(&head.connector);
+            if !stays {
+                tracing::info!("{} is unplugged from {}", head.identity.name, head.label);
+                head.lit = None;
+                gone.extend(head.output.take());
+            }
+            stays
+        });
+        for info in found.connected.iter().chain(&found.changed) {
+            if let Some(head) = Head::new(self.manager.device(), info) {
+                tracing::info!(
+                    "{} is plugged into {}, with {} modes",
+                    head.identity.name,
+                    head.label,
+                    head.modes.len()
+                );
+                self.heads.push(head);
+            }
+        }
+        // The same order every time, whatever order they came in.
+        self.heads.sort_by(|one, other| {
+            let place = |head: &Head<W>| (!head.plugged.built_in, u32::from(head.connector));
+            place(one).cmp(&place(other))
+        });
+        gone
+    }
+
+    /// Puts a display into a mode, or turns it off. The compositor isn't told yet.
+    pub fn light(
+        &mut self,
+        engine: &mut W::Engine,
+        index: usize,
+        wanted: Option<(Placed, crtc::Handle)>,
+        warmth: Option<u32>,
+    ) -> Result<(), BackendError> {
+        let Some(head) = self.heads.get_mut(index) else {
+            return Ok(());
+        };
+        let Some((placed, crtc)) = wanted else {
+            head.lit = None;
+            return Ok(());
+        };
+        let Some(mode) = head.modes.get(placed.mode).copied() else {
+            return Err(BackendError::Draw(format!(
+                "{} has lost a mode.",
+                head.identity.name
+            )));
+        };
+        if head.lit.as_ref().is_some_and(|lit| lit.crtc != crtc) {
+            head.lit = None;
+        }
+        let output = head.output.get_or_insert_with(|| {
+            let (width, height) = head.plugged.size;
+            Output::new(
+                head.plugged.name.clone(),
+                PhysicalProperties {
+                    size: (width as i32, height as i32).into(),
+                    subpixel: head.subpixel,
+                    make: head.identity.make.clone(),
+                    model: head.identity.model.clone(),
+                    serial_number: head.identity.serial.clone(),
+                },
+            )
+        });
+
+        if let Some(lit) = &mut head.lit {
+            if lit.placed.mode != placed.mode {
+                let format = lit.surface.format();
+                let mut renderer = W::renderer(engine, self.render, format)?;
+                let renderer: &mut W::Renderer<'_> =
+                    std::borrow::BorrowMut::borrow_mut(&mut renderer);
+                let elements = DrmOutputRenderElements::<_, Element<W::Renderer<'_>>>::new();
+                lit.surface
+                    .use_mode(mode, renderer, &elements)
+                    .map_err(|error| BackendError::Draw(error.to_string()))?;
+                configure(output, &placed.display);
+                // Now, and not with the next picture, so that a layout that doesn't work can be taken back.
+                commit::<W>(&mut lit.surface, renderer)?;
+            } else {
+                configure(output, &placed.display);
+            }
+            lit.placed = placed;
+            return Ok(());
+        }
+
+        configure(output, &placed.display);
+        if let Some(mode) = output.current_mode() {
+            output.set_preferred(mode);
+        }
+        let mut renderer = W::renderer(
+            engine,
+            self.render,
+            smithay::backend::allocator::Fourcc::Argb8888,
+        )?;
+        let renderer: &mut W::Renderer<'_> = std::borrow::BorrowMut::borrow_mut(&mut renderer);
+        let elements = DrmOutputRenderElements::<_, Element<W::Renderer<'_>>>::new();
+        let surface = self
+            .manager
+            .lock()
+            .initialize_output(
+                crtc,
+                mode,
+                &[head.connector],
+                &*output,
+                None,
+                renderer,
+                &elements,
+            )
+            .map_err(|error| BackendError::Draw(error.to_string()))?;
+        head.lit = Some(Lit {
+            surface,
+            crtc,
+            placed,
+            tracker: OutputDamageTracker::from_output(output),
+            rhythm: Rhythm::default(),
+            held: None,
+        });
+        // Whoever had the display before may have left it warmer.
+        light::show(self.manager.device(), crtc, warmth);
+        Ok(())
+    }
+
+    /// Draws a display and sends the picture on its way.
+    pub fn draw(
+        &mut self,
+        engine: &mut W::Engine,
+        state: &mut State,
+        output: &Output,
+    ) -> Result<Drawing, BackendError> {
+        let gone = || BackendError::Gone(output.name());
+        let lit = self
+            .heads
+            .iter_mut()
+            .find(|head| head.output.as_ref() == Some(output))
+            .and_then(|head| head.lit.as_mut())
+            .ok_or_else(gone)?;
+        let mut renderer = W::renderer(engine, self.render, lit.surface.format())?;
+        let renderer: &mut W::Renderer<'_> = std::borrow::BorrowMut::borrow_mut(&mut renderer);
+        let elements: Vec<Element<W::Renderer<'_>>> =
+            state.elements(renderer, &crate::scene::View::of(output));
+        let behind = state.backdrop();
+        match frame::<W>(lit, renderer, &elements, behind) {
+            Ok(drawing) => Ok(drawing),
+            Err(Failure::Away) => Ok(nothing()),
+            Err(Failure::Confused(why)) => {
+                // Another program had the displays and left them in a state that doesn't fit. Starting from nothing helps.
+                tracing::info!("The displays are set up again: {why}");
+                self.manager
+                    .device_mut()
+                    .reset_state()
+                    .map_err(|error| BackendError::Draw(error.to_string()))?;
+                match frame::<W>(lit, renderer, &elements, behind) {
+                    Ok(drawing) => Ok(drawing),
+                    Err(Failure::Away) => Ok(nothing()),
+                    Err(failure) => Err(failure.into()),
+                }
+            }
+            Err(failure) => Err(failure.into()),
+        }
+    }
+
+    pub fn show_warmth(&self, warmth: Option<u32>) -> bool {
+        let mut all = true;
+        for lit in self.heads.iter().filter_map(|head| head.lit.as_ref()) {
+            all &= light::show(self.manager.device(), lit.crtc, warmth);
+        }
+        all
+    }
+
+    pub fn lit(&mut self, crtc: crtc::Handle) -> Option<(&Output, &mut Lit<W>)> {
+        self.heads.iter_mut().find_map(|head| {
+            let lit = head.lit.as_mut().filter(|lit| lit.crtc == crtc)?;
+            Some((head.output.as_ref()?, lit))
+        })
+    }
+}
+
+fn frame<'a, W: Way>(
+    lit: &mut Lit<W>,
+    renderer: &mut W::Renderer<'a>,
+    elements: &[Element<W::Renderer<'a>>],
+    behind: Color32F,
+) -> Result<Drawing, Failure> {
+    let result = lit
+        .surface
+        .render_frame(renderer, elements, behind, W::FLAGS)
+        .map_err(from_render)?;
+    if result.is_empty {
+        return Ok(Drawing {
+            states: result.states,
+            damaged: None,
+        });
+    }
+    if result.needs_sync()
+        && let PrimaryPlaneElement::Swapchain(element) = &result.primary_element
+        && let Err(error) = element.sync.wait()
+    {
+        tracing::debug!("A picture may show before it is done: {error}");
+    }
+    let damaged = result
+        .damage_from_age(&mut lit.tracker, 1, [])
+        .ok()
+        .and_then(|(damage, _)| damage)
+        .map_or(0, |damage| {
+            damage
+                .iter()
+                .map(|rect| rect.size.w as u64 * rect.size.h as u64)
+                .sum()
+        });
+    let states = result.states.clone();
+    // It holds the picture, which has to be free before it can be sent.
+    drop(result);
+    lit.surface.queue_frame(()).map_err(from_frame)?;
+    Ok(Drawing {
+        states,
+        damaged: Some(damaged),
+    })
+}
+
+/// Shows black at once and waits until it shows.
+fn commit<W: Way>(
+    surface: &mut Surface<W>,
+    renderer: &mut W::Renderer<'_>,
+) -> Result<(), BackendError> {
+    let nothing: &[Element<W::Renderer<'_>>] = &[];
+    let result = surface
+        .render_frame(renderer, nothing, Color32F::BLACK, FrameFlags::empty())
+        .map_err(from_render)?;
+    if let PrimaryPlaneElement::Swapchain(element) = &result.primary_element {
+        let _ = element.sync.wait();
+    }
+    drop(result);
+    match surface.commit_frame() {
+        Ok(()) | Err(FrameError::EmptyFrame) => Ok(()),
+        Err(error) => Err(from_frame(error).into()),
+    }
+}
+
+impl<W: Way> Head<W> {
+    /// `None` for a headset, which an app drives by itself.
+    fn new(device: &DrmDevice, info: &connector::Info) -> Option<Self> {
+        let connector = info.handle();
+        let label = info.to_string();
+        if is_headset(device, connector) {
+            tracing::info!("{label} is a headset and shows no windows");
+            return None;
+        }
+        let identity = identify(device, connector, &label);
+        let modes: Vec<_> = info
+            .modes()
+            .iter()
+            .filter(|mode| !mode.flags().contains(ModeFlags::DBLSCAN))
+            .copied()
+            .collect();
+        let resources = device.resource_handles().ok()?;
+        let mut pipes = Vec::new();
+        for encoder in info.encoders() {
+            let Ok(encoder) = device.get_encoder(*encoder) else {
+                continue;
+            };
+            for crtc in resources.filter_crtcs(encoder.possible_crtcs()) {
+                if !pipes.contains(&crtc) {
+                    pipes.push(crtc);
+                }
+            }
+        }
+        Some(Head {
+            connector,
+            plugged: Plugged {
+                name: identity.name.clone(),
+                built_in: matches!(
+                    info.interface(),
+                    connector::Interface::EmbeddedDisplayPort
+                        | connector::Interface::LVDS
+                        | connector::Interface::DSI
+                ),
+                size: info.size().unwrap_or_default(),
+                modes: modes
+                    .iter()
+                    .map(|mode| Mode {
+                        width: mode.size().0.into(),
+                        height: mode.size().1.into(),
+                        refresh: smithay::output::Mode::from(*mode).refresh.max(0) as u32,
+                        preferred: mode.mode_type().contains(ModeTypeFlags::PREFERRED),
+                        interlaced: mode.flags().contains(ModeFlags::INTERLACE),
+                    })
+                    .collect(),
+            },
+            label,
+            identity,
+            modes,
+            subpixel: info.subpixel().into(),
+            pipes,
+            lit: None,
+            output: None,
+            told: None,
+        })
+    }
+}
+
+fn is_headset(device: &DrmDevice, connector: connector::Handle) -> bool {
+    let Ok(properties) = device.get_properties(connector) else {
+        return false;
+    };
+    properties.into_iter().any(|(property, value)| {
+        value == 1
+            && device
+                .get_property(property)
+                .is_ok_and(|info| info.name().to_str() == Ok("non-desktop"))
+    })
+}
