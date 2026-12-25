@@ -527,6 +527,16 @@ fn it_goes_on_where_it_was() {
 }
 
 #[test]
+fn it_doesnt_open_by_itself_the_next_day() {
+    let mut desktop = Desktop::new();
+    desktop.search_for("bl");
+    let mut model = Model::new(Some(&desktop.model.save()), Notation::Point);
+    assert_eq!(model.begin(NOW + 86_400), []);
+    assert!(!model.is_open());
+    assert_eq!(model.typed(), "");
+}
+
+#[test]
 fn a_file_from_another_version_does_no_harm() {
     for saved in [
         serde_json::json!(null),

@@ -20,6 +20,8 @@ use std::ops::Range;
 pub const MOST: usize = 9;
 /// Apps before anything is typed.
 const FIRST: usize = 6;
+/// Search comes back open after the desktop was replaced, but not at the next sign-in. Seconds.
+const RECENT: i64 = 600;
 /// Longer text isn't looked for.
 const LONGEST: usize = 500;
 
@@ -237,7 +239,8 @@ impl Model {
             asked_files: 0,
             asked_commands: 0,
             learned: Learned::read(&saved["learned"]),
-            now: 0,
+            // The time of the last thing that happened before the restart.
+            now: saved["at"].as_i64().unwrap_or(0),
         };
         // The desktop was replaced while Search was open.
         if let Some(typed) = saved["open"].as_str() {
@@ -249,12 +252,15 @@ impl Model {
 
     /// What is still needed after a start: the answers for a Search that was open.
     pub fn begin(&mut self, now: i64) -> Vec<Effect> {
-        self.now = now;
         let mut effects = Vec::new();
+        self.open &= (now - self.now).abs() < RECENT;
+        self.now = now;
         if self.open {
             effects.push(Effect::Opened);
             self.ask_files(&mut effects);
             self.rebuild();
+        } else {
+            self.set_text("");
         }
         effects
     }
@@ -262,6 +268,7 @@ impl Model {
     /// Everything that has to survive a restart.
     pub fn save(&self) -> Value {
         json!({
+            "at": self.now,
             "open": self.open.then_some(&self.typed),
             "learned": self.learned.save(),
         })
