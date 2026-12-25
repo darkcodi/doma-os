@@ -331,6 +331,7 @@ impl Files {
                 key
             }
         };
+        self.ask_again_what_is_kept();
         if let Some(at) = self.windows.iter().position(|window| window.key == key) {
             let window = self.windows.remove(at);
             self.windows.push(window);
@@ -353,6 +354,13 @@ impl Files {
         self.waits
             .insert(token, Wait::Reading(path.to_owned(), turn));
         self.ask(Ask::Wait { ms: SLOW, token });
+    }
+
+    /// A profile that couldn't be read may be fine by now, and nobody says so.
+    fn ask_again_what_is_kept(&mut self) {
+        if self.unknown.is_some() && !self.asks.contains(&Ask::Setup) {
+            self.ask(Ask::Setup);
+        }
     }
 
     /// Reads a folder again, after something in it has changed.
@@ -586,6 +594,7 @@ impl Files {
             "files.open" => self.open_chosen(key),
             "files.open-above" => self.open_above(key),
             "files.try-again" => {
+                self.ask_again_what_is_kept();
                 if let Some(path) = self.folder(key).map(|folder| folder.path.clone()) {
                     self.read_again(&path);
                 }

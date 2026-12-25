@@ -441,6 +441,31 @@ fn without_a_profile_nothing_is_claimed() {
 }
 
 #[test]
+fn a_profile_that_couldnt_be_read_is_read_again() {
+    let mut s = home();
+    let known = "Scratch | Temporary |  | 2 items";
+    for again in ["files.try-again", "files.open"] {
+        s.service.refuses = Some("the part of Doma that looks after your profile is busy".into());
+        s = s.restart();
+        s.open("~");
+        assert_eq!(s.line("~", "Scratch"), "Scratch |  |  | 2 items");
+        // It is fine again, and nobody says so.
+        s.service.refuses = None;
+        s.select("~", &["Scratch"]);
+        s.click("~", again);
+        assert_eq!(s.line("~", "Scratch"), known, "{again}");
+    }
+    // The answer can also be late.
+    s.hold(|ask| matches!(ask, Ask::Setup));
+    let mut s = s.restart_held();
+    s.open("~");
+    s.hears(News::Setup(Err("it doesn't answer".into())));
+    assert_eq!(s.line("~", "Scratch"), "Scratch |  |  | 2 items");
+    s.release();
+    assert_eq!(s.line("~", "Scratch"), known);
+}
+
+#[test]
 fn what_is_kept_already_offers_no_second_rule() {
     let mut s = home();
     s.open("~/Projects");

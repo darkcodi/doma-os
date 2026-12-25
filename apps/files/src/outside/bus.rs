@@ -33,6 +33,9 @@ pub struct Services {
     drives: OnceCell<Arc<dyn Drives>>,
 }
 
+/// What the profile service does, as the end of "the part of Doma that …".
+const PROFILE: &str = "looks after your profile";
+
 type Said<T> = Result<T, String>;
 
 impl Services {
@@ -58,9 +61,7 @@ impl Services {
 
     async fn profile(&self) -> Said<ProfileProxy<'static>> {
         let bus = self.session_bus().await?;
-        ProfileProxy::new(bus)
-            .await
-            .map_err(|e| say(e, "looks after your profile"))
+        ProfileProxy::new(bus).await.map_err(|e| say(e, PROFILE))
     }
 
     async fn folders(&self) -> Said<FoldersProxy<'static>> {
@@ -83,15 +84,32 @@ impl Services {
             .await
     }
 
+    /// The profile. Without it, nobody knows what is kept, so the answer counts whenever it comes: `late` hears it if the
+    /// service took longer than usual, such as while the computer starts.
+    pub async fn setup(self: Arc<Self>, late: impl FnOnce(News) + Send + 'static) -> News {
+        let call = async move {
+            let answer = async {
+                self.profile()
+                    .await?
+                    .setup()
+                    .await
+                    .map_err(|e| say(e, PROFILE))
+            };
+            let setup = answer.await.and_then(|text| read::<Setup>(&text));
+            News::Setup(setup.map(Box::new))
+        };
+        match in_time_or_late(SOON, call, late).await {
+            Some(news) => news,
+            // Nobody has to try again: Files goes on waiting.
+            None => News::Setup(Err(format!(
+                "the part of Doma that {PROFILE} doesn't answer yet"
+            ))),
+        }
+    }
+
     /// Answers an ask that goes to another program. `None` if it was none of these.
     pub async fn answer(&self, ask: Ask) -> Option<News> {
         Some(match ask {
-            Ask::Setup => {
-                let result = self
-                    .ask_profile(SOON, |p| async move { p.setup().await })
-                    .await;
-                News::Setup(result.and_then(|text| read::<Setup>(&text)).map(Box::new))
-            }
             Ask::Status => {
                 let result = self
                     .ask_profile(SOON, |p| async move { p.status().await })
@@ -255,7 +273,7 @@ impl Services {
         F: Future<Output = zbus::Result<T>>,
     {
         let proxy = self.profile().await?;
-        within(patience, call(proxy), "looks after your profile").await
+        within(patience, call(proxy), PROFILE).await
     }
 
     async fn ask_folders<T, F>(&self, call: impl FnOnce(FoldersProxy<'static>) -> F) -> Said<T>
@@ -457,6 +475,23 @@ async fn within<T>(
     }
 }
 
+/// The answer to a call, or `None` after `patience`. The call goes on then, and `late` gets its answer. Waiting for a message
+/// costs nothing, and asking again and again would.
+async fn in_time_or_late<T: Send + 'static>(
+    patience: Duration,
+    call: impl Future<Output = T> + Send + 'static,
+    late: impl FnOnce(T) + Send + 'static,
+) -> Option<T> {
+    let mut call = Box::pin(call);
+    match tokio::time::timeout(patience, &mut call).await {
+        Ok(answer) => Some(answer),
+        Err(_) => {
+            tokio::spawn(async move { late(call.await) });
+            None
+        }
+    }
+}
+
 /// What a service says, or what its silence means. `does` completes "the part of Doma that …".
 fn say(error: zbus::Error, does: &str) -> String {
     let gone = || format!("the part of Doma that {does} isn't running");
@@ -594,5 +629,32 @@ impl FileManager {
 
     fn show_item_properties(&self, files: Vec<String>, _startup: String) {
         let _ = self.0.send(Call::Show(files));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_late_answer_still_arrives() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let quick = in_time_or_late(SOON, async { 1 }, |_| panic!("it wasn't late")).await;
+            assert_eq!(quick, Some(1));
+            let (service, answer) = tokio::sync::oneshot::channel::<u8>();
+            let (late, heard) = tokio::sync::oneshot::channel();
+            let call = async move { answer.await.unwrap() };
+            let first = in_time_or_late(Duration::from_millis(1), call, move |answer| {
+                late.send(answer).unwrap();
+            });
+            assert_eq!(first.await, None);
+            service.send(2).unwrap();
+            let heard = tokio::time::timeout(SOON, heard).await;
+            assert_eq!(heard.unwrap().unwrap(), 2);
+        });
     }
 }

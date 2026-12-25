@@ -95,6 +95,12 @@ impl World for RealWorld {
 
     fn send(&self, ask: Ask, cx: &mut Cx<Msg>) {
         let services = self.services.clone();
+        if ask == Ask::Setup {
+            let sender = cx.sender();
+            let late = move |news| sender.send(Msg::News(news));
+            cx.spawn(async move { Msg::Ended(Some(services.setup(late).await)) });
+            return;
+        }
         cx.spawn(async move { Msg::Ended(services.answer(ask).await) });
     }
 
