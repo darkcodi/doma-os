@@ -1,6 +1,6 @@
 # Contributing
 
-**The owner has approved [the design](../design/README.md), and Doma is being built.** The [roadmap](ROADMAP.md) says what comes when. Doma is released under the [MIT License](../LICENSE), and contributions come under the same license.
+**The owner has approved [the design](../design/README.md), and Doma is being built.** [Status](STATUS.md) says what works and what is missing. Doma is released under the [MIT License](../LICENSE), and contributions come under the same license.
 
 ## What helps now
 
@@ -14,7 +14,7 @@ Support for other desktops, for apps that need one of them, or for other distrib
 
 ## Settling a decision
 
-1. Write down what you tried and what happened. Once there is code, a small working trial beats an argument.
+1. Write down what you tried and what happened. A small working trial beats an argument.
 2. Once the owner has agreed, move the question from **Open** to **Settled** in [Decisions](DECISIONS.md), with the reason if it isn't obvious.
 3. Update the pages that call it proposed.
 
@@ -25,7 +25,7 @@ Support for other desktops, for apps that need one of them, or for other distrib
 - Say what Doma does, in short sentences. Mark anything not agreed yet as proposed, and list it in [Decisions](DECISIONS.md).
 - If you change what the README promises, check that the [roadmap](ROADMAP.md#where-each-promise-is-kept) still has a milestone and a test for it.
 
-## Once there is code
+## Changing the code
 
 [Development](DEVELOPMENT.md) describes the way from a failing case to a commit, and [Testing](TESTING.md) which test to write. Four rules apply to every change:
 
