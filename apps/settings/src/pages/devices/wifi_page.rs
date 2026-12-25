@@ -88,10 +88,25 @@ impl WifiPage {
                     Ask::Connect {
                         ticket,
                         network: id,
+                        user,
                         password,
                     } => {
                         let password = password.as_ref().map(|password| password.reveal());
-                        (ticket, network.join(&id, password).await)
+                        let done = match (user, password) {
+                            (Some(user), Some(password)) => {
+                                network.join_account(&id, &user, password).await
+                            }
+                            _ => network.join(&id, password).await,
+                        };
+                        (ticket, done)
+                    }
+                    Ask::ConnectHidden {
+                        ticket,
+                        name,
+                        password,
+                    } => {
+                        let password = password.as_ref().map(|password| password.reveal());
+                        (ticket, network.join_hidden(&name, password).await)
                     }
                     Ask::Disconnect {
                         ticket,

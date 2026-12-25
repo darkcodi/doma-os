@@ -112,8 +112,7 @@ pub enum Security {
     /// Anybody can join.
     Open,
     Password,
-    /// Every person has a name and a password of their own, as at a university. Doma can use such a network once it is set up,
-    /// but can't set it up.
+    /// Every person has a name and a password of their own, as at a university. See [`Network::join_account`].
     Login,
 }
 
@@ -153,6 +152,10 @@ pub trait Network: Send + Sync {
     /// wrong now. [`Error::WrongPassword`](crate::Error::WrongPassword) means: ask for it, then call this again. A new network
     /// that couldn't be joined isn't remembered.
     async fn join(&self, id: &str, password: Option<&str>) -> Result<()>;
+
+    /// Joins a network where every person has an account, the way most of them work: PEAP with MSCHAPv2. Nobody tells this
+    /// computer which certificate is the right one, so it can't tell the network from a copy of it.
+    async fn join_account(&self, id: &str, user: &str, password: &str) -> Result<()>;
 
     /// Joins a network that doesn't tell its name.
     async fn join_hidden(&self, name: &str, password: Option<&str>) -> Result<()>;

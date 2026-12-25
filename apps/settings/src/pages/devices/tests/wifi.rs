@@ -97,6 +97,7 @@ impl System {
                 Ask::Look(_) => "look",
                 Ask::Switch { .. } => "switch",
                 Ask::Connect { .. } => "connect",
+                Ask::ConnectHidden { .. } => "connect-hidden",
                 Ask::Disconnect { .. } => "disconnect",
                 Ask::Forget { .. } => "forget",
                 Ask::Encrypt { .. } => "encrypt",
@@ -171,6 +172,20 @@ impl System {
                 network.link = connected();
                 network.saved = true;
             }
+            Ask::ConnectHidden { name, password, .. } => {
+                let given = password.map(|password| password.reveal().to_owned());
+                if self.right.get(&name) != given.as_ref() {
+                    return Err(wrong());
+                }
+                for other in &mut self.seen.networks {
+                    other.link = Link::None;
+                }
+                let mut found = network(&name, 2, Lock::Password);
+                found.id = format!("password:{name}");
+                found.link = connected();
+                found.saved = true;
+                self.seen.networks.push(found);
+            }
             Ask::Disconnect { network, .. } => self.network(&network).link = Link::None,
             Ask::Forget { network, .. } => {
                 let name = self.network(&network).name.clone();
@@ -228,6 +243,7 @@ fn ticket(ask: &Ask) -> Ticket {
         Ask::Look(ticket)
         | Ask::Switch { ticket, .. }
         | Ask::Connect { ticket, .. }
+        | Ask::ConnectHidden { ticket, .. }
         | Ask::Disconnect { ticket, .. }
         | Ask::Forget { ticket, .. }
         | Ask::Encrypt { ticket, .. } => *ticket,
@@ -661,17 +677,48 @@ fn saved_networks_out_of_range_come_last_and_can_be_forgotten() {
 }
 
 #[test]
-fn networks_that_want_a_user_name_are_left_alone() {
+fn networks_that_want_a_user_name_ask_for_it() {
     let mut system = System::new();
     system
         .seen
         .networks
         .push(network("eduroam", 3, Lock::Account));
+    system.right.insert("eduroam".into(), "analytical".into());
     let mut page = page(&mut system);
     pick(&mut page, "eduroam");
     assert_eq!(status(&page, "eduroam"), "Needs a user name");
+    page.type_password(Password::new("analytical"));
     assert_eq!(buttons(&page), [(CONNECT, "Connect", false)]);
     assert_eq!(page.connect(), []);
+    page.type_user("ada");
+    let asks = page.connect();
+    assert!(matches!(&asks[..], [Ask::Connect { user: Some(user), .. }] if user == "ada"));
+    system.hear(&mut page, asks);
+    assert_eq!(status(&page, "eduroam"), "Connected");
+    assert_eq!(page.details().unwrap().include, None);
+}
+
+#[test]
+fn a_network_that_hides_its_name_is_joined_by_typing_it() {
+    let mut system = System::new();
+    system.right.insert("Attic".into(), "correct horse".into());
+    let mut page = page(&mut system);
+    page.toggle_hidden();
+    assert!(!page.offers_hidden());
+    assert_eq!(page.connect(), []);
+    page.type_name("Attic");
+    page.type_password(Password::new("battery staple"));
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    let details = page.details().unwrap();
+    assert_eq!(details.name.as_deref(), Some("Attic"));
+    assert!(details.trouble.is_some() && page.trouble().is_none());
+    page.type_password(Password::new("correct horse"));
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    assert_eq!(status(&page, "Attic"), "Connected");
+    assert_eq!(page.details().unwrap().title, "Attic");
+    assert!(page.offers_hidden());
 }
 
 #[test]

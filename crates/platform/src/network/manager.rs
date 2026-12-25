@@ -536,6 +536,7 @@ impl NetworkManager {
         &self,
         target: &Target,
         password: Option<&str>,
+        account: Option<(&str, &str)>,
         hidden: bool,
         name: &str,
     ) -> Result<()> {
@@ -554,6 +555,16 @@ impl NetworkManager {
             HashMap::from([("connection", connection), ("802-11-wireless", wifi)]);
         if let Some(keys) = target.keys {
             settings.insert("802-11-wireless-security", secrets(keys, password));
+        }
+        if let Some((user, password)) = account {
+            let account = HashMap::from([
+                ("eap", Variant::from(vec!["peap"])),
+                ("phase2-auth", "mschapv2".into()),
+                ("identity", user.into()),
+                ("password", password.into()),
+                ("password-flags", 0u32.into()),
+            ]);
+            settings.insert("802-1x", account);
         }
         let doing = format!("join {name}");
         let mut progress = self.progress().await?;
@@ -760,8 +771,26 @@ impl Network for NetworkManager {
                 }
                 _ => {}
             }
-            self.join_new(&target, password, false, &name).await?;
+            self.join_new(&target, password, None, false, &name).await?;
         }
+        self.shows(|state| state.link(id) == Link::On).await;
+        Ok(())
+    }
+
+    async fn join_account(&self, id: &str, user: &str, password: &str) -> Result<()> {
+        let target = target(&self.following.mirror(), id).ok_or_else(|| self.unknown(id))?;
+        let name = shown(&target.ssid);
+        check_account(&name, target.security, user, password)?;
+        // The old account would stay beside the new one, and nobody could say which one is used.
+        for saved in self.saved(id) {
+            let doing = format!("join {name}");
+            let _: () = self
+                .client
+                .ask(&saved, SAVED, "Delete", &(), &doing)
+                .await?;
+        }
+        self.join_new(&target, None, Some((user, password)), false, &name)
+            .await?;
         self.shows(|state| state.link(id) == Link::On).await;
         Ok(())
     }
@@ -777,7 +806,7 @@ impl Network for NetworkManager {
             keys: password.map(|_| "wpa-psk"),
             ..Target::default()
         };
-        self.join_new(&target, password, true, &shown(name.as_bytes()))
+        self.join_new(&target, password, None, true, &shown(name.as_bytes()))
             .await?;
         let security = match password {
             Some(_) => Security::Password,
@@ -901,9 +930,25 @@ pub(super) fn needs_password(name: &str) -> Error {
 }
 
 pub(super) fn login(name: &str) -> Error {
-    Error::Refused(format!(
-        "{name} wants a user name of your own. Doma can't set up such a network yet."
-    ))
+    Error::Refused(format!("{name} wants your user name as well."))
+}
+
+/// Refuses an account that can't work, before anybody waits for it.
+pub(super) fn check_account(
+    name: &str,
+    security: Option<Security>,
+    user: &str,
+    password: &str,
+) -> Result<()> {
+    if security != Some(Security::Login) {
+        return Err(Error::Refused(format!("{name} has no user names.")));
+    }
+    match user.is_empty() || password.is_empty() {
+        true => Err(Error::WrongPassword(format!(
+            "{name} needs your user name and your password."
+        ))),
+        false => Ok(()),
+    }
 }
 
 pub(super) fn check_name(name: &str) -> Result<()> {

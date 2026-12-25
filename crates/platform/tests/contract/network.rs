@@ -37,7 +37,7 @@ contract!(
     replaces_a_password_that_became_wrong,
     forgets_a_network,
     joins_a_network_that_hides_its_name,
-    cannot_set_up_a_network_with_personal_logins,
+    joins_a_network_with_personal_logins,
     follows_the_cable,
     turns_wifi_off_and_on,
     says_when_a_switch_has_turned_wifi_off,
@@ -263,7 +263,7 @@ async fn joins_a_network_that_hides_its_name(world: &dyn World) {
     assert!(matches!(absent, Err(Error::NotFound(_))), "{absent:?}");
 }
 
-async fn cannot_set_up_a_network_with_personal_logins(world: &dyn World) {
+async fn joins_a_network_with_personal_logins(world: &dyn World) {
     let mut state = world.network().state();
     world.router("Campus", Security::Login, None, 3).await;
     until(&mut state, |s| s.network("login:Campus").is_some()).await;
@@ -271,7 +271,15 @@ async fn cannot_set_up_a_network_with_personal_logins(world: &dyn World) {
         let answer = world.network().join("login:Campus", password).await;
         assert!(matches!(answer, Err(Error::Refused(_))), "{answer:?}");
     }
+    let nobody = world.network().join_account("login:Campus", "", "x").await;
+    assert!(matches!(nobody, Err(Error::WrongPassword(_))), "{nobody:?}");
     assert_eq!(world.calls(), 0);
+    let join = world
+        .network()
+        .join_account("login:Campus", "ada", "analytical");
+    join.await.unwrap();
+    until(&mut state, |s| s.link("login:Campus") == Link::On).await;
+    assert!(state.borrow().network("login:Campus").unwrap().saved);
 }
 
 async fn follows_the_cable(world: &dyn World) {

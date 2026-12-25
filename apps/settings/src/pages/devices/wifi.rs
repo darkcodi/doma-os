@@ -11,6 +11,11 @@ use super::{Body, Button, Failure, Known, Password, Radio, Switch, Ticket};
 pub const ON: &str = "settings.wifi.on";
 pub const NETWORKS: &str = "settings.wifi.networks";
 pub const PASSWORD: &str = "settings.wifi.password";
+/// For a network where everybody has an account.
+pub const USER: &str = "settings.wifi.user";
+/// Opens the box for a network that doesn't tell its name, and closes it.
+pub const HIDDEN: &str = "settings.wifi.hidden";
+pub const NAME: &str = "settings.wifi.name";
 pub const INCLUDE: &str = "settings.wifi.password-in-repo";
 pub const CONNECT: &str = "settings.wifi.connect";
 /// Also ends an attempt to connect.
@@ -79,6 +84,14 @@ pub enum Ask {
     Connect {
         ticket: Ticket,
         network: String,
+        /// Together with a password, for a network with accounts.
+        user: Option<String>,
+        password: Option<Password>,
+    },
+    /// One that doesn't tell its name.
+    ConnectHidden {
+        ticket: Ticket,
+        name: String,
         password: Option<Password>,
     },
     Disconnect {
@@ -129,6 +142,10 @@ pub struct Details {
     /// A label and what it says.
     pub facts: Vec<(&'static str, String)>,
     pub text: Option<&'static str>,
+    /// What is in the field for the name, if there is one.
+    pub name: Option<String>,
+    /// What is in the field for the user name, if there is one.
+    pub user: Option<String>,
     pub password: bool,
     pub include: Option<Switch>,
     pub trouble: Option<String>,
@@ -157,6 +174,9 @@ pub struct Wifi {
     order: Vec<String>,
     /// What the person picked. Until then, the connected network is selected.
     picked: Option<String>,
+    /// The name of a network that doesn't tell it, as far as it is typed.
+    hidden: Option<String>,
+    user: String,
     password: Password,
     /// The saved password of this network doesn't work any more.
     retype: Option<String>,
@@ -174,12 +194,19 @@ pub struct Wifi {
     tickets: Tickets,
 }
 
+/// A user name and a password have to be typed first.
+fn needs_account(network: &Network) -> bool {
+    network.lock == Lock::Account && !network.saved
+}
+
 impl Wifi {
     pub fn new(saved: Saved) -> Self {
         Wifi {
             known: Known::NotYet,
             order: Vec::new(),
             picked: saved.selected,
+            hidden: None,
+            user: String::new(),
             password: Password::default(),
             retype: None,
             switch: None,
@@ -210,6 +237,7 @@ impl Wifi {
     /// The page isn't on screen any more. A password that was only half typed is gone.
     pub fn leave(&mut self) {
         self.password = Password::default();
+        self.user.clear();
         if self.doing.is_none() {
             self.trouble = None;
         }
@@ -239,12 +267,16 @@ impl Wifi {
         let Some(id) = self.order.get(row).cloned() else {
             return;
         };
+        if self.hidden.take().is_some() {
+            self.password = Password::default();
+        }
         if self.selected().is_some_and(|network| network.id == id) {
             self.picked = Some(id);
             return;
         }
         self.picked = Some(id);
         self.password = Password::default();
+        self.user.clear();
         self.retype = None;
         if self.doing.is_none() {
             self.trouble = None;
@@ -263,6 +295,31 @@ impl Wifi {
         row.is_some()
     }
 
+    /// **Hidden network…** opens the box for one, and closes it.
+    pub fn toggle_hidden(&mut self) {
+        self.hidden = match self.hidden {
+            None => Some(String::new()),
+            Some(_) => None,
+        };
+        self.password = Password::default();
+        if self.doing.is_none() {
+            self.trouble = None;
+        }
+    }
+
+    pub fn type_name(&mut self, name: &str) {
+        if let Some(hidden) = &mut self.hidden {
+            *hidden = name.to_owned();
+            self.trouble = None;
+        }
+    }
+
+    pub fn type_user(&mut self, user: &str) {
+        self.picked = self.selected().map(|network| network.id.clone());
+        self.user = user.to_owned();
+        self.trouble = None;
+    }
+
     pub fn type_password(&mut self, password: Password) {
         // From now on the page stays with this network, whatever connects meanwhile.
         self.picked = self.selected().map(|network| network.id.clone());
@@ -276,6 +333,21 @@ impl Wifi {
 
     /// **Connect**, `Return` in the password field, or a double click on a network.
     pub fn connect(&mut self) -> Vec<Ask> {
+        if let Some(name) = self.hidden.clone() {
+            let id = self.hidden_id(&name);
+            if name.is_empty() || !self.is_on() || self.doing_with(&id).is_some() {
+                return Vec::new();
+            }
+            self.trouble = None;
+            let password = (!self.password.is_empty()).then(|| self.password.clone());
+            self.typed = password.is_some();
+            let ticket = self.start(&id, Doing::Connect);
+            return vec![Ask::ConnectHidden {
+                ticket,
+                name,
+                password,
+            }];
+        }
         let Some(network) = self.selected().cloned() else {
             return Vec::new();
         };
@@ -283,8 +355,9 @@ impl Wifi {
         if !self.is_on() || !network.in_range || busy || network.link != Link::None {
             return Vec::new();
         }
-        let password = match self.needs_password(&network) {
-            false if network.lock == Lock::Account && !network.saved => return Vec::new(),
+        let user = needs_account(&network).then(|| self.user.clone());
+        let password = match user.is_some() || self.needs_password(&network) {
+            _ if user.as_ref().is_some_and(String::is_empty) => return Vec::new(),
             false => None,
             true if self.password.is_empty() => return Vec::new(),
             true => Some(self.password.clone()),
@@ -296,6 +369,7 @@ impl Wifi {
         vec![Ask::Connect {
             ticket,
             network: network.id,
+            user,
             password,
         }]
     }
@@ -491,6 +565,11 @@ impl Wifi {
         }
     }
 
+    /// Whether **Hidden network…** is there. The box it opens has its own button to close it.
+    pub fn offers_hidden(&self) -> bool {
+        self.is_on() && self.hidden.is_none()
+    }
+
     /// Whether the list is only a memory, because Wi-Fi is off.
     pub fn is_dimmed(&self) -> bool {
         !self.is_on()
@@ -540,6 +619,9 @@ impl Wifi {
     /// Something that went wrong and isn't about the selected network.
     pub fn trouble(&self) -> Option<&str> {
         let (network, text) = self.trouble.as_ref()?;
+        if self.hidden.is_some() && self.hidden_trouble().is_some() {
+            return None;
+        }
         let shown = self.selected().map(|network| &network.id);
         (network.is_none() || network.as_ref() != shown).then_some(text)
     }
@@ -547,6 +629,25 @@ impl Wifi {
     pub fn details(&self) -> Option<Details> {
         if !matches!(self.known.seen()?.radio, Radio::On | Radio::Off) {
             return None;
+        }
+        if let Some(name) = &self.hidden {
+            let doing = self.doing_with(&self.hidden_id(name)).is_some();
+            let can = self.is_on() && !name.is_empty() && !doing;
+            return Some(Details {
+                title: "Hidden network".into(),
+                text: Some(match doing {
+                    true => "Connecting…",
+                    false => "Type its name exactly. An open network has no password.",
+                }),
+                name: Some(name.clone()),
+                password: true,
+                trouble: self.hidden_trouble().map(str::to_owned),
+                buttons: vec![
+                    Button::new(HIDDEN, "Cancel"),
+                    Button::new(CONNECT, "Connect").default().when(can),
+                ],
+                ..Details::default()
+            });
         }
         let network = self.selected()?;
         let on = self.is_on();
@@ -601,6 +702,16 @@ impl Wifi {
                 .push(connect.when(can_connect && !self.password.is_empty()));
             return Some(details);
         }
+        if needs_account(network) {
+            details.user = Some(self.user.clone());
+            details.password = true;
+            details.text = Some(
+                "Settings can't check that this network is the real one. A copy of it could learn your password.",
+            );
+            let typed = !self.user.is_empty() && !self.password.is_empty();
+            details.buttons.push(connect.when(can_connect && typed));
+            return Some(details);
+        }
         // Without a radio, nobody knows what is in range.
         let near = network.in_range || !on;
         details.text = Some(match (network.lock, network.saved, near) {
@@ -608,11 +719,8 @@ impl Wifi {
             (Lock::Open, _, false) => "An open network. It is out of range.",
             (Lock::Password, _, true) => "The password is saved.",
             (Lock::Password, _, false) => "The password is saved. The network is out of range.",
-            (Lock::Account, true, true) => "The sign-in is saved.",
-            (Lock::Account, true, false) => "The sign-in is saved. The network is out of range.",
-            (Lock::Account, false, _) => {
-                "This network asks for a user name as well, and Settings can't sign in to it yet."
-            }
+            (Lock::Account, _, true) => "The sign-in is saved.",
+            (Lock::Account, _, false) => "The sign-in is saved. The network is out of range.",
         });
         details.include = self.include_switch(network);
         if network.saved {
@@ -663,6 +771,22 @@ impl Wifi {
         ticket
     }
 
+    /// How the system calls the hidden network with this name.
+    fn hidden_id(&self, name: &str) -> String {
+        let kind = if self.password.is_empty() {
+            "open"
+        } else {
+            "password"
+        };
+        format!("{kind}:{name}")
+    }
+
+    fn hidden_trouble(&self) -> Option<&str> {
+        let (network, text) = self.trouble.as_ref()?;
+        let id = self.hidden_id(self.hidden.as_ref()?);
+        (*network == Some(id)).then_some(text)
+    }
+
     fn needs_password(&self, network: &Network) -> bool {
         network.lock == Lock::Password
             && (!network.saved || self.retype.as_ref() == Some(&network.id))
@@ -701,7 +825,16 @@ impl Wifi {
         self.doing = None;
         self.retype = None;
         self.trouble = None;
+        if self
+            .hidden
+            .as_ref()
+            .is_some_and(|name| self.hidden_id(name) == id)
+        {
+            self.hidden = None;
+            self.picked = Some(id.clone());
+        }
         self.password = Password::default();
+        self.user.clear();
         if let Some(network) = self.network_mut(&id) {
             network.saved = true;
             if network.link == Link::None {

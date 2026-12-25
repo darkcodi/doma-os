@@ -3,6 +3,7 @@
 use doma_toolkit::{
     Event, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx, What, button, check_box,
     column, form, glyph, group, label, line, paragraph, password_field, row, switch, text,
+    text_field,
 };
 
 use super::{foot, inner_gap, instead};
@@ -31,6 +32,9 @@ pub(crate) fn view(page: &WifiPage, cx: &ViewCx) -> View {
     let content = [
         Some(switch(wifi::ON, "Wi-Fi", on.on).enabled(on.enabled)),
         Some(networks),
+        model
+            .offers_hidden()
+            .then(|| row([button(wifi::HIDDEN, "Hidden network…")])),
         trouble.map(|text| warning(wifi::TROUBLE, text)),
         model.details().map(|details| box_of(details, model, cx)),
     ];
@@ -48,8 +52,18 @@ fn box_of(details: Details, model: &Wifi, cx: &ViewCx) -> View {
         .text
         .map(|words| paragraph(words).id("settings.wifi.about").role(Kit::Label));
     let password = details.password.then(|| {
-        let field = password_field(wifi::PASSWORD, model.password().reveal());
-        form([line("Password", field.width(PASSWORD))])
+        let field = |id, value: &str| text_field(id, value).width(PASSWORD);
+        let password = password_field(wifi::PASSWORD, model.password().reveal());
+        let lines = [
+            details
+                .name
+                .map(|name| line("Name", field(wifi::NAME, &name))),
+            details
+                .user
+                .map(|user| line("User name", field(wifi::USER, &user))),
+            Some(line("Password", password.width(PASSWORD))),
+        ];
+        form(lines.into_iter().flatten())
     });
     let include = details.include.map(|include| {
         let words = "Include the password in my repository, always encrypted";
@@ -96,7 +110,11 @@ pub(crate) fn event(page: &mut WifiPage, event: &Event, cx: &mut Cx<Msg>) {
             page.model.select(*row);
             let wants_password = page.model.details().is_some_and(|details| details.password);
             if wants_password && page.model.password().is_empty() {
-                cx.focus(wifi::PASSWORD);
+                let user = page
+                    .model
+                    .details()
+                    .is_some_and(|details| details.user.is_some());
+                cx.focus(if user { wifi::USER } else { wifi::PASSWORD });
             } else {
                 page.act(cx, Wifi::connect);
             }
@@ -104,7 +122,16 @@ pub(crate) fn event(page: &mut WifiPage, event: &Event, cx: &mut Cx<Msg>) {
         (wifi::PASSWORD, What::Change(Value::Text(text))) => {
             page.model.type_password(Password::new(text.as_str()));
         }
-        (wifi::PASSWORD, What::Submit) | (wifi::CONNECT, What::Activate) => {
+        (wifi::NAME, What::Change(Value::Text(name))) => page.model.type_name(name),
+        (wifi::USER, What::Change(Value::Text(user))) => page.model.type_user(user),
+        (wifi::HIDDEN, What::Activate) => {
+            page.model.toggle_hidden();
+            if !page.model.offers_hidden() {
+                cx.focus(wifi::NAME);
+            }
+        }
+        (wifi::PASSWORD | wifi::NAME | wifi::USER, What::Submit)
+        | (wifi::CONNECT, What::Activate) => {
             page.act(cx, Wifi::connect);
         }
         (wifi::INCLUDE, What::Change(Value::Bool(on))) => page.act(cx, |wifi| wifi.include(*on)),

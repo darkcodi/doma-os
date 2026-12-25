@@ -1,6 +1,6 @@
 //! Networks that exist only in memory.
 
-use super::manager::{blocked, check_name, login, needs_password};
+use super::manager::{blocked, check_account, check_name, login, needs_password};
 use super::{
     Details, Link, Network, NetworkState, Online, Security, Through, Wifi, WifiNetwork, Wired,
     check_password, id, shown, sort,
@@ -367,6 +367,18 @@ impl Network for FakeNetwork {
             }
         }
         self.enter(id, &network.name, password).await
+    }
+
+    async fn join_account(&self, id: &str, user: &str, password: &str) -> Result<()> {
+        self.ready()?;
+        self.no_wifi()?;
+        let network = self.stage.state.borrow().network(id).cloned();
+        let Some(network) = network else {
+            let name = id.split_once(':').map_or(id, |(_, name)| name);
+            return Err(Error::NotFound(format!("{name} isn't in reach.")));
+        };
+        check_account(&network.name, Some(network.security), user, password)?;
+        self.enter(id, &network.name, Some(password)).await
     }
 
     async fn join_hidden(&self, name: &str, password: Option<&str>) -> Result<()> {
