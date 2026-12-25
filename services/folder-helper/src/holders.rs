@@ -5,6 +5,7 @@
 
 use crate::disk::{self, Device, Mounts};
 use crate::job::Cancel;
+use crate::views::{Origin, Views};
 use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
 use rustix::fs::{FileType, inotify};
@@ -25,6 +26,8 @@ pub struct Target {
     /// The path of the folder, with a `/` at the end. For what has no inode in the folder: disk images that the system
     /// uses as a drive, and sockets. `None` once the copy is mounted, because the path then means the copy.
     path: Option<Vec<u8>>,
+    /// Where the folder is on its file system. For containers that have it mounted.
+    origin: Option<Origin>,
 }
 
 impl Target {
@@ -38,7 +41,14 @@ impl Target {
             inodes,
             numbers,
             path,
+            origin: None,
         }
+    }
+
+    /// Looks for containers with the folder too.
+    pub fn at(mut self, origin: Option<Origin>) -> Self {
+        self.origin = origin;
+        self
     }
 
     fn has(&self, inode: &disk::Stat) -> bool {
@@ -56,7 +66,7 @@ enum Hold {
     /// An open or mapped file. The path leads to it through `/proc`, so that its closing can be watched. The inode
     /// number is there because a program uses the same path for the next file it opens.
     File(PathBuf, u64),
-    /// It works in the folder, as a shell does after `cd`. The kernel tells nobody when that ends.
+    /// It works in the folder, as a shell does after `cd`, or has it mounted. The kernel tells nobody when that ends.
     Place,
     /// It is the program that runs. Ends with the process.
     Program,
@@ -108,6 +118,7 @@ pub fn find(target: &Target) -> io::Result<Held> {
         None => HashSet::new(),
     };
     let mut held = Held::default();
+    let mut views = target.origin.as_ref().map(Views::new);
     let me = rustix::process::getpid();
     for name in disk::names(&proc)? {
         let Some(pid) = pid_of(&name).filter(|pid| *pid != me) else {
@@ -129,6 +140,9 @@ pub fn find(target: &Target) -> io::Result<Held> {
         look.at_files(&process, "fd");
         look.at_mapped();
         look.at_threads();
+        if views.as_mut().is_some_and(|views| views.has(&process)) {
+            look.holds.insert(Hold::Place);
+        }
         let holds = look.holds.into_iter().collect();
         held.add(Some(pid), || program_name(&process), holds);
     }

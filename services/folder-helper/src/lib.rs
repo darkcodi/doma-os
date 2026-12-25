@@ -49,5 +49,6 @@ pub mod people;
 pub mod place;
 pub mod roots;
 pub mod service;
+pub mod views;
 
 pub use helper::{Helper, Places};
