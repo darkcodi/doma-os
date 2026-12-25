@@ -4,8 +4,9 @@
 //! comes out of one is made visible first: a name or command can't hide a part of itself or pretend to be another line.
 
 use crate::{
-    Activation, Difference, FileRule, Fit, FolderState, Format, Kernel, Problems, Profile, Schema,
-    Setup, Shortcut, Wallpaper, check_folder, file_rule, folder_state, setting_for,
+    Activation, ActsByItself, Difference, FileRule, Fit, FolderState, Format, Kernel, Problems,
+    Profile, Schema, Setup, Shortcut, Wallpaper, acts_by_itself, check_folder, file_rule,
+    folder_state, setting_for,
 };
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -792,7 +793,20 @@ fn files(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
                 let what = format!("{shown} is no longer encrypted in the repo");
                 Said::new(key, rank::FILE, what)
             }
-            Repo::Readable => Said::new(key, rank::FILE, format!("{shown} is in the repo{with}")),
+            Repo::Readable => {
+                let what = format!("{shown} is in the repo{with}");
+                // Somebody else's `~/.bashrc` runs commands as much as somebody else's shortcut does.
+                match acts_by_itself(path).filter(|_| before == Repo::Out) {
+                    Some(does) => {
+                        let rank = match does {
+                            ActsByItself::RunsCommands => rank::COMMAND,
+                            ActsByItself::LetsOthersIn => rank::REMOTE,
+                        };
+                        Said::new(key, rank, what).then(" and ", does.in_words())
+                    }
+                    None => Said::new(key, rank::FILE, what),
+                }
+            }
             Repo::Out if own.is_some() => {
                 Said::new(key, rank::FILE, format!("{shown} is left out of the repo"))
             }

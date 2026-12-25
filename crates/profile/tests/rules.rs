@@ -815,6 +815,43 @@ mod files_that_hold_keys {
     }
 }
 
+mod files_that_act_by_themselves {
+    use super::*;
+
+    #[test]
+    fn commands_and_doors() {
+        use ActsByItself::{LetsOthersIn, RunsCommands};
+        for (path, expected) in [
+            ("~/.bashrc", Some(RunsCommands)),
+            ("~/.profile", Some(RunsCommands)),
+            ("~/.config/systemd/user", Some(RunsCommands)),
+            ("~/.config/systemd/user/sync.service", Some(RunsCommands)),
+            ("~/.config/autostart/sync.desktop", Some(RunsCommands)),
+            (
+                "~/.local/share/applications/firefox.desktop",
+                Some(RunsCommands),
+            ),
+            ("~/.ssh/authorized_keys", Some(LetsOthersIn)),
+            // One of them can be in there.
+            ("~/", Some(RunsCommands)),
+            ("~/.config", Some(RunsCommands)),
+            ("~/.config/", Some(RunsCommands)),
+            ("~/.local/share", Some(RunsCommands)),
+            ("~/.ssh", Some(LetsOthersIn)),
+            ("~/test.txt", None),
+            ("~/.bashrc.d", None),
+            ("~/Projects/.bashrc", None),
+            ("~/.config/app/settings.toml", None),
+            ("~/.ssh/config", None),
+            ("~/.local/state", None),
+            ("~/../eve/.bashrc", None),
+            ("", None),
+        ] {
+            assert_eq!(acts_by_itself(path), expected, "{path}");
+        }
+    }
+}
+
 mod differences_in_plain_words {
     use super::*;
 
@@ -1364,6 +1401,68 @@ mod sensitive_settings {
         assert!(!candidate.sensitive);
         let fork = only(&setup(), &build("ssh://git@example.org/doma#1.1"));
         assert!(fork.sensitive);
+    }
+
+    #[test]
+    fn a_strangers_files_that_act_by_themselves_come_first() {
+        let theirs = with(
+            "[software]\napps = [\"krita\"]
+            [services]\nprinting = true
+            [files]
+            \"~/.bashrc\" = { include = true }
+            \"~/.config/systemd/user\" = { include = true }
+            \"~/.ssh/authorized_keys\" = { include = true }
+            \"~/notes.txt\" = { include = true }
+            [[shortcut]]\nkeys = \"Super+R\"\nrun = \"x\"",
+        );
+        let list = differences(&setup(), &theirs);
+        let list: Vec<_> = list
+            .iter()
+            .map(|d| (d.sensitive, d.text.as_str()))
+            .collect();
+        assert_eq!(
+            list,
+            [
+                (
+                    true,
+                    "~/.ssh/authorized_keys is in the repo and can let others sign in"
+                ),
+                (true, "Super + R runs x"),
+                (true, "~/.bashrc is in the repo and can run commands"),
+                (
+                    true,
+                    "~/.config/systemd/user is in the repo and can run commands"
+                ),
+                (false, "Krita installed"),
+                (false, "Printing on"),
+                (false, "~/notes.txt is in the repo"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_file_that_stays_behind_does_nothing() {
+        for rule in [
+            "{ include = false }",
+            // Only the owner's own computers can read it.
+            "{ include = true, encrypted = true }",
+        ] {
+            let theirs = with(&format!("[files]\n\"~/.bashrc\" = {rule}"));
+            assert!(!only(&setup(), &theirs).sensitive, "{rule}");
+        }
+        let was_there = with("[files]\n\"~/.bashrc\" = { include = true }");
+        assert!(!only(&was_there, &setup()).sensitive);
+        // It was included with its folder already.
+        let all = "[files]\n\"~/\" = { include = true }";
+        let twice = with(&format!("{all}\n\"~/.bashrc\" = {{ include = true }}"));
+        assert!(!only(&with(all), &twice).sensitive);
+        // But a folder can bring it along.
+        let whole = only(&setup(), &with(all));
+        assert_eq!(
+            whole.text,
+            "Your whole home folder is in the repo and can run commands"
+        );
+        assert!(whole.sensitive);
     }
 
     #[test]

@@ -44,6 +44,68 @@ fn privacy(rule: FileRule) -> u8 {
     }
 }
 
+/// Files that are commands, or start some: at sign-in, in every terminal, or in place of an app's own launcher.
+const RUNS: &[&str] = &[
+    "~/.profile",
+    "~/.bash_profile",
+    "~/.bash_login",
+    "~/.bash_logout",
+    "~/.bashrc",
+    "~/.zshenv",
+    "~/.zprofile",
+    "~/.zshrc",
+    "~/.zlogin",
+    "~/.zlogout",
+    "~/.config/fish",
+    "~/.config/nushell",
+    "~/.config/autostart",
+    "~/.config/environment.d",
+    "~/.config/systemd",
+    "~/.local/share/systemd",
+    "~/.local/share/dbus-1",
+    "~/.local/share/applications",
+];
+
+/// Files that say who may sign in from another computer.
+const LETS_IN: &[&str] = &["~/.ssh/authorized_keys", "~/.ssh/authorized_keys2"];
+
+/// What some files do without anybody opening them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActsByItself {
+    RunsCommands,
+    LetsOthersIn,
+}
+
+impl ActsByItself {
+    /// Follows the name of the file: "~/.bashrc can run commands".
+    pub fn in_words(self) -> &'static str {
+        match self {
+            ActsByItself::RunsCommands => "can run commands",
+            ActsByItself::LetsOthersIn => "can let others sign in",
+        }
+    }
+}
+
+/// Whether a file at this path does something without anybody opening it, such as `~/.bashrc`.
+///
+/// Such a file has the effect of a sensitive setting (docs/SECURITY.md), so a review has to show it like one. A folder
+/// counts if one of these files can be in it. Only the name decides, whether or not there is such a file.
+pub fn acts_by_itself(path: &str) -> Option<ActsByItself> {
+    let path = names(path)?;
+    let is_one = |places: &[&str]| {
+        places.iter().any(|place| {
+            is_in(&path, place) || parts(place).is_ok_and(|place| place.starts_with(&path))
+        })
+    };
+    if is_one(RUNS) {
+        Some(ActsByItself::RunsCommands)
+    } else if is_one(LETS_IN) {
+        Some(ActsByItself::LetsOthersIn)
+    } else {
+        None
+    }
+}
+
 /// Whether a file looks like it holds keys or passwords, by name and first bytes, and why in plain words.
 ///
 /// `head` may be empty when nobody has read the file yet, or when `path` is a folder. The answer is a full sentence. It
