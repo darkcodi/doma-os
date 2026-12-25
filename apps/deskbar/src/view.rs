@@ -78,6 +78,8 @@ impl Shown<'_> {
         button.control = Some(std::rc::Rc::new(Knob {
             // The menu begins right below the line under the button.
             menu: Some(1.0),
+            // A shortcut leads here.
+            by_key: self.model.is_by_key(),
             ..Knob::default()
         }));
         button
@@ -155,7 +157,7 @@ impl Shown<'_> {
             Knob {
                 menu: (!popup).then_some(BELOW_TRAY),
                 wheel: popup,
-                middle: false,
+                ..Knob::default()
             },
         )
         .rigid()
@@ -193,6 +195,7 @@ impl Shown<'_> {
                 menu: item.only_menu.then_some(BELOW_TRAY),
                 wheel: true,
                 middle: true,
+                by_key: false,
             },
         )
         .rigid()
@@ -527,7 +530,12 @@ impl Shown<'_> {
                 open,
             } => {
                 let view = self.message(entry, text, when, *new, *open, hot, cx);
-                usable(view, Kit::MenuItem).expanded(*open)
+                let value = match (open, new) {
+                    (true, _) => "open",
+                    (_, true) => "new",
+                    _ => "seen",
+                };
+                usable(view, Kit::MenuItem).expanded(*open).value(value)
             }
         }
     }

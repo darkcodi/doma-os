@@ -575,6 +575,7 @@ fn a_shortcut_leads_to_the_deskbar_and_back() {
     desk.hear(News::Called);
     assert_eq!(keyboard(&desk), BarKeyboard::Exclusive);
     assert_eq!(focused(&desk.app.tree()), ["deskbar.menu"]);
+    desk.save("by-key");
     desk.app.press("Tab");
     assert_eq!(focused(&desk.app.tree()), ["tray.wifi"]);
     desk.app.press("Escape");

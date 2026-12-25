@@ -1,0 +1,67 @@
+# Nothing disappears by surprise: a long message can be read to its end, in the list and on the screen, and a click on one that
+# leads nowhere takes nothing away.
+schema = 1
+title = "A long message can be read to its end"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "notify-send -t 1500 Attic \"$(printf 'The backup of Home is done. %.0s' {1..16})The code is 4711.\""]
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.missed" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "deskbar", id = "deskbar.missed" }
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.missed.1" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "deskbar", id = "deskbar.missed.1" }
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.missed.1" }
+until = { value = "open" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Delete"
+
+[[expect]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.missed" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[expect]]
+do = "run"
+command = ["bash", "-c", "notify-send -t 0 Backup \"$(printf 'The backup of Home is done. %.0s' {1..16})\""]
+
+[[expect]]
+do = "wait"
+target = { window = "notifications.2", id = "notifications.more.2" }
+timeout-ms = 20000
+
+[[expect]]
+do = "click"
+target = { window = "notifications.2", id = "notifications.item.2" }
+
+[[expect]]
+do = "wait"
+target = { window = "notifications.2", id = "notifications.more.2" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { window = "notifications.2", id = "notifications.item.2" }
+timeout-ms = 10000

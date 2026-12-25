@@ -1,0 +1,111 @@
+# A shortcut leads to the Deskbar, and from there everything works with keys: also the buttons of a notification that is still on
+# the screen, where only a pointer gets to it.
+schema = 1
+title = "The Deskbar and a notification work without a pointer"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.menu" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "notify-send -t 0 -A reply=Reply 'Ben Okafor' 'The boats are in.' > ~/answer"]
+
+[[step]]
+do = "wait"
+target = { role = "button", name = "Reply" }
+timeout-ms = 20000
+
+# What the shortcut does.
+[[step]]
+do = "run"
+command = [
+  "busctl", "--user", "call", "os.doma.App.deskbar", "/os/doma/App/deskbar",
+  "org.freedesktop.Application", "Activate", "a{sv}", "0",
+]
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.menu" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.missed" }
+timeout-ms = 10000
+
+# To the notifications, which are behind the clock.
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.missed" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "deskbar.missed.1.action.reply" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "file"
+path = "~/answer"
+contains = "reply"
+timeout-ms = 20000
+
+# The keyboard goes back, so the shortcut finds the Deskbar without it.
+[[expect]]
+do = "wait"
+target = { id = "notifications.item.1" }
+until = { gone = true }
+timeout-ms = 10000

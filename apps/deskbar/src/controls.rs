@@ -19,6 +19,8 @@ pub struct Knob {
     pub wheel: bool,
     /// Tells the app about the middle button.
     pub middle: bool,
+    /// Shows that it has the keyboard, however it got it. Usually only `Tab` makes that visible.
+    pub by_key: bool,
 }
 
 impl Knob {
@@ -39,6 +41,10 @@ impl Control for Knob {
     /// The Deskbar ends at the edge of the display, so the ring has to be inside.
     fn has_focus_ring(&self) -> bool {
         false
+    }
+
+    fn always_shows_focus(&self) -> bool {
+        self.by_key
     }
 
     fn draw_over(&self, cx: &mut DrawCx) {
