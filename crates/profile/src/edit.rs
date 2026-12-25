@@ -38,7 +38,8 @@ pub struct Edited {
     /// Entries for files below the one whose switches changed. They keep their own switches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub below: Vec<String>,
-    /// What a move took out of a folder that was encrypted or left out, and into one that goes along as it is.
+    /// What a move took out of a folder that was encrypted or left out, and into one that goes along as it is. Also what
+    /// goes along only because of an entry that was there under the new name before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub now_readable: Vec<String>,
 }
@@ -1435,49 +1436,116 @@ impl Profile {
             ));
         }
         let layers = [vec![Layer::Shared], self.own()].concat();
-        let is_open = |rules: &BTreeMap<String, FileRule>, path: &str| {
-            file_rule(rules, path).map(|(_, rule)| rule.include && !rule.encrypted)
-        };
-        let mut closed = Vec::new();
+        let mut before = Vec::new();
         for layer in &layers {
-            closed.push(is_open(&self.switches(layer)?, from) == Some(false));
+            before.push(self.switches(layer)?);
         }
-        for key in ["files", "keep.folders"] {
-            let entry = entry(key)?;
-            for layer in &layers {
-                let new_name = |id: &str| {
-                    let rest = id.strip_prefix(from)?;
-                    (rest.is_empty() || rest.starts_with('/')).then(|| format!("{to}{rest}"))
+        let files = entry("files")?;
+        for (i, layer) in layers.iter().enumerate() {
+            // An entry in `doma.toml` counts on every computer.
+            let counts = match layer {
+                Layer::Shared => &before[..],
+                _ => &before[i..=i],
+            };
+            self.make_room(layer, counts, from, to)?;
+            self.follow(layer, files, from, to)?;
+            self.follow(layer, entry("keep.folders")?, from, to)?;
+        }
+
+        // Nothing gets readable without a word about it.
+        for (layer, before) in layers.iter().zip(&before) {
+            let after = self.switches(layer)?;
+            for name in after.keys().map(String::as_str).chain([to]) {
+                let Some(rest) = name_in(name, to) else {
+                    continue;
                 };
-                let moving: Vec<String> = self
-                    .items(layer, entry)?
-                    .into_iter()
-                    .filter(|item| new_name(&item.id).is_some())
-                    .map(|item| item.id)
-                    .collect();
-                for id in moving {
-                    let Some(name) = new_name(&id) else { continue };
-                    if self.find(layer, entry, &name)?.is_some() {
-                        // What was there has been replaced. A folder that is already kept needs no second rule.
-                        let gone = if key == "files" { &name } else { &id };
-                        self.drop_item(layer, entry, gone)?;
-                    }
-                    while let Some(item) = self.find(layer, entry, &id)? {
-                        self.edit(item.file, |text| {
-                            if key == "files" {
-                                text.rename(&item.path, &name)
-                            } else {
-                                text.set(&item.path, &Json::from(name.as_str()))
-                            }
-                        })?;
-                    }
+                let Some((says_so, _)) = file_rule(&after, name).filter(|(_, rule)| is_open(rule))
+                else {
+                    continue;
+                };
+                let was = file_rule(before, &format!("{from}{rest}"));
+                let opens = match was {
+                    Some((_, was)) => !is_open(&was),
+                    // An ordinary file in a folder that is included goes along like any other in it. Nobody expects that
+                    // because of an entry that was there for something else.
+                    None => name_in(&says_so, to).is_some(),
+                };
+                if opens {
+                    edited.now_readable.push(name.to_owned());
                 }
             }
         }
-        for (layer, was_closed) in layers.iter().zip(closed) {
-            let open = is_open(&self.switches(layer)?, to) == Some(true);
-            if was_closed && open && !edited.now_readable.contains(&to.to_owned()) {
-                edited.now_readable.push(to.to_owned());
+        edited.now_readable.sort();
+        edited.now_readable.dedup();
+        Ok(())
+    }
+
+    /// Before something gets a new name, decides about entries that are there under this name. They may be left over from
+    /// something that is gone, or belong to a folder that becomes one with this one. Nobody can tell from here, so of two
+    /// entries for the same file, the one that shows less counts.
+    ///
+    /// `before` are the switches of each computer that this layer counts for, before anything moved.
+    fn make_room(
+        &mut self,
+        layer: &Layer,
+        before: &[BTreeMap<String, FileRule>],
+        from: &str,
+        to: &str,
+    ) -> Result<(), Problem> {
+        let entry = entry("files")?;
+        let items = self.items(layer, entry)?;
+        for item in &items {
+            let Some(rest) = name_in(&item.id, to) else {
+                continue;
+            };
+            if name_in(&item.id, from).is_some() {
+                continue;
+            }
+            let Ok(there) = serde_json::from_value::<FileRule>(item.value.clone()) else {
+                continue;
+            };
+            let old_name = format!("{from}{rest}");
+            let was = before
+                .iter()
+                .filter_map(|rules| file_rule(rules, &old_name))
+                .map(|(_, rule)| shows(&rule))
+                .min();
+            let comes = items.iter().any(|other| other.id == old_name);
+            if was.is_some_and(|was| was < shows(&there) || comes && was == shows(&there)) {
+                self.drop_item(layer, entry, &item.id)?;
+            } else if comes {
+                self.drop_item(layer, entry, &old_name)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives the entries for something and for what is in it the new name.
+    fn follow(
+        &mut self,
+        layer: &Layer,
+        entry: &Entry,
+        from: &str,
+        to: &str,
+    ) -> Result<(), Problem> {
+        let items = self.items(layer, entry)?.into_iter().map(|item| item.id);
+        let mut moving: Vec<String> = items.filter(|id| name_in(id, from).is_some()).collect();
+        // The new name can be the one of a folder above it. Then the inner names only get free one after the other.
+        moving.sort_by_key(String::len);
+        for id in moving {
+            let Some(rest) = name_in(&id, from) else {
+                continue;
+            };
+            let name = format!("{to}{rest}");
+            if self.find(layer, entry, &name)?.is_some() {
+                // A folder that is already kept needs no second rule.
+                self.drop_item(layer, entry, &id)?;
+            }
+            while let Some(item) = self.find(layer, entry, &id)? {
+                self.edit(item.file, |text| match &entry.value {
+                    Kind::Map { .. } => text.rename(&item.path, &name),
+                    _ => text.set(&item.path, &Json::from(name.as_str())),
+                })?;
             }
         }
         Ok(())
@@ -2220,6 +2288,22 @@ fn is_below(path: &str, folder: &str) -> bool {
         && path
             .strip_prefix(folder.trim_end_matches('/'))
             .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// What follows the name of a folder in a path, such as `/a` for something in it and nothing for the folder itself.
+fn name_in<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let rest = path.strip_prefix(folder)?;
+    (rest.is_empty() || rest.starts_with('/')).then_some(rest)
+}
+
+/// Whether everybody who gets the repository can read a file.
+fn is_open(rule: &FileRule) -> bool {
+    rule.include && !rule.encrypted
+}
+
+/// How much others see of a file: nothing, that it is there, or everything.
+fn shows(rule: &FileRule) -> u8 {
+    u8::from(rule.include) + u8::from(is_open(rule))
 }
 
 /// Both switches of a file. What isn't listed is left out.

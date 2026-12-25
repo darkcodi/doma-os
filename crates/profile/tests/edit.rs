@@ -1376,13 +1376,77 @@ mod included_files {
     }
 
     #[test]
-    fn what_was_there_before_is_replaced() {
+    fn of_two_entries_for_one_name_the_one_that_shows_less_stays() {
+        const RULES: [&str; 3] = [
+            "include = false",
+            "include = true, encrypted = true",
+            "include = true",
+        ];
+        for (i, a) in RULES.iter().enumerate() {
+            for (j, b) in RULES.iter().enumerate() {
+                let mut one = Fixture::new(&[(
+                    "doma.toml",
+                    &format!("\n[files]\n\"~/a\" = {{ {a} }} # a\n\"~/b\" = {{ {b} }} # b\n"),
+                )]);
+                let edited = one.click(moved("~/a", "~/b"));
+                // The old entry can be left over, or two folders became one.
+                let less = if i <= j {
+                    format!("{a} }} # a")
+                } else {
+                    format!("{b} }} # b")
+                };
+                assert_eq!(one.shared(), format!("\n[files]\n\"~/b\" = {{ {less}\n"));
+                assert!(edited.now_readable.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn an_entry_that_is_left_over_opens_nothing() {
+        let left = "\"~/2026/bank.pdf\" = { include = true }\n";
+        let taxes = "\"~/taxes\" = { include = true, encrypted = true }\n";
+        let mut one = Fixture::new(&[("doma.toml", &format!("\n[files]\n{taxes}{left}"))]);
+        let edited = one.click(moved("~/taxes", "~/2026"));
+        assert_eq!(
+            one.shared(),
+            "\n[files]\n\"~/2026\" = { include = true, encrypted = true }\n"
+        );
+        assert!(edited.now_readable.is_empty());
+
+        // Also when only one computer encrypts it, whichever file the other entry is in.
+        for (shared, own) in [(left, taxes.to_owned()), ("", format!("{taxes}{left}"))] {
+            let shared = format!("\n[files]\n{shared}");
+            let mut two = Fixture::two(&shared, &format!("[files]\n{own}"), "");
+            two.click(moved("~/taxes", "~/2026"));
+            assert_eq!(rule(&two, "desktop", "~/2026/bank.pdf"), (true, true));
+        }
+    }
+
+    #[test]
+    fn what_an_old_entry_includes_is_reported() {
         let mut one = Fixture::new(&[(
             "doma.toml",
-            "\n[files]\n\"~/a\" = { include = true }\n\"~/b\" = { include = false }\n",
+            "\n[files]\n\"~/notes.txt\" = { include = true }\n\"~/open\" = { include = true }\n",
         )]);
-        one.click(moved("~/a", "~/b"));
-        assert_eq!(one.shared(), "\n[files]\n\"~/b\" = { include = true }\n");
+        // The name was included on purpose, and perhaps this is a new version of the file. But somebody has to say it.
+        let edited = one.apply(moved("~/private.txt", "~/notes.txt"));
+        assert_eq!(edited.now_readable, ["~/notes.txt"]);
+        // Everybody knows that an included folder is included.
+        let edited = one.apply(moved("~/private.txt", "~/open/private.txt"));
+        assert!(edited.now_readable.is_empty());
+    }
+
+    #[test]
+    fn a_folder_can_take_the_place_of_the_one_it_was_in() {
+        let mut one = Fixture::new(&[(
+            "doma.toml",
+            "\n[files]\n\"~/a/a/a\" = { include = false }\n\"~/a/a\" = { include = true }\n\"~/a/a/b\" = { include = false }\n",
+        )]);
+        one.click(moved("~/a/a", "~/a"));
+        assert_eq!(
+            one.shared(),
+            "\n[files]\n\"~/a/a\" = { include = false }\n\"~/a\" = { include = true }\n\"~/a/b\" = { include = false }\n"
+        );
     }
 
     #[test]
@@ -2131,5 +2195,70 @@ mod generated {
             fixture.click(file("~/none", None, None, All));
         }
         assert!(shared > 100 && kept > 100, "{shared} {kept}");
+    }
+    #[test]
+    fn a_move_opens_nothing_without_a_word() {
+        let mut reported = 0;
+        for seed in 0..600 {
+            let dice = &mut Dice(seed);
+            let known = &NAMES[..1 + dice.roll(2)];
+            let mut texts = vec![("doma.toml".to_owned(), format!("\n{}", switches(dice)))];
+            for name in known {
+                texts.push((format!("hosts/{name}/doma.toml"), switches(dice)));
+            }
+            let texts: Vec<(&str, &str)> = texts
+                .iter()
+                .map(|(p, t)| (p.as_str(), t.as_str()))
+                .collect();
+            let mut fixture = Fixture::new(&texts);
+            let (from, to) = (
+                *dice.pick(FILES),
+                *dice.pick(&["~/a", "~/d", "~/new", "~/ab"]),
+            );
+            if from == to
+                || to.starts_with(&format!("{from}/"))
+                || from.starts_with(&format!("{to}/"))
+            {
+                continue;
+            }
+            let files =
+                |fixture: &Fixture, name: &str| fixture.profile.setup(Some(name)).unwrap().files;
+            let before: Vec<_> = known.iter().map(|name| files(&fixture, name)).collect();
+            let edited = fixture.click(moved(from, to));
+            reported += edited.now_readable.len();
+            for (name, before) in known.iter().zip(before) {
+                let after = files(&fixture, name);
+                let show =
+                    format!("seed {seed}: {from} to {to}\n{before:?}\n{after:?}\n{edited:?}");
+                for rest in ["", "/a", "/b", "/b/c", "/b/c/d"] {
+                    let (old, new) = (format!("{from}{rest}"), format!("{to}{rest}"));
+                    let is_open = |rule: &FileRule| rule.include && !rule.encrypted;
+                    let was = file_rule(&before, &old);
+                    let Some((entry, _)) = file_rule(&after, &new).filter(|(_, now)| is_open(now))
+                    else {
+                        continue;
+                    };
+                    let known_folder = was.is_none() && !entry.starts_with(to);
+                    assert!(
+                        was.is_some_and(|(_, was)| is_open(&was))
+                            || known_folder
+                            || edited
+                                .now_readable
+                                .iter()
+                                .any(|said| *said == new || new.starts_with(&format!("{said}/"))),
+                        "{new} on {name}, {show}"
+                    );
+                }
+                // Nothing with another name changes.
+                for path in FILES {
+                    let is_in =
+                        |folder: &str| *path == folder || path.starts_with(&format!("{folder}/"));
+                    if !is_in(from) && !is_in(to) {
+                        assert_eq!(file_rule(&before, path), file_rule(&after, path), "{show}");
+                    }
+                }
+            }
+        }
+        assert!(reported > 20, "{reported}");
     }
 }
