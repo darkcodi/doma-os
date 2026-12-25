@@ -592,7 +592,7 @@ mod tests {
         Arc::new(doma_toolkit::Picture {
             width: 1,
             height: 1,
-            pixels: vec![[0, 0, 0, 255]],
+            pixels: vec![[0, 0, 0, 255]].into(),
         })
     }
 

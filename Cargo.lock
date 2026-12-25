@@ -1229,6 +1229,7 @@ name = "doma-look"
 version = "0.1.0"
 dependencies = [
  "image",
+ "memmap2",
  "resvg",
  "rustix 1.1.7",
  "serde",

@@ -94,7 +94,7 @@ mod tests {
         let apart: u32 = from_file
             .pixels
             .iter()
-            .zip(&drawn.pixels)
+            .zip(drawn.pixels.iter())
             .map(|(a, b)| far(*a, *b))
             .sum();
         assert!(apart / (218 * 136) < 48, "{}", apart / (218 * 136));

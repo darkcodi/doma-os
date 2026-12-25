@@ -1,3 +1,4 @@
+use crate::Pixels;
 use std::fmt;
 
 use resvg::tiny_skia::{Pixmap, Transform};
@@ -9,13 +10,22 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     /// Row by row: red, green, blue, opacity. The first three are multiplied with the last.
-    pub pixels: Vec<[u8; 4]>,
+    pub pixels: Pixels,
 }
 
 impl Picture {
     /// The same as bytes, four per pixel.
     pub fn bytes(&self) -> &[u8] {
         self.pixels.as_flattened()
+    }
+
+    /// The same picture, with its pixels in a file without a name instead of in the memory of this program. For one as large
+    /// as a display that is shown for hours, such as a wallpaper. It writes to the disk, so not where a window would wait.
+    pub fn on_disk(self) -> Picture {
+        Picture {
+            pixels: self.pixels.on_disk(),
+            ..self
+        }
     }
 
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
@@ -71,7 +81,7 @@ impl Drawing {
         Some(Picture {
             width,
             height,
-            pixels: pixels.to_vec(),
+            pixels: pixels.to_vec().into(),
         })
     }
 }

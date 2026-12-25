@@ -89,7 +89,7 @@ impl Viewer {
                     self.picture = Some(Arc::new(Picture {
                         width: frame.width,
                         height: frame.height,
-                        pixels: frame.rgba.as_chunks::<4>().0.to_vec(),
+                        pixels: frame.rgba.as_chunks::<4>().0.to_vec().into(),
                     }));
                     self.trouble = None;
                 }

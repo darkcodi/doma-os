@@ -64,7 +64,8 @@ impl Walls {
             let (key, order) = (window.to_owned(), wanted.clone());
             let thread = std::thread::Builder::new().name("wallpaper".into());
             let started = thread.spawn(move || {
-                let picture = draw(&order, &folder).map(Arc::new);
+                // It shows for hours, and everything on top of it is drawn with what is behind.
+                let picture = draw(&order, &folder).map(|own| Arc::new(own.on_disk()));
                 sender.send(Msg::Painted(key, order, picture));
             });
             if let Err(e) = started {

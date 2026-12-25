@@ -45,7 +45,7 @@ fn drawing(svg: &[u8]) -> Option<Picture> {
     Some(Picture {
         width: SIZE,
         height: SIZE,
-        pixels,
+        pixels: pixels.into(),
     })
 }
 

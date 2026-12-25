@@ -66,7 +66,7 @@ impl Pen {
         Picture {
             width: size.width as u32,
             height: size.height as u32,
-            pixels,
+            pixels: pixels.into(),
         }
     }
 

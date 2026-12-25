@@ -195,7 +195,7 @@ impl Image {
         Arc::new(Picture {
             width,
             height,
-            pixels: vec![color.premultiplied(); (width * height) as usize],
+            pixels: vec![color.premultiplied(); (width * height) as usize].into(),
         })
     }
 }

@@ -53,7 +53,7 @@ fn svg(bytes: &[u8]) -> Option<Picture> {
     Some(Picture {
         width: pixels.width(),
         height: pixels.height(),
-        pixels: pixels.data().as_chunks::<4>().0.to_vec(),
+        pixels: pixels.data().as_chunks::<4>().0.to_vec().into(),
     })
 }
 

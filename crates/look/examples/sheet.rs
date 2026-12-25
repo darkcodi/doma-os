@@ -45,7 +45,7 @@ impl Sheet {
             &Picture {
                 width,
                 height,
-                pixels,
+                pixels: pixels.into(),
             },
             x,
             y,

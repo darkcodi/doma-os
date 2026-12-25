@@ -175,7 +175,7 @@ fn zoom(look_of_box: &Surface, size: Size, look: &Look, scale: f32) -> Vec<Op> {
 
 /// The dots of the resize corner on the striped frame of a preview: white, as the ones on grey would vanish there.
 pub(super) fn brighter(mut picture: Picture) -> Picture {
-    for pixel in &mut picture.pixels {
+    for pixel in picture.pixels.iter_mut() {
         let alpha = pixel[3];
         for part in &mut pixel[..3] {
             *part = part.saturating_mul(3).min(alpha);

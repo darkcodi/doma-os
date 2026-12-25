@@ -96,6 +96,6 @@ pub fn resize(picture: &Picture, size: Size) -> Picture {
     Picture {
         width,
         height,
-        pixels,
+        pixels: pixels.into(),
     }
 }

@@ -119,7 +119,7 @@ impl Icons {
                 _ => Picture {
                     width: pixels,
                     height: pixels,
-                    pixels: vec![[0; 4]; (pixels * pixels) as usize],
+                    pixels: vec![[0; 4]; (pixels * pixels) as usize].into(),
                 },
             }
         })

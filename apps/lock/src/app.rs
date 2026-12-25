@@ -112,7 +112,7 @@ pub fn paint(
     let wallpaper = wallpaper.clone();
     let work = move || {
         let picture = wallpaper.draw(&LookPlace::find(), width, height);
-        tell(((width, height), picture.map(Arc::new)));
+        tell(((width, height), picture.map(|own| Arc::new(own.on_disk()))));
     };
     if let Err(e) = std::thread::Builder::new()
         .name("wallpaper".into())

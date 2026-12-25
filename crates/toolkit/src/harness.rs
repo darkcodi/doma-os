@@ -617,7 +617,7 @@ impl<A: App> Harness<A> {
         Some(Picture {
             width: size.width as u32,
             height: size.height as u32,
-            pixels: pixels.as_chunks::<4>().0.to_vec(),
+            pixels: pixels.as_chunks::<4>().0.to_vec().into(),
         })
     }
 
@@ -914,7 +914,7 @@ impl<A: App> Harness<A> {
         let mut picture = Picture {
             width: all.width as u32,
             height: all.height as u32,
-            pixels: vec![[0; 4]; (all.width * all.height) as usize],
+            pixels: vec![[0; 4]; (all.width * all.height) as usize].into(),
         };
         for (place, pixels) in layers {
             for (at, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
