@@ -5,7 +5,7 @@ use doma_toolkit::{
     column, form, glyph, group, label, line, paragraph, password_field, row, switch, text,
 };
 
-use super::{bar_if_needed, foot, inner_gap, instead};
+use super::{foot, inner_gap, instead};
 use crate::page::Cx;
 use crate::pages::devices::wifi::{self, Details, Row, Wifi};
 use crate::pages::devices::wifi_page::{Msg, WifiPage};
@@ -14,8 +14,6 @@ use crate::view::parts::warning;
 
 /// How wide the field for the password is.
 const PASSWORD: f32 = 200.0;
-/// The most that everything around the list takes: the switch, and a box with a warning in it.
-const REST: f32 = 300.0;
 
 pub(crate) fn view(page: &WifiPage, cx: &ViewCx) -> View {
     let model = &page.model;
@@ -121,7 +119,7 @@ pub(crate) fn event(page: &mut WifiPage, event: &Event, cx: &mut Cx<Msg>) {
 fn networks(rows: &[Row], dimmed: bool, cx: &ViewCx) -> View {
     let sizes = &cx.look().size.list;
     let selected = rows.iter().position(|row| row.selected);
-    let list = List::new(wifi::NETWORKS, rows.len())
+    List::new(wifi::NETWORKS, rows.len())
         .name("Networks")
         .selection(&Selection::maybe(selected))
         .show(cx, |at| {
@@ -138,7 +136,6 @@ fn networks(rows: &[Row], dimmed: bool, cx: &ViewCx) -> View {
             .value(network.status)
             .when(dimmed && !network.selected, |view| view.ink(Paint::InkOff))
         })
-        .surface(Part::Sunk);
-    let room = cx.window_size().1 - REST;
-    bar_if_needed(list, rows.len(), cx.look().size.row, room, cx)
+        .surface(Part::Sunk)
+        .bar_when_needed()
 }

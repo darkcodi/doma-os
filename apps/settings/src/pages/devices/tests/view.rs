@@ -330,9 +330,8 @@ fn pairs_a_device() {
     settings.picture("bluetooth-4-paired");
 }
 
-/// A list leaves its scroll bar out only if all rows fit, whatever else is on the page by then.
 #[test]
-fn every_row_of_a_list_without_a_bar_shows() {
+fn a_narrow_window_has_room_for_a_list_and_a_warning() {
     use doma_platform::bluetooth::{FakeDevice, Sort};
     use doma_platform::network::Security;
     let mut settings = Settings::open("wifi");
