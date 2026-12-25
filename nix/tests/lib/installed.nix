@@ -10,6 +10,12 @@
   desktop,
   apps,
   computer ? "vm",
+  # Those that are installed in the version it starts with.
+  installedApps ? [ ],
+  # The commit that the profile says its nixpkgs is from. The content stays the one of this repository.
+  revision ? null,
+  # Only for the version it starts with.
+  more ? { },
 }:
 let
   inherit (inputs.nixpkgs) lib;
@@ -17,7 +23,7 @@ let
 
   setup = lib.recursiveUpdate (lib.importJSON ../../checks/setup.json) {
     name = "Installed";
-    software.apps = [ ];
+    software.apps = installedApps;
   };
   hardware = {
     platform = pkgs.stdenv.hostPlatform.system;
@@ -37,6 +43,14 @@ let
     ];
     display = [ ];
   };
+
+  lock = builtins.fromJSON (
+    import ../../lock.nix {
+      inherit lib;
+      inherit (inputs) self;
+      through = build;
+    }
+  );
 
   systemWith =
     changes: more:
@@ -60,12 +74,10 @@ let
               "hardware.json" = json "hardware.json" {
                 inherit computer hardware;
               };
-              "flake.lock" = builtins.toFile "flake.lock" (
-                import ../../lock.nix {
-                  inherit lib;
-                  inherit (inputs) self;
-                  through = build;
-                }
+              "flake.lock" = json "flake.lock" (
+                lib.recursiveUpdate lock (
+                  lib.optionalAttrs (revision != null) { nodes.nixpkgs.locked.rev = revision; }
+                )
               );
             };
           };
@@ -93,6 +105,7 @@ let
   );
 
   installed = systemWith { } {
+    imports = [ more ];
     system.extraDependencies = tools ++ lib.concatMap (name: pkgs.${name}.all) apps;
     doma.virtual.size = "24G";
   };

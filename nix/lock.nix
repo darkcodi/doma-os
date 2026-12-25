@@ -6,7 +6,8 @@
 {
   lib,
   self,
-  # A folder of this build with a flake of its own, which uses this one. Then it is what the system is made with.
+  # A folder of this build with a flake of its own, which uses this one and its nixpkgs. Then it is what the system is made
+  # with.
   through ? null,
 }:
 let
@@ -60,7 +61,14 @@ builtins.toJSON {
       else
         {
           doma = {
-            inputs.doma = "doma_itself";
+            inputs = {
+              doma = "doma_itself";
+              nixpkgs = [
+                "doma"
+                "doma"
+                "nixpkgs"
+              ];
+            };
             locked = locked // {
               dir = through;
             };
