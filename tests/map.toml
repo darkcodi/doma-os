@@ -1,0 +1,68 @@
+# Which tests a change needs, for everything that Cargo can't see: assets, messages between programs, schemas and Nix
+# modules (docs/TESTING.md, "What a check runs"). `doma dev check` reads it, and Cargo tells the rest: which packages use a
+# changed one. A changed file that neither of them knows makes everything run.
+schema = 1
+
+# `{case}` is the name of a case, such as files.persistence. The command ends with 0 if it passes and prints the result as
+# JSON.
+[cases]
+folder = "tests/cases"
+fixtures = "tests/fixtures"
+command = ["cargo", "run", "--quiet", "--locked", "--package", "doma-cli", "--", "test", "--source", ".", "--screen", "--case", "{case}"]
+
+# The programs that the cases in a folder use. If one of them is affected by a change, these cases run.
+[uses]
+files = [
+  "doma-files",
+  "doma-compositor",
+  "doma-session-manager",
+  "doma-profile-service",
+  "doma-fakes",
+  "doma-cli",
+]
+
+[[map]]
+files = ["crates/look/assets/**"]
+why = "colors, fonts, icons and wallpapers"
+compiled = false
+reload = true
+packages = ["doma-look"]
+cases = ["files"]
+
+[[map]]
+files = ["crates/profile/tests/data/schema.json"]
+why = "what a profile may say, for Nix and for other builds"
+packages = ["doma-profile"]
+
+[[map]]
+files = ["crates/bus/**", "crates/desktop/**"]
+why = "messages between programs"
+packages = ["doma-profile-service", "doma-session-manager", "doma-activation-helper", "doma-folder-helper", "doma-cli"]
+cases = ["files"]
+
+[[map]]
+files = ["services/session-manager/session.toml", "services/session-manager/HANDOVER.md"]
+why = "the parts of a session"
+packages = ["doma-session-manager", "doma-compositor"]
+cases = ["files"]
+
+[[map]]
+files = ["services/*/data/**", "crates/fakes/data/**", "tests/stage.sh", "tests/run-screen.sh"]
+why = "how a build is put together and started"
+packages = ["doma-session-manager", "doma-fakes"]
+cases = ["files"]
+
+[[map]]
+files = ["profiles/**"]
+why = "the example profile"
+packages = ["doma-profile", "doma-cli"]
+
+# Nix builds and boots these. `nix flake check` and `doma test --vm` are the tests for them, outside of a check: they need
+# minutes and a VM.
+[[map]]
+files = ["nix/**", "flake.nix", "flake.lock", ".github/**", ".envrc"]
+why = "NixOS modules and images, tested by nix flake check"
+
+[[map]]
+files = ["docs/**", "design/**", "*.md", "LICENSE", ".gitignore"]
+why = "text and drawings for people"
