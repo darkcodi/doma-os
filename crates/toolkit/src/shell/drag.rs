@@ -100,7 +100,10 @@ impl Shell {
             pixels[..picture.len()].copy_from_slice(&picture);
         }
         let surface = &out.icon;
-        if let Err(error) = buffers.shown(free, &Region::new()).attach_to(surface) {
+        let Some(buffer) = buffers.shown(free, &Region::new()) else {
+            return;
+        };
+        if let Err(error) = buffer.attach_to(surface) {
             tracing::debug!("nothing hangs on the pointer: {error}");
             return;
         }

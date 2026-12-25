@@ -122,6 +122,66 @@ fn private_memory(pid: u32) -> u64 {
     own
 }
 
+/// The kernel clears new memory, page by page. With new memory for every size, resizing a window on a large display took
+/// ten times as long as drawing it.
+#[test]
+fn a_window_that_is_resized_keeps_its_memory() {
+    /// How many pages the program got so far.
+    fn pages(pid: u32) -> u64 {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("the program runs");
+        let after_name = stat.rsplit_once(')').expect("a name in brackets").1;
+        let faults = after_name.split_whitespace().nth(7);
+        faults.and_then(|text| text.parse().ok()).expect("a number")
+    }
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    let size = |at: i32| (500 + at * 10, 400 + at * 5);
+    let resize = |(width, height): (i32, i32)| {
+        stage.resize("Sample", width, height);
+        stage.wait_for("the window has its size", || {
+            app.sync();
+            let picture = stage.picture_of("Sample");
+            (picture.width as i32, picture.height as i32) == (width, height)
+        });
+    };
+    resize(size(0));
+    resize(size(1));
+    let before = pages(app.pid());
+    for at in 2..30 {
+        resize(size(at));
+    }
+    let taken = pages(app.pid()) - before;
+    // Each picture of the smallest size alone is 195 pages.
+    let all = 28 * 195;
+    assert!(taken < all / 2, "{taken} pages");
+    assert!(app.repaint("main").largest_difference <= 2);
+
+    // And it doesn't keep what only the large window needed.
+    let in_pictures = || {
+        let maps = std::fs::read_to_string(format!("/proc/{}/smaps", app.pid())).expect("it runs");
+        let mut counts = false;
+        let mut sum = 0;
+        for line in maps.lines() {
+            let first = line.split_whitespace().next().unwrap_or_default();
+            if !first.ends_with(':') {
+                counts = line.contains("memfd:");
+            } else if counts && first == "Rss:" {
+                let kib = line.split_whitespace().nth(1);
+                sum += kib.and_then(|kib| kib.parse::<u64>().ok()).unwrap_or(0);
+            }
+        }
+        sum
+    };
+    let large = in_pictures();
+    resize((300, 200));
+    resize((301, 200));
+    app.click("sample.add");
+    app.click("sample.add");
+    let small = in_pictures();
+    assert!(small < large / 2, "{small} of {large} KiB");
+    assert!(app.repaint("main").largest_difference <= 2);
+}
+
 #[test]
 fn slow_work_does_not_hold_up_the_window() {
     let stage = Stage::new("1000x700");

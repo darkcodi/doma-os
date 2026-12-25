@@ -23,7 +23,7 @@ use serde_json::Value;
 use smithay::{backend::input::InputTime, utils::Point};
 use tempfile::TempDir;
 
-const PATIENCE: Duration = Duration::from_secs(30);
+pub const PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct Stage {
     remote: Remote,
@@ -124,6 +124,11 @@ impl Stage {
         let program = self.spawn("part", window, &[shows]);
         program.greet();
         program
+    }
+
+    /// The socket for programs that speak Wayland themselves.
+    pub fn socket(&self) -> PathBuf {
+        self.folder.path().join("wayland-app")
     }
 
     /// Without waiting for it.
@@ -268,6 +273,22 @@ impl Stage {
             let id = own.map(|info| info.id).expect("the window");
             let corner = doma_compositor::wm::Point::new(x, y);
             state.windows.wm.move_to(id, corner);
+            state.windows_changed();
+        });
+    }
+
+    /// Pulls a window to another size, as with the corner of its frame.
+    pub fn resize(&self, title: &str, width: i32, height: i32) {
+        let title = title.to_string();
+        self.call(move |state| {
+            let own = state
+                .windows
+                .wm
+                .windows()
+                .find(|info| *info.title == *title);
+            let id = own.map(|info| info.id).expect("the window");
+            let size = doma_compositor::wm::Size::new(width, height);
+            state.windows.wm.resize_to(id, size);
             state.windows_changed();
         });
     }

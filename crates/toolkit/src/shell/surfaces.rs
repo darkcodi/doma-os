@@ -12,7 +12,10 @@ use smithay_client_toolkit::{
         },
     },
 };
-use wayland_client::protocol::{wl_shm::Format, wl_surface::WlSurface};
+use wayland_client::{
+    Proxy,
+    protocol::{wl_shm::Format, wl_surface::WlSurface},
+};
 use wayland_protocols::{
     wp::{
         fractional_scale::v1::client::wp_fractional_scale_v1::WpFractionalScaleV1,
@@ -59,8 +62,10 @@ pub(super) struct Shown {
     /// It holds the keyboard until it is closed, as menus do.
     pub grabs: bool,
     pub inhibitor: Option<ZwpKeyboardShortcutsInhibitorV1>,
-    /// What was told to the compositor about the bar.
-    bar_size: Option<(u32, u32)>,
+    /// The app wants every key while this has the keyboard, and hears when one is let go.
+    pub all_keys: bool,
+    /// The size that the compositor was asked for. For bars and for what hangs on a window.
+    asked: Option<(u32, u32)>,
 }
 
 impl Drop for Shown {
@@ -165,6 +170,7 @@ impl Shell {
             Kind::Lock => self.open_lock(&surface, &spec.key).map(Role::Lock),
         };
         let Some(role) = role else { return };
+        let hangs = matches!(role, Role::Popup(_));
         let shown = Shown {
             id,
             role,
@@ -179,7 +185,8 @@ impl Shell {
             buffers: None,
             grabs,
             inhibitor: None,
-            bar_size: None,
+            all_keys: false,
+            asked: at_least_one(size).filter(|_| hangs),
         };
         let is_lock = matches!(shown.role, Role::Lock(_));
         self.shown.push(shown);
@@ -214,7 +221,50 @@ impl Shell {
         size: (f32, f32),
         is_menu: bool,
     ) -> Option<(Popup, bool)> {
-        let parent = &self.shown[parent?];
+        let at = parent?;
+        let position = self.position(id, at, anchor, size, is_menu)?;
+        let parent = &self.shown[at];
+        let win = self.host.win(id)?;
+        let xdg_parent = match &parent.role {
+            Role::Window(window) => Some(window.xdg_surface().clone()),
+            Role::Popup(popup) => Some(popup.xdg_surface().clone()),
+            Role::Bar(_) => None,
+            Role::Lock(_) => return None,
+        };
+        let popup = Popup::from_surface(
+            xdg_parent.as_ref(),
+            &position,
+            &self.qh,
+            surface.clone(),
+            &self.xdg,
+        )
+        .inspect_err(|error| tracing::error!("A menu can't be opened: {error}"))
+        .ok()?;
+        if let Role::Bar(layer) = &parent.role {
+            layer.get_popup(popup.xdg_popup());
+        }
+        // Holding the keyboard and the pointer needs the number of a click or key. A test that opens a menu by name
+        // has none. Before the first commit, or the compositor ends the connection.
+        // A tooltip takes nothing.
+        let grabs = (parent.grabs || self.by_person) && !matches!(win.content, Content::Tip(_));
+        match (&self.seat, self.serial) {
+            (Some(seat), Some(serial)) if grabs => popup.xdg_popup().grab(&seat.seat, serial),
+            _ => return Some((popup, false)),
+        }
+        Some((popup, true))
+    }
+
+    /// Where something that hangs on a window should go. `anchor` is the control a popup hangs on. Menus know their
+    /// place themselves.
+    fn position(
+        &self,
+        id: WinId,
+        parent: usize,
+        anchor: &str,
+        size: (f32, f32),
+        is_menu: bool,
+    ) -> Option<XdgPositioner> {
+        let parent = &self.shown[parent];
         let above = self.host.win(parent.id)?;
         let win = self.host.win(id)?;
         let (hangs_on, side) = if is_menu {
@@ -259,33 +309,42 @@ impl Shell {
                     | ConstraintAdjustment::SlideY,
             );
         }
-        let xdg_parent = match &parent.role {
-            Role::Window(window) => Some(window.xdg_surface().clone()),
-            Role::Popup(popup) => Some(popup.xdg_surface().clone()),
-            Role::Bar(_) => None,
-            Role::Lock(_) => return None,
+        Some(position)
+    }
+
+    /// A menu or popup has another size, so the compositor finds the best place for it again. True if nothing should be
+    /// shown until it has answered.
+    fn finds_place(&mut self, at: usize) -> bool {
+        let shown = &self.shown[at];
+        let Role::Popup(popup) = &shown.role else {
+            return false;
         };
-        let popup = Popup::from_surface(
-            xdg_parent.as_ref(),
-            &position,
-            &self.qh,
-            surface.clone(),
-            &self.xdg,
-        )
-        .inspect_err(|error| tracing::error!("A menu can't be opened: {error}"))
-        .ok()?;
-        if let Role::Bar(layer) = &parent.role {
-            layer.get_popup(popup.xdg_popup());
+        let popup = popup.clone();
+        let Some(win) = self.host.win(shown.id) else {
+            return false;
+        };
+        let (id, size) = (win.id, win.size);
+        if shown.asked == at_least_one(size) || popup.xdg_popup().version() < 3 {
+            return false;
         }
-        // Holding the keyboard and the pointer needs the number of a click or key. A test that opens a menu by name
-        // has none. Before the first commit, or the compositor ends the connection.
-        // A tooltip takes nothing.
-        let grabs = (parent.grabs || self.by_person) && !matches!(win.content, Content::Tip(_));
-        match (&self.seat, self.serial) {
-            (Some(seat), Some(serial)) if grabs => popup.xdg_popup().grab(&seat.seat, serial),
-            _ => return Some((popup, false)),
-        }
-        Some((popup, true))
+        let is_menu = !matches!(win.content, Content::App);
+        let (above, anchor) = match &win.spec.kind {
+            Kind::Popup { parent, anchor } => (
+                win.parent.or(self.host.by_key(parent).map(|win| win.id)),
+                anchor.clone(),
+            ),
+            _ => (win.parent, String::new()),
+        };
+        let position = above
+            .and_then(|above| self.shown(above))
+            .and_then(|above| self.position(id, above, &anchor, size, is_menu));
+        let Some(position) = position else {
+            return false;
+        };
+        popup.reposition(&position, 0);
+        self.shown[at].asked = at_least_one(size);
+        self.shown[at].configured = false;
+        true
     }
 
     fn open_bar(&mut self, surface: &WlSurface, bar: &Bar) -> Option<LayerSurface> {
@@ -370,7 +429,7 @@ impl Shell {
             },
         );
         layer.set_size(size.0, size.1);
-        self.shown[at].bar_size = Some(size);
+        self.shown[at].asked = Some(size);
     }
 
     fn open_lock(&mut self, surface: &WlSurface, key: &str) -> Option<SessionLockSurface> {
@@ -415,6 +474,10 @@ impl Shell {
         let Some(win) = self.host.win(id) else { return };
         let Role::Window(window) = &self.shown[at].role else {
             self.dress_bar(id);
+            // Its place isn't in the picture. If that stays the same, nothing else would tell the compositor.
+            if self.shown[at].configured && matches!(self.shown[at].role, Role::Bar(_)) {
+                self.shown[at].commit();
+            }
             return;
         };
         let spec = &win.spec;
@@ -446,17 +509,9 @@ impl Shell {
                 self.shown[at].hurry = true;
                 self.changed(id);
             }
-            Role::Popup(popup) => {
-                // The place stays. A menu that grew beyond the display is rare enough.
-                let popup = popup.clone();
+            Role::Popup(_) => {
                 self.host.configure(id, size, scale, false);
                 self.shown[at].hurry = true;
-                popup.xdg_surface().set_window_geometry(
-                    0,
-                    0,
-                    (size.0 as i32).max(1),
-                    (size.1 as i32).max(1),
-                );
             }
             Role::Bar(_) => {
                 self.host.configure(id, size, scale, false);
@@ -519,6 +574,9 @@ impl Shell {
             return false;
         }
         self.host.build(id);
+        if self.finds_place(at) {
+            return false;
+        }
         self.present(at)
     }
 
@@ -540,19 +598,19 @@ impl Shell {
             Format::Xbgr8888
         };
         // A bar whose shadow or content became larger has to ask first.
-        let wanted = self.shown[at].bar_size;
+        let wanted = self.shown[at].asked;
         if matches!(self.shown[at].role, Role::Bar(_)) {
             self.dress_bar(id);
-            if self.shown[at].bar_size != wanted {
+            if self.shown[at].asked != wanted {
                 self.shown[at].commit();
             }
         }
         let shown = &mut self.shown[at];
-        if !shown
+        let fits = shown
             .buffers
-            .as_ref()
-            .is_some_and(|buffers| buffers.fits(canvas, format))
-        {
+            .as_mut()
+            .is_some_and(|buffers| buffers.fits(canvas, format) || buffers.resize(canvas, format));
+        if !fits {
             shown.buffers = Buffers::new(&self.shm, canvas, format);
         }
         let Some(buffers) = &mut shown.buffers else {
@@ -578,7 +636,9 @@ impl Shell {
             size: canvas,
         };
         let damage = self.host.paint(id, &mut picture, &behind);
-        let buffer = buffers.shown(free, &damage);
+        let Some(buffer) = buffers.shown(free, &damage) else {
+            return false;
+        };
         let surface = &shown.surface;
         if let Err(error) = buffer.attach_to(surface) {
             tracing::error!("A picture can't be shown: {error}");
@@ -639,6 +699,7 @@ impl Shell {
 
     pub(super) fn all_keys(&mut self, id: WinId, all: bool) {
         let Some(at) = self.shown(id) else { return };
+        self.shown[at].all_keys = all;
         if let Some(old) = self.shown[at].inhibitor.take() {
             old.destroy();
         }
@@ -648,4 +709,9 @@ impl Shell {
                 Some(manager.inhibit_shortcuts(surface, &seat.seat, &self.qh, ()));
         }
     }
+}
+
+/// A size as the protocol wants it.
+fn at_least_one(size: (f32, f32)) -> Option<(u32, u32)> {
+    Some(((size.0 as u32).max(1), (size.1 as u32).max(1)))
 }
