@@ -515,6 +515,26 @@ fn a_new_dependency_needs_a_new_lock_file() {
     assert!(result.passed, "{result:?}");
 }
 
+/// Cargo would take the line out, and a case that calls it can't change the source.
+#[test]
+fn a_line_too_many_in_the_lock_file_does_no_harm() {
+    let project = Project::new();
+    let task = project.start("leftover", None);
+    let lock = task.worktree.join("Cargo.lock");
+    let text = fs::read_to_string(&lock).unwrap();
+    let text = format!("{text}\n[[package]]\nname = \"zombie\"\nversion = \"0.1.0\"\n");
+    write(&lock, &text);
+    write(
+        &task.worktree.join("tests/run-case.sh"),
+        "cargo build --quiet --package files && echo '{\"passed\":true}'\n",
+    );
+    write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
+    let result = project.check(&task, &[], &[]);
+    assert!(result.passed, "{result:?}");
+    assert_eq!(result.cases.len(), 1);
+    assert_eq!(fs::read_to_string(&lock).unwrap(), text);
+}
+
 /// A second task begins with what the first one has built from the owner's commit.
 #[test]
 fn finished_dependencies_are_shared() {

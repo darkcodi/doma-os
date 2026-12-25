@@ -16,7 +16,7 @@ use crate::surroundings::{Room, Surroundings};
 use crate::task::Task;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -67,6 +67,8 @@ impl Default for CheckOptions {
         }
     }
 }
+
+const LOCK: &str = "Cargo.lock";
 
 /// What gets written down about a run, in `runs/<run>/run.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -452,13 +454,20 @@ impl Engine {
         let waited = target.join("waited");
         let state = folder.join("state");
         make_folder(&state)?;
-        let sandbox = prepared.surroundings.sandbox(
+        let mut sandbox = prepared.surroundings.sandbox(
             &self.programs,
             &Room::reading(&source),
             &target,
             &self.slots,
             false,
         )?;
+        // Cargo tidies this file up whenever it can, and refuses to work if it can't. It fits already, so a test that calls
+        // Cargo gets a copy for that.
+        if source.join(LOCK).is_file() {
+            let copy = folder.join(LOCK);
+            fs::copy(source.join(LOCK), &copy).map_err(Error::writing(&copy))?;
+            sandbox = sandbox.write(&copy, format!("{SOURCE}/{LOCK}"));
+        }
         let mut stages = Stages {
             sandbox: sandbox.set("DOMA_SLOTS_LOG", format!("{TARGET}/waited")),
             deadline: Deadline::after(Duration::from_secs(options.seconds)),
