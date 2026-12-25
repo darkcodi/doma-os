@@ -4,6 +4,7 @@
 use super::drives::Look;
 use super::file_versions as versions_of_files;
 use super::open::{Opener, describe};
+use super::previews::{self, Previews};
 use super::share::Reviewed;
 use super::{Here, Work, git_host, secrets};
 use crate::builds;
@@ -33,6 +34,7 @@ const MOST_REVIEWS: usize = 8;
 #[derive(Default)]
 pub struct Others {
     pub(super) opener: Opener,
+    pub(super) previews: Previews,
     /// The newest last. Gone with the service: whoever shared nothing by then looks once more.
     reviews: Mutex<Vec<(String, Arc<Reviewed>)>>,
 }
@@ -689,18 +691,26 @@ pub async fn look_for_updates(_: &Arc<Service>) -> Result<String> {
 pub async fn update(_: &Arc<Service>) -> Result<String> {
     not_yet()
 }
-pub async fn try_desktop(_: &Arc<Service>, _: &str) -> Result<String> {
-    not_yet()
+pub async fn try_desktop(service: &Arc<Service>, snapshot: &str) -> Result<String> {
+    previews::start(service, snapshot).await
 }
-pub async fn preview_files(_: &Arc<Service>, _: &str) -> Result<Vec<SharedFile>> {
-    not_yet()
+
+pub async fn preview_files(service: &Arc<Service>, job: &str) -> Result<Vec<SharedFile>> {
+    previews::files(service, job).await
 }
-pub async fn take_files(_: &Arc<Service>, _: &str, _: Vec<String>) -> Result<Vec<String>> {
-    not_yet()
+
+pub async fn take_files(
+    service: &Arc<Service>,
+    job: &str,
+    paths: Vec<String>,
+) -> Result<Vec<String>> {
+    previews::take(service, job, paths).await
 }
-pub async fn preview_setup(_: &Arc<Service>, _: &str) -> Result<String> {
-    not_yet()
+
+pub async fn preview_setup(service: &Arc<Service>, job: &str) -> Result<String> {
+    previews::setup(service, job).await
 }
-pub async fn end_preview(_: &Arc<Service>, _: &str) -> Result<()> {
-    not_yet()
+
+pub async fn end_preview(service: &Arc<Service>, job: &str) -> Result<()> {
+    previews::end(service, job).await
 }

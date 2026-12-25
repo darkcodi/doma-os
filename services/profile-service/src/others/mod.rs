@@ -6,6 +6,7 @@
 //! | [`open`](mod@open) | Read somebody's profile and say how it differs from this computer. Runs nothing |
 //! | [`save_as`](mod@save_as) | **Save Profile As…** |
 //! | [`copies`] | Profiles that Doma has changed on the way, such as in a preview |
+//! | [`previews`] | **Try**: another desktop in a virtual machine |
 //! | `nix`, `try_app` | Building what is needed, and **Try** in Software |
 //! | [`use_here`](mod@use_here) | **Use on This Machine**: the author's setup, the owner's own things |
 //! | [`share`](mod@share) | Review what goes along, and hand over exactly that |
@@ -25,6 +26,7 @@ pub mod git_host;
 mod nix;
 pub mod open;
 pub mod place;
+pub mod previews;
 pub mod save_as;
 pub mod secrets;
 pub mod share;
