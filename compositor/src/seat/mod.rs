@@ -1,0 +1,291 @@
+//! What a person does, and who gets it.
+//!
+//! Every device and every test speaks one language: a plain [`Input`], handed to [`State::input`]. It makes no difference
+//! whether it comes from libinput, from the window of the nested mode or from `doma screen`. A recording is a list of them.
+//!
+//! | File | Decides |
+//! | --- | --- |
+//! | `keyboard.rs` | Shortcuts, the tap on `Super`, layouts, and which surface has the keyboard |
+//! | `pointer.rs` | What is under the pointer, clicks on tabs and windows, scrolling |
+//! | `touch.rs` | Fingers |
+//! | `drags.rs` | Moving and resizing windows, with either of them |
+//!
+//! A shortcut or a tab that takes a press also takes its release. Apps never see half of a click.
+
+mod drags;
+mod keyboard;
+mod pointer;
+pub mod shortcuts;
+mod touch;
+
+use std::collections::HashSet;
+
+use smithay::{
+    backend::input::{InputTime, Keycode},
+    input::{
+        Seat as Handle, SeatState,
+        keyboard::{KeyboardHandle, LedState, XkbConfig},
+        pointer::{AxisFrame, PointerHandle},
+        touch::TouchHandle,
+    },
+    reexports::wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
+    utils::{Logical, Point},
+};
+
+use crate::{decor::Spot, options::Keyboard, state::State, wm::StackId};
+
+pub use pointer::{Owner, Under};
+use shortcuts::{Shortcuts, Tap};
+
+/// The left button, as in `linux/input-event-codes.h`.
+pub const LEFT: u32 = 0x110;
+pub const RIGHT: u32 = 0x111;
+pub const MIDDLE: u32 = 0x112;
+
+/// Something a person did.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum Input {
+    /// `key` as in `linux/input-event-codes.h`: 30 is the A on an American keyboard.
+    Key {
+        key: u32,
+        pressed: bool,
+        time: InputTime,
+    },
+    /// The pointer moved by this much.
+    Motion {
+        delta: Point<f64, Logical>,
+        /// Before the pointer was made faster. Games want this.
+        unaccelerated: Point<f64, Logical>,
+        time: InputTime,
+    },
+    /// The pointer moved here, on the whole desktop.
+    MotionTo {
+        at: Point<f64, Logical>,
+        time: InputTime,
+    },
+    Button {
+        /// [`LEFT`], [`RIGHT`], [`MIDDLE`] or another one from the same list.
+        button: u32,
+        pressed: bool,
+        time: InputTime,
+    },
+    Scroll(AxisFrame),
+    FingerDown {
+        /// Which finger, for as long as it stays down.
+        finger: u32,
+        at: Point<f64, Logical>,
+        time: InputTime,
+    },
+    FingerMove {
+        finger: u32,
+        at: Point<f64, Logical>,
+        time: InputTime,
+    },
+    FingerUp {
+        finger: u32,
+        time: InputTime,
+    },
+    /// All fingers that changed at the same moment have been reported.
+    FingerFrame,
+    /// The fingers turned out to be a palm, or something else took over.
+    FingerCancel,
+    /// Several fingers on a touchpad.
+    Gesture(Gesture),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Gesture {
+    SwipeBegin {
+        fingers: u32,
+        time: InputTime,
+    },
+    SwipeUpdate {
+        delta: Point<f64, Logical>,
+        time: InputTime,
+    },
+    SwipeEnd {
+        cancelled: bool,
+        time: InputTime,
+    },
+    PinchBegin {
+        fingers: u32,
+        time: InputTime,
+    },
+    PinchUpdate {
+        delta: Point<f64, Logical>,
+        scale: f64,
+        rotation: f64,
+        time: InputTime,
+    },
+    PinchEnd {
+        cancelled: bool,
+        time: InputTime,
+    },
+    HoldBegin {
+        fingers: u32,
+        time: InputTime,
+    },
+    HoldEnd {
+        cancelled: bool,
+        time: InputTime,
+    },
+}
+
+/// The keys that were asked for don't exist.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "The keyboard layout \"{0}\" doesn't exist, so the one from before stays. Choose another one in Settings."
+)]
+pub struct NoSuchLayout(pub String);
+
+/// Pointer, keyboard and fingers. There is one of each, whatever is plugged in.
+#[derive(Debug)]
+pub struct Seat {
+    state: SeatState<State>,
+    handle: Handle<State>,
+    pointer: PointerHandle<State>,
+    keyboard: KeyboardHandle<State>,
+    touch: TouchHandle<State>,
+    pub shortcuts: Shortcuts,
+    tap: Tap,
+    /// A tap was just completed.
+    tapped: bool,
+    /// Keys whose press didn't go to an app. Their release doesn't either.
+    swallowed: HashSet<Keycode>,
+    /// The lights on the keyboard, until the backend has set them.
+    pub(crate) leds: Option<LedState>,
+    /// The surface under the first finger.
+    pub(crate) touched: Option<WlSurface>,
+    hover: pointer::Hover,
+    clicks: pointer::Clicks,
+    drag: Option<drags::Drag>,
+    /// Where the last finger was.
+    finger: Point<f64, Logical>,
+    /// A finger on a tab or a frame, the stack, and where on it.
+    decor_finger: Option<(u32, StackId, Spot)>,
+}
+
+impl Seat {
+    pub(crate) fn new(display: &DisplayHandle, keyboard: &Keyboard) -> Result<Self, NoSuchLayout> {
+        let mut state = SeatState::new();
+        let mut handle = state.new_wl_seat(display, "seat0");
+        let keys = handle
+            .add_keyboard(xkb(keyboard), keyboard.delay, keyboard.rate)
+            .or_else(|error| {
+                tracing::error!("{}: {error}", NoSuchLayout(keyboard.layout.clone()));
+                handle.add_keyboard(xkb(&Keyboard::default()), keyboard.delay, keyboard.rate)
+            })
+            .map_err(|_| NoSuchLayout(Keyboard::default().layout))?;
+        Ok(Seat {
+            pointer: handle.add_pointer(),
+            touch: handle.add_touch(),
+            keyboard: keys,
+            state,
+            handle,
+            shortcuts: Shortcuts::default(),
+            tap: Tap::default(),
+            tapped: false,
+            swallowed: HashSet::new(),
+            leds: None,
+            touched: None,
+            hover: pointer::Hover::default(),
+            clicks: pointer::Clicks::default(),
+            drag: None,
+            finger: Point::default(),
+            decor_finger: None,
+        })
+    }
+
+    pub fn handle(&self) -> &Handle<State> {
+        &self.handle
+    }
+
+    pub fn pointer(&self) -> &PointerHandle<State> {
+        &self.pointer
+    }
+
+    pub fn keyboard(&self) -> &KeyboardHandle<State> {
+        &self.keyboard
+    }
+
+    pub fn touch(&self) -> &TouchHandle<State> {
+        &self.touch
+    }
+
+    /// Where the pointer is on the desktop.
+    pub fn pointer_location(&self) -> Point<f64, Logical> {
+        self.pointer.current_location()
+    }
+
+    /// Where the last finger was.
+    pub fn finger_location(&self) -> Point<f64, Logical> {
+        self.finger
+    }
+
+    pub(crate) fn state_mut(&mut self) -> &mut SeatState<State> {
+        &mut self.state
+    }
+}
+
+fn xkb(keyboard: &Keyboard) -> XkbConfig<'_> {
+    XkbConfig {
+        rules: &keyboard.rules,
+        model: &keyboard.model,
+        layout: &keyboard.layout,
+        variant: &keyboard.variant,
+        options: keyboard.options.clone(),
+    }
+}
+
+impl State {
+    /// A person did something, or a test did it in their place. Everything that follows has happened when this returns,
+    /// except for what apps answer. The picture follows at the end of the turn.
+    pub fn input(&mut self, input: Input) {
+        match input {
+            Input::Key { key, pressed, time } => self.key(key, pressed, time),
+            Input::Motion {
+                delta,
+                unaccelerated,
+                time,
+            } => self.pointer_moved_by(delta, unaccelerated, time),
+            Input::MotionTo { at, time } => self.pointer_moved_to(at, time),
+            Input::Button {
+                button,
+                pressed,
+                time,
+            } => self.button(button, pressed, time),
+            Input::Scroll(frame) => self.scroll(frame),
+            Input::FingerDown { finger, at, time } => self.finger_down(finger, at, time),
+            Input::FingerMove { finger, at, time } => self.finger_moved(finger, at, time),
+            Input::FingerUp { finger, time } => self.finger_up(finger, time),
+            Input::FingerFrame => self.finger_frame(),
+            Input::FingerCancel => self.finger_cancel(),
+            Input::Gesture(gesture) => self.gesture(gesture),
+        }
+    }
+
+    /// Ends whatever a person is in the middle of: a menu, a drag, a tap on `Super`. Used before the session is covered and
+    /// when the devices go away.
+    pub fn cancel_input(&mut self) {
+        self.seat.tap.spoil();
+        self.dismiss_popups();
+        self.cancel_drag();
+        let time = self.now();
+        let serial = smithay::utils::SERIAL_COUNTER.next_serial();
+        let pointer = self.seat.pointer.clone();
+        if pointer.is_grabbed() {
+            pointer.unset_grab(self, serial, time);
+        }
+        self.finger_cancel();
+        self.leave_decor();
+    }
+
+    /// Lets go of every key that is still down. For devices that go away while a key is held.
+    pub fn release_keys(&mut self) {
+        let time = self.now();
+        for key in self.seat.keyboard.pressed_keys() {
+            self.key(key.raw().saturating_sub(8), false, time);
+        }
+    }
+}

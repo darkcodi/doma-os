@@ -1,0 +1,129 @@
+//! The clipboard, the selection that the middle button pastes, and drag and drop.
+//!
+//! The compositor only introduces two programs to each other. The data goes from one to the other and never through here.
+
+use smithay::{
+    input::{
+        Seat,
+        dnd::{DnDGrab, DndGrabHandler, DndTarget, GrabType, Source},
+        pointer::Focus,
+    },
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Point, Serial},
+    wayland::{
+        compositor::{SurfaceAttributes, with_states},
+        selection::{
+            SelectionHandler,
+            data_device::{DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler},
+            primary_selection::{PrimarySelectionHandler, PrimarySelectionState},
+        },
+    },
+};
+
+use crate::state::State;
+
+/// The picture that follows the pointer during a drag between apps.
+#[derive(Debug, Clone)]
+pub struct Dragged {
+    pub surface: WlSurface,
+    /// From the pointer to its corner.
+    pub offset: Point<i32, Logical>,
+}
+
+impl SelectionHandler for State {
+    type SelectionUserData = ();
+}
+
+impl DataDeviceHandler for State {
+    fn data_device_state(&mut self) -> &mut DataDeviceState {
+        &mut self.protocols.data_device
+    }
+}
+
+impl PrimarySelectionHandler for State {
+    fn primary_selection_state(&mut self) -> &mut PrimarySelectionState {
+        &mut self.protocols.primary_selection
+    }
+}
+
+impl WaylandDndGrabHandler for State {
+    fn dnd_requested<S: Source>(
+        &mut self,
+        source: S,
+        icon: Option<WlSurface>,
+        seat: Seat<Self>,
+        serial: Serial,
+        kind: GrabType,
+    ) {
+        // Smithay has checked that the app holds the button or the finger this comes from.
+        match kind {
+            GrabType::Pointer => {
+                let pointer = self.seat.pointer().clone();
+                let Some(start) = pointer.grab_start_data() else {
+                    return source.cancel();
+                };
+                let grab = DnDGrab::new_pointer(&self.display_handle, start, source, seat);
+                pointer.set_grab(self, grab, serial, Focus::Keep);
+            }
+            GrabType::Touch => {
+                let touch = self.seat.touch().clone();
+                let Some(start) = touch.grab_start_data() else {
+                    return source.cancel();
+                };
+                let grab = DnDGrab::new_touch(&self.display_handle, start, source, seat);
+                touch.set_grab(self, grab, serial);
+            }
+        }
+        self.dragged = icon.map(|surface| Dragged {
+            surface,
+            offset: Point::default(),
+        });
+        self.layout_changed();
+        self.redraw_pointer();
+    }
+}
+
+impl DndGrabHandler for State {
+    fn dropped(
+        &mut self,
+        _: Option<DndTarget<'_, Self>>,
+        _: bool,
+        _: Seat<Self>,
+        _: Point<f64, Logical>,
+    ) {
+        self.drag_ended();
+    }
+
+    fn cancelled(&mut self, _: Seat<Self>, _: Point<f64, Logical>) {
+        self.drag_ended();
+    }
+}
+
+impl State {
+    fn drag_ended(&mut self) {
+        if self.dragged.take().is_some() {
+            self.layout_changed();
+            self.redraw_all();
+        }
+    }
+
+    /// A new picture on the dragged surface can move it against the pointer.
+    pub(super) fn dragged_committed(&mut self, surface: &WlSurface) {
+        let Some(dragged) = &mut self.dragged else {
+            return;
+        };
+        if dragged.surface != *surface {
+            return;
+        }
+        let moved = with_states(surface, |states| {
+            states
+                .cached_state
+                .get::<SurfaceAttributes>()
+                .current()
+                .buffer_delta
+                .take()
+        });
+        dragged.offset += moved.unwrap_or_default();
+        self.redraw_all();
+    }
+}

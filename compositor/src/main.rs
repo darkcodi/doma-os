@@ -1,0 +1,166 @@
+//! Windows, input and displays. See the library for how it works.
+
+use std::{
+    fs::File,
+    io::{IsTerminal, Write},
+    os::fd::{OwnedFd, RawFd},
+    path::PathBuf,
+    process::ExitCode,
+};
+
+use clap::Parser;
+use doma_compositor::{
+    options::{CursorTheme, Keyboard, Listen, Mode, Options, parse_display},
+    run::{Compositor, StartError},
+    sockets::{SocketError, take, take_writer},
+    thirdparty,
+};
+use doma_screens::protocol::Display;
+
+/// Doma's compositor. The session manager starts it, and nobody else has to.
+#[derive(Debug, Parser)]
+#[command(name = "doma-compositor", version)]
+struct Arguments {
+    /// Where to show windows: in memory only, in a window of another desktop, or on the displays of this computer
+    #[arg(long, value_enum, default_value_t)]
+    backend: Mode,
+    /// A display of the headless or nested mode, such as 1440x900 or 1440x900@60*1.5/90+0+0. Can be repeated
+    #[arg(long = "display", value_name = "SIZE", value_parser = parse_display)]
+    displays: Vec<Display>,
+    /// The socket for apps, as a name or a path. Without it, the first free wayland-doma-N
+    #[arg(long, value_name = "NAME", conflicts_with = "wayland_fd")]
+    wayland: Option<PathBuf>,
+    /// A listening socket for apps, from the session manager
+    #[arg(long, value_name = "FD")]
+    wayland_fd: Option<RawFd>,
+    /// A listening socket for the parts of the desktop
+    #[arg(long, value_name = "FD")]
+    shell_fd: Option<RawFd>,
+    /// A listening socket for desktop.sock
+    #[arg(long, value_name = "FD")]
+    desktop_fd: Option<RawFd>,
+    /// A listening socket for screen.sock
+    #[arg(long, value_name = "FD")]
+    screen_fd: Option<RawFd>,
+    /// Takes one line when programs can connect, or when they never will
+    #[arg(long, value_name = "FD")]
+    ready_fd: Option<RawFd>,
+    /// The folder where windows and their places are remembered
+    #[arg(long, value_name = "FOLDER")]
+    state: Option<PathBuf>,
+    /// Show nothing of the session until it is unlocked
+    #[arg(long)]
+    locked: bool,
+    /// Show the greeter: no app can connect, and there are no shortcuts
+    #[arg(long, conflicts_with_all = ["wayland", "wayland_fd"])]
+    greeter: bool,
+    /// Keyboard layouts, such as us or us,de
+    #[arg(long, value_name = "LAYOUTS", default_value = "us")]
+    keyboard: String,
+    /// Variants of the layouts, such as ,nodeadkeys
+    #[arg(long, value_name = "VARIANTS", default_value = "")]
+    keyboard_variant: String,
+    /// The theme of the pointer. Without it, a plain arrow
+    #[arg(long, value_name = "THEME")]
+    cursor_theme: Option<String>,
+    /// The size of the pointer
+    #[arg(long, value_name = "PIXELS", default_value_t = 24, value_parser = clap::value_parser!(u32).range(1..=256))]
+    cursor_size: u32,
+}
+
+impl Arguments {
+    /// Has to run before anything else opens a file.
+    fn into_options(self) -> Result<Options, SocketError> {
+        let given = |number: Option<RawFd>| -> Result<Option<OwnedFd>, SocketError> {
+            number.map(take).transpose()
+        };
+        let or_off = |socket: Option<OwnedFd>| socket.map_or(Listen::Off, Listen::Given);
+        let wayland = match (given(self.wayland_fd)?, self.wayland) {
+            (Some(socket), _) => Listen::Given(socket),
+            (None, Some(name)) => Listen::At(name),
+            (None, None) if self.greeter => Listen::Off,
+            (None, None) => Listen::Free,
+        };
+        let mut displays = self.displays;
+        if displays.is_empty() {
+            displays.push(Display::default());
+        }
+        Ok(Options {
+            mode: self.backend,
+            displays,
+            wayland,
+            shell: or_off(given(self.shell_fd)?),
+            desktop: or_off(given(self.desktop_fd)?),
+            screen: or_off(given(self.screen_fd)?),
+            keyboard: Keyboard {
+                layout: self.keyboard,
+                variant: self.keyboard_variant,
+                ..Keyboard::default()
+            },
+            cursor: CursorTheme {
+                name: self.cursor_theme,
+                size: self.cursor_size,
+            },
+            locked: self.locked,
+            greeter: self.greeter,
+            state: self.state,
+            ..Options::default()
+        })
+    }
+}
+
+fn main() -> ExitCode {
+    let arguments = Arguments::parse();
+    let ready = match arguments.ready_fd.map(take_writer).transpose() {
+        Ok(ready) => ready.map(File::from),
+        Err(error) => return fail(&error, None),
+    };
+    let options = match arguments.into_options() {
+        Ok(options) => options,
+        Err(error) => return fail(&error, ready),
+    };
+    let filter = tracing_subscriber::EnvFilter::try_from_env("DOMA_LOG")
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,smithay=warn"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(std::io::stderr().is_terminal())
+        .with_writer(std::io::stderr)
+        .init();
+
+    let mut compositor = match start(options) {
+        Ok(compositor) => compositor,
+        Err(error) => return fail(&error, ready),
+    };
+    if let Some(ready) = ready {
+        let mut line = serde_json::json!({ "pid": std::process::id() });
+        if let Some(display) = thirdparty::x11_display(compositor.state()) {
+            line["x11"] = display.into();
+        }
+        say(ready, &line);
+    }
+    match compositor.run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => fail(&error, None),
+    }
+}
+
+fn start(options: Options) -> Result<Compositor, StartError> {
+    let compositor = Compositor::new(options)?;
+    compositor.stop_on_signals()?;
+    Ok(compositor)
+}
+
+fn fail(error: &dyn std::error::Error, ready: Option<File>) -> ExitCode {
+    eprintln!("{error}");
+    if let Some(ready) = ready {
+        say(ready, &serde_json::json!({ "failed": error.to_string() }));
+    }
+    ExitCode::FAILURE
+}
+
+/// The one line that the session manager waits for.
+fn say(mut ready: File, line: &serde_json::Value) {
+    if let Err(error) = writeln!(ready, "{line}") {
+        eprintln!("The session manager didn't get the news: {error}");
+    }
+}

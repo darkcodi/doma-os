@@ -1,0 +1,581 @@
+//! The pointer: what is under it, and what a click means.
+
+use smithay::{
+    backend::input::{ButtonState, InputTime},
+    desktop::{WindowSurfaceType, utils::under_from_surface_tree},
+    input::pointer::{
+        AxisFrame, ButtonEvent, CursorIcon, GestureHoldBeginEvent, GestureHoldEndEvent,
+        GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent,
+        GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent, MotionEvent,
+        RelativeMotionEvent,
+    },
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
+    wayland::shell::wlr_layer::KeyboardInteractivity,
+};
+
+use super::{Gesture, LEFT, RIGHT, drags::Holder};
+use crate::{
+    decor::{Act, Answer, Pointer, Spot},
+    scene::Item,
+    state::State,
+    wm::{Edges, StackId, Take, WindowId},
+};
+
+/// What is at a spot on the desktop.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Under {
+    /// A surface that takes the pointer there, and where its corner is.
+    Surface {
+        surface: WlSurface,
+        corner: Point<f64, Logical>,
+        of: Owner,
+    },
+    /// The tab or frame of a stack.
+    Decor {
+        stack: StackId,
+        spot: Spot,
+    },
+    Nothing,
+}
+
+/// Whose surface it is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Owner {
+    Window(WindowId),
+    /// The root surface of a part of the desktop.
+    Layer(WlSurface),
+    Cover,
+}
+
+/// The tab or frame under the pointer, and the surface it was last sent to.
+#[derive(Debug, Default)]
+pub(super) struct Hover {
+    decor: Option<(StackId, Spot)>,
+    surface: Option<(WlSurface, Point<f64, Logical>)>,
+    /// Buttons whose press didn't go to an app.
+    swallowed: Vec<u32>,
+}
+
+/// Counts clicks on tabs. Apps count for themselves.
+#[derive(Debug, Default)]
+pub(super) struct Clicks {
+    last: Option<(u32, WindowId, Point<f64, Logical>, InputTime)>,
+    count: u32,
+}
+
+impl Clicks {
+    /// Two clicks belong together within this many milliseconds.
+    const PAUSE: u32 = 400;
+    const NEAR: f64 = 4.0;
+
+    fn count(
+        &mut self,
+        button: u32,
+        window: WindowId,
+        at: Point<f64, Logical>,
+        time: InputTime,
+    ) -> u32 {
+        let again = self.last.is_some_and(|(other, on, before, when)| {
+            let way = at - before;
+            other == button
+                && on == window
+                && way.x.abs().max(way.y.abs()) <= Self::NEAR
+                && time.millis().wrapping_sub(when.millis()) <= Self::PAUSE
+        });
+        self.count = if again { self.count + 1 } else { 1 };
+        self.last = Some((button, window, at, time));
+        self.count
+    }
+}
+
+impl State {
+    /// What would get a click here.
+    pub fn under(&self, at: Point<f64, Logical>) -> Under {
+        let hits = self.decor_hits(at);
+        for item in self.items() {
+            for (popup, corner) in item.popups() {
+                if let Some(under) = surface_under(&item, popup.wl_surface(), at, corner) {
+                    return under;
+                }
+            }
+            if let Item::Window(shown) = &item
+                && let Some((stack, window, part)) = hits
+                    .iter()
+                    .copied()
+                    .find(|(stack, ..)| *stack == shown.stack)
+            {
+                return Under::Decor {
+                    stack,
+                    spot: Spot {
+                        window,
+                        part,
+                        at: at - shown.content.loc.to_f64(),
+                        logo: self.seat.keyboard.modifier_state().logo,
+                    },
+                };
+            }
+            if let Some((root, corner)) = item.root()
+                && let Some(under) = surface_under(&item, &root, at, corner)
+            {
+                return under;
+            }
+            if let Item::Window(shown) = &item
+                && shown
+                    .fullscreen
+                    .is_some_and(|area| area.to_f64().contains(at))
+            {
+                // The black space around a picture that is smaller than the display.
+                return Under::Nothing;
+            }
+        }
+        Under::Nothing
+    }
+
+    pub(super) fn pointer_moved_by(
+        &mut self,
+        delta: Point<f64, Logical>,
+        unaccelerated: Point<f64, Logical>,
+        time: InputTime,
+    ) {
+        let pointer = self.seat.pointer.clone();
+        let focus = self.seat.hover.surface.clone();
+        pointer.relative_motion(
+            self,
+            focus,
+            &RelativeMotionEvent {
+                delta,
+                delta_unaccel: unaccelerated,
+                time,
+            },
+        );
+        let to = self.seat.pointer_location() + delta;
+        match crate::thirdparty::hold_pointer(self, to) {
+            Some(to) => self.pointer_moved_to(to, time),
+            None => pointer.frame(self),
+        }
+    }
+
+    pub(super) fn pointer_moved_to(&mut self, at: Point<f64, Logical>, time: InputTime) {
+        if !(at.x.is_finite() && at.y.is_finite()) {
+            return;
+        }
+        let at = self.displays.confine(at);
+        if self.cursor.visible && at == self.seat.pointer_location() {
+            return;
+        }
+        self.redraw_pointer();
+        self.cursor.visible = true;
+        self.move_pointer(at, time);
+        self.redraw_pointer();
+        if self.dragged.is_some() {
+            self.layout_changed();
+        }
+    }
+
+    /// Moves the pointer without a word about how it got there.
+    fn move_pointer(&mut self, at: Point<f64, Logical>, time: InputTime) {
+        let pointer = self.seat.pointer.clone();
+        let dragging = self.drag_moved(Holder::Pointer, at);
+        let under = if dragging {
+            Under::Nothing
+        } else {
+            self.under(at)
+        };
+        let focus = match &under {
+            Under::Surface {
+                surface, corner, ..
+            } => Some((surface.clone(), *corner)),
+            _ => None,
+        };
+        self.seat.hover.surface = focus.clone();
+        // While a button or a menu holds the pointer, tabs don't light up.
+        if !pointer.is_grabbed() && !dragging {
+            self.hover_decor(&under);
+        }
+        pointer.motion(
+            self,
+            focus,
+            &MotionEvent {
+                location: at,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    /// Something moved under the pointer. Part of [`State::settle`].
+    pub(crate) fn update_pointer_focus(&mut self) {
+        if !self.cursor.visible || self.seat.drag.is_some() {
+            return;
+        }
+        let at = self.seat.pointer_location();
+        let focus = match self.under(at) {
+            Under::Surface {
+                surface, corner, ..
+            } => Some((surface, corner)),
+            Under::Decor { .. } if self.seat.hover.decor.is_none() => {
+                let time = self.now();
+                return self.move_pointer(at, time);
+            }
+            _ => None,
+        };
+        if focus != self.seat.hover.surface {
+            let time = self.now();
+            self.move_pointer(at, time);
+        }
+    }
+
+    fn hover_decor(&mut self, under: &Under) {
+        let now = match under {
+            Under::Decor { stack, spot } => Some((*stack, *spot)),
+            _ => None,
+        };
+        let before = std::mem::replace(&mut self.seat.hover.decor, now);
+        if let Some((stack, spot)) = before
+            && now.is_none_or(|(other, _)| other != stack)
+        {
+            self.tell_decor(stack, spot, Pointer::Leave);
+            self.force_cursor(None);
+        }
+        if let Some((stack, spot)) = now {
+            let answer = self.tell_decor(stack, spot, Pointer::Move);
+            self.force_cursor(answer.cursor);
+        }
+    }
+
+    /// The pointer is no longer on any tab, wherever it is.
+    pub(super) fn leave_decor(&mut self) {
+        self.hover_decor(&Under::Nothing);
+    }
+
+    pub(super) fn tell_decor(&mut self, stack: StackId, spot: Spot, event: Pointer) -> Answer {
+        let Some(dress) = self.dress(stack) else {
+            return Answer::default();
+        };
+        let answer = self.decor.pointer(&dress, spot, event);
+        if answer.repaint {
+            self.redraw_stack(stack);
+        }
+        answer
+    }
+
+    pub(super) fn button(&mut self, button: u32, pressed: bool, time: InputTime) {
+        self.seat.tap.spoil();
+        let pointer = self.seat.pointer.clone();
+        let event = ButtonEvent {
+            serial: SERIAL_COUNTER.next_serial(),
+            time,
+            button,
+            state: if pressed {
+                ButtonState::Pressed
+            } else {
+                ButtonState::Released
+            },
+        };
+        if !pressed {
+            let dragged = self.drag_released(Holder::Pointer, button);
+            let swallowed = &mut self.seat.hover.swallowed;
+            let count = swallowed.len();
+            swallowed.retain(|other| *other != button);
+            if swallowed.len() < count {
+                if let Some((stack, spot)) = self.seat.hover.decor {
+                    let answer = self.tell_decor(stack, spot, Pointer::Release { button });
+                    self.act(answer.acts, Holder::Pointer, button);
+                }
+            } else {
+                pointer.button(self, &event);
+                pointer.frame(self);
+            }
+            // While the button was down, everything went to one window. What is under the pointer now hears about it.
+            let under = self.seat.hover.surface.as_ref().map(|(surface, _)| surface);
+            if dragged || !pointer.is_grabbed() && pointer.current_focus().as_ref() != under {
+                let at = self.seat.pointer_location();
+                self.move_pointer(at, time);
+            }
+            return;
+        }
+
+        self.cursor.visible = true;
+        let at = self.seat.pointer_location();
+        let under = self.under(at);
+        // A menu that is open closes with a click elsewhere, and Smithay sees to that. The click then goes on.
+        let held = pointer.is_grabbed() && self.popup_grab.is_none();
+        if held {
+            pointer.button(self, &event);
+            return pointer.frame(self);
+        }
+        match &under {
+            Under::Decor { stack, spot } => {
+                self.dismiss_popups();
+                self.seat.hover.swallowed.push(button);
+                self.press_decor(*stack, *spot, Holder::Pointer, button, time);
+            }
+            Under::Surface {
+                of: Owner::Window(window),
+                ..
+            } if self.starts_a_drag(*window, button, at) => {
+                self.seat.hover.swallowed.push(button);
+            }
+            _ => {
+                self.click(&under);
+                pointer.button(self, &event);
+                pointer.frame(self);
+            }
+        }
+    }
+
+    /// `Super` and a button inside a window: the left one moves it, the right one resizes it by the nearest corner.
+    fn starts_a_drag(&mut self, window: WindowId, button: u32, at: Point<f64, Logical>) -> bool {
+        let held = self.seat.keyboard.modifier_state();
+        let only_super = held.logo && !held.ctrl && !held.alt && !held.shift;
+        if !only_super || self.is_covered() || crate::thirdparty::wants_every_key(self) {
+            return false;
+        }
+        match button {
+            LEFT => {
+                self.activate_window(window);
+                self.start_move(window, Take::Stack, Holder::Pointer, button, at);
+                true
+            }
+            RIGHT => {
+                let Some(content) = self.window_content(window) else {
+                    return false;
+                };
+                let middle = content.loc.to_f64() + content.size.to_f64().downscale(2.0).to_point();
+                let edges = Edges {
+                    left: at.x < middle.x,
+                    right: at.x >= middle.x,
+                    top: at.y < middle.y,
+                    bottom: at.y >= middle.y,
+                };
+                self.activate_window(window);
+                self.start_resize(window, edges, Holder::Pointer, button, at);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Something on a tab or a frame was pressed, with a button or a finger.
+    pub(super) fn press_decor(
+        &mut self,
+        stack: StackId,
+        spot: Spot,
+        holder: Holder,
+        button: u32,
+        time: InputTime,
+    ) {
+        self.focused_layer = None;
+        let at = self.holder_location(holder);
+        let count = self.seat.clicks.count(button, spot.window, at, time);
+        self.seat.hover.decor = Some((stack, spot));
+        let answer = self.tell_decor(stack, spot, Pointer::Press { button, count });
+        self.act(answer.acts, holder, button);
+    }
+
+    /// Does what the tab or the frame asks for.
+    pub(super) fn act(&mut self, acts: Vec<Act>, holder: Holder, button: u32) {
+        let at = self.holder_location(holder);
+        for act in acts {
+            match act {
+                Act::Activate(window) => self.activate_window(window),
+                Act::Move(window) => self.start_move(window, Take::Stack, holder, button, at),
+                Act::MoveTab(window) => self.start_move(window, Take::Tab, holder, button, at),
+                Act::Resize(window, edges) => {
+                    self.start_resize(window, edges, holder, button, at);
+                }
+                Act::Close(window) => self.close_window(window),
+                Act::Zoom(window) => self.zoom_window(window),
+                Act::Minimize(window) => self.minimize_window(window),
+                Act::ToBack(window) => self.send_window_to_back(window),
+            }
+        }
+    }
+
+    /// A press on this spot makes its window active, or gives a part of the desktop the keyboard.
+    pub(super) fn click(&mut self, under: &Under) {
+        match under {
+            Under::Surface { of, .. } => match of {
+                Owner::Window(window) => {
+                    self.focused_layer = None;
+                    self.activate_window(*window);
+                }
+                Owner::Layer(root) => {
+                    let takes_keys = self.items().iter().any(|item| {
+                        matches!(item, Item::Layer { layer, .. } if layer.wl_surface() == root
+                            && layer.cached_state().keyboard_interactivity != KeyboardInteractivity::None)
+                    });
+                    if takes_keys {
+                        self.focus_layer(Some(root.clone()));
+                    }
+                }
+                Owner::Cover => {}
+            },
+            Under::Decor { .. } => {}
+            Under::Nothing => {
+                self.focused_layer = None;
+                self.activate_desktop();
+            }
+        }
+        self.update_keyboard_focus(SERIAL_COUNTER.next_serial());
+    }
+
+    pub(super) fn scroll(&mut self, frame: AxisFrame) {
+        self.seat.tap.spoil();
+        let pointer = self.seat.pointer.clone();
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+
+    pub(super) fn gesture(&mut self, gesture: Gesture) {
+        self.seat.tap.spoil();
+        let pointer = self.seat.pointer.clone();
+        let serial = SERIAL_COUNTER.next_serial();
+        match gesture {
+            Gesture::SwipeBegin { fingers, time } => pointer.gesture_swipe_begin(
+                self,
+                &GestureSwipeBeginEvent {
+                    serial,
+                    time,
+                    fingers,
+                },
+            ),
+            Gesture::SwipeUpdate { delta, time } => {
+                pointer.gesture_swipe_update(self, &GestureSwipeUpdateEvent { time, delta });
+            }
+            Gesture::SwipeEnd { cancelled, time } => pointer.gesture_swipe_end(
+                self,
+                &GestureSwipeEndEvent {
+                    serial,
+                    time,
+                    cancelled,
+                },
+            ),
+            Gesture::PinchBegin { fingers, time } => pointer.gesture_pinch_begin(
+                self,
+                &GesturePinchBeginEvent {
+                    serial,
+                    time,
+                    fingers,
+                },
+            ),
+            Gesture::PinchUpdate {
+                delta,
+                scale,
+                rotation,
+                time,
+            } => pointer.gesture_pinch_update(
+                self,
+                &GesturePinchUpdateEvent {
+                    time,
+                    delta,
+                    scale,
+                    rotation,
+                },
+            ),
+            Gesture::PinchEnd { cancelled, time } => pointer.gesture_pinch_end(
+                self,
+                &GesturePinchEndEvent {
+                    serial,
+                    time,
+                    cancelled,
+                },
+            ),
+            Gesture::HoldBegin { fingers, time } => pointer.gesture_hold_begin(
+                self,
+                &GestureHoldBeginEvent {
+                    serial,
+                    time,
+                    fingers,
+                },
+            ),
+            Gesture::HoldEnd { cancelled, time } => pointer.gesture_hold_end(
+                self,
+                &GestureHoldEndEvent {
+                    serial,
+                    time,
+                    cancelled,
+                },
+            ),
+        }
+    }
+
+    /// The pointer's picture changed, or it is about to move away.
+    pub(crate) fn redraw_pointer(&mut self) {
+        if !self.cursor.visible {
+            return;
+        }
+        if self.dragged.is_some() {
+            // What hangs on the pointer can be as large as it wants.
+            return self.redraw_all();
+        }
+        // No cursor is larger than this. One that touches two displays is drawn on both.
+        const REACH: i32 = 256;
+        let at = self.seat.pointer_location().to_i32_round();
+        self.redraw_area(Rectangle::new(
+            at - Point::from((REACH, REACH)),
+            (2 * REACH, 2 * REACH).into(),
+        ));
+    }
+
+    /// Shows this picture instead of the one the app wants, until it is taken back with `None`.
+    pub(super) fn force_cursor(&mut self, icon: Option<CursorIcon>) {
+        if self.cursor.forced != icon {
+            self.cursor.forced = icon;
+            self.redraw_pointer();
+        }
+    }
+}
+
+fn surface_under(
+    item: &Item,
+    root: &WlSurface,
+    at: Point<f64, Logical>,
+    corner: Point<i32, Logical>,
+) -> Option<Under> {
+    let of = match item {
+        // It hangs on the pointer and would always be in the way.
+        Item::Dragged { .. } => return None,
+        Item::Cover { .. } => Owner::Cover,
+        Item::Layer { layer, .. } => Owner::Layer(layer.wl_surface().clone()),
+        Item::Window(shown) => Owner::Window(shown.id),
+    };
+    let (surface, corner) = under_from_surface_tree(root, at, corner, WindowSurfaceType::ALL)?;
+    Some(Under::Surface {
+        surface,
+        corner: corner.to_f64(),
+        of,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clicks_count_only_if_they_belong_together() {
+        let mut clicks = Clicks::default();
+        let time = InputTime::from_millis;
+        let (one, two) = (WindowId(1), WindowId(2));
+        let here = Point::from((5.0, 5.0));
+        assert_eq!(clicks.count(LEFT, one, here, time(1000)), 1);
+        assert_eq!(clicks.count(LEFT, one, here, time(1300)), 2);
+        assert_eq!(clicks.count(LEFT, one, here, time(1600)), 3);
+        assert_eq!(clicks.count(LEFT, one, here, time(2001)), 1, "too late");
+        assert_eq!(clicks.count(LEFT, two, here, time(2002)), 1, "another tab");
+        assert_eq!(clicks.count(RIGHT, two, here, time(2003)), 1);
+        let there = Point::from((50.0, 5.0));
+        assert_eq!(clicks.count(RIGHT, two, there, time(2004)), 1, "too far");
+    }
+
+    #[test]
+    fn clicks_survive_the_end_of_the_clock() {
+        let mut clicks = Clicks::default();
+        let here = Point::from((5.0, 5.0));
+        clicks.count(LEFT, WindowId(1), here, InputTime::from_millis(u32::MAX));
+        let after = InputTime::from_millis(100);
+        assert_eq!(clicks.count(LEFT, WindowId(1), here, after), 2);
+    }
+}

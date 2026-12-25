@@ -1,0 +1,845 @@
+//! Keys, clicks, fingers and drags over the real wire, and who gets them.
+
+mod common;
+
+use std::sync::mpsc::Receiver;
+
+use common::{
+    app::{App, Seen},
+    *,
+};
+use doma_compositor::{
+    decor::{Decor, Dress, Paint},
+    notice::Notice,
+    options::Keyboard,
+    seat::{Input, LEFT, MIDDLE, RIGHT},
+    wm::{Frame, Insets, Rect, Size, StackId},
+};
+use smithay::{
+    backend::input::{Axis, AxisSource},
+    input::pointer::AxisFrame,
+};
+use wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge;
+
+fn keys_seen(app: &App) -> Vec<(u32, bool)> {
+    app.notes
+        .seen
+        .iter()
+        .filter_map(|seen| match seen {
+            Seen::Key(key, pressed) => Some((*key, *pressed)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn buttons_seen(app: &App) -> Vec<(u32, bool)> {
+    app.notes
+        .seen
+        .iter()
+        .filter_map(|seen| match seen {
+            Seen::Button(button, pressed) => Some((*button, *pressed)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The shortcuts and taps among the notices so far.
+fn commands(notices: &Receiver<Notice>) -> Vec<Notice> {
+    notices
+        .try_iter()
+        .filter(|notice| matches!(notice, Notice::Shortcut(_) | Notice::SuperTapped))
+        .collect()
+}
+
+fn two_windows(session: &Session) -> App {
+    let mut app = session.app();
+    app.window("Left", (200, 200), RED);
+    app.window("Right", (200, 200), GREEN);
+    session.put("Left", 50, 50);
+    session.put("Right", 400, 50);
+    app.roundtrip();
+    app.take();
+    app
+}
+
+#[test]
+fn typing_goes_to_the_active_window() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    session.tap(keys::A);
+    app.until("the key arrives", |app| keys_seen(app).len() == 2);
+    assert_eq!(keys_seen(&app), [(keys::A, true), (keys::A, false)]);
+}
+
+#[test]
+fn a_click_activates_a_window_and_arrives_in_it() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    session.click(60.0, 70.0);
+    app.until("the click arrives", |app| buttons_seen(app).len() == 2);
+    assert!(app.saw(&Seen::PointerEnter {
+        on: "Left".into(),
+        at: (10.0, 20.0)
+    }));
+    assert!(app.saw(&Seen::KeyboardEnter("Left".into())));
+    let left = session.window("Left");
+    assert_eq!(session.call(|state| state.windows.wm.active()), Some(left));
+
+    session.click(300.0, 400.0);
+    app.until("no window has the keyboard", |app| {
+        app.saw(&Seen::KeyboardLeave("Left".into()))
+    });
+    assert_eq!(session.call(|state| state.windows.wm.active()), None);
+}
+
+#[test]
+fn a_button_that_is_held_keeps_the_pointer_in_its_window() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    session.inputs([motion(60.0, 60.0), press(LEFT), motion(450.0, 70.0)]);
+    app.until("it follows outside", |app| {
+        app.saw(&Seen::PointerMove(400.0, 20.0))
+    });
+    assert!(!app.saw(&Seen::PointerLeave("Left".into())));
+    session.input(release(LEFT));
+    app.until("it goes over to the other one", |app| {
+        app.saw(&Seen::PointerEnter {
+            on: "Right".into(),
+            at: (50.0, 20.0),
+        })
+    });
+}
+
+#[test]
+fn scrolling_goes_to_what_is_under_the_pointer() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    session.input(motion(60.0, 60.0));
+    session.input(Input::Scroll(
+        AxisFrame::new(time())
+            .source(AxisSource::Wheel)
+            .value(Axis::Vertical, 15.0)
+            .v120(Axis::Vertical, 120),
+    ));
+    app.until("it scrolls", |app| app.saw(&Seen::Scroll(0.0, 15.0)));
+    let right = session.window("Right");
+    assert_eq!(session.call(|state| state.windows.wm.active()), Some(right));
+}
+
+#[test]
+fn clicks_go_through_where_a_window_does_not_want_them() {
+    let session = Session::start("800x600");
+    let mut app = session.app();
+    app.window("Below", (300, 300), RED);
+    app.window("Above", (300, 300), GREEN);
+    session.put("Below", 50, 50);
+    session.put("Above", 50, 50);
+    app.takes_input("Above", (0, 0, 100, 100));
+    app.take();
+    session.input(motion(60.0, 60.0));
+    session.input(motion(250.0, 250.0));
+    app.until("the one behind gets it", |app| {
+        app.saw(&Seen::PointerEnter {
+            on: "Below".into(),
+            at: (200.0, 200.0),
+        })
+    });
+    assert!(app.saw(&Seen::PointerLeave("Above".into())));
+}
+
+#[test]
+fn the_pointer_notices_what_moves_under_it() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    session.input(motion(300.0, 300.0));
+    session.put("Left", 250, 250);
+    app.until("the window came to the pointer", |app| {
+        app.saw(&Seen::PointerEnter {
+            on: "Left".into(),
+            at: (50.0, 50.0),
+        })
+    });
+    app.close("Left");
+    session.put("Right", 290, 290);
+    app.until("and then the other one", |app| {
+        app.saw(&Seen::PointerEnter {
+            on: "Right".into(),
+            at: (10.0, 10.0),
+        })
+    });
+}
+
+#[test]
+fn the_pointer_stays_on_the_displays() {
+    let session = Session::with(&["800x600", "640x480"], |_| {});
+    let at = |session: &Session| {
+        let at = session.call(|state| state.seat.pointer_location());
+        (at.x.round() as i32, at.y.round() as i32)
+    };
+    for ((x, y), wanted) in [
+        ((-50.0, 20.0), (0, 20)),
+        ((900.0, 100.0), (900, 100)),
+        ((5000.0, 100.0), (1440, 100)),
+        ((1000.0, 590.0), (1000, 480)),
+        ((f64::NAN, 3.0), (1000, 480)),
+        ((f64::INFINITY, 3.0), (1000, 480)),
+    ] {
+        session.input(motion(x, y));
+        assert_eq!(at(&session), wanted, "{x}, {y}");
+    }
+    session.input(Input::Motion {
+        delta: (-10.0, -20.0).into(),
+        unaccelerated: (-5.0, -10.0).into(),
+        time: time(),
+    });
+    assert_eq!(at(&session), (990, 460));
+}
+
+#[test]
+fn super_alone_is_a_tap_and_with_anything_else_it_is_not() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    session.tap(keys::SUPER);
+    assert_eq!(commands(&session.notices), [Notice::SuperTapped]);
+
+    session.inputs([
+        key_down(keys::SUPER),
+        key_down(keys::A),
+        key_up(keys::A),
+        key_up(keys::SUPER),
+    ]);
+    session.inputs([key_down(keys::SUPER), motion(60.0, 60.0), press(MIDDLE)]);
+    session.inputs([release(MIDDLE), key_up(keys::SUPER)]);
+    session.inputs([key_down(keys::SHIFT), key_down(keys::SUPER)]);
+    session.inputs([key_up(keys::SUPER), key_up(keys::SHIFT)]);
+    assert_eq!(commands(&session.notices), []);
+
+    session.tap(keys::SUPER);
+    assert_eq!(commands(&session.notices), [Notice::SuperTapped]);
+    // Apps see it go down and come up, like any other key.
+    app.until("the last release", |app| {
+        keys_seen(app)
+            .iter()
+            .filter(|key| **key == (keys::SUPER, false))
+            .count()
+            == 5
+    });
+}
+
+#[test]
+fn shortcuts_from_outside_are_taken_and_the_app_sees_nothing_of_them() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    let problems = session.call(|state| {
+        state.seat.shortcuts.set(
+            [
+                ("blender", "Super+B"),
+                ("rename", "F2"),
+                ("nothing", "Super+Nonsense"),
+            ]
+            .map(|(id, keys)| (id.to_owned(), keys.to_owned())),
+        )
+    });
+    assert_eq!(problems.len(), 1);
+    session.inputs([
+        key_down(keys::SUPER),
+        key_down(keys::B),
+        key_up(keys::SUPER),
+        key_up(keys::B),
+    ]);
+    session.tap(keys::F2);
+    session.tap(keys::B);
+    app.until("the plain key arrives", |app| {
+        keys_seen(app).contains(&(keys::B, false))
+    });
+    assert_eq!(
+        commands(&session.notices),
+        [
+            Notice::Shortcut("blender".into()),
+            Notice::Shortcut("rename".into())
+        ]
+    );
+    assert_eq!(
+        keys_seen(&app),
+        [
+            (keys::SUPER, true),
+            (keys::SUPER, false),
+            (keys::B, true),
+            (keys::B, false),
+        ],
+        "neither half of a shortcut"
+    );
+}
+
+#[test]
+fn shortcuts_work_with_every_layout() {
+    let session = Session::with(&["800x600"], |options| {
+        options.keyboard = Keyboard {
+            layout: "gr,fr".into(),
+            ..Keyboard::default()
+        };
+    });
+    session.call(|state| {
+        let list = [("b", "Super+B"), ("one", "Super+1"), ("plus", "Ctrl+Plus")];
+        let list = list.map(|(id, keys)| (id.to_owned(), keys.to_owned()));
+        assert!(state.seat.shortcuts.set(list).is_empty());
+    });
+    let with = |held: &[u32], key: u32| {
+        session.inputs(held.iter().map(|held| key_down(*held)));
+        session.tap(key);
+        session.inputs(held.iter().map(|held| key_up(*held)));
+        commands(&session.notices)
+    };
+    // Greek: the key says β, and other layouts have b on it.
+    assert_eq!(
+        with(&[keys::SUPER], keys::B),
+        [Notice::Shortcut("b".into())]
+    );
+    session.call(|state| state.next_layout());
+    // French: the key types &, and 1 with Shift. + is Shift and the key next to Backspace.
+    assert_eq!(with(&[keys::SUPER], 2), [Notice::Shortcut("one".into())]);
+    assert_eq!(
+        with(&[keys::CTRL, keys::SHIFT], 13),
+        [Notice::Shortcut("plus".into())]
+    );
+}
+
+#[test]
+fn a_new_layout_reaches_every_app_and_a_wrong_one_changes_nothing() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    session
+        .call(|state| {
+            state.set_keyboard(&Keyboard {
+                layout: "de".into(),
+                rate: 50,
+                delay: 200,
+                ..Keyboard::default()
+            })
+        })
+        .unwrap();
+    app.until("the German keymap", |app| {
+        app.count(|seen| matches!(seen, Seen::Keymap(names) if names.contains("German"))) == 1
+            && app.saw(&Seen::Repeat(50, 200))
+    });
+    let error = session
+        .call(|state| {
+            state.set_keyboard(&Keyboard {
+                layout: "klingon-from-nowhere".into(),
+                ..Keyboard::default()
+            })
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("klingon-from-nowhere"));
+    app.take();
+    assert!(app.hears_nothing_for(std::time::Duration::from_millis(50)));
+}
+
+#[test]
+fn a_compositor_starts_even_with_a_layout_that_does_not_exist() {
+    let session = Session::with(&["800x600"], |options| {
+        options.keyboard.layout = "klingon-from-nowhere".into();
+    });
+    let mut app = session.app();
+    app.window("One", (100, 100), RED);
+    session.tap(keys::A);
+    app.until("a key arrives", |app| keys_seen(app).len() == 2);
+}
+
+#[test]
+fn super_tab_goes_through_the_windows() {
+    let session = Session::start("800x600");
+    let mut app = session.app();
+    for title in ["One", "Two", "Three"] {
+        app.window(title, (100, 100), RED);
+    }
+    let active = |session: &Session| {
+        session.call(|state| {
+            let id = state.windows.wm.active().unwrap();
+            state.windows.wm.info(id).unwrap().title.to_string()
+        })
+    };
+    assert_eq!(active(&session), "Three");
+    session.input(key_down(keys::SUPER));
+    for title in ["Two", "One", "Three", "Two"] {
+        session.tap(keys::TAB);
+        assert_eq!(active(&session), title);
+    }
+    session.input(key_down(keys::SHIFT));
+    session.tap(keys::TAB);
+    assert_eq!(active(&session), "Three");
+    session.inputs([key_up(keys::SHIFT), key_up(keys::SUPER)]);
+
+    // A new round begins with the one used before this one.
+    session.input(key_down(keys::SUPER));
+    session.tap(keys::TAB);
+    session.input(key_up(keys::SUPER));
+    assert_eq!(active(&session), "Two");
+}
+
+#[test]
+fn workspaces_are_next_to_each_other() {
+    let session = Session::start("800x600");
+    let mut app = session.app();
+    app.window("One", (100, 100), RED);
+    let press = |key| {
+        session.inputs([key_down(keys::CTRL), key_down(keys::ALT)]);
+        session.tap(key);
+        session.inputs([key_up(keys::ALT), key_up(keys::CTRL)]);
+        session.call(|state| state.windows.wm.workspace())
+    };
+    assert_eq!(press(keys::LEFT_ARROW), 0, "there is none");
+    assert_eq!(press(keys::RIGHT_ARROW), 1);
+    session.rest();
+    let picture = session.picture("HEADLESS-1");
+    assert!(
+        picture
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == BLACK)
+    );
+    app.until("the window has left the screen", |app| {
+        app.saw(&Seen::Leave("One".into(), "HEADLESS-1".into()))
+    });
+    assert_eq!(press(keys::LEFT_ARROW), 0);
+}
+
+#[test]
+fn super_and_a_drag_move_and_resize_a_window() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    session.inputs([key_down(keys::SUPER), motion(100.0, 100.0), press(LEFT)]);
+    session.input(motion(102.0, 101.0));
+    assert_eq!(session.place("Left").0, 50, "a shaky hand");
+    session.inputs([motion(160.0, 130.0), release(LEFT)]);
+    assert_eq!(session.place("Left"), (110, 80, 200, 200));
+
+    // By the corner at the bottom right, because it is the nearest one.
+    session.inputs([motion(300.0, 270.0), press(RIGHT), motion(350.0, 290.0)]);
+    app.until("the app follows", |app| app.size("Left") == (250, 220));
+    session.inputs([release(RIGHT), key_up(keys::SUPER)]);
+    app.roundtrip();
+    assert_eq!(session.place("Left"), (110, 80, 250, 220));
+    assert_eq!(buttons_seen(&app), [], "the app saw no button");
+    // Now it does again.
+    session.click(150.0, 100.0);
+    app.until("a click arrives", |app| buttons_seen(app).len() == 2);
+}
+
+#[test]
+fn an_app_can_have_its_window_moved_and_resized() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    session.inputs([motion(60.0, 60.0), press(LEFT)]);
+    app.until("the press arrives", |app| !buttons_seen(app).is_empty());
+    let seat = app.seat().clone();
+    app.toplevel("Left")._move(&seat, app.notes.press);
+    app.roundtrip();
+    session.inputs([motion(90.0, 100.0), release(LEFT)]);
+    assert_eq!(session.place("Left"), (80, 90, 200, 200));
+
+    session.inputs([motion(81.0, 91.0), press(LEFT)]);
+    app.until("the next press arrives", |app| {
+        buttons_seen(app)
+            .iter()
+            .filter(|(_, pressed)| *pressed)
+            .count()
+            == 2
+    });
+    app.toplevel("Left")
+        .resize(&seat, app.notes.press, ResizeEdge::TopLeft);
+    app.roundtrip();
+    session.input(motion(51.0, 71.0));
+    app.until("the app follows", |app| app.size("Left") == (230, 220));
+    session.input(release(LEFT));
+    app.roundtrip();
+    assert_eq!(
+        session.place("Left"),
+        (50, 70, 230, 220),
+        "the other corner stays"
+    );
+
+    // Without a button that is held, it can't.
+    app.toplevel("Left")._move(&seat, app.notes.press);
+    app.roundtrip();
+    session.input(motion(500.0, 500.0));
+    assert_eq!(session.place("Left"), (50, 70, 230, 220));
+}
+
+#[test]
+fn escape_puts_a_dragged_window_back() {
+    let session = Session::start("800x600");
+    let app = two_windows(&session);
+    session.inputs([key_down(keys::SUPER), motion(100.0, 100.0), press(LEFT)]);
+    session.input(motion(300.0, 300.0));
+    assert_eq!(session.place("Left").0, 250);
+    session.tap(keys::ESC);
+    assert_eq!(session.place("Left"), (50, 50, 200, 200));
+    session.inputs([motion(310.0, 300.0), release(LEFT), key_up(keys::SUPER)]);
+    assert_eq!(session.place("Left"), (50, 50, 200, 200));
+    drop(app);
+}
+
+/// Tabs of 80 × 20 side by side above a border of 5, without any pictures.
+struct Tabs;
+
+impl Decor for Tabs {
+    fn usual(&self) -> (Frame, Rect) {
+        (Frame::default(), Rect::new(-5, -25, 80, 20))
+    }
+
+    fn layout(&mut self, dress: &Dress) -> Frame {
+        let tabs = dress.stack.tabs.iter().zip(0..);
+        Frame {
+            border: Insets::new(5, 5, 5, 5),
+            tabs: tabs
+                .map(|(tab, at)| (tab.window, Rect::new(80 * at - 5, -25, 80, 20)))
+                .collect(),
+            margin: 2,
+            corner: 20,
+            smallest: Size::new(50, 20),
+        }
+    }
+
+    fn paint(&mut self, _: &Dress, _: f64) -> Vec<Paint> {
+        Vec::new()
+    }
+
+    fn controls(&self, _: &Dress) -> Vec<doma_screens::protocol::Node> {
+        Vec::new()
+    }
+
+    fn forget(&mut self, _: StackId) {}
+}
+
+fn with_tabs(session: &Session) -> App {
+    session.call(|state| state.set_decor(Box::new(Tabs)));
+    two_windows(session)
+}
+
+#[test]
+fn a_tab_activates_moves_and_stacks_windows() {
+    let session = Session::start("800x600");
+    let mut app = with_tabs(&session);
+    session.click(60.0, 35.0);
+    let (left, right) = (session.window("Left"), session.window("Right"));
+    assert_eq!(session.call(|state| state.windows.wm.active()), Some(left));
+    assert_eq!(buttons_seen(&app), []);
+
+    session.inputs([motion(60.0, 35.0), press(LEFT), motion(70.0, 75.0)]);
+    session.input(release(LEFT));
+    assert_eq!(session.place("Left"), (60, 90, 200, 200));
+
+    // Let go on the tab of the other window, it becomes a tab there.
+    session.inputs([motion(70.0, 75.0), press(LEFT), motion(410.0, 35.0)]);
+    let over = session.call(move |state| {
+        let stack = state.windows.wm.info(right).unwrap().stack;
+        state.dress(stack).unwrap().drop
+    });
+    assert!(over.is_some(), "the frame shows it beforehand");
+    session.input(release(LEFT));
+    let stacks =
+        session.call(move |state| [left, right].map(|id| state.windows.wm.info(id).unwrap().stack));
+    assert_eq!(stacks[0], stacks[1]);
+    app.until("the one behind may rest", |app| {
+        app.saw(&Seen::Leave("Right".into(), "HEADLESS-1".into()))
+    });
+
+    // With Super, one tab comes out again.
+    let tab = session.call(move |state| state.windows.wm.info(right).unwrap().tab);
+    session.input(key_down(keys::SUPER));
+    session.inputs([
+        motion(f64::from(tab.x + 10), f64::from(tab.y + 10)),
+        press(LEFT),
+        motion(300.0, 400.0),
+        release(LEFT),
+        key_up(keys::SUPER),
+    ]);
+    let stacks =
+        session.call(move |state| [left, right].map(|id| state.windows.wm.info(id).unwrap().stack));
+    assert_ne!(stacks[0], stacks[1]);
+}
+
+#[test]
+fn an_edge_resizes_and_next_to_a_tab_there_is_nothing() {
+    let session = Session::start("800x600");
+    let mut app = with_tabs(&session);
+    session.inputs([motion(253.0, 150.0), press(LEFT), motion(283.0, 180.0)]);
+    app.until("the app follows", |app| app.size("Left") == (230, 200));
+    session.input(release(LEFT));
+    app.roundtrip();
+    assert_eq!(session.place("Left"), (50, 50, 230, 200));
+
+    // To the right of the tab the click goes to the desktop.
+    session.click(200.0, 35.0);
+    assert_eq!(session.call(|state| state.windows.wm.active()), None);
+}
+
+#[test]
+fn a_finger_taps_scrolls_and_moves_windows() {
+    let session = Session::start("800x600");
+    let mut app = with_tabs(&session);
+    session.inputs([
+        finger_down(0, 60.0, 70.0),
+        finger_down(1, 90.0, 70.0),
+        Input::FingerFrame,
+        finger_move(0, 60.0, 90.0),
+        finger_up(0),
+        finger_up(1),
+        Input::FingerFrame,
+    ]);
+    app.until("both fingers are up", |app| {
+        app.saw(&Seen::FingerUp(0)) && app.saw(&Seen::FingerUp(1))
+    });
+    assert!(app.saw(&Seen::FingerDown {
+        on: "Left".into(),
+        finger: 0,
+        at: (10.0, 20.0)
+    }));
+    assert!(app.saw(&Seen::FingerMove(0, 10.0, 40.0)));
+    let left = session.window("Left");
+    assert_eq!(session.call(|state| state.windows.wm.active()), Some(left));
+
+    app.take();
+    session.inputs([
+        finger_down(0, 60.0, 35.0),
+        finger_move(0, 160.0, 135.0),
+        finger_up(0),
+        Input::FingerFrame,
+    ]);
+    assert_eq!(session.place("Left"), (150, 150, 200, 200));
+    app.roundtrip();
+    assert_eq!(app.count(|seen| matches!(seen, Seen::FingerDown { .. })), 0);
+}
+
+#[test]
+fn copy_and_paste_between_two_apps() {
+    let session = Session::start("800x600");
+    let mut from = session.app();
+    let mut to = session.app();
+    from.window("From", (200, 200), RED);
+    session.tap(keys::A);
+    from.until("a key", |app| app.saw(&Seen::Key(keys::A, true)));
+    let serial = from.notes.key;
+    from.copy("Hello from the first app", serial);
+    from.select("The middle button pastes this", serial);
+    to.window("To", (200, 200), GREEN);
+    to.until("the clipboard is offered", |app| {
+        app.saw(&Seen::Clipboard(Some(vec!["text/plain".into()])))
+            && app.saw(&Seen::Primary(Some(vec!["text/plain".into()])))
+    });
+    from.notes.seen.clear();
+    // Both sources of this small app send what it copied last.
+    assert_eq!(to.paste(&mut from), "The middle button pastes this");
+    from.notes.seen.clear();
+    assert_eq!(to.paste_primary(&mut from), "The middle button pastes this");
+}
+
+#[test]
+fn only_the_active_app_sees_the_clipboard() {
+    let session = Session::start("800x600");
+    let mut from = session.app();
+    let mut spy = session.app();
+    spy.window("Spy", (200, 200), GREEN);
+    from.window("From", (200, 200), RED);
+    session.tap(keys::A);
+    from.until("a key", |app| app.saw(&Seen::Key(keys::A, true)));
+    spy.take();
+    let serial = from.notes.key;
+    from.copy("secret", serial);
+    spy.roundtrip();
+    assert_eq!(
+        spy.count(|seen| matches!(seen, Seen::Clipboard(Some(_)))),
+        0
+    );
+    // It can't replace it either.
+    spy.copy("nonsense", serial);
+    from.roundtrip();
+    let still = session.window("From");
+    assert_eq!(session.call(|state| state.windows.wm.active()), Some(still));
+    let mut to = session.app();
+    to.window("To", (100, 100), BLUE);
+    to.until("the clipboard is offered", |app| {
+        app.saw(&Seen::Clipboard(Some(vec!["text/plain".into()])))
+    });
+    from.notes.seen.clear();
+    assert_eq!(to.paste(&mut from), "secret");
+}
+
+#[test]
+fn something_is_dragged_from_one_app_to_another() {
+    let session = Session::start("800x600");
+    let mut from = session.app();
+    let mut to = session.app();
+    from.window("From", (200, 200), RED);
+    to.window("To", (200, 200), GREEN);
+    session.put("From", 50, 50);
+    session.put("To", 400, 50);
+    session.inputs([motion(60.0, 60.0), press(LEFT)]);
+    from.until("the press arrives", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
+    from.drag("From", "a file", Some(((30, 30), WHITE)));
+    session.input(motion(420.0, 80.0));
+    to.until("it hovers over the other app", |app| {
+        app.saw(&Seen::DragEnter("To".into()))
+    });
+    session.rest();
+    let picture = session.picture("HEADLESS-1");
+    assert_eq!(
+        picture.pixel(430, 90),
+        Some(WHITE),
+        "it hangs on the pointer"
+    );
+    to.roundtrip();
+    session.input(release(LEFT));
+    to.until("it is dropped", |app| app.saw(&Seen::Dropped));
+    assert_eq!(to.read_drop(&mut from), "a file");
+    from.until("the first app knows", |app| app.saw(&Seen::DragDone));
+    session.rest();
+    let picture = session.picture("HEADLESS-1");
+    assert_eq!(picture.pixel(430, 90), Some(GREEN));
+
+    // Nothing is left of the drag.
+    to.take();
+    session.click(420.0, 80.0);
+    to.until("a click arrives", |app| buttons_seen(app).len() == 2);
+}
+
+#[test]
+fn an_app_has_its_own_pointer_only_while_it_is_there() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    let pointer = |session: &Session, x: i32, y: i32| {
+        session.rest();
+        session.panel("HEADLESS-1").pixel(x as u32, y as u32)
+    };
+    session.input(motion(100.0, 100.0));
+    app.until("the pointer arrives", |app| {
+        app.count(|seen| matches!(seen, Seen::PointerEnter { .. })) == 1
+    });
+    app.set_cursor((16, 16), (8, 8), WHITE);
+    assert_eq!(pointer(&session, 93, 93), Some(WHITE));
+    assert_eq!(pointer(&session, 91, 91), Some(RED));
+    app.hide_cursor();
+    assert_eq!(pointer(&session, 101, 103), Some(RED));
+    session.input(motion(300.0, 400.0));
+    assert_eq!(
+        session.panel("HEADLESS-1").pixel(302, 404),
+        Some(BLACK),
+        "the arrow is black, and so is the desktop"
+    );
+}
+
+#[test]
+fn a_covered_session_shows_and_hears_nothing() {
+    let session = Session::with(&["800x600"], |options| {
+        options.backdrop = [1.0, 1.0, 1.0];
+    });
+    let mut app = two_windows(&session);
+    session.input(motion(60.0, 60.0));
+    app.roundtrip();
+    session.call(|state| {
+        let keys = [("b".to_owned(), "Super+B".to_owned())];
+        state.seat.shortcuts.set(keys);
+        state.cover();
+    });
+    session.until("it is covered", |notice| *notice == Notice::Covered(true));
+    app.until("the keyboard is gone", |app| {
+        app.saw(&Seen::KeyboardLeave("Right".into())) && app.saw(&Seen::PointerLeave("Left".into()))
+    });
+    session.rest();
+    assert!(session.call(|state| state.is_cover_shown()));
+    let picture = session.picture("HEADLESS-1");
+    assert!(
+        picture
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == WHITE)
+    );
+    let left = session.window("Left");
+    assert!(session.call(move |state| state.view_of_window(left).is_err()));
+
+    app.take();
+    session.click(60.0, 60.0);
+    session.tap(keys::A);
+    session.tap(keys::SUPER);
+    session.input(key_down(keys::SUPER));
+    session.tap(keys::B);
+    session.input(key_up(keys::SUPER));
+    session.inputs([finger_down(0, 60.0, 60.0), finger_up(0)]);
+    app.ask_for_frame("Left");
+    assert!(app.hears_nothing_for(std::time::Duration::from_millis(100)));
+    assert_eq!(commands(&session.notices), []);
+
+    // A window that opens meanwhile isn't seen either.
+    app.window("Late", (100, 100), BLUE);
+    session.rest();
+    let picture = session.picture("HEADLESS-1");
+    assert!(
+        picture
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == WHITE)
+    );
+
+    session.call(|state| state.uncover());
+    app.until("it goes on", |app| {
+        app.saw(&Seen::KeyboardEnter("Late".into())) && app.saw(&Seen::Frame("Left".into()))
+    });
+}
+
+#[test]
+fn a_session_can_start_covered() {
+    let session = Session::with(&["800x600"], |options| options.locked = true);
+    let mut app = session.app();
+    app.window("One", (800, 600), RED);
+    session.rest();
+    let picture = session.panel("HEADLESS-1");
+    assert!(
+        picture
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == BLACK)
+    );
+    // A surface of the cover is the only thing there, and has the keyboard.
+    app.window("Lock", (400, 300), GREEN);
+    session.call(|state| {
+        let lock = state.windows.wm.windows().find(|w| &*w.title == "Lock");
+        let surface = state.windows.surface(lock.unwrap().id).unwrap();
+        let output = state.displays.outputs().next().unwrap().clone();
+        state.set_cover_surface(&output, surface);
+    });
+    app.until("the lock has the keyboard", |app| {
+        app.saw(&Seen::KeyboardEnter("Lock".into()))
+    });
+    assert!(!app.saw(&Seen::KeyboardEnter("One".into())));
+    session.rest();
+    let picture = session.panel("HEADLESS-1");
+    assert_eq!(picture.pixel(10, 10), Some(GREEN));
+    assert_eq!(picture.pixel(500, 500), Some(BLACK));
+    // Its program dies. The session stays covered.
+    drop(app);
+    session.until("it is gone", |notice| {
+        matches!(notice, Notice::ClientLeft { .. })
+    });
+    session.rest();
+    let picture = session.panel("HEADLESS-1");
+    assert!(
+        picture
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == BLACK)
+    );
+    assert!(session.call(|state| state.is_covered()));
+}

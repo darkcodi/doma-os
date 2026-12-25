@@ -889,6 +889,7 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-profile",
+ "doma-toolkit",
  "doma-tray",
  "futures-util",
  "serde_json",
@@ -1050,6 +1051,7 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-profile",
+ "doma-toolkit",
  "doma-tray",
  "jiff",
  "serde",
@@ -1265,14 +1267,19 @@ name = "doma-search"
 version = "0.1.0"
 dependencies = [
  "doma-bus",
+ "doma-desktop",
  "doma-files",
  "doma-profile",
+ "doma-screens",
  "doma-settings",
+ "doma-toolkit",
  "futures-util",
+ "image",
  "num-bigint",
  "num-integer",
  "num-rational",
  "num-traits",
+ "resvg",
  "rustix",
  "serde",
  "serde_json",
@@ -1391,9 +1398,12 @@ name = "doma-software"
 version = "0.1.0"
 dependencies = [
  "doma-bus",
+ "doma-look",
  "doma-profile",
+ "doma-toolkit",
  "doma-updates",
  "futures-util",
+ "image",
  "serde",
  "serde_json",
  "tempfile",
@@ -1436,6 +1446,7 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-profile",
+ "doma-toolkit",
  "futures-util",
  "jiff",
  "serde",

@@ -1,0 +1,674 @@
+//! Displays: which ones there are, when each of them draws, and which surfaces are on them.
+//!
+//! A backend makes an [`Output`], sets its mode, scale, rotation and place with [`configure`], and hands it over with
+//! [`State::add_display`]. From then on the display draws when something asks for it and not otherwise, as described in
+//! [`crate::frame`].
+
+use std::time::Duration;
+
+use doma_screens::protocol::Display;
+use smithay::{
+    backend::renderer::element::RenderElementStates,
+    desktop::{
+        layer_map_for_output,
+        utils::{OutputPresentationFeedback, with_surfaces_surface_tree},
+    },
+    output::{Mode, Output, Scale},
+    reexports::{
+        calloop::{
+            RegistrationToken,
+            timer::{TimeoutAction, Timer},
+        },
+        wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
+        wayland_server::{backend::GlobalId, protocol::wl_surface::WlSurface},
+    },
+    utils::{Clock, IsAlive, Logical, Monotonic, Point, Rectangle, Time, Transform},
+    wayland::{
+        compositor::send_surface_state, fractional_scale::with_fractional_scale,
+        presentation::Refresh,
+    },
+};
+
+use crate::{
+    frame::{Drawn, Pace},
+    notice::Notice,
+    scene::Item,
+    state::State,
+};
+
+/// One display and its clock.
+#[derive(Debug)]
+struct Entry {
+    output: Output,
+    global: GlobalId,
+    pace: Pace,
+    /// Counts what this display has shown.
+    sequence: u64,
+    timer: Option<RegistrationToken>,
+    /// Changes the pointer's picture if it moves by itself.
+    animation: Option<RegistrationToken>,
+    /// Who wants to know when the last picture was on the screen.
+    feedback: Option<OutputPresentationFeedback>,
+    /// The last drawing was the cover.
+    drew_cover: bool,
+    /// And it is on the screen.
+    shows_cover: bool,
+}
+
+/// All displays, in the order they came.
+#[derive(Debug, Default)]
+pub struct Displays {
+    entries: Vec<Entry>,
+}
+
+impl Displays {
+    pub fn outputs(&self) -> impl Iterator<Item = &Output> {
+        self.entries.iter().map(|entry| &entry.output)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn named(&self, name: &str) -> Option<&Output> {
+        self.outputs().find(|output| output.name() == name)
+    }
+
+    /// The display under a spot.
+    pub fn at(&self, at: Point<f64, Logical>) -> Option<&Output> {
+        self.outputs()
+            .find(|output| geometry(output).to_f64().contains(at))
+    }
+
+    /// The display under a spot, or the one nearest to it.
+    pub fn near(&self, at: Point<f64, Logical>) -> Option<&Output> {
+        self.outputs().min_by(|one, other| {
+            let distance = |output: &Output| {
+                let area = geometry(output).to_f64();
+                let (dx, dy) = (
+                    (area.loc.x - at.x)
+                        .max(at.x - area.loc.x - area.size.w)
+                        .max(0.0),
+                    (area.loc.y - at.y)
+                        .max(at.y - area.loc.y - area.size.h)
+                        .max(0.0),
+                );
+                dx * dx + dy * dy
+            };
+            distance(one).total_cmp(&distance(other))
+        })
+    }
+
+    /// The display that shows most of an area.
+    pub fn showing(&self, area: Rectangle<i32, Logical>) -> Option<&Output> {
+        self.outputs()
+            .filter_map(|output| {
+                let shared = geometry(output).intersection(area)?;
+                Some((i64::from(shared.size.w) * i64::from(shared.size.h), output))
+            })
+            .max_by_key(|(pixels, _)| *pixels)
+            .map(|(_, output)| output)
+            .or_else(|| self.near(area.loc.to_f64()))
+    }
+
+    /// Puts a spot on the nearest display if it is on none.
+    pub fn confine(&self, at: Point<f64, Logical>) -> Point<f64, Logical> {
+        if self.at(at).is_some() {
+            return at;
+        }
+        let Some(output) = self.near(at) else {
+            return at;
+        };
+        let area = geometry(output).to_f64();
+        // Just inside: the far edge already belongs to the next display.
+        const INSIDE: f64 = 1.0 / 256.0;
+        (
+            at.x.clamp(area.loc.x, area.loc.x + area.size.w - INSIDE),
+            at.y.clamp(area.loc.y, area.loc.y + area.size.h - INSIDE),
+        )
+            .into()
+    }
+
+    /// What a new client would hear about each display, in the words of `doma screen` and the profile.
+    pub fn described(&self) -> Vec<Display> {
+        self.outputs().map(describe).collect()
+    }
+
+    /// How many pictures this display has shown.
+    pub fn sequence(&self, output: &Output) -> u64 {
+        self.entry(output).map_or(0, |entry| entry.sequence)
+    }
+
+    /// Whether no display is drawing, about to draw, or waiting for its tick.
+    pub fn at_rest(&self) -> bool {
+        self.entries
+            .iter()
+            .all(|entry| entry.pace.phase() == crate::frame::Phase::Rest)
+    }
+
+    pub(crate) fn any_queued(&self) -> bool {
+        self.entries.iter().any(|entry| entry.pace.is_queued())
+    }
+
+    pub(crate) fn forget_cover(&mut self) {
+        for entry in &mut self.entries {
+            entry.drew_cover = false;
+            entry.shows_cover = false;
+        }
+    }
+
+    pub(crate) fn all_show_the_cover(&self) -> bool {
+        self.entries.iter().all(|entry| entry.shows_cover)
+    }
+
+    fn entry(&self, output: &Output) -> Option<&Entry> {
+        self.entries.iter().find(|entry| entry.output == *output)
+    }
+
+    fn entry_mut(&mut self, output: &Output) -> Option<&mut Entry> {
+        self.entries
+            .iter_mut()
+            .find(|entry| entry.output == *output)
+    }
+}
+
+/// Where a display is on the desktop, in logical pixels.
+pub fn geometry(output: &Output) -> Rectangle<i32, Logical> {
+    let size = output
+        .current_mode()
+        .map(|mode| mode.size)
+        .unwrap_or_default();
+    let size = output
+        .current_transform()
+        .transform_size(size)
+        .to_f64()
+        .to_logical(output.current_scale().fractional_scale())
+        .to_i32_round();
+    Rectangle::new(output.current_location(), size)
+}
+
+/// Sets everything a description says about a display. The size is the panel's own, before it is turned.
+pub fn configure(output: &Output, display: &Display) {
+    let mode = Mode {
+        size: (display.width as i32, display.height as i32).into(),
+        refresh: display.refresh as i32,
+    };
+    if let Some(old) = output.current_mode()
+        && old != mode
+        && output.preferred_mode() != Some(old)
+    {
+        output.delete_mode(old);
+    }
+    let scale = if display.scale.fract() == 0.0 {
+        Scale::Integer(display.scale as i32)
+    } else {
+        Scale::Fractional(display.scale)
+    };
+    output.change_current_state(
+        Some(mode),
+        Some(rotation(display.rotation)),
+        Some(scale),
+        Some((display.x, display.y).into()),
+    );
+}
+
+/// The other way round.
+pub fn describe(output: &Output) -> Display {
+    let mode = output.current_mode();
+    let size = mode.map(|mode| mode.size).unwrap_or_default();
+    let at = output.current_location();
+    Display {
+        name: output.name(),
+        width: size.w.max(0) as u32,
+        height: size.h.max(0) as u32,
+        scale: output.current_scale().fractional_scale(),
+        rotation: degrees(output.current_transform()),
+        refresh: mode.map_or(0, |mode| mode.refresh.max(0) as u32),
+        x: at.x,
+        y: at.y,
+    }
+}
+
+/// The profile turns the picture clockwise. Wayland counts the other way round.
+fn rotation(degrees: u16) -> Transform {
+    match degrees % 360 {
+        90 => Transform::_270,
+        180 => Transform::_180,
+        270 => Transform::_90,
+        _ => Transform::Normal,
+    }
+}
+
+fn degrees(transform: Transform) -> u16 {
+    match transform {
+        Transform::Normal | Transform::Flipped => 0,
+        Transform::_90 | Transform::Flipped90 => 270,
+        Transform::_180 | Transform::Flipped180 => 180,
+        Transform::_270 | Transform::Flipped270 => 90,
+    }
+}
+
+/// How long a display that is gone is still announced to programs that haven't heard of it yet. Asking for something that
+/// doesn't exist any more would end them.
+const GRACE: Duration = Duration::from_secs(10);
+
+impl State {
+    /// A display is there. Its mode, scale, rotation and place have to be set already.
+    pub fn add_display(&mut self, output: Output) {
+        if self.displays.entry(&output).is_some() {
+            return self.display_changed(&output);
+        }
+        let global = output.create_global::<State>(&self.display_handle);
+        let refresh = output.current_mode().map_or(60_000, |mode| mode.refresh);
+        self.displays.entries.push(Entry {
+            output: output.clone(),
+            global,
+            pace: Pace::new(refresh.max(0) as u32),
+            sequence: 0,
+            timer: None,
+            animation: None,
+            feedback: None,
+            drew_cover: false,
+            shows_cover: false,
+        });
+        self.displays_changed();
+        self.redraw(&output);
+    }
+
+    /// Something about a display is different: its size, scale, rotation or place.
+    pub fn display_changed(&mut self, output: &Output) {
+        if let Some(entry) = self.displays.entry_mut(output)
+            && let Some(mode) = output.current_mode()
+        {
+            entry.pace.set_refresh(mode.refresh.max(0) as u32);
+        }
+        self.displays_changed();
+        self.redraw_all();
+    }
+
+    /// A display is gone. Its windows go to another one and come back with it.
+    pub fn remove_display(&mut self, output: &Output) {
+        let Some(index) = self
+            .displays
+            .entries
+            .iter()
+            .position(|entry| entry.output == *output)
+        else {
+            return;
+        };
+        let mut entry = self.displays.entries.remove(index);
+        for token in [entry.timer.take(), entry.animation.take()]
+            .into_iter()
+            .flatten()
+        {
+            self.loop_handle.remove(token);
+        }
+        if let Some(mut feedback) = entry.feedback.take() {
+            feedback.discarded();
+        }
+        if let Some(cover) = &mut self.cover {
+            cover.surfaces.retain(|(other, _)| other != output);
+        }
+        // The parts of the desktop that were on it are told to close, and make new ones where they are needed.
+        let layers: Vec<_> = layer_map_for_output(output).layers().cloned().collect();
+        for layer in layers {
+            layer.layer_surface().send_close();
+            layer_map_for_output(output).unmap_layer(&layer);
+        }
+        output.leave_all();
+
+        let handle = self.display_handle.clone();
+        handle.disable_global::<State>(entry.global.clone());
+        let global = entry.global;
+        let timer = Timer::from_duration(GRACE);
+        let armed = self.loop_handle.insert_source(timer, move |_, _, state| {
+            state.display_handle.remove_global::<State>(global.clone());
+            TimeoutAction::Drop
+        });
+        if let Err(error) = armed {
+            tracing::warn!("The old display stays announced: {error}");
+        }
+        self.displays_changed();
+        self.redraw_all();
+    }
+
+    fn displays_changed(&mut self) {
+        for output in self.displays.outputs() {
+            layer_map_for_output(output).arrange();
+        }
+        self.arrange_windows();
+        let at = self.displays.confine(self.seat.pointer_location());
+        self.seat.pointer().set_location(at);
+        self.layout_changed();
+        self.tell(Notice::DisplaysChanged);
+    }
+
+    /// Something on this display looks different. It draws at the end of this turn, or after the tick it waits for.
+    pub fn redraw(&mut self, output: &Output) {
+        if let Some(entry) = self.displays.entry_mut(output) {
+            entry.pace.ask();
+        }
+    }
+
+    pub fn redraw_all(&mut self) {
+        for entry in &mut self.displays.entries {
+            entry.pace.ask();
+        }
+    }
+
+    /// Asks every display that shows any of this area.
+    pub fn redraw_area(&mut self, area: Rectangle<i32, Logical>) {
+        for entry in &mut self.displays.entries {
+            if geometry(&entry.output).overlaps(area) {
+                entry.pace.ask();
+            }
+        }
+    }
+
+    /// Draws every display that was asked for. Part of [`State::settle`].
+    pub(crate) fn draw_queued(&mut self) {
+        let queued: Vec<Output> = self
+            .displays
+            .entries
+            .iter()
+            .filter(|entry| entry.pace.is_queued())
+            .map(|entry| entry.output.clone())
+            .collect();
+        for output in queued {
+            self.draw(&output);
+        }
+    }
+
+    fn draw(&mut self, output: &Output) {
+        let Some(mut backend) = self.backend.take() else {
+            // Nobody can draw it. It must not stay in line, or the loop would never sleep.
+            if let Some(entry) = self.displays.entry_mut(output) {
+                entry.pace.reset();
+            }
+            return;
+        };
+        let result = backend.draw(self, output);
+        let ticks = backend.ticks();
+        self.put_back(backend);
+
+        let covered = self.is_covered();
+        let drawn = match result {
+            Ok(drawing) => {
+                if let Some(entry) = self.displays.entry_mut(output) {
+                    entry.drew_cover = covered;
+                    // Without a new picture, the old one already looks like the cover.
+                    entry.shows_cover = covered && drawing.damaged.is_none();
+                }
+                self.finish(output, &drawing.states, drawing.damaged)
+            }
+            Err(error) => {
+                tracing::error!("Nothing could be drawn on {}: {error}", output.name());
+                Drawn::Failed
+            }
+        };
+        let now = Duration::from(self.clock.now());
+        let due = self
+            .displays
+            .entry_mut(output)
+            .and_then(|entry| entry.pace.drawn(drawn, now));
+        if let Some(due) = due
+            && !(ticks && drawn == Drawn::Picture)
+        {
+            self.arm(output, due);
+        }
+        self.animate_cursor(output);
+    }
+
+    fn finish(
+        &mut self,
+        output: &Output,
+        states: &RenderElementStates,
+        damaged: Option<u64>,
+    ) -> Drawn {
+        let (told, mut feedback) = self.answer_programs(output, states, damaged.is_some());
+        let Some(pixels) = damaged else {
+            return if told {
+                Drawn::Answered
+            } else {
+                Drawn::Nothing
+            };
+        };
+        self.stats.frames += 1;
+        self.stats.damaged_pixels += pixels;
+        if let Some(entry) = self.displays.entry_mut(output) {
+            entry.sequence += 1;
+            if let Some(mut late) = entry.feedback.replace(feedback) {
+                late.discarded();
+            }
+        } else {
+            feedback.discarded();
+        }
+        self.tell(Notice::Drew {
+            display: output.name(),
+            frame: self.stats.frames,
+        });
+        Drawn::Picture
+    }
+
+    /// The last picture is on the screen. Displays that know this by themselves call it, for all others a timer does.
+    /// `flags` say how well `time` is known.
+    pub fn tick(
+        &mut self,
+        output: &Output,
+        time: Time<Monotonic>,
+        flags: wp_presentation_feedback::Kind,
+    ) {
+        let Some(entry) = self.displays.entry_mut(output) else {
+            return;
+        };
+        if let Some(mut feedback) = entry.feedback.take() {
+            let refresh = Refresh::fixed(entry.pace.refresh());
+            feedback.presented(time, refresh, entry.sequence, flags);
+        }
+        entry.shows_cover = entry.drew_cover;
+        entry.pace.tick();
+    }
+
+    /// One wakeup, for the tick.
+    fn arm(&mut self, output: &Output, due: Duration) {
+        let now = Duration::from(self.clock.now());
+        let timer = Timer::from_duration(due.saturating_sub(now));
+        let display = output.downgrade();
+        let armed = self.loop_handle.insert_source(timer, move |_, _, state| {
+            if let Some(output) = display.upgrade() {
+                if let Some(entry) = state.displays.entry_mut(&output) {
+                    entry.timer = None;
+                }
+                let now = state.clock.now();
+                state.tick(&output, now, wp_presentation_feedback::Kind::empty());
+            }
+            TimeoutAction::Drop
+        });
+        match (armed, self.displays.entry_mut(output)) {
+            (Ok(token), Some(entry)) => {
+                if let Some(old) = entry.timer.replace(token) {
+                    self.loop_handle.remove(old);
+                }
+            }
+            (Ok(token), None) => self.loop_handle.remove(token),
+            (Err(error), entry) => {
+                tracing::error!("A display lost its clock: {error}");
+                if let Some(entry) = entry {
+                    entry.pace.tick();
+                }
+            }
+        }
+    }
+
+    /// A cursor that moves by itself needs the next picture in time, and only while it is there.
+    fn animate_cursor(&mut self, output: &Output) {
+        let wait = self.cursor_moves_in(output);
+        let Some(entry) = self.displays.entry_mut(output) else {
+            return;
+        };
+        if let Some(old) = entry.animation.take() {
+            self.loop_handle.remove(old);
+        }
+        let Some(wait) = wait else { return };
+        let display = output.downgrade();
+        let armed =
+            self.loop_handle
+                .insert_source(Timer::from_duration(wait), move |_, _, state| {
+                    if let Some(output) = display.upgrade() {
+                        if let Some(entry) = state.displays.entry_mut(&output) {
+                            entry.animation = None;
+                        }
+                        state.redraw(&output);
+                    }
+                    TimeoutAction::Drop
+                });
+        if let (Ok(token), Some(entry)) = (armed, self.displays.entry_mut(output)) {
+            entry.animation = Some(token);
+        }
+    }
+
+    /// Tells every surface which displays it is on and which scale to draw at. Part of [`State::settle`], after something
+    /// moved.
+    pub(crate) fn update_surface_displays(&self) {
+        let outputs: Vec<Output> = self.displays.outputs().cloned().collect();
+        let mut seen = std::collections::HashSet::new();
+        for item in self.items() {
+            let surfaces = item
+                .popups()
+                .into_iter()
+                .map(|(popup, at)| (popup.wl_surface().clone(), at))
+                .chain(item.root());
+            let main = self.main_display(&item);
+            for (surface, at) in surfaces {
+                seen.insert(surface.clone());
+                for output in &outputs {
+                    let area = geometry(output);
+                    let overlap = Rectangle::new(area.loc - at, area.size);
+                    smithay::desktop::utils::output_update(output, Some(overlap), &surface);
+                }
+                if let Some(output) = &main {
+                    set_scale(&surface, output);
+                }
+            }
+        }
+        // What isn't shown is on no display.
+        for (root, popups) in self.hidden_surfaces() {
+            for surface in popups.into_iter().chain([root]) {
+                if seen.contains(&surface) {
+                    continue;
+                }
+                for output in &outputs {
+                    smithay::desktop::utils::output_update(output, None, &surface);
+                }
+            }
+        }
+        if let smithay::input::pointer::CursorImageStatus::Surface(surface) = &self.cursor.wanted
+            && surface.alive()
+            && let Some(output) = self.displays.near(self.seat.pointer_location())
+        {
+            for other in &outputs {
+                let area = (other == output)
+                    .then(|| Rectangle::new((-512, -512).into(), (1024, 1024).into()));
+                smithay::desktop::utils::output_update(other, area, surface);
+            }
+            set_scale(surface, output);
+        }
+    }
+
+    pub(crate) fn main_display(&self, item: &Item) -> Option<Output> {
+        match item {
+            Item::Cover { output, .. } | Item::Layer { output, .. } => Some(output.clone()),
+            Item::Dragged { at, .. } => self.displays.near(at.to_f64()).cloned(),
+            Item::Window(shown) => self.displays.showing(shown.content).cloned(),
+        }
+    }
+}
+
+/// Tells a surface and everything below it how large to draw.
+pub(crate) fn set_scale(surface: &WlSurface, output: &Output) {
+    let scale = output.current_scale();
+    let transform = output.current_transform();
+    with_surfaces_surface_tree(surface, |surface, data| {
+        send_surface_state(surface, data, scale.integer_scale(), transform);
+        with_fractional_scale(data, |fraction| {
+            fraction.set_preferred_scale(scale.fractional_scale());
+        });
+    });
+}
+
+/// The clock everything is measured with.
+pub(crate) fn clock() -> Clock<Monotonic> {
+    Clock::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smithay::output::{PhysicalProperties, Subpixel};
+
+    fn output(name: &str, display: Display) -> Output {
+        let output = Output::new(
+            name.into(),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Doma".into(),
+                model: "Test".into(),
+                serial_number: String::new(),
+            },
+        );
+        configure(
+            &output,
+            &Display {
+                name: name.into(),
+                ..display
+            },
+        );
+        output
+    }
+
+    #[test]
+    fn a_description_survives_the_way_there_and_back() {
+        for rotation in [0, 90, 180, 270] {
+            let display = Display {
+                name: "A".into(),
+                width: 3000,
+                height: 2000,
+                scale: 1.25,
+                rotation,
+                refresh: 119_880,
+                x: -10,
+                y: 20,
+            };
+            assert_eq!(describe(&output("A", display.clone())), display);
+        }
+    }
+
+    #[test]
+    fn turning_swaps_the_sides() {
+        let upright = Display {
+            width: 1000,
+            height: 600,
+            scale: 2.0,
+            rotation: 90,
+            ..Display::default()
+        };
+        assert_eq!(geometry(&output("A", upright)).size, (300, 500).into());
+    }
+
+    #[test]
+    fn a_new_mode_replaces_the_old_one() {
+        let output = output("A", Display::default());
+        for width in 1000..1020 {
+            configure(
+                &output,
+                &Display {
+                    width,
+                    ..Display::default()
+                },
+            );
+        }
+        assert_eq!(output.modes().len(), 1);
+        assert_eq!(output.current_mode().unwrap().size.w, 1019);
+    }
+}

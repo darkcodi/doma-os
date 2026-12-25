@@ -1,0 +1,110 @@
+//! The compositor of Doma OS: windows, input and displays. Built on [Smithay](https://github.com/Smithay/smithay).
+//!
+//! It has no look yet, because the owner hasn't chosen a design. Nothing in here has a color, a font or a size of its own.
+//!
+//! # One turn of the loop
+//!
+//! ```text
+//! an app, a key, a timer ──► a handler notes what changed ──► State::settle ──► sleep
+//!                                                                 │
+//!             windows ─► popups ─► pointer, keyboard, scale ─► draw what was asked for ─► notices ─► flush
+//! ```
+//!
+//! Handlers never draw and never call each other. They change something, say so with `redraw(…)`, `layout_changed()`,
+//! `windows_changed()` or `tell(…)`, and return. [`State::settle`](state::State) does the rest once per turn. **At rest there is
+//! no frame, no timer and no wakeup.** `tests/rest.rs` counts them, so a timer that repeats fails there. The only timers are the
+//! tick after a picture, a cursor that moves by itself, and a few that go off once.
+//!
+//! # What is where
+//!
+//! | Module | Job |
+//! | --- | --- |
+//! | [`run`], [`options`], [`sockets`], [`clients`] | Starting and stopping, and who may connect |
+//! | [`state`] | [`State`](state::State), which has everything, and the end of a turn |
+//! | [`protocols`] | One file per group of Wayland protocols. They only pass on what apps ask for |
+//! | [`wm`] | Where windows are and which one is active. No Wayland, no drawing |
+//! | [`windows`] | Between the two: tells `wm` what apps do, and apps what came of it |
+//! | [`seat`] | What a person does, and who gets it |
+//! | [`displays`], [`frame`] | Which displays there are, and when each of them draws |
+//! | [`scene`] | The one list of everything that shows, and how it becomes a picture |
+//! | [`cover`] | Hiding the session, for the lock screen |
+//! | [`decor`] | The seam for tabs and frames |
+//! | [`cursor`], [`picture`] | The pointer's picture, and pictures for tests |
+//! | [`notice`] | What happened, for everybody who listens |
+//!
+//! # Where to plug in
+//!
+//! Four parts are still to be written. Each has files of its own, and the functions in them are called already. Their
+//! documentation says what goes there and which calls to use. **Nobody should have to edit another file**, except to add
+//! features to `Cargo.toml`. If something is missing in [`state`], [`scene`] or [`seat`], add a method there rather than reach
+//! around it.
+//!
+//! **1. A window and real displays:** [`backend::nested`], [`backend::drm`], [`input`]. Implement
+//! [`Backend`](backend::Backend) and return it from `start`. Hand over displays with `state.add_display(output)`, draw what
+//! `state.elements(renderer, &View::of(output))` returns, and call `state.tick(…)` when it is on the screen. Turn events into
+//! [`Input`](seat::Input) and give them to `state.input(…)`. [`backend::headless`] is the example.
+//!
+//! **2. `doma screen`:** [`screen`]. Serve `screen.sock`. Act with `state.input(…)`, look with `state.picture(…)`,
+//! `state.under(…)` and `state.windows.wm.windows()`, and wait for a [`Notice`](notice::Notice) instead of asking again.
+//!
+//! **3. The parts of the desktop:** [`desktop`]. Announce layers and the lock with the filter
+//! [`clients::is_part`]. Layers that are mapped are drawn and get input without another line. Lock with `state.cover()` and
+//! `state.set_cover_surface(…)`. Serve `desktop.sock`, set shortcuts with `state.seat.shortcuts.set(…)`, and save windows on
+//! [`Notice::Stopping`](notice::Notice::Stopping).
+//!
+//! **4. More protocols for apps:** [`thirdparty`]. Announce a global in `start` and implement its handler for `State`. That is
+//! all Smithay needs, because [`protocols`] dispatches for every protocol there is.
+//!
+//! **And, once there is a design, tabs and frames:** implement [`Decor`](decor::Decor) and pass it to `state.set_decor(…)`.
+//!
+//! # Rules that keep it working
+//!
+//! - **Smithay holds locks while it calls handlers.** In [`SeatHandler`](smithay::input::SeatHandler) and in a grab, asking the
+//!   pointer or the keyboard for anything can wait forever. Note what you need, and do it at the end of the turn.
+//! - **Everything visible is in [`State::items`](state::State::items).** Something that is drawn elsewhere would show on a locked
+//!   screen.
+//! - **[`State::backend`](state::State::backend) is empty while it draws.** Nothing that is called from there may need it.
+//! - **An app can vanish at any moment,** also between two lines of a drag. An ID or a surface that is gone changes nothing.
+//! - **No `unwrap` on anything an app can influence.** One that breaks the rules loses its connection, and nobody else notices.
+//! - **Smithay has to be the commit in `Cargo.toml`.** Its examples have changed since the last release.
+//!
+//! # Testing
+//!
+//! `tests/common` has a headless compositor on a thread and a small app that speaks to it over the real wire:
+//!
+//! ```ignore
+//! let session = Session::start("800x600");
+//! let mut app = session.app();
+//! app.window("One", (300, 200), RED);
+//! session.click(60.0, 70.0);
+//! app.until("the click arrives", |app| app.saw(&Seen::Button(LEFT, true)));
+//! assert_eq!(session.picture("HEADLESS-1").pixel(60, 70), Some(RED));
+//! ```
+//!
+//! Never test on the owner's desktop or displays. The nested mode is tested inside a headless compositor of our own.
+
+// The documentation is for people who work on this crate, and leads them to functions that nobody else can call.
+#![allow(rustdoc::private_intra_doc_links)]
+
+pub mod backend;
+pub mod clients;
+pub mod cover;
+pub mod cursor;
+pub mod decor;
+pub mod desktop;
+pub mod displays;
+pub mod frame;
+pub mod input;
+pub mod notice;
+pub mod options;
+pub mod picture;
+pub mod protocols;
+pub mod run;
+pub mod scene;
+pub mod screen;
+pub mod seat;
+pub mod sockets;
+pub mod state;
+pub mod thirdparty;
+pub mod windows;
+pub mod wm;

@@ -1,0 +1,571 @@
+//! What is on the desktop, from front to back, and how it becomes a picture.
+//!
+//! [`State::items`] is the one list of everything that shows. Drawing, pictures for tests, finding what is under the pointer,
+//! frame callbacks and the scale that surfaces are told all come from it.
+//!
+//! From the front: the cover, or else what is being dragged, the overlay layer, the top layer, windows with their popups and
+//! frames, the bottom layer and the background. The top layer goes away on a display whose front window fills the screen. The
+//! pointer is on top of it all.
+
+use std::time::Duration;
+
+use smithay::{
+    backend::renderer::{
+        ImportAll, ImportMem, Renderer, RendererSuper,
+        element::{
+            Id, Kind, RenderElement, RenderElementStates, UnderlyingStorage,
+            default_primary_scanout_output_compare,
+            memory::MemoryRenderBufferRenderElement,
+            render_elements,
+            solid::SolidColorRenderElement,
+            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+        },
+        utils::{CommitCounter, DamageSet, OpaqueRegions},
+    },
+    desktop::{
+        LayerSurface, PopupKind, PopupManager, Window, layer_map_for_output,
+        utils::{
+            OutputPresentationFeedback, surface_presentation_feedback_flags_from_states,
+            surface_primary_scanout_output, take_presentation_feedback_surface_tree,
+            update_surface_primary_scanout_output, with_surfaces_surface_tree,
+        },
+    },
+    input::pointer::{CursorImageStatus, CursorImageSurfaceData},
+    output::Output,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Buffer, IsAlive, Logical, Physical, Point, Rectangle, Scale, Transform},
+    wayland::{
+        compositor::{SurfaceAttributes, with_states},
+        shell::wlr_layer::Layer,
+    },
+};
+
+use crate::{
+    decor::{Dress, Fill, Paint},
+    state::State,
+    wm::{StackId, WindowId},
+};
+
+/// A window, as it is shown.
+#[derive(Debug, Clone)]
+pub struct Shown {
+    pub id: WindowId,
+    pub stack: StackId,
+    pub window: Window,
+    /// The app's picture without shadows, on the desktop.
+    pub content: Rectangle<i32, Logical>,
+    /// The same with its frame and all tabs.
+    pub whole: Rectangle<i32, Logical>,
+    /// The display it fills. What its picture leaves free is black.
+    pub fullscreen: Option<Rectangle<i32, Logical>>,
+    pub(crate) black: Fill,
+    /// What its frame has to know. `None` if it has none, because it fills the screen.
+    pub dress: Option<Dress>,
+}
+
+/// One thing on the desktop.
+#[derive(Debug, Clone)]
+pub enum Item {
+    /// The lock screen or the greeter.
+    Cover {
+        output: Output,
+        surface: WlSurface,
+    },
+    /// What is being dragged from one app to another.
+    Dragged {
+        surface: WlSurface,
+        at: Point<i32, Logical>,
+    },
+    /// A part of the desktop: Deskbar, Search, notifications, wallpaper.
+    Layer {
+        output: Output,
+        layer: LayerSurface,
+        area: Rectangle<i32, Logical>,
+    },
+    Window(Box<Shown>),
+}
+
+impl Item {
+    /// The surface at its root, and where its corner is on the desktop.
+    pub fn root(&self) -> Option<(WlSurface, Point<i32, Logical>)> {
+        match self {
+            Item::Cover { output, surface } => Some((surface.clone(), output.current_location())),
+            Item::Dragged { surface, at } => Some((surface.clone(), *at)),
+            Item::Layer { layer, area, .. } => Some((layer.wl_surface().clone(), area.loc)),
+            Item::Window(shown) => shown.window.toplevel().map(|toplevel| {
+                (
+                    toplevel.wl_surface().clone(),
+                    shown.content.loc - shown.window.geometry().loc,
+                )
+            }),
+        }
+    }
+
+    /// Its popups, the one on top first, and where the corner of each surface is on the desktop.
+    pub fn popups(&self) -> Vec<(PopupKind, Point<i32, Logical>)> {
+        let origin = match self {
+            Item::Cover { output, .. } => output.current_location(),
+            Item::Dragged { .. } => return Vec::new(),
+            Item::Layer { area, .. } => area.loc,
+            Item::Window(shown) => shown.content.loc,
+        };
+        let Some((root, _)) = self.root() else {
+            return Vec::new();
+        };
+        PopupManager::popups_for_surface(&root)
+            .map(|(popup, offset)| {
+                let at = origin + offset - popup.geometry().loc;
+                (popup, at)
+            })
+            .collect()
+    }
+
+    /// Whether any of it can be on this part of the desktop. Generous, because popups reach beyond their window.
+    pub fn may_touch(&self, area: Rectangle<i32, Logical>) -> bool {
+        match self {
+            Item::Cover { output, .. } | Item::Layer { output, .. } => {
+                crate::displays::geometry(output).overlaps(area) || !self.popups().is_empty()
+            }
+            Item::Dragged { .. } => true,
+            Item::Window(shown) => {
+                // An app that draws its own shadow is larger than its content.
+                let mut drawn = shown.window.bbox();
+                drawn.loc += shown.content.loc - shown.window.geometry().loc;
+                shown.whole.merge(drawn).overlaps(area) || !self.popups().is_empty()
+            }
+        }
+    }
+
+    fn with_surfaces(
+        &self,
+        mut each: impl FnMut(&WlSurface, &smithay::wayland::compositor::SurfaceData),
+    ) {
+        for (popup, _) in self.popups() {
+            with_surfaces_surface_tree(popup.wl_surface(), &mut each);
+        }
+        if let Some((root, _)) = self.root() {
+            with_surfaces_surface_tree(&root, &mut each);
+        }
+    }
+}
+
+/// Which part of the desktop a picture shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    pub area: Rectangle<i32, Logical>,
+    pub scale: f64,
+    /// Whether the pointer is in the picture.
+    pub cursor: bool,
+    /// Only this window with its frame and popups, also where others cover it.
+    pub only: Option<WindowId>,
+}
+
+impl View {
+    /// What a display shows.
+    pub fn of(output: &Output) -> Self {
+        View {
+            area: crate::displays::geometry(output),
+            scale: output.current_scale().fractional_scale(),
+            cursor: true,
+            only: None,
+        }
+    }
+
+    fn place(&self, at: Point<i32, Logical>) -> Point<i32, Physical> {
+        self.place_exactly(at.to_f64())
+    }
+
+    fn place_exactly(&self, at: Point<f64, Logical>) -> Point<i32, Physical> {
+        (at - self.area.loc.to_f64())
+            .to_physical(self.scale)
+            .to_i32_round()
+    }
+}
+
+/// A picture that keeps its pixels, whatever the scale of the display is. Used for text and cursors that were made for
+/// exactly this scale, and would blur if they went through logical pixels.
+#[derive(Debug)]
+pub struct Exact<E>(E);
+
+impl<E: smithay::backend::renderer::element::Element> smithay::backend::renderer::element::Element
+    for Exact<E>
+{
+    fn id(&self) -> &Id {
+        self.0.id()
+    }
+
+    fn current_commit(&self) -> CommitCounter {
+        self.0.current_commit()
+    }
+
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        self.0.src()
+    }
+
+    fn transform(&self) -> Transform {
+        self.0.transform()
+    }
+
+    fn geometry(&self, _: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.0.geometry(1.0.into())
+    }
+
+    fn damage_since(
+        &self,
+        _: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
+        self.0.damage_since(1.0.into(), commit)
+    }
+
+    fn opaque_regions(&self, _: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        self.0.opaque_regions(1.0.into())
+    }
+
+    fn alpha(&self) -> f32 {
+        self.0.alpha()
+    }
+
+    fn kind(&self) -> Kind {
+        self.0.kind()
+    }
+}
+
+impl<R: Renderer, E: RenderElement<R>> RenderElement<R> for Exact<E> {
+    fn draw(
+        &self,
+        frame: &mut R::Frame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&smithay::utils::user_data::UserDataMap>,
+    ) -> Result<(), R::Error> {
+        self.0.draw(frame, src, dst, damage, opaque_regions, cache)
+    }
+
+    fn underlying_storage(&self, renderer: &mut R) -> Option<UnderlyingStorage<'_>> {
+        self.0.underlying_storage(renderer)
+    }
+}
+
+render_elements! {
+    /// Everything a picture is made of. A backend draws a list of these, the first one on top.
+    pub Element<R> where R: ImportAll + ImportMem;
+    Surface = WaylandSurfaceRenderElement<R>,
+    Picture = Exact<MemoryRenderBufferRenderElement<R>>,
+    Fill = SolidColorRenderElement,
+}
+
+impl State {
+    /// Everything on the desktop, from front to back.
+    pub fn items(&self) -> Vec<Item> {
+        if let Some(cover) = &self.cover {
+            return cover
+                .surfaces
+                .iter()
+                .filter(|(_, surface)| surface.alive())
+                .map(|(output, surface)| Item::Cover {
+                    output: output.clone(),
+                    surface: surface.clone(),
+                })
+                .collect();
+        }
+        let mut items = Vec::new();
+        if let Some(icon) = &self.dragged
+            && icon.surface.alive()
+        {
+            let hand = if self.cursor.visible {
+                self.seat.pointer_location()
+            } else {
+                self.seat.finger_location()
+            };
+            items.push(Item::Dragged {
+                surface: icon.surface.clone(),
+                at: hand.to_i32_round() + icon.offset,
+            });
+        }
+        let windows = self.shown_windows();
+        let outputs: Vec<&Output> = self.displays.outputs().collect();
+        for output in &outputs {
+            layers(output, Layer::Overlay, &mut items);
+        }
+        for output in &outputs {
+            let area = crate::displays::geometry(output);
+            let front = windows.iter().find(|shown| shown.whole.overlaps(area));
+            if front.is_none_or(|shown| shown.fullscreen.is_none()) {
+                layers(output, Layer::Top, &mut items);
+            }
+        }
+        items.extend(
+            windows
+                .into_iter()
+                .map(|shown| Item::Window(Box::new(shown))),
+        );
+        for layer in [Layer::Bottom, Layer::Background] {
+            for output in &outputs {
+                layers(output, layer, &mut items);
+            }
+        }
+        items
+    }
+
+    /// The pictures that make up a view, the first one on top. This is the only place where anything gets into a picture.
+    pub fn elements<R>(&mut self, renderer: &mut R, view: &View) -> Vec<Element<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        <R as RendererSuper>::TextureId: Clone + Send + 'static,
+    {
+        let mut elements = Vec::new();
+        if view.cursor {
+            self.cursor_elements(renderer, view, &mut elements);
+        }
+        for item in self.items() {
+            match (&item, view.only) {
+                (Item::Window(shown), Some(only)) if shown.id == only => {}
+                (_, Some(_)) => continue,
+                (_, None) => {}
+            }
+            if !item.may_touch(view.area) {
+                continue;
+            }
+            for (popup, at) in item.popups() {
+                tree(renderer, view, popup.wl_surface(), at, &mut elements);
+            }
+            if let Some((root, at)) = item.root() {
+                tree(renderer, view, &root, at, &mut elements);
+            }
+            let Item::Window(shown) = &item else {
+                continue;
+            };
+            if let Some(dress) = &shown.dress {
+                for paint in self.decor.paint(dress, view.scale) {
+                    self::paint(renderer, view, shown.content.loc, paint, &mut elements);
+                }
+            }
+            if let Some(area) = shown.fullscreen
+                && !shown.content.contains_rect(area)
+            {
+                let mut black = shown.black.clone();
+                black.place(area);
+                let paint = Paint::Fill(black);
+                self::paint(renderer, view, Point::default(), paint, &mut elements);
+            }
+        }
+        elements
+    }
+
+    fn cursor_elements<R>(&mut self, renderer: &mut R, view: &View, elements: &mut Vec<Element<R>>)
+    where
+        R: Renderer + ImportAll + ImportMem,
+        <R as RendererSuper>::TextureId: Clone + Send + 'static,
+    {
+        let at = self.seat.pointer_location();
+        match self.cursor.status() {
+            CursorImageStatus::Hidden => {}
+            CursorImageStatus::Surface(surface) => {
+                if !surface.alive() {
+                    self.cursor.wanted = CursorImageStatus::default_named();
+                    return self.cursor_elements(renderer, view, elements);
+                }
+                let hotspot = cursor_hotspot(&surface);
+                elements.extend(render_elements_from_surface_tree(
+                    renderer,
+                    &surface,
+                    view.place_exactly(at - hotspot.to_f64()),
+                    view.scale,
+                    1.0,
+                    Kind::Cursor,
+                ));
+            }
+            CursorImageStatus::Named(icon) => {
+                let now = Duration::from(self.clock.now());
+                let (image, _) = self.cursor.image(icon, view.scale, now);
+                let at = view.place_exactly(at) - image.hotspot;
+                picture(renderer, at, &image.picture, Kind::Cursor, elements);
+            }
+        }
+    }
+
+    /// How long until the pointer's picture changes by itself on this display. `None` almost always.
+    pub(crate) fn cursor_moves_in(&mut self, output: &Output) -> Option<Duration> {
+        let CursorImageStatus::Named(icon) = self.cursor.status() else {
+            return None;
+        };
+        let at = self.seat.pointer_location();
+        if !crate::displays::geometry(output).to_f64().contains(at) {
+            return None;
+        }
+        let now = Duration::from(self.clock.now());
+        let scale = output.current_scale().fractional_scale();
+        self.cursor.image(icon, scale, now).1
+    }
+
+    /// Runs something on every surface that belongs to what shows: windows, popups, layers, the cover and the pointer.
+    pub(crate) fn for_each_surface(
+        &self,
+        mut each: impl FnMut(&WlSurface, &smithay::wayland::compositor::SurfaceData),
+    ) {
+        for item in self.items() {
+            item.with_surfaces(&mut each);
+        }
+        if let CursorImageStatus::Surface(surface) = self.cursor.status()
+            && surface.alive()
+        {
+            with_surfaces_surface_tree(&surface, &mut each);
+        }
+    }
+
+    /// After a drawing: lets the programs whose pictures were in it draw the next one, and collects who wants to know when it
+    /// was on the screen. What isn't visible hears nothing, so a hidden window rests. Returns whether anybody was told.
+    pub(crate) fn answer_programs(
+        &mut self,
+        output: &Output,
+        states: &RenderElementStates,
+        submitted: bool,
+    ) -> (bool, OutputPresentationFeedback) {
+        let now = Duration::from(self.clock.now()).as_millis() as u32;
+        let mut feedback = OutputPresentationFeedback::new(output);
+        let mut told = false;
+        self.for_each_surface(|surface, data| {
+            let main = update_surface_primary_scanout_output(
+                surface,
+                output,
+                data,
+                None,
+                states,
+                default_primary_scanout_output_compare,
+            );
+            if main.as_ref() != Some(output) {
+                return;
+            }
+            let mut attributes = data.cached_state.get::<SurfaceAttributes>();
+            for callback in attributes.current().frame_callbacks.drain(..) {
+                callback.done(now);
+                told = true;
+            }
+        });
+        if submitted {
+            for item in self.items() {
+                let roots = item
+                    .popups()
+                    .into_iter()
+                    .map(|(popup, _)| popup.wl_surface().clone())
+                    .chain(item.root().map(|(root, _)| root));
+                for root in roots {
+                    take_presentation_feedback_surface_tree(
+                        &root,
+                        &mut feedback,
+                        surface_primary_scanout_output,
+                        |surface, _| {
+                            surface_presentation_feedback_flags_from_states(surface, None, states)
+                        },
+                    );
+                }
+            }
+        }
+        (told, feedback)
+    }
+}
+
+/// Where a cursor made by an app points.
+pub(crate) fn cursor_hotspot(surface: &WlSurface) -> Point<i32, Logical> {
+    with_states(surface, |states| {
+        states
+            .data_map
+            .get::<CursorImageSurfaceData>()
+            .and_then(|data| data.lock().ok().map(|attributes| attributes.hotspot))
+            .unwrap_or_default()
+    })
+}
+
+fn layers(output: &Output, layer: Layer, items: &mut Vec<Item>) {
+    let corner = output.current_location();
+    let map = layer_map_for_output(output);
+    // The one that came last lies on top.
+    for surface in map.layers_on(layer).rev() {
+        if let Some(mut area) = map.layer_geometry(surface) {
+            area.loc += corner;
+            items.push(Item::Layer {
+                output: output.clone(),
+                layer: surface.clone(),
+                area,
+            });
+        }
+    }
+}
+
+fn tree<R>(
+    renderer: &mut R,
+    view: &View,
+    surface: &WlSurface,
+    at: Point<i32, Logical>,
+    elements: &mut Vec<Element<R>>,
+) where
+    R: Renderer + ImportAll + ImportMem,
+    <R as RendererSuper>::TextureId: Clone + Send + 'static,
+{
+    elements.extend(render_elements_from_surface_tree(
+        renderer,
+        surface,
+        view.place(at),
+        view.scale,
+        1.0,
+        Kind::Unspecified,
+    ));
+}
+
+fn paint<R>(
+    renderer: &mut R,
+    view: &View,
+    content: Point<i32, Logical>,
+    paint: Paint,
+    elements: &mut Vec<Element<R>>,
+) where
+    R: Renderer + ImportAll + ImportMem,
+    <R as RendererSuper>::TextureId: Clone + Send + 'static,
+{
+    match paint {
+        Paint::Fill(fill) => {
+            let (id, commit, area, color) = fill.parts();
+            // From edge to edge, so that it meets the content without a gap at any scale.
+            let start = view.place(content + area.loc);
+            let end = view.place(content + area.loc + area.size);
+            elements.push(Element::Fill(SolidColorRenderElement::new(
+                id.clone(),
+                Rectangle::from_extremities(start, end),
+                commit,
+                color,
+                Kind::Unspecified,
+            )));
+        }
+        Paint::Picture { at, picture } => {
+            let at = view.place(content + at);
+            self::picture(renderer, at, &picture, Kind::Unspecified, elements);
+        }
+    }
+}
+
+fn picture<R>(
+    renderer: &mut R,
+    at: Point<i32, Physical>,
+    picture: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
+    kind: Kind,
+    elements: &mut Vec<Element<R>>,
+) where
+    R: Renderer + ImportAll + ImportMem,
+    <R as RendererSuper>::TextureId: Clone + Send + 'static,
+{
+    match MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        at.to_f64(),
+        picture,
+        None,
+        None,
+        None,
+        kind,
+    ) {
+        Ok(element) => elements.push(Element::Picture(Exact(element))),
+        Err(error) => tracing::warn!("A picture can't be drawn: {error}"),
+    }
+}

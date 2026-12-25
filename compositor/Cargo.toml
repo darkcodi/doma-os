@@ -1,0 +1,42 @@
+[package]
+name = "doma-compositor"
+description = "Windows, input and displays"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bitflags = "2"
+calloop = { version = "0.14", features = ["signals"] }
+clap.workspace = true
+doma-screens.workspace = true
+image.workspace = true
+pixman = { version = "0.2.1", features = ["drm-fourcc", "sync"] }
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+xcursor = "0.3"
+
+# The 0.7.1 release is Smithay from June 2025 with one fix. This commit has a year and a half of fixes on top, among them for
+# popups, selections and damage, and the protocols for sharing one window. Move to the next release once there is one.
+[dependencies.smithay]
+git = "https://github.com/Smithay/smithay"
+rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12"
+default-features = false
+# `renderer_pixman` is what the headless mode draws with. The backends for a window and for real displays add theirs here:
+# `backend_drm`, `backend_gbm`, `backend_egl`, `backend_libinput`, `backend_session_libseat`, `backend_udev`, `renderer_gl`…
+features = ["desktop", "renderer_pixman", "wayland_frontend"]
+
+[dev-dependencies]
+proptest = "1"
+tempfile.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
