@@ -32,7 +32,13 @@ pub(super) fn input(input: &Input, cx: &mut InputCx) -> bool {
 fn written(press: &KeyPress) -> Option<String> {
     let key = match press.key {
         Key::Modifier => return None,
-        Key::Char(sign) if sign.is_alphanumeric() => sign.to_uppercase().collect(),
+        // With another alphabet, the key is called after its letter on a Latin keyboard, as shortcuts find it.
+        Key::Char(letter) if letter.is_alphanumeric() => press
+            .latin
+            .filter(|_| !letter.is_ascii())
+            .unwrap_or(letter)
+            .to_uppercase()
+            .collect(),
         // `Shift+1` is `!` on many keyboards, but the key is still the one with the 1.
         Key::Char(sign) => match press.latin.filter(|_| press.mods.shift) {
             Some(digit) => digit.to_uppercase().collect(),
@@ -173,5 +179,21 @@ mod tests {
             repeat: false,
         };
         assert_eq!(super::written(&shifted).as_deref(), Some("Shift+Super+1"));
+        let of_layout = |letter: char, latin: Option<char>| {
+            super::written(&KeyPress {
+                key: Key::Char(letter),
+                mods: Mods::CTRL,
+                text: None,
+                latin,
+                repeat: false,
+            })
+        };
+        assert_eq!(of_layout('щ', Some('o')).as_deref(), Some("Ctrl+O"));
+        assert_eq!(of_layout('ö', None).as_deref(), Some("Ctrl+Ö"));
+        assert_eq!(
+            of_layout('a', Some('q')).as_deref(),
+            Some("Ctrl+A"),
+            "a French keyboard"
+        );
     }
 }
