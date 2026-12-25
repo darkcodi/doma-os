@@ -64,6 +64,64 @@ fn a_hover_draws_the_button_and_nothing_else() {
     assert_eq!(after.views, before.views, "the app wasn't asked");
 }
 
+/// Events come as fast as somebody types or turns the wheel, and pictures only as often as the display shows them.
+#[test]
+fn a_burst_of_events_is_not_a_burst_of_pictures() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    app.click("sample.row.0");
+    let before = app.counts();
+    for _ in 0..200 {
+        stage.press(&[108]);
+    }
+    app.sync();
+    let after = app.counts();
+    let rows = app.node("sample.list").children;
+    let selected: Vec<_> = rows.iter().filter(|row| row.selected).collect();
+    assert_eq!(
+        selected.len(),
+        1,
+        "{:?}",
+        rows.iter().map(|row| &row.id).collect::<Vec<_>>()
+    );
+    assert_eq!(selected[0].id, "sample.row.200");
+    let frames = after.frames - before.frames;
+    assert!(frames <= 100, "{frames} pictures for 200 keys");
+}
+
+/// 20 MiB at rest, without what is shared with others and without the pictures: docs/PERFORMANCE.md.
+#[test]
+fn an_app_at_rest_keeps_little_memory_for_itself() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    app.click("sample.menu.file");
+    app.press(&[1]);
+    app.idle();
+    let own = private_memory(app.pid());
+    assert!(own < 20 * 1024, "{own} KiB");
+}
+
+/// What only this program has in memory, in KiB, without its program file and the pictures it shows.
+fn private_memory(pid: u32) -> u64 {
+    let maps = std::fs::read_to_string(format!("/proc/{pid}/smaps")).expect("the program runs");
+    let mut own = 0;
+    let mut counts = false;
+    for line in maps.lines() {
+        let mut words = line.split_whitespace();
+        let first = words.next().unwrap_or_default();
+        if !first.ends_with(':') {
+            let shared_picture = line.contains("memfd:") || line.contains("/dev/shm");
+            counts = !shared_picture;
+        } else if counts && first == "Private_Dirty:" {
+            own += words
+                .next()
+                .and_then(|kb| kb.parse::<u64>().ok())
+                .unwrap_or(0);
+        }
+    }
+    own
+}
+
 #[test]
 fn slow_work_does_not_hold_up_the_window() {
     let stage = Stage::new("1000x700");
@@ -108,7 +166,7 @@ fn an_app_ends_when_the_desktop_does() {
     let stage = Stage::new("1000x700");
     let app = stage.start();
     app.click("sample.add");
-    stage.desktop.hang_up("sample");
+    stage.desktop().hang_up("sample");
     assert!(app.ended());
     assert!(stage.state_folder().join("apps/sample.json").exists());
 }

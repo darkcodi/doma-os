@@ -27,26 +27,49 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct Stage {
     remote: Remote,
-    pub desktop: Fake,
+    asks: Option<Fake>,
     folder: TempDir,
     thread: Option<JoinHandle<()>>,
 }
 
-/// The sample app. It is stopped when this is dropped.
+/// The sample app, or a part of the desktop. It is stopped when this is dropped.
 pub struct Program<'a> {
     pub stage: &'a Stage,
     child: Child,
+    app: &'static str,
+    window: &'static str,
 }
 
 impl Stage {
+    /// Its `desktop.sock` belongs to the test, which asks the app what it wants to know.
     pub fn new(display: &str) -> Stage {
+        Stage::with(display, Listen::Off)
+    }
+
+    /// With the compositor's own `desktop.sock`.
+    pub fn with_its_own_desktop(display: &str) -> Stage {
+        Stage::with(display, Listen::Free)
+    }
+
+    fn with(display: &str, desktop: Listen) -> Stage {
         let folder = tempfile::tempdir().expect("a folder");
-        let desktop = Fake::start(folder.path()).expect("the desktop's socket");
+        let (desktop, asks) = match desktop {
+            Listen::Off => {
+                let fake = Fake::start(folder.path()).expect("the desktop's socket");
+                (Listen::Off, Some(fake))
+            }
+            _ => {
+                let place = folder.path().join("doma");
+                std::fs::create_dir(&place).expect("a folder for the socket");
+                (Listen::At(place.join("desktop.sock")), None)
+            }
+        };
         let options = Options {
             mode: Mode::Headless,
             displays: vec![parse_display(display).expect("a display")],
             wayland: Listen::At(folder.path().join("wayland-app")),
             shell: Listen::At(folder.path().join("wayland-shell")),
+            desktop,
             ..Options::default()
         };
         let (ready, started): (_, Receiver<Remote>) = channel();
@@ -62,10 +85,14 @@ impl Stage {
             .expect("the compositor didn't start");
         Stage {
             remote,
-            desktop,
+            asks,
             folder,
             thread: Some(thread),
         }
+    }
+
+    pub fn desktop(&self) -> &Fake {
+        self.asks.as_ref().expect("the test has the socket")
     }
 
     pub fn state_folder(&self) -> PathBuf {
@@ -73,33 +100,113 @@ impl Stage {
     }
 
     pub fn start(&self) -> Program<'_> {
-        self.start_with(&[], false)
+        let program = self.spawn("sample", "main", &[]);
+        program.greet();
+        program
     }
 
-    /// `release` runs the build that is meant for everyday use, if there is one.
-    pub fn start_with(&self, args: &[&str], describe: bool) -> Program<'_> {
+    /// A part of the desktop: `bar`, `search` or `lock`. `window` is the one that is meant when none is named.
+    pub fn start_part(&self, shows: &str, window: &'static str) -> Program<'_> {
+        let program = self.spawn("part", window, &[shows]);
+        program.greet();
+        program
+    }
+
+    /// Without waiting for it.
+    pub fn spawn(&self, app: &'static str, window: &'static str, args: &[&str]) -> Program<'_> {
+        // Only the desktop's own parts may use some protocols, and they connect somewhere else.
+        let socket = if app == "part" {
+            "wayland-shell"
+        } else {
+            "wayland-app"
+        };
         let child = Command::new(env!("CARGO_BIN_EXE_doma-toolkit-tests"))
             .args(args)
             .env("XDG_RUNTIME_DIR", self.folder.path())
-            .env("WAYLAND_DISPLAY", self.folder.path().join("wayland-app"))
+            .env("WAYLAND_DISPLAY", self.folder.path().join(socket))
             .env("DOMA_STATE", self.state_folder())
             .env("HOME", self.folder.path())
             .env_remove("DOMA_FOREIGN")
+            .env_remove("DOMA_SCREEN")
             .env_remove("XDG_ACTIVATION_TOKEN")
             .stdin(Stdio::null())
             .spawn()
             .expect("the sample app starts");
-        let program = Program { stage: self, child };
-        if !describe {
-            self.desktop.wait_for("sample", "hello", |program| {
-                // An earlier one may have been there before.
-                (!program.gone && !program.lines.is_empty()).then_some(())
-            });
-            self.desktop
-                .send("sample", &ToProgram::Describe { on: true });
-            program.idle();
+        Program {
+            stage: self,
+            child,
+            app,
+            window,
         }
-        program
+    }
+
+    /// The part of the display that is brighter than the black behind everything, and than a shadow on it: left, top,
+    /// right and bottom.
+    pub fn lit(&self) -> Option<(u32, u32, u32, u32)> {
+        let picture = self.display();
+        let mut lit = None;
+        for y in 0..picture.height {
+            for x in 0..picture.width {
+                if picture
+                    .pixel(x, y)
+                    .is_some_and(|[r, g, b, _]| r.max(g).max(b) > 60)
+                {
+                    let (left, top, right, bottom) = lit.unwrap_or((x, y, x, y));
+                    lit = Some((left.min(x), top.min(y), right.max(x), bottom.max(y)));
+                }
+            }
+        }
+        lit.map(|(left, top, right, bottom)| (left, top, right + 1, bottom + 1))
+    }
+
+    /// Waits for something in the compositor that no program reports.
+    pub fn until(
+        &self,
+        what: &str,
+        is_it: impl FnMut(&mut State) -> bool + Send + Clone + 'static,
+    ) {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let mut is_it = is_it.clone();
+            if self.call(move |state| is_it(state)) {
+                return;
+            }
+            assert!(Instant::now() < end, "waited in vain until {what}");
+            std::thread::park_timeout(Duration::from_millis(5));
+        }
+    }
+
+    pub fn is_covered(&self) -> bool {
+        self.call(|state| state.is_covered())
+    }
+
+    pub fn press(&self, keys: &[u32]) {
+        for (pressed, keys) in [
+            (true, keys.to_vec()),
+            (false, keys.iter().rev().copied().collect()),
+        ] {
+            for key in keys {
+                self.input(Input::Key {
+                    key,
+                    pressed,
+                    time: now(),
+                });
+            }
+        }
+    }
+
+    pub fn click_at(&self, x: f64, y: f64) {
+        self.input(Input::MotionTo {
+            at: Point::from((x, y)),
+            time: now(),
+        });
+        for pressed in [true, false] {
+            self.input(Input::Button {
+                button: LEFT,
+                pressed,
+                time: now(),
+            });
+        }
     }
 
     /// Runs something in the compositor and waits for what follows from it there.
@@ -126,6 +233,22 @@ impl Stage {
                 .map(|info| info.content)
         })
         .map(|content| (content.x, content.y, content.width, content.height))
+    }
+
+    /// Puts the corner of a window's content somewhere.
+    pub fn put(&self, title: &str, x: i32, y: i32) {
+        let title = title.to_string();
+        self.call(move |state| {
+            let own = state
+                .windows
+                .wm
+                .windows()
+                .find(|info| *info.title == *title);
+            let id = own.map(|info| info.id).expect("the window");
+            let corner = doma_compositor::wm::Point::new(x, y);
+            state.windows.wm.move_to(id, corner);
+            state.windows_changed();
+        });
     }
 
     pub fn picture_of(&self, title: &str) -> Picture {
@@ -168,13 +291,34 @@ impl Drop for Stage {
     }
 }
 
+/// Waits until something can be read.
+pub fn readable(what: impl std::os::fd::AsFd) {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let patience = Timespec::try_from(PATIENCE).expect("a short time");
+    let mut fds = [PollFd::new(&what, PollFlags::IN)];
+    let ready = poll(&mut fds, Some(&patience)).expect("it can be watched");
+    assert_ne!(ready, 0, "nothing came");
+}
+
 fn now() -> InputTime {
     InputTime::now()
 }
 
 impl Program<'_> {
+    /// Waits until it is there, and asks it for its trees.
+    fn greet(&self) {
+        self.stage.desktop().wait_for(self.app, "hello", |program| {
+            // An earlier one may have been there before.
+            (!program.gone && !program.lines.is_empty()).then_some(())
+        });
+        self.stage
+            .desktop()
+            .send(self.app, &ToProgram::Describe { on: true });
+        self.idle();
+    }
+
     pub fn ask(&self, question: impl FnOnce(u64) -> ToProgram) -> Result<Value, Refusal> {
-        self.stage.desktop.ask("sample", question)
+        self.stage.desktop().ask(self.app, question)
     }
 
     /// Until everything that was done so far is handled and shown.
@@ -205,12 +349,14 @@ impl Program<'_> {
     }
 
     pub fn tree(&self, window: &str) -> Node {
-        self.stage.desktop.wait_for("sample", "a tree", |program| {
-            program.lines.iter().rev().find_map(|line| match line {
-                ToCompositor::Tree { window: own, root } if own == window => Some(root.clone()),
-                _ => None,
+        self.stage
+            .desktop()
+            .wait_for(self.app, "a tree", |program| {
+                program.lines.iter().rev().find_map(|line| match line {
+                    ToCompositor::Tree { window: own, root } if own == window => Some(root.clone()),
+                    _ => None,
+                })
             })
-        })
     }
 
     pub fn node(&self, id: &str) -> Node {
@@ -220,7 +366,7 @@ impl Program<'_> {
             }
             node.children.iter().find_map(|child| find(child, id))
         }
-        let tree = self.tree("main");
+        let tree = self.tree(self.window);
         find(&tree, id).unwrap_or_else(|| panic!("no control {id} in {tree:#?}"))
     }
 
@@ -228,7 +374,7 @@ impl Program<'_> {
         fn find(node: &Node, id: &str) -> bool {
             node.id == id || node.children.iter().any(|child| find(child, id))
         }
-        find(&self.tree("main"), id)
+        find(&self.tree(self.window), id)
     }
 
     /// Clicks a control of the main window with the real pointer.
@@ -263,18 +409,7 @@ impl Program<'_> {
 
     /// Presses keys, by their numbers in `linux/input-event-codes.h`, and lets go of them again.
     pub fn press(&self, keys: &[u32]) {
-        for (pressed, keys) in [
-            (true, keys.to_vec()),
-            (false, keys.iter().rev().copied().collect()),
-        ] {
-            for key in keys {
-                self.stage.input(Input::Key {
-                    key,
-                    pressed,
-                    time: now(),
-                });
-            }
-        }
+        self.stage.press(keys);
         self.sync();
     }
 
@@ -298,6 +433,12 @@ impl Program<'_> {
             assert!(Instant::now() < end, "the app doesn't end");
             std::thread::park_timeout(Duration::from_millis(5));
         }
+    }
+
+    /// Ends it as a crash would.
+    pub fn crash(mut self) {
+        self.child.kill().expect("it runs");
+        let _ = self.child.wait();
     }
 
     /// Waits until it ends by itself.

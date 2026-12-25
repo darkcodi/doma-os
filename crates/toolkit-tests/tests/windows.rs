@@ -3,7 +3,7 @@
 mod stage;
 
 use doma_compositor::seat::RIGHT;
-use doma_desktop::ToProgram;
+use doma_desktop::{Client, ClientEvent, ToCompositor, ToProgram};
 use stage::Stage;
 
 const ALT: u32 = 56;
@@ -70,6 +70,7 @@ fn a_menu_opens_below_its_title_and_does_what_it_says() {
     assert!(!app.has("sample.second-window"), "the menu is closed");
     assert!(stage.place("Second").is_some());
     // The new window has the keyboard. A click gives it back to the first one, and the shortcut works there.
+    stage.put("Second", 750, 500);
     app.click("sample.add");
     app.press(&[ALT, N]);
     assert_eq!(stage.place("Second"), None);
@@ -168,4 +169,57 @@ fn a_window_is_sharp_at_every_scale() {
         assert_eq!(app.node("sample.clicks").name, "1");
         assert!(app.repaint("main").largest_difference <= 2);
     }
+}
+
+/// The menu "Window" with the real `desktop.sock`, asked for its commands and told to run them as Search does.
+#[test]
+fn search_finds_and_uses_the_commands_of_a_window() {
+    let stage = Stage::with_its_own_desktop("1000x700");
+    let _app = stage.spawn("sample", "main", &[]);
+    stage.until("the window has the keyboard", |state| {
+        state.windows.wm.windows().any(|info| info.active)
+    });
+    let id = stage.call(|state| {
+        let own = state.windows.wm.windows().next();
+        own.map(|info| info.id.0).expect("the window")
+    });
+
+    let path = stage.call(|state| state.desktop.path().map(std::path::Path::to_owned));
+    let mut search = Client::connect_to(&path.expect("a socket"), "search", "test").unwrap();
+    search.send(&ToCompositor::Commands { request: 1, id });
+    let list = loop {
+        stage::readable(&search);
+        let answer = search.dispatch().into_iter().find_map(|event| match event {
+            ClientEvent::Line(ToProgram::Done(done)) => Some(done.into_result()),
+            _ => None,
+        });
+        if let Some(answer) = answer {
+            break answer.unwrap()["list"].clone();
+        }
+    };
+    let find = |id: &str| {
+        let list = list.as_array().unwrap();
+        list.iter().find(|command| command["id"] == id).cloned()
+    };
+    let hide = find("sample.window.hide").expect("the command");
+    assert_eq!(
+        (&hide["menu"], &hide["keys"]),
+        (&"Window".into(), &"Alt+M".into())
+    );
+    assert!(find("sample.more.two").is_some());
+
+    let run = |search: &mut Client, command: &str| {
+        search.send(&ToCompositor::RunCommand {
+            id,
+            command: command.into(),
+        });
+    };
+    run(&mut search, "sample.window.zoom");
+    stage.until("it is zoomed", |state| {
+        state.windows.wm.windows().any(|info| info.zoomed)
+    });
+    run(&mut search, "sample.window.hide");
+    stage.until("it is hidden", |state| {
+        state.windows.wm.windows().any(|info| info.minimized)
+    });
 }

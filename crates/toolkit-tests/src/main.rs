@@ -1,5 +1,7 @@
 //! An app with one of everything that needs a compositor to be tested. Not part of Doma.
 
+mod part;
+
 use std::time::Duration;
 
 use doma_toolkit::*;
@@ -72,22 +74,25 @@ impl App for Sample {
             .padding(14.0),
             "second" => column([label("sample.second", "Second")]).padding(10.0),
             _ => column([
-                menu_bar([Menu::new(
-                    "sample.menu.file",
-                    "File",
-                    [
-                        MenuItem::new("sample.ask", "Ask…").keys("Alt+K"),
-                        MenuItem::new("sample.second-window", "Second window").keys("Alt+N"),
-                        MenuItem::submenu(
-                            "sample.more",
-                            "More",
-                            [
-                                MenuItem::new("sample.more.one", "One"),
-                                MenuItem::new("sample.more.two", "Two"),
-                            ],
-                        ),
-                    ],
-                )]),
+                menu_bar([
+                    Menu::new(
+                        "sample.menu.file",
+                        "File",
+                        [
+                            MenuItem::new("sample.ask", "Ask…").keys("Alt+K"),
+                            MenuItem::new("sample.second-window", "Second window").keys("Alt+N"),
+                            MenuItem::submenu(
+                                "sample.more",
+                                "More",
+                                [
+                                    MenuItem::new("sample.more.one", "One"),
+                                    MenuItem::new("sample.more.two", "Two"),
+                                ],
+                            ),
+                        ],
+                    ),
+                    Menu::window("sample"),
+                ]),
                 row([
                     button("sample.add", "Add"),
                     label("sample.clicks", self.clicks.to_string()).grow(),
@@ -180,6 +185,9 @@ fn main() -> std::process::ExitCode {
         let mut app = Harness::new(APP, Sample::new);
         app.save_picture(path).expect("a picture");
         return std::process::ExitCode::SUCCESS;
+    }
+    if std::env::args().len() > 1 {
+        return run(part::PART, part::Desk::new);
     }
     run(APP, Sample::new)
 }

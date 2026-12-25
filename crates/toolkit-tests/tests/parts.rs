@@ -1,0 +1,116 @@
+//! Bars, the field of Search and the lock screen in Doma's compositor.
+
+mod stage;
+
+use stage::Stage;
+
+const A: u32 = 30;
+const K: u32 = 37;
+const O: u32 = 24;
+const ESC: u32 = 1;
+
+/// Clicks a control of a bar. The places in its tree count from the corner of its surface, which begins with the room for
+/// the shadow. The first button is one pixel inside of what shows.
+fn click(stage: &Stage, bar: &stage::Program, id: &str) {
+    let first = bar.node("part.more").bounds;
+    let (left, top, ..) = stage.lit().expect("the bar shows");
+    let place = bar.node(id).bounds;
+    stage.click_at(
+        f64::from(left) + 1.0 + place.x - first.x + place.width / 2.0,
+        f64::from(top) + place.y - first.y + place.height / 2.0,
+    );
+    bar.sync();
+}
+
+#[test]
+fn a_bar_sits_at_its_corner_and_is_as_high_as_its_content() {
+    let stage = Stage::new("1000x700");
+    let bar = stage.start_part("bar", "bar");
+    let (left, top, right, bottom) = stage.lit().expect("the bar shows");
+    // Its shadow is around it, and doesn't move it.
+    assert_eq!((left, top, right), (1000 - 6 - 164, 4, 1000 - 6));
+
+    click(&stage, &bar, "part.more");
+    let after = stage.lit().expect("the bar shows");
+    assert_eq!(after, (left, top, right, bottom + 20));
+    assert!(bar.repaint("bar").largest_difference <= 2);
+}
+
+#[test]
+fn a_menu_opens_from_a_bar_and_stays_on_the_display() {
+    let stage = Stage::new("1000x700");
+    let bar = stage.start_part("bar", "bar");
+    let (_, _, right, _) = stage.lit().expect("the bar shows");
+    click(&stage, &bar, "part.menu");
+    assert!(bar.has("part.many"));
+    let (_, _, edge, _) = stage.lit().expect("both show");
+    assert!(edge <= 1000);
+    click(&stage, &bar, "part.many");
+    assert!(!bar.has("part.many"));
+    let (_, top, after, bottom) = stage.lit().expect("the bar shows");
+    assert_eq!(after, right);
+    // Two buttons and five rows of 20.
+    assert!(bottom - top > 140 && bottom - top < 170);
+}
+
+#[test]
+fn search_opens_where_the_design_has_it_and_types_at_once() {
+    let stage = Stage::new("1000x700");
+    let search = stage.start_part("search", "search");
+    let (left, top, right, bottom) = stage.lit().expect("it shows");
+    assert_eq!((left, right, bottom - top), (350, 650, 60));
+    assert_eq!(top, 119, "17 % of 700");
+    search.press(&[O]);
+    search.press(&[K]);
+    assert_eq!(search.node("part.typed").name, "ok");
+    stage.press(&[ESC]);
+    assert!(search.ended(), "it ends without a complaint");
+    assert_eq!(stage.lit(), None);
+}
+
+#[test]
+fn a_lock_screen_covers_the_display_until_the_secret_is_right() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    let lock = stage.start_part("lock", "lock@HEADLESS-1");
+    assert!(stage.is_covered());
+    assert_eq!(stage.lit(), Some((0, 0, 1000, 700)));
+    assert_eq!(lock.node("part.where").name, "(1000.0, 700.0)");
+    lock.press(&[A]);
+    assert!(stage.is_covered());
+    let clicks = app.node("sample.clicks").name;
+    stage.press(&[O]);
+    stage.press(&[K]);
+    assert!(lock.ended());
+    assert!(!stage.is_covered());
+    // Nothing of it reached the app below.
+    assert_eq!(app.node("sample.clicks").name, clicks);
+}
+
+#[test]
+fn nothing_but_the_secret_opens_the_session() {
+    let stage = Stage::new("1000x700");
+    let lock = stage.start_part("lock", "lock@HEADLESS-1");
+    lock.stop();
+    assert!(stage.is_covered(), "a signal doesn't unlock");
+    let lock = stage.start_part("lock", "lock@HEADLESS-1");
+    lock.crash();
+    assert!(stage.is_covered(), "a crash doesn't unlock");
+    let lock = stage.start_part("lock", "lock@HEADLESS-1");
+    stage.press(&[ESC]);
+    lock.ended();
+    assert!(stage.is_covered(), "ending doesn't unlock");
+}
+
+#[test]
+fn a_second_lock_screen_ends_with_an_error() {
+    let stage = Stage::new("1000x700");
+    let first = stage.start_part("lock", "lock@HEADLESS-1");
+    let second = stage.spawn("part", "lock@HEADLESS-1", &["lock"]);
+    assert!(!second.ended(), "it can't lock and says so");
+    assert!(stage.is_covered());
+    stage.press(&[O]);
+    stage.press(&[K]);
+    assert!(first.ended());
+    assert!(!stage.is_covered());
+}
