@@ -1,0 +1,523 @@
+//! Doma's services as they behave in tests: in memory, late, unwilling or gone.
+//!
+//! Nothing here runs by itself. A test decides which answer arrives when, so that it can put them in any order.
+
+use crate::service::{Ask, Kind, Reply, State, Told, Trouble};
+use crate::shelf::{App, Shelf};
+use doma_bus::types::{
+    Applied, Job, JobState, Pending, PendingState, Status, Uncommitted, Update, Updates, Version,
+};
+use doma_profile::{Activation, Change, Computers, Difference, Setup};
+use std::collections::{BTreeMap, VecDeque};
+
+/// A handful of apps, searched the simple way.
+#[derive(Debug, Clone, Default)]
+pub struct FakeShelf {
+    pub apps: Vec<App>,
+    /// The first ones are well known.
+    pub well_known: u32,
+}
+
+impl FakeShelf {
+    /// The apps of the approved mock, and some that nobody has heard of.
+    pub fn new() -> FakeShelf {
+        let app = |name: &str,
+                   title: &str,
+                   summary: &str,
+                   about: &str,
+                   version: &str,
+                   mb: u64,
+                   maker: &str| App {
+            name: name.into(),
+            title: title.into(),
+            summary: summary.into(),
+            about: Some(about.into()),
+            version: Some(version.into()),
+            size: Some(mb * 1_000_000),
+            maker: Some(maker.into()),
+            has_window: Some(true),
+            ..App::default()
+        };
+        let mut apps = vec![
+            app(
+                "firefox",
+                "Firefox",
+                "Web browser",
+                "Browse the web, with tabs, reader view and add-ons.",
+                "149.0",
+                312,
+                "Mozilla",
+            ),
+            app(
+                "blender",
+                "Blender",
+                "3D modelling, animation and rendering",
+                "Model, animate and render in 3D. Edit video, draw in 2D and add effects, all in one app.",
+                "5.1",
+                1400,
+                "Blender Foundation",
+            ),
+            app(
+                "gimp",
+                "GIMP",
+                "Photo and image editor",
+                "Retouch photos, compose images and paint.",
+                "3.2",
+                420,
+                "The GIMP Team",
+            ),
+            app(
+                "inkscape",
+                "Inkscape",
+                "Vector drawing",
+                "Draw logos, diagrams and illustrations that stay sharp at any size.",
+                "1.5",
+                380,
+                "Inkscape Project",
+            ),
+            app(
+                "libreoffice",
+                "LibreOffice",
+                "Documents, tables and slides",
+                "Write letters, calculate tables and prepare slides.",
+                "26.2",
+                1100,
+                "The Document Foundation",
+            ),
+            app(
+                "thunderbird",
+                "Thunderbird",
+                "Mail and calendar",
+                "All your mail accounts and calendars in one window.",
+                "149.0",
+                290,
+                "MZLA",
+            ),
+            app(
+                "vlc",
+                "VLC",
+                "Plays almost any film or sound file",
+                "Plays files, discs and streams without looking for extra parts.",
+                "3.0.23",
+                210,
+                "VideoLAN",
+            ),
+            app(
+                "audacity",
+                "Audacity",
+                "Record and edit sound",
+                "Record a voice, cut it and clean it up on several tracks.",
+                "3.8",
+                96,
+                "Audacity Team",
+            ),
+            app(
+                "obs-studio",
+                "OBS Studio",
+                "Record or stream your screen",
+                "Mix windows, cameras and sound into one recording or stream.",
+                "32.1",
+                340,
+                "OBS Project",
+            ),
+            app(
+                "signal-desktop",
+                "Signal",
+                "Private messages and calls",
+                "Messages and calls that only you and the other side can read.",
+                "8.2",
+                260,
+                "Signal Foundation",
+            ),
+            app(
+                "steam",
+                "Steam",
+                "Games and their community",
+                "Buy, install and play games.",
+                "1.0.0.85",
+                780,
+                "Valve",
+            ),
+        ];
+        apps[10].unfree = true;
+        let well_known = apps.len() as u32;
+        for (name, summary) in [
+            ("hello", "Prints a friendly greeting"),
+            ("blobby", "Blobby Volley 2, a game"),
+            ("kdePackages.kate", "Text editor"),
+        ] {
+            apps.push(App {
+                name: name.into(),
+                title: doma_profile::app_title(name),
+                summary: summary.into(),
+                version: Some("1.0".into()),
+                website: Some("https://example.org".into()),
+                has_window: Some(name != "hello"),
+                ..App::default()
+            });
+        }
+        FakeShelf { apps, well_known }
+    }
+}
+
+impl Shelf for FakeShelf {
+    fn count(&self) -> usize {
+        self.apps.len()
+    }
+
+    fn app(&self, place: u32) -> App {
+        self.apps[place as usize].clone()
+    }
+
+    fn place(&self, name: &str) -> Option<u32> {
+        let place = self.apps.iter().position(|app| app.name == name)?;
+        Some(place as u32)
+    }
+
+    fn well_known(&self) -> Vec<u32> {
+        (0..self.well_known).collect()
+    }
+
+    fn search(&self, words: &str) -> Vec<u32> {
+        let fits = |app: &App| {
+            let text = format!("{} {} {}", app.title, app.summary, app.name).to_lowercase();
+            words.split_whitespace().all(|word| {
+                text.split([' ', '.', '-'])
+                    .any(|part| part.starts_with(word))
+            })
+        };
+        (0..self.apps.len() as u32)
+            .filter(|place| fits(&self.apps[*place as usize]))
+            .collect()
+    }
+}
+
+/// Which question goes wrong, and how.
+pub type Refusal = (fn(&Ask) -> bool, Trouble);
+
+/// The profile service, with a profile in memory.
+#[derive(Debug, Clone)]
+pub struct FakeDoma {
+    pub setup: Setup,
+    pub apps: BTreeMap<String, Vec<String>>,
+    pub status: Status,
+    pub updates: Updates,
+    pub jobs: BTreeMap<String, Job>,
+    /// Everything it was asked, in order.
+    pub asked: Vec<Ask>,
+    /// The next thing of this kind that is asked goes wrong like this.
+    pub refuse: VecDeque<Refusal>,
+    /// It isn't running.
+    pub gone: bool,
+    /// What it has said by itself since the last look.
+    pub news: Vec<Told>,
+    next_job: u32,
+}
+
+impl FakeDoma {
+    /// Two computers, `desktop` and `thinkpad`, with Firefox on both. The app runs on `desktop`.
+    pub fn new() -> FakeDoma {
+        FakeDoma::with(&["desktop", "thinkpad"])
+    }
+
+    /// The first computer is this one.
+    pub fn with(computers: &[&str]) -> FakeDoma {
+        let setup = serde_json::json!({
+            "schema": 1, "name": "Animation studio", "build": "1.0", "software": { "apps": ["firefox"] }
+        });
+        let computers: Vec<String> = computers.iter().map(|name| name.to_string()).collect();
+        FakeDoma {
+            setup: serde_json::from_value(setup).expect("a setup"),
+            apps: BTreeMap::from([("firefox".into(), computers.clone())]),
+            status: Status {
+                computer: computers.first().cloned(),
+                computers,
+                ..Status::default()
+            },
+            updates: FakeDoma::ten_updates(),
+            jobs: BTreeMap::new(),
+            asked: Vec::new(),
+            refuse: VecDeque::new(),
+            gone: false,
+            news: Vec::new(),
+            next_job: 1,
+        }
+    }
+
+    /// Those of the approved mock.
+    pub fn ten_updates() -> Updates {
+        let list = [
+            ("firefox", "Firefox", "149.0", "149.0.2"),
+            ("openssl", "Secure connections", "3.5.4", "3.5.5"),
+            ("doma", "Doma", "1.0", "1.0.1"),
+            ("mesa", "Graphics", "26.3", "26.3.2"),
+            ("pipewire", "Sound", "1.6.0", "1.6.1"),
+            ("cups", "Printing", "2.4.11", "2.4.12"),
+            ("networkmanager", "Wi-Fi", "2.12", "2.13"),
+            ("fonts", "Fonts", "2026.10", "2026.12"),
+            ("terminal", "Terminal", "1.4", "1.5"),
+            ("ffmpeg", "Video formats", "8.0", "8.0.1"),
+        ];
+        let list = list
+            .iter()
+            .enumerate()
+            .map(|(i, (name, title, from, to))| Update {
+                name: name.to_string(),
+                title: title.to_string(),
+                from: from.to_string(),
+                to: to.to_string(),
+                security: i < 2,
+                tested: true,
+                text: (i == 0)
+                    .then(|| "Closes a hole that let a web page read memory it shouldn't.".into()),
+            });
+        Updates {
+            checked: Some("2026-12-24T13:30:00+01:00".into()),
+            list: list.collect(),
+        }
+    }
+
+    pub fn state(&self) -> State {
+        State {
+            setup: self.setup.clone(),
+            status: self.status.clone(),
+            apps: self.apps.clone(),
+        }
+    }
+
+    /// Answers one question the way the real service does.
+    pub fn answer(&mut self, ask: &Ask) -> Told {
+        self.asked.push(ask.clone());
+        let reply = self.reply(ask);
+        Told::Answer {
+            ask: ask.clone(),
+            reply,
+        }
+    }
+
+    fn reply(&mut self, ask: &Ask) -> Result<Reply, Trouble> {
+        if self.gone {
+            return Err(Trouble::new(
+                Kind::Gone,
+                "Doma's profile service isn't running.",
+            ));
+        }
+        if let Some(at) = self.refuse.iter().position(|(is, _)| is(ask)) {
+            return Err(self.refuse.remove(at).expect("it is there").1);
+        }
+        match ask {
+            Ask::State => Ok(Reply::State(Box::new(self.state()))),
+            Ask::Apply(changes) => {
+                for change in changes {
+                    self.change(change);
+                }
+                self.news.push(Told::Changed);
+                Ok(Reply::Applied(Applied {
+                    changed: true,
+                    activation: Activation::Rebuild,
+                    files: vec!["doma.toml".into()],
+                }))
+            }
+            Ask::Build => Ok(self.job("build")),
+            Ask::Activate(_) => Ok(self.job("activate")),
+            Ask::Try(_) => Ok(self.job("try-app")),
+            Ask::LookForUpdates => Ok(self.job("look-for-updates")),
+            Ask::Update => Ok(self.job("update")),
+            Ask::Undo(id) => {
+                let place = self.status.uncommitted.iter().position(|u| u.id == *id);
+                let change = place.map(|place| self.status.uncommitted.remove(place));
+                let key = change
+                    .map(|change| change.difference.key)
+                    .unwrap_or_default();
+                self.status
+                    .pending
+                    .retain(|pending| pending.difference.key != key);
+                if let Some(app) = key.strip_prefix("software.apps.") {
+                    self.setup.software.apps.retain(|name| name != app);
+                    self.apps.remove(app);
+                }
+                self.news.push(Told::Changed);
+                Ok(Reply::Done)
+            }
+            Ask::KeepVersion => {
+                self.status.visiting = None;
+                Ok(Reply::Done)
+            }
+            Ask::Job(id) => match self.jobs.get(id) {
+                Some(job) => Ok(Reply::Job(Box::new(job.clone()))),
+                None => Err(Trouble::new(Kind::NotFound, "There is no such job.")),
+            },
+            Ask::Cancel(id) => {
+                self.finish(&id.clone(), JobState::Cancelled, None);
+                Ok(Reply::Done)
+            }
+            Ask::Open(_) => Ok(Reply::Done),
+            Ask::Updates => Ok(Reply::Updates(self.updates.clone())),
+        }
+    }
+
+    fn job(&mut self, kind: &str) -> Reply {
+        let id = format!("job-{}", self.next_job);
+        self.next_job += 1;
+        let job = Job {
+            id: id.clone(),
+            kind: kind.into(),
+            state: JobState::Running,
+            text: String::new(),
+            percent: None,
+            error: None,
+            code: None,
+            result: None,
+        };
+        self.jobs.insert(id, job.clone());
+        if kind == "build" {
+            for pending in &mut self.status.pending {
+                pending.state = PendingState::Building;
+                pending.error = None;
+            }
+            self.news.push(Told::Changed);
+        }
+        Reply::Job(Box::new(job))
+    }
+
+    fn change(&mut self, change: &Change) {
+        let (app, computers, add) = match change {
+            Change::AddApp { app, computers } => (app, computers, true),
+            Change::RemoveApp { app, computers } => (app, computers, false),
+            Change::RemoveShortcut { keys, .. } => {
+                self.setup
+                    .shortcuts
+                    .retain(|shortcut| shortcut.keys != *keys);
+                return;
+            }
+            _ => return,
+        };
+        let computers = match computers {
+            Computers::All => self.status.computers.clone(),
+            Computers::Only(names) => names.clone(),
+        };
+        let has = self.apps.entry(app.clone()).or_default();
+        has.retain(|name| !computers.contains(name));
+        if add {
+            has.extend(computers.iter().cloned());
+        }
+        if has.is_empty() {
+            self.apps.remove(app);
+        }
+        let difference = Difference {
+            key: format!("software.apps.{app}"),
+            text: format!(
+                "{} {}",
+                doma_profile::app_title(app),
+                if add { "installed" } else { "removed" }
+            ),
+            activation: Activation::Rebuild,
+            sensitive: false,
+            computers: computers.clone(),
+        };
+        self.status.uncommitted.push(Uncommitted {
+            id: format!("change-{}", self.asked.len()),
+            difference: difference.clone(),
+            files: vec!["doma.toml".into()],
+        });
+        let here = self.status.computer.clone().unwrap_or_default();
+        if computers.contains(&here) {
+            self.setup.software.apps.retain(|name| name != app);
+            if add {
+                self.setup.software.apps.push(app.clone());
+            }
+            self.status.pending.push(Pending {
+                difference,
+                state: PendingState::Waiting,
+                snapshot: None,
+                error: None,
+                log: None,
+            });
+        }
+    }
+
+    /// A job moves on.
+    pub fn progress(&mut self, id: &str, percent: u8, text: &str) {
+        if let Some(job) = self.jobs.get_mut(id) {
+            job.percent = Some(percent);
+            job.text = text.into();
+            self.news.push(Told::JobChanged(Box::new(job.clone())));
+        }
+    }
+
+    /// An app on trial has opened its window.
+    pub fn opened(&mut self, id: &str) {
+        if let Some(job) = self.jobs.get_mut(id) {
+            job.state = JobState::Waiting;
+            self.news.push(Told::JobChanged(Box::new(job.clone())));
+        }
+    }
+
+    /// A job ends, with everything that follows from it.
+    pub fn finish(&mut self, id: &str, state: JobState, error: Option<&str>) {
+        let Some(job) = self.jobs.get_mut(id) else {
+            return;
+        };
+        job.state = state;
+        job.error = error.map(Into::into);
+        let job = job.clone();
+        match (job.kind.as_str(), state) {
+            ("build", JobState::Done) => {
+                for pending in &mut self.status.pending {
+                    pending.state = PendingState::Built;
+                    pending.snapshot = Some(format!("sha256-{id}"));
+                }
+            }
+            ("build", JobState::Failed) => {
+                for pending in &mut self.status.pending {
+                    pending.state = PendingState::Failed;
+                    pending.error = error.map(Into::into);
+                    pending.log = Some("error: builder failed\n".into());
+                }
+            }
+            ("activate", JobState::Done) => self.status.pending.clear(),
+            ("look-for-updates", JobState::Done) => {
+                self.updates.checked = Some("2026-12-24T14:05:00+01:00".into());
+            }
+            ("update", JobState::Done) => {
+                self.updates.list.clear();
+                self.status.pending.push(Pending {
+                    difference: Difference {
+                        key: "lock".into(),
+                        text: "System update".into(),
+                        activation: Activation::Rebuild,
+                        sensitive: false,
+                        computers: Vec::new(),
+                    },
+                    state: PendingState::Waiting,
+                    snapshot: None,
+                    error: None,
+                    log: None,
+                });
+            }
+            _ => {}
+        }
+        self.news.push(Told::JobChanged(Box::new(job)));
+        self.news.push(Told::Changed);
+    }
+
+    /// Someone goes to an earlier version in History.
+    pub fn visit(&mut self, message: &str) {
+        self.status.visiting = Some(Version {
+            id: "3f2a".into(),
+            message: message.into(),
+            computer: "desktop".into(),
+            time: "2026-12-21T18:40:00+01:00".into(),
+            current: false,
+            reach: doma_bus::types::Reach::RightAway,
+            local: false,
+        });
+        self.news.push(Told::Changed);
+    }
+}
+
+impl Default for FakeDoma {
+    fn default() -> FakeDoma {
+        FakeDoma::new()
+    }
+}

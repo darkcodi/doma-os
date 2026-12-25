@@ -851,9 +851,14 @@ dependencies = [
  "doma-bus",
  "doma-look",
  "doma-profile",
+ "futures-util",
  "jiff",
+ "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -862,6 +867,7 @@ version = "0.1.0"
 dependencies = [
  "doma-profile",
  "doma-screens",
+ "doma-session-manager",
  "serde",
  "serde_json",
 ]

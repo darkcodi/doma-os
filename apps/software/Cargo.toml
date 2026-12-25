@@ -10,4 +10,24 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[lib]
+name = "doma_software"
+path = "src/lib.rs"
+
+[[bin]]
+name = "doma-software"
+path = "src/main.rs"
+
 [dependencies]
+doma-bus.workspace = true
+doma-profile.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+tempfile.workspace = true
