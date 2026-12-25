@@ -1532,6 +1532,7 @@ dependencies = [
  "doma-bus",
  "doma-lock",
  "doma-profile",
+ "doma-toolkit",
  "futures-util",
  "serde",
  "serde_json",

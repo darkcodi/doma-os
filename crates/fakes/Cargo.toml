@@ -21,6 +21,8 @@ clap.workspace = true
 doma-activation-helper = { path = "../../services/activation-helper" }
 doma-bus.workspace = true
 doma-profile.workspace = true
+# Only for fixtures.
+doma-screens.workspace = true
 doma-snapshot.workspace = true
 jiff.workspace = true
 rustix.workspace = true

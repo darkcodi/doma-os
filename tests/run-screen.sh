@@ -33,7 +33,7 @@ inside() { # folder, stage, displays as arguments of the session manager, --, co
   shift
 
   stop() {
-    trap '' TERM INT HUP
+    trap '' TERM HUP
     [ -z "${running:-}" ] || kill -TERM "$running" 2>/dev/null || true
     if [ -n "$manager" ] && kill -TERM "$manager" 2>/dev/null; then
       # It gives its parts 10 seconds to save.
@@ -42,11 +42,10 @@ inside() { # folder, stage, displays as arguments of the session manager, --, co
     exit "$1"
   }
   trap 'stop 143' TERM HUP
-  trap 'stop 130' INT
 
   # First its number, then its ready line, and after its end how it ended. So whoever reads never has to look twice.
   exec 8< <(
-    trap - TERM INT HUP
+    trap - TERM HUP
     bash -c 'echo $$; exec "$@" 3>&1 >>"$0" 2>&1' "$folder/log" \
       "$stage/bin/doma-session-manager" --virtual "$folder" --build "$stage" --ready-fd 3 "${displays[@]}" || code=$?
     echo "ended with $code"
@@ -174,18 +173,21 @@ for display in "${displays[@]}"; do arguments+=(--display "$display"); done
   <&0 7>"$folder/info" &
 child=$!
 
-# A signal for this script is one for the script inside.
+# Whoever stops this script stops the one inside. It only hears SIGTERM: a shell ignores Ctrl+C in what it runs beside itself.
+stopped=
 pass_on() {
   local first=$child
+  stopped=$1
   [ ${#sandbox[@]} -eq 0 ] || first=$(jq -r '."child-pid"' "$folder/info" 2>/dev/null) || first=$child
-  kill "-$1" "${first:-$child}" 2>/dev/null || true
+  kill -TERM "${first:-$child}" 2>/dev/null || true
 }
-trap 'pass_on TERM' TERM HUP
-trap 'pass_on INT' INT
+trap 'pass_on 143' TERM HUP
+trap 'pass_on 130' INT
 code=0
 while true; do
   wait "$child" && code=0 || code=$?
   # A signal ends `wait` as well.
   kill -0 "$child" 2>/dev/null || break
 done
+[ -z "$stopped" ] || code=$stopped
 exit "$code"

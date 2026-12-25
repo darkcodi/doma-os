@@ -6,6 +6,7 @@
 //! | `folders` | The folder helper, which is root and mounts |
 //! | `confirm` | The owner, who answers when a program from outside Doma wants a change |
 //! | `login` | greetd, which needs PAM and a display |
+//! | `home` | Nothing. It fills a home folder for `tests/run-screen.sh` |
 //!
 //! The bus of a screen starts the first three, through the service files in `data/`. Everything else on a screen is the real
 //! program. It is never part of a package or an image, and refuses to work anywhere but on a virtual screen.
@@ -17,6 +18,7 @@ mod activation;
 mod calls;
 mod confirm;
 mod folders;
+mod home;
 mod login;
 mod moves;
 mod screen;
@@ -26,6 +28,7 @@ use clap::{Parser, Subcommand};
 use doma_bus::types::Name;
 use screen::Screen;
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use tokio::signal::unix::{SignalKind, signal};
 use zbus::object_server::Interface;
@@ -56,6 +59,11 @@ enum Part {
         #[arg(last = true)]
         greeter: Vec<OsString>,
     },
+    /// Makes HOME from a fixture, for tests/run-screen.sh
+    Home {
+        /// Such as tests/fixtures/temporary-home
+        fixture: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -71,8 +79,13 @@ fn main() -> ExitCode {
 
 fn run(part: Part) -> Result<ExitCode, String> {
     let screen = Screen::here()?;
-    if let Part::Confirm = part {
-        confirm::become_the_real_one(&screen)?;
+    match &part {
+        Part::Confirm => confirm::become_the_real_one(&screen)?,
+        Part::Home { fixture } => {
+            println!("{}", home::fill(&screen, fixture)?);
+            return Ok(ExitCode::SUCCESS);
+        }
+        _ => {}
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -92,6 +105,8 @@ fn run(part: Part) -> Result<ExitCode, String> {
                 serve(doma_bus::CONFIRM, on_session, confirm::Prompt::new(screen)).await?;
             }
             Part::Login { greeter } => return login::run(&screen, &greeter).await,
+            // Done above, without a bus.
+            Part::Home { .. } => {}
         }
         Ok(ExitCode::SUCCESS)
     };
