@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use doma_bus::types::{Answer, Uncommitted, Version};
-use doma_history::{Cancel, Got, KeyHolder, NoKey, Options, Outcome, Repository};
+use doma_history::{Cancel, Got, KeyHolder, NoKey, Options, Outcome, Repository, Side};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -342,4 +342,50 @@ pub fn lock(doma: u64, nixpkgs: u64) -> String {
         r#"{{"nodes":{{"doma":{{"locked":{{"lastModified":{doma}}}}},"nixpkgs":{{"locked":{{"lastModified":{nixpkgs}}}}},"root":{{"inputs":{{}}}}}},"root":"root","version":7}}
 "#
     )
+}
+
+/// `desktop` and `thinkpad` on one repository.
+pub fn two_computers() -> (Shared, Computer, Computer) {
+    let shared = Shared::new();
+    let desktop = Computer::with_profile("desktop");
+    for name in ["desktop", "thinkpad"] {
+        let hardware = "platform = \"x86_64-linux\"\n";
+        desktop.write(&format!("hosts/{name}/hardware.toml"), hardware);
+    }
+    desktop.commit("Two computers");
+    desktop.push(&shared);
+    let thinkpad = Computer::joining("thinkpad", &shared);
+    (shared, desktop, thinkpad)
+}
+
+/// "Encryption" that a test can see through: the content backwards, behind a number that differs every time.
+pub struct Backwards;
+
+pub fn encrypt(content: &str, number: u32) -> String {
+    format!("age{number}:{}", content.chars().rev().collect::<String>())
+}
+
+impl KeyHolder for Backwards {
+    fn merge_secret(&self, base: Option<&[u8]>, here: Option<&[u8]>, there: Option<&[u8]>) -> Side {
+        let open = |side: Option<&[u8]>| side.map(|bytes| self.open(bytes));
+        match (open(base), open(here), open(there)) {
+            (_, here, there) if here == there => Side::Here,
+            (base, here, _) if here == base => Side::There,
+            (base, _, there) if there == base => Side::Here,
+            _ => Side::Ask,
+        }
+    }
+
+    fn merge_keys(&self, _: &str, here: &str, there: &str) -> Option<String> {
+        let mut lines: Vec<&str> = here.lines().chain(there.lines()).collect();
+        lines.sort();
+        lines.dedup();
+        Some(lines.join("\n") + "\n")
+    }
+
+    fn open(&self, encrypted: &[u8]) -> Option<Vec<u8>> {
+        let text = std::str::from_utf8(encrypted).ok()?;
+        let content = text.split_once(':')?.1;
+        Some(content.chars().rev().collect::<String>().into_bytes())
+    }
 }

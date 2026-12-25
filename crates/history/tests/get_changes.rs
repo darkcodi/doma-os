@@ -3,23 +3,9 @@
 
 mod common;
 
-use common::{Computer, Shared, lock};
-use doma_history::{Error, FileChange, KeyHolder, NoKey, Outcome, Place, Side};
+use common::{Backwards, Computer, Shared, encrypt, lock, two_computers};
+use doma_history::{Error, FileChange, NoKey, Outcome, Place};
 use doma_profile::Setups;
-
-/// `desktop` and `thinkpad` on one repository.
-fn two_computers() -> (Shared, Computer, Computer) {
-    let shared = Shared::new();
-    let desktop = Computer::with_profile("desktop");
-    for name in ["desktop", "thinkpad"] {
-        let hardware = "platform = \"x86_64-linux\"\n";
-        desktop.write(&format!("hosts/{name}/hardware.toml"), hardware);
-    }
-    desktop.commit("Two computers");
-    desktop.push(&shared);
-    let thinkpad = Computer::joining("thinkpad", &shared);
-    (shared, desktop, thinkpad)
-}
 
 fn setup(computer: &Computer) -> doma_profile::Setup {
     let profile = doma_profile::Profile::load(&computer.folder(), None).unwrap();
@@ -327,38 +313,6 @@ fn a_wallpaper_that_only_one_side_still_needs() {
 const FILES: &str = "\n[files]\n\"~/notes.txt\" = { include = true }\n\"~/.aws/credentials\" = { include = true, encrypted = true }\n";
 const ONLY_HERE: &str = "[files]\n\"~/film\" = { include = true }\n";
 
-/// "Encryption" that a test can see through: the content backwards, behind a number that differs every time.
-struct Backwards;
-
-fn encrypt(content: &str, number: u32) -> String {
-    format!("age{number}:{}", content.chars().rev().collect::<String>())
-}
-
-impl KeyHolder for Backwards {
-    fn merge_secret(&self, base: Option<&[u8]>, here: Option<&[u8]>, there: Option<&[u8]>) -> Side {
-        let open = |side: Option<&[u8]>| side.map(|bytes| self.open(bytes));
-        match (open(base), open(here), open(there)) {
-            (_, here, there) if here == there => Side::Here,
-            (base, here, _) if here == base => Side::There,
-            (base, _, there) if there == base => Side::Here,
-            _ => Side::Ask,
-        }
-    }
-
-    fn merge_keys(&self, _: &str, here: &str, there: &str) -> Option<String> {
-        let mut lines: Vec<&str> = here.lines().chain(there.lines()).collect();
-        lines.sort();
-        lines.dedup();
-        Some(lines.join("\n") + "\n")
-    }
-
-    fn open(&self, encrypted: &[u8]) -> Option<Vec<u8>> {
-        let text = std::str::from_utf8(encrypted).ok()?;
-        let content = text.split_once(':')?.1;
-        Some(content.chars().rev().collect::<String>().into_bytes())
-    }
-}
-
 #[test]
 fn files_that_follow_you() {
     let (shared, desktop, thinkpad) = two_computers();
@@ -406,11 +360,14 @@ fn files_that_follow_you() {
         .read(&got.version, "home/notes.txt")
         .unwrap();
     assert_eq!(content.as_deref(), Some(&b"hello"[..]));
+    thinkpad.write_home("notes.txt", "hello");
+    thinkpad.write_home(".aws/credentials", "s3cret");
 
     // Changed on both: Doma asks.
     desktop.write("home/notes.txt", "from the desktop");
     desktop.commit("Notes");
     desktop.push(&shared);
+    thinkpad.write_home("notes.txt", "from the thinkpad");
     thinkpad.write("home/notes.txt", "from the thinkpad");
     let question = thinkpad.questions(&shared).remove(0);
     assert_eq!(question.about, "~/notes.txt");

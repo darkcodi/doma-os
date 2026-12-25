@@ -187,16 +187,53 @@ pub(crate) fn is_secret(name: &Name) -> bool {
     inside(name).starts_with(b"secrets/")
 }
 
+/// Where a file from the home folder can be: as it is, encrypted, or as a symbolic link whose target is encrypted.
+const FORMS: [(&[u8], &[u8]); 3] = [
+    (b"home/", b""),
+    (b"secrets/home/", b".age"),
+    (b"secrets/links/", b".age"),
+];
+
+/// The path in the home folder, encrypted or not.
+pub(crate) fn home_bytes(name: &Name) -> Option<&[u8]> {
+    let inside = inside(name);
+    FORMS
+        .iter()
+        .find_map(|(before, after)| inside.strip_prefix(*before)?.strip_suffix(*after))
+}
+
 /// `~/test.txt` for a file from the home folder, encrypted or not.
 pub(crate) fn home_path(name: &Name) -> Option<String> {
-    let inside = inside(name);
-    let path = match inside.strip_prefix(b"home/") {
-        Some(path) => path,
-        None => inside
-            .strip_prefix(b"secrets/home/")?
-            .strip_suffix(b".age")?,
+    Some(format!("~/{}", Name::new(home_bytes(name)?)?))
+}
+
+/// An encrypted file that says where a symbolic link leads.
+pub(crate) fn is_encrypted_link(name: &Name) -> bool {
+    inside(name).starts_with(FORMS[2].0)
+}
+
+/// The other places where the same file from the home folder can be: encrypted or not, for all computers or only for
+/// `computer`.
+pub(crate) fn other_places(name: &Name, computer: Option<&str>) -> Vec<Name> {
+    let Some(path) = home_bytes(name) else {
+        return Vec::new();
     };
-    Some(format!("~/{}", Name::new(path)?))
+    let folder = |of: Option<&str>| of.map_or(String::new(), |of| format!("hosts/{of}/"));
+    let of = computer_of(name);
+    let mut folders = vec![folder(of.as_deref())];
+    match (&of, computer) {
+        (None, Some(_)) => folders.push(folder(computer)),
+        (Some(of), Some(computer)) if of == computer => folders.push(folder(None)),
+        _ => {}
+    }
+    folders
+        .iter()
+        .flat_map(|folder| {
+            FORMS.map(|(before, after)| [folder.as_bytes(), before, path, after].concat())
+        })
+        .filter_map(Name::new)
+        .filter(|other| other != name)
+        .collect()
 }
 
 #[cfg(test)]
@@ -230,6 +267,7 @@ mod tests {
             Some("~/.aws/credentials")
         );
         assert_eq!(home("hosts/x/secrets/home/a.age").as_deref(), Some("~/a"));
+        assert_eq!(home("secrets/links/a.age").as_deref(), Some("~/a"));
         for other in [
             "secrets/wifi.age",
             "assets/home/a",
@@ -241,5 +279,29 @@ mod tests {
         assert!(!may_be_settings(&Name::from("home/doma.toml")));
         assert!(!may_be_settings(&Name::from("secrets/keys.toml")));
         assert!(may_be_settings(&Name::from("hosts/x/doma.toml")));
+    }
+
+    #[test]
+    fn one_file_can_be_in_several_places() {
+        let others = |name: &str, computer: Option<&str>| -> Vec<String> {
+            let others = other_places(&Name::from(name), computer);
+            others.iter().map(Name::to_string).collect()
+        };
+        assert_eq!(
+            others("home/a", Some("x")),
+            [
+                "secrets/home/a.age",
+                "secrets/links/a.age",
+                "hosts/x/home/a",
+                "hosts/x/secrets/home/a.age",
+                "hosts/x/secrets/links/a.age"
+            ]
+        );
+        assert_eq!(others("hosts/x/home/a", Some("x")).len(), 5);
+        assert_eq!(
+            others("hosts/y/secrets/home/a.age", Some("x")),
+            ["hosts/y/home/a", "hosts/y/secrets/links/a.age"]
+        );
+        assert!(others("assets/a", Some("x")).is_empty());
     }
 }

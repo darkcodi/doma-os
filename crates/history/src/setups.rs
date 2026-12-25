@@ -1,12 +1,13 @@
 //! What a version says, read by the profile library.
 
 use crate::error::{Result, at};
+use crate::home::Rules;
 use crate::layers::LOCK;
 use crate::repository::Turn;
 use crate::tree::{Entry, Id, Kind, Name, Store, Tree};
 use doma_profile::{Problems, Profile, Setups};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,6 +18,8 @@ pub(crate) struct Loaded {
     pub setups: Setups,
     /// Files that the settings of any computer name, such as wallpapers.
     pub assets: Vec<Name>,
+    /// Which files from the home folder each computer has. `None` is for one that isn't in the profile.
+    pub files: BTreeMap<Option<String>, Rules>,
 }
 
 /// Versions never change, so nobody has to read one twice. History asks for the same ones again and again.
@@ -76,7 +79,14 @@ impl Turn<'_> {
         }
         let folder = store.temporary("profile");
         lay_out(store, &files, &folder)?;
-        let loaded = read(&folder);
+        let loaded = read(&folder).map_err(|mut problems| {
+            // Where this copy happens to be helps nobody.
+            for problem in &mut problems.0 {
+                let folder = folder.display().to_string();
+                problem.message = problem.message.replace(&folder, "the profile");
+            }
+            problems
+        });
         std::fs::remove_dir_all(&folder).map_err(at(&folder))?;
         let mut known = self.known();
         if known.settings.len() >= MOST_KNOWN {
@@ -113,8 +123,19 @@ fn read(folder: &Path) -> Result<Arc<Loaded>, Problems> {
     }
     assets.sort();
     assets.dedup();
+    let setups = Setups::of(&profile)?;
+    let mut files = BTreeMap::new();
+    if !setups.common.files.is_empty() {
+        files.insert(None, Rules::read(&profile, None)?);
+    }
+    for (name, setup) in &setups.computers {
+        if !setup.files.is_empty() {
+            files.insert(Some(name.clone()), Rules::read(&profile, Some(name))?);
+        }
+    }
     Ok(Arc::new(Loaded {
-        setups: Setups::of(&profile)?,
+        setups,
+        files,
         assets: assets.into_iter().filter_map(Name::new).collect(),
     }))
 }

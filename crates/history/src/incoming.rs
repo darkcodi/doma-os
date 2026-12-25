@@ -1,17 +1,18 @@
 //! **Get changes**: what other computers pushed, put together with what is here (docs/ARCHITECTURE.md).
 
+use crate::changes::has_profile;
 use crate::error::{Error, Result, is_newer};
-use crate::layers::{self, Layer, home_path};
+use crate::home::{Arriving, HomeFiles, Left};
+use crate::layers::{self, Layer};
 use crate::merge::{Judge, Keep, KeyHolder, Merge, Merged, question_id};
 use crate::parts::{Address, take};
 use crate::repository::{Repository, Turn};
 use crate::step::Step;
-use crate::tree::{Entry, Id, Kind, Name, Store, Tree, differing};
+use crate::tree::{Entry, Id, Kind, Name, Store, Tree};
 use doma_bus::types::{Answer, Incoming, Question, Reach};
 use doma_profile::{Difference, FolderState, Problems, folder_state};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
 
 /// What came of **Get changes**.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,26 +33,30 @@ pub struct Got {
     pub from: Vec<String>,
     /// What changed on this computer.
     pub differences: Vec<Difference>,
-    /// Files from the home folder that changed in the repository and concern this computer.
+    /// Files from the home folder that changed in the repository and concern this computer. Until they are written,
+    /// [`Repository::arriving`] knows them, too.
     pub files: Vec<FileChange>,
     /// Something the owner should know.
     pub notes: Vec<String>,
 }
 
 /// A file from the home folder that another computer added, changed or left out.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub struct FileChange {
     /// `~/test.txt`
     pub path: String,
     /// Its place in the repository. The content is `Repository::read(&change.version, &change.stored)`.
     pub stored: String,
+    /// Only for [`Repository::read`]. Not always a version of the timeline.
     pub version: String,
     pub encrypted: bool,
     pub place: Place,
 }
 
 /// What to do in the home folder. The owner has agreed to all of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Place {
     /// Write it to its path. If there was another file, the owner chose this one.
     Put,
@@ -70,7 +75,9 @@ struct Plan {
     folder: Tree,
     questions: Vec<Question>,
     decided: BTreeMap<String, Keep>,
-    files: Vec<FileChange>,
+    files: Vec<Arriving>,
+    /// Folders to go on keeping here, which only the newer Doma can write down.
+    keep: Vec<String>,
     notes: Vec<String>,
     differences: Vec<Difference>,
 }
@@ -94,6 +101,7 @@ impl Turn<'_> {
             questions: Vec::new(),
             decided: BTreeMap::new(),
             files: Vec::new(),
+            keep: Vec::new(),
             notes: Vec::new(),
             differences: Vec::new(),
         };
@@ -105,7 +113,32 @@ impl Turn<'_> {
             Some(self.load(store, disk)?.map_err(Error::broken)?)
         };
         let from_all = computers(&commits);
-        if let Err(problems) = self.load(store, &theirs)? {
+        let base = match head {
+            Some(head) => match self.merge_base(head, there)? {
+                Some(base) => store.tree(&base)?,
+                None => Tree::new(),
+            },
+            None => Tree::new(),
+        };
+        let from = |name: &Name| self.last_to_touch(name, there, head, &commits);
+        let left = self.left()?;
+        let home = HomeFiles {
+            turn: self,
+            store,
+            base: &base,
+            here: disk,
+            there: &theirs,
+            version: there,
+            holder,
+            answers,
+            from: &from,
+            left: &left.files,
+            hashes: Default::default(),
+        };
+        // A repository that was made with a README on the web page of a Git host has no profile yet. There is nothing to
+        // read, only files to add.
+        let no_profile_yet = !has_profile(&theirs) && !has_profile(&base);
+        if !no_profile_yet && let Err(problems) = self.load(store, &theirs)? {
             if !is_newer(&problems) {
                 return Err(Error::BrokenThere {
                     computer: and(&from_all),
@@ -127,18 +160,24 @@ impl Turn<'_> {
                 "The new versions were made with a newer Doma. Activate them before you change anything."
                     .into(),
             );
-            plan.folder = theirs;
+            plan.folder = theirs.clone();
+            plan.files = home.find(&mut plan.folder, &plan.decided, &mut plan.questions)?;
+            if let Some(before) = &before {
+                let after = self.rules(store, &theirs)?.keep;
+                let kept = self.setup(before).keep.folders.iter();
+                let lost = kept.filter(|folder| {
+                    let after = after.as_deref().unwrap_or_default();
+                    folder_state(after, folder) == FolderState::Temporary
+                });
+                plan.keep = lost.cloned().collect();
+                // Without any list, the newer Doma only calls it something else.
+                if after.is_some() && !plan.keep.is_empty() {
+                    plan.notes.push(goes_on_keeping(&from_all, &plan.keep));
+                }
+            }
             return Ok(plan);
         }
 
-        let base = match head {
-            Some(head) => match self.merge_base(head, there)? {
-                Some(base) => store.tree(&base)?,
-                None => Tree::new(),
-            },
-            None => Tree::new(),
-        };
-        let from = |name: &Name| self.last_to_touch(name, there, head, &commits);
         let merge = Merge {
             turn: self,
             store,
@@ -157,6 +196,7 @@ impl Turn<'_> {
 
         // Every setting is fine by itself, but together they make no sense.
         if questions.is_empty()
+            && has_profile(&tree)
             && let Err(problems) = self.load(store, &tree)?
         {
             let ids = question_id(&["setup", store.write_tree(disk)?.as_str(), there.as_str()]);
@@ -187,22 +227,14 @@ impl Turn<'_> {
             }
         }
 
-        plan.files = HomeFiles {
-            turn: self,
-            store,
-            there,
-            before: disk,
-            after: &tree,
-            holder,
-            answers,
-            from: &from,
-        }
-        .find(&decided, &mut questions)?;
+        plan.files = home.find(&mut tree, &decided, &mut questions)?;
 
         if let Some(before) = &before
             && let Ok(after) = self.load(store, &tree)?
         {
             let after = &self.setup(&after).keep.folders;
+            plan.notes
+                .extend(self.cleared_soon(store, &tree, after, &plan.files, &from_all)?);
             let lost = self.setup(before).keep.folders.iter();
             let lost: Vec<String> = lost
                 .filter(|folder| folder_state(after, folder) == FolderState::Temporary)
@@ -210,12 +242,7 @@ impl Turn<'_> {
                 .collect();
             if !lost.is_empty() {
                 self.keep_here(store, &mut tree, &lost)?;
-                plan.notes.push(format!(
-                    "{} stopped keeping {}. This computer goes on keeping {}.",
-                    and(&from_all),
-                    and(&lost),
-                    if lost.len() == 1 { "it" } else { "them" }
-                ));
+                plan.notes.push(goes_on_keeping(&from_all, &lost));
             }
             plan.differences = self.on_the_way(store, disk, &tree)?;
         }
@@ -233,6 +260,36 @@ impl Turn<'_> {
         plan.questions = questions;
         plan.decided = decided;
         Ok(plan)
+    }
+
+    /// Says which files the next restart takes away, because only the repository kept them.
+    fn cleared_soon(
+        &self,
+        store: &Store,
+        tree: &Tree,
+        kept: &[String],
+        files: &[Arriving],
+        from: &[String],
+    ) -> Result<Option<String>> {
+        let rules = self.rules(store, tree)?;
+        let gone: Vec<String> = files
+            .iter()
+            .map(|file| &file.change)
+            .filter(|change| change.place == Place::LeftOut && self.is_in_home(change))
+            .filter(|change| !rules.rule(&change.path).is_some_and(|rule| rule.include))
+            .filter(|change| folder_state(kept, &change.path) == FolderState::Temporary)
+            .map(|change| change.path.clone())
+            .collect();
+        let (them, are) = match gone.as_slice() {
+            [] => return Ok(None),
+            [_] => ("it", "It is"),
+            _ => ("them", "They are"),
+        };
+        Ok(Some(format!(
+            "{} left {} out of your repository. {are} still here, but the next restart clears {them} away. To keep {them}, include {them} again or move {them} to a folder you keep.",
+            and(from),
+            some(&gone)
+        )))
     }
 
     pub(crate) fn merge_base(&self, one: &Id, other: &Id) -> Result<Option<Id>> {
@@ -267,7 +324,12 @@ impl Turn<'_> {
     }
 
     /// Goes on keeping these folders, as entries in this computer's own file.
-    fn keep_here(&self, store: &Store, tree: &mut Tree, folders: &[String]) -> Result<()> {
+    pub(crate) fn keep_here(
+        &self,
+        store: &Store,
+        tree: &mut Tree,
+        folders: &[String],
+    ) -> Result<()> {
         let layer = match self.computer() {
             Some(name) if tree.keys().any(|n| n.is_in(&format!("hosts/{name}"))) => {
                 Layer::Computer(name.into())
@@ -306,7 +368,7 @@ impl Turn<'_> {
     }
 
     /// `~/notes (from thinkpad).txt`, or with a number if there is one already.
-    fn free_name(&self, path: &str, computer: &str) -> String {
+    pub(crate) fn free_name(&self, path: &str, computer: &str) -> String {
         let (folder, file) = path.rsplit_once('/').unwrap_or(("~", path));
         // `.bashrc` is all name and no ending.
         let (stem, ending) = match file.rfind('.') {
@@ -336,157 +398,6 @@ impl Turn<'_> {
     }
 }
 
-/// What the new versions mean for files in the home folder.
-struct HomeFiles<'a> {
-    turn: &'a Turn<'a>,
-    store: &'a Store<'a>,
-    there: &'a Id,
-    /// The profile folder as it is, and as it will be.
-    before: &'a Tree,
-    after: &'a Tree,
-    holder: &'a dyn KeyHolder,
-    answers: &'a [Answer],
-    from: &'a dyn Fn(&Name) -> String,
-}
-
-impl HomeFiles<'_> {
-    /// `~/test.txt` for a file that this computer has or should have.
-    fn path(&self, name: &Name) -> Option<String> {
-        let of = layers::computer_of(name);
-        let mine = of.is_none() || of.as_deref() == self.turn.computer();
-        home_path(name).filter(|_| mine)
-    }
-
-    fn change(&self, name: &Name, path: String, place: Place) -> FileChange {
-        FileChange {
-            path,
-            stored: name.escaped(),
-            version: self.there.to_string(),
-            encrypted: layers::is_secret(name),
-            place,
-        }
-    }
-
-    /// Adds a question for every file that would replace another one that nobody knew about.
-    fn find(
-        &self,
-        decided: &BTreeMap<String, Keep>,
-        questions: &mut Vec<Question>,
-    ) -> Result<Vec<FileChange>> {
-        // A file that is encrypted from now on is in another place, but it is still the same file.
-        let before: BTreeMap<String, (&Name, &Entry)> = self
-            .before
-            .iter()
-            .filter_map(|(name, entry)| Some((self.path(name)?, (name, entry))))
-            .collect();
-        let after: BTreeSet<String> = self
-            .after
-            .keys()
-            .filter_map(|name| self.path(name))
-            .collect();
-        let mut found = Vec::new();
-        for (name, _, entry) in differing(self.before, self.after) {
-            let Some(path) = self.path(name) else {
-                continue;
-            };
-            let place = match entry {
-                None if after.contains(&path) => continue,
-                None => Place::LeftOut,
-                Some(_)
-                    if let Some(&(old, entry)) = before.get(&path)
-                        && self.is_as_stored(old, entry)? =>
-                {
-                    Place::Put
-                }
-                Some(entry) => match self.meet(name, &path, entry, questions)? {
-                    Some(place) => place,
-                    None => continue,
-                },
-            };
-            found.push(self.change(name, path, place));
-        }
-        // Files that both changed, where the owner wants both.
-        for (place, keep) in decided {
-            if *keep == Keep::Both
-                && let Some(name) = Name::parse(place)
-                && let Some(path) = self.path(&name)
-            {
-                let other = self.turn.free_name(&path, &(self.from)(&name));
-                found.push(self.change(&name, path, Place::Beside(other)));
-            }
-        }
-        Ok(found)
-    }
-
-    /// The file in the home folder, if there is one.
-    fn in_home(&self, name: &Name) -> Option<PathBuf> {
-        let home = self.turn.repository.options.home.as_ref()?;
-        home_file(home, name).filter(|full| full.symlink_metadata().is_ok())
-    }
-
-    /// What a stored file holds. `None` if it is encrypted and this computer can't open it.
-    fn content(&self, name: &Name, entry: &Entry) -> Result<Option<Vec<u8>>> {
-        let stored = self.store.read(&[&entry.id])?.pop().unwrap_or_default();
-        Ok(if layers::is_secret(name) {
-            self.holder.open(&stored)
-        } else {
-            Some(stored)
-        })
-    }
-
-    /// Whether the file in the home folder is the one that this computer has stored, or missing. If not, somebody has
-    /// just edited it, and the edit isn't in the profile folder yet. It must not get lost.
-    fn is_as_stored(&self, name: &Name, entry: &Entry) -> Result<bool> {
-        let Some(full) = self.in_home(name) else {
-            return Ok(true);
-        };
-        let content = self.content(name, entry)?;
-        Ok(content.is_some() && content == content_of(&full))
-    }
-
-    /// A new file, and maybe one that is there already. That one is never replaced without asking. `None` if there is
-    /// nothing to do, or nothing yet.
-    fn meet(
-        &self,
-        name: &Name,
-        path: &str,
-        entry: &Entry,
-        questions: &mut Vec<Question>,
-    ) -> Result<Option<Place>> {
-        let Some(full) = self.in_home(name) else {
-            return Ok(Some(Place::Put));
-        };
-        let content = self.content(name, entry)?;
-        let here = content_of(&full);
-        if content.is_some() && content == here {
-            return Ok(None);
-        }
-        let from = (self.from)(name);
-        let here = here.map_or_else(|| "unreadable".into(), |content| hash(&content));
-        let question = Question {
-            id: question_id(&["home", &name.escaped(), &here, entry.id.as_str()]),
-            about: path.into(),
-            here: "The file that is already on this computer".into(),
-            there: format!("The one from {from}"),
-            from: from.clone(),
-        };
-        let answer = self
-            .answers
-            .iter()
-            .rev()
-            .find(|a| a.question == question.id);
-        Ok(match answer.map(|a| a.keep.as_str()) {
-            Some("here") => Some(Place::Leave),
-            Some("there") => Some(Place::Put),
-            Some("both") => Some(Place::Beside(self.turn.free_name(path, &from))),
-            _ => {
-                questions.push(question);
-                None
-            }
-        })
-    }
-}
-
 const WHOLE_SETUP: &str = "setup";
 
 /// Every settings file and what belongs to them, from one side.
@@ -505,49 +416,30 @@ fn first(problems: &Problems) -> String {
         .unwrap_or_default()
 }
 
-fn hash(bytes: &[u8]) -> String {
-    use sha2::Digest;
-    sha2::Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-fn home_file(home: &std::path::Path, name: &Name) -> Option<PathBuf> {
-    // Bytes and not text: a file can have any name.
-    let bytes = name.bytes();
-    let bytes = match layers::computer_of(name) {
-        Some(computer) => bytes.get("hosts/".len() + computer.len() + 1..)?,
-        None => bytes,
-    };
-    let path = match bytes.strip_prefix(b"home/") {
-        Some(path) => path,
-        None => bytes
-            .strip_prefix(b"secrets/home/")?
-            .strip_suffix(b".age")?,
-    };
-    Some(home.join(std::ffi::OsStr::from_bytes(path)))
-}
-
-/// A file as the repository would store it. `None` for a folder and for what can't be read.
-fn content_of(path: &std::path::Path) -> Option<Vec<u8>> {
-    if path.symlink_metadata().ok()?.is_symlink() {
-        return Some(
-            std::fs::read_link(path)
-                .ok()?
-                .as_os_str()
-                .as_bytes()
-                .to_vec(),
-        );
-    }
-    std::fs::read(path).ok()
-}
-
 /// The computers of these versions, each once.
 fn computers(commits: &[crate::versions::Commit]) -> Vec<String> {
     let made = commits.iter().filter(|c| c.parents.len() < 2);
     let names: BTreeSet<String> = made.map(|c| c.computer.clone()).collect();
     names.into_iter().collect()
+}
+
+fn goes_on_keeping(from: &[String], folders: &[String]) -> String {
+    format!(
+        "{} stopped keeping {}. This computer goes on keeping {}.",
+        and(from),
+        and(folders),
+        if folders.len() == 1 { "it" } else { "them" }
+    )
+}
+
+/// A few of them by name, and how many more there are.
+fn some(names: &[String]) -> String {
+    match names {
+        [one, two, three, _, more @ ..] => {
+            format!("{one}, {two}, {three} and {} more", more.len() + 1)
+        }
+        few => and(few),
+    }
 }
 
 /// `desktop, laptop and thinkpad`
@@ -557,6 +449,10 @@ fn and(names: &[String]) -> String {
         [one] => one.clone(),
         [more @ .., last] => format!("{} and {last}", more.join(", ")),
     }
+}
+
+fn changes(left: &Left) -> Vec<FileChange> {
+    left.files.iter().map(|file| file.change.clone()).collect()
 }
 
 impl Repository {
@@ -598,8 +494,9 @@ impl Repository {
     /// back and nothing has changed. What was uncommitted still is afterwards. Folders that another computer stopped
     /// keeping stay kept here, as an uncommitted entry in this computer's own file.
     ///
-    /// Nothing in the home folder is touched: [`Got::files`] says what to do there. Included files in the repository
-    /// folder have to be as they are in the home folder. Copy them there first.
+    /// Nothing in the home folder is touched: [`Got::files`] says what to do there. If the program ends before it has
+    /// done that, [`Repository::arriving`] knows what is left, and the next call returns it again. Included files in the
+    /// repository folder have to be as they are in the home folder. Copy them there first.
     pub fn get_changes(&self, answers: &[Answer], holder: &dyn KeyHolder) -> Result<Outcome> {
         let turn = self.turn()?;
         turn.not_visiting()?;
@@ -610,8 +507,20 @@ impl Repository {
         let branch = turn.branch()?;
         let head = turn.head()?;
         let commits = turn.new_there(&there)?;
+        let left = turn.left()?;
         if commits.is_empty() {
-            return Ok(Outcome::Nothing);
+            let version = head.map(|head| head.to_string());
+            return Ok(match version {
+                // Nothing new, but the last time wasn't finished.
+                Some(version) if !left.files.is_empty() => Outcome::Got(Got {
+                    version,
+                    from: Vec::new(),
+                    differences: Vec::new(),
+                    files: changes(&left),
+                    notes: Vec::new(),
+                }),
+                _ => Outcome::Nothing,
+            });
         }
         let store = turn.lasting()?;
         let (_, disk) = turn.whole_disk(&store)?;
@@ -626,16 +535,29 @@ impl Repository {
             }
             _ => there,
         };
-        let step =
-            Step::default()
-                .files(&disk.tree, &plan.folder)
-                .advance(&branch, head, version.clone());
+        // Before the first file is written to the home folder, there is a note about all of them.
+        let rules = turn.rules(&store, &plan.folder)?;
+        let left = turn.left_after(left, &plan.files, &plan.keep, &rules);
+        let mut files: Vec<FileChange> = plan.files.into_iter().map(|file| file.change).collect();
+        for older in changes(&left) {
+            if !files.contains(&older) {
+                files.push(older);
+            }
+        }
+        let step = Step {
+            left: Some(left),
+            ..Step::default().files(&disk.tree, &plan.folder).advance(
+                &branch,
+                head,
+                version.clone(),
+            )
+        };
         turn.run(&store, &disk, &step)?;
         Ok(Outcome::Got(Got {
             version: version.to_string(),
             from,
             differences: plan.differences,
-            files: plan.files,
+            files,
             notes: plan.notes,
         }))
     }

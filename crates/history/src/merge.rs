@@ -124,6 +124,8 @@ impl Merge<'_> {
             } else if name.as_str() == Some(LOCK) && here.is_some() && there.is_some() {
                 lock = true;
                 here.cloned()
+            } else if self.went_elsewhere(name, base, here, there) {
+                None
             } else {
                 self.both_changed(&mut merged, name, base, here, there)?
             };
@@ -135,9 +137,69 @@ impl Merge<'_> {
             self.newer_lock(&mut merged)?;
         }
         self.files_and_folders(&mut merged)?;
+        self.one_place(&mut merged)?;
         self.turn
             .keep_named(self.store, &mut merged.tree, &[self.here, self.there])?;
         Ok(merged)
+    }
+
+    /// One side changed a file from the home folder, and the other one encrypted or opened it, or gave this computer one
+    /// of its own. So it isn't gone, only in another place, and [`HomeFiles`](crate::home::HomeFiles) puts the contents
+    /// together.
+    fn went_elsewhere(
+        &self,
+        name: &Name,
+        base: Option<&Entry>,
+        here: Option<&Entry>,
+        there: Option<&Entry>,
+    ) -> bool {
+        let side = match (base, here, there) {
+            (Some(_), None, Some(_)) => self.here,
+            (Some(_), Some(_), None) => self.there,
+            _ => return false,
+        };
+        layers::other_places(name, self.turn.computer())
+            .iter()
+            .any(|other| side.contains_key(other) && !self.base.contains_key(other))
+    }
+
+    /// Both added the same file, one of them encrypted. The entry under `[files]` says which one it is now.
+    fn one_place(&self, merged: &mut Merged) -> Result<()> {
+        let twice: Vec<(Name, Vec<Name>)> = merged
+            .tree
+            .keys()
+            .filter(|name| layers::is_file_of_owner(name))
+            .filter_map(|name| {
+                let mut others = layers::other_places(name, None);
+                others.retain(|other| {
+                    merged.tree.contains_key(other)
+                        && !(self.base.contains_key(name) && self.base.contains_key(other))
+                });
+                (!others.is_empty()).then(|| (name.clone(), others))
+            })
+            .collect();
+        if twice.is_empty() {
+            return Ok(());
+        }
+        let Ok(loaded) = self.turn.load(self.store, &merged.tree)? else {
+            return Ok(());
+        };
+        for (plain, encrypted) in twice {
+            let rule = loaded
+                .files
+                .get(&layers::computer_of(&plain))
+                .and_then(|rules| rules.rule(&home_path(&plain)?));
+            match rule {
+                Some(rule) if rule.include && rule.encrypted => {
+                    merged.tree.remove(&plain);
+                }
+                Some(rule) if rule.include => {
+                    merged.tree.retain(|name, _| !encrypted.contains(name));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn both_changed(

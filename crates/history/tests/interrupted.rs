@@ -13,9 +13,10 @@ use std::process::Command;
 const FOLDER: &str = "DOMA_TEST_FOLDER";
 const WHAT: &str = "DOMA_TEST_WHAT";
 
-fn options(git: &Path) -> Options {
+fn options(git: &Path, folder: &Path) -> Options {
     Options {
         computer: Some("desktop".into()),
+        home: Some(folder.join("../home")),
         git: git.into(),
         ..Options::default()
     }
@@ -42,7 +43,7 @@ fn victim() {
     };
     let folder = PathBuf::from(folder);
     let git = folder.join("../git-that-kills");
-    let repository = Repository::open(&folder, options(&git)).unwrap();
+    let repository = Repository::open(&folder, options(&git, &folder)).unwrap();
     act(&repository, &what).unwrap();
 }
 
@@ -82,7 +83,11 @@ fn kill_everywhere(computer: &Computer, what: &str) {
     let whole = dir.path().join("whole");
     copy(&whole);
     let before = state(&whole);
-    act(&Repository::open(&whole, options(&real)).unwrap(), what).unwrap();
+    act(
+        &Repository::open(&whole, options(&real, &whole)).unwrap(),
+        what,
+    )
+    .unwrap();
     let after = state(&whole);
     assert_ne!(before, after);
 
@@ -123,7 +128,7 @@ fn kill_everywhere(computer: &Computer, what: &str) {
         kills += 1;
 
         // The next start finds a usable repository: nothing has happened, or all of it.
-        let repository = Repository::open(&folder, options(&real)).unwrap();
+        let repository = Repository::open(&folder, options(&real, &folder)).unwrap();
         let now = state(&folder);
         assert!(
             now == before || now == after,
@@ -135,6 +140,9 @@ fn kill_everywhere(computer: &Computer, what: &str) {
             act(&repository, what).unwrap();
             assert_eq!(state(&folder), after);
         }
+        // Nobody has written the file from the other computer yet.
+        let arriving = repository.arriving().unwrap();
+        assert_eq!(arriving.len(), usize::from(what == "get"));
         git(&folder, &["fsck", "--strict", "--no-dangling"]);
         let left = std::fs::read_dir(folder.join(".git/doma/aside"));
         assert_eq!(left.map_or(0, Iterator::count), 0);
@@ -192,6 +200,9 @@ fn getting_changes() {
     let thinkpad = Computer::joining("thinkpad", &shared);
     thinkpad.edit("doma.toml", "printing = true", "printing = false");
     thinkpad.write("assets/more.jpg", "more");
+    thinkpad.write("home/notes.txt", "hello");
+    let files = "\n[files]\n\"~/notes.txt\" = { include = true }\n";
+    thinkpad.write("doma.toml", thinkpad.read("doma.toml") + files);
     thinkpad.commit("No printing");
     thinkpad.push(&shared);
     desktop.edit(

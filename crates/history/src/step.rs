@@ -6,6 +6,7 @@
 use crate::disk::{Disk, Folder, Move};
 use crate::error::{Error, Result, at, at_os};
 use crate::git::Git;
+use crate::home::Left;
 use crate::repository::{Turn, refs};
 use crate::tree::{Entry, Id, Name, Store, Tree, differing, index_info};
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,8 @@ pub(crate) struct Step {
     pub refs: Vec<Ref>,
     /// The last versions before and after. The owner's own index follows from one to the other.
     pub index: Option<(Option<Id>, Id)>,
+    /// What is still to be written to the home folder afterwards.
+    pub left: Option<Left>,
 }
 
 /// One of Git's names that points somewhere else afterwards.
@@ -100,6 +103,9 @@ impl Turn<'_> {
 
     /// The step has happened. Only the owner's index is left, and nothing depends on it.
     fn done(&self, step: &Step) -> Result<()> {
+        if let Some(left) = &step.left {
+            self.write_left(left)?;
+        }
         if let Some((from, to)) = &step.index
             && self.follow(from.as_ref(), to).is_err()
         {
@@ -180,9 +186,14 @@ impl Turn<'_> {
     }
 
     fn write_note(&self, step: &Step) -> Result<()> {
+        self.write_whole(NOTE, step)
+    }
+
+    /// Writes one of Doma's notes, so that there is the old one or the new one at any moment.
+    pub(crate) fn write_whole(&self, name: &str, note: &impl Serialize) -> Result<()> {
         let own = &self.repository.own;
-        let (new, path) = (own.join("step.json.new"), own.join(NOTE));
-        let text = serde_json::to_vec(step).map_err(|e| at(&path)(e.into()))?;
+        let (new, path) = (own.join(format!("{name}.new")), own.join(name));
+        let text = serde_json::to_vec(note).map_err(|e| at(&path)(e.into()))?;
         let mut file = std::fs::File::create(&new).map_err(at(&new))?;
         file.write_all(&text).map_err(at(&new))?;
         file.sync_all().map_err(at(&new))?;

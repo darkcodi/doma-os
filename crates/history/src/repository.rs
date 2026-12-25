@@ -211,6 +211,8 @@ impl Repository {
             _lock: lock,
         };
         turn.finish_interrupted()?;
+        // Nothing depends on it, and the next call tries again.
+        let _ = turn.finish_arriving();
         Ok(turn)
     }
 

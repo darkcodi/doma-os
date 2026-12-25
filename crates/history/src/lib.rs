@@ -11,7 +11,7 @@
 //! | See, commit or take back changes | [`Repository::uncommitted`], [`Repository::diff`], [`Repository::commit`], [`Repository::undo`] |
 //! | Look at the timeline | [`Repository::versions`], [`Repository::changes_in`], [`Repository::compare`] |
 //! | Go to a version and return | [`Repository::visit`], [`Repository::end_visit`], [`Repository::keep_version`] |
-//! | Get changes | [`Repository::look`], [`Repository::incoming`], [`Repository::get_changes`] |
+//! | Get changes | [`Repository::look`], [`Repository::incoming`], [`Repository::get_changes`], [`Repository::arriving`], [`Repository::arrived`] |
 //! | Push | [`Repository::strangers_can_read`], [`Repository::large_files`], [`Repository::push`] |
 //! | Get an older file back | [`Repository::file_versions`], [`Repository::read`] |
 //!
@@ -30,12 +30,14 @@
 //!
 //! `home/` and `secrets/home/` hold copies of files from the home folder. This crate compares the copies with the last
 //! version, so whoever calls it brings them up to date first, and writes them back after [`Repository::get_changes`].
+//! What it hasn't written yet when it ends is in [`Repository::arriving`] at the next start.
 
 mod cancel;
 mod changes;
 mod disk;
 mod error;
 mod git;
+mod home;
 mod incoming;
 mod layers;
 mod merge;
