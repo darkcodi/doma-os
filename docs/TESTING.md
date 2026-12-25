@@ -2,7 +2,7 @@
 
 How Doma is tested: which test to pick, how to drive a virtual screen, what happens on a failure, and the acceptance tests that say when a [milestone](ROADMAP.md) is done.
 
-The commands on this page don't exist yet. They are a [proposal](DECISIONS.md#filled-in-by-these-docs), and the [roadmap](ROADMAP.md#what-gets-built-after-what) says when each one is built.
+The names and options of the commands on this page are a [proposal](DECISIONS.md#filled-in-by-these-docs). [Status](STATUS.md) says which acceptance tests pass.
 
 ## What gets tested
 
