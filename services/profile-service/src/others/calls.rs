@@ -6,6 +6,7 @@ use super::file_versions as versions_of_files;
 use super::open::{Opener, describe};
 use super::share::Reviewed;
 use super::{Here, Work, git_host, secrets};
+use crate::builds;
 use crate::caller::Caller;
 use crate::jobs::{Handle, Order};
 use crate::places::{self, set_local};
@@ -15,9 +16,11 @@ use doma_bus::types::{
     Access, Asking, Drive, GitState, Opened, Repository, ShareRequest, ShareReview, SharedFile,
     Sources, Version,
 };
-use doma_history::{KeyHolder, NoKey};
+use doma_history::{Cancel, KeyHolder, NoKey};
 use doma_profile::{Change, Profile, Setup, is_official_build};
-use doma_snapshot::{Build, Computer, Options, Snapshot, Source, resolve_with};
+use doma_snapshot::{
+    Build, Computer, Frozen, Options, Snapshot, Source, parse_source, resolve_with,
+};
 use serde_json::{Value, json};
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
@@ -260,40 +263,133 @@ pub async fn use_here(
     let (service, snapshot) = (Arc::clone(service), snapshot.to_owned());
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
         let work = handle.clone();
-        service
-            .apart(move |service| take_over(service, &snapshot, &computers, &work))
-            .await
+        let mut result = service
+            .apart(move |service| {
+                let snapshot = Snapshot::open(&service.places.snapshots(), &snapshot)?;
+                match service.now() {
+                    Now::Nothing if is_the_owners_own(&snapshot) => join(service, &snapshot, &work),
+                    _ => take_over(service, &snapshot, &computers, &work),
+                }
+            })
+            .await?;
+        // Null if it is for other computers. They get it from the repository.
+        if !result["snapshot"].is_null() {
+            let switched = build_and_switch(&service, &handle).await?;
+            if let (Some(result), Value::Object(switched)) = (result.as_object_mut(), switched) {
+                result.extend(switched);
+            }
+        }
+        Ok(result)
     }))
+}
+
+/// Builds the present profile and switches to it, as a part of another job.
+async fn build_and_switch(service: &Arc<Service>, handle: &Handle) -> Result<Value> {
+    let nothing = json!({"generation": null, "needs-restart": false});
+    let pending = service.apart(|service| builds::not_active(&service.places, &*service.loaded()?));
+    if pending.await?.is_empty() {
+        // Only settings that the session reads itself. They are there already.
+        return Ok(nothing);
+    }
+    if service.helper(doma_bus::ACTIVATION).await?.is_none() {
+        // Without NixOS underneath, as in a test, there is nothing to switch.
+        return Ok(nothing);
+    }
+    let (wanted, prepared) = builds::build_now(service, handle, None).await?;
+    handle.check()?;
+    handle.say("Switching to the new version", None);
+    let running = builds::Running {
+        setup: service.setup()?,
+        lock: match wanted.snapshot.manifest()?.files.get("flake.lock") {
+            Some(Frozen::File { sha256, .. }) => Some(sha256.clone()),
+            _ => None,
+        },
+        hardware: Some(wanted.machine.hardware.clone()),
+    };
+    let switched = builds::switch(service, &prepared, &wanted.key, running).await?;
+    Ok(switched.result())
+}
+
+/// Whether this is the private repository of the owner, which they open on a new computer. Its own settings say where
+/// it is, and a share never has those.
+fn is_the_owners_own(snapshot: &Snapshot) -> bool {
+    let place = |address: &str| match parse_source(address) {
+        Ok(Source::Repository { url, .. } | Source::Link { url }) => {
+            let url = url.trim_end_matches('/');
+            Some(url.strip_suffix(".git").unwrap_or(url).to_owned())
+        }
+        _ => None,
+    };
+    let private = snapshot.setup.git.private.as_deref().and_then(place);
+    let opened = match &snapshot.source {
+        Source::Repository { url, .. } => place(url),
+        _ => None,
+    };
+    private.is_some() && private == opened
+}
+
+/// The first profile of this computer is the one that the owner's other computers have already.
+fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<Value> {
+    let Some(address) = snapshot.setup.git.private.clone() else {
+        return Err(Failure::no_profile());
+    };
+    work.say("Getting your profile", None);
+    let places = &service.places;
+    let key = places::git_key(places);
+    let account = snapshot.setup.account.as_ref();
+    let author = account.map(|a| a.full_name.clone().unwrap_or_else(|| a.name.clone()));
+    let options = doma_history::Options {
+        computer: Some(crate::service::this_computer(places)),
+        author: author.unwrap_or_else(|| "Doma".into()),
+        home: Some(places.home.clone()),
+        key: key.exists().then_some(key),
+        ..doma_history::Options::default()
+    };
+    let writer = service.write()?;
+    // The lock of the writer is in the folder that is being made, so it isn't held here. Nobody else can use a profile
+    // that isn't there yet.
+    doma_history::Repository::join(&places.profile, &address, options, &Cancel::new())?;
+    service.forget_visit();
+    writer.reload();
+    let loaded = writer.loaded()?;
+    let new_files = crate::included::place(&writer, &loaded)?;
+    let own = Own::from(service, &loaded);
+    // Another of the owner's computers has to let this one read the secrets.
+    if let Err(failure) = secrets::ask_if_new(own.here(service)) {
+        tracing::warn!("This computer can't ask for the secrets: {failure}");
+    }
+    service.tell(News::Status);
+    Ok(json!({"new-files": new_files, "snapshot": snapshot.id}))
 }
 
 fn take_over(
     service: &Arc<Service>,
-    id: &str,
+    snapshot: &Snapshot,
     computers: &[String],
     work: &dyn Work,
 ) -> Result<Value> {
     let places = &service.places;
-    let snapshot = Snapshot::open(&places.snapshots(), id)?;
     let folder = match snapshot.manifest()?.build {
         Build::Folder => {
-            let folder = service.others.opener.build_folder(id);
-            Some(folder.ok_or_else(|| super::copies::lost_build(&snapshot))?)
+            let folder = service.others.opener.build_folder(&snapshot.id);
+            Some(folder.ok_or_else(|| super::copies::lost_build(snapshot))?)
         }
         _ => None,
     };
-    let writer = service.write()?;
-    let is_first = matches!(service.now(), Now::Nothing);
-    if is_first {
+    if matches!(service.now(), Now::Nothing) {
         // What a new profile keeps is there from the start, and the author's setup comes on top.
-        Profile::create(&places.profile, &snapshot.setup.name, &snapshot.setup.build)?;
-        writer.reload();
+        let computer = crate::service::this_computer(places);
+        crate::own::create(service, &snapshot.setup.name, &computer)?;
     }
+    let writer = service.write()?;
     let loaded = writer.loaded()?;
+    // Without NixOS underneath, this is what notes down which setup is running, and it won't be in the profile any more.
+    builds::not_active(places, &loaded)?;
     let own = Own::from(service, &loaded);
     let mut profile = loaded.profile.clone();
     let before = local_build(places);
     let used =
-        super::use_here::use_here(own.here(service), &mut profile, &snapshot, computers, work)?;
+        super::use_here::use_here(own.here(service), &mut profile, snapshot, computers, work)?;
     set_local(places, "build", folder.as_deref())?;
 
     // What was reviewed is what gets used (docs/SECURITY.md, rule 6).
@@ -302,7 +398,7 @@ fn take_over(
     if for_this_one {
         let now_own = Own::from(service, &Loaded::of(places, profile.clone())?);
         let same = present(service, now_own.here(service)).and_then(|present| {
-            super::use_here::same_desktop(&snapshot, &present)?;
+            super::use_here::same_desktop(snapshot, &present)?;
             Ok(present.id)
         });
         match same {
@@ -314,6 +410,9 @@ fn take_over(
                 return Err(failure);
             }
         }
+    }
+    if for_this_one {
+        crate::included::are_here(places, used.new_files.iter().cloned())?;
     }
     writer.reload();
     drop(writer);
