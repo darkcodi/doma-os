@@ -36,6 +36,7 @@
 #[cfg(test)]
 extern crate self as doma_installer;
 
+mod cache;
 pub mod danger;
 mod desktop;
 pub mod disks;
@@ -47,8 +48,10 @@ mod folder;
 pub mod hardware;
 mod home;
 mod identity;
+pub mod image;
 mod installer;
 mod job;
+pub mod live;
 mod places;
 pub mod plan;
 mod programs;

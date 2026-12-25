@@ -45,7 +45,7 @@ pub(crate) fn fetch(caches: &[String], missing: &[Missing], into: &Path, job: &J
     Ok(())
 }
 
-fn agent() -> Agent {
+pub(crate) fn agent() -> Agent {
     let tls = TlsConfig::builder()
         .root_certs(RootCerts::PlatformVerifier)
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
@@ -60,6 +60,34 @@ fn agent() -> Agent {
         .timeout_per_read(Some(QUIET))
         .build()
         .new_agent()
+}
+
+/// A short text, or `None` if there is no such file.
+pub(crate) fn text(agent: &Agent, address: &str, job: &Job) -> Result<Option<String>> {
+    let mut why = String::new();
+    for attempt in 0..ATTEMPTS {
+        if attempt > 0 {
+            job.pause(Duration::from_millis(250 << attempt))?;
+        }
+        job.check()?;
+        match agent.get(address).call() {
+            Ok(mut response) => match response.status().as_u16() {
+                200 => match response.body_mut().read_to_string() {
+                    Ok(text) => return Ok(Some(text)),
+                    Err(error) => why = error.to_string(),
+                },
+                // Caches in a bucket say 403 for what they don't have.
+                403 | 404 | 410 => return Ok(None),
+                status => why = format!("it answered {status}"),
+            },
+            Err(error) => why = error.to_string(),
+        }
+    }
+    Err(Error::new(
+        Kind::Network,
+        format!("{address} can't be read: {why}."),
+        "Check your network connection, or make a fully offline image.",
+    ))
 }
 
 /// Why an attempt ended.

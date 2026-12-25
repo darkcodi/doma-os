@@ -410,6 +410,7 @@ impl Installer {
                 let room = danger::make_room(places, needed, job)?;
                 let cache = room.join("cache");
                 download::fetch(&manifest.caches, &manifest.missing, &cache, job)?;
+                crate::cache::complete(places, &cache, job)?;
                 Ok(Supply::Downloaded(room))
             }
             // What the drive's own desktop misses isn't needed for this one. Nobody knows how large it is before Nix has

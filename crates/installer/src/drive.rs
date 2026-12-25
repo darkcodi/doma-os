@@ -7,6 +7,7 @@
 //! | `doma/drive.json` | The list: [`Manifest`] |
 //! | `doma/desktop.doma` | The reviewed export as a bundle, with the other files in it if some were added |
 //! | `doma/snapshots/<ID>/` | The frozen snapshot of that export |
+//! | `doma/cache/` | Lightweight images only: the parts of a Nix cache that no other cache has |
 
 use crate::error::{Error, Result, at};
 use crate::job::{Job, Meter};
@@ -17,10 +18,10 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
-const LIST: &str = "doma/drive.json";
+pub(crate) const LIST: &str = "doma/drive.json";
 const BUNDLE: &str = "doma/desktop.doma";
 const SNAPSHOTS: &str = "doma/snapshots";
-const FORMAT: u32 = 1;
+pub(crate) const FORMAT: u32 = 1;
 const LONGEST_LIST: u64 = 64 << 20;
 
 /// `doma/drive.json`
