@@ -177,10 +177,9 @@ fn scrolling(field: Field, name: String, header: Option<View>, zones: Vec<View>)
         .first_focus()
         .grow();
     view.scroll = Some(Scroll {
-        across: false,
         down: true,
         grip: true,
-        part: None,
+        ..Scroll::default()
     });
     view
 }
