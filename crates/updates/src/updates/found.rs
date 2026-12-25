@@ -119,20 +119,15 @@ impl Found {
 
     /// What **Updates** shows. Once the profile has other versions, what was found before says nothing about them.
     pub fn shown(&self, build: &str, lock: Option<&[u8]>) -> Updates {
-        let checked = Some(self.checked.clone()).filter(|checked| !checked.is_empty());
-        if self.is_taken(lock) {
-            return Updates {
-                checked,
-                list: Vec::new(),
-            };
+        let mut shown = Updates::default();
+        let is_taken = self.is_taken(lock);
+        if is_taken || self.is_about(build, lock) {
+            shown.checked = Some(self.checked.clone()).filter(|checked| !checked.is_empty());
         }
-        match self.is_about(build, lock) {
-            true => Updates {
-                checked,
-                list: self.list.clone(),
-            },
-            false => Updates::default(),
+        if shown.checked.is_some() && !is_taken {
+            shown.list.clone_from(&self.list);
         }
+        shown
     }
 
     /// Notes that the new versions were built and started together on this computer. `here` are the apps it has, and
