@@ -843,3 +843,33 @@ fn files_outside_of_folders_have_words_of_their_own() {
     assert_eq!(names(&["~/", "~/Scratch"]), "Scratch, files right in Home");
     assert_eq!(names(&["~/"]), "files right in Home");
 }
+
+#[test]
+fn a_missed_notification_has_the_icon_of_its_app() {
+    let mut bar = bar();
+    let from = |id: u32, app: &str| Missed {
+        id,
+        app: app.into(),
+        title: "Hello".into(),
+        time: "2026-12-24T11:20:00Z".into(),
+        ..Missed::default()
+    };
+    bar.hear(News::Missed(vec![
+        from(1, "Doma"),
+        from(2, "Thunderbird"),
+        from(3, "Nobody Knows"),
+    ]));
+    let icons: Vec<_> = bar
+        .menu(&Menu::Missed)
+        .into_iter()
+        .filter_map(|entry| entry.icon)
+        .collect();
+    assert_eq!(
+        icons,
+        [
+            Icon::look("doma"),
+            Icon::look("thunderbird"),
+            Icon::look("app")
+        ]
+    );
+}

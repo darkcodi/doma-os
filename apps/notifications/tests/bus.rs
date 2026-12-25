@@ -38,6 +38,7 @@ impl Desk {
             apps,
             saved,
             idle,
+            None,
             done,
             move |picture| {
                 let _ = tell.send(picture);

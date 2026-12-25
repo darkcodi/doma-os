@@ -3,6 +3,7 @@
 
 use crate::model::{Notice, Notices, Saved};
 use crate::service::{Apps, Call, Service, StartError};
+use jiff::ZonedDateTime;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -40,6 +41,7 @@ pub async fn run(
     apps: Arc<Apps>,
     saved: Saved,
     idle: Duration,
+    clock: Option<ZonedDateTime>,
     mut acts: mpsc::UnboundedReceiver<(Act, String)>,
     tell: impl Fn(Picture),
 ) -> Result<(), StartError> {
@@ -63,7 +65,7 @@ pub async fn run(
         tokio::select! {
             Some(call) = calls.recv() => {
                 quiet_since = Instant::now();
-                hear(call, &mut notices, &mut service).await;
+                hear(call, clock.as_ref(), &mut notices, &mut service).await;
             }
             Some((act, token)) = acts.recv() => {
                 quiet_since = Instant::now();
@@ -91,7 +93,7 @@ pub async fn run(
                     Ok(Some(call)) => {
                         service.claim().await?;
                         quiet_since = Instant::now();
-                        hear(call, &mut notices, &mut service).await;
+                        hear(call, clock.as_ref(), &mut notices, &mut service).await;
                     }
                     _ => return Ok(()),
                 }
@@ -105,10 +107,17 @@ fn now() -> std::time::Instant {
     Instant::now().into_std()
 }
 
-async fn hear(call: Call, notices: &mut Notices, service: &mut Service) {
+async fn hear(
+    call: Call,
+    clock: Option<&ZonedDateTime>,
+    notices: &mut Notices,
+    service: &mut Service,
+) {
     let effects = match call {
         Call::Notify(asked, answer) => {
-            let time = jiff::ZonedDateTime::now()
+            let time = clock
+                .cloned()
+                .unwrap_or_else(ZonedDateTime::now)
                 .strftime("%Y-%m-%dT%H:%M:%S%:z")
                 .to_string();
             let (id, effects) = notices.notify(*asked, now(), time);

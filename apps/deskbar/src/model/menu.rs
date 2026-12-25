@@ -378,11 +378,12 @@ impl Deskbar {
                         )
                     })
                     .unwrap_or_default();
-                let icon = missed
-                    .entry
-                    .as_deref()
-                    .and_then(|entry| self.apps.find(entry))
-                    .map_or_else(|| Icon::look("app"), |app| app.icon);
+                let names = [missed.entry.as_deref(), Some(missed.app.as_str())];
+                let icon = names
+                    .into_iter()
+                    .flatten()
+                    .find_map(|name| self.apps.find(name))
+                    .map_or_else(|| look_icon(&missed.app), |app| app.icon);
                 let title = if missed.title.trim().is_empty() {
                     &missed.app
                 } else {
@@ -483,6 +484,16 @@ fn by_letter(apps: Vec<Entry>) -> Vec<Entry> {
         parts.push(entry);
     }
     parts
+}
+
+/// The icon for an app that isn't installed, such as Doma itself, if the look has one of this name.
+fn look_icon(app: &str) -> Icon {
+    let name = app.to_lowercase();
+    if doma_look::icon_names().any(|icon| icon == name) {
+        Icon::look(&name)
+    } else {
+        Icon::look("app")
+    }
 }
 
 /// So that a menu still fits on a small screen. Settings has all of them.

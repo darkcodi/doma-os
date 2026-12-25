@@ -39,9 +39,11 @@ fn begin(saved: Saved, cx: &mut Cx<Msg>) -> Acts {
             let sender = sender.clone();
             move |picture| sender.send(Msg::Desk(Box::new(picture)))
         };
+        // The clock of a virtual screen stands still.
+        let clock = doma_deskbar::engine::fixed_clock(|name| std::env::var(name).ok());
         match zbus::Connection::session().await {
             Ok(bus) => {
-                let work = desk::run(bus, Arc::new(apps), saved, desk::IDLE, acts, tell);
+                let work = desk::run(bus, Arc::new(apps), saved, desk::IDLE, clock, acts, tell);
                 if let Err(e) = work.await {
                     tracing::error!("{e}");
                 }
