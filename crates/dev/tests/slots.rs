@@ -181,6 +181,16 @@ impl Holder {
 }
 
 #[test]
+fn the_owner_can_write_another_number() {
+    let (folder, slots) = slots(1);
+    fs::write(slots.join("limit"), "2").unwrap();
+    engine(folder.path());
+    let first = Holder::new(&slots, &[], true);
+    first.wait();
+    Holder::new(&slots, &[], true).wait();
+}
+
+#[test]
 fn a_question_needs_no_slot() {
     let (_folder, slots) = slots(1);
     let one = Holder::new(&slots, &[], true);

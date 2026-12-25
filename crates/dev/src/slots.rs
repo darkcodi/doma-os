@@ -52,7 +52,7 @@ pub struct Slots {
 }
 
 impl Slots {
-    /// One slot for each processor, unless [`Slots::set_limit`] has changed that.
+    /// One slot for each processor, unless there is another number in the file `limit`.
     pub(crate) fn prepare(folder: &Path) -> Result<Slots> {
         let slots = Slots {
             folder: folder.into(),
@@ -74,8 +74,12 @@ impl Slots {
             };
             write().map_err(Error::writing(&stand_in))?;
         }
-        if limit(folder).is_err() {
-            slots.set_limit(std::thread::available_parallelism().map_or(1, usize::from))?;
+        match limit(folder) {
+            // The number is a file that the owner can edit.
+            Ok(limit) => slots.create(limit)?,
+            Err(_) => {
+                slots.set_limit(std::thread::available_parallelism().map_or(1, usize::from))?;
+            }
         }
         Ok(slots)
     }
@@ -91,10 +95,12 @@ impl Slots {
                 "At least one compiler has to be able to run. Choose 1 or more.",
             ));
         }
-        for number in 1..=slots {
-            create(&self.folder.join(format!("slot-{number}")))?;
-        }
+        self.create(slots)?;
         crate::places::write_json(&self.folder.join("limit"), &slots)
+    }
+
+    fn create(&self, slots: usize) -> Result<()> {
+        (1..=slots).try_for_each(|number| create(&self.folder.join(format!("slot-{number}"))))
     }
 
     /// How many of them a check, or urgent work, can have at the same time.
