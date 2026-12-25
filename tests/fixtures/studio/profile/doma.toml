@@ -1,0 +1,25 @@
+schema = 1
+name = "Animation studio"
+build = "1.0"
+
+[software]
+apps = [
+  "firefox",
+]
+
+[keep]
+folders = [
+  "~/Desktop",
+  "~/Documents",
+  "~/Downloads",
+  "~/Music",
+  "~/Pictures",
+  "~/Projects",
+  "~/Videos",
+]
+
+[files]
+"~/studio-notes.txt" = { include = true }
+"~/recovery-codes.txt" = { include = true, encrypted = true }
+"~/Projects" = { include = true }
+"~/Projects/contract.pdf" = { include = true, encrypted = true }

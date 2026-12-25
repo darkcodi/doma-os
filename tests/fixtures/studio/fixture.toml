@@ -1,0 +1,101 @@
+# The home folder of the design, "Workshop": what is kept and what isn't, in the repository and encrypted, on two computers.
+schema = 1
+title = "Ana's home folder in the design, with two computers"
+clock = "2026-12-24T14:05:00+01:00"
+language = "en_US.UTF-8"
+seed = 1
+size = "1440x900"
+scale = 1.0
+computer = "desktop"
+folders = [
+  "~/Desktop",
+  "~/Downloads",
+  "~/Music",
+  "~/Videos",
+  "~/Builds/robot-2",
+  "~/Renders/night-pass",
+  "~/Scratch/test-render",
+  "~/Projects/blueprints",
+  "~/Projects/sketches",
+  "~/Projects/film/shots",
+]
+
+[[file]]
+path = "~/studio-notes.txt"
+text = "Ask Mira about the lamp.\n"
+
+[[file]]
+path = "~/recovery-codes.txt"
+text = "8841-2207\n1930-5562\n"
+
+[[file]]
+path = "~/shopping.txt"
+text = "Bread, olives, light bulbs\n"
+
+[[file]]
+path = "~/Documents/invoice-114.pdf"
+text = "%PDF-1.7\n"
+
+[[file]]
+path = "~/Documents/plan-2027.ods"
+text = "plan\n"
+
+[[file]]
+path = "~/Documents/reading-list.txt"
+text = "The Dispossessed\n"
+
+[[file]]
+path = "~/Pictures/harbor.jpg"
+text = "harbor\n"
+
+[[file]]
+path = "~/Pictures/family.jpg"
+text = "family\n"
+
+[[file]]
+path = "~/Projects/blocks.blend"
+text = "BLENDER\n"
+
+[[file]]
+path = "~/Projects/budget.ods"
+text = "budget\n"
+
+[[file]]
+path = "~/Projects/contract.pdf"
+text = "%PDF-1.7\n"
+
+[[file]]
+path = "~/Projects/logo.png"
+text = "logo\n"
+
+[[file]]
+path = "~/Projects/shots.toml"
+text = "shots = 24\n"
+
+[[file]]
+path = "~/Projects/voice-over.flac"
+text = "fLaC\n"
+
+[[file]]
+path = "~/Projects/film/script.txt"
+text = "SCENE 4\n"
+
+[[file]]
+path = "~/Projects/film/.env"
+text = "UPLOAD_TOKEN=not-a-real-one\n"
+
+[[file]]
+path = "~/Scratch/ideas.txt"
+text = "A robot that is afraid of the dark\n"
+
+[[file]]
+path = "~/Scratch/walk-01.mp4"
+text = "walk 1\n"
+
+[[file]]
+path = "~/Scratch/walk-02.mp4"
+text = "walk 2\n"
+
+[[file]]
+path = "~/Scratch/frame.png"
+text = "frame\n"
