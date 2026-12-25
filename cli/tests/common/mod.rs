@@ -255,13 +255,16 @@ pub fn examples(page: &str) -> Vec<String> {
 /// A test that fails leaves its screens open. They must not outlive it.
 impl Drop for Computer {
     fn drop(&mut self) {
-        let Ok(screens) = fs::read_dir(self.path("doma-screens")) else {
-            return;
-        };
-        for screen in screens.flatten() {
+        let screens = fs::read_dir(self.path("doma-screens"));
+        for screen in screens.into_iter().flatten().flatten() {
             let name = screen.file_name().into_string().unwrap_or_default();
             let mut command = self.clean(env!("CARGO_BIN_EXE_doma"));
             let _ = command.args(["screen", "destroy", &name]).output();
+        }
+        // Nobody can write to a frozen snapshot, and therefore not remove it either.
+        let frozen = self.path("home/.local/state/doma/snapshots");
+        if frozen.is_dir() {
+            let _ = self.clean("chmod").args(["-R", "u+w"]).arg(frozen).output();
         }
     }
 }
