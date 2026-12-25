@@ -507,6 +507,14 @@ fn disagreement(file: &str, e: &serde_json::Error) -> Problems {
     problem("internal", Some(file), None, message).into()
 }
 
+/// Whether there is nothing with this name. Any other error means that there may be something.
+fn is_absent(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory | io::ErrorKind::InvalidFilename
+    )
+}
+
 fn in_words(e: &io::Error) -> String {
     match e.kind() {
         io::ErrorKind::PermissionDenied => "you aren't allowed to read it".into(),
@@ -920,6 +928,7 @@ impl<'a> Reader<'a> {
             let message = format!("this folder can't be read: {}", in_words(&e));
             self.report
                 .add(problem("unreadable", Some(HOSTS), None, message));
+            self.incomplete = true;
             return;
         }
         for name in names_in(&self.root.join(&hosts)) {
@@ -927,12 +936,24 @@ impl<'a> Reader<'a> {
             if name.starts_with('.') || self.folder(&folder).is_none() {
                 continue;
             }
-            let own: Vec<String> = [ENTRY, HARDWARE]
-                .iter()
-                .map(|file| format!("{folder}/{file}"))
+            let mut own = Vec::new();
+            let mut closed = None;
+            for file in [ENTRY, HARDWARE] {
+                let path = format!("{folder}/{file}");
                 // A link that leads nowhere is there, too.
-                .filter(|path| fs::symlink_metadata(self.root.join(path)).is_ok())
-                .collect();
+                match fs::symlink_metadata(self.root.join(&path)) {
+                    Ok(_) => own.push(path),
+                    Err(e) if is_absent(&e) => {}
+                    Err(e) => closed = Some(e),
+                }
+            }
+            if let Some(e) = closed {
+                let message = format!("this folder can't be read: {}", in_words(&e));
+                self.report
+                    .add(problem("unreadable", Some(&folder), None, message));
+                self.incomplete = true;
+                continue;
+            }
             if own.is_empty() {
                 continue;
             }
@@ -952,14 +973,16 @@ impl<'a> Reader<'a> {
 
     /// The path without links of a folder in the profile, if there is one. A link that leads out is a problem.
     fn folder(&mut self, path: &str) -> Option<String> {
-        fs::symlink_metadata(self.root.join(path)).ok()?;
+        if fs::symlink_metadata(self.root.join(path)).is_err_and(|e| is_absent(&e)) {
+            return None;
+        }
         match resolve(self.root, "", path) {
             Ok(Target::Folder(real)) => Some(real),
             Ok(Target::File(_)) | Err(Unreachable::Special) => None,
             Err(why) => {
                 let (code, message) = why.explain(self.guess(), path);
-                self.report
-                    .add(problem(code, Some(&shown(path)), None, message));
+                self.report.add(problem(code, Some(path), None, message));
+                self.incomplete = true;
                 None
             }
         }
@@ -1137,17 +1160,10 @@ fn walk(root: &Path, mut reached: Vec<String>, path: &str) -> Result<Target, Unr
         let found = match fs::symlink_metadata(root.join(&here)) {
             Ok(found) => found,
             Err(e) => {
-                return Err(match (e.kind(), link) {
-                    (
-                        io::ErrorKind::NotFound
-                        | io::ErrorKind::NotADirectory
-                        | io::ErrorKind::InvalidFilename,
-                        link,
-                    ) => link.map_or(
-                        Unreachable::Missing { folder, name },
-                        Unreachable::LinkNowhere,
-                    ),
-                    _ => Unreachable::Unreadable(in_words(&e)),
+                return Err(match link {
+                    _ if !is_absent(&e) => Unreachable::Unreadable(in_words(&e)),
+                    Some(link) => Unreachable::LinkNowhere(link),
+                    None => Unreachable::Missing { folder, name },
                 });
             }
         };

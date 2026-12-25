@@ -2,7 +2,7 @@
 
 use doma_profile::*;
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
@@ -1579,6 +1579,50 @@ mod several_computers {
             "doma.toml:5: [account] needs \"name\". It is missing on \"desktop\" and \"thinkpad\".\n\
              hosts/nas/doma.toml:2: unknown key \"nmae\" in [account]. Did you mean \"name\"?"
         );
+    }
+
+    /// Nothing may disappear without a word.
+    #[test]
+    fn a_folder_that_cannot_be_opened_is_a_problem() {
+        let folder = two("", "", "[software]\napps = [\"foot\"]\n");
+        for (closed, mode, says) in [
+            (
+                "hosts/thinkpad",
+                0o000,
+                "hosts/thinkpad: this folder can't be read: you aren't allowed to read it",
+            ),
+            (
+                "hosts/thinkpad",
+                0o600,
+                "hosts/thinkpad: this folder can't be read: you aren't allowed to read it",
+            ),
+            (
+                "hosts",
+                0o000,
+                "hosts: this folder can't be read: you aren't allowed to read it",
+            ),
+            (
+                "hosts",
+                0o600,
+                "hosts/desktop: \"hosts/desktop\" can't be read: you aren't allowed to read it\n\
+                 hosts/thinkpad: \"hosts/thinkpad\" can't be read: you aren't allowed to read it",
+            ),
+        ] {
+            let path = folder.path().join(closed);
+            let set = |mode| {
+                fs::set_permissions(&path, fs::Permissions::from_mode(mode)).expect("my own folder")
+            };
+            set(mode);
+            // Nothing is closed to root.
+            let is_root = fs::metadata(path.join(".")).is_ok();
+            let (problems, codes) = (folder.problems(), folder.codes());
+            set(0o755);
+            if !is_root {
+                assert_eq!(problems, says, "{closed} with {mode:o}");
+                assert!(codes.iter().all(|c| c == "unreadable"), "{codes:?}");
+            }
+        }
+        assert_eq!(folder.load().computers(), ["desktop", "thinkpad"]);
     }
 
     #[test]
