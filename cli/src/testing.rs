@@ -51,8 +51,8 @@ pub struct Test {
     /// Say what is different from an earlier run, by its ID
     #[arg(long, value_name = "RUN")]
     against: Option<String>,
-    /// Screens that stay open for a look
-    #[arg(long, value_name = "WHICH", default_value = "none")]
+    /// Screens that stay open for a look, until the same is tested again
+    #[arg(long, value_name = "WHICH", default_value = "failed")]
     keep: KeepOpen,
     /// How often a case that fails is tried again. The first failure stays on record
     #[arg(long, value_name = "TIMES", default_value_t = 0)]
@@ -277,6 +277,11 @@ fn once(
         }
         _ => None,
     };
+    // What the same command has left open the last time has been looked at by now.
+    let kept = kept_by(args);
+    end_screens(KEPT, &kept);
+    let mut environment = environment.clone();
+    environment.insert(KEPT.into(), kept);
     let runner = Runner {
         screens: Screens::of_this_user()?,
         fixtures,
@@ -294,7 +299,7 @@ fn once(
         displays: Vec::new(),
         sandbox: args.options.sandbox(),
         network: args.options.network,
-        environment: environment.clone(),
+        environment,
         retries: args.retries,
         keep: match args.keep {
             KeepOpen::None => Keep::None,
@@ -541,6 +546,19 @@ fn compare(result: &RunResult, earlier: &str) -> Result<BTreeMap<String, RunDiff
 
 // Watching.
 
+/// Names the command that left a screen open, in the environment of that screen.
+const KEPT: &str = "DOMA_TEST_KEPT";
+
+/// The same for the same question about the same things.
+fn kept_by(args: &Test) -> String {
+    let what = format!(
+        "{:?} {:?} {:?} {:?}",
+        args.profile, args.source, args.host, args.case
+    );
+    let here = std::env::current_dir().unwrap_or_default();
+    format!("{:016x}", paths::number_of(&here.join(what)))
+}
+
 /// Names the edit in the environment of its screens, so that they can be found and ended.
 const EDIT: &str = "DOMA_TEST_EDIT";
 /// An editor writes a file in several steps. It is one edit if it is quiet afterwards for this long.
@@ -611,7 +629,7 @@ fn watch(args: &Test) -> Result<Said> {
         stop.set();
         while !finished {
             // A screen can appear until the work has noticed.
-            end_screens(&mark);
+            end_screens(EDIT, &mark);
             match messages.recv_timeout(Duration::from_millis(50)) {
                 Ok(Message::Done(edit, _)) => finished = edit == number,
                 // It is seen again by what it changed: the next run reads all files anew.
@@ -621,7 +639,7 @@ fn watch(args: &Test) -> Result<Said> {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        end_screens(&mark);
+        end_screens(EDIT, &mark);
         if ended {
             return Ok(Said::nothing());
         }
@@ -647,15 +665,15 @@ fn start(
     });
 }
 
-fn end_screens(mark: &str) {
+fn end_screens(name: &str, value: &str) {
     let Ok(screens) = Screens::of_this_user() else {
         return;
     };
     for screen in screens.list().unwrap_or_default() {
         if screen
             .environment
-            .get(EDIT)
-            .is_some_and(|edit| edit == mark)
+            .get(name)
+            .is_some_and(|found| found == value)
         {
             let _ = screens.destroy(&screen.name);
         }

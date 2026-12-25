@@ -160,6 +160,13 @@ fn a_failure_can_be_replayed_somewhere_else() {
     let failed = failed.json();
     let failure = &failed["cases"][0]["failure"];
     assert_eq!(failure["do"], "profile");
+    // There is a screen to look at, and only one, however often somebody tries.
+    let again = computer.shell("cd doma && doma test --case files").json();
+    let open = computer.doma(&["screen", "list"]).ok().json();
+    assert_eq!(open.as_array().unwrap().len(), 1);
+    assert_eq!(open[0]["name"], again["screen"]);
+    let failed = again;
+    let failure = &failed["cases"][0]["failure"];
     let bundle = failed["bundle"].as_str().unwrap();
     assert_eq!(failure["replay"], format!("doma replay {bundle}"));
     // Everything it came from is gone.
