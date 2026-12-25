@@ -21,6 +21,12 @@ timeout-ms = 20000
 do = "run"
 command = ["pkill", "-KILL", "-x", "doma-lock"]
 
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 5000
+
 # Another one takes its place.
 [[step]]
 do = "wait"

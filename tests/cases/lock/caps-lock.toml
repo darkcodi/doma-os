@@ -26,7 +26,7 @@ target = { window = "lock", id = "lock.caps-lock" }
 until = { name = "Caps Lock is on" }
 timeout-ms = 5000
 
-[[expect]]
+[[step]]
 do = "press"
 keys = "Caps_Lock"
 

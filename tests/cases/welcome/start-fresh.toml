@@ -25,9 +25,9 @@ until = { gone = true }
 timeout-ms = 20000
 
 [[expect]]
-do = "file"
-path = "~/.config/doma/doma.toml"
-contains = 'name = "My desktop"'
+do = "profile"
+key = "keep.folders"
+contains = "~/Documents"
 timeout-ms = 10000
 
 [[expect]]

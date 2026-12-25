@@ -21,7 +21,7 @@ do = "press"
 keys = "Return"
 
 [[expect]]
-do = "file"
-path = "~/.config/doma/doma.toml"
-exists = true
+do = "profile"
+key = "keep.folders"
+contains = "~/Documents"
 timeout-ms = 20000
