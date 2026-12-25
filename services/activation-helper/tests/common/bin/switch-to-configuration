@@ -1,0 +1,15 @@
+#!/bin/sh
+# Stands in for NixOS's program for switching, in the `bin` of each system. `ends-switch` in a system holds the code it
+# ends with, and `says` what it says before that.
+system=$(cd "$(dirname "$0")/.." && pwd -P)
+here=$(cd "$system/../.." && pwd)
+echo "$(cat "$system/name") $1" >>"$here/calls"
+case $1 in
+switch | test) ln -sfn "$system" "$here/run/current-system" ;;
+esac
+case $1 in
+switch | boot) (readlink "$here/profiles/system"; ls "$here/profiles" | grep link) >"$here/boot-menu" ;;
+esac
+[ ! -e "$system/dies-$1" ] || kill -9 "$PPID"
+[ ! -e "$system/says" ] || cat "$system/says" >&2
+exit "$(cat "$system/ends-$1" 2>/dev/null || echo 0)"

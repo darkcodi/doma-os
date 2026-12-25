@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=os.doma.Activation
+Exec=/run/current-system/sw/bin/false
+User=root
+SystemdService=doma-activation-helper.service

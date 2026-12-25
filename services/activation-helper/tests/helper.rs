@@ -1,0 +1,435 @@
+//! What the activation helper promises, asked over a real message bus.
+
+mod common;
+
+use common::{Computer, error, in_time, machine, prepare, prepare_open, proxy};
+use doma_activation_helper::flake::FLAKE_NIX;
+use doma_activation_helper::helper::prepared_id;
+use futures_util::StreamExt;
+use std::fs::{self, File};
+use std::io::Read;
+use std::os::unix::fs::symlink;
+
+#[tokio::test]
+async fn an_approved_snapshot_becomes_the_running_system() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    computer.write("next/would", "would stop the following units: cups.service, old.service\nwould start the following units: cups.service\n");
+
+    let prepared = computer.prepare(&snapshot).await.unwrap();
+    assert_eq!(prepared.snapshot, snapshot.id);
+    assert_eq!(prepared.id, prepared_id(&snapshot.id, &machine()).unwrap());
+    assert!(!prepared.needs_restart);
+    assert_eq!(prepared.restarts, ["cups.service"]);
+    // Until the owner's click, nothing has changed.
+    assert_eq!(computer.running(), "first");
+    assert_eq!(computer.numbers().await, [2, 1]);
+    // What Nix ran is the constant, and nothing of the profile.
+    assert_eq!(computer.read("evaluated"), FLAKE_NIX);
+
+    computer
+        .proxy()
+        .await
+        .switch(&prepared.id, "now")
+        .await
+        .unwrap();
+    assert_eq!(computer.running(), "next");
+    let versions = computer.versions().await;
+    assert_eq!(versions[0].number, 3);
+    assert_eq!(versions[0].system, prepared.system);
+    assert_eq!(versions[0].snapshot, Some(snapshot.id));
+    assert!(versions[0].current && !versions[0].booted);
+    assert!(!versions[1].current && versions[1].booted);
+}
+
+#[tokio::test]
+async fn preparing_runs_nothing_of_the_new_system() {
+    let computer = Computer::started().await;
+    computer.prepare(&computer.snapshot()).await.unwrap();
+    // The program of the running system looked at the files of the new one, and found no scripts to run.
+    assert_eq!(
+        computer.calls(),
+        [
+            "nix eval --json",
+            "nix build --json",
+            "dry-activate asked about next, scripts from /var/empty",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn asking_twice_works_out_nothing_twice() {
+    let mut computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    let first = computer.prepare(&snapshot).await.unwrap();
+    // Also when another helper is asked, because the first one has ended meanwhile.
+    drop(computer.proxy().await);
+    computer.restart().await;
+    let second = computer.prepare(&snapshot).await.unwrap();
+    assert_eq!(first, second);
+    let evaluations = computer
+        .calls()
+        .iter()
+        .filter(|call| call.starts_with("nix eval"))
+        .count();
+    assert_eq!(evaluations, 1);
+}
+
+#[tokio::test]
+async fn two_at_once_share_the_work() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    let other = computer.other_caller().await;
+    let (one, two) = tokio::join!(computer.prepare(&snapshot), prepare(&other, &snapshot));
+    assert_eq!(one.unwrap(), two.unwrap());
+    let evaluations = computer
+        .calls()
+        .iter()
+        .filter(|call| call.starts_with("nix eval"))
+        .count();
+    assert_eq!(evaluations, 1);
+}
+
+#[tokio::test]
+async fn a_changed_snapshot_is_refused_before_nix_sees_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    let setup = snapshot.folder.join("setup.json");
+    let text = fs::read_to_string(&setup)
+        .unwrap()
+        .replace("firefox", "firefux");
+    for place in [&snapshot.folder, &setup] {
+        fs::set_permissions(place, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::write(&setup, text).unwrap();
+    let (name, _) = error(computer.prepare(&snapshot).await);
+    assert_eq!(name, "Refused");
+    // Something that is no snapshot at all, and one with a link to a file that only root can read.
+    let folder = File::open(computer.path("profile")).unwrap();
+    assert_eq!(
+        error(prepare_open(&computer.connection, &folder).await).0,
+        "Refused"
+    );
+    fs::remove_file(&setup).unwrap();
+    symlink("/etc/shadow", &setup).unwrap();
+    assert_eq!(error(computer.prepare(&snapshot).await).0, "Refused");
+    assert!(computer.calls().is_empty(), "{:?}", computer.calls());
+}
+
+#[tokio::test]
+async fn only_what_was_prepared_can_be_activated() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    // A system that is complete, but that the helper hasn't worked out itself.
+    let built = computer
+        .path("store")
+        .join(format!("{:032}-nixos-system-zero", 1));
+    for name in [
+        built.to_str().unwrap(),
+        "",
+        "../../etc",
+        "0123456789abcdef-0123456789abcdef",
+        "0123456789abcdef-0123456789abcdef/../x",
+        "main",
+    ] {
+        assert_eq!(
+            error(proxy.switch(name, "now").await).0,
+            "NotFound",
+            "{name}"
+        );
+    }
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    assert_eq!(
+        error(proxy.switch(&prepared.id, "later").await).0,
+        "Refused"
+    );
+    assert_eq!(error(proxy.go_to(77, "now").await).0, "NotFound");
+    assert_eq!(computer.running(), "first");
+}
+
+#[tokio::test]
+async fn a_new_kernel_waits_for_a_restart() {
+    let computer = Computer::started().await;
+    fs::remove_file(computer.path("next/kernel")).unwrap();
+    symlink(
+        computer.path("store/kernel-b"),
+        computer.path("next/kernel"),
+    )
+    .unwrap();
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    assert!(prepared.needs_restart);
+
+    let proxy = computer.proxy().await;
+    let (name, text) = error(proxy.switch(&prepared.id, "now").await);
+    assert_eq!(name, "Refused");
+    assert_eq!(
+        text,
+        "This version changes the kernel, so it can only start with a restart."
+    );
+    assert_eq!(computer.numbers().await, [2, 1]);
+
+    proxy.switch(&prepared.id, "next-boot").await.unwrap();
+    assert_eq!(computer.running(), "first");
+    assert_eq!(computer.starts_with(), "next");
+    assert!(computer.read("boot-menu").starts_with("system-3-link\n"));
+}
+
+#[tokio::test]
+async fn a_restart_is_the_way_when_nixos_cant_tell() {
+    let computer = Computer::started().await;
+    computer.write("dry-ends", "1");
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    assert!(prepared.needs_restart);
+}
+
+#[tokio::test]
+async fn a_switch_that_fails_partway_goes_back() {
+    let computer = Computer::started().await;
+    computer.write("next/ends-switch", "4");
+    computer.write(
+        "next/says",
+        "Failed to start cups.service\nwarning: the following units failed: cups.service\n",
+    );
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    let proxy = computer.proxy().await;
+    let (name, text) = error(proxy.switch(&prepared.id, "now").await);
+    assert_eq!(name, "Failed");
+    assert_eq!(
+        text,
+        "The new version couldn't be activated: cups.service didn't start. Doma went back to the version before."
+    );
+    assert_eq!(computer.running(), "first");
+    assert_eq!(computer.starts_with(), "first");
+    // The version that failed isn't in the boot menu either.
+    assert_eq!(
+        computer.read("boot-menu"),
+        "system-2-link\nsystem-1-link\nsystem-2-link\n"
+    );
+    assert_eq!(computer.calls()[3..], ["next switch", "first switch"]);
+    // The owner can still try it with a restart.
+    proxy.switch(&prepared.id, "next-boot").await.unwrap();
+    assert_eq!(computer.starts_with(), "next");
+}
+
+#[tokio::test]
+async fn a_service_that_was_broken_before_stops_nothing() {
+    let computer = Computer::started().await;
+    computer.write(
+        "broken-units",
+        "flaky.service loaded failed failed A flaky service\n",
+    );
+    computer.write("next/ends-switch", "4");
+    computer.write(
+        "next/says",
+        "warning: the following units failed: flaky.service\n",
+    );
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    computer
+        .proxy()
+        .await
+        .switch(&prepared.id, "now")
+        .await
+        .unwrap();
+    assert_eq!(computer.running(), "next");
+}
+
+#[tokio::test]
+async fn a_switch_that_is_killed_goes_back() {
+    let computer = Computer::started().await;
+    computer.write("next/dies-switch", "");
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    let (name, text) = error(computer.proxy().await.switch(&prepared.id, "now").await);
+    assert_eq!(name, "Failed");
+    assert_eq!(
+        text,
+        "The change was interrupted. Doma went back to the version before."
+    );
+    assert_eq!(computer.running(), "first");
+    assert_eq!(computer.starts_with(), "first");
+    assert_eq!(computer.numbers().await, [2, 1]);
+}
+
+#[tokio::test]
+async fn there_and_back() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    proxy.go_to(1, "now").await.unwrap();
+    assert_eq!(
+        (computer.running(), computer.starts_with()),
+        ("zero".into(), "zero".into())
+    );
+    assert_eq!(computer.numbers().await, [2, 1]);
+    proxy.go_to(2, "now").await.unwrap();
+    assert_eq!(
+        (computer.running(), computer.starts_with()),
+        ("first".into(), "first".into())
+    );
+    proxy.go_to(1, "next-boot").await.unwrap();
+    assert_eq!(
+        (computer.running(), computer.starts_with()),
+        ("first".into(), "zero".into())
+    );
+    // Nix isn't asked for a version that is still on the disk.
+    assert!(
+        computer
+            .calls()
+            .iter()
+            .all(|call| !call.starts_with("nix "))
+    );
+}
+
+#[tokio::test]
+async fn a_build_that_fails_changes_nothing() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    computer.write(
+        "eval-fails",
+        "error:\n       … while evaluating\n\n       error: attribute 'blendr' missing\n",
+    );
+    let (name, text) = error(computer.prepare(&snapshot).await);
+    assert_eq!(name, "BuildFailed");
+    assert!(text.ends_with("\n\nattribute 'blendr' missing"), "{text}");
+
+    fs::remove_file(computer.path("eval-fails")).unwrap();
+    computer.write("build-fails", "");
+    let (name, text) = error(computer.prepare(&snapshot).await);
+    assert_eq!(name, "BuildFailed");
+    assert!(
+        text.ends_with("\n\nbuilder failed with exit code 3"),
+        "{text}"
+    );
+    assert_eq!(computer.running(), "first");
+
+    // Once the trouble is gone, the same snapshot works.
+    fs::remove_file(computer.path("build-fails")).unwrap();
+    computer.prepare(&snapshot).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_system_has_to_say_where_it_comes_from() {
+    let computer = Computer::started().await;
+    computer.write("says-nothing", "");
+    let (name, text) = error(computer.prepare(&computer.snapshot()).await);
+    assert_eq!(name, "BuildFailed");
+    assert!(
+        text.contains("don't say which version they come from"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn tidying_keeps_the_way_back() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    for name in ["Two", "Three"] {
+        computer.rename_profile(name);
+        let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+        proxy.switch(&prepared.id, "now").await.unwrap();
+    }
+    assert_eq!(computer.numbers().await, [4, 3, 2, 1]);
+    // Everything is from today.
+    assert_eq!(proxy.tidy(7).await.unwrap(), 0);
+    // Number 2 is the one this computer was started with, and number 1 the one before that.
+    assert_eq!(proxy.tidy(0).await.unwrap(), 0);
+    let running = fs::read_link(computer.path("run/current-system")).unwrap();
+    fs::remove_file(computer.path("run/booted-system")).unwrap();
+    symlink(running, computer.path("run/booted-system")).unwrap();
+    assert_eq!(proxy.tidy(0).await.unwrap(), 2);
+    assert_eq!(computer.numbers().await, [4, 3]);
+    // The boot menu doesn't offer what is gone.
+    assert_eq!(
+        computer.read("boot-menu"),
+        "system-4-link\nsystem-3-link\nsystem-4-link\n"
+    );
+}
+
+#[tokio::test]
+async fn progress_goes_to_the_caller_only() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    let id = prepared_id(&snapshot.id, &machine()).unwrap();
+    let mut mine = computer.proxy().await.receive_preparing().await.unwrap();
+    let other = computer.other_caller().await;
+    let mut theirs = proxy(&other).await.receive_preparing().await.unwrap();
+    computer.prepare(&snapshot).await.unwrap();
+    let first = in_time(mine.next()).await.unwrap();
+    let first = first.args().unwrap();
+    assert_eq!(first.prepared, id);
+    assert_eq!(
+        (first.text.as_str(), first.percent),
+        ("Working out what changes", -1)
+    );
+    // The other one has heard nothing by the time the bus answers it.
+    zbus::fdo::DBusProxy::new(&other)
+        .await
+        .unwrap()
+        .get_id()
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::ZERO, theirs.next())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn strangers_get_nothing() {
+    let mut computer = Computer::new().await;
+    let stranger = rustix::process::getuid().as_raw() + 1;
+    for owner in [&*format!(r#"{{"uid":{stranger}}}"#), "{}", ""] {
+        computer.write("system.json", owner);
+        computer.restart().await;
+        let proxy = computer.proxy().await;
+        assert_eq!(
+            error(computer.prepare(&computer.snapshot()).await).0,
+            "Denied"
+        );
+        assert_eq!(
+            error(
+                proxy
+                    .switch("0123456789abcdef-0123456789abcdef", "now")
+                    .await
+            )
+            .0,
+            "Denied"
+        );
+        assert_eq!(error(proxy.generations().await).0, "Denied");
+        assert_eq!(error(proxy.go_to(1, "now").await).0, "Denied");
+        assert_eq!(error(proxy.tidy(0).await).0, "Denied");
+    }
+    assert!(computer.calls().is_empty());
+}
+
+#[tokio::test]
+async fn work_ends_when_the_caller_is_gone() {
+    let mut computer = Computer::new().await;
+    let hold = computer.path("hold");
+    rustix::fs::mkfifoat(
+        rustix::fs::CWD,
+        &hold,
+        rustix::fs::Mode::from_raw_mode(0o600),
+    )
+    .unwrap();
+    computer.start(600).await;
+    let snapshot = computer.snapshot();
+    let other = computer.other_caller().await;
+    let calling = tokio::spawn(async move { prepare(&other, &snapshot).await });
+    // Opens once the stand-in for Nix is at work, and ends once it is gone.
+    let mut held = in_time(tokio::task::spawn_blocking(|| File::open(hold).unwrap()))
+        .await
+        .unwrap();
+    calling.abort();
+    assert!(calling.await.unwrap_err().is_cancelled());
+    let ended = tokio::task::spawn_blocking(move || held.read_to_end(&mut Vec::new()).unwrap());
+    in_time(ended).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_helper_without_work_ends_by_itself() {
+    let mut computer = Computer::new().await;
+    computer.start(0).await;
+    assert!(computer.ended().await);
+    assert!(computer.calls().is_empty());
+}

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stands in for systemctl: lists the units that the test says are broken.
+here=$(cd "$(dirname "$0")/.." && pwd)
+case "$*" in
+*--user*) cat "$here/broken-user-units" 2>/dev/null ;;
+*) cat "$here/broken-units" 2>/dev/null ;;
+esac
+exit 0

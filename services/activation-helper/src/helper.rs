@@ -647,3 +647,62 @@ impl Interface {
 fn to_text(value: &impl Serialize) -> Result<String> {
     serde_json::to_string(value).map_err(|error| Error::failed(error.to_string()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::places::tests::inside;
+
+    fn helper(folder: &Path) -> Arc<Helper> {
+        let places = inside(folder);
+        let nix = Nix::new(places.clone());
+        Arc::new(Helper::new(places, nix, folder.join("system.json")).unwrap())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_helper_rests_only_without_work() {
+        let folder = tempfile::tempdir().unwrap();
+        let helper = helper(folder.path());
+        let long = Duration::from_secs(30);
+        let begun = tokio::time::Instant::now();
+        let other = Arc::clone(&helper);
+        let request = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            let _counted = other.count(true);
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+        });
+        helper.idle(long).await;
+        assert!(request.is_finished());
+        assert_eq!(begun.elapsed().as_secs(), 10 + 3600 + 30);
+    }
+
+    #[test]
+    fn only_the_owner_and_root_may_ask() {
+        let folder = tempfile::tempdir().unwrap();
+        let helper = helper(folder.path());
+        let owner = |text: &str| std::fs::write(folder.path().join("system.json"), text).unwrap();
+        // Before anyone owns the computer, only root may.
+        assert!(helper.check(Some(1000)).is_err());
+        assert!(helper.check(Some(0)).is_ok());
+        owner(r#"{"version":1,"owner":"anna","uid":1000,"computer":"desktop"}"#);
+        assert!(helper.check(Some(1000)).is_ok());
+        assert!(helper.check(Some(1001)).is_err());
+        assert!(helper.check(None).is_err());
+        owner("{");
+        assert!(helper.check(Some(1000)).is_err());
+    }
+
+    #[test]
+    fn what_an_earlier_run_left_goes_away() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let left = folder.path().join("state/work/x/snapshots/y");
+        std::fs::create_dir_all(&left).unwrap();
+        std::fs::write(left.join("setup.json"), "").unwrap();
+        std::fs::set_permissions(&left, std::fs::Permissions::from_mode(0o555)).unwrap();
+        helper(folder.path());
+        assert!(!folder.path().join("state/work/x").exists());
+        let state = std::fs::metadata(folder.path().join("state/work")).unwrap();
+        assert_eq!(state.permissions().mode() & 0o777, 0o700);
+    }
+}

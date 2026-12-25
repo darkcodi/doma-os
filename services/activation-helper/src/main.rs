@@ -74,8 +74,9 @@ fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(level.unwrap_or_else(|_| "info".into()))
         .with_writer(std::io::stderr)
-        // The log adds its own.
+        // The system's log adds its own time and has no colors.
         .without_time()
+        .with_ansi(false)
         .init();
     let done = match line.change {
         Some(change) => carry_out(&line.places, change),

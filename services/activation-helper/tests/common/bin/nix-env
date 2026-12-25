@@ -1,0 +1,33 @@
+#!/bin/sh
+# Stands in for nix-env: numbered links beside the profile, as the real one makes them.
+profile=$2
+folder=$(dirname "$profile")
+shift 2
+newest=$(ls "$folder" | sed -n 's/^system-\([0-9]*\)-link$/\1/p' | sort -n | tail -n 1)
+newest=${newest:-0}
+case $1 in
+--set)
+    if [ "$(readlink "$profile-$newest-link")" != "$2" ]; then
+        newest=$((newest + 1))
+        ln -s "$2" "$profile-$newest-link"
+    fi
+    ln -sfn "system-$newest-link" "$profile"
+    ;;
+--switch-generation)
+    if [ ! -L "$profile-$2-link" ]; then
+        echo "error: profile version $2 does not exist" >&2
+        exit 1
+    fi
+    ln -sfn "system-$2-link" "$profile"
+    ;;
+--delete-generations)
+    shift
+    for number; do
+        if [ "$(readlink "$profile")" = "system-$number-link" ]; then
+            echo "error: cannot delete current version of profile" >&2
+            exit 1
+        fi
+        rm "$profile-$number-link"
+    done
+    ;;
+esac

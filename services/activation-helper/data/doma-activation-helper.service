@@ -1,0 +1,19 @@
+# What the unit needs. Doma's NixOS modules write the real one, with full paths.
+[Unit]
+Description=Switches to a system the owner approved
+# A switch must not stop the helper that asked for it. It ends by itself soon after, and the next request starts the
+# new one.
+X-RestartIfChanged=false
+
+[Service]
+Type=dbus
+BusName=os.doma.Activation
+ExecStart=doma-activation-helper
+# An open folder in the owner's home is all it needs from there, and that arrives as a descriptor.
+ProtectHome=yes
+PrivateTmp=yes
+# For itself. Nix and the switch run in units of their own, with limits of their own.
+MemoryMax=256M
+StateDirectory=doma/activation
+StateDirectoryMode=0700
+UMask=0022

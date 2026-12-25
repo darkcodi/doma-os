@@ -1,0 +1,50 @@
+#!/bin/sh
+# Stands in for Nix. Writes down every call, and makes a "system" by copying what the test has put into `next`.
+here=$(cd "$(dirname "$0")/.." && pwd)
+echo "nix $1 $2" >>"$here/calls"
+for last; do :; done
+case "$1 $2" in
+"eval --json")
+    # Opening the pipe waits for the test. It then sees the pipe close when this program is gone.
+    [ ! -e "$here/hold" ] || exec sleep 60 >"$here/hold"
+    if [ -e "$here/eval-fails" ]; then
+        cat "$here/eval-fails" >&2
+        exit 1
+    fi
+    flake=${last#path:}
+    flake=${flake%%#*}
+    cat "$flake/flake.nix" >"$here/evaluated"
+    id=$(sed -n 's/^  "id": "\(sha256-[0-9a-f]*\)",*$/\1/p' "$flake/snapshot.json")
+    name=$(cat "$flake/setup.json" "$flake/hardware.json" "$flake/flake.lock" | sha256sum | cut -c1-32 | tr e f)
+    printf '%s' "$id" >"$here/store/$name-nixos-system-test.drv"
+    printf '"%s"' "$here/store/$name-nixos-system-test.drv"
+    ;;
+"build --json")
+    plan=${last%^out}
+    system=${plan%.drv}
+    echo '@nix {"action":"start","id":3,"type":104}' >&2
+    echo '@nix {"action":"result","fields":[0,2,0,0],"id":3,"type":105}' >&2
+    echo "@nix {\"action\":\"start\",\"fields\":[\"$plan\"],\"id\":6,\"type\":105}" >&2
+    if [ -e "$here/build-fails" ]; then
+        echo '@nix {"action":"msg","level":0,"msg":"error: builder failed with exit code 3"}' >&2
+        exit 1
+    fi
+    if [ ! -e "$system" ]; then
+        cp -a "$here/next" "$system"
+        mkdir -p "$system/doma"
+        printf '{"id":"%s"}' "$(cat "$plan")" >"$system/doma/snapshot.json"
+        [ ! -e "$here/says-nothing" ] || rm "$system/doma/snapshot.json"
+    fi
+    while [ $# -gt 0 ]; do
+        [ "$1" != --out-link ] || ln -sfn "$system" "$2"
+        shift
+    done
+    echo '@nix {"action":"result","fields":[2,2,0,0],"id":3,"type":105}' >&2
+    printf '[{"drvPath":"%s","outputs":{"out":"%s"}}]' "$plan" "$system"
+    ;;
+"store gc" | "store add") ;;
+*)
+    echo "error: the fake doesn't know $1 $2" >&2
+    exit 1
+    ;;
+esac

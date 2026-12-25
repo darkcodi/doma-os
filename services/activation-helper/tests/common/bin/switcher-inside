@@ -1,0 +1,6 @@
+#!/bin/sh
+# The program inside NixOS's wrapper, which the helper asks what a switch would do.
+here=$(cd "$(dirname "$0")/../.." && pwd)
+echo "$1 asked about $(cat "$TOPLEVEL/name"), scripts from $OUT" >>"$here/calls"
+cat "$TOPLEVEL/would" >&2 2>/dev/null
+exit "$(cat "$here/dry-ends" 2>/dev/null || echo 0)"
