@@ -117,6 +117,10 @@ let
       expr = problem "fetchurl";
       expected = ''software.apps: "fetchurl" is a part of nixpkgs, but not an app.'';
     };
+    a-part-of-an-app-instead-of-an-app = {
+      expr = problem "hello.overrideAttrs";
+      expected = ''software.apps: "hello.overrideAttrs" is a part of nixpkgs, but not an app.'';
+    };
     an-app-that-isnt-there-stops-the-build = {
       expr = refused (
         names (configWith {
@@ -253,6 +257,45 @@ let
           "cache.example-1:abc="
         ]
       ];
+    };
+
+    a-line-break-adds-no-setting = {
+      expr =
+        let
+          with-line = "https://cache.example\nsandbox = false";
+        in
+        map refused [
+          (configWith {
+            setup.nix.caches = [
+              {
+                url = with-line;
+                key = "cache.example-1:abc=";
+              }
+            ];
+          }).nix.settings.substituters
+          (configWith {
+            setup.nix.caches = [
+              {
+                url = "https://cache.example";
+                key = "x trusted-users=*";
+              }
+            ];
+          }).nix.settings.trusted-public-keys
+          (configWith { setup.network.dns = [ "9.9.9.9\nsearch example" ]; }).networking.nameservers
+          (configWith { setup.network.proxy = with-line; }).networking.proxy.default
+        ];
+      expected = [
+        true
+        true
+        true
+        true
+      ];
+    };
+    a-name-adds-no-account = {
+      expr =
+        (configWith { setup.account.full-name = "Amber:/bin/sh\nroot2:x:0:0"; })
+        .users.users.amber.description;
+      expected = "Amber /bin/sh root2 x 0 0";
     };
 
     account = {

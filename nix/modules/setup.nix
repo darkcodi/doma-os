@@ -24,6 +24,15 @@ let
     else
       setup.services.${name} or false;
 
+  # These end up as words in files that have a line for each setting. Doma has checked them already. But whoever could get a
+  # line break in here could change any setting of Nix, so this doesn't rely on it.
+  word =
+    setting: text:
+    if builtins.match "[^[:space:][:cntrl:]]+" text == null then
+      throw "${setting}: ${builtins.toJSON text} can't be right. It is empty, or has a space or a line break in it."
+    else
+      text;
+
   # `us(intl),de` is one text in the profile, and two lists for the keyboard: `us,de` and `intl,`.
   layouts = map (
     layout:
@@ -90,8 +99,9 @@ in
     networkmanager.enable = true;
     firewall.allowedTCPPorts = setup.network.open-ports;
     firewall.allowedUDPPorts = setup.network.open-ports;
-    proxy.default = setup.network.proxy or null;
-    nameservers = setup.network.dns;
+    proxy.default =
+      if setup.network.proxy or null == null then null else word "network.proxy" setup.network.proxy;
+    nameservers = map (word "network.dns") setup.network.dns;
     # Only the chosen servers. Otherwise those of each network would be asked as well.
     networkmanager.dns = lib.mkIf (setup.network.dns != [ ]) "none";
   };
@@ -99,8 +109,8 @@ in
 
   # Package caches, besides the one of NixOS.
   nix.settings = {
-    substituters = map (cache: cache.url) setup.nix.caches;
-    trusted-public-keys = map (cache: cache.key) setup.nix.caches;
+    substituters = map (cache: word "nix.caches" cache.url) setup.nix.caches;
+    trusted-public-keys = map (cache: word "nix.caches" cache.key) setup.nix.caches;
   };
 
   # The one person whose computer this is. The clean root forgets every password, so its hash is in persistent storage,
@@ -109,7 +119,8 @@ in
   users.users.${owner} = {
     isNormalUser = true;
     uid = 1000;
-    description = setup.account.full-name or "";
+    # A colon or a line break would end the entry in the list of accounts.
+    description = lib.replaceStrings [ ":" "\n" ] [ " " " " ] (setup.account.full-name or "");
     extraGroups = [
       "networkmanager"
       "wheel"
