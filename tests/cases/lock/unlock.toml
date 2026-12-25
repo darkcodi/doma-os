@@ -1,0 +1,59 @@
+# docs/DESIGN.md, "Greeter, lock screen and welcome": the lock screen covers the session until you sign in again.
+schema = 1
+title = "Only the right password opens a locked session"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { window = "lock", id = "lock.date" }
+until = { name = "Thursday, 24 December" }
+
+[[step]]
+do = "type"
+text = "ember"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.message" }
+until = { value = "wrong" }
+timeout-ms = 10000
+
+# The field is empty and has the keyboard again.
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "click"
+target = { window = "lock", id = "lock.unlock" }
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 10000
+
+# The window was there the whole time.
+[[expect]]
+do = "check"
+target = { window = "files", id = "files.list" }
+until = {}

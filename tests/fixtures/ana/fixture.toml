@@ -1,0 +1,10 @@
+# Ana's computer from the design. Super + L locks it.
+schema = 1
+title = "A desktop that can be locked"
+clock = "2026-12-24T14:05:00+01:00"
+language = "en_US.UTF-8"
+seed = 1
+size = "1440x900"
+scale = 1.0
+computer = "desktop"
+folders = ["~/Documents", "~/Projects"]

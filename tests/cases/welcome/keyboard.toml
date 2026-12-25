@@ -1,0 +1,27 @@
+schema = 1
+title = "The welcome window works without a mouse"
+fixture = "no-profile"
+
+[[step]]
+do = "wait"
+target = { window = "welcome", id = "welcome.start-fresh" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "check"
+target = { window = "welcome", id = "welcome.start-fresh" }
+until = { focused = true }
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/doma.toml"
+exists = true
+timeout-ms = 20000

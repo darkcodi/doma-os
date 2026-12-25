@@ -1,0 +1,42 @@
+# Acceptance test 21: stop the lock screen while the session is locked. The session stays covered until someone signs in.
+schema = 1
+title = "A lock screen that stops leaves the session covered"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["pkill", "-KILL", "-x", "doma-lock"]
+
+# Another one takes its place.
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "files", id = "files.list" }
+timeout-ms = 10000
