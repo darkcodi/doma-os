@@ -154,21 +154,26 @@ impl Computer {
     }
 
     /// Gives the profile a recovery key, which lets this computer in as well.
-    pub async fn set_up_secrets(&self) {
+    pub async fn set_up_secrets(&self) -> doma_secrets::RecoveryKey {
+        let key = doma_secrets::RecoveryKey::generate();
+        self.type_recovery_key("SetRecoveryKey", &key).await;
+        key
+    }
+
+    /// `SetRecoveryKey` or `Recover`, with an owner who agrees.
+    pub async fn type_recovery_key(&self, method: &str, key: &doma_secrets::RecoveryKey) {
         use std::io::Write;
         let (_prompt, _bus) = Prompt::on(self, "yes").await;
-        let words = doma_secrets::RecoveryKey::generate();
         let (reader, mut writer) = std::io::pipe().unwrap();
-        writer.write_all(words.words().as_bytes()).unwrap();
+        writer.write_all(key.words().as_bytes()).unwrap();
         drop(writer);
-        let reader = std::os::fd::OwnedFd::from(reader);
+        let words = zbus::Fd::from(std::os::fd::OwnedFd::from(reader));
         let name = doma_bus::PROFILE;
-        let words = zbus::Fd::from(reader);
         let done = self.connection.call_method(
             Some(name.bus),
             name.path,
             Some(name.interface),
-            "SetRecoveryKey",
+            method,
             &words,
         );
         in_time(done).await.unwrap();

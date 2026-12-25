@@ -554,3 +554,55 @@ async fn a_kill_while_files_arrive_loses_none_of_them() {
     }
     assert!(halfway > 0, "none of the kills hit the files");
 }
+
+#[tokio::test]
+async fn the_recovery_key_brings_what_came_while_this_computer_was_locked_out() {
+    let files = "\n[files]\n\"~/.token\" = { include = true, encrypted = true }\n";
+    let mut two = Two::with(&format!("{PROFILE}{files}")).await;
+    two.computer.start().await;
+    let mut listener = two.computer.listen().await;
+    let key = two.computer.set_up_secrets().await;
+    two.computer.write(".token", "old");
+    two.computer.status().await;
+    let service = two.computer.proxy().await;
+    in_time(service.commit("A token", &[])).await.unwrap();
+    let push = in_time(service.push()).await.unwrap();
+    assert_eq!(listener.end_of(&push).await.state, JobState::Done);
+
+    // The thinkpad takes this computer out and writes another token.
+    git(&two.thinkpad, &["pull", "--quiet"]);
+    let home = two.computer.outside("thinkpad-home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(".token"), "new").unwrap();
+    let its_key = two.computer.outside("thinkpad-key");
+    let open = || doma_secrets::Secrets::open(&two.thinkpad, &its_key).unwrap();
+    open().recover("thinkpad", &key).unwrap();
+    open().remove_computer("desktop").unwrap();
+    let all = doma_secrets::For::All;
+    assert!(open().encrypt_file(&home, "~/.token", &all).unwrap());
+    two.push("Another token");
+
+    two.look(&mut listener).await;
+    assert_eq!(two.get(&mut listener, &[]).await.state, JobState::Done);
+    assert_eq!(
+        two.computer.read(".token"),
+        "old",
+        "it can't read the new one"
+    );
+
+    two.computer.type_recovery_key("Recover", &key).await;
+    assert_eq!(two.computer.read(".token"), "new");
+    // And looking at the changes takes nothing of that back.
+    let status = two.computer.status().await;
+    let texts: Vec<&str> = status
+        .uncommitted
+        .iter()
+        .map(|c| &*c.difference.text)
+        .collect();
+    assert!(
+        !texts.iter().any(|text| text.contains("token")),
+        "{texts:?}"
+    );
+    assert_eq!(status.notice, None);
+    assert_eq!(two.computer.read(".token"), "new");
+}

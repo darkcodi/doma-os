@@ -625,8 +625,16 @@ pub async fn set_recovery_key(service: &Arc<Service>, words: OwnedFd) -> Result<
 
 pub async fn recover(service: &Arc<Service>, words: OwnedFd) -> Result<()> {
     let words = service.apart(move |_| secrets::read(words)).await?;
+    let known = Arc::clone(service);
     changing(service, move |here| {
+        // Asked for before anything is encrypted again. Every look into the repository puts back what the other computer
+        // wrote for as long as the older file is still in the home folder, and this one can't read that.
+        let arriving = match here.places.profile.join(".git").exists() {
+            true => known.repository()?.arriving()?,
+            false => Vec::new(),
+        };
         secrets::recover(here, &words)?;
+        crate::arrivals::open_waiting(here.places, &arriving)?;
         let differ = secrets::open_files(here)?;
         if !differ.is_empty() {
             tracing::info!(

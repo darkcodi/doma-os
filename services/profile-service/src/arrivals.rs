@@ -180,6 +180,23 @@ pub fn bring_in(writer: &Writer) -> Result<(Seen, bool)> {
     Ok((seen, news))
 }
 
+/// Puts encrypted files into the home folder that came while this computer couldn't read them. They are encrypted for it
+/// by now, and only in the folder of the repository: the version they came with still can't be read here.
+pub fn open_waiting(places: &Places, arriving: &[FileChange]) -> Result<()> {
+    let mut seen = Seen::read(places);
+    let secrets = secrets::open_at(places)?;
+    for file in arriving {
+        if !file.encrypted || file.place != Place::Put {
+            continue;
+        }
+        match secrets.open_file(&places.home, &file.path, Replace::Always) {
+            Ok(_) => drop(seen.waiting.remove(&file.path)),
+            Err(error) => tracing::warn!("{} isn't here yet: {error}", file.path),
+        }
+    }
+    seen.write(places)
+}
+
 /// Puts one file from another computer into the home folder. Returns whether it is at its own place now.
 fn receive(places: &Places, repository: &Repository, file: &FileChange) -> Result<bool> {
     let replace = matches!(file.place, Place::Put);
