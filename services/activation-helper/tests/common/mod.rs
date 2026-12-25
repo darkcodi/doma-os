@@ -193,6 +193,25 @@ impl Computer {
             fs::remove_file(self.path(link)).unwrap();
             symlink(&system, self.path(link)).unwrap();
         }
+        self.start_over();
+    }
+
+    /// Starts the computer again, and the boot menu falls back to the version that ran before.
+    pub fn reboot_without_success(&self) {
+        let booted = fs::read_link(self.path("run/booted-system")).unwrap();
+        fs::remove_file(self.path("run/current-system")).unwrap();
+        symlink(booted, self.path("run/current-system")).unwrap();
+        self.start_over();
+    }
+
+    /// The kernel's name for this start can't be changed here, so what the helper has written down is.
+    fn start_over(&self) {
+        let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+        let journal = self.read("state/versions.json");
+        self.write(
+            "state/versions.json",
+            &journal.replace(boot.trim(), "earlier"),
+        );
     }
 
     /// A pipe that a stand-in waits at.

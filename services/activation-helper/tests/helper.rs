@@ -386,6 +386,45 @@ async fn going_back_doesnt_make_the_version_in_use_an_old_one() {
 }
 
 #[tokio::test]
+async fn a_version_that_didnt_start_gets_new_tries() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    proxy.switch(&prepared.id, "next-boot").await.unwrap();
+    // Asked twice before the restart, it is still the same version.
+    proxy.switch(&prepared.id, "next-boot").await.unwrap();
+    assert_eq!(computer.numbers().await, [3, 2, 1]);
+
+    // Its entry in the boot menu has no tries left, and NixOS keeps an entry that says the same as before. The entry
+    // has the number in it, so another number is another entry.
+    computer.reboot_without_success();
+    proxy.go_to(3, "next-boot").await.unwrap();
+    assert_eq!(computer.starts_with(), "next");
+    let versions = computer.versions().await;
+    let numbers: Vec<_> = versions.iter().map(|version| version.number).collect();
+    assert_eq!(numbers, [5, 3, 2, 1]);
+    assert_eq!(versions[0].system, prepared.system);
+    assert_eq!(
+        computer.read("boot-menu"),
+        "system-5-link\nsystem-1-link\nsystem-2-link\nsystem-3-link\nsystem-5-link\n"
+    );
+    // One new version is enough, however it is asked for.
+    proxy.switch(&prepared.id, "next-boot").await.unwrap();
+    proxy.go_to(3, "next-boot").await.unwrap();
+    assert_eq!(computer.numbers().await, [5, 3, 2, 1]);
+
+    // And the same after **Activate**.
+    computer.reboot_without_success();
+    proxy.switch(&prepared.id, "now").await.unwrap();
+    assert_eq!(computer.numbers().await, [7, 5, 3, 2, 1]);
+    assert_eq!(computer.running(), "next");
+    computer.reboot();
+    proxy.go_to(2, "now").await.unwrap();
+    proxy.go_to(7, "now").await.unwrap();
+    assert_eq!(computer.numbers().await, [7, 5, 3, 2, 1]);
+}
+
+#[tokio::test]
 async fn a_boot_menu_that_couldnt_be_written_is_written_the_next_time() {
     let computer = Computer::started().await;
     let proxy = computer.proxy().await;

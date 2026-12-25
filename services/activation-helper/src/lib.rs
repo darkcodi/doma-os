@@ -10,7 +10,7 @@
 //! | [`nix`] | Works out and builds a system, at low priority and with a memory limit |
 //! | [`machine`] | What a switch would do, without doing it |
 //! | [`generations`] | The versions on the disk |
-//! | `journal` | Which of them ran until when |
+//! | `journal` | Which of them ran until when, and which didn't start |
 //! | [`change`] | The switch itself, and the way back when it fails |
 //! | [`helper`] | The interface on the system bus |
 

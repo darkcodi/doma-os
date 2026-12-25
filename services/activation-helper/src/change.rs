@@ -147,7 +147,14 @@ impl<'a> Changer<'a> {
         };
         self.write_note(&before)?;
         let mut activated = false;
-        match self.step(target, &system, when, &broken_before, &mut activated) {
+        let chosen = self.choose(target, &system, &all, &journal);
+        let done = chosen.and_then(|number| {
+            activated = true;
+            let ended = self.activate(&system, when.action())?;
+            ended.judge(&broken_before)?;
+            Ok(number)
+        });
+        match done {
             Ok(number) => {
                 self.remove_note();
                 if number > before.newest {
@@ -180,31 +187,58 @@ impl<'a> Changer<'a> {
     /// Notes what runs, before anything changes.
     fn look(&self, all: &[Generation]) -> Journal {
         let mut journal = Journal::read(self.places);
-        journal.look(self.places, all, Timestamp::now());
+        journal.look(self.places, all, Timestamp::now(), &this_boot());
         if let Err(error) = journal.write(self.places) {
             tracing::warn!("{error}");
         }
         journal
     }
 
-    fn step(
+    /// Makes this the version that starts by default, and returns its number.
+    ///
+    /// A version that didn't start has used up its tries, and the boot menu goes on skipping its entry however often it
+    /// is chosen. Only a new number gets a new entry with new tries, so such a version is made again.
+    fn choose(
         &self,
         target: &Target,
         system: &Path,
-        when: When,
-        broken_before: &BTreeSet<String>,
-        activated: &mut bool,
+        all: &[Generation],
+        journal: &Journal,
     ) -> Result<u64> {
-        match target {
-            Target::System(system) => self.profile(&["--set".as_ref(), system.as_os_str()])?,
-            Target::Generation(number) => self.start_by_default(*number)?,
+        let fine = |one: &&Generation| one.system == system && !journal.was_passed_over(one.number);
+        let newest = all.last();
+        let known = match target {
+            // Nix doesn't make two versions in a row of the same system either.
+            Target::System(_) => newest.filter(fine),
+            Target::Generation(number) => all
+                .iter()
+                .find(|one| one.number == *number)
+                .filter(fine)
+                .or_else(|| all.iter().rev().find(fine)),
+        };
+        if let Some(known) = known {
+            self.start_by_default(known.number)?;
+            return Ok(known.number);
         }
-        let number = generations::default(self.places)
-            .ok_or_else(|| Error::failed("The new version isn't in the list of versions."))?;
-        *activated = true;
-        let ended = self.activate(system, when.action())?;
-        ended.judge(broken_before)?;
-        Ok(number)
+        let running = machine::resolved(&self.places.running);
+        let other = all
+            .iter()
+            .filter(|one| one.system != system)
+            .max_by_key(|one| Some(&one.system) == running.as_ref());
+        let mut between = None;
+        if let (Some(newest), Some(other)) = (newest, other)
+            && newest.system == system
+        {
+            // Nix would only take the newest one again. With another system in between, it makes a new one.
+            self.set(&other.system)?;
+            between = generations::default(self.places).filter(|&number| number > newest.number);
+        }
+        self.set(system)?;
+        if let Some(between) = between {
+            self.remove(&[between])?;
+        }
+        generations::default(self.places)
+            .ok_or_else(|| Error::failed("The new version isn't in the list of versions."))
     }
 
     /// Puts everything back to where it was. If nothing was `activated` yet, only the list of versions has changed.
@@ -355,6 +389,10 @@ impl<'a> Changer<'a> {
         let _lock = self.lock()?;
         self.finish_interrupted();
         Ok(())
+    }
+
+    fn set(&self, system: &Path) -> Result<()> {
+        self.profile(&["--set".as_ref(), system.as_os_str()])
     }
 
     fn start_by_default(&self, number: u64) -> Result<()> {

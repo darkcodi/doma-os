@@ -369,9 +369,9 @@ mod tests {
         let mut journal = Journal::default();
         let all = all(&places).unwrap();
         uses(&places, 5, 'f', 'f');
-        journal.look(&places, &all, ago(20));
+        journal.look(&places, &all, ago(20), "one");
         uses(&places, 3, 'c', 'c');
-        journal.look(&places, &all, ago(0));
+        journal.look(&places, &all, ago(0), "two");
         journal.made(&all, 6, Some(3));
         uses(&places, 6, 'g', 'g');
         // The bad update has been out of use for 20 days, although number 6 is from today.
@@ -393,9 +393,55 @@ mod tests {
         journal.made(&all, 4, Some(3));
         // A visit to number 2, and back again.
         uses(&places, 2, 'b', 'd');
-        journal.look(&places, &all, ago(0));
+        journal.look(&places, &all, ago(0), "one");
         uses(&places, 4, 'd', 'd');
         assert_eq!(removed_with(&places, &journal, 0), [1]);
+    }
+
+    #[test]
+    fn a_version_that_didnt_start_is_remembered() {
+        let folder = tempfile::tempdir().unwrap();
+        let places = computer(folder.path(), &[(1, 'a', 9), (2, 'b', 1)]);
+        let all = all(&places).unwrap();
+        let mut journal = Journal::default();
+        let mut look = |default, running, boot| {
+            uses(&places, default, running, running);
+            journal.look(&places, &all, ago(0), boot);
+            journal.was_passed_over(2)
+        };
+        assert!(!look(1, 'a', "one"));
+        // Chosen for the next start. That hasn't happened yet.
+        assert!(!look(2, 'a', "one"));
+        assert!(look(2, 'a', "two"));
+        // Whatever is the default later, it didn't start.
+        assert!(look(1, 'a', "two"));
+        assert!(look(1, 'a', "three"));
+        // Chosen by hand in the boot menu, it did.
+        assert!(!look(1, 'b', "four"));
+    }
+
+    #[test]
+    fn a_number_that_is_given_again_starts_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let places = computer(folder.path(), &[(1, 'a', 9), (2, 'b', 1)]);
+        fs::create_dir(&places.state).unwrap();
+        uses(&places, 2, 'a', 'a');
+        let mut journal = Journal::default();
+        journal.look(&places, &all(&places).unwrap(), ago(0), "one");
+        assert!(journal.was_passed_over(2));
+        journal.write(&places).unwrap();
+        journal = Journal::read(&places);
+        assert!(journal.was_passed_over(2));
+
+        let link = places.profiles.join("system-2-link");
+        fs::remove_file(&link).unwrap();
+        fs::create_dir_all(system(&places, 'c')).unwrap();
+        symlink(system(&places, 'c'), &link).unwrap();
+        journal.look(&places, &all(&places).unwrap(), ago(0), "one");
+        assert!(!journal.was_passed_over(2));
+
+        fs::write(places.state.join("versions.json"), "{").unwrap();
+        assert_eq!(Journal::read(&places), Journal::default());
     }
 
     #[test]
