@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Puts a Doma build together without Nix: tests/stage.sh TARGET STAGE [PROGRAM…]
+#
+#   TARGET    where cargo compiles, such as target
+#   STAGE     the build: a folder with bin/ and share/, as nix/package.nix makes it. Replaced if it is there already
+#   PROGRAM   only these, such as doma-files. Without any, all of them
+#
+# It compiles in the dev profile and copies the programs, so a session can run from STAGE while the next build is under way.
+# On top of the real package, it has doma-fake, and the bus of a virtual screen finds that in place of the helpers that run
+# as root. DOMA_CATALOG can name an app catalog, which otherwise only Nix makes.
+#
+# Programs that nobody has written yet are named and left out. If one doesn't compile, the stage still has all the others, and
+# this ends with 1.
+set -euo pipefail
+
+if [ $# -lt 2 ]; then
+  sed -n '2,/^set /{/^#/s/^# \{0,1\}//p}' "$0" >&2
+  exit 2
+fi
+repository=$(cd "$(dirname "$0")/.." && pwd)
+target=$(realpath -m "$1")
+stage=$(realpath -m "$2")
+shift 2
+
+for tool in cargo jq; do
+  command -v "$tool" >/dev/null || { echo "tests/stage.sh needs $tool." >&2; exit 2; }
+done
+# A slip of the fingers must not delete a folder with something else in it.
+if [ -e "$stage" ] && [ ! -f "$stage/share/doma/session.toml" ] && [ -n "$(ls -A "$stage" 2>/dev/null || echo file)" ]; then
+  echo "$stage is there already and isn't a Doma build. Choose another place." >&2
+  exit 2
+fi
+
+cd "$repository"
+
+# --- What there is to build ---------------------------------------------------------------------------------------------
+
+# Every program in apps, services, cli and compositor, as in nix/package.nix, and the stand-ins for tests. One line each:
+# package, program, main file.
+programs=$(cargo metadata --no-deps --format-version 1 | jq -r --arg root "$repository/" '
+  .packages[] | .name as $package | (.manifest_path | ltrimstr($root)) as $manifest
+  | select($manifest | test("^(apps|services)/|^(cli|compositor|crates/fakes)/"))
+  | .targets[] | select(.kind | index("bin"))
+  # greetd does its job.
+  | select(.name != "doma-login-service")
+  | [$package, .name, .src_path] | @tsv')
+
+wanted=" $* "
+packages=()
+names=()
+unwritten=()
+while IFS=$'\t' read -r package name main; do
+  if [ $# -gt 0 ] && [[ $wanted != *" $name "* ]]; then continue; fi
+  # It would end at once, and the session would take that for a part that works.
+  if grep -qx 'fn main() {}' "$main"; then
+    unwritten+=("$name")
+    continue
+  fi
+  names+=("$name")
+  packages+=(--package "$package")
+done <<<"$programs"
+for name in "$@"; do
+  if ! grep -q $'\t'"$name"$'\t' <<<"$programs"; then
+    echo "There is no program $name. These are there:" >&2
+    cut -f 2 <<<"$programs" | paste -sd ' ' | fold -s -w 100 >&2
+    exit 2
+  fi
+done
+if [ ${#names[@]} -eq 0 ]; then
+  echo "Nobody has written ${unwritten[*]} yet, so there is nothing to build." >&2
+  exit 1
+fi
+
+# --- Building -----------------------------------------------------------------------------------------------------------
+
+new=$(mktemp -d "$(dirname "$stage")/.stage.XXXXXX" 2>/dev/null) || {
+  mkdir -p "$(dirname "$stage")"
+  new=$(mktemp -d "$(dirname "$stage")/.stage.XXXXXX")
+}
+trap 'rm -rf "$new"' EXIT
+chmod 755 "$new"
+mkdir -p "$new/bin" "$new/share/doma" "$new/share/dbus-1/services"
+
+# cargo says itself which files it has made, so nothing old from an earlier build gets in.
+compiled=yes
+cargo build --keep-going --target-dir "$target" --message-format json-render-diagnostics "${packages[@]}" --bins \
+  >"$new/messages" || compiled=no
+while IFS=$'\t' read -r name file; do
+  [[ " ${names[*]} " == *" $name "* ]] || continue
+  # On Btrfs and XFS, such a copy takes neither time nor space.
+  cp --reflink=auto "$file" "$new/bin/$name"
+done < <(jq -r 'select(.reason == "compiler-artifact" and .executable != null) | [.target.name, .executable] | @tsv' "$new/messages")
+rm "$new/messages"
+
+broken=()
+for name in "${names[@]}"; do
+  [ -x "$new/bin/$name" ] || broken+=("$name")
+done
+
+# --- What is beside the programs ----------------------------------------------------------------------------------------
+
+cp --reflink=auto -r crates/look/assets "$new/share/doma/look"
+ln -s look/wallpapers "$new/share/doma/wallpapers"
+cp services/session-manager/session.toml "$new/share/doma/session.toml"
+cp crates/profile/tests/data/schema.json "$new/share/doma/schema.json"
+missing=()
+if [ -n "${DOMA_CATALOG:-}" ]; then
+  cp "$DOMA_CATALOG" "$new/share/doma/catalog.json"
+else
+  missing+=("the app catalog, which Nix makes (name one in DOMA_CATALOG)")
+fi
+
+# What the session's bus starts when somebody asks for it: the same names as `onDemand` in nix/package.nix, then those of the
+# stand-ins, which take the place of the prompt.
+service() { # bus name, program with arguments
+  local program=${2%% *} arguments=
+  [ "$program" = "$2" ] || arguments=" ${2#* }"
+  [ -x "$new/bin/$program" ] || return 0
+  cat >"$new/share/dbus-1/services/$1.service" <<EOF
+[D-BUS Service]
+Name=$1
+Exec="$stage/bin/$program"$arguments
+SystemdService=$program.service
+EOF
+}
+service os.doma.Profile doma-profile-service
+service os.doma.Confirm doma-confirm
+service org.freedesktop.Notifications doma-notifications
+service org.freedesktop.impl.portal.desktop.doma doma-portal
+if [ -x "$new/bin/doma-fake" ]; then
+  for file in crates/fakes/data/*.service; do
+    sed "s|^Exec=doma-fake|Exec=\"$stage/bin/doma-fake\"|" "$file" >"$new/share/dbus-1/services/${file##*/}"
+  done
+fi
+
+# --- In place, in one step ----------------------------------------------------------------------------------------------
+
+# A session that runs from the old one keeps its programs, because their files stay until it ends.
+if [ -e "$stage" ]; then
+  old=$(mktemp -d "$(dirname "$stage")/.stage.XXXXXX")
+  trap 'rm -rf "$new" "$old"' EXIT
+  mv -T "$stage" "$old"
+fi
+mv -T "$new" "$stage"
+
+list() { local IFS=,; sed 's/,/, /g' <<<"$*"; }
+echo "$stage has $(ls "$stage/bin" | wc -l) programs."
+[ ${#unwritten[@]} -eq 0 ] || echo "Not written yet: $(list "${unwritten[@]}")."
+[ ${#missing[@]} -eq 0 ] || echo "Not in it: ${missing[*]}."
+[ ${#broken[@]} -eq 0 ] || echo "Doesn't compile: $(list "${broken[@]}"). See above." >&2
+[ "$compiled" = yes ] && [ ${#broken[@]} -eq 0 ]
