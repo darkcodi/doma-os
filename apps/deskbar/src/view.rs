@@ -1,6 +1,6 @@
 //! How the Deskbar looks. Every size and color comes from the look, and every word from the model.
 
-use crate::controls::{Arrow, Bar, Frames, Knob, Slider};
+use crate::controls::{Arrow, Frames, Knob};
 use crate::model::apps::Icon;
 use crate::model::changes::{Changes, Line, Tone};
 use crate::model::clock::{Month, WEEKDAYS};
@@ -304,12 +304,11 @@ impl Shown<'_> {
         let mut lines = vec![words];
         if let Some(percent) = line.percent {
             lines.push(
-                View::of(
+                progress(
                     "deskbar.changes.progress",
-                    Kit::ProgressIndicator,
-                    Bar(percent),
+                    "Progress",
+                    f64::from(percent) / 100.0,
                 )
-                .name("Progress")
                 .value(percent.to_string())
                 .height(sizes.progress.height_small)
                 .margins(
@@ -532,13 +531,7 @@ impl Shown<'_> {
 
     /// A question or a message in a window of its own, with the strip of BeOS on its left.
     pub fn question(&self, question: &Question, cx: &ViewCx) -> View {
-        let sizes = &cx.look().size.alert;
-        let look = cx.look();
-        let strip =
-            stack([icon(question.icon, look.size.icon).at(sizes.icon_left, sizes.icon_top)])
-                .surface(Part::AlertStrip)
-                .width(sizes.strip)
-                .rigid();
+        let line = cx.look().text(Type::Body).line;
         let mut words = vec![
             label("alert.text", question.text.as_str())
                 .wrapped()
@@ -546,11 +539,7 @@ impl Shown<'_> {
         ];
         words.extend(question.more.iter().enumerate().map(|(at, more)| {
             // An empty line between two of them.
-            let above = if at == 0 {
-                7.0
-            } else {
-                look.text(Type::Body).line
-            };
+            let above = if at == 0 { 7.0 } else { line };
             paragraph(more.as_str())
                 .soft()
                 .margins(above, 0.0, 0.0, 0.0)
@@ -563,28 +552,8 @@ impl Shown<'_> {
                 _ => view,
             }
         });
-        let [top, right, bottom, left] = sizes.body;
-        let body = column([
-            column(words).grow(),
-            row(buttons)
-                .gap(look.size.button.between)
-                .justify(Justify::End)
-                .margins(sizes.body[0], 0.0, 0.0, 0.0),
-        ])
-        .paddings(top, right, bottom, left)
-        // The design gives a question with two paragraphs more room.
-        .min_height(
-            sizes.height - 2.0 * frame(look) + if question.more.len() > 1 { 28.0 } else { 0.0 },
-        )
-        .grow();
-        row([strip, body]).align(Align::Stretch)
+        dialog(question.icon, words, buttons)
     }
-}
-
-/// The frame around the content of a window. The design counts it as a part of the window.
-pub fn frame(look: &Look) -> f32 {
-    let sizes = &look.size.window;
-    sizes.border + sizes.frame + sizes.well
 }
 
 fn knob(mut view: View, control: Knob) -> View {
@@ -630,11 +599,14 @@ fn volume(entry: &Entry, value: u8, silent: bool, cx: &ViewCx) -> View {
     };
     column([
         row([text("Volume").grow(), text(says).text(Type::Number).soft()]),
-        View::of(entry.id.as_str(), Kit::Slider, Slider(value))
-            .name(entry.text.as_str())
-            .value(value.to_string())
-            .first_focus()
-            .margins(5.0, 0.0, 0.0, 0.0),
+        slider(
+            entry.id.as_str(),
+            entry.text.as_str(),
+            f64::from(value),
+            0.0..=100.0,
+        )
+        .first_focus()
+        .margins(5.0, 0.0, 0.0, 0.0),
     ])
     .paddings(6.0, 10.0, 8.0, 10.0)
     .width(196.0)

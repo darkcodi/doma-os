@@ -6,7 +6,7 @@ use doma_bus::types::{
 use doma_deskbar::app::{APP, Bar, Msg};
 use doma_deskbar::model::apps::{App as Installed, Catalog, Icon};
 use doma_deskbar::model::tray::*;
-use doma_deskbar::model::{How, ItemUse, News, Order, Refusal, Reply, Sent, WindowUse};
+use doma_deskbar::model::{How, ItemUse, News, Order, Refusal, Reply, Sent};
 use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use doma_profile::{Activation, Difference, Display};
 use doma_screens::protocol::{Rect, Window};

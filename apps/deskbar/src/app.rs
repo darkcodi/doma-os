@@ -172,6 +172,15 @@ impl Bar {
                     .filter_map(|entry| file(entry.icon.as_ref()?)),
             );
         }
+        // Those in the menu as well, so that it opens complete.
+        let entries = self.model.menu(&Which::Doma);
+        let nested = entries.iter().flat_map(|entry| &entry.children);
+        wanted.extend(
+            entries
+                .iter()
+                .chain(nested)
+                .filter_map(|entry| file(entry.icon.as_ref()?)),
+        );
         let missing = self.pictures.missing(&wanted);
         if !missing.is_empty() {
             self.pictures.begun(&missing);
@@ -366,8 +375,7 @@ impl App for Bar {
             ));
         }
         if let Some(question) = self.model.question() {
-            let width = look.size.alert.width - 2.0 * crate::view::frame(look);
-            windows.push(WindowSpec::dialog(QUESTION, question.title, BAR, width));
+            windows.push(WindowSpec::alert(QUESTION, question.title, BAR));
         }
         windows
     }
@@ -393,7 +401,7 @@ impl App for Bar {
         let Some(menu) = self.model.menu_of(id) else {
             return Vec::new();
         };
-        items(&self.model.menu(&menu))
+        items(&self.model.menu(&menu), &self.pictures)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
@@ -438,7 +446,7 @@ impl App for Bar {
 }
 
 /// Lines of the model as a menu of the toolkit.
-fn items(entries: &[Entry]) -> Vec<MenuItem> {
+fn items(entries: &[Entry], pictures: &Pictures) -> Vec<MenuItem> {
     entries
         .iter()
         .map(|entry| {
@@ -453,11 +461,14 @@ fn items(entries: &[Entry]) -> Vec<MenuItem> {
             };
             let item = match &entry.icon {
                 Some(Icon::Look(name)) => item.icon(name.as_str()),
-                Some(Icon::File(_)) => item.icon("app"),
+                Some(Icon::File(path)) => match pictures.get(path) {
+                    Some(picture) => item.picture(picture),
+                    None => item.icon("app"),
+                },
                 None => item,
             };
             let mut item = item.enabled(entry.enabled);
-            item.children = items(&entry.children);
+            item.children = items(&entry.children, pictures);
             item
         })
         .collect()
