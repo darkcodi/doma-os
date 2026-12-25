@@ -71,12 +71,17 @@ impl Services {
             .map_err(|e| say(e, "keeps folders"))
     }
 
-    /// The drives of this computer. A virtual screen has none, because it never touches the computer.
+    /// The drives of this computer. A virtual screen never touches those. It has the folders in `$DOMA_PERSISTENT/drives`.
     async fn drives(&self) -> Said<&Arc<dyn Drives>> {
         self.drives
             .get_or_try_init(|| async {
                 if std::env::var_os("DOMA_SCREEN").is_some() {
-                    return Ok(Arc::new(FakeDrives::default()) as Arc<dyn Drives>);
+                    let place = std::env::var_os("DOMA_PERSISTENT").map(PathBuf::from);
+                    let drives = place.map(|place| FakeDrives::following(place.join("drives")));
+                    return Ok(match drives {
+                        Some(Ok(drives)) => drives as Arc<dyn Drives>,
+                        _ => Arc::new(FakeDrives::default()),
+                    });
                 }
                 let bus = self.system_bus().await?;
                 Ok(Arc::new(UDisks::start(bus).await) as Arc<dyn Drives>)

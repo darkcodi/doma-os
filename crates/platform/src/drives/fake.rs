@@ -1,11 +1,12 @@
 //! Drives that exist only in memory.
 
-use super::{Access, Drive, Drives, DrivesState, words};
+use super::{Access, Drive, Drives, DrivesState, Sort, Volume, words};
 use crate::Result;
 use crate::fake::{Script, Stage};
+use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::watch;
 
 /// A computer without any drives in it.
@@ -24,6 +25,8 @@ struct More {
     /// Volumes with files that a program uses.
     in_use: BTreeSet<String>,
     before: Option<DrivesState>,
+    /// Its folders are the drives.
+    follows: bool,
 }
 
 impl Default for FakeDrives {
@@ -45,7 +48,69 @@ impl FakeDrives {
                 passwords: BTreeMap::new(),
                 in_use: BTreeSet::new(),
                 before: None,
+                follows: false,
             }),
+        }
+    }
+
+    /// Every folder in there is a drive that is plugged in, by its name. Making one plugs it in, and renaming or removing it
+    /// pulls it out. All programs of a virtual screen see the same drives this way.
+    pub fn following(folder: impl Into<PathBuf>) -> std::io::Result<Arc<FakeDrives>> {
+        let folder = folder.into();
+        std::fs::create_dir_all(&folder)?;
+        let watched = inotify::init(CreateFlags::CLOEXEC)?;
+        let flags = WatchFlags::CREATE | WatchFlags::DELETE | WatchFlags::MOVE;
+        inotify::add_watch(&watched, &folder, flags | WatchFlags::ONLYDIR)?;
+        let drives = Arc::new(FakeDrives::new(&folder));
+        drives.more().follows = true;
+        drives.look(&folder);
+        let follower = Arc::downgrade(&drives);
+        std::thread::Builder::new()
+            .name("fake-drives".into())
+            .spawn(move || {
+                let mut buffer = [std::mem::MaybeUninit::uninit(); 4096];
+                let mut reader = inotify::Reader::new(watched, &mut buffer);
+                while reader.next().is_ok() {
+                    let Some(drives) = follower.upgrade() else {
+                        return;
+                    };
+                    drives.look(&folder);
+                }
+            })?;
+        Ok(drives)
+    }
+
+    /// Compares what is plugged in with the folders that are there.
+    fn look(&self, folder: &Path) {
+        let there: BTreeSet<String> = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().is_dir())
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+        let known: BTreeSet<String> = {
+            let state = self.stage.state.borrow();
+            state.drives.iter().map(|drive| drive.id.clone()).collect()
+        };
+        known.difference(&there).for_each(|gone| self.pull(gone));
+        for name in there.difference(&known) {
+            self.plug(Drive {
+                id: name.clone(),
+                name: String::new(),
+                size: 16_000_000_000,
+                device: Path::new("/dev/fake").join(name),
+                sort: Sort::Usb,
+                volumes: vec![Volume {
+                    id: format!("{name}-1"),
+                    label: name.clone(),
+                    size: 16_000_000_000,
+                    format: "vfat".into(),
+                    read_only: false,
+                    access: Access::Closed,
+                }],
+            });
         }
     }
 
@@ -187,6 +252,15 @@ impl Drives for FakeDrives {
                     volume.access = Access::Closed;
                 }
             });
+        }
+        let follows = {
+            let more = self.more();
+            more.follows.then(|| more.folder.clone())
+        };
+        if let Some(folder) = follows {
+            // The other programs notice it too, and the files are still there.
+            let out = folder.join(format!(".{}", drive.id));
+            let _ = std::fs::rename(folder.join(&drive.id), out);
         }
         self.pull(&drive.id);
         Ok(())

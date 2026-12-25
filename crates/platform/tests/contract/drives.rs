@@ -623,3 +623,19 @@ async fn a_drive_without_a_format_is_there_but_has_no_volumes() {
     })
     .await;
 }
+
+/// All programs of a virtual screen see the drives that these folders stand for.
+#[tokio::test]
+async fn folders_stand_for_drives_and_two_programs_see_the_same() {
+    let folder = tempfile::tempdir().unwrap();
+    let [one, two] = [0, 1].map(|_| FakeDrives::following(folder.path()).unwrap());
+    let (mut here, mut there) = (one.state(), two.state());
+    std::fs::create_dir(folder.path().join("STICK")).unwrap();
+    until(&mut here, |s| s.volume("STICK-1").is_some()).await;
+    until(&mut there, |s| s.volume("STICK-1").is_some()).await;
+    let place = one.mount("STICK-1").await.unwrap();
+    std::fs::write(place.join("notes"), "").unwrap();
+    one.eject("STICK-1").await.unwrap();
+    until(&mut there, |s| s.drives.is_empty()).await;
+    assert!(folder.path().join(".STICK/notes").exists());
+}
