@@ -1,0 +1,56 @@
+<!doctype html>
+<!-- A page that asks a desktop for everything, and tells `serve.py` what it got. For nix/tests/third-party.nix. -->
+<meta charset="utf-8" /><title>Page</title>
+<style>
+  body { margin: 0; font: 16px sans-serif }
+  input, button, div { position: absolute; left: 20px; box-sizing: border-box; width: 300px; height: 40px }
+  video { position: absolute; left: 340px; top: 20px; width: 200px }
+</style>
+<input id="text" style="top: 20px" />
+<input id="file" type="file" style="top: 80px" />
+<button id="notify" style="top: 140px">Notify</button>
+<button id="share" style="top: 200px">Share</button>
+<div id="drop" style="top: 260px; background: #dde">Drop here</div>
+<video id="video" autoplay muted></video>
+<script>
+  const [text, file, notify, share, drop, video] = ["text", "file", "notify", "share", "drop", "video"].map((id) => document.getElementById(id));
+  const say = (...what) => fetch("/said", { method: "POST", body: JSON.stringify(what) });
+  const read = async (how, files) => { for (const one of files) say(how, one.name, await one.text()) };
+
+  text.oninput = () => say("typed", text.value);
+  file.onchange = () => read("chosen", file.files);
+  addEventListener("paste", (event) => read("pasted", event.clipboardData.files));
+  drop.ondragover = (event) => event.preventDefault();
+  drop.ondrop = (event) => { event.preventDefault(); read("dropped", event.dataTransfer.files) };
+
+  navigator.serviceWorker.register("/worker.js");
+  navigator.serviceWorker.onmessage = (event) => say("answered", event.data);
+  notify.onclick = async () => {
+    await Notification.requestPermission();
+    const worker = await navigator.serviceWorker.ready;
+    await worker.showNotification("The page asks", { body: "Is this fine?", actions: [{ action: "yes", title: "Of course" }] });
+  };
+
+  share.onclick = async () => {
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true }).catch((error) => say("refused", String(error)));
+    if (!stream.getVideoTracks) return;
+    video.srcObject = stream;
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    let last;
+    const look = setInterval(() => {
+      if (!video.videoWidth) return;
+      const [width, height] = [video.videoWidth, video.videoHeight];
+      Object.assign(canvas.canvas, { width, height });
+      canvas.drawImage(video, 0, 0);
+      const pixels = canvas.getImageData(0, 0, width, height).data;
+      const now = pixels.reduce((sum, value) => (sum * 31 + value) % 1000003, 0);
+      if (now !== last) say("sees", width, height, now);
+      last = now;
+    }, 200);
+    stream.getVideoTracks()[0].onended = () => { clearInterval(look); say("ended") };
+  };
+
+  // Where the page begins in its window, so that a test can hit something in it.
+  const light = matchMedia("(prefers-color-scheme: light)").matches;
+  addEventListener("load", () => setTimeout(() => say("open", light, outerHeight - innerHeight), 1000));
+</script>
