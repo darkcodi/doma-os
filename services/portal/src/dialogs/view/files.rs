@@ -479,9 +479,12 @@ impl Files {
         let mut parts = vec![
             column([
                 row(about).gap(6.0),
-                label(ids::ASKING, format!("For {}", chooser.asking))
-                    .small()
-                    .soft(),
+                label(
+                    ids::ASKING,
+                    format!("For {}", chooser.asking.replace("An app", "an app")),
+                )
+                .small()
+                .soft(),
             ])
             .grow(),
         ];
