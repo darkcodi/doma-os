@@ -1340,6 +1340,7 @@ dependencies = [
  "doma-activation-helper",
  "doma-bus",
  "doma-history",
+ "doma-installer",
  "doma-preview",
  "doma-profile",
  "doma-secrets",
