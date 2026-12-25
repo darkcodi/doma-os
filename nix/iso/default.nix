@@ -1,0 +1,156 @@
+# A drive to start Doma from: a live desktop, the installer, and what an installation needs (docs/INSTALLER.md).
+#
+# `system.build.domaImage` is a folder with
+#
+#   doma.iso     the image without anything of the owner's in it
+#   image.json   what is on it, for `crates/installer/src/image.rs`, which adds the profile and the files that go along
+#   bin          the programs for that
+#   target       lightweight images only: every path that an installation needs, and
+#   live         those that are on the image already. The rest is downloaded on the other computer
+#
+# Nothing of the owner's goes through Nix beyond the setup itself: every program can read what is in the store.
+{
+  config,
+  lib,
+  pkgs,
+  modulesPath,
+  ...
+}:
+let
+  cfg = config.doma.image;
+
+  # The system that gets installed, for hardware that nobody knows yet. Two of them, because the parts that differ are the
+  # ones that every computer has its own of.
+  targets = [
+    (cfg.targetFor {
+      firmware = true;
+      microcode = "intel";
+      disk = [
+        {
+          device = "/dev/disk/by-partlabel/disk-doma-system";
+          encrypted = true;
+        }
+      ];
+    })
+    (cfg.targetFor {
+      firmware = false;
+      microcode = "amd";
+      disk = [
+        {
+          device = "/dev/disk/by-partlabel/disk-doma-system";
+          encrypted = false;
+        }
+      ];
+    })
+  ];
+  target = lib.head targets;
+
+  # What puts those parts together. Everything that one of them is built from is there with it.
+  toolsOf =
+    system:
+    lib.concatMap (thing: lib.optional (thing ? inputDerivation) thing.inputDerivation) (
+      [
+        system.system.build.toplevel
+        system.system.build.etc
+        system.system.build.initialRamdisk
+        system.system.build.modulesClosure
+        system.system.path
+        system.system.modulesTree
+        system.hardware.firmware
+      ]
+      ++ map (file: file.source) (lib.attrValues system.environment.etc)
+      ++ map (file: file.source) (
+        lib.filter (file: file.source or null != null) (lib.attrValues system.boot.initrd.systemd.contents)
+      )
+    )
+    ++ map (package: package.inputDerivation) (
+      lib.filter (package: package ? inputDerivation) system.boot.initrd.systemd.storePaths
+    );
+
+  disko = import ./disko-tools.nix { inherit lib pkgs; } cfg.disko;
+
+  needed =
+    map (system: system.system.build.toplevel) targets
+    ++ lib.concatMap toolsOf targets
+    ++ [
+      pkgs.stdenv
+      pkgs.stdenvNoCC
+      pkgs.makeWrapper
+      pkgs.makeBinaryWrapper
+      pkgs.shellcheck-minimal
+      # The boot menu is written with it, and so are its entries.
+      pkgs.systemd
+      # Whichever of the two a processor wants.
+      pkgs.microcode-amd
+      pkgs.microcode-intel
+    ];
+  closure = paths: "${pkgs.closureInfo { rootPaths = paths; }}";
+in
+{
+  imports = [
+    (modulesPath + "/installer/cd-dvd/iso-image.nix")
+    ./live.nix
+  ];
+
+  options.doma.image = {
+    lightweight = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Leaves out what a package cache has. The other computer downloads it.";
+    };
+    targetFor = lib.mkOption {
+      type = lib.types.functionTo lib.types.raw;
+      description = "The settings of the system to install, for hardware settings.";
+    };
+    disko = lib.mkOption {
+      type = lib.types.raw;
+      description = "The source of disko and its program.";
+    };
+  };
+
+  config = {
+    isoImage = {
+      volumeID = "DOMA";
+      makeEfiBootable = true;
+      makeUsbBootable = true;
+      makeBiosBootable = pkgs.stdenv.hostPlatform.isx86;
+      # The tools for disko are small. A lightweight image can partition a disk before it has downloaded anything.
+      storeContents = disko ++ lib.optionals (!cfg.lightweight) needed;
+      # Highest compression that still reads as fast as any other.
+      squashfsCompression = lib.mkDefault "zstd -Xcompression-level 19";
+      grubTheme = null;
+      efiSplashImage = import ./splash.nix {
+        inherit pkgs;
+        size = "1920x1080";
+      };
+      splashImage = import ./splash.nix {
+        inherit pkgs;
+        size = "640x480";
+      };
+    };
+    image.baseName = lib.mkForce "doma";
+
+    system.build.domaImage = pkgs.runCommand "doma-image" { nativeBuildInputs = [ pkgs.jq ]; } (
+      ''
+        mkdir -p $out/bin
+        ln -s ${config.system.build.isoImage}/iso/doma.iso $out/doma.iso
+        ln -s ${pkgs.libisoburn}/bin/xorriso ${pkgs.zstd}/bin/zstd ${config.nix.package}/bin/nix-store $out/bin/
+        jq --null-input \
+          --arg platform ${pkgs.stdenv.hostPlatform.system} \
+          --argjson caches ${
+            lib.escapeShellArg (
+              builtins.toJSON (
+                [ "https://cache.nixos.org" ] ++ map (cache: cache.url) config.doma.setup.nix.caches
+              )
+            )
+          } \
+          --argjson bytes "$(cat ${closure [ target.system.build.toplevel ]}/total-nar-size)" \
+          '{platform: $platform, "system-bytes": $bytes, caches: $caches}' > $out/image.json
+      ''
+      + lib.optionalString cfg.lightweight ''
+        ln -s ${closure needed}/registration $out/target
+        ln -s ${closure config.isoImage.storeContents}/store-paths $out/live
+      ''
+    );
+  };
+}
