@@ -77,8 +77,21 @@ impl Opener {
             ..Options::default()
         };
         let store = here.places.snapshots();
+        // On a new computer of the owner, their own repository is no choice between the others. This one gets what all of
+        // them have, or what it had before.
+        let is_new = |snapshot: &Snapshot| {
+            here.profile.is_none() && computer.is_none() && is_the_owners_own(snapshot)
+        };
         match resolve_with(&source, &store, &options) {
-            Ok(snapshot) => {
+            Ok(mut snapshot) => {
+                let of_another = |name: &str| name != here.computer;
+                if is_new(&snapshot) && snapshot.computer.as_deref().is_some_and(of_another) {
+                    let common = Options {
+                        computer: Computer::Common,
+                        ..options
+                    };
+                    snapshot = resolve_with(&snapshot.pinned_source(), &store, &common)?;
+                }
                 let snapshot = with_versions(here, snapshot)?;
                 let opened = describe(here, &snapshot)?;
                 if let (Some(folder), Build::Folder) = (build, snapshot.manifest()?.build) {
@@ -91,7 +104,17 @@ impl Opener {
                     computer: Computer::Common,
                     ..options
                 };
-                let snapshot = resolve_with(&source, &store, &common)?;
+                let mut snapshot = resolve_with(&source, &store, &common)?;
+                if is_new(&snapshot) {
+                    if computers.iter().any(|name| name == here.computer) {
+                        let named = Options {
+                            computer: Computer::Named(here.computer),
+                            ..common
+                        };
+                        snapshot = resolve_with(&snapshot.pinned_source(), &store, &named)?;
+                    }
+                    return describe(here, &with_versions(here, snapshot)?);
+                }
                 let mut asked = hold(&self.asked);
                 asked.retain(|(name, _)| name != argument);
                 if asked.len() == MOST_ASKED {
@@ -175,6 +198,24 @@ impl Opener {
     pub fn build_folder(&self, snapshot: &str) -> Option<String> {
         hold(&self.folders).get(snapshot).cloned()
     }
+}
+
+/// Whether this is the private repository of the owner, which they open on a new computer. Its own settings say where
+/// it is, and a share never has those.
+pub(super) fn is_the_owners_own(snapshot: &Snapshot) -> bool {
+    let place = |address: &str| match parse_source(address) {
+        Ok(Source::Repository { url, .. } | Source::Link { url }) => {
+            let url = url.trim_end_matches('/');
+            Some(url.strip_suffix(".git").unwrap_or(url).to_owned())
+        }
+        _ => None,
+    };
+    let private = snapshot.setup.git.private.as_deref().and_then(place);
+    let opened = match &snapshot.source {
+        Source::Repository { url, .. } => place(url),
+        _ => None,
+    };
+    private.is_some() && private == opened
 }
 
 /// A path, repository or link. A path has to be whole, because the service isn't in the folder of whoever asks.

@@ -99,6 +99,11 @@ async fn a_new_computer_joins_the_others() {
     );
     fs::write(work.join("doma.toml"), &text).unwrap();
     fs::write(work.join("home/notes.txt"), "mine").unwrap();
+    for name in ["attic", "thinkpad"] {
+        let folder = work.join("hosts").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("doma.toml"), "[software]\napps = [\"krita\"]\n").unwrap();
+    }
     git(&work, &["init", "--quiet", "--initial-branch=main"]);
     git(&work, &["add", "--all"]);
     git(&work, &["commit", "--quiet", "--message", "Start"]);
@@ -113,6 +118,11 @@ async fn a_new_computer_joins_the_others() {
     let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
     let service = computer.proxy().await;
     let opened = open(&computer, host.to_str().unwrap()).await;
+    let krita = |change: &doma_profile::Difference| change.key.contains("krita");
+    assert!(
+        !opened.snapshot.is_empty() && !opened.differences.iter().any(krita),
+        "it gets what all of them have, and doesn't have to be one of them"
+    );
     let mut listener = computer.listen().await;
     let job = in_time(service.use_here(&opened.snapshot, &[]))
         .await
