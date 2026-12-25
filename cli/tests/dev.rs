@@ -146,6 +146,34 @@ fn from_a_failing_case_to_a_commit_as_in_the_docs() {
     assert!(!folder.exists());
 }
 
+/// "Run everything after `start` inside the task shell it opens."
+#[test]
+fn the_same_inside_the_shell_of_the_task() {
+    let computer = with_repository();
+    let lines = examples("DEVELOPMENT.md");
+    computer
+        .shell(&format!("cd doma && {} --no-shell", lines[0]))
+        .ok();
+    let script = format!(
+        "set -e\n! git log > /dev/null 2>&1\n{}\n{}\ndoma dev watch --stop\nsed -i 's/\"temporary\"/\"inherited\"/' apps/files/src/main.rs\n{}\n",
+        lines[1], lines[2], lines[3]
+    );
+    computer.write("home/script", &script);
+    let inside =
+        computer.shell("doma dev shell --task files-inheritance -- sh -c \"$(cat script)\"");
+    assert_eq!(inside.exit, 0, "{}\n{}", inside.out, inside.err);
+    assert!(
+        inside
+            .out
+            .contains("\"source\":\"apps/files/src/main.rs:2\""),
+        "{}",
+        inside.out
+    );
+    let log = "git log --format=%s task/files-inheritance";
+    let log = computer.shell(&format!("cd doma && {log}")).ok().out;
+    assert_eq!(log, "Show inherited persistence in Files\nStart\n");
+}
+
 #[test]
 fn a_failed_check_can_be_replayed_and_never_committed() {
     let computer = with_repository();

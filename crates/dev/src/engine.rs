@@ -17,6 +17,8 @@ pub struct Programs {
     pub nix: PathBuf,
     /// `doma-slot`, which comes with this crate.
     pub slot: PathBuf,
+    /// The `doma` command, for the shell of a task. Without it, nothing in there can ask for a check or a commit.
+    pub doma: Option<PathBuf>,
 }
 
 /// `doma dev`, without the command line around it. One value serves all tasks, from several threads if need be.
@@ -75,6 +77,9 @@ impl Engine {
                 nextest: "cargo-nextest".into(),
                 nix: "nix".into(),
                 slot,
+                doma: std::env::current_exe()
+                    .ok()
+                    .filter(|own| own.file_name().is_some_and(|name| name == "doma")),
             },
         )
     }

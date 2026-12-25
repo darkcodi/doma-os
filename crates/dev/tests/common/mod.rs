@@ -199,6 +199,7 @@ pub fn engine(state: &Path) -> Engine {
         nextest: "cargo-nextest".into(),
         nix: "/nowhere/nix".into(),
         slot: env!("CARGO_BIN_EXE_doma-slot").into(),
+        doma: None,
     };
     Engine::new(
         Places {

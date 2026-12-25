@@ -11,6 +11,7 @@ use crate::inspect::{Control, NewCase};
 use crate::places::make_folder;
 use crate::process::{Cancel, Deadline, wait, which};
 use crate::result::RunResult;
+use crate::sandbox::PROGRAMS;
 use crate::surroundings::{Room, Surroundings};
 use crate::task::Task;
 use crate::watch::WatchEvent;
@@ -180,7 +181,7 @@ impl Engine {
             write: true,
             home: Some(&room),
         };
-        let sandbox = surroundings
+        let mut sandbox = surroundings
             .sandbox(&self.programs, &sandbox_room, &target, &self.slots, true)?
             .read(&place, "/doma/task")
             .set(VARIABLE, SOCKET)
@@ -191,6 +192,9 @@ impl Engine {
             )
             .network(options.network)
             .terminal();
+        if let Some(doma) = &self.programs.doma {
+            sandbox = sandbox.read(doma, format!("{PROGRAMS}/doma"));
+        }
         let mut command = options.command.clone();
         if command.is_empty() {
             let bash = which(Path::new("bash"), surroundings.path());
