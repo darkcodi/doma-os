@@ -181,6 +181,15 @@ in
   # Older apps talk to an X server. This one is a client of Doma's compositor.
   environment.systemPackages = [ pkgs.xwayland-satellite ];
 
+  # Opens apps such as htop in whichever terminal the owner has installed. Without any, it would do nothing and say
+  # nothing. Doma has a sentence for that, but only if this program isn't there.
+  xdg.terminal-exec.enable = true;
+  environment.extraSetup = ''
+    if ! grep --quiet --no-messages '^Categories=.*TerminalEmulator' $out/share/applications/*.desktop; then
+      rm -f $out/bin/xdg-terminal-exec
+    fi
+  '';
+
   # File dialogs, screen sharing, and whether the desktop is dark or light. The package has a portal once it is written.
   xdg.portal = lib.mkIf (builtins.pathExists ../../services/portal/data/doma.portal) {
     enable = true;

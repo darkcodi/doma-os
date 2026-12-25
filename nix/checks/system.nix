@@ -107,6 +107,9 @@ in
         machine.succeed(user + "systemctl --user cat doma-session.target doma-profile-service.service")
         machine.succeed(user + "systemctl --user start pipewire.service")
 
+    with subtest("Without a terminal, no program claims to open one"):
+        machine.fail("test -e /run/current-system/sw/bin/xdg-terminal-exec")
+
     session = "runuser -u amber -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "
 
     with subtest("Apps can store passwords, and signing in opens the place for them"):

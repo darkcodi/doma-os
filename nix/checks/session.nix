@@ -13,6 +13,7 @@
     {
       imports = [ vm ];
       doma.package = lib.mkForce desktop;
+      environment.systemPackages = [ pkgs.foot ];
       services.greetd.settings.default_session.command =
         lib.mkForce "${pkgs.greetd}/bin/agreety --cmd /run/current-system/sw/bin/bash";
     };
@@ -42,6 +43,10 @@
         assert check_password("amber") == (0, "granted")
         status, said = check_password("ember")
         assert status != 0 and said == "denied", said
+
+    with subtest("An app for a terminal finds the one that is installed"):
+        machine.succeed("test -x /run/current-system/sw/bin/xdg-terminal-exec")
+        assert "foot" in machine.succeed(as_owner("xdg-terminal-exec --print-cmd=' ' true"))
 
     machine.succeed("systemctl start user@1000.service")
 
