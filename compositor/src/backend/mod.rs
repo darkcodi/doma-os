@@ -7,8 +7,10 @@
 //! | Backend | Displays | Draws with |
 //! | --- | --- | --- |
 //! | [`headless`] | Any number, in memory | The processor |
-//! | [`nested`] | Windows on another desktop | |
-//! | [`drm`] | The real ones | |
+//! | [`nested`] | Windows on another desktop | The graphics card that desktop uses, or the processor |
+//! | [`drm`] | The real ones | The graphics card, or the processor where there is none |
+//!
+//! [`trial`] is the same for all of them: a new layout goes back by itself unless somebody confirms it.
 //!
 //! [`State::add_display`]: crate::state::State::add_display
 //! [`State::input`]: crate::state::State::input

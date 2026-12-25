@@ -26,6 +26,7 @@
 //! | [`windows`] | Between the two: tells `wm` what apps do, and apps what came of it |
 //! | [`seat`] | What a person does, and who gets it |
 //! | [`displays`], [`frame`] | Which displays there are, and when each of them draws |
+//! | [`backend`], [`input`] | Where pictures go, and where displays, keys and clicks come from |
 //! | [`scene`] | The one list of everything that shows, and how it becomes a picture |
 //! | [`cover`] | Hiding the session, for the lock screen |
 //! | [`decor`] | The seam for tabs and frames |
@@ -35,15 +36,15 @@
 //!
 //! # Where to plug in
 //!
-//! Four parts are still to be written. Each has files of its own, and the functions in them are called already. Their
-//! documentation says what goes there and which calls to use. **Nobody should have to edit another file**, except to add
-//! features to `Cargo.toml`. If something is missing in [`state`], [`scene`] or [`seat`], add a method there rather than reach
-//! around it.
+//! Each part has files of its own. **Nobody should have to edit another file** to add to one of them, except for features in
+//! `Cargo.toml`. If something is missing in [`state`], [`scene`] or [`seat`], add a method there rather than reach around it.
 //!
-//! **1. A window and real displays:** [`backend::nested`], [`backend::drm`], [`input`]. Implement
-//! [`Backend`](backend::Backend) and return it from `start`. Hand over displays with `state.add_display(output)`, draw what
-//! `state.elements(renderer, &View::of(output))` returns, and call `state.tick(…)` when it is on the screen. Turn events into
-//! [`Input`](seat::Input) and give them to `state.input(…)`. [`backend::headless`] is the example.
+//! **1. Displays and devices:** a [`Backend`](backend::Backend) hands over displays with `state.add_display(output)`, draws what
+//! `state.elements(renderer, &View::of(output))` returns, and calls `state.tick(…)` when it is on the screen. There are three:
+//! [`backend::headless`] in memory, [`backend::nested`] in windows of another desktop, and [`backend::drm`] on real displays,
+//! with a graphics card or without. [`input`] makes [`Input`](seat::Input) of what devices report. A layout goes through
+//! [`State::try_displays`](state::State::try_displays), which goes back by itself, or
+//! [`State::prefer_displays`](state::State::prefer_displays), which is for the one in the profile.
 //!
 //! **2. `doma screen`:** [`screen`] is written. It acts with `state.input(…)`, looks with `state.picture(…)`, `state.under(…)`
 //! and `state.windows.wm`, and runs at the end of every turn. Whatever a program has to say about itself comes in over
@@ -83,7 +84,8 @@
 //! assert_eq!(session.picture("HEADLESS-1").pixel(60, 70), Some(RED));
 //! ```
 //!
-//! Never test on the owner's desktop or displays. The nested mode is tested inside a headless compositor of our own.
+//! Never test on the owner's desktop or displays. The nested mode is tested inside a headless compositor of our own, and real
+//! displays in a virtual machine: `tests/vm/run.py` runs `tests/drm.rs` there.
 
 // The documentation is for people who work on this crate, and leads them to functions that nobody else can call.
 #![allow(rustdoc::private_intra_doc_links)]
