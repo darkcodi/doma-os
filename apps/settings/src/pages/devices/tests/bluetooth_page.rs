@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
-use doma_platform::bluetooth::Ask as Question;
-use doma_platform::bluetooth::Sort;
+use doma_platform::bluetooth::{Ask as Question, FakeDevice, Sort};
 
-use super::system::{Computer, device};
+use super::system::Computer;
 use crate::page::Page;
 use crate::pages::devices::Body;
 use crate::pages::devices::bluetooth::{Ask, Bluetooth, LOOK_FOR, Near};
@@ -64,10 +63,6 @@ async fn pairs_with_a_code_on_both_sides() {
     let mut bench = bench(&computer);
     act(&mut bench, Bluetooth::add);
     assert!(is_looking(&computer));
-    let mut phone = device("55", "Ana's phone", Sort::Phone, Some(71));
-    phone.ask = Some(Question::Same("493021".into()));
-    computer.bluetooth.device(phone);
-    bench.settle();
     assert_eq!(near(&bench).found[0].name, "Ana's phone");
     act(&mut bench, Bluetooth::pair);
     assert_eq!(near(&bench).text, "Does Ana's phone show the code 493 021?");
@@ -82,13 +77,9 @@ async fn a_no_leaves_the_device_alone() {
     let computer = Computer::new().await;
     let mut bench = bench(&computer);
     act(&mut bench, Bluetooth::add);
-    let mut phone = device("55", "Ana's phone", Sort::Phone, None);
-    phone.ask = Some(Question::Same("493021".into()));
-    computer.bluetooth.device(phone);
-    bench.settle();
     act(&mut bench, Bluetooth::pair);
     act(&mut bench, Bluetooth::no);
-    assert_eq!(near(&bench).found.len(), 1);
+    assert_eq!(near(&bench).found.len(), 2);
     assert_eq!(near(&bench).trouble, None);
     // It can be tried again at once, and then it works.
     act(&mut bench, Bluetooth::pair);
@@ -101,11 +92,20 @@ async fn a_wrong_code_is_said() {
     let computer = Computer::new().await;
     let mut bench = bench(&computer);
     act(&mut bench, Bluetooth::add);
-    let mut printer = device("55", "Old printer", Sort::Other, None);
-    printer.ask = Some(Question::TypeHere);
-    printer.code = "0000".into();
-    computer.bluetooth.device(printer);
+    computer.bluetooth.device(FakeDevice {
+        address: "55".into(),
+        name: "Old printer".into(),
+        sort: Sort::Other,
+        battery: None,
+        ask: Some(Question::TypeHere),
+        code: "0000".into(),
+    });
     bench.settle();
+    act(&mut bench, |page| {
+        // The new one is last.
+        page.select_near(2);
+        Vec::new()
+    });
     act(&mut bench, Bluetooth::pair);
     act(&mut bench, |page| {
         page.type_code("1234");
@@ -120,10 +120,6 @@ async fn leaving_the_page_stops_looking_and_pairing() {
     let computer = Computer::new().await;
     let mut bench = bench(&computer);
     act(&mut bench, Bluetooth::add);
-    let mut phone = device("55", "Ana's phone", Sort::Phone, None);
-    phone.ask = Some(Question::Same("493021".into()));
-    computer.bluetooth.device(phone);
-    bench.settle();
     act(&mut bench, Bluetooth::pair);
     bench.act(|frame, _| frame.close());
     bench.settle();
@@ -163,7 +159,7 @@ async fn remembers_when_a_device_was_there() {
     let mut bench = bench(&computer);
     act(&mut bench, |page| page.toggle());
     let saved = Page::save(bench.page::<BluetoothPage>());
-    assert_eq!(saved["last-seen"]["22"], "2026-12-24");
+    assert_eq!(saved["last-seen"]["AC:DE:48:00:00:02"], "2026-12-24");
     let mut again = BluetoothPage::new(Arc::new(computer.clone()));
     Page::restore(&mut again, &saved);
     assert_eq!(Page::save(&again), saved);

@@ -159,6 +159,8 @@ impl Page for WifiPage {
     fn hide(&mut self) {
         self.visible = false;
         self.watch = None;
+        // Out of sight, nobody follows the network. What was asked for still goes on.
+        self.network = None;
         self.model.leave();
     }
 
@@ -170,8 +172,8 @@ impl Page for WifiPage {
         match message {
             Msg::Ready(Ok(network)) => {
                 self.starting = false;
-                self.network = Some(network);
                 if self.visible {
+                    self.network = Some(network);
                     self.follow(cx);
                 }
             }
@@ -223,7 +225,7 @@ fn failure(error: Error) -> Failure {
 }
 
 /// `None` while there is no service that would know.
-fn seen(state: NetworkState) -> Option<Seen> {
+pub(super) fn seen(state: NetworkState) -> Option<Seen> {
     if !state.available {
         return None;
     }
@@ -234,11 +236,7 @@ fn seen(state: NetworkState) -> Option<Seen> {
         });
     };
     let networks = wifi.networks.into_iter().map(|network| Network {
-        // The part behind the kind of security is the name as the profile needs it: complete, and nothing replaced.
-        listed_as: ["password:", "open:", "login:"]
-            .iter()
-            .find_map(|kind| network.id.strip_prefix(kind))
-            .map(str::to_owned),
+        listed_as: network.exact_name().map(str::to_owned),
         id: network.id,
         name: network.name,
         bars: network.bars.unwrap_or(0),
@@ -252,10 +250,13 @@ fn seen(state: NetworkState) -> Option<Seen> {
         link: match network.link {
             network::Link::Off => Link::None,
             network::Link::Connecting => Link::Connecting,
-            network::Link::On => Link::Connected {
-                address: None,
-                speed: None,
-            },
+            network::Link::On => {
+                let details = network.details.unwrap_or_default();
+                Link::Connected {
+                    address: details.address.map(|address| address.to_string()),
+                    speed: details.mbits,
+                }
+            }
         },
     });
     Some(Seen {

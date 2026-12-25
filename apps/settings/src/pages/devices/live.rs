@@ -1,0 +1,121 @@
+//! The real computer behind the pages, or a pretended one on a virtual screen.
+
+use std::io::Write;
+use std::os::fd::AsFd;
+use std::sync::Arc;
+
+use doma_bus::ProfileProxy;
+use doma_platform::bluetooth::{BlueZ, Bluetooth};
+use doma_platform::network::{Network, NetworkManager};
+use doma_profile::Display;
+use tokio::sync::OnceCell;
+use zbus::Connection;
+use zeroize::Zeroizing;
+
+use super::rehearsal::Rehearsal;
+use super::screens::{Compositor, Screens};
+use super::system::System;
+use crate::service::{Answer, Fault, FaultKind};
+
+/// The computer that Settings runs on.
+#[derive(Clone, Default)]
+pub struct Live {
+    /// Opened when somebody first needs them.
+    session: Arc<OnceCell<Connection>>,
+    machine: Arc<OnceCell<Connection>>,
+    rehearsal: Option<Arc<Rehearsal>>,
+}
+
+impl Live {
+    /// A virtual screen never touches the radios of the computer it runs on. It gets networks and devices that exist only in
+    /// memory.
+    pub fn new() -> Live {
+        let on_a_screen = std::env::var_os("DOMA_SCREEN").is_some();
+        Live {
+            rehearsal: on_a_screen.then(Arc::default),
+            ..Live::default()
+        }
+    }
+
+    async fn machine(&self) -> Result<Connection, Fault> {
+        let machine = self.machine.get_or_try_init(Connection::system).await;
+        machine.cloned().map_err(|error| Fault {
+            kind: FaultKind::Gone,
+            text: format!("The parts of the system can't be reached: {error}."),
+        })
+    }
+
+    async fn profile(&self) -> Result<ProfileProxy<'static>, Fault> {
+        let session = self.session.get_or_try_init(Connection::session).await;
+        let session = session.map_err(|_| Fault::gone())?;
+        ProfileProxy::new(session).await.map_err(fault)
+    }
+}
+
+impl System for Live {
+    fn network(&self) -> Answer<Arc<dyn Network>> {
+        let live = self.clone();
+        Box::pin(async move {
+            if let Some(rehearsal) = &live.rehearsal {
+                return Ok(rehearsal.network().await as Arc<dyn Network>);
+            }
+            let machine = live.machine().await?;
+            Ok(Arc::new(NetworkManager::start(&machine).await) as Arc<dyn Network>)
+        })
+    }
+
+    fn bluetooth(&self) -> Answer<Arc<dyn Bluetooth>> {
+        let live = self.clone();
+        Box::pin(async move {
+            if let Some(rehearsal) = &live.rehearsal {
+                return Ok(rehearsal.bluetooth().await as Arc<dyn Bluetooth>);
+            }
+            let machine = live.machine().await?;
+            Ok(Arc::new(BlueZ::start(&machine).await) as Arc<dyn Bluetooth>)
+        })
+    }
+
+    fn screens(&self) -> Answer<Arc<dyn Screens>> {
+        Box::pin(async { Compositor::connect() })
+    }
+
+    fn put_password(&self, name: String, password: Zeroizing<String>) -> Answer<()> {
+        let live = self.clone();
+        Box::pin(async move {
+            let profile = live.profile().await?;
+            // It travels in a pipe, so that nobody who listens on the bus sees it. A pipe holds far more than the longest
+            // password there is, so writing doesn't wait for a reader.
+            let pipe = std::io::pipe().and_then(|(read, mut write)| {
+                write.write_all(password.as_bytes())?;
+                Ok(read)
+            });
+            let read = pipe.map_err(|error| {
+                Fault::new(format!("The password can't be handed over: {error}."))
+            })?;
+            let secret = profile.set_secret(&name, read.as_fd().into()).await;
+            secret.map_err(fault)
+        })
+    }
+
+    fn saved_displays(&self) -> Answer<Vec<Display>> {
+        let live = self.clone();
+        Box::pin(async move {
+            let displays = live.profile().await?.displays().await.map_err(fault)?;
+            serde_json::from_str(&displays).map_err(|_| {
+                Fault::new("The profile service gave an answer that Settings can't read.")
+            })
+        })
+    }
+}
+
+fn fault(error: zbus::Error) -> Fault {
+    match error {
+        // What the profile service says is meant for the owner. What the bus says isn't.
+        zbus::Error::MethodError(name, Some(text), _)
+            if name.starts_with("os.doma.Error.") && !text.trim().is_empty() =>
+        {
+            Fault::new(text)
+        }
+        _ => Fault::gone(),
+    }
+}

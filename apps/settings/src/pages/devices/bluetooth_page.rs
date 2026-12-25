@@ -187,6 +187,7 @@ impl Page for BluetoothPage {
         self.model.leave();
         self.looking = None;
         self.pairing = None;
+        self.bluetooth = None;
     }
 
     fn message(&mut self, message: Msg, _: &Desk, cx: &mut Cx<Msg>) {
@@ -194,11 +195,10 @@ impl Page for BluetoothPage {
             Msg::Ready(ready) => {
                 self.starting = false;
                 match ready {
+                    Ok(_) if !self.visible => {}
                     Ok(bluetooth) => {
                         self.bluetooth = Some(bluetooth);
-                        if self.visible {
-                            self.follow(cx);
-                        }
+                        self.follow(cx);
                     }
                     Err(fault) => self.model.gone(fault.text),
                 }

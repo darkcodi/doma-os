@@ -28,6 +28,10 @@ pub trait Screens: Send + Sync {
     fn go_back(&self) -> Answer<()>;
 }
 
+/// Not `settings`, which is the connection of the window with its controls.
+const APP: &str = "settings-displays";
+const BUILD: &str = env!("CARGO_PKG_VERSION");
+
 type Question = Box<dyn FnOnce(u64) -> ToCompositor + Send>;
 type Reply = oneshot::Sender<Result<(), Fault>>;
 
@@ -38,11 +42,24 @@ pub struct Compositor {
 }
 
 impl Compositor {
-    /// Connects on a tokio runtime, which then does the rest.
-    pub fn connect(socket: &Path) -> Result<Arc<dyn Screens>, Fault> {
-        // Not as `settings`, which is the connection of the window with its controls.
-        let mut client = Client::connect_to(socket, "settings-displays", env!("CARGO_PKG_VERSION"))
-            .map_err(|_| gone())?;
+    /// Connects to the desktop that Settings runs in.
+    pub fn connect() -> Result<Arc<dyn Screens>, Fault> {
+        match Client::connect(APP, BUILD) {
+            Ok(Some(client)) => Compositor::start(client),
+            Ok(None) => Err(Fault::new(
+                "Settings runs on another desktop, which looks after the screens itself.",
+            )),
+            Err(_) => Err(gone()),
+        }
+    }
+
+    /// The same with a socket of your choice.
+    pub fn connect_to(socket: &Path) -> Result<Arc<dyn Screens>, Fault> {
+        Compositor::start(Client::connect_to(socket, APP, BUILD).map_err(|_| gone())?)
+    }
+
+    /// Needs a tokio runtime, which then does the rest.
+    fn start(mut client: Client) -> Result<Arc<dyn Screens>, Fault> {
         client.send(&ToCompositor::Watch {
             what: vec![Topic::Displays],
         });

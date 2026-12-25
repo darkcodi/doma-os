@@ -12,6 +12,8 @@ pub mod bluetooth;
 pub mod bluetooth_page;
 pub mod displays;
 pub mod displays_page;
+pub mod live;
+mod rehearsal;
 mod request;
 pub mod screens;
 pub mod system;

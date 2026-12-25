@@ -57,6 +57,24 @@ async fn shows_the_networks_and_looks_for_more() {
 }
 
 #[tokio::test]
+async fn says_the_address_and_the_speed() {
+    use crate::pages::devices::wifi_page::seen;
+    use doma_platform::network::{Details, Network as _};
+    let computer = Computer::new().await;
+    let mut state = computer.network.state().borrow().clone();
+    let networks = &mut state.wifi.as_mut().expect("Wi-Fi").networks;
+    networks[0].details = Some(Details {
+        address: Some([192, 168, 1, 24].into()),
+        mbits: Some(866),
+    });
+    let mut wifi = Wifi::new(Default::default());
+    wifi.seen(seen(state).expect("a service"));
+    let facts = wifi.details().expect("details").facts;
+    assert_eq!(facts[0], ("Address", "192.168.1.24".into()));
+    assert_eq!(facts[1], ("Speed", "866 Mbit/s".into()));
+}
+
+#[tokio::test]
 async fn connects_late_and_with_the_wrong_password_first() {
     let computer = Computer::new().await;
     let mut bench = bench(&computer).await;
@@ -80,7 +98,7 @@ async fn connects_late_and_with_the_wrong_password_first() {
     );
     assert!(details.password);
     act(&mut bench, |wifi| {
-        wifi.type_password(Password::new("no idea at all"));
+        wifi.type_password(Password::new("the neighbour's own"));
         wifi.connect()
     });
     bench.settle();
