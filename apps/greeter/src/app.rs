@@ -3,7 +3,7 @@
 use crate::greetd::Greetd;
 use crate::greeter::{Do, Greeter, Leave, session};
 use crate::power;
-use doma_desktop::ToCompositor;
+use doma_desktop::{ToCompositor, ToProgram, Topic};
 use doma_lock::app::{Painted, Walls, paint, pixels};
 use doma_lock::card::{Attempt, PATIENCE};
 use doma_lock::clock::{Clock, until_next_minute};
@@ -36,6 +36,9 @@ const WORDS: Words = Words {
     submit_id: "sign-in",
 };
 
+/// The key of the window on the only display.
+const MAIN: &str = "greeter";
+
 /// Exists once the greeter shows. The boot isn't counted as a good one before.
 const READY: &str = "/run/doma-greeter/ready";
 
@@ -60,8 +63,13 @@ impl Start {
         let known = Known::read(&folder);
         let system = System::here();
         let accounts = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+        // On a virtual screen nobody has an account of their own. There, the file alone says who does.
+        let people = match std::env::var_os("DOMA_SCREEN") {
+            Some(_) if !known.users.is_empty() => known.everybody(),
+            _ => known.people(&system, &accounts),
+        };
         Start {
-            people: known.people(&system, &accounts),
+            people,
             computer: computer(None, &system),
             version: match &system.build {
                 Some(build) => format!("Doma {build}"),
@@ -101,6 +109,8 @@ pub struct GreeterScreen {
     sender: Sender<Msg>,
     /// The keyboard layout in use, as the last view saw it.
     layout: Cell<u32>,
+    /// The displays that are on, the one to sign in at first.
+    displays: Vec<String>,
     ready: Option<PathBuf>,
 }
 
@@ -115,9 +125,13 @@ impl GreeterScreen {
             walls: RefCell::default(),
             sender: cx.sender(),
             layout: Cell::new(0),
+            displays: Vec::new(),
             ready: start.ready,
         };
         screen.look_at_the_clock(cx);
+        cx.desktop(ToCompositor::Watch {
+            what: vec![Topic::Displays],
+        });
         if start.hears_sleep {
             cx.listen(|tell| sleep::listen(move |sleep| tell.send(Msg::Sleep(sleep))));
         }
@@ -194,17 +208,39 @@ impl App for GreeterScreen {
     type Msg = Msg;
 
     fn windows(&self) -> Vec<WindowSpec> {
-        let bar = Bar {
-            name: INFO.id.into(),
-            layer: Layer::Overlay,
-            sides: [true; 4],
-            keyboard: BarKeyboard::Exclusive,
-            ..Bar::default()
+        let bar = |key: String, display: Option<String>, keyboard| {
+            let bar = Bar {
+                name: INFO.id.into(),
+                layer: Layer::Overlay,
+                sides: [true; 4],
+                keyboard,
+                display,
+                ..Bar::default()
+            };
+            WindowSpec::bar(key, bar, Extent::Fixed(0.0, 0.0))
         };
-        vec![WindowSpec::bar(INFO.id, bar, Extent::Fixed(0.0, 0.0))]
+        // Nearly always there is one display, and then nobody has to know its name.
+        if self.displays.len() < 2 {
+            return vec![bar(MAIN.into(), None, BarKeyboard::Exclusive)];
+        }
+        let displays = self.displays.iter().enumerate();
+        displays
+            .map(|(index, name)| {
+                // The keyboard is where somebody can sign in.
+                let keyboard = match index {
+                    0 => BarKeyboard::Exclusive,
+                    _ => BarKeyboard::None,
+                };
+                bar(format!("{MAIN}@{name}"), Some(name.clone()), keyboard)
+            })
+            .collect()
     }
 
-    fn view(&self, _: &str, cx: &ViewCx) -> View {
+    fn view(&self, window: &str, cx: &ViewCx) -> View {
+        let is_main = match (window.split_once('@'), self.displays.first()) {
+            (Some((_, display)), Some(first)) => display == first,
+            _ => true,
+        };
         let greeter = &self.greeter;
         let size = pixels(cx);
         let wallpaper = self.walls.borrow_mut().get(size, || {
@@ -213,7 +249,7 @@ impl App for GreeterScreen {
                 sender.send(Msg::Painted(painted));
             });
         });
-        let window = Window {
+        let card = Window {
             words: WORDS,
             who: self.who(),
             card: &greeter.card,
@@ -228,7 +264,7 @@ impl App for GreeterScreen {
             words: WORDS,
             wallpaper,
             clock: self.clock.clone(),
-            window: window.view(cx),
+            window: is_main.then(|| card.view(cx)),
             remark: greeter.version.clone(),
             corner: layout
                 .into_iter()
@@ -236,6 +272,7 @@ impl App for GreeterScreen {
                     leave("greeter.restart", "Restart"),
                     leave("greeter.shut-down", "Shut down"),
                 ])
+                .filter(|_| is_main)
                 .collect(),
         }
         .view(cx)
@@ -292,6 +329,15 @@ impl App for GreeterScreen {
             _ => vec![],
         };
         self.follow(next, cx);
+    }
+
+    fn desktop(&mut self, line: &ToProgram, _: &mut Cx<Msg>) {
+        if let ToProgram::Displays { list, .. } = line {
+            let mut on: Vec<_> = list.iter().filter(|display| display.on).collect();
+            // From the left, as they stand on the desk. The owner's layout isn't known before they have signed in.
+            on.sort_by_key(|display| (display.x, display.y));
+            self.displays = on.iter().map(|display| display.name.clone()).collect();
+        }
     }
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {

@@ -176,6 +176,30 @@ fn a_computer_that_knows_nobody_asks_for_the_name() {
 }
 
 #[test]
+fn every_display_is_covered_and_one_has_the_field() {
+    let mut screen = Screen::new();
+    let line = serde_json::json!({"type": "displays", "list": [
+        {"name": "Side", "x": 1440, "y": 0, "width": 1920, "height": 1200, "refresh": 60000},
+        {"name": "Studio", "x": 0, "y": 0, "width": 1440, "height": 900, "refresh": 60000},
+        {"name": "Off", "on": false, "x": 0, "y": 0, "width": 1, "height": 1, "refresh": 60000},
+    ]});
+    screen
+        .app
+        .from_desktop(&serde_json::from_value(line).unwrap());
+    let keys: Vec<String> = screen
+        .app
+        .windows()
+        .iter()
+        .map(|spec| spec.key.clone())
+        .collect();
+    assert_eq!(keys, ["greeter@Studio", "greeter@Side"]);
+    let tree = |window| serde_json::to_string(&screen.app.tree_of(window)).unwrap();
+    assert!(tree("greeter@Studio").contains("greeter.password"));
+    assert!(!tree("greeter@Side").contains("greeter.password"));
+    assert!(tree("greeter@Side").contains("greeter.clock"));
+}
+
+#[test]
 fn the_layout_button_goes_on_to_the_next_one() {
     let mut screen = Screen::with(&["Ana"], "us,de");
     screen.app.click("greeter.keyboard");

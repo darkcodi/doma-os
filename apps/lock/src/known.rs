@@ -83,6 +83,14 @@ impl Known {
         is_file.then_some(path)
     }
 
+    /// Everyone in the file, whether they have an account or not.
+    pub fn everybody(&self) -> Vec<Person> {
+        let people = self.users.iter();
+        people
+            .map(|user| Person::new(&user.name, user.full_name.as_deref()))
+            .collect()
+    }
+
     /// Everyone who can sign in here, the ones Doma knows about first. `accounts` is the text of `/etc/passwd`.
     ///
     /// Names that no longer have an account are left out. Otherwise a file from before a change could keep everybody out.

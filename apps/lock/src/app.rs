@@ -146,6 +146,8 @@ pub struct LockScreen {
     sender: Sender<Msg>,
     /// The keyboard layout in use, as the last view saw it.
     layout: Cell<u32>,
+    /// The window that has the keyboard, or had it last. There is one for each display.
+    active: Option<String>,
     open: bool,
 }
 
@@ -161,6 +163,7 @@ impl LockScreen {
             check: None,
             sender: cx.sender(),
             layout: Cell::new(0),
+            active: None,
             open: false,
         };
         screen.look_at_the_clock(cx);
@@ -228,7 +231,9 @@ impl App for LockScreen {
         vec![window]
     }
 
-    fn view(&self, _: &str, cx: &ViewCx) -> View {
+    fn view(&self, window: &str, cx: &ViewCx) -> View {
+        // Until a display has got the keyboard, any of them could.
+        let has_keyboard = self.active.as_deref().is_none_or(|active| active == window);
         let card = &self.lock.card;
         self.layout.set(cx.keyboard_layout());
         let size = pixels(cx);
@@ -239,7 +244,7 @@ impl App for LockScreen {
             });
         });
         let person = &self.lock.person.name;
-        let window = Window {
+        let card = Window {
             words: WORDS,
             who: vec![who(WORDS.id("who"), person, self.lock.computer.as_deref())],
             card,
@@ -251,10 +256,11 @@ impl App for LockScreen {
             words: WORDS,
             wallpaper,
             clock: self.clock.clone(),
-            window: window.view(cx),
+            window: has_keyboard.then(|| card.view(cx)),
             remark: "Your windows are still open".into(),
             corner: layout_button(WORDS, &self.lock.layouts.using(self.layout.get()))
                 .into_iter()
+                .filter(|_| has_keyboard)
                 .collect(),
         }
         .view(cx)
@@ -262,6 +268,7 @@ impl App for LockScreen {
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         match (event.id.as_str(), event.what) {
+            ("", What::Active(true)) => self.active = Some(event.window),
             (_, What::Cancel) => {
                 let next = self.lock.cancel();
                 self.follow(next, cx);

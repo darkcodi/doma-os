@@ -38,8 +38,8 @@ pub struct Cover {
     /// `None` until it is drawn.
     pub wallpaper: Option<Arc<Picture>>,
     pub clock: Clock,
-    /// The window in the middle.
-    pub window: View,
+    /// The window in the middle. Only on the display that has the keyboard, or it would seem to be on all of them.
+    pub window: Option<View>,
     /// At the lower left: `Your windows are still open`.
     pub remark: String,
     /// At the lower right.
@@ -63,7 +63,9 @@ impl Cover {
         ])
         .align(Align::Center)
         .pinned(0, (top - cover.clock_above).max(0.0), 0, Len::Auto);
-        let window = self.window.width(own_width).at(left, window_top);
+        let window = self
+            .window
+            .map(|window| window.width(own_width).at(left, window_top));
         let remark = on_wallpaper(words.id("remark"), self.remark, Type::Body).pinned(
             cover.who[0],
             Len::Auto,
@@ -77,14 +79,9 @@ impl Cover {
         let backdrop = Backdrop {
             picture: self.wallpaper,
         };
-        stack([
-            View::of("", Kit::Image, backdrop).pinned(0, 0, 0, 0),
-            clock,
-            remark,
-            corner,
-            window,
-        ])
-        .size(Len::Part(1.0), Len::Part(1.0))
+        let backdrop = View::of("", Kit::Image, backdrop).pinned(0, 0, 0, 0);
+        stack([backdrop, clock, remark, corner].into_iter().chain(window))
+            .size(Len::Part(1.0), Len::Part(1.0))
     }
 }
 

@@ -91,8 +91,10 @@ fn typing_and_return_is_all_it_takes() {
     assert_eq!(screen.app.node("lock.clock").name, "14:05");
     assert_eq!(screen.app.node("lock.date").name, "Thursday, 24 December");
     assert!(screen.app.node("lock.password").focused);
-    screen.enter("amber");
+    screen.enter("late");
     assert_eq!(screen.message(), CHECKING);
+    screen.until(WRONG);
+    screen.enter("amber");
     screen
         .app
         .wait_until("the session opens", |app| app.windows().is_empty());
@@ -219,7 +221,19 @@ fn every_display_is_covered() {
     let mut screen = Screen::new();
     screen.app.set_displays(&["HEADLESS-1", "HEADLESS-2"]);
     assert_eq!(screen.app.windows().len(), 2);
-    screen.enter("amber");
+    let has = |screen: &Screen, window: &str, id: &str| {
+        let tree = serde_json::to_string(&screen.app.tree_of(window)).unwrap();
+        tree.contains(id)
+    };
+    let other = "lock@HEADLESS-2";
+    screen.app.activate_window(WINDOW);
+    assert!(has(&screen, WINDOW, "lock.password") && !has(&screen, other, "lock.password"));
+    assert!(has(&screen, other, "lock.clock"));
+    // The window follows the keyboard, with what was typed.
+    screen.app.type_text("amb");
+    screen.app.activate_window(other);
+    assert!(has(&screen, other, "lock.password") && !has(&screen, WINDOW, "lock.password"));
+    screen.enter("er");
     screen
         .app
         .wait_until("the session opens", |app| app.windows().is_empty());
