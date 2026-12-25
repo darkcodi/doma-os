@@ -345,8 +345,13 @@ impl State {
             }
             ToCompositor::ShowWorkspace { workspace } => {
                 let there = workspace.checked_sub(1).ok_or(wm::Refusal::NoWorkspace);
-                if let Err(refusal) = there.and_then(|workspace| self.go_to_workspace(workspace)) {
-                    tracing::debug!("{refusal}");
+                match there.and_then(|workspace| self.go_to_workspace(workspace)) {
+                    Ok(()) => {
+                        // The Deskbar has the keyboard after a click on its workspaces. The next key is for the window there.
+                        self.focused_layer = None;
+                        self.layout_changed();
+                    }
+                    Err(refusal) => tracing::debug!("{refusal}"),
                 }
             }
             ToCompositor::SetLayout { layout } => self.set_layout(layout),

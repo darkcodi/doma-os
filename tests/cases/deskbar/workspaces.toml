@@ -44,3 +44,10 @@ do = "wait"
 target = { window = "deskbar", id = "deskbar.window.0" }
 until = { value = "front" }
 timeout-ms = 10000
+
+# The next key is for the window, although the Deskbar was clicked.
+[[expect]]
+do = "wait"
+target = { window = "files", id = "files.list" }
+until = { focused = true }
+timeout-ms = 10000
