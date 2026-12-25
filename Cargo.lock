@@ -939,6 +939,7 @@ dependencies = [
  "bitflags",
  "calloop",
  "clap",
+ "doma-app-proxy",
  "doma-desktop",
  "doma-look",
  "doma-profile",

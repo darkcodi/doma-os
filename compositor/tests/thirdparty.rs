@@ -8,7 +8,7 @@ use std::{
         fd::{AsFd, OwnedFd},
         unix::net::UnixListener,
     },
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -19,7 +19,7 @@ use common::{
 };
 use doma_compositor::{
     notice::Notice,
-    options::Options,
+    options::{Listen, Options},
     picture::Picture,
     seat::{Input, LEFT},
     thirdparty::{capture::identifier, tablet::Pen},
@@ -1229,6 +1229,109 @@ mod real {
             assert!(Instant::now() < deadline, "it doesn't move");
             session.quiet(Duration::from_millis(20));
         }
+    }
+
+    /// Everything of a session that stays while the desktop is replaced: the sockets, and the app proxy.
+    struct Stays {
+        folder: tempfile::TempDir,
+        direct: UnixListener,
+    }
+
+    impl Stays {
+        fn new() -> Stays {
+            let folder = tempfile::tempdir().unwrap();
+            let doma = folder.path().join("doma");
+            std::fs::create_dir(&doma).unwrap();
+            let direct = UnixListener::bind(doma.join("wayland-direct")).unwrap();
+            direct.set_nonblocking(true).unwrap();
+            let apps = UnixListener::bind(folder.path().join("wayland-doma-0")).unwrap();
+            apps.set_nonblocking(true).unwrap();
+            // It serves apps until the test program ends.
+            std::thread::spawn(move || {
+                let proxy = doma_app_proxy::proxy::Proxy::new(apps, doma.join("wayland-direct"));
+                proxy.unwrap().run()
+            });
+            Stays { folder, direct }
+        }
+
+        fn desktop(&self) -> (Session, String) {
+            let session = Session::with(&["640x480"], |options: &mut Options| {
+                options.satellite = Some("/usr/bin/xwayland-satellite".into());
+                options.wayland = Listen::Given(self.direct.try_clone().unwrap().into());
+            });
+            let x11 = session.call(|state| doma_compositor::thirdparty::x11_display(state));
+            (session, x11.expect("a display for X11"))
+        }
+
+        fn note(&self) -> PathBuf {
+            self.folder.path().join("doma/x11.json")
+        }
+    }
+
+    impl Drop for Stays {
+        fn drop(&mut self) {
+            // The X server outlives the last desktop, and here nobody ends the session.
+            let note = std::fs::read(self.note()).unwrap_or_default();
+            let note = serde_json::from_slice::<serde_json::Value>(&note).unwrap_or_default();
+            let pid = note["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
+            if let Some(pid) = pid.and_then(rustix::process::Pid::from_raw) {
+                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+                let number = &note["display"];
+                let _ = std::fs::remove_file(format!("/tmp/.X{number}-lock"));
+                let _ = std::fs::remove_file(format!("/tmp/.X11-unix/X{number}"));
+            }
+        }
+    }
+
+    #[test]
+    fn x11_apps_stay_open_when_the_desktop_is_replaced() {
+        if !is_there("xwayland-satellite") || !is_there("glxgears") {
+            return;
+        }
+        let stays = Stays::new();
+        let (session, display) = stays.desktop();
+        let mut gears = Ends(
+            program(&session, "glxgears")
+                .env("DISPLAY", &display)
+                .spawn()
+                .unwrap(),
+        );
+        opened(&session);
+        drop(session);
+
+        let (session, again) = stays.desktop();
+        assert_eq!(again, display, "open apps look for their server there");
+        let runs = |session: &Session| {
+            session.call(|state| doma_compositor::thirdparty::x11_is_running(state))
+        };
+        assert!(runs(&session), "it is the one from before");
+        let id = opened(&session);
+        let title = session.call(move |state| state.windows.info(id).unwrap().title.to_string());
+        assert_eq!(title, "glxgears");
+        assert!(gears.0.try_wait().unwrap().is_none());
+
+        // Its end is noticed, and the next app gets a new one.
+        let note = std::fs::read(stays.note()).unwrap();
+        let note: serde_json::Value = serde_json::from_slice(&note).unwrap();
+        let pid = rustix::process::Pid::from_raw(note["pid"].as_i64().unwrap() as i32).unwrap();
+        rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
+        session.until("its window closes", |notice| {
+            *notice == Notice::WindowClosed(id)
+        });
+        let deadline = Instant::now() + PATIENCE;
+        while runs(&session) {
+            assert!(Instant::now() < deadline, "nobody noticed");
+            session.quiet(Duration::from_millis(5));
+        }
+        assert!(!stays.note().exists());
+        let _gears = Ends(
+            program(&session, "glxgears")
+                .env("DISPLAY", &display)
+                .spawn()
+                .unwrap(),
+        );
+        opened(&session);
+        assert!(runs(&session) && stays.note().exists());
     }
 
     #[test]
