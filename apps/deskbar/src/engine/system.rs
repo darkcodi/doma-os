@@ -29,12 +29,12 @@ impl System {
     pub async fn real() -> zbus::Result<System> {
         let bus = zbus::Connection::system().await?;
         // One that is slow doesn't make the others wait.
-        let (network, bluetooth, sound, power, region) = tokio::join!(
+        let region = SystemRegion::start(&bus);
+        let (network, bluetooth, sound, power) = tokio::join!(
             NetworkManager::start(&bus),
             BlueZ::start(&bus),
             PipeWire::start(),
             UPower::start(&bus),
-            SystemRegion::start(&bus),
         );
         Ok(System {
             network: Arc::new(network),

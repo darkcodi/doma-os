@@ -1,0 +1,799 @@
+//! The Deskbar with its window, but without a compositor: real clicks and keys, and pictures. Everything outside is the test.
+
+use doma_bus::types::{
+    Job, JobState, Missed, Pending, PendingState, Reach, Status, Uncommitted, Version,
+};
+use doma_deskbar::app::{APP, Bar, Msg};
+use doma_deskbar::model::apps::{App as Installed, Catalog, Icon};
+use doma_deskbar::model::tray::*;
+use doma_deskbar::model::{How, ItemUse, News, Order, Refusal, Reply, Sent, WindowUse};
+use doma_desktop::{ToCompositor, ToProgram, WindowAction};
+use doma_profile::{Activation, Difference, Display};
+use doma_screens::protocol::{Rect, Window};
+use doma_toolkit::{Harness, Sender};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+struct Desk {
+    app: Harness<Bar>,
+    sent: Rc<RefCell<Vec<Sent>>>,
+    outside: Rc<RefCell<Option<Sender<Msg>>>>,
+    /// The tray icons that the app asked for when it began.
+    before: Rc<RefCell<Vec<String>>>,
+}
+
+fn catalog() -> Catalog {
+    let app = |id: &str, name: &str| Installed {
+        id: id.into(),
+        name: name.into(),
+        icon: Icon::look(id),
+        class: None,
+        hidden: false,
+    };
+    Catalog::new(vec![
+        app("firefox", "Firefox"),
+        app("terminal", "Terminal"),
+        app("editor", "Text Editor"),
+        Installed {
+            hidden: true,
+            ..app("viewer", "Viewer")
+        },
+    ])
+}
+
+fn window(id: u64, app: &str, title: &str, area: (f64, f64, f64, f64)) -> Window {
+    Window {
+        id,
+        app: app.into(),
+        title: title.into(),
+        bounds: Rect {
+            x: area.0,
+            y: area.1,
+            width: area.2,
+            height: area.3,
+        },
+        tab: Rect::default(),
+        active: false,
+        visible: true,
+        workspace: 1,
+        stack: None,
+        pid: None,
+        has_tree: false,
+        parent: None,
+        minimized: false,
+        attention: false,
+    }
+}
+
+/// The windows in the scene `desktop` of the design.
+fn windows() -> Vec<Window> {
+    let stacked = |window: Window, tab: f64| Window {
+        stack: Some(1),
+        tab: Rect {
+            x: tab,
+            ..Rect::default()
+        },
+        ..window
+    };
+    let editor = (118.0, 530.0, 526.0, 340.0);
+    vec![
+        window(
+            1,
+            "firefox",
+            "The Harbor Museum",
+            (440.0, 44.0, 724.0, 520.0),
+        ),
+        window(2, "files", "Home", (36.0, 104.0, 616.0, 384.0)),
+        window(3, "viewer", "harbor.jpg", (696.0, 606.0, 356.0, 268.0)),
+        Window {
+            active: true,
+            ..stacked(window(4, "editor", "script.txt", editor), 118.0)
+        },
+        stacked(window(5, "terminal", "Terminal", editor), 224.0),
+        stacked(window(6, "editor", "studio-notes.txt", editor), 328.0),
+    ]
+}
+
+impl Desk {
+    fn empty() -> Desk {
+        let sent: Rc<RefCell<Vec<Sent>>> = Rc::default();
+        let outside: Rc<RefCell<Option<Sender<Msg>>>> = Rc::default();
+        let before: Rc<RefCell<Vec<String>>> = Rc::default();
+        let app = {
+            let (sent, outside, before) = (sent.clone(), outside.clone(), before.clone());
+            Harness::new(APP, move |start, cx| {
+                let (sent, outside, before) = (sent.clone(), outside.clone(), before.clone());
+                Bar::new(&start, cx, move |items, cx| {
+                    *before.borrow_mut() = items;
+                    *outside.borrow_mut() = Some(cx.sender());
+                    Box::new(move |order| sent.borrow_mut().push(order))
+                })
+            })
+        };
+        Desk {
+            app,
+            sent,
+            outside,
+            before,
+        }
+    }
+
+    /// The scene `desktop` of the design.
+    fn new() -> Desk {
+        let mut desk = Desk::empty();
+        desk.hear(News::Time(
+            "2026-12-24T14:05:00+01:00[Europe/Berlin]".parse().unwrap(),
+        ));
+        desk.hear(News::Apps(catalog()));
+        desk.hear(News::Status(Box::default()));
+        desk.hear(News::Night(Night::Warm));
+        let network = |name: &str, used, ready| Wireless {
+            id: name.into(),
+            name: name.into(),
+            used,
+            ready,
+            bars: 3,
+        };
+        desk.hear(News::Network(Some(Network {
+            wired: false,
+            wifi: Some(Wifi {
+                on: true,
+                networks: vec![
+                    network("Atelier", Use::Yes, true),
+                    network("Atelier Guests", Use::No, false),
+                    network("Harbor Cafe", Use::No, true),
+                ],
+            }),
+        })));
+        let device = |name: &str, used| Device {
+            id: name.into(),
+            name: name.into(),
+            used,
+            battery: None,
+        };
+        desk.hear(News::Bluetooth(Some(Bluetooth {
+            on: true,
+            devices: vec![
+                device("Studio speaker", Use::Yes),
+                device("Desk keyboard", Use::Yes),
+                device("Gamepad", Use::No),
+            ],
+        })));
+        let output = |name: &str, chosen| Output {
+            id: name.into(),
+            name: name.into(),
+            chosen,
+        };
+        desk.hear(News::Sound(Some(Sound {
+            volume: 62,
+            muted: false,
+            outputs: vec![
+                output("Studio speaker", true),
+                output("Built-in sound", false),
+            ],
+        })));
+        desk.says(ToProgram::Displays {
+            list: vec![Display {
+                name: "one".into(),
+                on: true,
+                x: 0,
+                y: 0,
+                width: 1440,
+                height: 900,
+                refresh: 60_000,
+                scale: 1.0,
+                rotation: 0,
+            }],
+            unconfirmed: false,
+            seconds: None,
+            screens: vec![],
+        });
+        desk.says(ToProgram::Workspaces {
+            current: 1,
+            count: 4,
+        });
+        desk.says(ToProgram::Windows { list: windows() });
+        desk
+    }
+
+    fn hear(&mut self, news: News) {
+        self.outside
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .send(Msg::News(news));
+        self.app.settle();
+    }
+
+    fn says(&mut self, line: ToProgram) {
+        self.app.from_desktop(&line);
+        self.app.settle();
+    }
+
+    /// The orders since the last time.
+    fn orders(&mut self) -> Vec<Order> {
+        self.sent
+            .take()
+            .into_iter()
+            .map(|sent| sent.order)
+            .collect()
+    }
+
+    fn answer(&mut self, result: Result<Reply, Refusal>) {
+        let ticket = self.sent.borrow().last().expect("an order").ticket;
+        self.sent.borrow_mut().clear();
+        self.hear(News::Answer(ticket, result));
+    }
+
+    /// Finds controls in the bar again, and not in what is open below it.
+    fn on_the_bar(&mut self) {
+        self.app.activate_window("deskbar");
+    }
+
+    fn save(&mut self, name: &str) {
+        if let Some(folder) = std::env::var_os("DESKBAR_PICTURES") {
+            let folder = std::path::PathBuf::from(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            self.app
+                .save_picture(folder.join(format!("{name}.png")))
+                .unwrap();
+        }
+    }
+}
+
+#[test]
+fn it_looks_like_the_design() {
+    let mut desk = Desk::new();
+    desk.save("desktop");
+    let names: Vec<String> = (0..6)
+        .map(|n| desk.app.node(&format!("deskbar.window.{n}")).name)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "The Harbor Museum",
+            "Home",
+            "harbor.jpg",
+            "script.txt",
+            "studio-notes.txt",
+            "Terminal"
+        ]
+    );
+    assert_eq!(desk.app.node("deskbar.clock").name, "14:05");
+    assert_eq!(desk.app.node("deskbar.changes").name, "No changes");
+    assert_eq!(desk.app.size_of("deskbar").0, 164.0);
+}
+
+fn difference(key: &str, text: &str) -> Difference {
+    Difference {
+        key: key.into(),
+        text: text.into(),
+        activation: Activation::Rebuild,
+        sensitive: false,
+        computers: vec![],
+    }
+}
+
+fn changes(count: usize) -> Status {
+    Status {
+        uncommitted: (0..count)
+            .map(|n| Uncommitted {
+                id: n.to_string(),
+                difference: difference("x", "x"),
+                files: vec![],
+            })
+            .collect(),
+        ..Status::default()
+    }
+}
+
+fn blender(state: PendingState) -> Vec<Pending> {
+    vec![Pending {
+        difference: difference("software.apps.blender", "Blender installed"),
+        state,
+        snapshot: None,
+        error: None,
+        log: None,
+    }]
+}
+
+fn job(percent: u8) -> Job {
+    Job {
+        id: "job-1".into(),
+        kind: "build".into(),
+        state: JobState::Running,
+        text: "Building Blender".into(),
+        percent: Some(percent),
+        error: None,
+        code: None,
+        result: None,
+    }
+}
+
+#[test]
+fn the_part_about_changes_says_what_matters() {
+    let mut desk = Desk::empty();
+    desk.hear(News::Apps(catalog()));
+    desk.save("changes-loading");
+    assert_eq!(desk.app.node("deskbar.changes").name, "Your changes");
+    desk.hear(News::ProfileGone);
+    desk.save("changes-unavailable");
+
+    let mut status = changes(1);
+    status.pending = blender(PendingState::Building);
+    desk.hear(News::Status(Box::new(status.clone())));
+    desk.hear(News::Job(Box::new(job(40))));
+    desk.save("changes-building");
+    assert_eq!(desk.app.node("deskbar.changes").name, "1 change");
+    assert_eq!(
+        desk.app.node("deskbar.changes.state").name,
+        "Building Blender"
+    );
+    assert_eq!(
+        desk.app.node("deskbar.changes.progress").value.as_deref(),
+        Some("40")
+    );
+
+    let mut status = changes(3);
+    status.pending = blender(PendingState::Built);
+    status.incoming = vec![doma_bus::types::IncomingFrom {
+        computer: "thinkpad".into(),
+        versions: 2,
+    }];
+    desk.hear(News::Status(Box::new(status.clone())));
+    desk.hear(News::Job(Box::new(Job {
+        state: JobState::Done,
+        ..job(100)
+    })));
+    desk.save("changes-built");
+    assert_eq!(desk.app.node("deskbar.changes").value.as_deref(), Some("3"));
+    assert_eq!(
+        desk.app.node("deskbar.changes.state").name,
+        "Blender is built"
+    );
+
+    status.pending = blender(PendingState::Failed);
+    desk.hear(News::Status(Box::new(status.clone())));
+    desk.save("changes-failed");
+    status.notice =
+        Some("Your profile can't be read, so the desktop runs with an older copy of it.".into());
+    desk.hear(News::Status(Box::new(status.clone())));
+    desk.save("changes-notice");
+
+    status = Status {
+        visiting: Some(Version {
+            id: "a".into(),
+            message: "Firefox and printing".into(),
+            computer: "desktop".into(),
+            time: String::new(),
+            current: true,
+            reach: Reach::RightAway,
+            local: false,
+        }),
+        ..Status::default()
+    };
+    desk.hear(News::Status(Box::new(status)));
+    desk.save("changes-visiting");
+    assert_eq!(
+        desk.app.node("deskbar.changes").value.as_deref(),
+        Some("visiting")
+    );
+
+    desk.app.click("deskbar.changes");
+    assert_eq!(
+        desk.orders(),
+        [Order::Open {
+            app: "tray".into(),
+            files: vec![]
+        }]
+    );
+}
+
+fn item(key: &str, id: &str, color: [u8; 4], only_menu: bool) -> Item {
+    Item {
+        key: key.into(),
+        id: id.into(),
+        name: id.into(),
+        hint: "Two new messages".into(),
+        status: ItemStatus::Active,
+        picture: Picture::Pixels(Arc::new(Pixels {
+            width: 22,
+            height: 22,
+            rgba: color.repeat(22 * 22),
+        })),
+        only_menu,
+        menu: vec![ItemEntry {
+            id: 7,
+            text: "Quit".into(),
+            enabled: true,
+            ..ItemEntry::default()
+        }],
+    }
+}
+
+fn mail(id: u32, title: &str, text: &str, new: bool) -> Missed {
+    Missed {
+        id,
+        app: "Firefox".into(),
+        entry: Some("firefox".into()),
+        title: title.into(),
+        text: text.into(),
+        time: "2026-12-24T11:20:00Z".into(),
+        urgent: false,
+        new,
+        opens: true,
+    }
+}
+
+/// A laptop with everything in the tray there can be.
+fn laptop() -> Desk {
+    let mut desk = Desk::new();
+    desk.hear(News::Battery(Some(Battery {
+        percent: 82,
+        charging: false,
+        minutes: Some(190),
+    })));
+    desk.hear(News::Items(vec![
+        item(":1.5/a", "signal", [40, 90, 200, 255], false),
+        item(":1.6/a", "nextcloud", [30, 140, 90, 255], true),
+    ]));
+    desk.hear(News::Missed(vec![
+        mail(
+            5,
+            "Ben Okafor",
+            "The boats are in. Are you coming down to the harbor before it gets dark?",
+            true,
+        ),
+        mail(4, "Download finished", "tide-tables-december.pdf", true),
+        mail(2, "Low disk space", "", false),
+    ]));
+    desk.orders();
+    desk
+}
+
+#[test]
+fn a_laptop_shows_battery_icons_and_what_was_missed() {
+    let mut desk = laptop();
+    desk.save("laptop");
+    assert_eq!(
+        desk.app.node("tray.battery").value.as_deref(),
+        Some("82%, 3:10 hours left")
+    );
+    assert_eq!(desk.app.node("deskbar.missed").name, "2 missed");
+    desk.app.click("deskbar.missed");
+    desk.save("missed");
+    assert_eq!(desk.app.node("deskbar.missed.5").name, "Ben Okafor");
+    desk.app.press("Down");
+    desk.app.press("Down");
+    desk.save("missed-marked");
+    desk.app.press("Return");
+    assert_eq!(desk.orders(), [Order::AnswerMissed(4), Order::SeenMissed]);
+    assert_eq!(desk.app.windows().len(), 1, "the list closes");
+    assert_eq!(desk.app.node("deskbar.missed").name, "2 notifications");
+
+    desk.app.click("deskbar.missed");
+    desk.app.click("deskbar.missed.clear");
+    assert_eq!(desk.orders(), [Order::ForgetMissed(vec![5, 2])]);
+    assert!(!desk.app.has("deskbar.missed"));
+}
+
+#[test]
+fn icons_of_other_apps_are_used_and_show_their_menu() {
+    let mut desk = laptop();
+    desk.app.click("tray.item.signal");
+    assert_eq!(
+        desk.orders(),
+        [Order::Item(":1.5/a".into(), ItemUse::Activate)]
+    );
+    desk.app.right_click("tray.item.signal");
+    assert_eq!(
+        desk.orders(),
+        [Order::Item(":1.5/a".into(), ItemUse::MenuOpens)]
+    );
+    desk.app.click("tray.entry.7");
+    assert_eq!(
+        desk.orders(),
+        [Order::Item(":1.5/a".into(), ItemUse::Choose(7))]
+    );
+    desk.app.click("tray.item.nextcloud");
+    assert_eq!(
+        desk.orders(),
+        [Order::Item(":1.6/a".into(), ItemUse::MenuOpens)],
+        "this one has nothing but its menu"
+    );
+    assert_eq!(desk.app.open_menu().len(), 1);
+    // It quits meanwhile.
+    desk.hear(News::Items(vec![]));
+    assert!(desk.app.open_menu().is_empty());
+    desk.app.scroll("tray.volume", 1.0);
+}
+
+#[test]
+fn the_menu_opens_apps_and_ends_the_session() {
+    let mut desk = Desk::new();
+    desk.app.click("deskbar.menu");
+    assert_eq!(desk.orders(), [Order::ReadApps]);
+    desk.save("menu");
+    let names: Vec<String> = desk
+        .app
+        .open_menu()
+        .into_iter()
+        .map(|item| item.text)
+        .collect();
+    assert_eq!(names[0], "Files");
+    assert_eq!(names.last().unwrap(), "Shut down…");
+    desk.app.click("deskbar.menu.firefox");
+    assert_eq!(
+        desk.orders(),
+        [Order::Open {
+            app: "firefox".into(),
+            files: vec![]
+        }]
+    );
+
+    desk.app.click("deskbar.menu");
+    desk.app.click("deskbar.menu.restart");
+    assert_eq!(desk.app.windows().len(), 1);
+    desk.answer(Ok(Reply::AtRisk(vec![
+        "~/Renders".into(),
+        "~/Scratch".into(),
+    ])));
+    desk.save("restart");
+    assert_eq!(desk.app.active_window(), "question");
+    assert_eq!(
+        desk.app.node("alert.text").name,
+        "These have new files and will be gone:"
+    );
+    desk.app.press("Return");
+    assert!(desk.orders().is_empty(), "Return means Cancel here");
+    assert_eq!(desk.app.windows().len(), 1);
+
+    desk.app.click("deskbar.menu");
+    desk.app.click("deskbar.menu.shut-down");
+    desk.answer(Ok(Reply::AtRisk(vec!["~/Scratch".into()])));
+    desk.app.click("alert.shut-down");
+    let leave = |anyway| Order::Leave {
+        how: How::ShutDown,
+        anyway,
+    };
+    assert_eq!(desk.sent.borrow()[0].order, leave(false));
+    desk.answer(Err(Refusal {
+        busy: true,
+        text: "Blender asks to wait: rendering.".into(),
+    }));
+    desk.save("busy");
+    desk.app.click("alert.shut-down");
+    assert_eq!(desk.orders(), [leave(true)]);
+}
+
+#[test]
+fn lines_and_workspaces_move_windows() {
+    let mut desk = Desk::new();
+    desk.app.told_desktop.clear();
+    desk.app.click("deskbar.window.1");
+    desk.app.click("deskbar.window.3");
+    desk.app.click("deskbar.workspace.3");
+    desk.app.right_click("deskbar.window.0");
+    desk.save("window-menu");
+    desk.app.click("deskbar.window.workspace.2");
+    let does = |id, action| ToCompositor::Window { id, action };
+    assert_eq!(
+        desk.app.told_desktop,
+        [
+            does(2, WindowAction::Activate),
+            does(4, WindowAction::Hide),
+            ToCompositor::ShowWorkspace { workspace: 3 },
+            does(1, WindowAction::ToWorkspace { workspace: 2 }),
+        ]
+    );
+    assert!(desk.orders().is_empty(), "nobody else is asked");
+
+    let mut hidden = windows()[1].clone();
+    hidden.minimized = true;
+    desk.says(ToProgram::WindowChanged { window: hidden });
+    let mut asks = windows()[2].clone();
+    asks.attention = true;
+    desk.says(ToProgram::WindowChanged { window: asks });
+    desk.save("hidden");
+    assert_eq!(
+        desk.app.node("deskbar.window.1").value.as_deref(),
+        Some("hidden")
+    );
+    assert_eq!(
+        desk.app.node("deskbar.window.2").value.as_deref(),
+        Some("needs-attention")
+    );
+    desk.says(ToProgram::WindowClosed { id: 1 });
+    assert_eq!(desk.app.node("deskbar.window.0").name, "Home");
+}
+
+#[test]
+fn a_long_list_stays_on_the_display() {
+    let mut desk = Desk::new();
+    let many = (0..80)
+        .map(|n| {
+            let title = format!("A window with quite a long title, number {n}");
+            window(n + 1, "firefox", &title, (0.0, 0.0, 100.0, 100.0))
+        })
+        .collect();
+    desk.says(ToProgram::Windows { list: many });
+    desk.save("many");
+    let (_, height) = desk.app.size_of("deskbar");
+    assert!(height <= 1080.0, "{height}");
+    // The last ones are a turn of the wheel away.
+    assert!(height > 600.0, "{height}");
+    desk.app.scroll("deskbar.window.3", 5000.0);
+    desk.save("many-end");
+    desk.app.click("deskbar.window.79");
+    let told = desk.app.told_desktop.last();
+    assert!(
+        matches!(told, Some(ToCompositor::Window { id: 80, .. })),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn the_volume_follows_the_hand() {
+    let mut desk = Desk::new();
+    desk.app.click("tray.volume");
+    desk.save("volume");
+    assert_eq!(
+        desk.app.node("tray.volume.level").value.as_deref(),
+        Some("62")
+    );
+    desk.app.point_at("tray.volume.level", 0.3, 0.5);
+    desk.app.press_button(doma_toolkit::MouseButton::Left);
+    desk.app.point_at("tray.volume.level", 0.5, 0.5);
+    desk.app.release_button(doma_toolkit::MouseButton::Left);
+    assert_eq!(
+        desk.app.node("tray.volume.level").value.as_deref(),
+        Some("50")
+    );
+    assert_eq!(
+        desk.orders(),
+        [Order::System(Wish::Volume(30))],
+        "one at a time"
+    );
+    desk.app.press("Up");
+    assert_eq!(
+        desk.app.node("tray.volume.level").value.as_deref(),
+        Some("55")
+    );
+    desk.app.click("tray.volume.output.Built-in sound");
+    assert_eq!(
+        desk.orders(),
+        [Order::System(Wish::Output("Built-in sound".into()))]
+    );
+    assert_eq!(desk.app.windows().len(), 1);
+}
+
+#[test]
+fn a_click_on_the_clock_opens_the_month_and_another_one_closes_it() {
+    let mut desk = Desk::new();
+    desk.app.click("deskbar.clock");
+    desk.save("clock");
+    assert_eq!(
+        desk.app.node("deskbar.date").name,
+        "Thursday, 24 December 2026"
+    );
+    assert_eq!(desk.app.node("deskbar.today").name, "24");
+    desk.on_the_bar();
+    desk.app.click("deskbar.clock");
+    assert_eq!(desk.app.windows().len(), 1);
+    // The compositor closes it at the press. The release must not open it again.
+    desk.app.pass(Duration::from_secs(1));
+    desk.app.click("deskbar.clock");
+    desk.app.close("deskbar.clock.menu");
+    desk.app.click("deskbar.clock");
+    assert_eq!(desk.app.windows().len(), 1);
+    desk.app.click("deskbar.clock");
+    assert_eq!(desk.app.windows().len(), 2);
+    desk.app.press("Escape");
+    assert_eq!(desk.app.windows().len(), 1);
+}
+
+#[test]
+fn tray_menus_look_like_the_design() {
+    let mut desk = Desk::new();
+    for (id, name) in [
+        ("tray.wifi", "wifi"),
+        ("tray.bluetooth", "bluetooth"),
+        ("tray.night-light", "night-light"),
+    ] {
+        desk.app.click(id);
+        desk.save(name);
+        desk.app.press("Escape");
+        assert!(desk.app.open_menu().is_empty());
+    }
+    desk.orders();
+    desk.app.click("tray.wifi");
+    desk.orders();
+    desk.app.click("tray.wifi.on");
+    assert_eq!(desk.orders(), [Order::System(Wish::Wifi(false))]);
+    desk.save("wifi-off");
+    assert_eq!(desk.app.node("tray.wifi").value.as_deref(), Some("Off"));
+}
+
+#[test]
+fn everything_can_be_reached_with_the_keyboard() {
+    let mut desk = Desk::new();
+    desk.app.press("Tab");
+    desk.save("keyboard");
+    desk.app.press("Return");
+    assert!(
+        !desk.app.open_menu().is_empty(),
+        "the first one is the menu"
+    );
+    desk.app.press("Escape");
+    let mut reached = Vec::new();
+    for _ in 0..16 {
+        desk.app.press("Tab");
+        reached.extend(focused(&desk.app.tree()));
+    }
+    for id in [
+        "tray.wifi",
+        "tray.volume",
+        "deskbar.clock",
+        "deskbar.changes",
+        "deskbar.workspace.4",
+        "deskbar.window.5",
+    ] {
+        assert!(
+            reached.iter().any(|other| other == id),
+            "{id} isn't among {reached:?}"
+        );
+    }
+}
+
+fn focused(node: &doma_screens::protocol::Node) -> Vec<String> {
+    let mut found: Vec<String> = node.children.iter().flat_map(focused).collect();
+    if node.focused && !node.id.is_empty() {
+        found.push(node.id.clone());
+    }
+    found
+}
+
+#[test]
+fn only_what_changed_is_drawn() {
+    let mut desk = laptop();
+    desk.app.pass(Duration::from_secs(60));
+    let before = desk.app.counts();
+    desk.app.pass(Duration::from_secs(3600));
+    let rest = desk.app.counts();
+    assert_eq!(rest.frames, before.frames, "nothing is drawn at rest");
+
+    desk.hear(News::Time(
+        "2026-12-24T14:06:00+01:00[Europe/Berlin]".parse().unwrap(),
+    ));
+    let after = desk.app.counts();
+    assert_eq!(after.frames, rest.frames + 1);
+    let pixels = after.damaged_pixels - rest.damaged_pixels;
+    assert!(pixels < 60 * 20, "{pixels} pixels for the clock");
+    // The same news again is no news.
+    desk.hear(News::Time(
+        "2026-12-24T14:06:00+01:00[Europe/Berlin]".parse().unwrap(),
+    ));
+    desk.hear(News::Battery(Some(Battery {
+        percent: 82,
+        charging: false,
+        minutes: Some(190),
+    })));
+    assert_eq!(desk.app.counts().frames, after.frames);
+    assert!(desk.app.repaint("deskbar").1 <= 2, "nothing was forgotten");
+}
+
+#[test]
+fn after_a_restart_the_icons_of_other_apps_are_looked_for() {
+    let mut desk = laptop();
+    assert!(desk.before.borrow().is_empty());
+    desk.app.restart();
+    assert_eq!(*desk.before.borrow(), [":1.5/a", ":1.6/a"]);
+    desk.app
+        .restart_with(serde_json::json!({"app": {"items": 7, "more": true}}));
+    assert!(
+        desk.before.borrow().is_empty(),
+        "nonsense counts as nothing"
+    );
+}

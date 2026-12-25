@@ -806,3 +806,33 @@ fn text_from_outside_is_one_line() {
     assert_eq!(plain("abc", 3), "abc");
     assert_eq!(plain("äöüß", 2), "äö…");
 }
+
+#[test]
+fn more_apps_than_fit_are_in_menus_of_their_own() {
+    let mut bar = bar();
+    let app = |n: u32| App {
+        id: format!("app{n}"),
+        name: format!("{}pp {n}", char::from_u32('A' as u32 + n / 3).unwrap()),
+        icon: Icon::look("app"),
+        class: None,
+        hidden: false,
+    };
+    let count = |bar: &Deskbar| bar.menu(&Menu::Doma).len();
+    bar.hear(News::Apps(Catalog::new((0..20).map(app).collect())));
+    bar.hear(News::Desktop(Area::new(0.0, 0.0, 1440.0, 900.0)));
+    assert_eq!(count(&bar), 6 + 1 + 20 + 1 + 4);
+    bar.hear(News::Desktop(Area::new(0.0, 0.0, 1280.0, 600.0)));
+    assert_eq!(count(&bar), 6 + 1 + 1 + 1 + 4);
+    bar.hear(News::Apps(Catalog::new((0..60).map(app).collect())));
+    let menu = bar.menu(&Menu::Doma);
+    let parts: Vec<_> = menu
+        .iter()
+        .filter(|entry| !entry.children.is_empty())
+        .map(|entry| (entry.text.as_str(), entry.children.len()))
+        .collect();
+    assert_eq!(parts, [("A – G", 20), ("G – N", 20), ("N – T", 20)]);
+    assert!(matches!(
+        one(bar.choose(&Menu::Doma, "deskbar.menu.app59")).1,
+        Order::Open { app, .. } if app == "app59"
+    ));
+}

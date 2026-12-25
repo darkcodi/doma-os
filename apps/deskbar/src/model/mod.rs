@@ -312,6 +312,11 @@ impl Deskbar {
             .collect()
     }
 
+    /// Where the icons are on the bus, shown or not. For the next start.
+    pub fn item_keys(&self) -> Vec<String> {
+        self.items.iter().map(|item| item.key.clone()).collect()
+    }
+
     /// `None` while there is nothing on the list.
     pub fn missed(&self) -> Option<MissedCount> {
         (!self.missed.is_empty()).then(|| MissedCount {

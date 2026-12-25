@@ -1,8 +1,13 @@
 //! The menu, running apps, the tray and the clock.
 //!
-//! [`model`] knows and decides, and nothing in it draws, waits or talks to anyone.
+//! [`model`] knows and decides, and nothing in it draws, waits or talks to anyone. [`engine`] talks to everybody outside,
+//! [`sni`] to the tray icons of third-party apps. [`app`] puts them together with the window, and [`view`] says how it looks.
 
+pub mod app;
+mod controls;
 pub mod engine;
 pub mod installed;
 pub mod model;
+pub mod pictures;
 pub mod sni;
+mod view;

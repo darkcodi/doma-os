@@ -18,8 +18,11 @@ doma-platform.workspace = true
 doma-profile.workspace = true
 # Without the parts that run screens.
 doma-screens = { path = "../../crates/screens", default-features = false }
+doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+image.workspace = true
 jiff.workspace = true
+resvg = { version = "0.51", default-features = false }
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

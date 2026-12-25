@@ -147,13 +147,16 @@ impl Deskbar {
             .map(|app| open(&app.id, &app.name, app.icon))
             .collect();
         entries.push(Entry::separator());
-        let before = entries.len();
-        entries.extend(
-            self.apps
-                .installed()
-                .map(|app| open(&app.id, &app.name, app.icon.clone())),
-        );
-        if entries.len() > before {
+        let mut installed: Vec<Entry> = self
+            .apps
+            .installed()
+            .map(|app| open(&app.id, &app.name, app.icon.clone()))
+            .collect();
+        if installed.len() > self.room_for_apps() {
+            installed = by_letter(installed);
+        }
+        if !installed.is_empty() {
+            entries.extend(installed);
             entries.push(Entry::separator());
         }
         let own = |id: &str, text: &str, icon: &str, act: Act| {
@@ -171,6 +174,17 @@ impl Deskbar {
             ),
         ]);
         entries
+    }
+
+    /// How many lines are left for installed apps on the display.
+    fn room_for_apps(&self) -> usize {
+        let height = match self.windows.desktop.height {
+            height if height > 0.0 => height,
+            _ => 900.0,
+        };
+        // Everything else in the menu, in the sizes of the design, and the button above it.
+        const REST: f64 = 28.0 + 10.0 * 24.0 + 3.0 * 7.0 + 8.0;
+        ((height - REST) / 24.0).max(4.0) as usize
     }
 
     fn wifi(&self) -> Vec<Entry> {
@@ -221,11 +235,14 @@ impl Deskbar {
                 Use::Connecting if wifi.on => format!("{} (connecting)", network.name),
                 _ => network.name.clone(),
             };
-            entries.push(
-                Entry::new(format!("tray.wifi.network.{}", network.name), text, act)
-                    .kind(Kind::Check(used))
-                    .enabled(wifi.on && !used),
-            );
+            let mut line = Entry::new(format!("tray.wifi.network.{}", network.name), text, act)
+                .kind(Kind::Check(used))
+                .enabled(wifi.on);
+            if used {
+                // There is nothing left to do.
+                line.act = None;
+            }
+            entries.push(line);
         }
         if !(wifi.networks.is_empty() && !wifi.on) {
             entries.push(Entry::separator());
@@ -439,6 +456,33 @@ impl Deskbar {
         entries.push(does("close", "Close", WindowUse::Close));
         entries
     }
+}
+
+/// More apps than fit on the display, in menus of their own: `A – F`, `G – P`, `Q – Z`.
+fn by_letter(apps: Vec<Entry>) -> Vec<Entry> {
+    const MOST: usize = 20;
+    let letter = |entry: Option<&Entry>| -> String {
+        let first = entry.and_then(|entry| entry.text.chars().next());
+        first.into_iter().flat_map(char::to_uppercase).collect()
+    };
+    let size = apps.len().div_ceil(apps.len().div_ceil(MOST));
+    let mut parts: Vec<Entry> = Vec::new();
+    let mut apps = apps.into_iter().peekable();
+    while apps.peek().is_some() {
+        let part: Vec<Entry> = apps.by_ref().take(size).collect();
+        let (first, last) = (letter(part.first()), letter(part.last()));
+        let text = if first == last {
+            first
+        } else {
+            format!("{first} – {last}")
+        };
+        let id = format!("deskbar.menu.part.{}", parts.len() + 1);
+        let mut entry = Entry::new(id, text, Act::Dismiss).icon(Icon::look("folder"));
+        entry.act = None;
+        entry.children = part;
+        parts.push(entry);
+    }
+    parts
 }
 
 /// So that a menu still fits on a small screen. Settings has all of them.
