@@ -1,0 +1,569 @@
+//! A list of rows, of which only those that show exist.
+
+use std::rc::Rc;
+
+use accesskit::Role as Kit;
+
+use super::{
+    columns::Columns,
+    items::{Drops, Items},
+    places::{Around, Places, Shape},
+    tree::Branches,
+};
+use crate::{
+    app::ViewCx,
+    control::Control,
+    draw::DrawCx,
+    event::Selection,
+    geometry::Rect,
+    look::{Look, Paint, Part, State, Type},
+    style::{Align, Flow, Lay, Len},
+    view::{Role, Scroll, View, Virtual, column, row, spacer},
+};
+
+/// Builds a list. The app keeps the selection and gets [`What::Select`](crate::What::Select) and
+/// [`What::Open`](crate::What::Open) with the list's ID.
+///
+/// ```
+/// # use doma_toolkit::*;
+/// # struct Files { names: Vec<String>, selection: Selection }
+/// # impl Files {
+/// fn view(&self, cx: &ViewCx) -> View {
+///     List::new("files.list", self.names.len())
+///         .selection(&self.selection)
+///         .many()
+///         .show(cx, |at| {
+///             let name = &self.names[at];
+///             row([icon("folder", 16.0), text(name).grow()])
+///                 .id(format!("files.item.{name}"))
+///                 .role(Role::Folder)
+///                 .name(name)
+///                 .with_menu()
+///         })
+/// }
+/// # }
+/// ```
+#[derive(Debug)]
+pub struct List {
+    pub(super) base: Base,
+    row_height: Option<f32>,
+    header: Option<View>,
+    columns: Option<Columns>,
+    part: Option<Part>,
+    branches: Option<Branches>,
+}
+
+/// What a list and an icon view have in common.
+#[derive(Debug, Default)]
+pub(super) struct Base {
+    pub id: String,
+    pub name: String,
+    pub count: usize,
+    pub selection: Selection,
+    pub many: bool,
+    pub typing: bool,
+    pub carries: bool,
+    pub drops: Vec<String>,
+    pub grip: bool,
+    pub groups: Vec<Group>,
+}
+
+/// The methods that [`List`] and [`Icons`](crate::Icons) share.
+macro_rules! shared {
+    ($name:ident) => {
+        impl $name {
+            /// What it is a list of. Read out, not shown.
+            pub fn name(mut self, name: impl Into<String>) -> $name {
+                self.base.name = name.into();
+                self
+            }
+
+            pub fn selection(mut self, selection: &Selection) -> $name {
+                self.base.selection = selection.clone();
+                self
+            }
+
+            /// More than one can be selected: with `Shift` and `Ctrl`, and with a frame pulled around them.
+            pub fn many(mut self) -> $name {
+                self.base.many = true;
+                self
+            }
+
+            /// Letters typed while it has the keyboard lead to a name that begins like that. The app is told
+            /// [`What::Typed`](crate::What::Typed) and finds the item with [`Typed::pick`](crate::Typed::pick).
+            pub fn typing(mut self) -> $name {
+                self.base.typing = true;
+                self
+            }
+
+            /// Selected items can be dragged somewhere else. The app is told
+            /// [`What::PickUp`](crate::What::PickUp) and answers with [`Cx::carry`](crate::Cx::carry).
+            pub fn carries(mut self) -> $name {
+                self.base.carries = true;
+                self
+            }
+
+            /// What is dragged can be dropped here, if it has one of these forms, the best first. Then the app is told
+            /// [`What::Drop`](crate::What::Drop). An item that something can be dropped into, such as a folder, says so
+            /// with [`View::takes_drops`].
+            pub fn accepts(mut self, kinds: &[&str]) -> $name {
+                self.base.drops = kinds.iter().map(|kind| kind.to_string()).collect();
+                self
+            }
+
+            /// Leaves room below the scroll bar for the corner that resizes the window, if it reaches into it.
+            pub fn grip(mut self) -> $name {
+                self.base.grip = true;
+                self
+            }
+
+            /// Several groups below each other, with headings and grounds of their own. Together they have as many
+            /// items as it was made with, and items are still counted from the first one of all.
+            pub fn groups(mut self, groups: impl IntoIterator<Item = Group>) -> $name {
+                self.base.groups = groups.into_iter().collect();
+                debug_assert_eq!(
+                    self.base
+                        .groups
+                        .iter()
+                        .map(|group| group.count)
+                        .sum::<usize>(),
+                    self.base.count,
+                    "the groups of \"{}\" have more or fewer items than it has",
+                    self.base.id
+                );
+                self
+            }
+        }
+    };
+}
+pub(super) use shared;
+
+impl List {
+    pub fn new(id: impl Into<String>, count: usize) -> List {
+        List {
+            base: Base {
+                id: id.into(),
+                count,
+                ..Base::default()
+            },
+            row_height: None,
+            header: None,
+            columns: None,
+            part: None,
+            branches: None,
+        }
+    }
+
+    /// In logical pixels. Otherwise the height of a line in lists.
+    pub fn row_height(mut self, height: f32) -> List {
+        self.row_height = Some(height);
+        self
+    }
+
+    /// Stays at the top while the rows scroll. See [`header`]. For columns that sort, see [`List::columns`].
+    pub fn header(mut self, header: View) -> List {
+        self.header = Some(header);
+        self
+    }
+
+    /// Names at the top that sort with a click, and lines between them that can be pulled. Make the rows with
+    /// [`Columns::row`]. The app is told [`What::Columns`](crate::What::Columns).
+    pub fn columns(mut self, columns: &Columns) -> List {
+        self.columns = Some(columns.clone());
+        self
+    }
+
+    /// Another box behind each row than [`Part::Row`].
+    pub fn rows_like(mut self, part: Part) -> List {
+        self.part = Some(part);
+        self
+    }
+
+    /// The rows are those of a tree. Each gets its distance from the left and a triangle that opens it. The app is
+    /// told [`What::Expand`](crate::What::Expand).
+    pub fn tree(mut self, branches: &Branches) -> List {
+        self.branches = Some(branches.clone());
+        self
+    }
+
+    /// Makes the rows that show. The list fills the room it gets.
+    #[track_caller]
+    pub fn show(self, cx: &ViewCx, mut row: impl FnMut(usize) -> View) -> View {
+        let logical = self.row_height.unwrap_or(cx.look().size.row);
+        let height = cx.px(logical).max(1);
+        let part = self.part.unwrap_or(Part::Row);
+        let header = match &self.columns {
+            Some(columns) => Some(columns.header(&self.base.id, cx.look())),
+            None => self.header,
+        };
+        let branches = self.branches;
+        let list = self.base.id.clone();
+        let lead = self.base.selection.lead;
+        let mut view = self.base.show(
+            cx,
+            Shape::Rows { height },
+            header,
+            |at, selected| {
+                let mut view = row(at).selected(selected).height(logical);
+                if let Some(branches) = &branches {
+                    view = branches.indent(view, at, &list, cx.look());
+                }
+                if view.surface.is_none() {
+                    view.surface = Some(part);
+                }
+                if view.role == Role::None {
+                    view.role = match branches {
+                        Some(_) => Kit::TreeItem,
+                        None => Kit::ListItem,
+                    }
+                    .into();
+                }
+                if view.lay.flow == Some(Flow::Row) && view.lay.align.is_none() {
+                    view.lay.align = Some(Align::Center);
+                }
+                view
+            },
+            branches.as_ref().map(|branches| branches.lead(lead)),
+        );
+        if branches.is_some() {
+            view.role = Kit::Tree.into();
+        }
+        view
+    }
+}
+
+shared!(List);
+
+impl Base {
+    /// Makes the items that show, and everything around them.
+    #[track_caller]
+    pub fn show(
+        self,
+        cx: &ViewCx,
+        shape: Shape,
+        header: Option<View>,
+        mut item: impl FnMut(usize, bool) -> View,
+        branch: Option<super::items::Lead>,
+    ) -> View {
+        let edge = match shape {
+            Shape::Rows { .. } => 0,
+            Shape::Cells { .. } => cx.px(cx.look().size.files.cells_padding[1]),
+        };
+        let plain = self.groups.is_empty();
+        let groups = if plain {
+            vec![Group::new(self.count)]
+        } else {
+            self.groups
+        };
+        let around: Vec<Around> = groups
+            .iter()
+            .enumerate()
+            .map(|(at, group)| Around {
+                count: group.count,
+                above: cx.px(group.head_height(at == 0, cx.look())) + edge,
+                below: cx.px(group.below) + edge,
+            })
+            .collect();
+        let places = Places::new(shape, &around);
+        let visible = cx.visible(&self.id);
+        // What the selection is asked for once per item, never more often than there are items to see.
+        let selected = |at: usize| self.selection.contains(at);
+        let mut into = Vec::new();
+        let mut children: Vec<View> = header.map(View::sticky).into_iter().collect();
+        let mut start = 0;
+        let rows = matches!(shape, Shape::Rows { .. });
+        let drops = !self.drops.is_empty();
+        let mut make = |at: usize| {
+            let view = item(at, selected(at));
+            if drops && view.drop_target {
+                into.push(at);
+            }
+            view
+        };
+        if plain && rows {
+            // Without a ground there is only what shows, and the numbers say what is above and below.
+            let shows = places.between(&places.spans[0], visible.start, visible.end);
+            start = places.of(shows.start).map_or(0, |place| place.y);
+            children.extend(shows.map(&mut make));
+        } else {
+            let last = groups.len() - 1;
+            for (at, (group, span)) in groups.into_iter().zip(places.spans.clone()).enumerate() {
+                let shows = places.between(&span, visible.start, visible.end);
+                let items = shows.filter_map(|item| {
+                    let place = places.of(item)?;
+                    let top = logical(place.y - span.top, cx);
+                    let view = make(item);
+                    Some(if rows {
+                        view.pinned(0.0, top, 0.0, Len::Auto)
+                    } else {
+                        view.at(logical(place.x, cx), top)
+                    })
+                });
+                let id = format!("{}.group.{at}", self.id);
+                let ground = group.ground(id, at == 0, cx.look()).children(items);
+                let mut ground = if at == last {
+                    ground.share(1.0)
+                } else {
+                    ground
+                };
+                ground.lay.min_height = Some(logical(span.bottom - span.top, cx));
+                ground.lay.shrink = Some(0.0);
+                if plain {
+                    ground.id.clear();
+                    ground.role = Role::None;
+                }
+                children.push(ground);
+            }
+        }
+        let grounds = groups_that_take(&places, plain);
+        let control = Items {
+            selection: self.selection,
+            many: self.many,
+            typing: self.typing,
+            carries: self.carries,
+            drops: Drops {
+                kinds: self.drops,
+                into,
+                groups: grounds,
+            },
+            branch,
+            places,
+        };
+        let total = control.places.height();
+        let mut view = View::of(self.id, Kit::List, control)
+            .name(self.name)
+            .children(children)
+            .grow();
+        view.scroll = Some(Scroll {
+            across: false,
+            down: true,
+            grip: self.grip,
+            part: (plain && rows).then_some(Virtual { start, total }),
+        });
+        view
+    }
+}
+
+fn groups_that_take(places: &Places, plain: bool) -> Vec<bool> {
+    if plain {
+        Vec::new()
+    } else {
+        vec![true; places.spans.len()]
+    }
+}
+
+/// Lengths that were worked out in whole pixels, for the layout.
+fn logical(px: i32, cx: &ViewCx) -> Len {
+    Len::Px(px as f32 / cx.scale())
+}
+
+/// Some items of a list or an icon view that belong together.
+#[derive(Debug, Clone, Default)]
+pub struct Group {
+    pub(super) count: usize,
+    head: Head,
+    ground: Option<Part>,
+    below: f32,
+    name: String,
+    value: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+enum Head {
+    #[default]
+    None,
+    Title,
+    View(Box<View>, f32),
+    /// The edge between what stays and what goes, with what that means at the right.
+    Ledge(String),
+}
+
+impl Group {
+    /// This many items, without a heading.
+    pub fn new(count: usize) -> Group {
+        Group {
+            count,
+            ..Group::default()
+        }
+    }
+
+    /// With this heading in small strong letters.
+    pub fn titled(title: impl Into<String>, count: usize) -> Group {
+        Group {
+            head: Head::Title,
+            name: title.into(),
+            ..Group::new(count)
+        }
+    }
+
+    /// With a heading of your own, this many logical pixels high.
+    pub fn headed(head: View, height: f32, count: usize) -> Group {
+        Group {
+            head: Head::View(Box::new(head), height),
+            ..Group::new(count)
+        }
+    }
+
+    /// What survives a reboot, on the ground of the design.
+    pub fn kept(count: usize, look: &Look) -> Group {
+        Group {
+            ground: Some(Part::Kept),
+            below: look.size.files.kept_below,
+            name: "Kept".into(),
+            value: Some("persistent".into()),
+            ..Group::new(count)
+        }
+    }
+
+    /// What is gone after the next reboot: a ledge with a title and what it means, and hatched ground below it. At the
+    /// top of a list it has no edge.
+    pub fn temporary(
+        title: impl Into<String>,
+        meaning: impl Into<String>,
+        count: usize,
+        look: &Look,
+    ) -> Group {
+        Group {
+            ground: Some(Part::Temporary),
+            below: look.size.files.temporary_below,
+            head: Head::Ledge(meaning.into()),
+            name: title.into(),
+            value: Some("temporary".into()),
+            ..Group::new(count)
+        }
+    }
+
+    /// The box behind the whole group.
+    pub fn on(mut self, ground: Part) -> Group {
+        self.ground = Some(ground);
+        self
+    }
+
+    /// Room below the last item in logical pixels.
+    pub fn below(mut self, room: f32) -> Group {
+        self.below = room;
+        self
+    }
+
+    /// What it is called for tests and screen readers. A title does that too.
+    pub fn name(mut self, name: impl Into<String>) -> Group {
+        self.name = name.into();
+        self
+    }
+
+    fn head_height(&self, first: bool, look: &Look) -> f32 {
+        let files = &look.size.files;
+        match &self.head {
+            Head::None => 0.0,
+            Head::Title => look.size.row + 2.0,
+            Head::View(_, height) => *height,
+            Head::Ledge(_) if first => files.ledge_whole,
+            Head::Ledge(_) => files.kept_line + files.ledge,
+        }
+    }
+
+    /// The box behind its items, with the heading.
+    fn ground(self, id: String, first: bool, look: &Look) -> View {
+        let height = self.head_height(first, look);
+        let head = match self.head {
+            Head::None => None,
+            Head::Title => Some(
+                row([crate::text(self.name.as_str()).text(Type::SmallStrong)])
+                    .align(Align::End)
+                    .paddings(
+                        0.0,
+                        look.size.list.padding,
+                        2.0,
+                        look.size.list.item_padding,
+                    ),
+            ),
+            Head::View(view, _) => Some(*view),
+            Head::Ledge(meaning) => Some(ledge(&self.name, &meaning, first, look)),
+        };
+        let mut view = column(head.map(|head| head.height(height).rigid()))
+            .id(id)
+            .role(Kit::Group)
+            .name(self.name);
+        view.surface = self.ground;
+        view.value = self.value;
+        view
+    }
+}
+
+fn ledge(title: &str, meaning: &str, first: bool, look: &Look) -> View {
+    let words = |text: View| text.surface(Part::LedgeLabel).paddings(0.0, 4.0, 0.0, 4.0);
+    let line = if first {
+        0.0
+    } else {
+        look.size.files.kept_line
+    };
+    View::of("", Role::None, Ledge { first })
+        .child(words(crate::text(title).text(Type::SmallStrong)).rigid())
+        .child(spacer())
+        .child(words(crate::text(meaning).text(Type::Small)))
+        .paddings(line, 4.0, 0.0, 7.0)
+}
+
+/// The edge between what stays and what goes: a yellow line, and a hatched ledge below it.
+#[derive(Debug, Clone, PartialEq)]
+struct Ledge {
+    /// Nothing is above it, so there is no edge.
+    first: bool,
+}
+
+impl Control for Ledge {
+    fn lay(&self, _: &View, _: &Look) -> Lay {
+        Lay {
+            flow: Some(Flow::Row),
+            align: Some(Align::Center),
+            ..Lay::default()
+        }
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        let (whole, line) = (cx.rect(), cx.px(1.0));
+        if self.first {
+            // Without the line that its surface has at the top.
+            cx.clip(whole);
+            cx.surface_as(Part::Ledge, State::Rest, whole.inset_by(0, -line, 0, 0));
+            return;
+        }
+        let kept = cx.px(cx.look.size.files.kept_line);
+        cx.fill(
+            Rect::new(whole.x, whole.y, whole.width, kept),
+            cx.look.color(Paint::Kept),
+        );
+        let ledge = whole.inset_by(0, kept, 0, 0);
+        let edge = cx.px(cx.look.size.files.ledge_line) - line;
+        cx.fill(
+            Rect::new(ledge.x, ledge.y, ledge.width, edge),
+            cx.look.color(Paint::Edge),
+        );
+        cx.surface_as(Part::Ledge, State::Rest, ledge.inset_by(0, edge, 0, 0));
+    }
+}
+
+/// The names of columns, at the top of a list. Give the cells the same widths as in the rows.
+#[track_caller]
+pub fn header(cells: impl IntoIterator<Item = View>) -> View {
+    let mut header = crate::row(cells.into_iter().map(|cell| {
+        // The lines between the cells reach from top to bottom.
+        cell.surface(Part::HeaderCell).align_self(Align::Stretch)
+    }))
+    .surface(Part::Header)
+    .role(Kit::Row);
+    header.control = Some(Rc::new(PlainHeader));
+    header
+}
+
+#[derive(Debug, PartialEq)]
+struct PlainHeader;
+
+impl Control for PlainHeader {
+    fn lay(&self, _: &View, look: &Look) -> Lay {
+        Lay {
+            height: Some(Len::Px(look.size.list.header)),
+            ..Lay::default()
+        }
+    }
+}
