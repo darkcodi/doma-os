@@ -26,11 +26,14 @@ let
             pkgs.writeShellScript "session" ''
               id --user --name > ~/who
               findmnt --noheadings --output FSTYPE / > ~/root
+              cat ~/.config/doma/doma.toml > ~/profile
+              busctl list --acquired --activatable --no-legend | grep -c 'os\.doma\.' > ~/helpers
               touch /nix/store/x 2> /dev/null || echo read-only > ~/store
               sudo -n id --user --name > ~/sudo
               systemctl --failed --no-legend --plain > ~/failed
               sync
-              echo "The session is there" | sudo -n tee /dev/ttyS0
+              # Not a line on the console, where the system writes whenever it likes.
+              touch ~/there
               exec sleep infinity
             ''
           );
@@ -47,7 +50,8 @@ pkgs.runCommand "doma-preview"
     ];
   }
   ''
-    mkdir home
+    mkdir -p home/.config/doma
+    echo "The author's" > home/.config/doma/doma.toml
     share() { # name, folder, owner and group inside, more options
       virtiofsd --socket-path=$1.sock --shared-dir=$2 --sandbox=none --log-level=error \
         --translate-uid=squash-host:0:$3:4294967295 --translate-uid=squash-guest:0:$(id -u):4294967295 \
@@ -71,19 +75,26 @@ pkgs.runCommand "doma-preview"
     exec 3> monitor.in 4< console
     cat monitor.out > /dev/null &
 
-    while read -r line <&4; do
-      echo "$line"
-      case $line in *"The session is there"*) break ;; esac
-    done
-    # Whatever else the system says on its way down.
+    # Whatever the system says from its start to its end.
     cat <&4 &
-    echo system_powerdown >&3
+    while [ ! -e home/there ]; do
+      kill -0 $machine
+      sleep 0.5
+    done
+    # Whoever listens to the button may not be there yet.
+    while kill -0 $machine 2> /dev/null; do
+      echo system_powerdown >&3
+      sleep 1
+    done
     wait $machine
 
     cd home
-    head -v who root store sudo failed
+    head -v who root profile helpers store sudo failed
     [ "$(< who)" = visitor ]
     [ "$(< root)" = tmpfs ]
+    # The one that was put there, and not an empty folder in its place.
+    [ "$(< profile)" = "The author's" ]
+    [ "$(< helpers)" = 0 ]
     [ "$(< store)" = read-only ]
     [ "$(< sudo)" = root ]
     [ ! -s failed ]

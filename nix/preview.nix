@@ -4,6 +4,7 @@
   config,
   lib,
   modulesPath,
+  pkgs,
   ...
 }:
 let
@@ -50,6 +51,33 @@ in
     user = owner;
     command = "${config.doma.package}/bin/doma-session-manager";
   };
+
+  # Everything in the home folder is on the disk outside, where the owner finds it when the preview closes. The folder helper
+  # would put it into memory, starting with an empty folder in place of the profile. The other helper has nothing to switch
+  # to. Doma's programs go on without the two, as long as the bus doesn't offer to start them.
+  systemd.services =
+    lib.genAttrs
+      [
+        "doma-folders-boot"
+        "doma-folder-helper"
+        "doma-tidy"
+        "doma-activation-helper"
+      ]
+      (_: {
+        enable = false;
+      });
+  systemd.timers.doma-tidy.enable = false;
+  environment.extraSetup = ''
+    rm $out/share/dbus-1/system-services/os.doma.{Folders,Activation}.service
+  '';
+  # A portal's package is offered to the bus as a whole, so this has only the portal's part of it.
+  xdg.portal.extraPortals = lib.mkForce [
+    (pkgs.runCommand "doma-portal" { } ''
+      mkdir -p $out/share/dbus-1
+      ln -s ${config.doma.package}/share/xdg-desktop-portal $out/share/
+      ln -s ${config.doma.package}/share/dbus-1/services $out/share/dbus-1/
+    '')
+  ];
 
   # The store is read-only, so nothing can be built or switched to in here.
   nix.enable = false;

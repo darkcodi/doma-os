@@ -43,7 +43,6 @@ in
     pkgs.qemu_kvm
     pkgs.virtiofsd
   ];
-  services.dbus.packages = [ package ];
 
   # Finishes interrupted moves and shows the kept folders, before anyone can sign in and find them empty.
   systemd.services.doma-folders-boot = {
