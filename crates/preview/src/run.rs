@@ -31,6 +31,8 @@ use std::time::{Duration, Instant};
 
 /// How long QEMU may take to start. It takes a tenth of a second.
 const START: Duration = Duration::from_secs(30);
+/// How long to wait before the power button is pressed again. A system that is still starting doesn't notice it.
+const AGAIN: Duration = Duration::from_secs(1);
 /// How long everything may take to end after the machine is off.
 const END: Duration = Duration::from_secs(5);
 
@@ -73,7 +75,7 @@ pub struct Options {
 }
 
 impl Default for Options {
-    /// Everything the owner has. A quarter of the memory, but at least 2 and at most 8 GiB, and half of the processors.
+    /// Everything the owner has, but for the [graphics card](Graphics). A quarter of the memory, but at least 2 and at most 8 GiB, and half of the processors.
     fn default() -> Options {
         let info = rustix::system::sysinfo();
         let memory = (info.totalram as u64).saturating_mul(info.mem_unit as u64) / (1024 * 1024);
@@ -659,13 +661,21 @@ impl Running {
         patience: Duration,
         news: &mut impl FnMut(News),
     ) -> End {
-        let mut closing: Option<Instant> = None;
+        // Until when the system may turn itself off, and when to press the button again.
+        let mut closing: Option<(Instant, Instant)> = None;
         loop {
             self.hear();
-            match self.wait(bell, closing) {
+            match self.wait(bell, closing.map(|(end, again)| end.min(again))) {
                 None => {
-                    tracing::info!("the system in the preview doesn't turn itself off");
-                    return End::Closed;
+                    let end = closing.map(|(end, _)| end);
+                    let Some(end) = end.filter(|end| *end > Instant::now()) else {
+                        tracing::info!("the system in the preview doesn't turn itself off");
+                        return End::Closed;
+                    };
+                    if !self.press() {
+                        return End::Closed;
+                    }
+                    closing = Some((end, Instant::now() + AGAIN));
                 }
                 Some(Ready::Bell) => {
                     _ = rustix::io::read(bell, &mut [0; 8]);
@@ -673,9 +683,9 @@ impl Running {
                         match wish {
                             Wish::Stop => return End::Closed,
                             Wish::Close => {
-                                closing.get_or_insert(Instant::now() + patience);
-                                if let Err(error) = self.call("system_powerdown", json!({})) {
-                                    tracing::warn!(%error, "the power button doesn't work");
+                                let now = Instant::now();
+                                closing.get_or_insert((now + patience, now + AGAIN));
+                                if !self.press() {
                                     return End::Closed;
                                 }
                             }
@@ -719,7 +729,16 @@ impl Running {
         }
     }
 
-    /// Sleeps until something happens. `None` if that takes longer than the owner wants to wait.
+    /// Presses the power button. `false` if there is none any more.
+    fn press(&mut self) -> bool {
+        let done = self.call("system_powerdown", json!({}));
+        if let Err(error) = &done {
+            tracing::warn!(%error, "the power button doesn't work");
+        }
+        done.is_ok()
+    }
+
+    /// Sleeps until something happens. `None` if nothing does until then.
     fn wait(&self, bell: &OwnedFd, deadline: Option<Instant>) -> Option<Ready> {
         // Something may happen all the time, such as a kernel that never stops talking.
         if deadline.is_some_and(|deadline| deadline <= Instant::now()) {

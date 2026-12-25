@@ -150,7 +150,6 @@ impl Computer {
 
 fn options() -> Options {
     Options {
-        graphics: Graphics::Software,
         sound: false,
         patience: SOON,
         ..Options::default()
@@ -349,6 +348,16 @@ fn a_system_that_ignores_the_power_button() {
         commands.ends_with("system_powerdown {}\nquit {}\n"),
         "{commands}"
     );
+}
+
+#[test]
+fn a_button_that_was_pressed_too_early_is_pressed_again() {
+    let computer = Computer::new("asleep");
+    let (preview, _) = computer.start();
+    assert_eq!(preview.close().how, End::Closed);
+    let commands = computer.log("qemu.commands");
+    assert_eq!(commands.matches("system_powerdown").count(), 2);
+    assert!(!commands.contains("quit"), "{commands}");
 }
 
 #[test]
@@ -616,6 +625,7 @@ fn qemu(log: &Path, arguments: &[String], behavior: &str) {
             scope.spawn(move || while console.write_all(b"and another thing\n").is_ok() {});
         }
         let mut window = None;
+        let mut asleep = is("asleep");
         loop {
             let mut text = [0; 4096];
             let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(4))];
@@ -645,6 +655,7 @@ fn qemu(log: &Path, arguments: &[String], behavior: &str) {
             }
             say(json!({"return": {}, "id": command["id"]}));
             match name {
+                "system_powerdown" if asleep => asleep = false,
                 "system_powerdown" if !is("deaf") => off("guest-shutdown"),
                 "quit" => off("host-qmp-quit"),
                 _ => {}

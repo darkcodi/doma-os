@@ -27,8 +27,20 @@
 //! | [`STORE_TAG`] | `/nix/store`, read-only, in the initrd | The store paths of this system. They belong to root there |
 //! | [`HOME_TAG`] | The home folder of the account, which has the number 1000 and the group 100 | The author's setup and files, and `Your files` with the copy |
 //!
-//! Everything else, `/` included, is in its memory. The clipboard needs an agent for the port `com.redhat.spice.0`.
-//! When somebody closes the preview, the machine presses its power button, and the system has to turn itself off.
+//! Everything else, `/` included, is in its memory.
+//!
+//! **The clipboard** needs somebody at both ends, and QEMU passes on texts between them:
+//!
+//! - Inside, an agent for the port `com.redhat.spice.0`, which speaks SPICE's agent protocol. It has to announce that it
+//!   gives content on demand and numbers what it copies (`CLIPBOARD_BY_DEMAND` and `CLIPBOARD_GRAB_SERIAL`). Without the
+//!   numbers, QEMU never tells the window. The port hangs up whenever a window registers, and has to be opened again.
+//! - Outside, the window, with `org.qemu.Display1.Clipboard`. Each time QEMU calls its `Register`, it has to announce
+//!   again what the owner has copied.
+//!
+//! `tests/guest.rs` and `tests/guest/init.sh` do both.
+//!
+//! When somebody closes the preview, the machine presses its power button, once a second until the system has turned
+//! itself off.
 
 mod console;
 mod control;
