@@ -43,7 +43,10 @@ in
       # A greeter for a terminal, so that this test is about the system alone.
       services.greetd.settings.default_session.command =
         "${pkgs.greetd}/bin/agreety --cmd /run/current-system/sw/bin/bash";
-      environment.systemPackages = [ pkgs.jq ];
+      environment.systemPackages = [
+        pkgs.jq
+        pkgs.libsecret
+      ];
     };
 
   testScript = ''
@@ -82,6 +85,11 @@ in
     with subtest("systemd makes no subvolumes inside the root, which could then not be erased"):
         assert machine.succeed("btrfs subvolume list -o /") == ""
 
+    with subtest("The greeter keeps no passwords of apps"):
+        greeter = "systemctl --user --machine=greeter@.host is-active"
+        machine.wait_until_succeeds(f"{greeter} default.target")
+        machine.fail(f"{greeter} oo7-daemon.service")
+
     with subtest("The owner signs in with the password from persistent storage"):
         machine.wait_until_tty_matches("1", "login:")
         machine.send_chars("amber\n")
@@ -98,6 +106,34 @@ in
         user = "runuser -u amber -- env XDG_RUNTIME_DIR=/run/user/1000 "
         machine.succeed(user + "systemctl --user cat doma-session.target doma-profile-service.service")
         machine.succeed(user + "systemctl --user start pipewire.service")
+
+    session = "runuser -u amber -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "
+
+    with subtest("Apps can store passwords, and signing in opens the place for them"):
+        machine.succeed(f"printf sesame | timeout 20 {session} secret-tool store --label=Mail account mail")
+        assert machine.succeed(f"timeout 20 {session} secret-tool lookup account mail") == "sesame"
+
+    with subtest("It also opens after the password has changed"):
+        # As its owner does it, in the terminal of the session.
+        machine.send_chars("passwd; echo status $?\n")
+        machine.wait_until_tty_matches("1", "(?i)current.*password:")
+        machine.send_chars("amber\n")
+        machine.wait_until_tty_matches("1", "(?i)new password:")
+        machine.send_chars("correct horse battery\n")
+        machine.wait_until_tty_matches("1", "(?i)retype.*password:")
+        machine.send_chars("correct horse battery\n")
+        machine.wait_until_tty_matches("1", "status 0")
+        machine.wait_until_succeeds(
+            "test \"$(cat /persistent/doma/accounts/amber.hash)\" = \"$(getent shadow amber | cut -d: -f2)\""
+        )
+        machine.succeed("loginctl terminate-user amber")
+        machine.wait_until_fails("systemctl is-active user@1000.service")
+        machine.wait_until_tty_matches("1", "login:")
+        machine.send_chars("amber\n")
+        machine.wait_until_tty_matches("1", "Password:")
+        machine.send_chars("correct horse battery\n")
+        machine.wait_until_succeeds("systemctl is-active user@1000.service", timeout=60)
+        machine.wait_until_succeeds(f"test \"$(timeout 20 {session} secret-tool lookup account mail)\" = sesame")
 
     with subtest("Wi-Fi networks of the profile are known, with their passwords"):
         password = machine.succeed("nmcli -s -g 802-11-wireless-security.psk connection show 'Home; sweet \\ home'")

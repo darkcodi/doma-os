@@ -52,6 +52,12 @@ in
     login.lastlog.enable = lib.mkForce false;
   };
 
+  # Browsers and chat apps keep their passwords in here (docs/ARCHITECTURE.md, "Third-party apps"). Signing in opens it. Its
+  # files are in ~/.local/share/keyrings.
+  services.oo7.enable = true;
+  # The greeter has no passwords to keep.
+  systemd.user.services.oo7-daemon.unitConfig.ConditionUser = config.doma.owner;
+
   # You type your password to sign in and to unlock the screen, and never after that (docs/SECURITY.md).
   security.sudo = {
     wheelNeedsPassword = false;
@@ -68,7 +74,20 @@ in
     '';
   };
 
-  # `passwd` works as anywhere else: a changed password goes to where the next start finds it.
+  # `passwd` works as anywhere else, also for the owner. NixOS takes that away when accounts come from its settings, because
+  # it would forget the new password.
+  security.wrappers.passwd = {
+    setuid = true;
+    owner = "root";
+    group = "root";
+    source = "${config.security.loginDefs.package.out}/bin/passwd";
+  };
+  security.pam.services.passwd = {
+    # The stored passwords of apps follow to the new password, but only once the account has it.
+    oo7.enable = true;
+    rules.password.unix.control = lib.mkForce "requisite";
+  };
+  # A changed password goes to where the next start finds it.
   systemd.paths.doma-keep-password = {
     description = "Notices a new password";
     wantedBy = [ "multi-user.target" ];
