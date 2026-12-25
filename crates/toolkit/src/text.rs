@@ -1,0 +1,504 @@
+//! Text: which fonts there are, how a text is laid out, and a memory of what was laid out before.
+//!
+//! Only the fonts that come with Doma are used, so that the same text looks the same on every computer.
+
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    hash::{Hash, Hasher},
+    ops::Range,
+    sync::Arc,
+};
+
+use doma_look::{Family, FontFile, LookPlace};
+use parley::{
+    Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature,
+    FontFeatures, FontStyle, FontWeight, FontWidth, LayoutContext, LineHeight,
+    PositionedLayoutItem, StyleProperty,
+    fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache, SourceKind},
+    setting::Tag,
+};
+
+use crate::{
+    geometry::{Rect, Size},
+    look::{Look, Paint, Type},
+};
+
+/// The color of a piece of text. `None` is the color of the place it is drawn in.
+pub type Ink = Option<Paint>;
+
+/// What to do with text that is too wide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Overflow {
+    /// One line that ends in an ellipsis.
+    #[default]
+    Ellipsis,
+    /// One line with the ellipsis in the middle, so that the end of a file name stays.
+    Middle,
+    /// One line that goes on beyond the edge.
+    Clip,
+    /// As many lines as it takes.
+    Wrap,
+}
+
+/// Where lines sit if there is room beside them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TextAlign {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// A piece of the text that looks different.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Span {
+    /// In bytes of the text.
+    pub range: Range<usize>,
+    pub style: Option<Type>,
+    pub ink: Ink,
+    pub underline: bool,
+}
+
+/// A text and how it should look.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TextSpec {
+    pub text: Arc<str>,
+    pub style: Type,
+    pub spans: Vec<Span>,
+    pub overflow: Overflow,
+    pub align: TextAlign,
+    /// The width there is, in physical pixels.
+    pub width: Option<i32>,
+}
+
+impl TextSpec {
+    /// One line, as wide as it wants.
+    pub fn new(text: impl Into<Arc<str>>, style: Type) -> TextSpec {
+        TextSpec {
+            text: text.into(),
+            style,
+            spans: Vec::new(),
+            overflow: Overflow::Ellipsis,
+            align: TextAlign::Start,
+            width: None,
+        }
+    }
+
+    pub fn within(mut self, width: i32) -> TextSpec {
+        self.width = Some(width);
+        self
+    }
+
+    pub fn wrapped(mut self, width: i32) -> TextSpec {
+        self.width = Some(width);
+        self.overflow = Overflow::Wrap;
+        self
+    }
+}
+
+/// A text with its glyphs in place. Cheap to clone.
+#[derive(Clone)]
+pub struct TextLayout(Arc<Laid>);
+
+struct Laid {
+    /// The same for the same text, style, width and scale.
+    key: u64,
+    layout: parley::Layout<Ink>,
+    size: Size,
+    cut: bool,
+    snap: bool,
+}
+
+impl PartialEq for TextLayout {
+    fn eq(&self, other: &TextLayout) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0.key == other.0.key
+    }
+}
+
+impl std::fmt::Debug for TextLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "TextLayout({:016x}, {:?})", self.0.key, self.0.size)
+    }
+}
+
+impl TextLayout {
+    /// In physical pixels, with nothing cut off.
+    pub fn size(&self) -> Size {
+        self.0.size
+    }
+
+    /// From the top to the line the first letters stand on.
+    pub fn baseline(&self) -> i32 {
+        self.0
+            .layout
+            .first_baseline()
+            .map_or(0, |baseline| baseline.round() as i32)
+    }
+
+    /// Whether an ellipsis stands for a part of it.
+    pub fn is_cut(&self) -> bool {
+        self.0.cut
+    }
+
+    /// Lines, clusters and cursors, for controls that edit or select text.
+    pub fn parley(&self) -> &parley::Layout<Ink> {
+        &self.0.layout
+    }
+
+    /// Whether glyphs stand on whole pixels.
+    pub(crate) fn snaps(&self) -> bool {
+        self.0.snap
+    }
+
+    /// The colors that parts of it have of their own.
+    pub(crate) fn paints(&self) -> Vec<Paint> {
+        let mut paints = Vec::new();
+        for style in self.0.layout.styles() {
+            if let Some(paint) = style.brush
+                && !paints.contains(&paint)
+            {
+                paints.push(paint);
+            }
+        }
+        paints
+    }
+
+    /// The pixels its glyphs can touch, from its top left corner. Letters can reach out of their line.
+    pub(crate) fn ink(&self) -> Rect {
+        let (mut top, mut bottom) = (0.0f32, self.0.size.height as f32);
+        for line in self.0.layout.lines() {
+            for item in line.items() {
+                if let PositionedLayoutItem::GlyphRun(run) = item {
+                    let metrics = run.run().font_metrics();
+                    top = top.min(run.baseline() - metrics.ascent);
+                    bottom = bottom.max(run.baseline() + metrics.descent);
+                }
+            }
+        }
+        Rect::from_edges(
+            -2,
+            top.floor() as i32 - 1,
+            self.0.size.width + 3,
+            bottom.ceil() as i32 + 1,
+        )
+    }
+}
+
+/// Lays out text and remembers it.
+pub struct TextEngine {
+    fonts: FontContext,
+    layouts: LayoutContext<Ink>,
+    /// The family that stands in for a font at one size, with letters that are whole pixels wide.
+    fitted: HashMap<(String, u32, u16), Option<String>>,
+    cache: HashMap<u64, Remembered>,
+    round: u32,
+    /// How many texts were really laid out. Asking again for the same text doesn't count.
+    pub(crate) laid_out: u64,
+}
+
+struct Remembered {
+    layout: TextLayout,
+    used: u32,
+}
+
+/// Below this scale, letters are fitted to whole pixels, as in the approved design. Above it pixels are small enough
+/// for letters to stand where they belong.
+const FREE_FROM: f32 = 1.5;
+
+/// A font that comes with Doma isn't there.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("The font \"{0}\" is missing. It comes with Doma, in the folder fonts beside look.toml.")]
+pub struct MissingFont(pub String);
+
+impl TextEngine {
+    /// With the fonts of the look and no others. Files are mapped, so programs share their memory.
+    pub fn new(place: &LookPlace, look: &Look) -> Result<TextEngine, MissingFont> {
+        let mut collection = Collection::new(CollectionOptions {
+            shared: false,
+            system_fonts: false,
+        });
+        for font in place.fonts(look) {
+            match font {
+                FontFile::Path(path) => collection.load_fonts_from_paths([path]),
+                FontFile::Bytes(bytes) => {
+                    collection.register_fonts(Blob::new(Arc::new(bytes)), None);
+                }
+            }
+        }
+        for family in [&look.font.ui, &look.font.mono] {
+            if collection.family_id(family).is_none() {
+                return Err(MissingFont(family.clone()));
+            }
+        }
+        Ok(TextEngine {
+            fonts: FontContext {
+                collection,
+                source_cache: SourceCache::default(),
+            },
+            layouts: LayoutContext::new(),
+            fitted: HashMap::new(),
+            cache: HashMap::new(),
+            round: 0,
+            laid_out: 0,
+        })
+    }
+
+    /// The names of all families there are.
+    pub fn families(&mut self) -> Vec<String> {
+        self.fonts
+            .collection
+            .family_names()
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// For controls that edit text with Parley themselves.
+    pub fn parley(&mut self) -> (&mut FontContext, &mut LayoutContext<Ink>) {
+        (&mut self.fonts, &mut self.layouts)
+    }
+
+    /// Forgets everything that depends on the look.
+    pub(crate) fn forget(&mut self) {
+        self.cache.clear();
+    }
+
+    /// Call it now and then: forgets texts nobody asked for in the last two rounds.
+    pub(crate) fn next_round(&mut self) {
+        let round = self.round;
+        self.cache
+            .retain(|_, known| known.used + 2 > round || known.used == round);
+        self.round += 1;
+    }
+
+    /// What Parley needs to know for a named style at this scale. For controls that edit text with Parley themselves.
+    pub fn properties(
+        &mut self,
+        style: Type,
+        look: &Look,
+        scale: f32,
+    ) -> Vec<StyleProperty<'static, Ink>> {
+        let style = look.text(style);
+        let family = match style.family {
+            Family::Ui => &look.font.ui,
+            Family::Mono => &look.font.mono,
+        };
+        let mut families = vec![FontFamilyName::Named(Cow::Owned(family.clone()))];
+        if scale < FREE_FROM
+            && let Some(fitted) = self.fit(family, style.size * scale, style.weight)
+        {
+            families.insert(0, FontFamilyName::Named(Cow::Owned(fitted)));
+        }
+        let mut properties = vec![
+            StyleProperty::FontFamily(FontFamily::List(Cow::Owned(families))),
+            StyleProperty::FontSize(style.size),
+            StyleProperty::FontWeight(FontWeight::new(f32::from(style.weight))),
+            StyleProperty::LineHeight(LineHeight::Absolute((style.line * scale).round() / scale)),
+        ];
+        let mut features = Vec::new();
+        if style.even_digits {
+            features.push(FontFeature::new(Tag::new(b"tnum"), 1));
+        }
+        properties.push(StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(
+            features,
+        ))));
+        properties
+    }
+
+    /// The text, laid out for this look and scale.
+    pub fn layout(&mut self, spec: &TextSpec, look: &Look, scale: f32) -> TextLayout {
+        let key = {
+            let mut hasher = std::hash::DefaultHasher::new();
+            spec.hash(&mut hasher);
+            scale.to_bits().hash(&mut hasher);
+            hasher.finish()
+        };
+        if let Some(known) = self.cache.get_mut(&key) {
+            known.used = self.round;
+            return known.layout.clone();
+        }
+        self.laid_out += 1;
+        let layout = TextLayout(Arc::new(self.lay_out(spec, look, scale, key)));
+        self.cache.insert(
+            key,
+            Remembered {
+                layout: layout.clone(),
+                used: self.round,
+            },
+        );
+        layout
+    }
+
+    fn lay_out(&mut self, spec: &TextSpec, look: &Look, scale: f32, key: u64) -> Laid {
+        let one_line = spec.overflow != Overflow::Wrap;
+        let whole = self.build(&spec.text, &spec.spans, spec, look, scale);
+        let done = |mut layout: parley::Layout<Ink>, cut: bool| {
+            let room = spec.width.map(|width| width as f32);
+            layout.break_all_lines(room.filter(|_| !one_line));
+            if !one_line && spec.align != TextAlign::Start {
+                let align = match spec.align {
+                    TextAlign::Center => Alignment::Center,
+                    _ => Alignment::End,
+                };
+                layout.set_alignment(align, AlignmentOptions::default());
+            }
+            // The last bit of a letter may not be rounded away.
+            let size = Size::new(
+                (layout.width() - 0.01).ceil() as i32,
+                layout.height().round() as i32,
+            );
+            Laid {
+                key,
+                layout,
+                size,
+                cut,
+                snap: scale < FREE_FROM,
+            }
+        };
+        let laid = done(whole, false);
+        let Some(room) = spec.width.filter(|room| {
+            laid.size.width > *room
+                && matches!(spec.overflow, Overflow::Ellipsis | Overflow::Middle)
+        }) else {
+            return laid;
+        };
+        let dots = done(self.build("…", &[], spec, look, scale), false)
+            .size
+            .width;
+        let (start, end) = cut(&laid.layout, (room - dots) as f32, spec.overflow);
+        let text = format!(
+            "{}…{}",
+            spec.text[..start].trim_end(),
+            spec.text[end..].trim_start()
+        );
+        let kept = spec.text[..start].trim_end().len();
+        let spans: Vec<Span> = spec
+            .spans
+            .iter()
+            .filter(|span| span.range.start < kept)
+            .map(|span| Span {
+                range: span.range.start..span.range.end.min(kept),
+                ..span.clone()
+            })
+            .collect();
+        done(self.build(&text, &spans, spec, look, scale), true)
+    }
+
+    fn build(
+        &mut self,
+        text: &str,
+        spans: &[Span],
+        spec: &TextSpec,
+        look: &Look,
+        scale: f32,
+    ) -> parley::Layout<Ink> {
+        let defaults = self.properties(spec.style, look, scale);
+        let own: Vec<_> = spans
+            .iter()
+            .map(|span| {
+                let mut own = span
+                    .style
+                    .map(|style| self.properties(style, look, scale))
+                    .unwrap_or_default();
+                own.push(StyleProperty::Brush(span.ink));
+                own.push(StyleProperty::Underline(span.underline));
+                (span.range.clone(), own)
+            })
+            .collect();
+        let text: Cow<str> = if spec.overflow != Overflow::Wrap && text.contains(['\n', '\r']) {
+            Cow::Owned(text.replace(['\n', '\r'], " "))
+        } else {
+            Cow::Borrowed(text)
+        };
+        let mut builder = self
+            .layouts
+            .ranged_builder(&mut self.fonts, &text, scale, true);
+        for property in defaults {
+            builder.push_default(property);
+        }
+        for (range, own) in own {
+            let range = range.start.min(text.len())..range.end.min(text.len());
+            if !range.is_empty()
+                && text.is_char_boundary(range.start)
+                && text.is_char_boundary(range.end)
+            {
+                for property in own {
+                    builder.push(property, range.clone());
+                }
+            }
+        }
+        builder.build(&*text)
+    }
+
+    /// The name of a family with the one font asked for, changed so that every letter is a whole number of pixels
+    /// wide at this size. `None` if the font isn't there.
+    fn fit(&mut self, family: &str, pixels: f32, weight: u16) -> Option<String> {
+        let steps = (pixels * 64.0).round() as u32;
+        let key = (family.to_string(), steps, weight);
+        if let Some(known) = self.fitted.get(&key) {
+            return known.clone();
+        }
+        let made = self.make_fitted(family, steps, weight);
+        self.fitted.insert(key, made.clone());
+        made
+    }
+
+    fn make_fitted(&mut self, family: &str, steps: u32, weight: u16) -> Option<String> {
+        let wanted = FontWeight::new(f32::from(weight));
+        let info = self.fonts.collection.family_by_name(family)?;
+        let font = info
+            .match_font(FontWidth::NORMAL, FontStyle::Normal, wanted, false)?
+            .clone();
+        let bytes = match font.source().kind() {
+            SourceKind::Memory(blob) => blob.data().to_vec(),
+            SourceKind::Path(path) => std::fs::read(path).ok()?,
+        };
+        let bytes = crate::fitting::whole_pixels(bytes, steps as f32 / 64.0)?;
+        let name = format!("{family} at {steps}/64 px, {weight}");
+        let added = self.fonts.collection.register_fonts(
+            Blob::new(Arc::new(bytes)),
+            Some(FontInfoOverride {
+                family_name: Some(&name),
+                ..FontInfoOverride::default()
+            }),
+        );
+        (!added.is_empty()).then_some(name)
+    }
+}
+
+/// Where to cut a line so that the rest and an ellipsis fit: the text up to the first and from the second place stays.
+fn cut(layout: &parley::Layout<Ink>, room: f32, overflow: Overflow) -> (usize, usize) {
+    let clusters: Vec<(Range<usize>, f32)> = layout
+        .lines()
+        .flat_map(|line| line.runs().collect::<Vec<_>>())
+        .flat_map(|run| run.clusters().collect::<Vec<_>>())
+        .map(|cluster| (cluster.text_range(), cluster.advance()))
+        .collect();
+    let len = clusters.last().map_or(0, |(range, _)| range.end);
+    let (mut front, mut back) = match overflow {
+        Overflow::Middle => (room * 0.6, room * 0.4),
+        _ => (room, 0.0),
+    };
+    let mut end = len;
+    for (range, advance) in clusters.iter().rev() {
+        if *advance > back {
+            break;
+        }
+        back -= advance;
+        end = range.start;
+    }
+    front += if overflow == Overflow::Middle {
+        back
+    } else {
+        0.0
+    };
+    let mut start = 0;
+    for (range, advance) in &clusters {
+        if *advance > front || range.end > end {
+            break;
+        }
+        front -= advance;
+        start = range.end;
+    }
+    (start, end)
+}

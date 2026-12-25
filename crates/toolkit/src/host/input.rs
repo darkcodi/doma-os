@@ -1,0 +1,995 @@
+//! Pointer and keyboard: who gets what.
+
+use std::time::Duration;
+
+use super::{Alarm, Content, Held, HeldBy, Host, Mark, Press, Request, WinId};
+use crate::{
+    app::{MenuItem, Told},
+    control::{Ask, Cursor, Input, InputCx, MenuPlace, px},
+    controls::{BarHit, bar_hit, bar_parts},
+    event::{Key, KeyPress, Mods, MouseButton, What},
+    geometry::{Point, Rect},
+    layout::children,
+};
+
+/// Two presses within this time and distance are a double-click.
+const DOUBLE_CLICK_MS: u32 = 400;
+const DOUBLE_CLICK_PX: f32 = 4.0;
+/// How long an arrow of a scroll bar is held before it goes on by itself, and how fast it then goes.
+const REPEAT_AFTER: Duration = Duration::from_millis(300);
+const REPEAT_EVERY: Duration = Duration::from_millis(50);
+
+impl Host {
+    /// The window has this size now, in logical pixels, and is shown at this scale.
+    pub fn configure(&mut self, id: WinId, size: (f32, f32), scale: f32, by_person: bool) {
+        let Some(at) = self.at(id) else { return };
+        let win = &mut self.wins[at];
+        let first = !win.opened;
+        win.opened = true;
+        if !first && win.size == size && win.scale == scale {
+            return;
+        }
+        let other_size = win.size != size;
+        win.size = size;
+        win.scale = scale;
+        win.resized |= by_person;
+        if win.told.contains(&Told::Size) || matches!(win.content, Content::Menu) {
+            win.needs(Mark::State);
+        }
+        win.needs(Mark::Layout);
+        self.damage_all(id);
+        if other_size && !first && matches!(self.wins[at].content, Content::App) {
+            let (width, height) = size;
+            self.tell(at, "", "", What::Resized { width, height });
+        }
+    }
+
+    /// The window has the keyboard, or doesn't have it any more.
+    pub fn set_active(&mut self, id: WinId, active: bool) {
+        let Some(at) = self.at(id) else { return };
+        if self.wins[at].active == active {
+            return;
+        }
+        self.wins[at].active = active;
+        let mark = if self.wins[at].told.contains(&Told::Active) {
+            Mark::State
+        } else {
+            Mark::Paint
+        };
+        self.wins[at].needs(mark);
+        if !active && self.menus.iter().any(|menu| menu.owner == id) {
+            // The keyboard goes to the menu itself, and that isn't somebody else.
+            return;
+        }
+        let focus = self.wins[at]
+            .focus
+            .and_then(|key| self.wins[at].element(key));
+        if let Some(element) = focus {
+            let input = if active { Input::Focus } else { Input::Blur };
+            self.dispatch_one(at, element, &input);
+        }
+        if matches!(self.wins[at].content, Content::App) {
+            self.tell(at, "", "", What::Active(active));
+        }
+    }
+
+    /// The person wants to close the window. The app decides.
+    pub fn close_wanted(&mut self, id: WinId) {
+        self.close_menus();
+        if let Some(at) = self.at(id) {
+            self.tell(at, "", "", What::Close);
+        }
+    }
+
+    /// The controls at a place, the innermost first.
+    fn chain_at(&self, win: usize, at: Point) -> Vec<usize> {
+        let elements = &self.wins[win].elements;
+        let mut chain = Vec::new();
+        let mut inside = (!elements.is_empty()).then_some(0);
+        while let Some(element) = inside {
+            chain.push(element);
+            // Of those that lie on top of each other, the last one is in front.
+            inside = children(elements, element)
+                .filter(|child| {
+                    let child = &elements[*child];
+                    child.rect.contains(at) && child.clip.contains(at)
+                })
+                .last();
+        }
+        chain.reverse();
+        chain
+    }
+
+    fn to_canvas(&self, win: usize, x: f64, y: f64) -> Point {
+        let scale = f64::from(self.wins[win].scale);
+        let around = self.wins[win].around;
+        Point::new(
+            (x * scale).floor() as i32 + around[3],
+            (y * scale).floor() as i32 + around[0],
+        )
+    }
+
+    /// The pointer is at this place of the content, in logical pixels.
+    pub fn pointer_moved(&mut self, id: WinId, x: f64, y: f64) {
+        let Some(win) = self.at(id) else { return };
+        let at = self.to_canvas(win, x, y);
+        if self.wins[win].pointer == Some(at) {
+            return;
+        }
+        self.wins[win].pointer = Some(at);
+        if let Some(depth) = self.menu_depth(id) {
+            self.menu_moved(depth, at);
+            return;
+        }
+        if let Some(held) = self.wins[win].held {
+            let Some(element) = self.wins[win].element(held.key) else {
+                return;
+            };
+            match held.by {
+                HeldBy::Button(_) => {
+                    let origin = self.wins[win].elements[element].rect.origin();
+                    let at = at.offset(-origin.x, -origin.y);
+                    self.dispatch_one(win, element, &Input::Move { at });
+                }
+                HeldBy::Thumb(grip) => self.drag_thumb(win, element, at.y - grip),
+                HeldBy::Bar { .. } => {}
+            }
+            self.wins[win].needs(Mark::Paint);
+            return;
+        }
+        self.under_pointer(win);
+        let chain = self.chain_at(win, at);
+        self.dispatch(win, &chain, |at| Input::Move { at }, at);
+    }
+
+    /// Finds out again which controls are under the pointer, because it moved or they did.
+    pub(super) fn under_pointer(&mut self, win: usize) {
+        if matches!(self.wins[win].content, Content::Menu) || self.wins[win].held.is_some() {
+            return;
+        }
+        let chain = match self.wins[win].pointer {
+            Some(at) => self.chain_at(win, at),
+            None => Vec::new(),
+        };
+        let elements = &self.wins[win].elements;
+        let keys: Vec<u64> = chain.iter().map(|at| elements[*at].key).collect();
+        let cursor = chain
+            .iter()
+            .filter(|at| !elements[**at].disabled)
+            .filter_map(|at| elements[*at].view.control.as_ref())
+            .map(|control| control.cursor())
+            .find(|cursor| *cursor != Cursor::Default)
+            .unwrap_or_default();
+        let old = std::mem::replace(&mut self.wins[win].hover, keys.clone());
+        if cursor != self.wins[win].cursor {
+            self.wins[win].cursor = cursor;
+            let id = self.wins[win].id;
+            self.requests.push(Request::Cursor(id, cursor));
+        }
+        if old == keys {
+            return;
+        }
+        self.wins[win].needs(Mark::Paint);
+        for key in old.into_iter().filter(|key| !keys.contains(key)) {
+            if let Some(element) = self.wins[win].element(key) {
+                self.dispatch_one(win, element, &Input::Leave);
+            }
+        }
+    }
+
+    pub fn pointer_left(&mut self, id: WinId) {
+        let Some(win) = self.at(id) else { return };
+        self.wins[win].pointer = None;
+        if let Some(depth) = self.menu_depth(id) {
+            self.menu_left(depth);
+        } else {
+            self.under_pointer(win);
+        }
+    }
+
+    pub fn pointer_pressed(&mut self, id: WinId, button: MouseButton, time: u32) {
+        let Some(win) = self.at(id) else { return };
+        let Some(at) = self.wins[win].pointer else {
+            return;
+        };
+        if self.menu_depth(id).is_some() {
+            return;
+        }
+        let near = px(DOUBLE_CLICK_PX, self.wins[win].scale);
+        let count = match self.wins[win].last_press {
+            Some(last)
+                if last.button == button
+                    && time.wrapping_sub(last.time) <= DOUBLE_CLICK_MS
+                    && (last.at.x - at.x).abs() <= near
+                    && (last.at.y - at.y).abs() <= near =>
+            {
+                last.count + 1
+            }
+            _ => 1,
+        };
+        self.wins[win].last_press = Some(Press {
+            time,
+            at,
+            button,
+            count,
+        });
+        let chain = self.chain_at(win, at);
+        if self.menus_open() {
+            // The titles of a menu bar and the button of an open menu decide themselves.
+            let knows_menus = chain.iter().any(|element| {
+                let element = &self.wins[win].elements[*element];
+                self.menu_owner(id) == Some(element.view.id.as_str())
+                    || element
+                        .view
+                        .control
+                        .as_ref()
+                        .is_some_and(|control| control.menu().is_some())
+            });
+            if !knows_menus {
+                self.close_menus();
+                return;
+            }
+        }
+        if button == MouseButton::Left && self.press_bar(win, &chain, at) {
+            return;
+        }
+        let focus = chain.iter().copied().find(|element| {
+            let element = &self.wins[win].elements[*element];
+            !element.disabled
+                && element
+                    .view
+                    .control
+                    .as_ref()
+                    .is_some_and(|control| control.focusable())
+        });
+        if let Some(element) = focus {
+            self.focus(win, Some(element), false);
+        }
+        let taken = self.dispatch(win, &chain, |at| Input::Press { button, at, count }, at);
+        if let Some(win) = self.at(id) {
+            if let Some(key) = taken {
+                self.wins[win].held = Some(Held {
+                    key,
+                    by: HeldBy::Button(button),
+                });
+            }
+            self.wins[win].needs(Mark::Paint);
+        }
+        if button == MouseButton::Right {
+            self.context_menu(id, &chain, at);
+        }
+    }
+
+    /// Opens the menu of the innermost control that has one.
+    fn context_menu(&mut self, id: WinId, chain: &[usize], at: Point) {
+        let Some(win) = self.at(id) else { return };
+        let found = chain.iter().copied().find(|element| {
+            let element = &self.wins[win].elements[*element];
+            element.view.has_menu && !element.disabled
+        });
+        if let Some(element) = found {
+            self.wins[win].held = None;
+            let origin = self.wins[win].elements[element].rect.origin();
+            let place = MenuPlace::At(at.offset(-origin.x, -origin.y));
+            self.open_menu(win, element, None, place);
+        }
+    }
+
+    pub fn pointer_released(&mut self, id: WinId, button: MouseButton) {
+        if let Some(depth) = self.menu_depth(id) {
+            // The press may have been on the title of the menu, in another window.
+            for win in &mut self.wins {
+                win.held = None;
+            }
+            if let Some(at) = self.at(id).and_then(|win| self.wins[win].pointer) {
+                self.menu_released(depth, at);
+            }
+            return;
+        }
+        let Some(win) = self.at(id) else { return };
+        let Some(held) = self.wins[win].held else {
+            return;
+        };
+        if matches!(held.by, HeldBy::Button(other) if other != button) {
+            return;
+        }
+        self.wins[win].held = None;
+        self.wins[win].needs(Mark::Paint);
+        self.alarms.retain(|(_, alarm)| *alarm != Alarm::Bar(id));
+        let at = self.wins[win].pointer.unwrap_or(Point::new(-1, -1));
+        if let HeldBy::Button(button) = held.by
+            && let Some(element) = self.wins[win].element(held.key)
+        {
+            let own = &self.wins[win].elements[element];
+            let inside = own.rect.intersect(own.clip).contains(at);
+            let at = at.offset(-own.rect.x, -own.rect.y);
+            if !own.disabled {
+                self.dispatch_one(win, element, &Input::Release { button, at, inside });
+            }
+        }
+        if let Some(win) = self.at(id) {
+            self.under_pointer(win);
+        }
+    }
+
+    /// The wheel or two fingers, in logical pixels.
+    pub fn scrolled(&mut self, id: WinId, dx: f64, dy: f64) {
+        let Some(win) = self.at(id) else { return };
+        let Some(at) = self.wins[win].pointer else {
+            return;
+        };
+        let scale = f64::from(self.wins[win].scale);
+        let (dx, dy) = ((dx * scale).round() as i32, (dy * scale).round() as i32);
+        let chain = self.chain_at(win, at);
+        if self
+            .dispatch(win, &chain, |at| Input::Wheel { dx, dy, at }, at)
+            .is_some()
+        {
+            return;
+        }
+        for element in chain {
+            if self.scroll_by(win, element, dx, dy) {
+                return;
+            }
+        }
+    }
+
+    fn scroll_by(&mut self, win: usize, element: usize, dx: i32, dy: i32) -> bool {
+        let own = &self.wins[win].elements[element];
+        let (Some(scrolled), Some(scroll)) = (own.scroll, own.view.scroll) else {
+            return false;
+        };
+        let x = scrolled.at.x + if scroll.across { dx } else { 0 };
+        let y = scrolled.at.y + if scroll.down { dy } else { 0 };
+        self.scroll_to(win, element, x, y)
+    }
+
+    fn bar_of(&self, win: usize, element: usize) -> Option<crate::controls::BarParts> {
+        let own = &self.wins[win].elements[element];
+        let (scrolled, scroll) = (own.scroll.as_ref()?, own.view.scroll?);
+        Some(bar_parts(
+            scrolled.bar?,
+            scrolled,
+            scroll.grip,
+            &self.look,
+            self.wins[win].scale,
+        ))
+    }
+
+    fn press_bar(&mut self, win: usize, chain: &[usize], at: Point) -> bool {
+        for element in chain.iter().copied() {
+            let own = &self.wins[win].elements[element];
+            if !own
+                .scroll
+                .and_then(|scrolled| scrolled.bar)
+                .is_some_and(|bar| bar.contains(at))
+            {
+                continue;
+            }
+            let key = own.key;
+            let Some(parts) = self.bar_of(win, element) else {
+                return true;
+            };
+            let by = match bar_hit(&parts, at) {
+                Some(BarHit::Up) => HeldBy::Bar {
+                    down: false,
+                    page: false,
+                },
+                Some(BarHit::Down) => HeldBy::Bar {
+                    down: true,
+                    page: false,
+                },
+                Some(BarHit::PageUp) => HeldBy::Bar {
+                    down: false,
+                    page: true,
+                },
+                Some(BarHit::PageDown) => HeldBy::Bar {
+                    down: true,
+                    page: true,
+                },
+                Some(BarHit::Thumb) => {
+                    HeldBy::Thumb(at.y - parts.thumb.map_or(at.y, |thumb| thumb.y))
+                }
+                None => return true,
+            };
+            self.wins[win].held = Some(Held { key, by });
+            if let HeldBy::Bar { .. } = by {
+                self.step_bar(win, element, by);
+                let id = self.wins[win].id;
+                self.alarm(REPEAT_AFTER, Alarm::Bar(id));
+            }
+            return true;
+        }
+        false
+    }
+
+    fn step_bar(&mut self, win: usize, element: usize, by: HeldBy) {
+        let HeldBy::Bar { down, page } = by else {
+            return;
+        };
+        let Some(scrolled) = self.wins[win].elements[element].scroll else {
+            return;
+        };
+        let far = if page {
+            (scrolled.port.height * 9 / 10).max(1)
+        } else {
+            px(self.look.size.scroll.step, self.wins[win].scale)
+        };
+        let far = if down { far } else { -far };
+        self.scroll_to(win, element, scrolled.at.x, scrolled.at.y + far);
+    }
+
+    /// The button is still held on an arrow or beside the thumb.
+    pub(super) fn repeat_bar(&mut self, id: WinId) {
+        let Some(win) = self.at(id) else { return };
+        let Some(held) = self.wins[win].held else {
+            return;
+        };
+        let Some(element) = self.wins[win].element(held.key) else {
+            return;
+        };
+        if let HeldBy::Bar { down, page: true } = held.by {
+            // A page at a time, and only until the thumb is at the pointer.
+            let reached = match (self.wins[win].pointer, self.bar_of(win, element)) {
+                (Some(at), Some(parts)) => {
+                    let wanted = if down {
+                        BarHit::PageDown
+                    } else {
+                        BarHit::PageUp
+                    };
+                    bar_hit(&parts, at) != Some(wanted)
+                }
+                _ => true,
+            };
+            if reached {
+                return;
+            }
+        }
+        self.step_bar(win, element, held.by);
+        self.alarm(REPEAT_EVERY, Alarm::Bar(id));
+    }
+
+    fn drag_thumb(&mut self, win: usize, element: usize, top: i32) {
+        let Some(parts) = self.bar_of(win, element) else {
+            return;
+        };
+        let (Some(thumb), Some(scrolled)) = (parts.thumb, self.wins[win].elements[element].scroll)
+        else {
+            return;
+        };
+        let room = i64::from((parts.track.height - thumb.height).max(1));
+        let far = i64::from((top - parts.track.y).max(0)).min(room);
+        let y = (far * i64::from(scrolled.most().y) + room / 2) / room;
+        self.scroll_to(win, element, scrolled.at.x, y as i32);
+    }
+
+    /// Gives input to the innermost control that wants it. Returns the key of the one that took it.
+    fn dispatch(
+        &mut self,
+        win: usize,
+        chain: &[usize],
+        make: impl Fn(Point) -> Input,
+        at: Point,
+    ) -> Option<u64> {
+        let id = self.wins[win].id;
+        let keys: Vec<u64> = chain
+            .iter()
+            .map(|element| self.wins[win].elements[*element].key)
+            .collect();
+        for key in keys {
+            // The app may have closed the window or changed it in between.
+            let win = self.at(id)?;
+            let Some(element) = self.wins[win].element(key) else {
+                continue;
+            };
+            let own = &self.wins[win].elements[element];
+            if own.disabled || own.view.control.is_none() {
+                continue;
+            }
+            let own_at = at.offset(-own.rect.x, -own.rect.y);
+            if self.dispatch_one(win, element, &make(own_at)) {
+                return Some(key);
+            }
+        }
+        None
+    }
+
+    /// Gives input to one control, and does what it asks for. True if it took the input.
+    pub(super) fn dispatch_one(&mut self, win: usize, element: usize, input: &Input) -> bool {
+        let id = self.wins[win].id;
+        let key = self.wins[win].elements[element].key;
+        let Some(control) = self.wins[win].elements[element].view.control.clone() else {
+            return false;
+        };
+        let (taken, asks) = self.with_input_cx(win, element, |cx| control.input(input, cx));
+        if taken && !matches!(input, Input::Move { .. }) {
+            self.wins[win].needs(Mark::Paint);
+        }
+        self.carry_out(id, key, asks);
+        taken
+    }
+
+    pub(super) fn with_input_cx<T>(
+        &mut self,
+        win: usize,
+        element: usize,
+        work: impl FnOnce(&mut InputCx) -> T,
+    ) -> (T, Vec<Ask>) {
+        let window = &mut self.wins[win];
+        let own = &window.elements[element];
+        let menu_of = self
+            .menus
+            .first()
+            .filter(|menu| menu.owner == window.id)
+            .map(|menu| menu.owner_id.as_str());
+        let mut cx = InputCx {
+            look: &self.look,
+            texts: &mut self.texts,
+            art: &mut self.art,
+            memory: &mut window.memory,
+            scale: window.scale,
+            key: own.key,
+            id: &own.view.id,
+            rect: own.rect,
+            mods: self.mods,
+            focused: window.active && window.focus == Some(own.key),
+            disabled: own.disabled,
+            text_style: own.text_style,
+            scrolled: own.scroll,
+            menu_of,
+            asks: Vec::new(),
+        };
+        let result = work(&mut cx);
+        let asks = cx.asks;
+        (result, asks)
+    }
+
+    pub(super) fn carry_out(&mut self, id: WinId, key: u64, asks: Vec<Ask>) {
+        for ask in asks {
+            let Some(win) = self.at(id) else { return };
+            let Some(element) = self.wins[win].element(key) else {
+                return;
+            };
+            match ask {
+                Ask::Tell(what) => {
+                    let own = self.wins[win].elements[element].view.id.clone();
+                    self.tell(win, &own, "", what);
+                }
+                Ask::TellFor(other, what) => self.tell(win, &other, "", what),
+                Ask::Focus => self.focus(win, Some(element), self.wins[win].ring),
+                Ask::OpenMenu { items, at } => self.open_menu(win, element, items, at),
+                Ask::OpenMenuOf(other) => {
+                    let found = self.wins[win]
+                        .elements
+                        .iter()
+                        .position(|element| element.view.id == other);
+                    if let Some(other) = found {
+                        self.open_menu_at(win, other);
+                    }
+                }
+                Ask::CloseMenus => self.close_menus(),
+                Ask::Copy(text) => self.requests.push(Request::Copy(text)),
+                Ask::Paste => {
+                    self.pasting.push((id, key, false));
+                    self.requests.push(Request::Paste);
+                }
+                Ask::Reveal(part) => {
+                    self.reveal_part(win, element, part);
+                }
+                Ask::ScrollBy { dx, dy } => {
+                    let mut around = Some(element);
+                    while let Some(at) = around {
+                        if self.scroll_by(win, at, dx, dy) {
+                            break;
+                        }
+                        around = self.wins[win].elements[at].parent;
+                    }
+                }
+                Ask::Wake(after) => self.alarm(after, Alarm::Control(id, key)),
+                Ask::Accept(kind) => self.requests.push(Request::Accept(id, Some(kind))),
+                Ask::AllKeys(all) => self.requests.push(Request::AllKeys(id, all)),
+                Ask::TextArea(area) => {
+                    let origin = self.wins[win].elements[element].rect.origin();
+                    let area = area.map(|mut area| {
+                        area.cursor = area.cursor.translate(origin.x, origin.y);
+                        area
+                    });
+                    self.requests.push(Request::TextArea(id, area));
+                }
+            }
+        }
+    }
+
+    /// Opens the menu of a menu title or drop-down below it.
+    pub(super) fn open_menu_at(&mut self, win: usize, element: usize) -> bool {
+        let own = &self.wins[win].elements[element];
+        let items = own
+            .view
+            .control
+            .as_ref()
+            .and_then(|control| control.menu())
+            .map(|menu| menu.items.clone());
+        if items.is_none() && !own.view.has_menu {
+            return false;
+        }
+        let below = MenuPlace::Below(Rect::from_size(own.rect.size()));
+        self.open_menu(win, element, items, below);
+        true
+    }
+
+    /// Scrolls everything around a control until this part of it shows.
+    pub(super) fn reveal_part(&mut self, win: usize, element: usize, part: Rect) {
+        let own = &self.wins[win].elements[element];
+        if own.scroll.is_some() {
+            self.scroll_until(win, element, part);
+            return;
+        }
+        let on_canvas = part.translate(own.rect.x, own.rect.y);
+        let mut around = own.parent;
+        while let Some(at) = around {
+            if let Some(scrolled) = self.wins[win].elements[at].scroll {
+                let part = on_canvas.translate(
+                    scrolled.at.x - scrolled.port.x,
+                    scrolled.at.y - scrolled.port.y,
+                );
+                self.scroll_until(win, at, part);
+                return;
+            }
+            around = self.wins[win].elements[at].parent;
+        }
+    }
+
+    pub(super) fn wake_control(&mut self, id: WinId, key: u64) {
+        if let Some(win) = self.at(id)
+            && let Some(element) = self.wins[win].element(key)
+        {
+            self.dispatch_one(win, element, &Input::Wake);
+            if let Some(win) = self.at(id) {
+                self.wins[win].needs(Mark::Paint);
+            }
+        }
+    }
+
+    /// The text from the clipboard is here.
+    pub fn pasted(&mut self, text: &str) {
+        for (id, key, for_app) in std::mem::take(&mut self.pasting) {
+            let Some(win) = self.at(id) else { continue };
+            let Some(element) = self.wins[win].element(key) else {
+                continue;
+            };
+            if for_app {
+                let own = self.wins[win].elements[element].view.id.clone();
+                self.tell(win, &own, "", What::Paste(text.to_string()));
+            } else {
+                self.dispatch_one(win, element, &Input::Paste(text.to_string()));
+            }
+        }
+    }
+
+    /// Gives other input to the control with the keyboard, such as text from an input method.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn to_focus(&mut self, id: WinId, input: &Input) -> bool {
+        self.at(id)
+            .and_then(|win| Some((win, self.wins[win].element(self.wins[win].focus?)?)))
+            .is_some_and(|(win, element)| self.dispatch_one(win, element, input))
+    }
+
+    pub(super) fn focus(&mut self, win: usize, element: Option<usize>, ring: bool) {
+        let window = &mut self.wins[win];
+        let key = element.map(|element| window.elements[element].key);
+        window.ring = ring;
+        window.wants_focus = None;
+        window.needs(Mark::Paint);
+        if window.focus == key {
+            return;
+        }
+        let old = std::mem::replace(&mut window.focus, key);
+        window.tree_changed = true;
+        let (id, active) = (window.id, window.active);
+        self.worth_saving();
+        if !active {
+            return;
+        }
+        if let Some(old) = old.and_then(|old| self.wins[win].element(old)) {
+            self.dispatch_one(win, old, &Input::Blur);
+        }
+        if let Some(win) = self.at(id)
+            && let Some(new) = key.and_then(|key| self.wins[win].element(key))
+        {
+            self.dispatch_one(win, new, &Input::Focus);
+        }
+    }
+
+    /// After a layout: gives the keyboard to who should have it, and takes it from who is gone.
+    pub(super) fn settle_focus(&mut self, win: usize) {
+        if matches!(self.wins[win].content, Content::Menu) {
+            return;
+        }
+        let window = &self.wins[win];
+        if let Some(wanted) = &window.wants_focus {
+            let found = window
+                .elements
+                .iter()
+                .position(|element| element.view.id == *wanted);
+            if let Some(element) = found {
+                let ring = window.ring;
+                self.focus(win, Some(element), ring);
+                self.reveal_part(
+                    win,
+                    element,
+                    Rect::from_size(self.wins[win].elements[element].rect.size()),
+                );
+                return;
+            }
+        }
+        let still = window
+            .focus
+            .and_then(|key| window.element(key))
+            .is_some_and(|element| can_focus(&window.elements[element]));
+        if still {
+            return;
+        }
+        let first = window
+            .elements
+            .iter()
+            .position(|element| element.view.first_focus && can_focus(element));
+        if window.focus.is_some() || first.is_some() {
+            self.focus(win, first, false);
+        }
+    }
+
+    /// The next control that can have the keyboard, in the order of the view.
+    fn next_focus(&self, win: usize, back: bool) -> Option<usize> {
+        let window = &self.wins[win];
+        let stops: Vec<usize> = (0..window.elements.len())
+            .filter(|at| can_focus(&window.elements[*at]))
+            .collect();
+        let now = window
+            .focus
+            .and_then(|key| stops.iter().position(|at| window.elements[*at].key == key));
+        let count = stops.len();
+        let next = match (now, back) {
+            (_, _) if count == 0 => return None,
+            (None, false) => 0,
+            (None, true) => count - 1,
+            (Some(now), false) => (now + 1) % count,
+            (Some(now), true) => (now + count - 1) % count,
+        };
+        Some(stops[next])
+    }
+
+    /// A key was pressed or repeats, while this window has the keyboard.
+    pub fn key(&mut self, id: WinId, press: &KeyPress) {
+        self.mods = press.mods;
+        if self.menus_open() {
+            self.menu_key(press);
+            return;
+        }
+        let Some(win) = self.at(id) else { return };
+        if press.key == Key::Modifier {
+            self.to_focus(id, &Input::Key(press.clone()));
+            return;
+        }
+        // The control with the keyboard first, then whatever is around it.
+        let mut around = self.wins[win]
+            .focus
+            .and_then(|key| self.wins[win].element(key));
+        let mut chain = Vec::new();
+        while let Some(element) = around {
+            chain.push(element);
+            around = self.wins[win].elements[element].parent;
+        }
+        if self
+            .dispatch(win, &chain, |_| Input::Key(press.clone()), Point::default())
+            .is_some()
+        {
+            return;
+        }
+        let Some(win) = self.at(id) else { return };
+        if !press.repeat && self.use_shortcut(win, press) {
+            return;
+        }
+        self.window_key(win, &chain, press);
+    }
+
+    /// Keys that mean the same in every window.
+    fn window_key(&mut self, win: usize, chain: &[usize], press: &KeyPress) {
+        let id = self.wins[win].id;
+        let shift_only = press.mods == Mods::SHIFT;
+        match press.key {
+            Key::Tab if press.mods.is_none() || shift_only => {
+                if let Some(next) = self.next_focus(win, shift_only) {
+                    self.focus(win, Some(next), true);
+                    let whole = Rect::from_size(self.wins[win].elements[next].rect.size());
+                    if self.wins[win].elements[next].scroll.is_none() {
+                        self.reveal_part(win, next, whole);
+                    }
+                }
+                return;
+            }
+            Key::Return if press.mods.is_none() && !press.repeat => {
+                if self.use_first(win, |view| view.is_default) {
+                    return;
+                }
+            }
+            Key::Escape if press.mods.is_none() && !press.repeat => {
+                if !self.use_first(win, |view| view.is_cancel) {
+                    self.tell(win, "", "", What::Cancel);
+                }
+                return;
+            }
+            Key::Menu => {
+                self.menu_by_key(win, chain);
+                return;
+            }
+            Key::F(10) if shift_only => {
+                self.menu_by_key(win, chain);
+                return;
+            }
+            Key::F(10) if press.mods.is_none() => {
+                let title = self.wins[win].elements.iter().position(|element| {
+                    let control = &element.view.control;
+                    control
+                        .as_ref()
+                        .is_some_and(|control| control.menu().is_some())
+                });
+                if let Some(title) = title
+                    && self.open_menu_at(win, title)
+                {
+                    self.mark_first();
+                }
+                return;
+            }
+            _ => {}
+        }
+        if press.mods.is_none() && self.scroll_by_key(win, chain, press.key) {
+            return;
+        }
+        if let Some(win) = self.at(id) {
+            self.tell(win, "", "", What::Key(press.clone()));
+        }
+    }
+
+    fn scroll_by_key(&mut self, win: usize, chain: &[usize], key: Key) -> bool {
+        let elements = &self.wins[win].elements;
+        let around = chain
+            .iter()
+            .copied()
+            .find(|at| elements[*at].scroll.is_some());
+        let Some(element) =
+            around.or_else(|| elements.iter().position(|element| element.scroll.is_some()))
+        else {
+            return false;
+        };
+        let Some(scrolled) = elements[element].scroll else {
+            return false;
+        };
+        let line = px(self.look.size.scroll.step, self.wins[win].scale);
+        let page = (scrolled.port.height * 9 / 10).max(1);
+        let y = match key {
+            Key::Up => scrolled.at.y - line,
+            Key::Down => scrolled.at.y + line,
+            Key::PageUp => scrolled.at.y - page,
+            Key::PageDown => scrolled.at.y + page,
+            Key::Home => 0,
+            Key::End => i32::MAX,
+            _ => return false,
+        };
+        self.scroll_to(win, element, scrolled.at.x, y);
+        true
+    }
+
+    fn menu_by_key(&mut self, win: usize, chain: &[usize]) {
+        // In a list, the menu belongs to the selected row.
+        let elements = &self.wins[win].elements;
+        let row = chain.first().and_then(|focus| {
+            children(elements, *focus)
+                .find(|child| elements[*child].view.selected && elements[*child].view.has_menu)
+        });
+        let found = row.or_else(|| {
+            chain
+                .iter()
+                .copied()
+                .find(|element| elements[*element].view.has_menu)
+        });
+        if let Some(element) = found {
+            let rect = Rect::from_size(elements[element].rect.size());
+            self.open_menu(win, element, None, MenuPlace::Below(rect));
+            self.mark_first();
+        }
+    }
+
+    /// Clicks the first control that can be used and fits.
+    fn use_first(&mut self, win: usize, fits: impl Fn(&crate::view::View) -> bool) -> bool {
+        let found = self.wins[win]
+            .elements
+            .iter()
+            .position(|element| fits(&element.view) && !element.disabled);
+        match found {
+            Some(element) => {
+                self.click(win, element);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn use_shortcut(&mut self, win: usize, press: &KeyPress) -> bool {
+        let fits = |view: &crate::view::View| {
+            view.shortcut
+                .is_some_and(|shortcut| shortcut.matches(press))
+        };
+        if self.use_first(win, fits) {
+            return true;
+        }
+        let item = self.wins[win]
+            .elements
+            .iter()
+            .filter_map(|element| element.view.control.as_ref()?.menu())
+            .find_map(|menu| find_item(&menu.items, press));
+        let Some(item) = item else { return false };
+        // A shortcut of an item that is turned off does nothing, but it isn't free for others.
+        if !item.disabled {
+            let id = item.id.clone();
+            self.tell(win, &id, "", What::Activate);
+        }
+        true
+    }
+
+    /// A press and a release in the middle of a control, wherever the pointer is.
+    pub(super) fn click(&mut self, win: usize, element: usize) {
+        let id = self.wins[win].id;
+        let own = &self.wins[win].elements[element];
+        let rect = own.rect;
+        let at = Point::new(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        let mut chain = vec![element];
+        while let Some(parent) = self.wins[win].elements[chain[chain.len() - 1]].parent {
+            chain.push(parent);
+        }
+        let button = MouseButton::Left;
+        let taken = self.dispatch(
+            win,
+            &chain,
+            |at| Input::Press {
+                button,
+                at,
+                count: 1,
+            },
+            at,
+        );
+        if let Some(taken) = taken
+            && let Some(win) = self.at(id)
+            && let Some(element) = self.wins[win].element(taken)
+        {
+            let origin = self.wins[win].elements[element].rect.origin();
+            self.dispatch_one(
+                win,
+                element,
+                &Input::Release {
+                    button,
+                    at: at.offset(-origin.x, -origin.y),
+                    inside: true,
+                },
+            );
+        }
+    }
+}
+
+fn can_focus(element: &crate::layout::Element) -> bool {
+    !element.disabled
+        && element
+            .view
+            .control
+            .as_ref()
+            .is_some_and(|control| control.focusable())
+}
+
+fn find_item<'a>(items: &'a [MenuItem], press: &KeyPress) -> Option<&'a MenuItem> {
+    items.iter().find_map(|item| {
+        if item.keys.is_some_and(|keys| keys.matches(press)) {
+            Some(item)
+        } else {
+            find_item(&item.children, press)
+        }
+    })
+}

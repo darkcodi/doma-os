@@ -1,0 +1,335 @@
+//! Says what is in a window: to tests and agents as `doma_screens` knows it, and in AccessKit's words for screen
+//! readers. Both come from the same place, so they never disagree.
+
+use std::collections::HashMap;
+
+use accesskit::{Action, NodeId, Role as Kit, Toggled, TreeId, TreeInfo, TreeUpdate};
+use doma_screens::protocol::{Node, Rect as Bounds};
+
+use super::{Host, Win, WinId};
+use crate::{
+    control::{MenuPlace, Refusal},
+    draw::key_of,
+    geometry::{Point, Rect},
+    layout::{Element, children},
+    view::Role,
+};
+
+impl Host {
+    /// The controls of a window, with its open menus.
+    pub fn tree(&self, id: WinId) -> Option<Node> {
+        let win = self.win(id)?;
+        let mut root = Node {
+            id: format!("window.{}", self.info.id),
+            role: "window".into(),
+            name: win.spec.title.clone(),
+            bounds: Bounds {
+                x: 0.0,
+                y: 0.0,
+                width: f64::from(win.size.0),
+                height: f64::from(win.size.1),
+            },
+            focused: win.active && win.focus.is_none(),
+            ..Node::default()
+        };
+        if !win.elements.is_empty() {
+            self.add_node(win, 0, Point::default(), &mut root.children);
+        }
+        for (_, menu) in self.menus_of(id) {
+            let from = self.offset_of(menu, id);
+            self.add_node(menu, 0, from, &mut root.children);
+        }
+        Some(root)
+    }
+
+    /// Where the content of a menu begins, in pixels from the content of the window it belongs to.
+    fn offset_of(&self, menu: &Win, window: WinId) -> Point {
+        let mut from = Point::default();
+        let mut at = Some(menu);
+        while let Some(win) = at.filter(|win| win.id != window) {
+            let place = win.shown_at;
+            from = from.offset(place.x, place.y);
+            at = win.parent.and_then(|parent| self.win(parent));
+        }
+        from
+    }
+
+    /// Adds a control and what is in it. Boxes that only arrange others are left out, not their children.
+    fn add_node(&self, win: &Win, at: usize, from: Point, into: &mut Vec<Node>) {
+        let element = &win.elements[at];
+        let mut inside = Vec::new();
+        for child in children(&win.elements, at) {
+            self.add_node(win, child, from, &mut inside);
+        }
+        let view = &element.view;
+        let plain = view.id.is_empty() && (view.role == Role::None || view.name.is_empty());
+        if plain {
+            into.append(&mut inside);
+            return;
+        }
+        let content = win.content_rect();
+        let scale = f64::from(win.scale);
+        let shown = element.rect.intersect(element.clip);
+        let rect = if shown.is_empty() {
+            element.rect
+        } else {
+            shown
+        };
+        let logical = |px: i32| f64::from(px) / scale;
+        into.push(Node {
+            id: view.id.clone(),
+            role: view.role.name(),
+            name: view.name.clone(),
+            value: view.value.clone(),
+            bounds: Bounds {
+                x: logical(rect.x - content.x + from.x),
+                y: logical(rect.y - content.y + from.y),
+                width: logical(rect.width),
+                height: logical(rect.height),
+            },
+            focused: win.active && win.focus == Some(element.key),
+            disabled: element.disabled,
+            selected: view.selected,
+            checked: view.checked,
+            expanded: self.expanded(win, element),
+            actions: actions(element),
+            source: view
+                .source
+                .map(|place| format!("{}:{}", place.file(), place.line())),
+            key: view.profile_key.clone(),
+            children: inside,
+        });
+    }
+
+    fn expanded(&self, win: &Win, element: &Element) -> Option<bool> {
+        let opens = element
+            .view
+            .control
+            .as_ref()
+            .is_some_and(|control| control.menu().is_some());
+        if opens {
+            return Some(self.menu_owner(win.id) == Some(element.view.id.as_str()));
+        }
+        element.view.expanded
+    }
+
+    /// The same for screen readers.
+    #[allow(dead_code)]
+    pub fn describe(&self, id: WinId) -> Option<TreeUpdate> {
+        let win = self.win(id)?;
+        let root = NodeId(key_of(("window", win.spec.key.as_str())));
+        let mut nodes: Vec<(NodeId, accesskit::Node)> = Vec::new();
+        let mut inside: HashMap<Option<usize>, Vec<NodeId>> = HashMap::new();
+        let node_id = |element: &Element| NodeId(element.key);
+        for element in &win.elements {
+            let id = node_id(element);
+            inside.entry(element.parent).or_default().push(id);
+        }
+        for (at, element) in win.elements.iter().enumerate() {
+            let mut node = self.kit_node(win, element);
+            node.set_children(inside.remove(&Some(at)).unwrap_or_default());
+            nodes.push((node_id(element), node));
+        }
+        let mut top = accesskit::Node::new(Kit::Window);
+        top.set_label(win.spec.title.as_str());
+        top.set_children(inside.remove(&None).unwrap_or_default());
+        nodes.push((root, top));
+        let focus = win
+            .focus
+            .filter(|key| win.element(*key).is_some())
+            .map_or(root, NodeId);
+        Some(TreeUpdate {
+            nodes,
+            tree: Some(TreeInfo::new(root)),
+            tree_id: TreeId::ROOT,
+            focus,
+        })
+    }
+
+    fn kit_node(&self, win: &Win, element: &Element) -> accesskit::Node {
+        let view = &element.view;
+        let role = match view.role {
+            Role::Is(role) => role,
+            Role::Folder | Role::File => Kit::ListItem,
+            Role::None => Kit::GenericContainer,
+        };
+        let mut node = accesskit::Node::new(role);
+        if !view.id.is_empty() {
+            node.set_author_id(view.id.as_str());
+        }
+        // AccessKit wants the words of a label as its value.
+        if role == Kit::Label {
+            node.set_value(view.name.as_str());
+        } else {
+            if !view.name.is_empty() {
+                node.set_label(view.name.as_str());
+            }
+            if let Some(value) = &view.value {
+                node.set_value(value.as_str());
+            }
+        }
+        if matches!(view.role, Role::Folder | Role::File) {
+            node.set_role_description(view.role.name());
+        }
+        if let Some(text) = &view.tooltip {
+            node.set_tooltip(text.as_str());
+        }
+        let rect = element.rect;
+        node.set_bounds(accesskit::Rect {
+            x0: f64::from(rect.x),
+            y0: f64::from(rect.y),
+            x1: f64::from(rect.right()),
+            y1: f64::from(rect.bottom()),
+        });
+        if let Some(checked) = view.checked {
+            node.set_toggled(if checked {
+                Toggled::True
+            } else {
+                Toggled::False
+            });
+        }
+        if view.selected {
+            node.set_selected(true);
+        }
+        if let Some(expanded) = self.expanded(win, element) {
+            node.set_expanded(expanded);
+        }
+        if element.disabled {
+            node.set_disabled();
+        }
+        if view.busy {
+            node.set_busy();
+        }
+        if let Some(keys) = view.shortcut {
+            node.set_keyboard_shortcut(keys.to_string());
+        }
+        for action in actions(element) {
+            match action.as_str() {
+                "click" => node.add_action(Action::Click),
+                "focus" => node.add_action(Action::Focus),
+                "show-context-menu" => node.add_action(Action::ShowContextMenu),
+                "set-value" => node.add_action(Action::SetValue),
+                "expand" => node.add_action(Action::Expand),
+                "collapse" => node.add_action(Action::Collapse),
+                "scroll-into-view" => node.add_action(Action::ScrollIntoView),
+                _ => {}
+            }
+        }
+        if let Some(control) = &view.control {
+            control.describe(&mut node);
+        }
+        node
+    }
+
+    /// Finds a control of a window by its ID, also in its open menus.
+    pub(super) fn find(&self, window: &str, id: &str) -> Option<(usize, usize)> {
+        let own = self.with_key(window)?;
+        let owner = self.wins[own].id;
+        let menus = self
+            .menus
+            .iter()
+            .filter(|menu| menu.owner == owner)
+            .filter_map(|menu| self.at(menu.win));
+        std::iter::once(own).chain(menus).find_map(|win| {
+            let elements = &self.wins[win].elements;
+            let element = elements
+                .iter()
+                .position(|element| !id.is_empty() && element.view.id == id)?;
+            Some((win, element))
+        })
+    }
+
+    /// Does what a test asks for, without the pointer.
+    pub fn invoke(
+        &mut self,
+        window: &str,
+        id: &str,
+        action: &str,
+        value: Option<&str>,
+    ) -> Result<(), Refusal> {
+        if self.with_key(window).is_none() {
+            return Err(Refusal::new(
+                "not-found",
+                format!("No window \"{window}\" is open."),
+            ));
+        }
+        let Some((win, element)) = self.find(window, id) else {
+            return Err(Refusal::new(
+                "not-found",
+                format!("The window \"{window}\" has no control \"{id}\"."),
+            ));
+        };
+        let win_id = self.wins[win].id;
+        let own = &self.wins[win].elements[element];
+        if own.disabled && action != "scroll-into-view" {
+            return Err(Refusal::new(
+                "disabled",
+                format!("\"{id}\" is turned off at the moment."),
+            ));
+        }
+        if action != "scroll-into-view" && !actions(own).iter().any(|known| known == action) {
+            return Err(Refusal::unsupported(action));
+        }
+        match action {
+            "click" => match self.menu_depth(win_id) {
+                Some(depth) => self.choose(depth, element.saturating_sub(1)),
+                None => self.click(win, element),
+            },
+            "focus" => self.focus(win, Some(element), true),
+            "show-context-menu" => {
+                let size = own.rect.size();
+                let place = MenuPlace::At(Point::new(size.width / 2, size.height / 2));
+                self.open_menu(win, element, None, place);
+            }
+            "scroll-into-view" => match value {
+                Some(name) => {
+                    let row = self.app.row_of(window, id, name).ok_or_else(|| {
+                        Refusal::new("not-found", format!("\"{id}\" has no row \"{name}\"."))
+                    })?;
+                    self.wins[win].reveal.push((id.to_string(), row));
+                    self.wins[win].needs(super::Mark::Layout);
+                }
+                None => {
+                    let whole = Rect::from_size(own.rect.size());
+                    self.reveal_part(win, element, whole);
+                }
+            },
+            _ => {
+                let key = own.key;
+                let Some(control) = own.view.control.clone() else {
+                    return Err(Refusal::unsupported(action));
+                };
+                let (done, asks) =
+                    self.with_input_cx(win, element, |cx| control.act(action, value, cx));
+                self.wins[win].needs(super::Mark::Paint);
+                self.carry_out(win_id, key, asks);
+                done?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What can be done with a control from outside.
+fn actions(element: &Element) -> Vec<String> {
+    let mut actions = Vec::new();
+    let control = element.view.control.as_ref();
+    // The rows of a list have no control of their own: the list takes the click.
+    let row = matches!(
+        element.view.role,
+        Role::Folder | Role::File | Role::Is(Kit::ListItem)
+    );
+    if row || control.is_some_and(|control| control.interactive()) {
+        actions.push("click".to_string());
+    }
+    if control.is_some_and(|control| control.focusable()) {
+        actions.push("focus".to_string());
+    }
+    if element.view.has_menu {
+        actions.push("show-context-menu".to_string());
+    }
+    if let Some(control) = control {
+        actions.extend(control.actions().iter().map(|action| action.to_string()));
+    }
+    actions
+}

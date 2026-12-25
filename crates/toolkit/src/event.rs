@@ -1,0 +1,483 @@
+//! What a person, or a test, did.
+
+use std::{collections::BTreeSet, fmt, str::FromStr};
+
+/// Tells an app that something happened to one of its controls.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Event {
+    /// The key of the window, from [`WindowSpec`](crate::WindowSpec).
+    pub window: String,
+    /// The control, such as `files.keep-after-reboot`. Empty if it happened to the window itself.
+    pub id: String,
+    /// For a menu item: the control whose menu it was in. Empty for the menu bar.
+    pub target: String,
+    /// Keys that were held.
+    pub mods: Mods,
+    pub what: What,
+}
+
+/// What happened.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum What {
+    /// A button or menu item was used: by click, `Return`, `Space`, shortcut, or by a test.
+    Activate,
+    /// The row with this number was opened: by double-click or `Return`. A control that isn't a list says 0.
+    Open(usize),
+    /// The selection of a list should become this one. Put it into your state, or the list doesn't change.
+    Select(Selection),
+    /// A check box, field, slider or choice should become this. Put it into your state.
+    Change(Value),
+    /// `Return` in a field.
+    Submit,
+    /// `Esc`, with no menu open and nobody else interested.
+    Cancel,
+    /// A key that nothing in the window wanted.
+    Key(KeyPress),
+    /// A control that can be dragged moved. Logical pixels from where the drag began.
+    Drag { phase: Phase, dx: f32, dy: f32 },
+    /// The wheel over a control that asked for it, in logical pixels. More than 0 goes right and down.
+    Scroll { dx: f32, dy: f32 },
+    /// The pointer came over a control that asked for it, or left it.
+    Hover(bool),
+    /// A column header was clicked, or a similar numbered part of a control.
+    Part(usize),
+    /// The close box of the window. The window closes when [`App::windows`](crate::App::windows) stops listing it.
+    Close,
+    /// The window has a new size in logical pixels.
+    Resized { width: f32, height: f32 },
+    /// The window became the one with the keyboard, or stopped being it.
+    Active(bool),
+    /// The text from the clipboard, asked for with [`Cx::paste`](crate::Cx::paste).
+    Paste(String),
+    /// A key combination was recorded, text was dropped, or whatever else a control of its own kind reports.
+    Custom(serde_json::Value),
+}
+
+/// A value a control was given.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Text(String),
+    Bool(bool),
+    Number(f64),
+    /// One of several, counted from 0.
+    Choice(usize),
+}
+
+/// Where in a drag we are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Start,
+    Move,
+    End,
+    /// `Esc`, or the window lost the pointer. Put everything back.
+    Cancel,
+}
+
+/// The selected rows of a list, counted from 0.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Selection {
+    rows: BTreeSet<usize>,
+    /// The row the keyboard is at.
+    pub lead: Option<usize>,
+    /// Where a range began that `Shift` extends.
+    pub anchor: Option<usize>,
+}
+
+impl Selection {
+    pub fn none() -> Selection {
+        Selection::default()
+    }
+
+    pub fn one(row: usize) -> Selection {
+        Selection {
+            rows: BTreeSet::from([row]),
+            lead: Some(row),
+            anchor: Some(row),
+        }
+    }
+
+    /// From an optional row, which is how an app with a single choice keeps it.
+    pub fn maybe(row: Option<usize>) -> Selection {
+        row.map_or_else(Selection::none, Selection::one)
+    }
+
+    pub fn all(count: usize) -> Selection {
+        Selection {
+            rows: (0..count).collect(),
+            lead: count.checked_sub(1),
+            anchor: (count > 0).then_some(0),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn contains(&self, row: usize) -> bool {
+        self.rows.contains(&row)
+    }
+
+    /// From the top.
+    pub fn rows(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        self.rows.iter().copied()
+    }
+
+    /// The row, if exactly one is selected.
+    pub fn single(&self) -> Option<usize> {
+        self.rows.first().copied().filter(|_| self.rows.len() == 1)
+    }
+
+    /// Adds the row, or takes it out.
+    pub fn toggled(&self, row: usize) -> Selection {
+        let mut next = self.clone();
+        if !next.rows.remove(&row) {
+            next.rows.insert(row);
+        }
+        next.lead = Some(row);
+        next.anchor = Some(row);
+        next
+    }
+
+    /// Everything from where the range began to this row.
+    pub fn extended(&self, row: usize) -> Selection {
+        let anchor = self.anchor.or(self.lead).unwrap_or(row);
+        Selection {
+            rows: (anchor.min(row)..=anchor.max(row)).collect(),
+            lead: Some(row),
+            anchor: Some(anchor),
+        }
+    }
+}
+
+impl FromIterator<usize> for Selection {
+    fn from_iter<T: IntoIterator<Item = usize>>(rows: T) -> Selection {
+        let rows: BTreeSet<usize> = rows.into_iter().collect();
+        Selection {
+            lead: rows.last().copied(),
+            anchor: rows.first().copied(),
+            rows,
+        }
+    }
+}
+
+/// Keys held while something else happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub struct Mods {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub logo: bool,
+}
+
+impl Mods {
+    pub const NONE: Mods = Mods {
+        shift: false,
+        ctrl: false,
+        alt: false,
+        logo: false,
+    };
+    pub const SHIFT: Mods = Mods {
+        shift: true,
+        ..Mods::NONE
+    };
+    pub const CTRL: Mods = Mods {
+        ctrl: true,
+        ..Mods::NONE
+    };
+    pub const ALT: Mods = Mods {
+        alt: true,
+        ..Mods::NONE
+    };
+
+    pub fn is_none(self) -> bool {
+        self == Mods::NONE
+    }
+
+    /// Ctrl, Alt or Super: the key means a command, not text.
+    pub fn is_command(self) -> bool {
+        self.ctrl || self.alt || self.logo
+    }
+}
+
+/// A key, after the keyboard layout and before any text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Key {
+    /// A letter, digit or sign, in lower case. The space bar is `' '`.
+    Char(char),
+    Return,
+    Escape,
+    Tab,
+    Backspace,
+    Delete,
+    Insert,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Menu,
+    F(u8),
+    /// `Shift`, `Ctrl`, `Alt` or `Super` alone.
+    Modifier,
+    /// Anything else, as its X key symbol.
+    Other(u32),
+}
+
+impl Key {
+    pub fn name(self) -> String {
+        match self {
+            Key::Char(' ') => "Space".into(),
+            Key::Char('+') => "Plus".into(),
+            Key::Char(letter) => letter.to_uppercase().collect(),
+            Key::PageUp => "Page Up".into(),
+            Key::PageDown => "Page Down".into(),
+            Key::Escape => "Esc".into(),
+            Key::F(number) => format!("F{number}"),
+            Key::Other(symbol) => format!("key {symbol:#x}"),
+            other => format!("{other:?}"),
+        }
+    }
+}
+
+/// A key that was pressed, or repeats.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyPress {
+    pub key: Key,
+    pub mods: Mods,
+    /// What it types, if anything.
+    pub text: Option<String>,
+    /// The letter this key has on a Latin layout, so that shortcuts work with others too.
+    pub latin: Option<char>,
+    /// Sent because the key is held.
+    pub repeat: bool,
+}
+
+impl KeyPress {
+    pub fn new(key: Key, mods: Mods) -> KeyPress {
+        let text = match key {
+            Key::Char(letter) if !mods.is_command() => Some(if mods.shift {
+                letter.to_uppercase().collect()
+            } else {
+                letter.to_string()
+            }),
+            _ => None,
+        };
+        KeyPress {
+            key,
+            mods,
+            text,
+            latin: match key {
+                Key::Char(letter) if letter.is_ascii() => Some(letter),
+                _ => None,
+            },
+            repeat: false,
+        }
+    }
+
+    /// Whether this is `key` with nothing held.
+    pub fn is(&self, key: Key) -> bool {
+        self.key == key && self.mods.is_none()
+    }
+
+    /// Whether this is `Return` or `Space` with nothing held: the keys that use a control.
+    pub fn uses(&self) -> bool {
+        self.is(Key::Return) || self.is(Key::Char(' '))
+    }
+}
+
+/// A key combination, written `Alt+O` or `Ctrl+Shift+Page Up`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Shortcut {
+    pub mods: Mods,
+    pub key: Key,
+}
+
+impl Shortcut {
+    pub fn matches(&self, press: &KeyPress) -> bool {
+        if press.mods != self.mods {
+            // Shift is already in the character of `Ctrl++` and the like.
+            let without_shift = Mods {
+                shift: self.mods.shift,
+                ..press.mods
+            };
+            let sign = matches!(self.key, Key::Char(sign) if !sign.is_alphanumeric());
+            if !(sign && without_shift == self.mods) {
+                return false;
+            }
+        }
+        press.key == self.key
+            || matches!((self.key, press.latin), (Key::Char(own), Some(latin)) if own == latin)
+    }
+
+    /// The names of the keys, in the order they are shown.
+    pub fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = [
+            (self.mods.logo, "Super"),
+            (self.mods.ctrl, "Ctrl"),
+            (self.mods.alt, "Alt"),
+            (self.mods.shift, "Shift"),
+        ]
+        .into_iter()
+        .filter(|(held, _)| *held)
+        .map(|(_, name)| name.to_string())
+        .collect();
+        names.push(self.key.name());
+        names
+    }
+}
+
+impl fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.names().join("+"))
+    }
+}
+
+/// The text isn't a key combination.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("\"{0}\" is not a key combination. Write it like Alt+O.")]
+pub struct NotAShortcut(pub String);
+
+impl FromStr for Shortcut {
+    type Err = NotAShortcut;
+
+    fn from_str(text: &str) -> Result<Shortcut, NotAShortcut> {
+        let wrong = || NotAShortcut(text.to_string());
+        let mut mods = Mods::NONE;
+        let mut key = None;
+        for part in text.split('+').map(str::trim) {
+            if key.is_some() {
+                return Err(wrong());
+            }
+            match part.to_lowercase().as_str() {
+                "super" => mods.logo = true,
+                "ctrl" | "control" => mods.ctrl = true,
+                "alt" => mods.alt = true,
+                "shift" => mods.shift = true,
+                name => {
+                    key = Some(match name {
+                        "return" | "enter" => Key::Return,
+                        "esc" | "escape" => Key::Escape,
+                        "tab" => Key::Tab,
+                        "backspace" => Key::Backspace,
+                        "delete" | "del" => Key::Delete,
+                        "insert" => Key::Insert,
+                        "up" => Key::Up,
+                        "down" => Key::Down,
+                        "left" => Key::Left,
+                        "right" => Key::Right,
+                        "home" => Key::Home,
+                        "end" => Key::End,
+                        "page up" | "pageup" => Key::PageUp,
+                        "page down" | "pagedown" => Key::PageDown,
+                        "menu" => Key::Menu,
+                        "space" => Key::Char(' '),
+                        "plus" => Key::Char('+'),
+                        name => {
+                            let mut letters = name.chars();
+                            match (letters.next(), letters.as_str()) {
+                                (Some(letter), "") => Key::Char(letter),
+                                (Some('f'), number) => Key::F(
+                                    number
+                                        .parse()
+                                        .ok()
+                                        .filter(|n| (1..=35).contains(n))
+                                        .ok_or_else(wrong)?,
+                                ),
+                                _ => return Err(wrong()),
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        key.map(|key| Shortcut { mods, key }).ok_or_else(wrong)
+    }
+}
+
+/// A button of the mouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_read_and_write_the_same() {
+        for text in [
+            "Alt+O",
+            "Super+B",
+            "Super+Return",
+            "Ctrl+Shift+Page Up",
+            "F5",
+            "Ctrl+Plus",
+            "Alt+Space",
+            "Super+1",
+        ] {
+            assert_eq!(text.parse::<Shortcut>().unwrap().to_string(), text);
+        }
+        for wrong in ["", "Alt", "Alt+", "Alt+O+P", "Alt+nonsense", "F99"] {
+            assert!(wrong.parse::<Shortcut>().is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_shortcut_needs_exactly_its_keys() {
+        let open: Shortcut = "Alt+O".parse().unwrap();
+        assert!(open.matches(&KeyPress::new(Key::Char('o'), Mods::ALT)));
+        assert!(!open.matches(&KeyPress::new(Key::Char('o'), Mods::CTRL)));
+        assert!(!open.matches(&KeyPress::new(
+            Key::Char('o'),
+            Mods {
+                alt: true,
+                shift: true,
+                ..Mods::NONE
+            }
+        )));
+    }
+
+    #[test]
+    fn a_shortcut_works_on_a_layout_without_latin_letters() {
+        let open: Shortcut = "Alt+O".parse().unwrap();
+        let press = KeyPress {
+            key: Key::Char('щ'),
+            mods: Mods::ALT,
+            text: None,
+            latin: Some('o'),
+            repeat: false,
+        };
+        assert!(open.matches(&press));
+    }
+
+    #[test]
+    fn a_range_grows_and_shrinks_from_where_it_began() {
+        let from = Selection::one(4);
+        let down = from.extended(7);
+        assert_eq!(down.rows().collect::<Vec<_>>(), [4, 5, 6, 7]);
+        let up = down.extended(2);
+        assert_eq!(up.rows().collect::<Vec<_>>(), [2, 3, 4]);
+        assert_eq!((up.lead, up.anchor), (Some(2), Some(4)));
+    }
+
+    #[test]
+    fn toggling_twice_changes_nothing_but_the_lead() {
+        let both = Selection::one(1).toggled(3);
+        assert_eq!(both.rows().collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(both.toggled(3).rows().collect::<Vec<_>>(), [1]);
+        assert_eq!(both.single(), None);
+        assert_eq!(Selection::one(1).single(), Some(1));
+    }
+}

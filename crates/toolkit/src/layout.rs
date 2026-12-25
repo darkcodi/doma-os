@@ -1,0 +1,627 @@
+//! Turns a view into boxes with places. Taffy does the arithmetic, in whole pixels of the picture.
+
+use std::collections::HashMap;
+
+use taffy::{
+    AlignContent, AlignItems, AvailableSpace, Dimension, Display, FlexDirection, FlexWrap,
+    LengthPercentage, LengthPercentageAuto, NodeId, Position, Style, TaffyTree,
+    style_helpers::{auto, fr, length, line, minmax, percent},
+};
+
+use crate::{
+    art::Art,
+    control::{MeasureCx, Room, Space, px},
+    draw::key_of,
+    geometry::{Point, Rect, Size},
+    look::{Look, Part, State, Type},
+    memory::{Keep, Memory},
+    style::{Align, Flow, Justify, Lay, Len, Track},
+    text::TextEngine,
+    view::View,
+};
+
+/// How far a scroll view is scrolled, in logical pixels, so that it stays right when the scale changes.
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ScrollPos {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Keep for ScrollPos {
+    const NAME: &'static str = "scroll";
+}
+
+/// One control in its place.
+#[derive(Debug)]
+pub(crate) struct Element {
+    /// Without its children: those are elements of their own.
+    pub view: View,
+    /// The same in every picture, as long as it is the same control.
+    pub key: u64,
+    pub parent: Option<usize>,
+    /// The first element after everything inside this one.
+    pub end: usize,
+    pub lay: Lay,
+    pub surface: Option<Part>,
+    pub text_style: Type,
+    /// It or something around it is disabled.
+    pub disabled: bool,
+    /// It or something around it is selected, in a box that shows it.
+    pub on_selection: bool,
+    /// Pixels of the window, after scrolling.
+    pub rect: Rect,
+    /// Without border and padding.
+    pub inner: Rect,
+    /// What shows of it at most.
+    pub clip: Rect,
+    /// For scroll views.
+    pub scroll: Option<Scrolled>,
+}
+
+/// Where a scroll view is and what it could show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Scrolled {
+    /// The part of the control that shows content, without what sticks to its top.
+    pub port: Rect,
+    /// The bar, if it has one.
+    pub bar: Option<Rect>,
+    /// The whole content.
+    pub content: Size,
+    pub at: Point,
+}
+
+impl Scrolled {
+    /// The furthest it can go.
+    pub fn most(&self) -> Point {
+        Point::new(
+            (self.content.width - self.port.width).max(0),
+            (self.content.height - self.port.height).max(0),
+        )
+    }
+}
+
+/// Flattens a view: every control in the order it is drawn, parents first.
+pub(crate) fn flatten(view: View, look: &Look) -> Vec<Element> {
+    let mut elements = Vec::new();
+    let mut seen = HashMap::new();
+    let root = Inherited {
+        text: Type::Body,
+        disabled: false,
+        on_selection: false,
+    };
+    add(view, None, 0, root, look, &mut elements, &mut seen);
+    elements
+}
+
+#[derive(Clone, Copy)]
+struct Inherited {
+    text: Type,
+    disabled: bool,
+    on_selection: bool,
+}
+
+fn add(
+    mut view: View,
+    parent: Option<usize>,
+    place: usize,
+    mut inherited: Inherited,
+    look: &Look,
+    elements: &mut Vec<Element>,
+    seen: &mut HashMap<String, usize>,
+) {
+    let key = if view.id.is_empty() {
+        key_of((parent.map_or(0, |parent| elements[parent].key), place))
+    } else {
+        let times = seen.entry(view.id.clone()).or_insert(0);
+        *times += 1;
+        if *times == 2 {
+            tracing::warn!(id = view.id, "two controls of a window have the same ID");
+        }
+        key_of(("id", view.id.as_str(), *times))
+    };
+    let children = std::mem::take(&mut view.children);
+    let base = view
+        .control
+        .as_ref()
+        .map_or_else(Lay::default, |control| control.lay(&view, look));
+    let surface = view.surface.or_else(|| {
+        view.control
+            .as_ref()
+            .and_then(|control| control.surface(&view))
+    });
+    inherited.disabled |= view.disabled;
+    if let Some(part) = surface {
+        let state = if inherited.disabled {
+            State::Disabled
+        } else if view.selected {
+            State::Selected
+        } else {
+            State::Rest
+        };
+        let style = look.surface(part, state).text;
+        // A box without words of its own to say about text has the plain style.
+        if style != Type::Body {
+            inherited.text = style;
+        }
+        let (rest, selected) = (
+            look.surface(part, State::Rest),
+            look.surface(part, State::Selected),
+        );
+        if view.selected && selected.ink != rest.ink {
+            inherited.on_selection = true;
+        } else if rest.fill != doma_look::Fill::None && rest.fill == selected.fill {
+            // It has a ground of its own, whatever it stands on.
+            inherited.on_selection = false;
+        }
+    }
+    if let Some(style) = view.text {
+        inherited.text = style;
+    }
+    let at = elements.len();
+    elements.push(Element {
+        lay: view.lay.over(base),
+        view,
+        key,
+        parent,
+        end: 0,
+        surface,
+        text_style: inherited.text,
+        disabled: inherited.disabled,
+        on_selection: inherited.on_selection,
+        rect: Rect::EMPTY,
+        inner: Rect::EMPTY,
+        clip: Rect::EMPTY,
+        scroll: None,
+    });
+    for (place, child) in children.into_iter().enumerate() {
+        add(child, Some(at), place, inherited, look, elements, seen);
+    }
+    elements[at].end = elements.len();
+}
+
+/// Everything needed besides the elements.
+pub(crate) struct LayoutCx<'a> {
+    pub look: &'a Look,
+    pub texts: &'a mut TextEngine,
+    pub art: &'a mut Art,
+    pub memory: &'a mut Memory,
+    pub scale: f32,
+}
+
+/// Puts every element in its place. `width` and `height` are the room there is; `None` takes what the content
+/// needs. Returns the size of the whole.
+pub(crate) fn lay_out(
+    elements: &mut [Element],
+    width: Option<i32>,
+    height: Option<i32>,
+    cx: &mut LayoutCx,
+) -> Size {
+    if elements.is_empty() {
+        return Size::ZERO;
+    }
+    let mut tree: TaffyTree<usize> = TaffyTree::with_capacity(elements.len());
+    let mut nodes: Vec<Option<NodeId>> = vec![None; elements.len()];
+    // From the back, so that children exist before their parents.
+    for at in (0..elements.len()).rev() {
+        let children: Vec<NodeId> = children(elements, at)
+            .filter_map(|child| nodes[child])
+            .collect();
+        let mut style = style_of(elements, at, cx);
+        if at == 0 {
+            style.size = taffy::Size {
+                width: width.map_or(auto(), |width| length(width as f32)),
+                height: height.map_or(auto(), |height| length(height as f32)),
+            };
+        }
+        let node = if children.is_empty() {
+            tree.new_leaf_with_context(style, at)
+        } else {
+            tree.new_with_children(style, &children)
+        };
+        nodes[at] = node.ok();
+    }
+    let Some(root) = nodes[0] else {
+        return Size::ZERO;
+    };
+    let room = |px: Option<i32>| {
+        px.map_or(AvailableSpace::MaxContent, |px| {
+            AvailableSpace::Definite(px as f32)
+        })
+    };
+    let result = tree.compute_layout_with_measure(
+        root,
+        taffy::Size {
+            width: room(width),
+            height: room(height),
+        },
+        |inputs, _, context, style| {
+            let element = context.map(|at| &elements[*at]);
+            let mut baseline = None;
+            let mut output = taffy::compute_leaf_layout(
+                inputs,
+                style,
+                |_, _| 0.0,
+                |known, available| {
+                    let Some(element) = element else {
+                        return taffy::Size::ZERO;
+                    };
+                    let Some(control) = &element.view.control else {
+                        return taffy::Size::ZERO;
+                    };
+                    let mut measure = MeasureCx {
+                        look: cx.look,
+                        texts: cx.texts,
+                        art: cx.art,
+                        scale: cx.scale,
+                        text_style: element.text_style,
+                    };
+                    let space = Space {
+                        width: to_room(known.width, available.width),
+                        height: to_room(known.height, available.height),
+                    };
+                    let size = control.measure(&element.view, space, &mut measure);
+                    baseline = control.baseline(&element.view, &mut measure);
+                    taffy::Size {
+                        width: known.width.unwrap_or(size.width as f32),
+                        height: known.height.unwrap_or(size.height as f32),
+                    }
+                },
+            );
+            if let Some(baseline) = baseline {
+                output.baselines = taffy::Baselines::from_first(Some(baseline as f32));
+            }
+            output
+        },
+    );
+    if let Err(error) = result {
+        tracing::error!("a window can't be laid out: {error}");
+        return Size::ZERO;
+    }
+    place(elements, &tree, &nodes, cx);
+    elements[0].rect.size()
+}
+
+fn to_room(known: Option<f32>, available: AvailableSpace) -> Room {
+    match (known, available) {
+        (Some(px), _) => Room::Exactly(px.round() as i32),
+        (None, AvailableSpace::Definite(px)) => Room::AtMost(px.floor() as i32),
+        (None, AvailableSpace::MinContent) => Room::Least,
+        (None, AvailableSpace::MaxContent) => Room::Any,
+    }
+}
+
+/// The elements directly inside another one.
+pub(crate) fn children(elements: &[Element], of: usize) -> impl Iterator<Item = usize> + '_ {
+    let end = elements[of].end;
+    let mut next = of + 1;
+    std::iter::from_fn(move || {
+        (next < end).then(|| {
+            let child = next;
+            next = elements[child].end;
+            child
+        })
+    })
+}
+
+fn style_of(elements: &[Element], at: usize, cx: &LayoutCx) -> Style {
+    let element = &elements[at];
+    let lay = &element.lay;
+    let scale = cx.scale;
+    let dimension = |len: Option<Len>| -> Dimension {
+        match len.unwrap_or_default() {
+            Len::Auto => auto(),
+            Len::Px(logical) => length(px(logical, scale) as f32),
+            Len::Part(part) => percent(part),
+        }
+    };
+    let side = |len: Option<Len>| -> LengthPercentageAuto {
+        match len.unwrap_or_default() {
+            Len::Auto => auto(),
+            Len::Px(logical) => length(px(logical, scale) as f32),
+            Len::Part(part) => percent(part),
+        }
+    };
+    let fixed = |len: Option<Len>| -> LengthPercentage {
+        match len.unwrap_or_default() {
+            Len::Auto => length(0.0),
+            Len::Px(logical) => length(px(logical, scale) as f32),
+            Len::Part(part) => percent(part),
+        }
+    };
+    let margin = |len: Option<Len>| -> LengthPercentageAuto {
+        // A margin that isn't set is none, and one that is `Auto` takes the room that is left.
+        len.map_or(length(0.0), |len| side(Some(len)))
+    };
+    let border = element
+        .surface
+        .map(|part| cx.look.surface(part, State::Rest).border)
+        .unwrap_or_default();
+    let line_width = |color: Option<doma_look::Color>| -> LengthPercentage {
+        length(if color.is_some() {
+            px(1.0, scale) as f32
+        } else {
+            0.0
+        })
+    };
+    let flow = lay.flow.unwrap_or_default();
+    let scroll = element.view.scroll;
+    let mut style = Style {
+        display: match flow {
+            Flow::Grid | Flow::Stack => Display::Grid,
+            Flow::Row | Flow::Column => Display::Flex,
+        },
+        flex_direction: match flow {
+            Flow::Row => FlexDirection::Row,
+            _ => FlexDirection::Column,
+        },
+        flex_wrap: if lay.wrap == Some(true) {
+            FlexWrap::Wrap
+        } else {
+            FlexWrap::NoWrap
+        },
+        size: taffy::Size {
+            width: dimension(lay.width),
+            height: dimension(lay.height),
+        },
+        min_size: taffy::Size {
+            width: side(lay.min_width),
+            height: side(lay.min_height),
+        },
+        max_size: taffy::Size {
+            width: side(lay.max_width),
+            height: side(lay.max_height),
+        },
+        padding: taffy::Rect {
+            top: fixed(lay.padding[0]),
+            right: fixed(lay.padding[1]),
+            bottom: fixed(lay.padding[2]),
+            left: fixed(lay.padding[3]),
+        },
+        margin: taffy::Rect {
+            top: margin(lay.margin[0]),
+            right: margin(lay.margin[1]),
+            bottom: margin(lay.margin[2]),
+            left: margin(lay.margin[3]),
+        },
+        border: taffy::Rect {
+            top: line_width(border.top),
+            right: line_width(border.right),
+            bottom: line_width(border.bottom),
+            left: line_width(border.left),
+        },
+        flex_grow: lay.grow.unwrap_or(0.0),
+        flex_shrink: lay.shrink.unwrap_or(1.0),
+        ..Style::default()
+    };
+    let (gap, line_gap) = (fixed(lay.gap), fixed(lay.line_gap));
+    style.gap = match flow {
+        Flow::Column => taffy::Size {
+            width: line_gap,
+            height: gap,
+        },
+        _ => taffy::Size {
+            width: gap,
+            height: line_gap,
+        },
+    };
+    if let Some(grow) = lay.grow
+        && grow > 0.0
+    {
+        // Shares of the room that is left are of all of it, not of what content leaves over.
+        style.flex_basis = if lay.width.is_none() && lay.height.is_none() {
+            length(0.0)
+        } else {
+            auto()
+        };
+        if lay.min_width.is_none() {
+            style.min_size.width = length(0.0);
+        }
+        if lay.min_height.is_none() {
+            style.min_size.height = length(0.0);
+        }
+    }
+    if let Some(align) = lay.align {
+        style.align_items = to_align(align);
+    }
+    if let Some(align) = lay.align_self {
+        style.align_self = Some(to_align(align));
+    }
+    if let Some(justify) = lay.justify {
+        style.justify_content = match justify {
+            Justify::Start => AlignContent::START,
+            Justify::Center => AlignContent::CENTER,
+            Justify::End => AlignContent::END,
+            Justify::Between => AlignContent::SPACE_BETWEEN,
+        };
+    }
+    match flow {
+        Flow::Grid => {
+            style.grid_template_columns = lay
+                .columns
+                .iter()
+                .map(|track| match *track {
+                    Track::Is(Len::Px(logical)) => length(px(logical, scale) as f32),
+                    Track::Is(Len::Part(part)) => percent(part),
+                    Track::Is(Len::Auto) | Track::Fit => auto(),
+                    Track::Share(share, least) => taffy::GridTemplateComponent::Single(minmax(
+                        match least {
+                            Len::Px(logical) => length(px(logical, scale) as f32),
+                            Len::Part(part) => percent(part),
+                            Len::Auto => length(0.0),
+                        },
+                        fr(share),
+                    )),
+                })
+                .collect();
+        }
+        Flow::Stack => {
+            style.grid_template_columns = vec![taffy::GridTemplateComponent::Single(minmax(
+                length(0.0),
+                fr(1.0),
+            ))];
+            style.grid_template_rows = style.grid_template_columns.clone();
+        }
+        _ => {}
+    }
+    if let Some(scroll) = scroll {
+        style.overflow = taffy::Point {
+            x: taffy::Overflow::Hidden,
+            y: if scroll.down {
+                taffy::Overflow::Scroll
+            } else {
+                taffy::Overflow::Hidden
+            },
+        };
+        style.scrollbar_width = px(cx.look.size.scroll.width, scale) as f32;
+    } else if lay.clip {
+        style.overflow = taffy::Point {
+            x: taffy::Overflow::Hidden,
+            y: taffy::Overflow::Hidden,
+        };
+    }
+    if let Some([left, top, right, bottom]) = lay.place {
+        style.position = Position::Absolute;
+        style.inset = taffy::Rect {
+            left: side(Some(left)),
+            top: side(Some(top)),
+            right: side(Some(right)),
+            bottom: side(Some(bottom)),
+        };
+    }
+    if let Some(parent) = element.parent.map(|parent| &elements[parent]) {
+        if parent.lay.flow == Some(Flow::Stack) {
+            style.grid_row = line(1);
+            style.grid_column = line(1);
+        }
+        // What scrolls keeps its size instead of being squeezed into the window.
+        if parent.view.scroll.is_some() && lay.shrink.is_none() {
+            style.flex_shrink = 0.0;
+        }
+    }
+    style
+}
+
+fn to_align(align: Align) -> AlignItems {
+    match align {
+        Align::Start => AlignItems::START,
+        Align::Center => AlignItems::CENTER,
+        Align::End => AlignItems::END,
+        Align::Stretch => AlignItems::STRETCH,
+        Align::Baseline => AlignItems::BASELINE,
+    }
+}
+
+/// Adds up the places, and moves what is scrolled.
+fn place(
+    elements: &mut [Element],
+    tree: &TaffyTree<usize>,
+    nodes: &[Option<NodeId>],
+    cx: &mut LayoutCx,
+) {
+    for at in 0..elements.len() {
+        let Some(layout) = nodes[at].and_then(|node| tree.layout(node).ok()) else {
+            continue;
+        };
+        let whole = |px: f32| px.round() as i32;
+        let (origin, clip) = match elements[at].parent {
+            None => (
+                Point::default(),
+                Rect::new(0, 0, whole(layout.size.width), whole(layout.size.height)),
+            ),
+            Some(parent) => {
+                let parent = &elements[parent];
+                let mut origin = parent.rect.origin();
+                let mut clip = parent.clip;
+                if let Some(scrolled) = &parent.scroll {
+                    if elements[at].view.sticky {
+                        clip = clip.intersect(parent.rect);
+                    } else {
+                        clip = clip.intersect(scrolled.port);
+                        origin = origin.offset(-scrolled.at.x, -scrolled.at.y);
+                        origin.y += parent
+                            .view
+                            .scroll
+                            .and_then(|scroll| scroll.part)
+                            .map_or(0, |part| part.start);
+                    }
+                } else if parent.lay.clip {
+                    clip = clip.intersect(parent.rect);
+                }
+                (origin, clip)
+            }
+        };
+        let rect = Rect::new(
+            origin.x + whole(layout.location.x),
+            origin.y + whole(layout.location.y),
+            whole(layout.size.width),
+            whole(layout.size.height),
+        );
+        let inside = rect.inset_by(
+            whole(layout.border.left),
+            whole(layout.border.top),
+            whole(layout.border.right),
+            whole(layout.border.bottom),
+        );
+        let scroll = elements[at].view.scroll.map(|scroll| {
+            let width = px(cx.look.size.scroll.width, cx.scale).min(inside.width);
+            let bar = scroll.down.then(|| {
+                Rect::from_edges(
+                    inside.right() - width,
+                    inside.y,
+                    inside.right(),
+                    inside.bottom(),
+                )
+            });
+            let mut port = Rect::from_edges(
+                inside.x,
+                inside.y,
+                bar.map_or(inside.right(), |bar| bar.x),
+                inside.bottom(),
+            );
+            // What sticks to the top isn't part of what scrolls.
+            let stuck: i32 = children(elements, at)
+                .filter(|child| elements[*child].view.sticky)
+                .filter_map(|child| tree.layout(nodes[child]?).ok())
+                .map(|layout| whole(layout.size.height))
+                .sum();
+            port.y += stuck.min(port.height);
+            port.height -= stuck.min(port.height);
+            let content = Size::new(
+                whole(layout.scroll_width()) + port.width,
+                match scroll.part {
+                    Some(part) => part.total + whole(layout.padding.top + layout.padding.bottom),
+                    None => whole(layout.scroll_height()) + port.height,
+                },
+            );
+            let mut scrolled = Scrolled {
+                port,
+                bar,
+                content,
+                at: Point::default(),
+            };
+            let (key, id) = (elements[at].key, elements[at].view.id.clone());
+            let kept = cx
+                .memory
+                .peek_kept::<ScrollPos>(key, &id)
+                .unwrap_or_default();
+            let scale = f64::from(cx.scale);
+            let most = scrolled.most();
+            scrolled.at = Point::new(
+                ((kept.x * scale).round() as i32).clamp(0, most.x),
+                ((kept.y * scale).round() as i32).clamp(0, most.y),
+            );
+            scrolled
+        });
+        let element = &mut elements[at];
+        element.rect = rect;
+        element.inner = inside.inset_by(
+            whole(layout.padding.left),
+            whole(layout.padding.top),
+            whole(layout.padding.right),
+            whole(layout.padding.bottom),
+        );
+        element.clip = clip;
+        element.scroll = scroll;
+    }
+}

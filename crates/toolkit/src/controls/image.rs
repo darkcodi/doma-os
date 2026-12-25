@@ -1,0 +1,194 @@
+//! Icons, glyphs and pictures.
+
+use std::sync::Arc;
+
+use accesskit::Role as Kit;
+
+use crate::{
+    control::{Control, MeasureCx, Space},
+    draw::DrawCx,
+    geometry::{Rect, Size},
+    look::{Color, IconState, Light, Look, Paint, Picture},
+    style::Lay,
+    view::View,
+};
+
+/// An icon of the look, by name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Icon {
+    pub name: String,
+    /// In logical pixels.
+    pub size: f32,
+    /// Something that is gone after the next reboot: pale, with a dashed outline.
+    pub temporary: bool,
+    /// Gets darker while it is selected, as in icon views. In lists the row shows the selection.
+    pub dims: bool,
+}
+
+/// An icon, such as `icon("folder", 16.0)`.
+#[track_caller]
+pub fn icon(name: impl Into<String>, size: f32) -> View {
+    icon_as(Icon {
+        name: name.into(),
+        size,
+        temporary: false,
+        dims: false,
+    })
+}
+
+#[track_caller]
+pub fn icon_as(icon: Icon) -> View {
+    View::of("", crate::view::Role::None, icon)
+}
+
+fn rigid() -> Lay {
+    Lay {
+        shrink: Some(0.0),
+        ..Lay::default()
+    }
+}
+
+impl Control for Icon {
+    fn lay(&self, _: &View, _: &Look) -> Lay {
+        rigid()
+    }
+
+    fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
+        Size::new(cx.px(self.size), cx.px(self.size))
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        let state = IconState {
+            temporary: self.temporary,
+            light: if self.dims && cx.mood().selected {
+                Light::Selected
+            } else {
+                Light::Normal
+            },
+        };
+        cx.icon(&self.name, self.size, state, cx.inner());
+    }
+}
+
+/// A small drawing in one color.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Glyph {
+    pub name: String,
+    /// In logical pixels. `None` takes the size it was drawn for.
+    pub width: Option<f32>,
+    /// `None` takes the color of text.
+    pub paint: Option<Paint>,
+    /// Paler, because the thing it stands for is off.
+    pub off: bool,
+}
+
+/// A drawing in the color of text, at the size it was made for, such as `glyph("wifi")`.
+#[track_caller]
+pub fn glyph(name: impl Into<String>) -> View {
+    View::of(
+        "",
+        crate::view::Role::None,
+        Glyph {
+            name: name.into(),
+            width: None,
+            paint: None,
+            off: false,
+        },
+    )
+}
+
+impl Control for Glyph {
+    fn lay(&self, _: &View, _: &Look) -> Lay {
+        rigid()
+    }
+
+    fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
+        let (width, height) = cx.glyph_size(&self.name).unwrap_or((14.0, 14.0));
+        let wide = self.width.unwrap_or(width);
+        Size::new(cx.px(wide), cx.px(height * wide / width.max(1.0)))
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        let own = cx.glyph_size(&self.name).map_or(14.0, |(width, _)| width);
+        let mut color = self.paint.map_or(cx.ink(), |paint| cx.color(paint));
+        if self.off {
+            color = color.faded(cx.look.icon.off);
+        }
+        let place = cx.inner();
+        cx.glyph(&self.name, self.width.unwrap_or(own), color, place);
+    }
+}
+
+/// How a picture fills its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Fit {
+    /// All of it shows, with room beside it if need be.
+    #[default]
+    Whole,
+    /// No room stays free, and what is too much is cut off.
+    Fill,
+    /// Pulled into shape.
+    Stretch,
+}
+
+/// A picture, such as a thumbnail. Load it beside the interface, with [`Cx::work`](crate::Cx::work).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Image {
+    pub picture: Arc<Picture>,
+    pub fit: Fit,
+}
+
+#[track_caller]
+pub fn image(picture: Arc<Picture>, fit: Fit) -> View {
+    let mut view = View::of("", Kit::Image, Image { picture, fit });
+    view.lay.clip = fit == Fit::Fill;
+    view
+}
+
+impl Control for Image {
+    fn measure(&self, _: &View, space: Space, _: &mut MeasureCx) -> Size {
+        let own = Size::new(self.picture.width as i32, self.picture.height as i32);
+        match space.width.limit() {
+            Some(width) if width > 0 && own.width > width => Size::new(
+                width,
+                (i64::from(own.height) * i64::from(width) / i64::from(own.width.max(1))) as i32,
+            ),
+            _ => own,
+        }
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        let place = cx.inner();
+        let own = (self.picture.width as f32, self.picture.height as f32);
+        if place.is_empty() || own.0 < 1.0 || own.1 < 1.0 {
+            return;
+        }
+        let (across, down) = (place.width as f32 / own.0, place.height as f32 / own.1);
+        let by = match self.fit {
+            Fit::Whole => across.min(down),
+            Fit::Fill => across.max(down),
+            Fit::Stretch => {
+                cx.picture(self.picture.clone(), place);
+                return;
+            }
+        };
+        let size = Size::new(
+            (own.0 * by).round().max(1.0) as i32,
+            (own.1 * by).round().max(1.0) as i32,
+        );
+        let rect: Rect = place.centered(size);
+        cx.clip(place);
+        cx.picture(self.picture.clone(), rect);
+    }
+}
+
+/// One color as a picture, for tests and examples.
+impl Image {
+    pub fn plain(color: Color, width: u32, height: u32) -> Arc<Picture> {
+        Arc::new(Picture {
+            width,
+            height,
+            pixels: vec![color.premultiplied(); (width * height) as usize],
+        })
+    }
+}

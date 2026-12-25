@@ -1,0 +1,375 @@
+//! Menus: opening, moving through them, choosing.
+
+use super::{Content, Host, Mark, OpenMenu, Win, WinId};
+use crate::{
+    app::{Extent, Kind, MenuItem, WindowSpec},
+    control::{Input, MenuPlace},
+    event::{Key, KeyPress, What},
+    geometry::{Point, Rect},
+    memory::Memory,
+};
+
+impl Host {
+    /// Opens the menu of a control. `items` is `None` if the app knows what is in it.
+    pub(super) fn open_menu(
+        &mut self,
+        win: usize,
+        element: usize,
+        items: Option<Vec<MenuItem>>,
+        place: MenuPlace,
+    ) {
+        let owner = &self.wins[win];
+        let (owner_win, owner_key) = (owner.id, owner.elements[element].key);
+        let owner_id = owner.elements[element].view.id.clone();
+        let from_app = items.is_none();
+        let items = items.unwrap_or_else(|| self.app.menu(&owner.spec.key, &owner_id));
+        self.close_menus();
+        if items.is_empty() {
+            return;
+        }
+        let Some(win) = self.at(owner_win) else {
+            return;
+        };
+        let corner = self.wins[win].elements[element].rect.origin();
+        let anchor = match place {
+            MenuPlace::At(at) => Rect::new(corner.x + at.x, corner.y + at.y, 1, 1),
+            MenuPlace::Below(part) | MenuPlace::Beside(part) => part.translate(corner.x, corner.y),
+        };
+        self.add_menu(
+            win,
+            anchor,
+            OpenMenu {
+                win: 0,
+                items,
+                hot: None,
+                owner: owner_win,
+                owner_key,
+                owner_id,
+                from_app,
+            },
+        );
+        self.wins[win].needs(Mark::Paint);
+    }
+
+    /// `anchor` is in the canvas of the window at `parent`.
+    fn add_menu(&mut self, parent: usize, anchor: Rect, mut menu: OpenMenu) {
+        let above = &self.wins[parent];
+        let (parent_id, scale, key) = (above.id, above.scale, above.spec.key.clone());
+        let content = above.content_rect().origin();
+        let spec = WindowSpec {
+            title: String::new(),
+            kind: Kind::Popup {
+                parent: key.clone(),
+                anchor: menu.owner_id.clone(),
+            },
+            size: Extent::Fit,
+            min_size: (0.0, 0.0),
+            resizable: false,
+            ..WindowSpec::new(key, "", 0.0, 0.0)
+        };
+        let mut win = self.new_win(spec, Content::Menu, Memory::default());
+        win.scale = scale;
+        win.parent = Some(parent_id);
+        win.anchor = anchor.translate(-content.x, -content.y);
+        win.active = true;
+        menu.win = win.id;
+        self.menus.push(menu);
+        let id = win.id;
+        self.wins.push(win);
+        self.requests.push(super::Request::Open(id));
+    }
+
+    /// What is in the innermost open menu.
+    pub fn open_items(&self) -> Vec<MenuItem> {
+        self.menus
+            .last()
+            .map(|menu| menu.items.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn menus_open(&self) -> bool {
+        !self.menus.is_empty()
+    }
+
+    /// The windows of the open menus, the innermost last.
+    pub fn menu_windows(&self) -> impl Iterator<Item = WinId> + '_ {
+        self.menus.iter().map(|menu| menu.win)
+    }
+
+    /// The control whose menu is open, if it is in this window.
+    pub(super) fn menu_owner(&self, win: WinId) -> Option<&str> {
+        self.menus
+            .first()
+            .filter(|menu| menu.owner == win)
+            .map(|menu| menu.owner_id.as_str())
+    }
+
+    pub fn close_menus(&mut self) {
+        self.close_menus_from(0);
+    }
+
+    /// Closes the menu at this depth and all that hang on it, the innermost first.
+    pub(super) fn close_menus_from(&mut self, depth: usize) {
+        let mut owner = None;
+        while self.menus.len() > depth {
+            let Some(menu) = self.menus.pop() else { break };
+            if self.menus.is_empty() {
+                owner = Some((menu.owner, menu.owner_key));
+            }
+            self.close(menu.win);
+        }
+        if let Some((win, key)) = owner
+            && let Some(at) = self.at(win)
+        {
+            self.wins[at].needs(Mark::Paint);
+            if let Some(element) = self.wins[at].element(key) {
+                self.dispatch_one(at, element, &Input::MenuClosed);
+            }
+        }
+    }
+
+    /// The compositor closed a menu, because something else was clicked.
+    pub fn menu_gone(&mut self, id: WinId) {
+        if let Some(depth) = self.menus.iter().position(|menu| menu.win == id) {
+            self.close_menus_from(depth);
+        } else if let Some(at) = self.at(id) {
+            self.tell(at, "", "", What::Close);
+        }
+    }
+
+    /// Asks the app again what is in an open menu.
+    pub(super) fn refresh_menus(&mut self) {
+        let Some(menu) = self.menus.first().filter(|menu| menu.from_app) else {
+            return;
+        };
+        let Some(owner) = self.win(menu.owner) else {
+            return;
+        };
+        let items = self.app.menu(&owner.spec.key, &menu.owner_id);
+        if items.is_empty() {
+            self.close_menus();
+        } else if items != self.menus[0].items {
+            self.close_menus_from(1);
+            let hot = self.menus[0].hot.filter(|hot| *hot < items.len());
+            self.menus[0].items = items;
+            self.menus[0].hot = hot;
+            let win = self.menus[0].win;
+            if let Some(at) = self.at(win) {
+                self.wins[at].needs(Mark::State);
+            }
+        }
+    }
+
+    pub(super) fn menu_depth(&self, win: WinId) -> Option<usize> {
+        self.menus.iter().position(|menu| menu.win == win)
+    }
+
+    /// The item at this place of a menu's canvas.
+    fn item_at(&self, depth: usize, at: Point) -> Option<usize> {
+        let win = self.win(self.menus.get(depth)?.win)?;
+        // The menu itself is the first element, and its lines follow in their order.
+        win.elements
+            .iter()
+            .skip(1)
+            .position(|line| line.rect.contains(at))
+    }
+
+    fn set_hot(&mut self, depth: usize, hot: Option<usize>) {
+        if self.menus[depth].hot != hot {
+            self.menus[depth].hot = hot;
+            let win = self.menus[depth].win;
+            if let Some(at) = self.at(win) {
+                self.wins[at].needs(Mark::State);
+            }
+        }
+    }
+
+    pub(super) fn menu_moved(&mut self, depth: usize, at: Point) {
+        let item = self
+            .item_at(depth, at)
+            .filter(|item| self.menus[depth].items[*item].can_be_chosen());
+        if item == self.menus[depth].hot && self.menus.len() > depth + 1 {
+            return;
+        }
+        self.set_hot(depth, item);
+        self.close_menus_from(depth + 1);
+        if let Some(item) = item {
+            self.open_submenu(depth, item);
+        }
+    }
+
+    pub(super) fn menu_left(&mut self, depth: usize) {
+        // On the way to a submenu, the line it belongs to stays marked.
+        if self.menus.len() == depth + 1 {
+            self.set_hot(depth, None);
+        }
+    }
+
+    pub(super) fn menu_released(&mut self, depth: usize, at: Point) {
+        if let Some(item) = self.item_at(depth, at) {
+            self.choose(depth, item);
+        }
+    }
+
+    fn open_submenu(&mut self, depth: usize, item: usize) -> bool {
+        let menu = &self.menus[depth];
+        let items = menu.items[item].children.clone();
+        if items.is_empty() {
+            return false;
+        }
+        let (owner, owner_key, owner_id) = (menu.owner, menu.owner_key, menu.owner_id.clone());
+        let Some(parent) = self.at(menu.win) else {
+            return false;
+        };
+        let Some(line) = self.wins[parent].elements.get(item + 1) else {
+            return false;
+        };
+        let anchor = line.rect;
+        self.add_menu(
+            parent,
+            anchor,
+            OpenMenu {
+                win: 0,
+                items,
+                hot: None,
+                owner,
+                owner_key,
+                owner_id,
+                from_app: false,
+            },
+        );
+        true
+    }
+
+    /// Uses an item: tells the app, or opens the menu behind it.
+    pub(super) fn choose(&mut self, depth: usize, item: usize) {
+        let menu = &self.menus[depth];
+        let Some(chosen) = menu.items.get(item).filter(|item| item.can_be_chosen()) else {
+            return;
+        };
+        if !chosen.children.is_empty() {
+            self.close_menus_from(depth + 1);
+            self.set_hot(depth, Some(item));
+            self.open_submenu(depth, item);
+            return;
+        }
+        let id = chosen.id.clone();
+        let (owner, owner_id) = (menu.owner, menu.owner_id.clone());
+        // A menu bar is only a place to find commands. What they work on is the app's business.
+        let from_bar = !menu.from_app
+            && self.win(owner).is_some_and(|win| {
+                win.element(menu.owner_key).is_some_and(|element| {
+                    let control = &win.elements[element].view.control;
+                    control
+                        .as_ref()
+                        .is_some_and(|control| control.menu().is_some())
+                })
+            });
+        self.close_menus();
+        if let Some(at) = self.at(owner) {
+            let target = if from_bar { "" } else { &owner_id };
+            self.tell(at, &id, target, What::Activate);
+        }
+    }
+
+    /// A key while a menu is open. Nothing else gets keys then.
+    pub(super) fn menu_key(&mut self, press: &KeyPress) {
+        let Some(depth) = self.menus.len().checked_sub(1) else {
+            return;
+        };
+        let menu = &self.menus[depth];
+        let choices: Vec<usize> = (0..menu.items.len())
+            .filter(|item| menu.items[*item].can_be_chosen())
+            .collect();
+        let at = menu
+            .hot
+            .and_then(|hot| choices.iter().position(|item| *item == hot));
+        let count = choices.len();
+        let next = match press.key {
+            Key::Escape => {
+                self.close_menus_from(depth);
+                return;
+            }
+            Key::Down if count > 0 => Some(at.map_or(0, |at| (at + 1) % count)),
+            Key::Up if count > 0 => Some(at.map_or(count - 1, |at| (at + count - 1) % count)),
+            Key::Home if count > 0 => Some(0),
+            Key::End if count > 0 => Some(count - 1),
+            Key::Return | Key::Char(' ') if !press.repeat => {
+                if let Some(at) = at {
+                    self.choose(depth, choices[at]);
+                    self.mark_first();
+                }
+                return;
+            }
+            Key::Right => {
+                if let Some(at) = at
+                    && self.open_submenu(depth, choices[at])
+                {
+                    self.mark_first();
+                } else {
+                    self.key_to_owner(press);
+                }
+                return;
+            }
+            Key::Left => {
+                if depth > 0 {
+                    self.close_menus_from(depth);
+                } else {
+                    self.key_to_owner(press);
+                }
+                return;
+            }
+            Key::Char(letter) if !press.mods.is_command() => {
+                let starts = |item: &usize| {
+                    let text = &self.menus[depth].items[*item].text;
+                    text.chars()
+                        .next()
+                        .is_some_and(|first| first.to_lowercase().eq(letter.to_lowercase()))
+                };
+                let from = at.map_or(0, |at| at + 1);
+                (0..count)
+                    .map(|step| (from + step) % count)
+                    .find(|at| starts(&choices[*at]))
+            }
+            _ => None,
+        };
+        if let Some(next) = next {
+            self.set_hot(depth, Some(choices[next]));
+        }
+    }
+
+    /// The first item of the innermost menu, after it was opened by a key.
+    pub(super) fn mark_first(&mut self) {
+        if let Some(depth) = self.menus.len().checked_sub(1)
+            && self.menus[depth].hot.is_none()
+        {
+            let first = self.menus[depth]
+                .items
+                .iter()
+                .position(MenuItem::can_be_chosen);
+            self.set_hot(depth, first);
+        }
+    }
+
+    /// Left and right go to the neighbor in a menu bar.
+    fn key_to_owner(&mut self, press: &KeyPress) {
+        let Some(menu) = self.menus.first() else {
+            return;
+        };
+        let (win, key) = (menu.owner, menu.owner_key);
+        if let Some(at) = self.at(win)
+            && let Some(element) = self.wins[at].element(key)
+        {
+            self.dispatch_one(at, element, &Input::Key(press.clone()));
+            self.mark_first();
+        }
+    }
+
+    /// The menu of a control as it is now, in the state it would open in. For the tree.
+    pub(super) fn menus_of(&self, win: WinId) -> impl Iterator<Item = (&OpenMenu, &Win)> + '_ {
+        self.menus
+            .iter()
+            .filter(move |menu| menu.owner == win)
+            .filter_map(|menu| Some((menu, self.win(menu.win)?)))
+    }
+}

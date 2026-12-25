@@ -1,0 +1,833 @@
+//! Runs an app without knowing where its windows are shown. The shell gives it input from Wayland and shows its
+//! pictures. The harness does the same in memory.
+
+mod build;
+mod input;
+mod menus;
+mod tree;
+
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use doma_desktop::{ToCompositor, ToProgram};
+use doma_look::LookPlace;
+use serde_json::{Value, json};
+
+use crate::{
+    app::{App, AppInfo, Cx, Extent, Keyboard, Kind, MenuItem, Start, Told, Waker, WindowSpec},
+    art::Art,
+    control::{Cursor, MenuPlace, TextArea},
+    draw::Drawn,
+    event::{Event, Mods, MouseButton, What},
+    geometry::{Point, Rect, Region, Size},
+    layout::Element,
+    look::Look,
+    memory::Memory,
+    paint::{Canvas, Painter},
+    runner::{AnyApp, Runner, Wanted},
+    text::TextEngine,
+};
+
+pub(crate) type WinId = u64;
+
+/// What the host wants from whoever shows its windows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Request {
+    /// Show this window. Its size is [`Host::wanted_size`].
+    Open(WinId),
+    Close(WinId),
+    /// The title, or something else in its spec, is different.
+    Changed(WinId),
+    /// Its content wants another size.
+    Resize(WinId),
+    Cursor(WinId, Cursor),
+    Copy(String),
+    /// Answer with [`Host::pasted`].
+    Paste,
+    TextArea(WinId, Option<TextArea>),
+    Accept(WinId, Option<String>),
+    /// Answer with [`Host::token`].
+    Token(u64),
+    /// This window wants every key, also those of the desktop, or doesn't want them any more.
+    AllKeys(WinId, bool),
+    Desktop(Box<ToCompositor>),
+    /// Write [`Host::saved`] to the disk.
+    Save,
+    Quit,
+}
+
+/// How often things happened, to prove that nothing happens at rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub wakeups: u64,
+    pub views: u64,
+    pub layouts: u64,
+    /// Texts laid out for the first time.
+    pub texts: u64,
+    pub frames: u64,
+    pub damaged_pixels: u64,
+}
+
+/// What has to be made again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(crate) enum Mark {
+    #[default]
+    Nothing,
+    /// Something looks different in its place: hover, focus.
+    Paint,
+    /// Sizes or places are different: window size, scrolling, the look.
+    Layout,
+    /// The app's state is different.
+    State,
+}
+
+/// A display, in logical pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Display {
+    pub name: String,
+    pub size: (f32, f32),
+}
+
+pub(crate) enum Content {
+    App,
+    /// An open menu. What it shows is in [`Host::menus`].
+    Menu,
+}
+
+/// A window, or a menu.
+pub(crate) struct Win {
+    pub id: WinId,
+    pub spec: WindowSpec,
+    pub content: Content,
+    /// For menus: the window or menu they hang on, and where, in logical pixels of it.
+    pub parent: Option<WinId>,
+    pub anchor: Rect,
+    /// For menus: where the content ended up, in physical pixels from the content of the window it hangs on.
+    pub shown_at: Point,
+    /// The display it is on, if that is known.
+    pub display: Option<String>,
+    pub scale: f32,
+    /// The content in logical pixels.
+    pub size: (f32, f32),
+    /// Room around the content for its shadow, in physical pixels: top, right, bottom, left.
+    pub around: [i32; 4],
+    pub elements: Vec<Element>,
+    pub drawn: Vec<Drawn>,
+    /// Different from what was shown last.
+    pub damage: Region,
+    pub mark: Mark,
+    pub told: Vec<Told>,
+    pub memory: Memory,
+    /// The person chose the size.
+    pub resized: bool,
+    pub active: bool,
+
+    pub pointer: Option<Point>,
+    /// The controls under the pointer, the innermost first.
+    pub hover: Vec<u64>,
+    pub held: Option<Held>,
+    pub last_press: Option<Press>,
+    pub focus: Option<u64>,
+    /// The ID that should get the keyboard once it exists.
+    pub wants_focus: Option<String>,
+    /// The keyboard was used to get there, so the ring shows.
+    pub ring: bool,
+    pub cursor: Cursor,
+    pub reveal: Vec<(String, usize)>,
+    /// Somebody reads the tree, and it is different.
+    pub tree_changed: bool,
+    pub opened: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Held {
+    pub key: u64,
+    pub by: HeldBy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum HeldBy {
+    Button(MouseButton),
+    /// The thumb of a scroll bar, this far from its top.
+    Thumb(i32),
+    /// An arrow or the track of a scroll bar, that goes on while it is held.
+    Bar {
+        down: bool,
+        page: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Press {
+    pub time: u32,
+    pub at: Point,
+    pub button: MouseButton,
+    pub count: u32,
+}
+
+/// An open menu.
+pub(crate) struct OpenMenu {
+    pub win: WinId,
+    pub items: Vec<MenuItem>,
+    pub hot: Option<usize>,
+    /// The window and control it belongs to.
+    pub owner: WinId,
+    pub owner_key: u64,
+    pub owner_id: String,
+    /// Asked from the app, so ask again when the state changes.
+    pub from_app: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Alarm {
+    App(u64),
+    Control(WinId, u64),
+    Bar(WinId),
+    Save,
+}
+
+/// Where the time comes from. Tests hold it still.
+#[derive(Debug, Clone)]
+pub(crate) enum Clock {
+    Real,
+    Still {
+        at: Instant,
+        time: jiff::ZonedDateTime,
+    },
+}
+
+impl Clock {
+    pub fn now(&self) -> Instant {
+        match self {
+            Clock::Real => Instant::now(),
+            Clock::Still { at, .. } => *at,
+        }
+    }
+
+    pub fn time(&self) -> jiff::ZonedDateTime {
+        match self {
+            Clock::Real => jiff::ZonedDateTime::now(),
+            Clock::Still { time, .. } => time.clone(),
+        }
+    }
+}
+
+pub(crate) struct Host {
+    pub info: AppInfo,
+    app: Box<dyn AnyApp>,
+    place: LookPlace,
+    pub look: Arc<Look>,
+    texts: TextEngine,
+    art: Art,
+    painter: Painter,
+    pub clock: Clock,
+    pub wins: Vec<Win>,
+    menus: Vec<OpenMenu>,
+    alarms: Vec<(Instant, Alarm)>,
+    requests: Vec<Request>,
+    next_id: WinId,
+    /// The app's state may have changed since the windows were last asked for.
+    stale: bool,
+    pub mods: Mods,
+    /// Who asked for the clipboard: a control, or the app in the name of one.
+    pasting: Vec<(WinId, u64, bool)>,
+    /// Names and sizes in logical pixels.
+    displays: Vec<Display>,
+    keyboard: Keyboard,
+    /// What is known of windows that are closed now.
+    records: HashMap<String, Value>,
+    last_saved: Value,
+    pub counts: Counts,
+    /// Somebody wants to read the trees.
+    pub describing: bool,
+    quitting: bool,
+}
+
+/// The folder of the look has no font of the name the look asks for, or no look at all.
+pub(crate) type StartError = crate::text::MissingFont;
+
+impl Host {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new<A: App>(
+        info: AppInfo,
+        place: LookPlace,
+        painter: Painter,
+        clock: Clock,
+        displays: Vec<Display>,
+        saved: Value,
+        args: Vec<String>,
+        make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A,
+    ) -> Result<Host, StartError> {
+        let (look, problem) = place.load();
+        if let Some(problem) = problem {
+            tracing::error!("{problem}");
+        }
+        let texts = TextEngine::new(&place, &look)?;
+        let start = Start {
+            saved: saved.get("app").filter(|app| !app.is_null()).cloned(),
+            args,
+        };
+        let (app, wanted) = Runner::start(make, start, clock.time());
+        let records = saved
+            .get("windows")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|window| Some((window.get("key")?.as_str()?.to_string(), window.clone())))
+            .collect();
+        let mut host = Host {
+            info,
+            app: Box::new(app),
+            art: Art::new(&look, &place),
+            place,
+            look,
+            texts,
+            painter,
+            clock,
+            wins: Vec::new(),
+            menus: Vec::new(),
+            alarms: Vec::new(),
+            requests: Vec::new(),
+            next_id: 1,
+            stale: true,
+            mods: Mods::NONE,
+            pasting: Vec::new(),
+            displays,
+            keyboard: Keyboard::default(),
+            records,
+            last_saved: saved,
+            counts: Counts::default(),
+            describing: false,
+            quitting: false,
+        };
+        host.grant(wanted);
+        Ok(host)
+    }
+
+    pub fn set_waker(&self, wake: Waker) {
+        self.app.set_waker(wake);
+    }
+
+    pub fn win(&self, id: WinId) -> Option<&Win> {
+        self.wins.iter().find(|win| win.id == id)
+    }
+
+    pub(crate) fn at(&self, id: WinId) -> Option<usize> {
+        self.wins.iter().position(|win| win.id == id)
+    }
+
+    /// The window with this key of the app.
+    pub fn by_key(&self, key: &str) -> Option<&Win> {
+        self.wins
+            .iter()
+            .find(|win| matches!(win.content, Content::App) && win.spec.key == key)
+    }
+
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.requests)
+    }
+
+    /// How much slow work runs.
+    pub fn running(&self) -> usize {
+        self.app.running()
+    }
+
+    /// Whether there is anything to do right now, without waiting for anybody.
+    pub fn is_settled(&self) -> bool {
+        !self.stale
+            && self.app.waiting() == 0
+            && self
+                .wins
+                .iter()
+                .all(|win| win.mark == Mark::Nothing && win.damage.is_empty())
+    }
+
+    /// When [`Host::settle`] has to be called next even if nothing happens.
+    pub fn next_alarm(&self) -> Option<Instant> {
+        self.alarms.iter().map(|(at, _)| *at).min()
+    }
+
+    /// Whether any alarm is set that isn't about saving.
+    pub fn is_waiting_for_time(&self) -> bool {
+        self.alarms.iter().any(|(_, alarm)| *alarm != Alarm::Save)
+    }
+
+    fn alarm(&mut self, after: Duration, alarm: Alarm) {
+        self.alarms.retain(|(_, other)| *other != alarm);
+        self.alarms.push((self.clock.now() + after, alarm));
+    }
+
+    /// Hands out messages, does what is due, and opens and closes windows. Pictures are made in [`Host::build`].
+    pub fn settle(&mut self) {
+        let now = self.clock.now();
+        let mut due = Vec::new();
+        self.alarms.retain(|(at, alarm)| {
+            let later = *at > now;
+            if !later {
+                due.push(*alarm);
+            }
+            later
+        });
+        for alarm in due {
+            self.ring_alarm(alarm);
+        }
+        // Only as many as there are now: work that always answers at once shouldn't stop everything else.
+        for _ in 0..self.app.waiting() {
+            let time = self.clock.time();
+            let Some(wanted) = self.app.deliver(time) else {
+                break;
+            };
+            self.changed();
+            self.grant(wanted);
+        }
+        if self.stale {
+            self.stale = false;
+            self.reconcile();
+            for win in &mut self.wins {
+                win.mark = Mark::State;
+            }
+            self.refresh_menus();
+        }
+    }
+
+    fn ring_alarm(&mut self, alarm: Alarm) {
+        match alarm {
+            Alarm::App(token) => self.app.due(token),
+            Alarm::Control(win, key) => self.wake_control(win, key),
+            Alarm::Bar(win) => self.repeat_bar(win),
+            Alarm::Save => self.requests.push(Request::Save),
+        }
+    }
+
+    /// The app may be in another state now.
+    pub(crate) fn changed(&mut self) {
+        self.stale = true;
+        self.worth_saving();
+    }
+
+    pub(crate) fn worth_saving(&mut self) {
+        if !self.alarms.iter().any(|(_, alarm)| *alarm == Alarm::Save) {
+            self.alarm(Duration::from_secs(2), Alarm::Save);
+        }
+    }
+
+    pub(crate) fn tell(&mut self, at: usize, id: &str, target: &str, what: What) {
+        let event = Event {
+            window: self.wins[at].spec.key.clone(),
+            id: id.to_string(),
+            target: target.to_string(),
+            mods: self.mods,
+            what,
+        };
+        tracing::trace!(?event);
+        let time = self.clock.time();
+        let wanted = self.app.event(event, time);
+        self.changed();
+        self.grant(wanted);
+    }
+
+    /// A line from the compositor for the app.
+    pub fn from_desktop(&mut self, line: &ToProgram) {
+        let time = self.clock.time();
+        let wanted = self.app.desktop(line, time);
+        self.changed();
+        self.grant(wanted);
+    }
+
+    fn grant(&mut self, wanted: Vec<Wanted>) {
+        for wish in wanted {
+            match wish {
+                Wanted::After { time, token } => self.alarm(time, Alarm::App(token)),
+                Wanted::Copy(text) => self.requests.push(Request::Copy(text)),
+                Wanted::Paste { window, id } => {
+                    if let Some((win, element)) = self.find(&window, &id) {
+                        let entry = (
+                            self.wins[win].id,
+                            self.wins[win].elements[element].key,
+                            true,
+                        );
+                        self.pasting.push(entry);
+                        self.requests.push(Request::Paste);
+                    }
+                }
+                Wanted::Focus { window, id } => {
+                    if let Some(at) = self.with_key(&window) {
+                        self.wins[at].wants_focus = Some(id);
+                        self.wins[at].mark = self.wins[at].mark.max(Mark::Paint);
+                    } else {
+                        self.record_focus(&window, id);
+                    }
+                }
+                Wanted::Reveal { window, list, row } => {
+                    if let Some(at) = self.with_key(&window) {
+                        self.wins[at].reveal.push((list, row));
+                        self.wins[at].mark = self.wins[at].mark.max(Mark::Layout);
+                    }
+                }
+                Wanted::OpenMenu { window, id } => {
+                    if let Some((win, element)) = self.find(&window, &id) {
+                        let rect = self.wins[win].elements[element].rect;
+                        let below = MenuPlace::Below(Rect::from_size(rect.size()));
+                        self.open_menu(win, element, None, below);
+                    }
+                }
+                Wanted::CloseMenus => self.close_menus(),
+                Wanted::Token { token } => self.requests.push(Request::Token(token)),
+                Wanted::Desktop(line) => self.requests.push(Request::Desktop(line)),
+                Wanted::Quit => self.quit(),
+            }
+        }
+    }
+
+    /// The activation token somebody asked for.
+    pub fn token(&mut self, asked: u64, token: String) {
+        self.app.token(asked, token);
+    }
+
+    /// Caps Lock or the keyboard layout is different.
+    pub fn set_keyboard(&mut self, keyboard: Keyboard) {
+        if self.keyboard == keyboard {
+            return;
+        }
+        self.keyboard = keyboard;
+        for win in &mut self.wins {
+            if win.told.contains(&Told::Keyboard) {
+                win.needs(Mark::State);
+            }
+        }
+    }
+
+    pub fn quit(&mut self) {
+        if !self.quitting {
+            self.quitting = true;
+            self.requests.push(Request::Save);
+            self.requests.push(Request::Quit);
+        }
+    }
+
+    /// A window that isn't open yet should have the keyboard there when it opens.
+    fn record_focus(&mut self, window: &str, id: String) {
+        let record = self
+            .records
+            .entry(window.to_string())
+            .or_insert_with(|| json!({ "key": window }));
+        if let Some(record) = record.as_object_mut() {
+            record.insert("focus".into(), Value::String(id));
+        }
+    }
+
+    pub(crate) fn with_key(&self, key: &str) -> Option<usize> {
+        self.wins
+            .iter()
+            .position(|win| matches!(win.content, Content::App) && win.spec.key == key)
+    }
+
+    /// Opens, changes and closes windows until they are the ones the app wants.
+    fn reconcile(&mut self) {
+        let mut specs = Vec::new();
+        for spec in self.app.windows() {
+            if spec.kind == Kind::Lock {
+                specs.extend(self.displays.iter().map(|display| WindowSpec {
+                    key: format!("{}@{}", spec.key, display.name),
+                    ..spec.clone()
+                }));
+            } else {
+                specs.push(spec);
+            }
+        }
+        let gone: Vec<WinId> = self
+            .wins
+            .iter()
+            .filter(|win| {
+                matches!(win.content, Content::App)
+                    && !specs.iter().any(|spec| spec.key == win.spec.key)
+            })
+            .map(|win| win.id)
+            .collect();
+        for id in gone {
+            self.close(id);
+        }
+        let none = specs.is_empty();
+        for spec in specs {
+            match self.with_key(&spec.key) {
+                Some(at) => {
+                    let win = &mut self.wins[at];
+                    if win.spec == spec {
+                        continue;
+                    }
+                    let resize = win.spec.size != spec.size && !win.resized;
+                    win.spec = spec;
+                    let id = win.id;
+                    self.requests.push(Request::Changed(id));
+                    if resize {
+                        let size = self.wanted_size(id);
+                        self.wins[at].size = size;
+                        self.requests.push(Request::Resize(id));
+                    }
+                }
+                None => {
+                    self.open(spec);
+                }
+            }
+        }
+        if none && !self.app.stays() {
+            self.quit();
+        }
+    }
+
+    fn open(&mut self, spec: WindowSpec) -> WinId {
+        let record = self.records.remove(&spec.key).unwrap_or_default();
+        let controls = record.get("controls").cloned().unwrap_or_default();
+        let mut win = self.new_win(spec, Content::App, Memory::restored(&controls));
+        win.wants_focus = record
+            .get("focus")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        win.size = match win.spec.size {
+            Extent::Fixed(width, height) => (width, height),
+            Extent::Framed(width, height) => self.unframed(width, height),
+            Extent::FitHeight(width) => (width, 0.0),
+            Extent::Fit => (0.0, 0.0),
+        };
+        let saved: Option<(f32, f32)> = record
+            .get("size")
+            .and_then(|size| serde_json::from_value(size.clone()).ok());
+        if let Some((width, height)) = saved
+            && win.spec.resizable
+            && width.is_finite()
+            && height.is_finite()
+        {
+            let least = win.spec.min_size;
+            win.size = (
+                width.clamp(least.0.max(1.0), 16_000.0),
+                height.clamp(least.1.max(1.0), 16_000.0),
+            );
+            win.resized = true;
+        }
+        let id = win.id;
+        self.wins.push(win);
+        self.requests.push(Request::Open(id));
+        id
+    }
+
+    /// The content of a window that is this large with its frame.
+    pub(crate) fn unframed(&self, width: f32, height: f32) -> (f32, f32) {
+        let sizes = &self.look.size.window;
+        let frame = (sizes.border + sizes.frame + sizes.well) * 2.0;
+        ((width - frame).max(1.0), (height - frame).max(1.0))
+    }
+
+    pub(crate) fn new_win(&mut self, spec: WindowSpec, content: Content, memory: Memory) -> Win {
+        let id = self.next_id;
+        self.next_id += 1;
+        Win {
+            id,
+            spec,
+            content,
+            parent: None,
+            anchor: Rect::EMPTY,
+            shown_at: Point::default(),
+            display: None,
+            scale: 1.0,
+            size: (1.0, 1.0),
+            around: [0; 4],
+            elements: Vec::new(),
+            drawn: Vec::new(),
+            damage: Region::new(),
+            mark: Mark::State,
+            told: Vec::new(),
+            memory,
+            resized: false,
+            active: false,
+            pointer: None,
+            hover: Vec::new(),
+            held: None,
+            last_press: None,
+            focus: None,
+            wants_focus: None,
+            ring: false,
+            cursor: Cursor::Default,
+            reveal: Vec::new(),
+            tree_changed: true,
+            opened: false,
+        }
+    }
+
+    fn close(&mut self, id: WinId) {
+        if self.menus.iter().any(|menu| menu.owner == id) {
+            self.close_menus();
+        }
+        let Some(at) = self.at(id) else { return };
+        let win = self.wins.remove(at);
+        if matches!(win.content, Content::App) {
+            self.records.insert(win.spec.key.clone(), record_of(&win));
+        }
+        self.alarms.retain(
+            |(_, alarm)| !matches!(alarm, Alarm::Control(win, _) | Alarm::Bar(win) if *win == id),
+        );
+        self.requests.push(Request::Close(id));
+    }
+
+    /// Everything worth keeping, as it goes into the app's file.
+    pub fn saved(&mut self) -> Value {
+        const CLOSED_WINDOWS: usize = 500;
+        let open: Vec<Value> = self
+            .wins
+            .iter()
+            .filter(|win| matches!(win.content, Content::App))
+            .map(record_of)
+            .collect();
+        let mut closed: Vec<(&String, &Value)> = self.records.iter().collect();
+        closed.sort_by(|a, b| a.0.cmp(b.0));
+        let mut windows = open;
+        windows.extend(
+            closed
+                .into_iter()
+                .take(CLOSED_WINDOWS)
+                .map(|(_, record)| record.clone()),
+        );
+        json!({
+            "saved-by": env!("CARGO_PKG_VERSION"),
+            "windows": windows,
+            "app": self.app.save(),
+        })
+    }
+
+    /// What has to be written, if anything is different from last time.
+    pub fn to_save(&mut self) -> Option<Value> {
+        let saved = self.saved();
+        (saved != self.last_saved).then(|| {
+            self.last_saved = saved.clone();
+            saved
+        })
+    }
+
+    pub fn set_displays(&mut self, displays: Vec<Display>) {
+        if displays != self.displays {
+            self.displays = displays;
+            self.stale = true;
+        }
+    }
+
+    /// The size of the display a window is on.
+    pub(crate) fn display_of(&self, win: &Win) -> (f32, f32) {
+        let named = match &win.spec.kind {
+            Kind::Bar(bar) => bar.display.as_deref(),
+            Kind::Lock => win.spec.key.rsplit_once('@').map(|(_, name)| name),
+            _ => None,
+        };
+        let on = win.display.as_deref().or(named);
+        self.displays
+            .iter()
+            .find(|display| Some(display.name.as_str()) == on)
+            .or(self.displays.first())
+            .map_or((1440.0, 900.0), |display| display.size)
+    }
+
+    /// Reads the look again. The old one stays if the new one is broken.
+    pub fn reload_look(&mut self) -> Result<(), String> {
+        let look = self.place.read().map_err(|problem| problem.to_string())?;
+        let texts = TextEngine::new(&self.place, &look).map_err(|problem| problem.to_string())?;
+        self.art = Art::new(&look, &self.place);
+        self.look = Arc::new(look);
+        self.texts = texts;
+        // Sizes of the look are in the views too.
+        for win in &mut self.wins {
+            win.mark = Mark::State;
+            win.elements.clear();
+        }
+        Ok(())
+    }
+
+    /// Paints what is different, and what `behind` says that this canvas missed. Returns what is different.
+    pub fn paint(&mut self, id: WinId, canvas: &mut Canvas, behind: &Region) -> Region {
+        let Some(at) = self.at(id) else {
+            return Region::new();
+        };
+        let win = &mut self.wins[at];
+        let damage = std::mem::take(&mut win.damage);
+        let mut region = damage.clone();
+        region.add_all(behind);
+        self.painter
+            .paint(&win.drawn, &region, canvas, win.is_see_through());
+        self.counts.frames += 1;
+        self.counts.damaged_pixels += damage.area().max(0) as u64;
+        damage
+    }
+
+    /// Paints everything, without counting it. For checks and pictures.
+    pub fn paint_all(&mut self, id: WinId) -> Option<(Size, Vec<u8>)> {
+        let at = self.at(id)?;
+        let win = &self.wins[at];
+        let size = win.canvas_size();
+        let mut pixels = vec![0; (size.width * size.height * 4) as usize];
+        self.painter.paint(
+            &win.drawn,
+            &Region::of(Rect::from_size(size)),
+            &mut Canvas {
+                pixels: &mut pixels,
+                size,
+            },
+            win.is_see_through(),
+        );
+        Some((size, pixels))
+    }
+}
+
+fn record_of(win: &Win) -> Value {
+    let mut record = json!({ "key": win.spec.key, "controls": win.memory.save() });
+    if let Some(fields) = record.as_object_mut() {
+        if win.resized {
+            fields.insert("size".into(), json!([win.size.0, win.size.1]));
+        }
+        let focus = win.focus_id().or(win.wants_focus.as_deref());
+        if let Some(focus) = focus.filter(|id| !id.is_empty()) {
+            fields.insert("focus".into(), json!(focus));
+        }
+    }
+    record
+}
+
+impl Win {
+    /// The content with the room around it, in physical pixels.
+    pub fn canvas_size(&self) -> Size {
+        let content = self.content_size();
+        Size::new(
+            content.width + self.around[1] + self.around[3],
+            content.height + self.around[0] + self.around[2],
+        )
+    }
+
+    pub fn content_size(&self) -> Size {
+        let px = |logical: f32| ((logical * self.scale).round() as i32).max(1);
+        Size::new(px(self.size.0), px(self.size.1))
+    }
+
+    /// The content within the canvas.
+    pub fn content_rect(&self) -> Rect {
+        let size = self.content_size();
+        Rect::new(self.around[3], self.around[0], size.width, size.height)
+    }
+
+    /// Whether something can show through around its content.
+    pub fn is_see_through(&self) -> bool {
+        matches!(self.content, Content::Menu)
+            || matches!(self.spec.kind, Kind::Bar(_) | Kind::Popup { .. })
+    }
+
+    pub fn element(&self, key: u64) -> Option<usize> {
+        self.elements.iter().position(|element| element.key == key)
+    }
+
+    pub fn focus_id(&self) -> Option<&str> {
+        let at = self.element(self.focus?)?;
+        Some(&self.elements[at].view.id)
+    }
+
+    pub(crate) fn needs(&mut self, mark: Mark) {
+        self.mark = self.mark.max(mark);
+    }
+}

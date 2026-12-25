@@ -1,0 +1,228 @@
+//! A box that reacts, whatever is in it: a wallpaper to choose, a display to drag, a part of the Deskbar.
+
+use crate::{
+    control::{Control, Cursor, Input, InputCx},
+    event::{Key, KeyPress, MouseButton, Phase, What},
+    geometry::Point,
+    view::View,
+};
+
+/// Makes a [`View`] react. Made with [`View::clickable`], [`View::draggable`], [`View::with_scroll`] and
+/// [`View::with_hover`], which can be combined.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Area {
+    pub click: bool,
+    pub drag: bool,
+    pub scroll: bool,
+    pub hover: bool,
+    pub link: bool,
+}
+
+impl View {
+    /// Tells the app [`What::Activate`] when it is clicked, or used with `Return` or `Space`, and after that
+    /// [`What::Open`] for a double-click. Needs an ID, a role and a name. Looks like its surface: [`View::surface`].
+    pub fn clickable(self) -> View {
+        self.area(|area| area.click = true)
+    }
+
+    /// A link in a line of text: clickable, with the pointer of a link.
+    pub fn as_link(self) -> View {
+        self.area(|area| {
+            area.click = true;
+            area.link = true;
+        })
+        .role(accesskit::Role::Link)
+    }
+
+    /// Tells the app [`What::Drag`] while it is pulled, and [`What::Key`] for the arrow keys while it has the keyboard.
+    /// It doesn't move by itself: put it somewhere else with [`View::at`].
+    pub fn draggable(self) -> View {
+        self.area(|area| area.drag = true)
+    }
+
+    /// Tells the app [`What::Scroll`] when the wheel turns over it.
+    pub fn with_scroll(self) -> View {
+        self.area(|area| area.scroll = true)
+    }
+
+    /// Tells the app [`What::Hover`] when the pointer comes and goes.
+    pub fn with_hover(self) -> View {
+        self.area(|area| area.hover = true)
+    }
+
+    fn area(mut self, change: impl FnOnce(&mut Area)) -> View {
+        let own = self
+            .control
+            .as_ref()
+            .and_then(|control| control.as_any().downcast_ref::<Area>())
+            .cloned();
+        debug_assert!(
+            own.is_some() || self.control.is_none(),
+            "this control reacts in its own way already: put it into a row and make that react"
+        );
+        if own.is_some() || self.control.is_none() {
+            let mut area = own.unwrap_or_default();
+            change(&mut area);
+            self.control = Some(std::rc::Rc::new(area));
+        }
+        self
+    }
+}
+
+/// Where the drag began, in pixels of the window, and whether it went far enough to be one.
+#[derive(Default)]
+struct Pull {
+    from: Option<Point>,
+    moved: bool,
+    over: bool,
+}
+
+/// A press becomes a drag after this many logical pixels, as for windows.
+fn far_enough(cx: &InputCx) -> i32 {
+    cx.px(cx.look().size.window.drag_after)
+}
+
+impl Area {
+    fn tell_drag(phase: Phase, by: Point, cx: &mut InputCx) {
+        let scale = cx.scale();
+        cx.tell(What::Drag {
+            phase,
+            dx: by.x as f32 / scale,
+            dy: by.y as f32 / scale,
+        });
+    }
+
+    fn drag(&self, input: &Input, cx: &mut InputCx) -> bool {
+        let corner = cx.rect().origin();
+        let on_window = |at: Point| at.offset(corner.x, corner.y);
+        match input {
+            Input::Press {
+                button: MouseButton::Left,
+                at,
+                ..
+            } => {
+                let pull = cx.state::<Pull>();
+                pull.from = Some(on_window(*at));
+                pull.moved = false;
+                true
+            }
+            Input::Move { at } => {
+                let far = far_enough(cx);
+                let pull = cx.state::<Pull>();
+                let Some(from) = pull.from else { return false };
+                let to = on_window(*at);
+                let by = Point::new(to.x - from.x, to.y - from.y);
+                if !pull.moved && by.x.abs() + by.y.abs() < far {
+                    return true;
+                }
+                let begins = !std::mem::replace(&mut pull.moved, true);
+                if begins {
+                    Area::tell_drag(Phase::Start, Point::default(), cx);
+                }
+                Area::tell_drag(Phase::Move, by, cx);
+                true
+            }
+            Input::Release { at, .. } => {
+                let pull = std::mem::take(cx.state::<Pull>());
+                if let Some(from) = pull.from.filter(|_| pull.moved) {
+                    let to = on_window(*at);
+                    Area::tell_drag(Phase::End, Point::new(to.x - from.x, to.y - from.y), cx);
+                    return true;
+                }
+                false
+            }
+            Input::Lost => {
+                self.give_up(cx);
+                true
+            }
+            Input::Key(press) if press.is(Key::Escape) => self.give_up(cx),
+            Input::Key(press) if is_arrow(press) => {
+                cx.tell(What::Key(press.clone()));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn give_up(&self, cx: &mut InputCx) -> bool {
+        let pull = std::mem::take(cx.state::<Pull>());
+        if pull.moved {
+            Area::tell_drag(Phase::Cancel, Point::default(), cx);
+        }
+        pull.moved
+    }
+}
+
+fn is_arrow(press: &KeyPress) -> bool {
+    matches!(press.key, Key::Up | Key::Down | Key::Left | Key::Right)
+}
+
+impl Control for Area {
+    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        if self.hover {
+            let over = match input {
+                Input::Move { .. } => true,
+                Input::Leave => false,
+                _ => cx.state::<Pull>().over,
+            };
+            if std::mem::replace(&mut cx.state::<Pull>().over, over) != over {
+                cx.tell(What::Hover(over));
+            }
+        }
+        if self.scroll
+            && let Input::Wheel { dx, dy, .. } = input
+        {
+            let scale = cx.scale();
+            cx.tell(What::Scroll {
+                dx: *dx as f32 / scale,
+                dy: *dy as f32 / scale,
+            });
+            return true;
+        }
+        let dragged = self.drag && self.drag(input, cx);
+        if !self.click {
+            return dragged;
+        }
+        match input {
+            Input::Press {
+                button: MouseButton::Left,
+                count,
+                ..
+            } => {
+                if *count == 2 {
+                    cx.tell(What::Open(0));
+                }
+                true
+            }
+            Input::Release {
+                button: MouseButton::Left,
+                inside,
+                ..
+            } => {
+                if *inside && !dragged {
+                    cx.tell(What::Activate);
+                }
+                true
+            }
+            Input::Key(press) if press.uses() => {
+                if !press.repeat {
+                    cx.tell(What::Activate);
+                }
+                true
+            }
+            _ => dragged,
+        }
+    }
+
+    fn focusable(&self) -> bool {
+        self.click || self.drag
+    }
+
+    fn cursor(&self) -> Cursor {
+        if self.link {
+            Cursor::Pointer
+        } else {
+            Cursor::Default
+        }
+    }
+}

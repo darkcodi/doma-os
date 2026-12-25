@@ -1,0 +1,766 @@
+//! The model of an app: state, a view of it, and events that change it.
+
+use std::{
+    cell::RefCell,
+    collections::{HashMap, VecDeque},
+    future::Future,
+    ops::Range,
+    sync::{
+        Arc, Mutex, OnceLock, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use doma_desktop::{ToCompositor, ToProgram};
+use serde_json::Value;
+
+use crate::{
+    event::{Event, Shortcut},
+    look::Look,
+    style::Len,
+    view::{View, parse},
+};
+
+/// An app: its state, and four questions about it.
+///
+/// Everything happens on one thread. Nothing here may wait for a disk, the network or a service: that goes through
+/// [`Cx::work`] or [`Cx::spawn`], and comes back as a message.
+pub trait App: Sized + 'static {
+    /// What slow work sends back.
+    type Msg: Send + 'static;
+
+    /// The windows that should be open now. The toolkit opens, renames and closes windows until this is true.
+    fn windows(&self) -> Vec<WindowSpec>;
+
+    /// What a window shows. Only reads the state: the same state gives the same view.
+    fn view(&self, window: &str, cx: &ViewCx) -> View;
+
+    /// Something happened to a control. Change the state here, and the windows follow.
+    fn event(&mut self, event: Event, cx: &mut Cx<Self::Msg>);
+
+    /// Slow work is done, or has something to say.
+    fn message(&mut self, message: Self::Msg, cx: &mut Cx<Self::Msg>) {
+        let _ = (message, cx);
+    }
+
+    /// The compositor said something, after [`Cx::desktop`] asked for it. For parts of the desktop such as the
+    /// Deskbar and Search.
+    fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Self::Msg>) {
+        let _ = (line, cx);
+    }
+
+    /// The menu of a control made with [`View::with_menu`]. Asked when it opens, and again when the state changes
+    /// while it is open.
+    fn menu(&self, window: &str, id: &str) -> Vec<MenuItem> {
+        let _ = (window, id);
+        Vec::new()
+    }
+
+    /// The row of a list that has this name, so that a test can find one that is scrolled out of sight.
+    fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize> {
+        let _ = (window, list, name);
+        None
+    }
+
+    /// Whether the app goes on without any window, as a service such as notifications does. Otherwise it ends.
+    fn stays_without_windows(&self) -> bool {
+        false
+    }
+
+    /// What the app needs to show the same windows after it was stopped and started again, maybe in another version.
+    /// Comes back in [`Start::saved`]. Unsaved text belongs here too. Sizes, scroll positions and the keyboard
+    /// focus are saved by the toolkit.
+    fn save(&self) -> Value {
+        Value::Null
+    }
+}
+
+/// The names of an app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AppInfo {
+    /// `files`: begins all IDs, names the saved state and is the name `doma screen` uses.
+    pub id: &'static str,
+    /// `Files`: what people read.
+    pub name: &'static str,
+}
+
+/// How an app begins.
+#[derive(Debug, Clone, Default)]
+pub struct Start {
+    /// What [`App::save`] returned last time. Read it with care: another version may have written it.
+    pub saved: Option<Value>,
+    /// The words after the program's name.
+    pub args: Vec<String>,
+}
+
+impl Start {
+    /// The saved state as a type, or the default if there is none or it can't be read. Give the type
+    /// `#[serde(default)]`, so that a field that is new or gone doesn't lose the others.
+    pub fn saved_as<T: serde::de::DeserializeOwned + Default>(&self) -> T {
+        self.saved
+            .as_ref()
+            .and_then(|saved| T::deserialize(saved).ok())
+            .unwrap_or_default()
+    }
+}
+
+/// A window that should be open.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowSpec {
+    /// Stays the same as long as it is the same window, such as the path of a folder. Its place and size are
+    /// remembered by it.
+    pub key: String,
+    pub title: String,
+    pub kind: Kind,
+    /// In logical pixels, without the tab. Only counts when the window opens, and as long as nobody resized it.
+    pub size: Extent,
+    pub min_size: (f32, f32),
+    pub resizable: bool,
+    /// Everything in it is gone after a reboot. Its tab shows that.
+    pub temporary: bool,
+}
+
+/// How large a window opens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Extent {
+    Fixed(f32, f32),
+    /// This wide, and as high as its content. Follows the content if the window isn't resizable.
+    FitHeight(f32),
+    /// As large as its content.
+    Fit,
+    /// With the frame around it, as `look.size.open` counts.
+    Framed(f32, f32),
+}
+
+/// What sort of window it is.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[non_exhaustive]
+pub enum Kind {
+    #[default]
+    Window,
+    /// A question that belongs to another window of the app.
+    Dialog { parent: String },
+    /// Belongs to a control of another window: a list of suggestions, a small calendar. Goes away with a click
+    /// elsewhere, and then tells the app [`What::Close`](crate::What::Close).
+    Popup { parent: String, anchor: String },
+    /// A part of the desktop without a tab, such as the Deskbar or Search.
+    Bar(Bar),
+    /// Covers every display while the session is locked. There is one window for each display, and the view is asked
+    /// for with the key `<key>@<display>`.
+    ///
+    /// The session is unlocked when [`App::windows`] stops listing it, and never in another way: not by
+    /// [`Cx::quit`], not by a signal and not by a crash. A program that can't lock ends with an error.
+    Lock,
+}
+
+/// Where a part of the desktop sits.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Bar {
+    /// `deskbar`, `search`, `notifications`, `greeter`: how the compositor knows it.
+    pub name: String,
+    pub layer: Layer,
+    /// Top, right, bottom, left. Two opposite sides stretch it, none puts it in the middle.
+    pub sides: [bool; 4],
+    /// Distance from those sides: top, right, bottom, left. `Len::Part` counts in parts of the display.
+    pub margins: [Len; 4],
+    /// How much room other windows leave for it.
+    pub keeps_free: f32,
+    pub keyboard: BarKeyboard,
+    /// The name of a display. `None` lets the compositor choose.
+    pub display: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Layer {
+    /// Behind all windows: the wallpaper and the icons on it.
+    Background,
+    Bottom,
+    #[default]
+    Top,
+    /// Above everything: Search, notifications.
+    Overlay,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BarKeyboard {
+    /// Never has it.
+    #[default]
+    None,
+    /// Gets it when it opens or is clicked, and loses it with a click elsewhere. The app is then told
+    /// [`What::Active(false)`](crate::What::Active).
+    OnDemand,
+    /// Nobody else gets a key while it is open.
+    Exclusive,
+}
+
+impl WindowSpec {
+    pub fn new(
+        key: impl Into<String>,
+        title: impl Into<String>,
+        width: f32,
+        height: f32,
+    ) -> WindowSpec {
+        WindowSpec {
+            key: key.into(),
+            title: title.into(),
+            kind: Kind::Window,
+            size: Extent::Fixed(width, height),
+            min_size: (220.0, 120.0),
+            resizable: true,
+            temporary: false,
+        }
+    }
+
+    /// A window of this size with its frame, but without its tab, as the design counts: `look.size.open.files`.
+    pub fn framed(key: impl Into<String>, title: impl Into<String>, size: [f32; 2]) -> WindowSpec {
+        WindowSpec {
+            size: Extent::Framed(size[0], size[1]),
+            ..WindowSpec::new(key, title, size[0], size[1])
+        }
+    }
+
+    /// A question that belongs to `parent`, as wide as this and as high as its content.
+    pub fn dialog(
+        key: impl Into<String>,
+        title: impl Into<String>,
+        parent: impl Into<String>,
+        width: f32,
+    ) -> WindowSpec {
+        WindowSpec {
+            kind: Kind::Dialog {
+                parent: parent.into(),
+            },
+            size: Extent::FitHeight(width),
+            min_size: (0.0, 0.0),
+            resizable: false,
+            ..WindowSpec::new(key, title, width, 0.0)
+        }
+    }
+
+    /// Hangs on a control of the window `parent`, below it, and goes away with a click elsewhere. For what a menu can't
+    /// show, such as a calendar.
+    pub fn popup(
+        key: impl Into<String>,
+        parent: impl Into<String>,
+        anchor: impl Into<String>,
+        size: Extent,
+    ) -> WindowSpec {
+        let key = key.into();
+        WindowSpec {
+            title: key.clone(),
+            kind: Kind::Popup {
+                parent: parent.into(),
+                anchor: anchor.into(),
+            },
+            size,
+            min_size: (0.0, 0.0),
+            resizable: false,
+            ..WindowSpec::new(key, "", 0.0, 0.0)
+        }
+    }
+
+    /// A part of the desktop.
+    pub fn bar(key: impl Into<String>, bar: Bar, size: Extent) -> WindowSpec {
+        let key = key.into();
+        WindowSpec {
+            title: key.clone(),
+            kind: Kind::Bar(bar),
+            size,
+            min_size: (0.0, 0.0),
+            resizable: false,
+            ..WindowSpec::new(key, "", 0.0, 0.0)
+        }
+    }
+
+    pub fn min_size(mut self, width: f32, height: f32) -> WindowSpec {
+        self.min_size = (width, height);
+        self
+    }
+
+    pub fn temporary(mut self, temporary: bool) -> WindowSpec {
+        self.temporary = temporary;
+        self
+    }
+}
+
+/// One line of a menu.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MenuItem {
+    /// Tells the app what was chosen: `files.keep-after-reboot`.
+    pub id: String,
+    pub text: String,
+    pub kind: MenuKind,
+    /// Shown at the right, and works while the menu is closed if it is in a menu bar.
+    pub keys: Option<Shortcut>,
+    pub disabled: bool,
+    /// `Some` leaves room for a check mark and says whether it is there.
+    pub checked: Option<bool>,
+    /// The name of an icon from the look.
+    pub icon: Option<String>,
+    pub children: Vec<MenuItem>,
+    pub profile_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MenuKind {
+    #[default]
+    Item,
+    /// A line between groups.
+    Line,
+    /// Words that can't be chosen.
+    Heading,
+}
+
+impl MenuItem {
+    pub fn new(id: impl Into<String>, text: impl Into<String>) -> MenuItem {
+        MenuItem {
+            id: id.into(),
+            text: text.into(),
+            ..MenuItem::default()
+        }
+    }
+
+    pub fn line() -> MenuItem {
+        MenuItem {
+            kind: MenuKind::Line,
+            ..MenuItem::default()
+        }
+    }
+
+    pub fn heading(text: impl Into<String>) -> MenuItem {
+        MenuItem {
+            kind: MenuKind::Heading,
+            text: text.into(),
+            ..MenuItem::default()
+        }
+    }
+
+    /// Opens another menu beside it.
+    pub fn submenu(
+        id: impl Into<String>,
+        text: impl Into<String>,
+        items: impl IntoIterator<Item = MenuItem>,
+    ) -> MenuItem {
+        MenuItem {
+            children: items.into_iter().collect(),
+            ..MenuItem::new(id, text)
+        }
+    }
+
+    /// The keys that do the same, written `Alt+O`.
+    #[track_caller]
+    pub fn keys(mut self, keys: &str) -> MenuItem {
+        self.keys = parse(keys);
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> MenuItem {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn enabled(self, enabled: bool) -> MenuItem {
+        self.disabled(!enabled)
+    }
+
+    pub fn checked(mut self, checked: bool) -> MenuItem {
+        self.checked = Some(checked);
+        self
+    }
+
+    pub fn icon(mut self, name: impl Into<String>) -> MenuItem {
+        self.icon = Some(name.into());
+        self
+    }
+
+    pub fn profile_key(mut self, key: impl Into<String>) -> MenuItem {
+        self.profile_key = Some(key.into());
+        self
+    }
+
+    pub(crate) fn can_be_chosen(&self) -> bool {
+        self.kind == MenuKind::Item && !self.disabled
+    }
+}
+
+/// A menu with a title, for a menu bar.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Menu {
+    pub id: String,
+    pub title: String,
+    pub items: Vec<MenuItem>,
+}
+
+impl Menu {
+    pub fn new(
+        id: impl Into<String>,
+        title: impl Into<String>,
+        items: impl IntoIterator<Item = MenuItem>,
+    ) -> Menu {
+        Menu {
+            id: id.into(),
+            title: title.into(),
+            items: items.into_iter().collect(),
+        }
+    }
+}
+
+/// What a view may depend on besides the app's state.
+pub struct ViewCx<'a> {
+    pub(crate) look: &'a Look,
+    pub(crate) scale: f32,
+    pub(crate) size: (f32, f32),
+    pub(crate) active: bool,
+    pub(crate) keyboard: Keyboard,
+    pub(crate) display: (f32, f32),
+    pub(crate) now: jiff::ZonedDateTime,
+    /// For each scroll view: where it is and how high, in physical pixels.
+    pub(crate) scrolled: HashMap<String, (i32, i32)>,
+    /// What the view was told, so that it is asked again when that isn't enough any more.
+    pub(crate) told: RefCell<Vec<Told>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Told {
+    Part { id: String, part: Range<i32> },
+    Size,
+    Active,
+    Keyboard,
+}
+
+/// What the keyboard is set to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Keyboard {
+    pub caps_lock: bool,
+    pub layout: u32,
+}
+
+impl ViewCx<'_> {
+    /// Sizes, colors and text styles of the design.
+    pub fn look(&self) -> &Look {
+        self.look
+    }
+
+    /// The size of the window in logical pixels. A view that asks is made again when the size changes.
+    pub fn window_size(&self) -> (f32, f32) {
+        self.told.borrow_mut().push(Told::Size);
+        self.size
+    }
+
+    /// Whether the window has the keyboard.
+    pub fn is_active(&self) -> bool {
+        self.told.borrow_mut().push(Told::Active);
+        self.active
+    }
+
+    /// Whether Caps Lock is on. A view that asks is made again when that changes.
+    pub fn caps_lock(&self) -> bool {
+        self.told.borrow_mut().push(Told::Keyboard);
+        self.keyboard.caps_lock
+    }
+
+    /// Which of the keyboard layouts that are set is in use, counted from 0.
+    pub fn keyboard_layout(&self) -> u32 {
+        self.told.borrow_mut().push(Told::Keyboard);
+        self.keyboard.layout
+    }
+
+    /// The size of the display the window is on, in logical pixels.
+    pub fn display_size(&self) -> (f32, f32) {
+        self.told.borrow_mut().push(Told::Size);
+        self.display
+    }
+
+    /// The time. Tests hold it still. A view isn't made again because time passes: ask [`Cx::after`] for that.
+    pub fn now(&self) -> &jiff::ZonedDateTime {
+        &self.now
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// Whole physical pixels for a logical length.
+    pub fn px(&self, logical: f32) -> i32 {
+        crate::control::px(logical, self.scale)
+    }
+
+    /// The part of a scroll view's content that shows, with a little more on both sides, in physical pixels. The
+    /// view is made again when more than that shows. Lists use it to make only the rows that are needed.
+    pub fn visible(&self, scroll_id: &str) -> Range<i32> {
+        let (at, height) = self
+            .scrolled
+            .get(scroll_id)
+            .copied()
+            .unwrap_or((0, self.px(self.size.1)));
+        let more = self.px(120.0);
+        let part = (at - more).max(0)..at + height + more;
+        self.told.borrow_mut().push(Told::Part {
+            id: scroll_id.to_string(),
+            part: part.clone(),
+        });
+        part
+    }
+}
+
+/// Wakes the interface from another thread.
+pub(crate) type Waker = Arc<dyn Fn() + Send + Sync>;
+
+/// Messages on their way to the app, and how much work is still running.
+pub(crate) struct Mailbox<M> {
+    pub messages: Mutex<VecDeque<M>>,
+    pub running: AtomicUsize,
+    pub wake: OnceLock<Waker>,
+}
+
+impl<M> Mailbox<M> {
+    pub fn new() -> Arc<Mailbox<M>> {
+        Arc::new(Mailbox {
+            messages: Mutex::new(VecDeque::new()),
+            running: AtomicUsize::new(0),
+            wake: OnceLock::new(),
+        })
+    }
+
+    fn send(&self, message: M) {
+        self.put(message);
+        self.wake();
+    }
+
+    fn wake(&self) {
+        if let Some(wake) = self.wake.get() {
+            wake();
+        }
+    }
+
+    pub fn take(&self) -> Option<M> {
+        self.messages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+    }
+
+    /// Without waking anybody: the interface does this itself.
+    pub fn put(&self, message: M) {
+        self.messages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(message);
+    }
+
+    pub fn len(&self) -> usize {
+        self.messages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+}
+
+/// Counts work as running until it is dropped, also when the work panics.
+struct Running<M>(Arc<Mailbox<M>>);
+
+impl<M> Running<M> {
+    fn new(mailbox: &Arc<Mailbox<M>>) -> Running<M> {
+        mailbox.running.fetch_add(1, Ordering::SeqCst);
+        Running(mailbox.clone())
+    }
+}
+
+impl<M> Drop for Running<M> {
+    fn drop(&mut self) {
+        self.0.running.fetch_sub(1, Ordering::SeqCst);
+        self.0.wake();
+    }
+}
+
+/// Sends messages to the app from anywhere. Cheap to clone.
+pub struct Sender<M>(Arc<Mailbox<M>>);
+
+impl<M> Clone for Sender<M> {
+    fn clone(&self) -> Sender<M> {
+        Sender(self.0.clone())
+    }
+}
+
+impl<M> Sender<M> {
+    /// Never waits. If the app is gone, the message is lost.
+    pub fn send(&self, message: M) {
+        self.0.send(message);
+    }
+}
+
+/// What an app asks the toolkit for while it handles an event or a message.
+pub(crate) enum Wish<M> {
+    After {
+        time: Duration,
+        message: M,
+    },
+    Copy(String),
+    Paste {
+        window: String,
+        id: String,
+    },
+    Focus {
+        window: String,
+        id: String,
+    },
+    Reveal {
+        window: String,
+        list: String,
+        row: usize,
+    },
+    OpenMenu {
+        window: String,
+        id: String,
+    },
+    CloseMenus,
+    Token(Box<dyn FnOnce(String) -> M>),
+    Desktop(Box<ToCompositor>),
+    Quit,
+}
+
+/// What an app can do besides changing its own state.
+pub struct Cx<'a, M> {
+    pub(crate) mailbox: &'a Arc<Mailbox<M>>,
+    pub(crate) wishes: Vec<Wish<M>>,
+    pub(crate) now: jiff::ZonedDateTime,
+}
+
+impl<M: Send + 'static> Cx<'_, M> {
+    /// Runs slow work on a thread of its own. What it returns comes to [`App::message`].
+    pub fn work(&mut self, work: impl FnOnce() -> M + Send + 'static) {
+        self.work_with(|sender| sender.send(work()));
+    }
+
+    /// Runs slow work that has more than one thing to say, such as its progress.
+    pub fn work_with(&mut self, work: impl FnOnce(&Sender<M>) + Send + 'static) {
+        let running = Running::new(self.mailbox);
+        let sender = self.sender();
+        let started = std::thread::Builder::new()
+            .name("work".into())
+            .spawn(move || {
+                let _running = running;
+                work(&sender);
+            });
+        if let Err(error) = started {
+            tracing::error!("There is no thread left for slow work: {error}");
+        }
+    }
+
+    /// Waits for something, such as an answer over D-Bus, without a thread for each. What it returns comes to
+    /// [`App::message`].
+    pub fn spawn(&mut self, future: impl Future<Output = M> + Send + 'static) {
+        let sender = self.sender();
+        let running = Running::new(self.mailbox);
+        runtime().spawn(async move {
+            let _running = running;
+            sender.send(future.await);
+        });
+    }
+
+    /// Listens to something that has no end, such as the signals of a service. It doesn't count as work that a test
+    /// waits for.
+    pub fn listen<F>(&mut self, listen: impl FnOnce(Sender<M>) -> F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        runtime().spawn(listen(self.sender()));
+    }
+
+    /// For threads and callbacks of your own.
+    pub fn sender(&self) -> Sender<M> {
+        Sender(self.mailbox.clone())
+    }
+
+    /// Sends a message once, after this time. Something that repeats asks again each time, and only while it shows.
+    pub fn after(&mut self, time: Duration, message: M) {
+        self.wishes.push(Wish::After { time, message });
+    }
+
+    /// The time. Tests hold it still.
+    pub fn now(&self) -> &jiff::ZonedDateTime {
+        &self.now
+    }
+
+    /// Puts text on the clipboard.
+    pub fn copy(&mut self, text: impl Into<String>) {
+        self.wishes.push(Wish::Copy(text.into()));
+    }
+
+    /// Asks for the text on the clipboard. It comes as [`What::Paste`](crate::What::Paste) from this control.
+    pub fn paste(&mut self, window: impl Into<String>, id: impl Into<String>) {
+        self.wishes.push(Wish::Paste {
+            window: window.into(),
+            id: id.into(),
+        });
+    }
+
+    /// Gives the keyboard to a control. It may appear with this very change.
+    pub fn focus(&mut self, window: impl Into<String>, id: impl Into<String>) {
+        self.wishes.push(Wish::Focus {
+            window: window.into(),
+            id: id.into(),
+        });
+    }
+
+    /// Scrolls a list until this row shows.
+    pub fn reveal(&mut self, window: impl Into<String>, list: impl Into<String>, row: usize) {
+        self.wishes.push(Wish::Reveal {
+            window: window.into(),
+            list: list.into(),
+            row,
+        });
+    }
+
+    /// Opens the menu of a control, as a right click would.
+    pub fn open_menu(&mut self, window: impl Into<String>, id: impl Into<String>) {
+        self.wishes.push(Wish::OpenMenu {
+            window: window.into(),
+            id: id.into(),
+        });
+    }
+
+    pub fn close_menus(&mut self) {
+        self.wishes.push(Wish::CloseMenus);
+    }
+
+    /// Asks for a token that lets another program come to the front, because of what the person just did. Pass it on
+    /// with the request to open something. It is empty if the compositor doesn't give one.
+    pub fn activation_token(&mut self, make: impl FnOnce(String) -> M + 'static) {
+        self.wishes.push(Wish::Token(Box::new(make)));
+    }
+
+    /// Says something to the compositor. Answers and news come to [`App::desktop`]. For parts of the desktop.
+    pub fn desktop(&mut self, line: ToCompositor) {
+        self.wishes.push(Wish::Desktop(Box::new(line)));
+    }
+
+    /// Ends the app once everything is saved. An app also ends when it lists no window any more.
+    pub fn quit(&mut self) {
+        self.wishes.push(Wish::Quit);
+    }
+}
+
+/// One background thread for everything that waits, started by the first who needs it. It sleeps while nothing
+/// happens.
+fn runtime() -> &'static tokio::runtime::Handle {
+    static RUNTIME: OnceLock<tokio::runtime::Handle> = OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("the system has no room for one more event loop");
+        let handle = runtime.handle().clone();
+        std::thread::Builder::new()
+            .name("waiting".into())
+            .spawn(move || runtime.block_on(std::future::pending::<()>()))
+            .expect("the system has no room for one more thread");
+        handle
+    })
+}
+
+/// Enters the background runtime, for libraries that need one while they are set up.
+pub fn enter_runtime() -> tokio::runtime::EnterGuard<'static> {
+    runtime().enter()
+}

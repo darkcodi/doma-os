@@ -1,0 +1,854 @@
+//! Runs an app without a compositor: for tests of its logic and for pictures of its windows.
+//!
+//! Layout, drawing, focus and the tree of controls are the real ones. Only the windows aren't shown anywhere. The
+//! clock stands still until a test moves it, and every picture is the same on every computer.
+
+use std::{
+    path::Path,
+    sync::{Arc, Condvar, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+
+use doma_desktop::{ToCompositor, ToProgram};
+use doma_look::LookPlace;
+use doma_screens::protocol::Node;
+use serde_json::Value;
+
+use crate::{
+    app::{App, AppInfo, Cx, Keyboard, Kind, MenuItem, Start, WindowSpec},
+    control::{Cursor, Refusal},
+    event::{Key, KeyPress, Mods, MouseButton, Shortcut},
+    geometry::{Rect, Region, Size},
+    host::{Clock, Content, Counts, Display, Host, Request, WinId},
+    look::Picture,
+    paint::{Canvas, Painter},
+};
+
+type Make<A> = Box<dyn Fn(Start, &mut Cx<<A as App>::Msg>) -> A>;
+
+/// An app that runs in memory. See the [module](self) and the example at [`Harness::new`].
+pub struct Harness<A: App> {
+    host: Host,
+    make: Make<A>,
+    info: AppInfo,
+    place: LookPlace,
+    scale: f32,
+    canvases: Vec<(WinId, Size, Vec<u8>)>,
+    bell: Arc<Bell>,
+    clipboard: String,
+    /// What the app told the compositor.
+    pub told_desktop: Vec<ToCompositor>,
+    /// Milliseconds for double-clicks.
+    clicks: u32,
+    cursor: Cursor,
+    all_keys: bool,
+    quit: bool,
+    active: Option<WinId>,
+}
+
+/// Rings when a message from slow work has arrived.
+#[derive(Default)]
+struct Bell {
+    rung: Mutex<bool>,
+    news: Condvar,
+}
+
+impl Bell {
+    fn ring(&self) {
+        *self.rung.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        self.news.notify_all();
+    }
+
+    fn wait(&self, until: Instant) -> bool {
+        let mut rung = self.rung.lock().unwrap_or_else(PoisonError::into_inner);
+        while !*rung {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            rung = self
+                .news
+                .wait_timeout(rung, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        *rung = false;
+        true
+    }
+}
+
+/// How long a test waits for slow work before it gives up.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+impl<A: App> Harness<A> {
+    /// Starts an app at 100% scale.
+    ///
+    /// ```
+    /// use doma_toolkit::*;
+    /// struct Counter(u32);
+    /// impl App for Counter {
+    ///     type Msg = ();
+    ///     fn windows(&self) -> Vec<WindowSpec> {
+    ///         vec![WindowSpec::new("main", "Counter", 240.0, 120.0)]
+    ///     }
+    ///     fn view(&self, _: &str, _: &ViewCx) -> View {
+    ///         column([
+    ///             label("counter.value", self.0.to_string()),
+    ///             button("counter.add", "Add one"),
+    ///         ])
+    ///     }
+    ///     fn event(&mut self, event: Event, _: &mut Cx<()>) {
+    ///         if event.id == "counter.add" && event.what == What::Activate {
+    ///             self.0 += 1;
+    ///         }
+    ///     }
+    /// }
+    /// let info = AppInfo { id: "counter", name: "Counter" };
+    /// let mut app = Harness::new(info, |_, _| Counter(0));
+    /// app.click("counter.add");
+    /// assert_eq!(app.node("counter.value").name, "1");
+    /// ```
+    pub fn new(info: AppInfo, make: impl Fn(Start, &mut Cx<A::Msg>) -> A + 'static) -> Harness<A> {
+        Harness::with(info, 1.0, Value::Null, Vec::new(), make)
+    }
+
+    /// Starts an app at any scale, with saved state and arguments.
+    pub fn with(
+        info: AppInfo,
+        scale: f32,
+        saved: Value,
+        args: Vec<String>,
+        make: impl Fn(Start, &mut Cx<A::Msg>) -> A + 'static,
+    ) -> Harness<A> {
+        let place = LookPlace::find();
+        let make: Make<A> = Box::new(make);
+        let bell = Arc::new(Bell::default());
+        let host = start(info, &place, saved, args, &make, &bell, None);
+        let mut harness = Harness {
+            host,
+            make,
+            info,
+            place,
+            scale,
+            canvases: Vec::new(),
+            bell,
+            clipboard: String::new(),
+            told_desktop: Vec::new(),
+            clicks: 0,
+            cursor: Cursor::Default,
+            all_keys: false,
+            quit: false,
+            active: None,
+        };
+        harness.settle();
+        harness
+    }
+
+    /// Does everything that can be done without waiting: messages, windows, pictures.
+    pub fn settle(&mut self) {
+        for _ in 0..100 {
+            self.host.settle();
+            let requests = self.host.take_requests();
+            let idle = requests.is_empty();
+            for request in requests {
+                self.fulfill(request);
+            }
+            let ids: Vec<WinId> = self.host.wins.iter().map(|win| win.id).collect();
+            for id in ids {
+                if self.host.build(id) {
+                    self.paint(id);
+                }
+            }
+            if idle && self.host.is_settled() {
+                self.place_menus();
+                return;
+            }
+        }
+        panic!(
+            "the app never comes to rest: does a view depend on something that changes each time?"
+        );
+    }
+
+    fn fulfill(&mut self, request: Request) {
+        match request {
+            Request::Open(id) => {
+                let Some(win) = self.host.win(id) else { return };
+                let is_menu = matches!(win.content, Content::Menu);
+                if let Some(at) = self.host.at(id) {
+                    self.host.wins[at].scale = self.scale;
+                }
+                let size = self.host.wanted_size(id);
+                self.host.configure(id, size, self.scale, false);
+                if !is_menu {
+                    self.activate(id);
+                }
+            }
+            Request::Resize(id) => {
+                let size = self.host.wanted_size(id);
+                self.host.configure(id, size, self.scale, false);
+            }
+            Request::Close(id) => {
+                self.canvases.retain(|(other, ..)| *other != id);
+                if self.active == Some(id) {
+                    self.active = None;
+                    let last = self
+                        .host
+                        .wins
+                        .iter()
+                        .rev()
+                        .find(|win| matches!(win.content, Content::App))
+                        .map(|win| win.id);
+                    if let Some(last) = last {
+                        self.activate(last);
+                    }
+                }
+            }
+            Request::Copy(text) => self.clipboard = text,
+            Request::Paste => {
+                let text = self.clipboard.clone();
+                self.host.pasted(&text);
+            }
+            Request::Cursor(_, cursor) => self.cursor = cursor,
+            Request::Desktop(line) => self.told_desktop.push(*line),
+            Request::Token(asked) => self.host.token(asked, "a-token".into()),
+            Request::AllKeys(_, all) => self.all_keys = all,
+            Request::Quit => self.quit = true,
+            Request::Changed(_) | Request::Save | Request::TextArea(..) | Request::Accept(..) => {}
+        }
+    }
+
+    fn activate(&mut self, id: WinId) {
+        if let Some(old) = self.active.replace(id)
+            && old != id
+        {
+            self.host.set_active(old, false);
+        }
+        self.host.set_active(id, true);
+    }
+
+    fn paint(&mut self, id: WinId) {
+        let Some(win) = self.host.win(id) else { return };
+        let size = win.canvas_size();
+        let at = self.canvases.iter().position(|(other, ..)| *other == id);
+        let fresh = at.is_none_or(|at| self.canvases[at].1 != size);
+        if fresh {
+            let pixels = vec![0; (size.width * size.height * 4) as usize];
+            self.canvases.retain(|(other, ..)| *other != id);
+            self.canvases.push((id, size, pixels));
+            self.host.damage_all(id);
+        }
+        if let Some((_, size, pixels)) = self.canvases.iter_mut().find(|(other, ..)| *other == id) {
+            let mut canvas = Canvas {
+                pixels,
+                size: *size,
+            };
+            self.host.paint(id, &mut canvas, &Region::new());
+        }
+    }
+
+    /// Puts menus where a compositor with a large display would.
+    fn place_menus(&mut self) {
+        let menus: Vec<WinId> = self.host.menu_windows().collect();
+        for id in menus {
+            let Some(at) = self.host.at(id) else { continue };
+            let win = &self.host.wins[at];
+            let anchor = win.anchor;
+            let below = win
+                .parent
+                .and_then(|parent| self.host.win(parent))
+                .is_none_or(|parent| matches!(parent.content, Content::App));
+            self.host.wins[at].shown_at = if below {
+                crate::geometry::Point::new(anchor.x, anchor.bottom())
+            } else {
+                crate::geometry::Point::new(anchor.right(), anchor.y)
+            };
+        }
+    }
+
+    /// Waits until no slow work is running, and shows what it brought.
+    ///
+    /// # Panics
+    /// If that takes longer than 20 seconds.
+    pub fn wait(&mut self) {
+        let until = Instant::now() + PATIENCE;
+        loop {
+            self.settle();
+            if self.host.running() == 0 && self.host.is_settled() {
+                return;
+            }
+            assert!(
+                self.bell.wait(until),
+                "slow work of the app didn't end within {} seconds",
+                PATIENCE.as_secs()
+            );
+        }
+    }
+
+    /// Waits until the app is in this state, for work that has no end by itself.
+    ///
+    /// # Panics
+    /// If that takes longer than 20 seconds.
+    pub fn wait_until(&mut self, what: &str, mut is_so: impl FnMut(&mut Harness<A>) -> bool) {
+        let until = Instant::now() + PATIENCE;
+        loop {
+            self.settle();
+            if is_so(self) {
+                return;
+            }
+            assert!(self.bell.wait(until), "this never happened: {what}");
+        }
+    }
+
+    /// Lets time pass. Whatever was due by then happens, in order.
+    pub fn pass(&mut self, time: Duration) {
+        let end = self.host.clock.now() + time;
+        loop {
+            let next = self.host.next_alarm().filter(|next| *next <= end);
+            self.set_clock(next.unwrap_or(end));
+            self.settle();
+            if next.is_none() {
+                return;
+            }
+        }
+    }
+
+    fn set_clock(&mut self, to: Instant) {
+        if let Clock::Still { at, time } = &mut self.host.clock {
+            let passed = to.saturating_duration_since(*at);
+            *at = to;
+            if let Ok(later) = time.checked_add(passed) {
+                *time = later;
+            }
+        }
+    }
+
+    /// The window that has the keyboard.
+    pub fn active_window(&self) -> &str {
+        self.active
+            .and_then(|id| self.host.win(id))
+            .map_or("", |win| win.spec.key.as_str())
+    }
+
+    /// What the app says about its open windows.
+    pub fn windows(&self) -> Vec<&WindowSpec> {
+        self.host
+            .wins
+            .iter()
+            .filter(|win| matches!(win.content, Content::App))
+            .map(|win| &win.spec)
+            .collect()
+    }
+
+    /// Gives the keyboard to a window, as a click on its tab does.
+    pub fn activate_window(&mut self, key: &str) {
+        let id = self.id_of(key);
+        self.activate(id);
+        self.settle();
+    }
+
+    #[track_caller]
+    fn id_of(&self, key: &str) -> WinId {
+        match self.host.by_key(key) {
+            Some(win) => win.id,
+            None => panic!(
+                "no window \"{key}\" is open, only {:?}",
+                self.windows()
+                    .iter()
+                    .map(|spec| spec.key.as_str())
+                    .collect::<Vec<_>>()
+            ),
+        }
+    }
+
+    /// All controls of the window with the keyboard, as `doma screen tree` prints them.
+    pub fn tree(&self) -> Node {
+        self.active
+            .and_then(|id| self.host.tree(id))
+            .unwrap_or_default()
+    }
+
+    pub fn tree_of(&self, window: &str) -> Node {
+        self.host.tree(self.id_of(window)).unwrap_or_default()
+    }
+
+    /// The control with this ID in the window with the keyboard.
+    ///
+    /// # Panics
+    /// If there is none. The message lists the IDs there are.
+    #[track_caller]
+    pub fn node(&self, id: &str) -> Node {
+        let tree = self.tree();
+        match find(&tree, id) {
+            Some(node) => node.clone(),
+            None => {
+                let mut ids = Vec::new();
+                collect(&tree, &mut ids);
+                panic!("no control \"{id}\", only {ids:?}")
+            }
+        }
+    }
+
+    /// Whether a control with this ID is there.
+    pub fn has(&self, id: &str) -> bool {
+        find(&self.tree(), id).is_some()
+    }
+
+    /// Moves the pointer to the middle of a control.
+    #[track_caller]
+    pub fn hover(&mut self, id: &str) {
+        self.point_at(id, 0.5, 0.5);
+    }
+
+    /// Moves the pointer to a place in a control. 0 is its left or upper edge, 1 its right or lower one.
+    #[track_caller]
+    pub fn point_at(&mut self, id: &str, across: f64, down: f64) {
+        let bounds = self.node(id).bounds;
+        self.move_to(
+            bounds.x + bounds.width * across,
+            bounds.y + bounds.height * down,
+        );
+    }
+
+    /// Moves the pointer, in logical pixels of the window with the keyboard. An open menu above that place gets it.
+    pub fn move_to(&mut self, x: f64, y: f64) {
+        let (id, x, y) = self.under(x, y);
+        let others: Vec<WinId> = self
+            .host
+            .wins
+            .iter()
+            .filter(|win| win.id != id && win.pointer.is_some())
+            .map(|win| win.id)
+            .collect();
+        for other in others {
+            self.host.pointer_left(other);
+        }
+        self.host.pointer_moved(id, x, y);
+        self.settle();
+    }
+
+    /// The menu or window at a place of the active window, and the place in it.
+    fn under(&self, x: f64, y: f64) -> (WinId, f64, f64) {
+        let active = self.active.unwrap_or_default();
+        let scale = f64::from(self.scale);
+        let mut from = (0.0, 0.0);
+        let mut found = (active, x, y);
+        for id in self.host.menu_windows() {
+            let Some(win) = self.host.win(id) else {
+                continue;
+            };
+            from.0 += f64::from(win.shown_at.x) / scale;
+            from.1 += f64::from(win.shown_at.y) / scale;
+            let (x, y) = (x - from.0, y - from.1);
+            let (width, height) = win.size;
+            if x >= 0.0 && y >= 0.0 && x < f64::from(width) && y < f64::from(height) {
+                found = (id, x, y);
+            }
+        }
+        found
+    }
+
+    fn pointed(&self) -> Option<WinId> {
+        self.host
+            .wins
+            .iter()
+            .rev()
+            .find(|win| win.pointer.is_some())
+            .map(|win| win.id)
+    }
+
+    /// Presses a button where the pointer is.
+    pub fn press_button(&mut self, button: MouseButton) {
+        if let Some(id) = self.pointed() {
+            self.host.pointer_pressed(id, button, self.clicks);
+            self.settle();
+        }
+    }
+
+    pub fn release_button(&mut self, button: MouseButton) {
+        if let Some(id) = self.pointed() {
+            self.host.pointer_released(id, button);
+            self.settle();
+        }
+    }
+
+    /// Clicks a control with the pointer.
+    #[track_caller]
+    pub fn click(&mut self, id: &str) {
+        self.click_with(id, MouseButton::Left, Mods::NONE);
+    }
+
+    #[track_caller]
+    pub fn right_click(&mut self, id: &str) {
+        self.click_with(id, MouseButton::Right, Mods::NONE);
+    }
+
+    #[track_caller]
+    pub fn double_click(&mut self, id: &str) {
+        self.click(id);
+        self.clicks -= 1000;
+        self.click_with(id, MouseButton::Left, Mods::NONE);
+    }
+
+    /// Clicks with keys held, for example to select more rows.
+    #[track_caller]
+    pub fn click_with(&mut self, id: &str, button: MouseButton, mods: Mods) {
+        // Far enough apart that two clicks aren't a double-click by accident.
+        self.clicks += 1000;
+        self.hover(id);
+        self.host.mods = mods;
+        self.press_button(button);
+        self.release_button(button);
+        self.host.mods = Mods::NONE;
+    }
+
+    /// Turns the wheel over the control, in logical pixels. More than 0 goes down.
+    #[track_caller]
+    pub fn scroll(&mut self, id: &str, dy: f64) {
+        self.hover(id);
+        if let Some(id) = self.pointed() {
+            self.host.scrolled(id, 0.0, dy);
+            self.settle();
+        }
+    }
+
+    /// Presses keys, written like `Alt+O`, `Down` or `Return`.
+    #[track_caller]
+    pub fn press(&mut self, keys: &str) {
+        let shortcut: Shortcut = match keys.parse() {
+            Ok(shortcut) => shortcut,
+            Err(wrong) => panic!("{wrong}"),
+        };
+        self.press_key(&KeyPress::new(shortcut.key, shortcut.mods));
+    }
+
+    pub fn press_key(&mut self, press: &KeyPress) {
+        if let Some(id) = self.active {
+            self.host.key(id, press);
+            self.host.mods = Mods::NONE;
+            self.settle();
+        }
+    }
+
+    /// Types text, one key after the other.
+    pub fn type_text(&mut self, text: &str) {
+        for letter in text.chars() {
+            let lower = letter.to_lowercase().next().unwrap_or(letter);
+            self.press_key(&KeyPress {
+                key: match letter {
+                    '\n' => Key::Return,
+                    '\t' => Key::Tab,
+                    _ => Key::Char(lower),
+                },
+                mods: Mods {
+                    shift: letter.is_uppercase(),
+                    ..Mods::NONE
+                },
+                text: (!letter.is_control()).then(|| letter.to_string()),
+                latin: letter.is_ascii().then_some(lower),
+                repeat: false,
+            });
+        }
+    }
+
+    /// Uses a control's own action instead of the pointer, as `doma screen invoke` does.
+    pub fn invoke(
+        &mut self,
+        window: &str,
+        id: &str,
+        action: &str,
+        value: Option<&str>,
+    ) -> Result<(), Refusal> {
+        let done = self.host.invoke(window, id, action, value);
+        self.settle();
+        done
+    }
+
+    /// Asks a window to close, as its close box does.
+    pub fn close(&mut self, window: &str) {
+        let id = self.id_of(window);
+        self.host.close_wanted(id);
+        self.settle();
+    }
+
+    /// Resizes a window as a person does, in logical pixels.
+    pub fn resize(&mut self, window: &str, width: f32, height: f32) {
+        let id = self.id_of(window);
+        self.host.configure(id, (width, height), self.scale, true);
+        self.settle();
+    }
+
+    /// The size of a window in logical pixels.
+    pub fn size_of(&self, window: &str) -> (f32, f32) {
+        self.host.by_key(window).map_or((0.0, 0.0), |win| win.size)
+    }
+
+    /// Moves everything to another scale, as another display would.
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale;
+        let sizes: Vec<_> = self
+            .host
+            .wins
+            .iter()
+            .map(|win| (win.id, win.size))
+            .collect();
+        for (id, size) in sizes {
+            self.host.configure(id, size, scale, false);
+        }
+        self.settle();
+    }
+
+    /// The names of the displays, for a lock screen.
+    pub fn set_displays(&mut self, displays: &[&str]) {
+        self.host
+            .set_displays(displays.iter().map(|name| display(name)).collect());
+        self.settle();
+    }
+
+    /// Turns Caps Lock on or off, and chooses one of the keyboard layouts.
+    pub fn set_keyboard(&mut self, caps_lock: bool, layout: u32) {
+        self.host.set_keyboard(Keyboard { caps_lock, layout });
+        self.settle();
+    }
+
+    /// A line from the compositor, for parts of the desktop.
+    pub fn from_desktop(&mut self, line: &ToProgram) {
+        self.host.from_desktop(line);
+        self.settle();
+    }
+
+    /// The text on the clipboard of this test. The one of the computer isn't touched.
+    pub fn clipboard(&mut self) -> &mut String {
+        &mut self.clipboard
+    }
+
+    pub fn cursor(&self) -> Cursor {
+        self.cursor
+    }
+
+    /// Whether a control asked for every key, also those of the desktop.
+    pub fn wants_all_keys(&self) -> bool {
+        self.all_keys
+    }
+
+    pub fn has_quit(&self) -> bool {
+        self.quit
+    }
+
+    /// The items of the open menu, the innermost one.
+    pub fn open_menu(&self) -> Vec<MenuItem> {
+        self.host.open_items()
+    }
+
+    /// Reads the look again, after a test changed it in the folder that `DOMA_LOOK` names.
+    pub fn reload_look(&mut self) -> Result<(), String> {
+        let result = self.host.reload_look();
+        self.settle();
+        result
+    }
+
+    /// How often things happened.
+    pub fn counts(&self) -> Counts {
+        self.host.counts
+    }
+
+    /// Stops the app and starts it again with what it saved.
+    pub fn restart(&mut self) {
+        let saved = self.host.saved();
+        self.restart_with(saved);
+    }
+
+    /// What would be written to the disk.
+    pub fn saved(&mut self) -> Value {
+        self.host.saved()
+    }
+
+    /// Starts the app again with this state, for example one that another version saved.
+    pub fn restart_with(&mut self, saved: Value) {
+        self.canvases.clear();
+        self.active = None;
+        self.quit = false;
+        self.bell = Arc::new(Bell::default());
+        let clock = self.host.clock.clone();
+        self.host = start(
+            self.info,
+            &self.place,
+            saved,
+            Vec::new(),
+            &self.make,
+            &self.bell,
+            Some(clock),
+        );
+        self.settle();
+    }
+
+    /// The picture of the window with the keyboard, with its open menus, as it is on the screen.
+    pub fn picture(&mut self) -> Picture {
+        let key = self.active_window().to_string();
+        self.picture_of(&key)
+    }
+
+    /// The picture of a window, with its open menus. It is as large as it has to be for them.
+    #[track_caller]
+    pub fn picture_of(&mut self, window: &str) -> Picture {
+        self.settle();
+        let id = self.id_of(window);
+        // Each layer with its place from the corner of the window's content.
+        let mut layers: Vec<(Rect, &[u8])> = Vec::new();
+        let mut from = crate::geometry::Point::default();
+        for win in std::iter::once(id).chain(self.host.menu_windows()) {
+            let Some(shown) = self.host.win(win) else {
+                continue;
+            };
+            if win != id {
+                from = from.offset(shown.shown_at.x, shown.shown_at.y);
+            }
+            if let Some((_, size, pixels)) = self.canvases.iter().find(|(other, ..)| *other == win)
+            {
+                let corner = from.offset(-shown.around[3], -shown.around[0]);
+                let place = Rect::new(corner.x, corner.y, size.width, size.height);
+                layers.push((place, pixels));
+            }
+        }
+        let all = layers
+            .iter()
+            .fold(Rect::EMPTY, |all, (place, _)| all.union(*place));
+        let mut picture = Picture {
+            width: all.width as u32,
+            height: all.height as u32,
+            pixels: vec![[0; 4]; (all.width * all.height) as usize],
+        };
+        for (place, pixels) in layers {
+            for (at, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+                let x = at as i32 % place.width + place.x - all.x;
+                let y = at as i32 / place.width + place.y - all.y;
+                let own = &mut picture.pixels[(y * all.width + x) as usize];
+                let behind = 255 - u32::from(pixel[3]);
+                for part in 0..4 {
+                    own[part] =
+                        (u32::from(pixel[part]) + u32::from(own[part]) * behind / 255) as u8;
+                }
+            }
+        }
+        picture
+    }
+
+    /// Draws everything of a window again and compares it with what was drawn bit by bit. Returns how many pixels
+    /// differ and by how much. More than 2 of 255 means that a change wasn't noticed.
+    pub fn repaint(&mut self, window: &str) -> (usize, u8) {
+        self.settle();
+        let id = self.id_of(window);
+        let Some((_, all)) = self.host.paint_all(id) else {
+            return (0, 0);
+        };
+        let shown = self
+            .canvases
+            .iter()
+            .find(|(other, ..)| *other == id)
+            .map(|(_, _, pixels)| pixels.as_slice())
+            .unwrap_or_default();
+        differences(shown, &all)
+    }
+
+    /// Writes the picture of the window with the keyboard as a PNG file.
+    pub fn save_picture(&mut self, path: impl AsRef<Path>) -> std::io::Result<()> {
+        let picture = self.picture();
+        write_png(&picture, path)
+    }
+
+    /// Whether a window belongs to another one, as a dialog does.
+    pub fn parent_of(&self, window: &str) -> Option<String> {
+        match &self.host.by_key(window)?.spec.kind {
+            Kind::Dialog { parent } | Kind::Popup { parent, .. } => Some(parent.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// How many pixels differ, and the largest difference of one color.
+pub(crate) fn differences(a: &[u8], b: &[u8]) -> (usize, u8) {
+    if a.len() != b.len() {
+        return (a.len().max(b.len()) / 4, 255);
+    }
+    let mut result = (0, 0);
+    for (a, b) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
+        if a != b {
+            let most = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max();
+            result = (result.0 + 1, result.1.max(most.unwrap_or(0)));
+        }
+    }
+    result
+}
+
+/// Writes a picture as a PNG file.
+pub fn write_png(picture: &Picture, path: impl AsRef<Path>) -> std::io::Result<()> {
+    let straight: Vec<u8> = picture
+        .pixels
+        .iter()
+        .flat_map(|pixel| {
+            let alpha = u32::from(pixel[3]).max(1);
+            let part = |part: u8| ((u32::from(part) * 255 + alpha / 2) / alpha).min(255) as u8;
+            [part(pixel[0]), part(pixel[1]), part(pixel[2]), pixel[3]]
+        })
+        .collect();
+    image::RgbaImage::from_raw(picture.width, picture.height, straight)
+        .ok_or_else(|| std::io::Error::other("the picture has the wrong size"))?
+        .save_with_format(path, image::ImageFormat::Png)
+        .map_err(std::io::Error::other)
+}
+
+fn find<'a>(node: &'a Node, id: &str) -> Option<&'a Node> {
+    if node.id == id {
+        return Some(node);
+    }
+    node.children.iter().find_map(|child| find(child, id))
+}
+
+fn collect(node: &Node, ids: &mut Vec<String>) {
+    if !node.id.is_empty() {
+        ids.push(node.id.clone());
+    }
+    node.children.iter().for_each(|child| collect(child, ids));
+}
+
+/// As large as the pictures of the design.
+fn display(name: &str) -> Display {
+    Display {
+        name: name.to_string(),
+        size: (1440.0, 900.0),
+    }
+}
+
+fn start<A: App>(
+    info: AppInfo,
+    place: &LookPlace,
+    saved: Value,
+    args: Vec<String>,
+    make: &Make<A>,
+    bell: &Arc<Bell>,
+    clock: Option<Clock>,
+) -> Host {
+    let clock = clock.unwrap_or_else(|| Clock::Still {
+        at: Instant::now(),
+        // The time in all pictures of the design.
+        time: "2026-12-24T14:05:00+00:00[UTC]"
+            .parse()
+            .expect("the time is written correctly"),
+    });
+    let host = Host::new::<A>(
+        info,
+        place.clone(),
+        Painter::repeatable(),
+        clock,
+        vec![display("HEADLESS-1")],
+        saved,
+        args,
+        |start, cx| make(start, cx),
+    );
+    let host = match host {
+        Ok(host) => host,
+        Err(problem) => panic!("{problem}"),
+    };
+    let bell = bell.clone();
+    host.set_waker(Arc::new(move || bell.ring()));
+    host
+}

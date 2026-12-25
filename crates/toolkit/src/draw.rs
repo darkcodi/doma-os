@@ -1,0 +1,792 @@
+//! What a picture is made of: a list of simple things to draw, in whole pixels, for each control.
+//!
+//! Nothing is drawn here. The list of the last picture is compared with the new one, and only the difference is
+//! drawn. So no control ever has to say that it changed, and none can forget to.
+
+use std::{
+    collections::HashMap,
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
+
+use doma_look::{Fill, Pattern, Sides, Surface};
+use vello_cpu::kurbo::{BezPath, Shape};
+
+use crate::{
+    art::Art,
+    control::{MeasureCx, px},
+    geometry::{Point, Rect, Region},
+    look::{Color, IconState, Light, Look, Paint, Part, Picture, State, Type},
+    memory::Memory,
+    text::{TextEngine, TextLayout, TextSpec},
+    view::View,
+};
+
+/// One thing to draw. Places are pixels of the window.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Op {
+    Fill {
+        rect: Rect,
+        color: Color,
+    },
+    /// Colors that change from one place to another.
+    Shade {
+        rect: Rect,
+        fill: Fill,
+    },
+    /// A small pattern again and again, counted from `origin`.
+    Tile {
+        rect: Rect,
+        origin: Point,
+        pattern: Pattern,
+        scale: f32,
+    },
+    /// A line all around, inside `rect`, with round corners.
+    Outline {
+        rect: Rect,
+        width: i32,
+        radius: f32,
+        color: Color,
+    },
+    Shadow {
+        rect: Rect,
+        blur: f32,
+        color: Color,
+    },
+    Text {
+        text: TextLayout,
+        at: Point,
+        ink: Color,
+        /// The colors of its parts that have one of their own.
+        tones: Vec<(Paint, Color)>,
+    },
+    /// A picture in exactly the size of `rect`.
+    Picture {
+        picture: Arc<Picture>,
+        rect: Rect,
+        opacity: f32,
+    },
+    Path {
+        path: Arc<BezPath>,
+        /// How wide the line is. `None` fills the shape.
+        line: Option<f32>,
+        color: Color,
+        bounds: Rect,
+    },
+}
+
+impl Op {
+    /// All pixels it can touch.
+    pub fn bounds(&self) -> Rect {
+        match self {
+            Op::Fill { rect, .. }
+            | Op::Shade { rect, .. }
+            | Op::Tile { rect, .. }
+            | Op::Outline { rect, .. }
+            | Op::Picture { rect, .. } => *rect,
+            Op::Shadow { rect, blur, .. } => rect.inset(-(blur.ceil() as i32) - 1),
+            Op::Text { text, at, .. } => text.ink().translate(at.x, at.y),
+            Op::Path { bounds, .. } => *bounds,
+        }
+    }
+}
+
+/// Everything one control draws.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawn {
+    /// The same control has the same key in the next picture.
+    pub key: u64,
+    /// Nothing shows outside of this.
+    pub clip: Rect,
+    pub ops: Vec<Op>,
+}
+
+impl Drawn {
+    fn bounds(&self) -> Rect {
+        self.ops
+            .iter()
+            .fold(Rect::EMPTY, |all, op| all.union(op.bounds()))
+            .intersect(self.clip)
+    }
+}
+
+/// The parts of the picture that look different. `from` and `to` are lists in the order they are drawn.
+pub fn difference(from: &[Drawn], to: &[Drawn]) -> Region {
+    let mut region = Region::new();
+    let places: HashMap<u64, usize> = from
+        .iter()
+        .enumerate()
+        .map(|(at, drawn)| (drawn.key, at))
+        .collect();
+    let mut seen = vec![false; from.len()];
+    let mut furthest = None;
+    for new in to {
+        let Some(at) = places.get(&new.key).copied().filter(|at| !seen[*at]) else {
+            region.add(new.bounds());
+            continue;
+        };
+        seen[at] = true;
+        let old = &from[at];
+        // One that is drawn earlier than before can now be behind something.
+        let moved = furthest.is_some_and(|furthest| at < furthest);
+        furthest = furthest.max(Some(at));
+        if moved {
+            region.add(old.bounds());
+            region.add(new.bounds());
+        } else if old.clip != new.clip {
+            region.add(old.bounds());
+            region.add(new.bounds());
+        } else if old.ops != new.ops {
+            differing_ops(old, new, &mut region);
+        }
+    }
+    for (old, seen) in from.iter().zip(seen) {
+        if !seen {
+            region.add(old.bounds());
+        }
+    }
+    region
+}
+
+/// Only what differs within one control, so that a progress bar draws the piece that was added.
+fn differing_ops(old: &Drawn, new: &Drawn, region: &mut Region) {
+    let front = old
+        .ops
+        .iter()
+        .zip(&new.ops)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let back = old.ops[front..]
+        .iter()
+        .rev()
+        .zip(new.ops[front..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let old_ops = &old.ops[front..old.ops.len() - back];
+    let new_ops = &new.ops[front..new.ops.len() - back];
+    if let ([Op::Fill { rect: a, color: x }], [Op::Fill { rect: b, color: y }]) = (old_ops, new_ops)
+        && x == y
+    {
+        // The same color, longer or shorter.
+        for rect in without(*a, *b).into_iter().chain(without(*b, *a)) {
+            region.add(rect.intersect(new.clip));
+        }
+        return;
+    }
+    for op in old_ops.iter().chain(new_ops) {
+        region.add(op.bounds().intersect(new.clip));
+    }
+}
+
+/// The parts of `rect` outside of `other`.
+fn without(rect: Rect, other: Rect) -> Vec<Rect> {
+    let both = rect.intersect(other);
+    if both.is_empty() {
+        return vec![rect];
+    }
+    [
+        Rect::from_edges(rect.x, rect.y, rect.right(), both.y),
+        Rect::from_edges(rect.x, both.bottom(), rect.right(), rect.bottom()),
+        Rect::from_edges(rect.x, both.y, both.x, both.bottom()),
+        Rect::from_edges(both.right(), both.y, rect.right(), both.bottom()),
+    ]
+    .into_iter()
+    .filter(|rect| !rect.is_empty())
+    .collect()
+}
+
+/// How a control looks at the moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mood {
+    /// The pointer is over it.
+    pub hover: bool,
+    /// It is held down, and the pointer is still over it.
+    pub pressed: bool,
+    pub selected: bool,
+    pub disabled: bool,
+    /// It has the keyboard.
+    pub focused: bool,
+    /// It has the keyboard, and that should show.
+    pub shows_focus: bool,
+    /// Its window is the one with the keyboard.
+    pub active: bool,
+    /// It is on something selected, so that softer colors have to be lighter.
+    pub on_selection: bool,
+}
+
+impl Mood {
+    /// The state of the box behind the control, without the focus.
+    pub fn state(self) -> State {
+        if self.disabled {
+            State::Disabled
+        } else if self.selected {
+            State::Selected
+        } else if self.pressed {
+            State::Pressed
+        } else if self.hover {
+            State::Hover
+        } else {
+            State::Rest
+        }
+    }
+}
+
+/// What a control draws with.
+pub struct DrawCx<'a> {
+    /// Colors and sizes of the design.
+    pub look: &'a Look,
+    pub(crate) texts: &'a mut TextEngine,
+    pub(crate) art: &'a mut Art,
+    pub(crate) memory: &'a mut Memory,
+    pub(crate) scale: f32,
+    pub(crate) key: u64,
+    pub(crate) view: &'a View,
+    pub(crate) rect: Rect,
+    pub(crate) inner: Rect,
+    pub(crate) clip: Rect,
+    pub(crate) mood: Mood,
+    pub(crate) ink: Color,
+    pub(crate) text_style: Type,
+    pub(crate) ops: Vec<Op>,
+}
+
+impl DrawCx<'_> {
+    /// The whole control, in pixels of the window.
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    /// The control without its padding.
+    pub fn inner(&self) -> Rect {
+        self.inner
+    }
+
+    pub fn mood(&self) -> Mood {
+        self.mood
+    }
+
+    /// The view this control belongs to, with its name, value and state.
+    pub fn view(&self) -> &View {
+        self.view
+    }
+
+    /// The color of text here.
+    pub fn ink(&self) -> Color {
+        self.ink
+    }
+
+    pub fn text_style(&self) -> Type {
+        self.text_style
+    }
+
+    /// Whole pixels for a logical length.
+    pub fn px(&self, logical: f32) -> i32 {
+        px(logical, self.scale)
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// What the control remembers.
+    pub fn state<T: Default + 'static>(&mut self) -> &mut T {
+        self.memory.state(self.key)
+    }
+
+    /// What the control remembers and saves.
+    pub fn kept<T: crate::memory::Keep>(&mut self) -> &mut T {
+        self.memory.kept(self.key, &self.view.id)
+    }
+
+    /// For questions about sizes and text.
+    pub fn measure(&mut self) -> MeasureCx<'_> {
+        MeasureCx {
+            look: self.look,
+            texts: self.texts,
+            art: self.art,
+            scale: self.scale,
+            text_style: self.text_style,
+        }
+    }
+
+    /// The color of a name, lighter if it stands on a selection.
+    pub fn color(&self, paint: Paint) -> Color {
+        tone(self.look, paint, self.mood)
+    }
+
+    pub fn fill(&mut self, rect: Rect, color: Color) {
+        if !rect.is_empty() && color.a > 0 {
+            self.ops.push(Op::Fill { rect, color });
+        }
+    }
+
+    /// The box of this name, in the state the control is in.
+    pub fn surface(&mut self, part: Part, rect: Rect) {
+        self.surface_as(part, self.mood.state(), rect);
+    }
+
+    /// The box of this name in this state.
+    pub fn surface_as(&mut self, part: Part, state: State, rect: Rect) {
+        surface(
+            self.look.surface(part, state),
+            rect,
+            self.scale,
+            &mut self.ops,
+        );
+    }
+
+    /// The line around a box that has the keyboard, as the look has it for this part.
+    pub fn focus_ring(&mut self, part: Part, rect: Rect) {
+        let look = self.look;
+        let focus = look.surface(part, State::Focus);
+        rings(focus, rect, self.scale, &mut self.ops);
+    }
+
+    /// Lays a text out in the style of this place, on one line.
+    pub fn lay_out(&mut self, text: &str) -> TextLayout {
+        let spec = TextSpec::new(text, self.text_style);
+        self.lay_out_as(&spec)
+    }
+
+    pub fn lay_out_as(&mut self, spec: &TextSpec) -> TextLayout {
+        self.texts.layout(spec, self.look, self.scale)
+    }
+
+    /// Draws a text with its top left corner here, in the color of this place.
+    pub fn text(&mut self, text: &TextLayout, at: Point) {
+        self.text_in(text, at, self.ink);
+    }
+
+    pub fn text_in(&mut self, text: &TextLayout, at: Point, ink: Color) {
+        if text.size().is_empty() {
+            return;
+        }
+        let tones = text
+            .paints()
+            .into_iter()
+            .map(|paint| (paint, self.color(paint)))
+            .collect();
+        self.ops.push(Op::Text {
+            text: text.clone(),
+            at,
+            ink,
+            tones,
+        });
+    }
+
+    /// An icon in the middle of this place. The size is in logical pixels.
+    pub fn icon(&mut self, name: &str, size: f32, state: IconState, place: Rect) {
+        let picture = self.art.icon(name, size, self.scale, state);
+        self.picture_in_middle(picture, place);
+    }
+
+    /// A drawing in one color in the middle of this place. The width is in logical pixels.
+    pub fn glyph(&mut self, name: &str, width: f32, color: Color, place: Rect) {
+        let picture = self.art.glyph(name, width, self.scale, color);
+        self.picture_in_middle(picture, place);
+    }
+
+    /// The size a glyph is drawn for, in logical pixels.
+    pub fn glyph_size(&mut self, name: &str) -> Option<(f32, f32)> {
+        self.art.glyph_size(name)
+    }
+
+    /// A small triangle or another glyph at its own size.
+    pub fn sign(&mut self, name: &str, color: Color, place: Rect) {
+        if let Some((width, _)) = self.art.glyph_size(name) {
+            self.glyph(name, width, color, place);
+        }
+    }
+
+    fn picture_in_middle(&mut self, picture: Arc<Picture>, place: Rect) {
+        let size = crate::geometry::Size::new(picture.width as i32, picture.height as i32);
+        self.picture(picture, place.centered(size));
+    }
+
+    /// A picture, stretched to this place.
+    pub fn picture(&mut self, picture: Arc<Picture>, rect: Rect) {
+        if !rect.is_empty() {
+            self.ops.push(Op::Picture {
+                picture: self.art.sized(&picture, rect.size()),
+                rect,
+                opacity: 1.0,
+            });
+        }
+    }
+
+    /// A filled shape. Its places are pixels of the window.
+    pub fn shape(&mut self, path: BezPath, color: Color) {
+        self.path(path, None, color);
+    }
+
+    /// A line of this many pixels along a path.
+    pub fn stroke(&mut self, path: BezPath, width: f32, color: Color) {
+        self.path(path, Some(width), color);
+    }
+
+    fn path(&mut self, path: BezPath, line: Option<f32>, color: Color) {
+        let around = path.bounding_box();
+        // A line can reach further at a corner than half its width.
+        let more = f64::from(line.unwrap_or(0.0)) * 2.0 + 1.0;
+        let bounds = Rect::from_edges(
+            (around.x0 - more).floor() as i32,
+            (around.y0 - more).floor() as i32,
+            (around.x1 + more).ceil() as i32,
+            (around.y1 + more).ceil() as i32,
+        );
+        self.ops.push(Op::Path {
+            path: Arc::new(path),
+            line,
+            color,
+            bounds,
+        });
+    }
+
+    /// Nothing this control draws shows outside of this place.
+    pub fn clip(&mut self, place: Rect) {
+        self.clip = self.clip.intersect(place);
+    }
+
+    /// Anything else.
+    pub fn push(&mut self, op: Op) {
+        self.ops.push(op);
+    }
+
+    /// The state for an icon here: darker on the desktop and in icon views while selected.
+    pub fn icon_state(&self, temporary: bool, dims: bool) -> IconState {
+        IconState {
+            temporary,
+            light: if dims && self.mood.selected {
+                Light::Selected
+            } else {
+                Light::default()
+            },
+        }
+    }
+}
+
+/// The color of a name. On a selection, colors made for a light ground become light themselves.
+pub(crate) fn tone(look: &Look, paint: Paint, mood: Mood) -> Color {
+    let paint = match paint {
+        Paint::Ink if mood.on_selection => Paint::SelectInk,
+        Paint::InkSoft | Paint::InkHint | Paint::Yes | Paint::Warn | Paint::No
+            if mood.on_selection =>
+        {
+            Paint::SelectInkSoft
+        }
+        Paint::Ink | Paint::InkSoft if mood.disabled => Paint::InkOff,
+        other => other,
+    };
+    look.color(paint)
+}
+
+/// Draws a box of the look, from the bottom up, without a ring for the focus. Also for window frames.
+pub fn surface(surface: &Surface, rect: Rect, scale: f32, ops: &mut Vec<Op>) {
+    if rect.is_empty() {
+        return;
+    }
+    let line = px(1.0, scale);
+    for shadow in surface.shadow.iter().rev() {
+        let moved = rect.translate(
+            (shadow.x * scale).round() as i32,
+            (shadow.y * scale).round() as i32,
+        );
+        ops.push(if shadow.blur > 0.0 {
+            Op::Shadow {
+                rect: moved,
+                blur: shadow.blur * scale,
+                color: shadow.color,
+            }
+        } else {
+            Op::Fill {
+                rect: moved,
+                color: shadow.color,
+            }
+        });
+    }
+    outer_lines(&surface.outer, rect, line, surface.radius * scale, ops);
+    rings(surface, rect, scale, ops);
+
+    let side = |color: Option<Color>| if color.is_some() { line } else { 0 };
+    let border = surface.border;
+    let inside = rect.inset_by(
+        side(border.left),
+        side(border.top),
+        side(border.right),
+        side(border.bottom),
+    );
+    let ground = if surface.dashed { rect } else { inside };
+    match &surface.fill {
+        Fill::None => {}
+        Fill::Solid(color) => {
+            if color.a > 0 && !ground.is_empty() {
+                ops.push(Op::Fill {
+                    rect: ground,
+                    color: *color,
+                });
+            }
+        }
+        fill => ops.push(Op::Shade {
+            rect: ground,
+            fill: fill.clone(),
+        }),
+    }
+    if surface.pattern != Pattern::None && !inside.is_empty() {
+        ops.push(Op::Tile {
+            rect: inside,
+            origin: inside.origin(),
+            pattern: surface.pattern,
+            scale,
+        });
+    }
+    sides(&surface.inner, inside, line, ops);
+
+    let same = [border.top, border.right, border.bottom, border.left]
+        .iter()
+        .all(|side| *side == border.top);
+    if surface.dashed {
+        if let Some(color) = border.top {
+            dashes(rect, line, color, ops);
+        }
+    } else if surface.radius > 0.0
+        && same
+        && let Some(color) = border.top
+    {
+        ops.push(Op::Outline {
+            rect,
+            width: line,
+            radius: surface.radius * scale,
+            color,
+        });
+    } else {
+        sides(&border, rect, line, ops);
+    }
+}
+
+/// Lines along the sides, inside `rect`. Above and left win where they meet the others.
+fn sides(sides: &Sides, rect: Rect, line: i32, ops: &mut Vec<Op>) {
+    let mut add = |color: Option<Color>, rect: Rect| {
+        if let Some(color) = color.filter(|color| color.a > 0)
+            && !rect.is_empty()
+        {
+            ops.push(Op::Fill { rect, color });
+        }
+    };
+    let taken = |color: Option<Color>| if color.is_some() { line } else { 0 };
+    // No pixel is painted twice, so that see-through colors stay even.
+    let (left, top) = (taken(sides.left), taken(sides.top));
+    add(sides.top, Rect::new(rect.x, rect.y, rect.width, line));
+    add(
+        sides.left,
+        Rect::from_edges(rect.x, rect.y + top, rect.x + line, rect.bottom()),
+    );
+    add(
+        sides.right,
+        Rect::from_edges(
+            (rect.right() - line).max(rect.x + left),
+            rect.y + top,
+            rect.right(),
+            rect.bottom(),
+        ),
+    );
+    add(
+        sides.bottom,
+        Rect::from_edges(
+            rect.x + left,
+            (rect.bottom() - line).max(rect.y + top),
+            rect.right() - taken(sides.right),
+            rect.bottom(),
+        ),
+    );
+}
+
+/// The box once more, moved by one line up and left, and down and right, as far as it peeps out.
+fn outer_lines(sides: &Sides, rect: Rect, line: i32, radius: f32, ops: &mut Vec<Op>) {
+    let bend = (radius / 2.0).round() as i32;
+    let mut add = |color: Option<Color>, rect: Rect| {
+        if let Some(color) = color.filter(|color| color.a > 0)
+            && !rect.is_empty()
+        {
+            ops.push(Op::Fill { rect, color });
+        }
+    };
+    let both =
+        |a: Option<Color>, b: Option<Color>| if a.is_some() && b.is_some() { line } else { 0 };
+    let start = both(sides.top, sides.left);
+    add(
+        sides.top,
+        Rect::from_edges(
+            rect.x - start + bend,
+            rect.y - line,
+            rect.right() - start - bend,
+            rect.y,
+        ),
+    );
+    add(
+        sides.left,
+        Rect::from_edges(
+            rect.x - line,
+            rect.y + bend,
+            rect.x,
+            rect.bottom() - start - bend,
+        ),
+    );
+    let end = both(sides.bottom, sides.right);
+    add(
+        sides.bottom,
+        Rect::from_edges(
+            rect.x + end + bend,
+            rect.bottom(),
+            rect.right() + end - bend,
+            rect.bottom() + line,
+        ),
+    );
+    add(
+        sides.right,
+        Rect::from_edges(
+            rect.right(),
+            rect.y + end + bend,
+            rect.right() + line,
+            rect.bottom() - bend,
+        ),
+    );
+}
+
+fn rings(surface: &Surface, rect: Rect, scale: f32, ops: &mut Vec<Op>) {
+    for ring in &surface.ring {
+        let width = px(ring.width, scale);
+        let out = (ring.gap * scale).round() as i32 + width;
+        let around = rect.inset(-out);
+        if surface.radius > 0.0 {
+            ops.push(Op::Outline {
+                rect: around,
+                width,
+                radius: surface.radius * scale + out as f32,
+                color: ring.color,
+            });
+        } else {
+            sides(&Sides::all(ring.color), around, width, ops);
+        }
+    }
+}
+
+/// A border of short lines that begin and end in the corners.
+fn dashes(rect: Rect, line: i32, color: Color, ops: &mut Vec<Op>) {
+    let long = line * 3;
+    let along = |length: i32| -> Vec<(i32, i32)> {
+        let count = ((length + long) / (long * 2)).max(1);
+        if count == 1 {
+            return vec![(0, length)];
+        }
+        (0..count)
+            .map(|at| (at * (length - long) / (count - 1), long))
+            .collect()
+    };
+    for (at, length) in along(rect.width) {
+        for y in [rect.y, rect.bottom() - line] {
+            ops.push(Op::Fill {
+                rect: Rect::new(rect.x + at, y, length, line),
+                color,
+            });
+        }
+    }
+    for (at, length) in along(rect.height) {
+        // The corners are drawn already.
+        let (top, bottom) = (
+            (rect.y + at).max(rect.y + line),
+            (rect.y + at + length).min(rect.bottom() - line),
+        );
+        for x in [rect.x, rect.right() - line] {
+            ops.push(Op::Fill {
+                rect: Rect::from_edges(x, top, x + line, bottom),
+                color,
+            });
+        }
+    }
+}
+
+/// A number for a control that is the same in every picture and every run.
+pub(crate) fn key_of(parts: impl Hash) -> u64 {
+    // FNV-1a, because the standard hasher may change between versions of Rust.
+    struct Fnv(u64);
+    impl Hasher for Fnv {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+        fn write(&mut self, bytes: &[u8]) {
+            for byte in bytes {
+                self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    let mut hasher = Fnv(0xcbf2_9ce4_8422_2325);
+    parts.hash(&mut hasher);
+    hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RED: Color = Color::new(200, 0, 0, 255);
+    const BLUE: Color = Color::new(0, 0, 200, 255);
+
+    fn block(key: u64, rect: Rect, color: Color) -> Drawn {
+        Drawn {
+            key,
+            clip: Rect::new(0, 0, 1000, 1000),
+            ops: vec![Op::Fill { rect, color }],
+        }
+    }
+
+    #[test]
+    fn nothing_changed_nothing_to_draw() {
+        let list = [
+            block(1, Rect::new(0, 0, 10, 10), RED),
+            block(2, Rect::new(5, 5, 10, 10), BLUE),
+        ];
+        assert!(difference(&list, &list).is_empty());
+    }
+
+    #[test]
+    fn only_what_changed_is_drawn() {
+        let from = [
+            block(1, Rect::new(0, 0, 10, 10), RED),
+            block(2, Rect::new(50, 50, 10, 10), RED),
+        ];
+        let mut to = from.clone();
+        to[1] = block(2, Rect::new(50, 50, 10, 10), BLUE);
+        assert_eq!(difference(&from, &to).rects(), &[Rect::new(50, 50, 10, 10)]);
+    }
+
+    #[test]
+    fn a_bar_that_grows_draws_the_piece_that_was_added() {
+        let from = [block(1, Rect::new(0, 0, 100, 10), RED)];
+        let to = [block(1, Rect::new(0, 0, 103, 10), RED)];
+        assert_eq!(difference(&from, &to).rects(), &[Rect::new(100, 0, 3, 10)]);
+    }
+
+    #[test]
+    fn what_is_gone_and_what_is_new_is_drawn() {
+        let from = [block(1, Rect::new(0, 0, 10, 10), RED)];
+        let to = [block(2, Rect::new(100, 0, 10, 10), RED)];
+        let region = difference(&from, &to);
+        assert!(region.intersects(Rect::new(0, 0, 10, 10)));
+        assert!(region.intersects(Rect::new(100, 0, 10, 10)));
+    }
+
+    #[test]
+    fn a_new_order_is_drawn_where_it_matters() {
+        let (a, b) = (
+            block(1, Rect::new(0, 0, 10, 10), RED),
+            block(2, Rect::new(5, 0, 10, 10), BLUE),
+        );
+        let region = difference(&[a.clone(), b.clone()], &[b, a]);
+        assert!(
+            region
+                .rects()
+                .iter()
+                .any(|r| r.contains_rect(Rect::new(5, 0, 5, 10)))
+        );
+    }
+}

@@ -1,0 +1,212 @@
+//! Hides the types of an app, so that everything else in the toolkit is compiled once.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
+
+use doma_desktop::{ToCompositor, ToProgram};
+use serde_json::Value;
+
+use crate::{
+    app::{App, Cx, Mailbox, MenuItem, Start, ViewCx, Waker, WindowSpec, Wish},
+    event::Event,
+    view::View,
+};
+
+/// A wish without the type of the app's messages.
+#[derive(Debug)]
+pub(crate) enum Wanted {
+    After {
+        time: Duration,
+        token: u64,
+    },
+    Copy(String),
+    Paste {
+        window: String,
+        id: String,
+    },
+    Focus {
+        window: String,
+        id: String,
+    },
+    Reveal {
+        window: String,
+        list: String,
+        row: usize,
+    },
+    OpenMenu {
+        window: String,
+        id: String,
+    },
+    CloseMenus,
+    Token {
+        token: u64,
+    },
+    Desktop(Box<ToCompositor>),
+    Quit,
+}
+
+/// An app of any type.
+pub(crate) trait AnyApp {
+    fn windows(&self) -> Vec<WindowSpec>;
+    fn view(&self, window: &str, cx: &ViewCx) -> View;
+    fn menu(&self, window: &str, id: &str) -> Vec<MenuItem>;
+    fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize>;
+    fn stays(&self) -> bool;
+    fn save(&self) -> Value;
+    fn event(&mut self, event: Event, now: jiff::ZonedDateTime) -> Vec<Wanted>;
+    fn desktop(&mut self, line: &ToProgram, now: jiff::ZonedDateTime) -> Vec<Wanted>;
+    /// Handles one message, if there is one.
+    fn deliver(&mut self, now: jiff::ZonedDateTime) -> Option<Vec<Wanted>>;
+    fn waiting(&self) -> usize;
+    /// The time of a message asked for with `after` has come.
+    fn due(&mut self, token: u64);
+    /// The activation token that was asked for is here.
+    fn token(&mut self, asked: u64, token: String);
+    /// How much slow work is still running.
+    fn running(&self) -> usize;
+    fn set_waker(&self, wake: Waker);
+}
+
+pub(crate) struct Runner<A: App> {
+    app: A,
+    mailbox: Arc<Mailbox<A::Msg>>,
+    later: HashMap<u64, A::Msg>,
+    tokens: HashMap<u64, Box<dyn FnOnce(String) -> A::Msg>>,
+    next: u64,
+}
+
+impl<A: App> Runner<A> {
+    pub fn start(
+        make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A,
+        start: Start,
+        now: jiff::ZonedDateTime,
+    ) -> (Runner<A>, Vec<Wanted>) {
+        let mailbox = Mailbox::new();
+        let mut cx = Cx {
+            mailbox: &mailbox,
+            wishes: Vec::new(),
+            now,
+        };
+        let app = make(start, &mut cx);
+        let wishes = cx.wishes;
+        let mut runner = Runner {
+            app,
+            mailbox,
+            later: HashMap::new(),
+            tokens: HashMap::new(),
+            next: 0,
+        };
+        let wanted = runner.take(wishes);
+        (runner, wanted)
+    }
+
+    fn with(
+        &mut self,
+        now: jiff::ZonedDateTime,
+        work: impl FnOnce(&mut A, &mut Cx<A::Msg>),
+    ) -> Vec<Wanted> {
+        let mut cx = Cx {
+            mailbox: &self.mailbox,
+            wishes: Vec::new(),
+            now,
+        };
+        work(&mut self.app, &mut cx);
+        let wishes = cx.wishes;
+        self.take(wishes)
+    }
+
+    fn take(&mut self, wishes: Vec<Wish<A::Msg>>) -> Vec<Wanted> {
+        wishes
+            .into_iter()
+            .map(|wish| match wish {
+                Wish::After { time, message } => {
+                    let token = self.next;
+                    self.next += 1;
+                    self.later.insert(token, message);
+                    Wanted::After { time, token }
+                }
+                Wish::Copy(text) => Wanted::Copy(text),
+                Wish::Paste { window, id } => Wanted::Paste { window, id },
+                Wish::Focus { window, id } => Wanted::Focus { window, id },
+                Wish::Reveal { window, list, row } => Wanted::Reveal { window, list, row },
+                Wish::OpenMenu { window, id } => Wanted::OpenMenu { window, id },
+                Wish::CloseMenus => Wanted::CloseMenus,
+                Wish::Token(make) => {
+                    let token = self.next;
+                    self.next += 1;
+                    self.tokens.insert(token, make);
+                    Wanted::Token { token }
+                }
+                Wish::Desktop(line) => Wanted::Desktop(line),
+                Wish::Quit => Wanted::Quit,
+            })
+            .collect()
+    }
+}
+
+impl<A: App> AnyApp for Runner<A> {
+    fn windows(&self) -> Vec<WindowSpec> {
+        self.app.windows()
+    }
+
+    fn view(&self, window: &str, cx: &ViewCx) -> View {
+        self.app.view(window, cx)
+    }
+
+    fn menu(&self, window: &str, id: &str) -> Vec<MenuItem> {
+        self.app.menu(window, id)
+    }
+
+    fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize> {
+        self.app.row_of(window, list, name)
+    }
+
+    fn stays(&self) -> bool {
+        self.app.stays_without_windows()
+    }
+
+    fn save(&self) -> Value {
+        self.app.save()
+    }
+
+    fn event(&mut self, event: Event, now: jiff::ZonedDateTime) -> Vec<Wanted> {
+        self.with(now, |app, cx| app.event(event, cx))
+    }
+
+    fn desktop(&mut self, line: &ToProgram, now: jiff::ZonedDateTime) -> Vec<Wanted> {
+        self.with(now, |app, cx| app.desktop(line, cx))
+    }
+
+    fn deliver(&mut self, now: jiff::ZonedDateTime) -> Option<Vec<Wanted>> {
+        let message = self.mailbox.take()?;
+        Some(self.with(now, |app, cx| app.message(message, cx)))
+    }
+
+    fn waiting(&self) -> usize {
+        self.mailbox.len()
+    }
+
+    fn due(&mut self, token: u64) {
+        if let Some(message) = self.later.remove(&token) {
+            self.mailbox.put(message);
+        }
+    }
+
+    fn token(&mut self, asked: u64, token: String) {
+        if let Some(make) = self.tokens.remove(&asked) {
+            self.mailbox.put(make(token));
+        }
+    }
+
+    fn running(&self) -> usize {
+        self.mailbox.running.load(Ordering::SeqCst)
+    }
+
+    fn set_waker(&self, wake: Waker) {
+        // The first one stays: an app has only one interface.
+        let _ = self.mailbox.wake.set(wake);
+    }
+}
