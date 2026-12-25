@@ -1,0 +1,614 @@
+//! The small flake that Nix evaluates (docs/DECISIONS.md, "No code in a profile").
+//!
+//! A flake is a program, and a profile may come from anyone. So **no text of a profile ever becomes Nix code**: the
+//! `flake.nix` written here is a constant, the same for every profile. What differs is data beside it, which the Doma
+//! build reads with `builtins.fromJSON`:
+//!
+//! ```text
+//! flake.nix       always the same
+//! flake.lock      which Doma build it is, and every other version, each pinned
+//! setup.json      the checked profile for one computer
+//! snapshot.json   the list of everything the snapshot's ID covers
+//! hardware.json   {"computer": its name, "hardware": its hardware settings}
+//! assets/ …       files the setup names, at the paths it names
+//! ```
+//!
+//! Even the address of the Doma build isn't in the code. The flake has one input with a fixed name, and only the lock
+//! file says what that name stands for.
+//!
+//! Everyone who builds a system uses this folder. The same snapshot and hardware settings give the same bytes, and so
+//! the same system: what the profile service has built is what the activation helper finds.
+
+use crate::error::{Error, Result};
+use crate::{files, nar};
+use doma_profile::Hardware;
+use doma_snapshot::DOMA_SOURCE;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+
+/// The whole program. Nothing is ever put into it.
+pub const FLAKE_NIX: &str = include_str!("flake.nix");
+
+/// Where the flake has the complete system.
+pub const SYSTEM: &str = "nixosConfigurations.doma.config.system.build.toplevel";
+
+/// The name of the only input.
+const INPUT: &str = "doma";
+const LOCK: &str = "flake.lock";
+/// Names in the folder that are the generator's own.
+const OWN: [&str; 3] = ["flake.nix", LOCK, "hardware.json"];
+
+/// The computer a system is for. Approved together with the snapshot, and not part of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Machine {
+    /// Its name in the profile, which is also its name in the network.
+    pub computer: String,
+    pub hardware: Hardware,
+}
+
+impl Machine {
+    /// Reads what [`Machine::to_json`] wrote, and checks what would otherwise fail much later.
+    pub fn from_json(text: &[u8]) -> Result<Machine> {
+        let odd =
+            |why: String| Error::refused(format!("The hardware settings can't be used: {why}"));
+        let machine: Machine = serde_json::from_slice(text).map_err(|e| odd(e.to_string()))?;
+        let name = machine.computer.as_bytes();
+        let fine = |byte: &u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-';
+        if name.is_empty()
+            || name.len() > 63
+            || !name.iter().all(fine)
+            || name.starts_with(b"-")
+            || name.ends_with(b"-")
+        {
+            return Err(odd(format!(
+                "{:?} can't be the name of a computer. Use small letters, digits and dashes.",
+                machine.computer
+            )));
+        }
+        let platform = &machine.hardware.platform;
+        if !matches!(platform.as_str(), "x86_64-linux" | "aarch64-linux") {
+            return Err(odd(format!(
+                "platform is {platform:?}. Doma runs on \"x86_64-linux\" and \"aarch64-linux\"."
+            )));
+        }
+        Ok(machine)
+    }
+
+    /// As the Doma build reads it, and as the activation helper takes it. The same settings give the same bytes.
+    ///
+    /// Displays stay out. The session reads those itself, and a new layout must not lead to a new system
+    /// (docs/DECISIONS.md, "Small settings skip the build").
+    pub fn to_json(&self) -> Result<Vec<u8>> {
+        let mut machine = self.clone();
+        machine.hardware.displays.clear();
+        serde_json::to_vec(&machine).map_err(|error| Error::failed(error.to_string()))
+    }
+}
+
+/// A folder that Nix can evaluate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Flake {
+    folder: PathBuf,
+    source: Option<PathBuf>,
+}
+
+impl Flake {
+    /// Writes the flake for a snapshot into the new folder `into`. `snapshot` is the folder of one that was checked,
+    /// as [`doma_snapshot::Snapshot::open`] does.
+    ///
+    /// Without a `machine`, there is no `hardware.json`. That is for a preview, which runs on hardware of its own.
+    pub fn write(snapshot: &Path, machine: Option<&Machine>, into: &Path) -> Result<Flake> {
+        let source = snapshot.join(DOMA_SOURCE);
+        let source = source.is_dir().then_some(source);
+        let lock = lock(snapshot, source.as_deref())?;
+        files::new_folder(into)?;
+        for entry in std::fs::read_dir(snapshot).map_err(|error| Error::io(snapshot, error))? {
+            let name = entry
+                .map_err(|error| Error::io(snapshot, error))?
+                .file_name();
+            // The source of the Doma build goes into the Nix store by itself. Otherwise every change of the profile
+            // would be a change of that source as well, and compile Doma again.
+            if name != DOMA_SOURCE && !OWN.iter().any(|own| name == *own) {
+                files::copy_new(&snapshot.join(&name), &into.join(&name))?;
+            }
+        }
+        if let Some(machine) = machine {
+            files::write_new(&into.join("hardware.json"), &machine.to_json()?)?;
+        }
+        files::write_new(&into.join(LOCK), &lock)?;
+        files::write_new(&into.join("flake.nix"), FLAKE_NIX.as_bytes())?;
+        files::settle(into)?;
+        Ok(Flake {
+            folder: into.to_owned(),
+            source,
+        })
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// The source of the Doma build, if the snapshot brings it. It has to be in the Nix store before the flake is
+    /// evaluated, under the name `source`. `Nix` takes care of that.
+    pub fn source(&self) -> Option<&Path> {
+        self.source.as_deref()
+    }
+}
+
+/// `path:` and the folder, with everything escaped that means something in an address.
+pub(crate) fn address(folder: &Path) -> Result<String> {
+    let text = folder.to_str().filter(|text| text.starts_with('/'));
+    let text = text
+        .ok_or_else(|| Error::failed(format!("Nix can't use the folder {}.", folder.display())))?;
+    let mut address = String::from("path:");
+    for byte in text.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'.' | b'_' | b'~' => {
+                address.push(byte as char);
+            }
+            _ => address.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    Ok(address)
+}
+
+/// Puts the lock file together, so that it fits the constant flake and leaves nothing to look up.
+///
+/// In a lock file, `original` is the address someone once wrote, and `locked` is what it stood for. Only `locked`
+/// decides what is built. `original` has to be the address in the flake, or Nix would look the input up again.
+fn lock(snapshot: &Path, source: Option<&Path>) -> Result<Vec<u8>> {
+    let profile = Lock::read(&snapshot.join(LOCK))?;
+    let lock = match source {
+        None => profile.ok_or_else(|| {
+            Error::refused(
+                "This version has no flake.lock, so nothing says which packages it uses. Look for updates once, and \
+                 Doma writes one.",
+            )
+        })?,
+        Some(source) => {
+            let own = Lock::read(&source.join(LOCK))?;
+            // The profile pins the versions, unless its lock file was written for a build with other inputs. Then the
+            // versions count that the build itself brings.
+            let mut lock = match (profile, own) {
+                (Some(profile), Some(own)) if profile.fits(&own) => profile,
+                (_, Some(own)) => own.into_input(),
+                (Some(profile), None) => profile,
+                (None, None) => {
+                    return Err(Error::refused(
+                        "Neither this version nor its Doma build has a flake.lock, so nothing says which packages it \
+                         uses.",
+                    ));
+                }
+            };
+            // The frozen source is in the store by the time Nix needs it, and is found by its hash.
+            let hash = nar::hash(source)?;
+            lock.build_mut()?.insert(
+                "locked".into(),
+                json!({"lastModified": 1, "narHash": hash, "path": "/doma-source", "type": "path"}),
+            );
+            lock
+        }
+    };
+    lock.finish()
+}
+
+/// A lock file in the format of Nix: a graph of inputs, each a node with a name.
+struct Lock {
+    nodes: Map<String, Value>,
+    root: String,
+}
+
+fn odd_lock(why: &str) -> Error {
+    Error::refused(format!("The flake.lock of this version {why}."))
+}
+
+impl Lock {
+    fn read(place: &Path) -> Result<Option<Lock>> {
+        match std::fs::read(place) {
+            Ok(text) => Lock::parse(&text).map(Some),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(Error::io(place, error)),
+        }
+    }
+
+    fn parse(text: &[u8]) -> Result<Lock> {
+        let mut lock: Value = serde_json::from_slice(text)
+            .map_err(|error| odd_lock(&format!("can't be read: {error}")))?;
+        if lock["version"] != 7 {
+            return Err(odd_lock("has a format that this Doma doesn't know"));
+        }
+        let root = lock["root"].as_str().unwrap_or_default().to_owned();
+        match lock["nodes"].take() {
+            Value::Object(nodes) if nodes.contains_key(&root) => Ok(Lock { nodes, root }),
+            _ => Err(odd_lock("names no versions")),
+        }
+    }
+
+    /// The name of the node that stands for the Doma build.
+    fn build(&self) -> Result<&str> {
+        self.nodes[&self.root]["inputs"][INPUT]
+            .as_str()
+            .ok_or_else(|| odd_lock("doesn't say which Doma build it is for"))
+    }
+
+    fn build_mut(&mut self) -> Result<&mut Map<String, Value>> {
+        let build = self.build()?.to_owned();
+        let node = self.nodes.get_mut(&build).and_then(Value::as_object_mut);
+        node.ok_or_else(|| odd_lock("doesn't say which Doma build it is for"))
+    }
+
+    /// Whether this lock file of a profile pins just what a Doma build with the lock file `own` asks for.
+    fn fits(&self, own: &Lock) -> bool {
+        let Ok(build) = self.build() else {
+            return false;
+        };
+        let (Some(here), Some(there)) = (self.nodes.get(build), own.nodes.get(&own.root)) else {
+            return false;
+        };
+        let none = Map::new();
+        let here = here["inputs"].as_object().unwrap_or(&none);
+        let there = there["inputs"].as_object().unwrap_or(&none);
+        let asked = |lock: &Lock, input: &Value| {
+            let node = input.as_str().and_then(|name| lock.nodes.get(name));
+            node.map(|node| node["original"].clone())
+        };
+        here.len() == there.len()
+            && there.iter().all(|(name, input)| {
+                here.get(name)
+                    .is_some_and(|other| asked(self, other) == asked(own, input))
+            })
+    }
+
+    /// The lock file of a Doma build, turned into one for a flake that has this build as its only input.
+    fn into_input(mut self) -> Lock {
+        let free = |wanted: &str| {
+            let mut name = wanted.to_owned();
+            while self.nodes.contains_key(&name) {
+                name.push('_');
+            }
+            name
+        };
+        let root = free("root");
+        // Its former root becomes the build. Paths of inputs start at the root, so they get one step longer.
+        for node in self.nodes.values_mut() {
+            let inputs = node.get_mut("inputs").and_then(Value::as_object_mut);
+            let paths = inputs.into_iter().flat_map(Map::values_mut);
+            for path in paths.filter_map(Value::as_array_mut) {
+                path.insert(0, INPUT.into());
+            }
+            if let Some(parent) = node.get_mut("parent").and_then(Value::as_array_mut) {
+                parent.insert(0, INPUT.into());
+            }
+        }
+        self.nodes
+            .insert(root.clone(), json!({"inputs": {INPUT: self.root}}));
+        Lock {
+            nodes: self.nodes,
+            root,
+        }
+    }
+
+    fn finish(mut self) -> Result<Vec<u8>> {
+        let build = self.build()?.to_owned();
+        self.build_mut()?
+            .insert("original".into(), json!({"id": INPUT, "type": "indirect"}));
+        self.nodes
+            .insert(self.root.clone(), json!({"inputs": {INPUT: build}}));
+        for (name, node) in &self.nodes {
+            if *name == self.root {
+                continue;
+            }
+            // Nix refuses this as well. But it means that the content could still change after the review, and that is
+            // worth its own sentence.
+            if !is_pinned(node) {
+                return Err(odd_lock(&format!("doesn't pin {name:?} to its content")));
+            }
+            let inputs = node["inputs"].as_object().into_iter().flat_map(Map::values);
+            for path in inputs.filter_map(Value::as_array) {
+                if path.first().is_some_and(|first| first != INPUT) {
+                    return Err(odd_lock(&format!(
+                        "lets {name:?} depend on more than the Doma build"
+                    )));
+                }
+            }
+        }
+        let lock = json!({"nodes": self.nodes, "root": self.root, "version": 7});
+        serde_json::to_vec_pretty(&lock).map_err(|error| Error::failed(error.to_string()))
+    }
+}
+
+/// By a hash of its content, by a commit, or as a part of the input that names it.
+fn is_pinned(node: &Value) -> bool {
+    let locked = &node["locked"];
+    let text = |key: &str| locked[key].as_str().unwrap_or_default();
+    let commit = text("rev");
+    let part =
+        node["parent"].is_array() && text("type") == "path" && !text("path").starts_with('/');
+    text("narHash").starts_with("sha256-")
+        || (commit.len() >= 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        || part
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    const HASH: &str = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+    fn github(owner: &str, repo: &str) -> Value {
+        json!({
+            "locked": {"narHash": HASH, "owner": owner, "repo": repo, "rev": "1".repeat(40), "type": "github"},
+            "original": {"owner": owner, "repo": repo, "type": "github"},
+        })
+    }
+
+    /// The lock file of a profile.
+    fn profile_lock() -> Value {
+        let mut doma = github("darkcodi", "doma");
+        doma["inputs"] = json!({"nixpkgs": "nixpkgs"});
+        json!({
+            "nodes": {
+                "doma": doma,
+                "nixpkgs": github("NixOS", "nixpkgs"),
+                "root": {"inputs": {"doma": "doma"}},
+            },
+            "root": "root",
+            "version": 7,
+        })
+    }
+
+    /// The lock file in the source of a Doma build.
+    fn build_lock() -> Value {
+        let mut manager = github("nix-community", "home-manager");
+        manager["inputs"] = json!({"nixpkgs": ["nixpkgs"]});
+        json!({
+            "nodes": {
+                "home-manager": manager,
+                "nixpkgs": github("NixOS", "nixpkgs"),
+                "root": {"inputs": {"home-manager": "home-manager", "nixpkgs": "nixpkgs"}},
+            },
+            "root": "root",
+            "version": 7,
+        })
+    }
+
+    struct Try(tempfile::TempDir);
+
+    impl Try {
+        /// A snapshot that tries to become code everywhere it can.
+        fn new() -> Try {
+            let folder = Try(tempfile::tempdir().unwrap());
+            let snapshot = folder.snapshot();
+            fs::create_dir_all(snapshot.join("assets")).unwrap();
+            let setup = json!({"name": CODE, "build": CODE, "software": {"apps": [CODE]}});
+            fs::write(snapshot.join("setup.json"), setup.to_string()).unwrap();
+            fs::write(
+                snapshot.join("snapshot.json"),
+                json!({"id": CODE}).to_string(),
+            )
+            .unwrap();
+            for name in ["assets/default.nix", "flake.nix", "hardware.json"] {
+                fs::write(snapshot.join(name), CODE).unwrap();
+            }
+            folder.set("flake.lock", Some(&profile_lock()));
+            folder
+        }
+
+        fn snapshot(&self) -> PathBuf {
+            self.0.path().join("snapshot")
+        }
+
+        fn set(&self, name: &str, contents: Option<&Value>) {
+            let place = self.snapshot().join(name);
+            match contents {
+                Some(contents) => fs::write(place, contents.to_string()).unwrap(),
+                None => fs::remove_file(place).unwrap(),
+            }
+        }
+
+        fn write(&self) -> Result<Flake> {
+            let into = self.0.path().join("flake");
+            let _ = fs::remove_dir_all(&into);
+            Flake::write(&self.snapshot(), Some(&machine()), &into)
+        }
+
+        fn lock(&self) -> Result<Value> {
+            let flake = self.write()?;
+            Ok(serde_json::from_slice(&fs::read(flake.folder().join(LOCK)).unwrap()).unwrap())
+        }
+    }
+
+    const CODE: &str = r#"${builtins.abort "x"} '' "; evil = 1; # \${x}"#;
+
+    fn machine() -> Machine {
+        Machine {
+            computer: "thinkpad".into(),
+            hardware: Hardware {
+                platform: "x86_64-linux".into(),
+                graphics: vec![CODE.into()],
+                ..Hardware::default()
+            },
+        }
+    }
+
+    #[test]
+    fn no_text_of_a_profile_becomes_code() {
+        let folder = Try::new();
+        let mut lock = profile_lock();
+        lock["nodes"]["doma"]["original"] = json!({"url": CODE, "type": "git"});
+        folder.set("flake.lock", Some(&lock));
+        let flake = folder.write().unwrap();
+        let read = |name: &str| fs::read_to_string(flake.folder().join(name)).unwrap();
+        // The one file that Nix runs is the constant, whatever the snapshot brought under that name.
+        assert_eq!(read("flake.nix"), FLAKE_NIX);
+        assert!(!FLAKE_NIX.contains("${"));
+        // The rest is data, unchanged.
+        for name in ["setup.json", "snapshot.json", "assets/default.nix"] {
+            assert_eq!(
+                read(name),
+                fs::read_to_string(folder.snapshot().join(name)).unwrap()
+            );
+        }
+        let hardware = Machine::from_json(read("hardware.json").as_bytes()).unwrap();
+        assert_eq!(hardware, machine());
+        assert!(!read("flake.lock").contains("evil"));
+    }
+
+    #[test]
+    fn same_input_same_bytes() {
+        let folder = Try::new();
+        let one = folder.write().unwrap();
+        let first = nar::hash(one.folder()).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let setup = folder.snapshot().join("setup.json");
+        fs::set_permissions(&setup, fs::Permissions::from_mode(0o700)).unwrap();
+        let two = folder.write().unwrap();
+        assert_eq!(first, nar::hash(two.folder()).unwrap());
+        let time = |name: &str| {
+            fs::metadata(two.folder().join(name))
+                .unwrap()
+                .modified()
+                .unwrap()
+        };
+        let then = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        assert_eq!(
+            [time("."), time("setup.json"), time("flake.nix")],
+            [then; 3]
+        );
+        folder.set("setup.json", Some(&json!({"name": "other"})));
+        assert_ne!(first, nar::hash(folder.write().unwrap().folder()).unwrap());
+    }
+
+    #[test]
+    fn a_display_layout_leads_to_the_same_system() {
+        let mut other = machine();
+        other.hardware.displays = vec![doma_profile::Display {
+            name: "Dell U4025QW".into(),
+            on: true,
+            x: 0,
+            y: 0,
+            width: 5120,
+            height: 2160,
+            refresh: 120_000,
+            scale: 1.25,
+            rotation: 0,
+        }];
+        assert_eq!(other.to_json().unwrap(), machine().to_json().unwrap());
+    }
+
+    #[test]
+    fn a_machine_that_makes_no_sense_is_refused() {
+        let good = String::from_utf8(machine().to_json().unwrap()).unwrap();
+        assert!(Machine::from_json(good.as_bytes()).is_ok());
+        for (from, to) in [
+            ("thinkpad", ""),
+            ("thinkpad", "Think Pad"),
+            ("thinkpad", "-x"),
+            ("thinkpad", "../x"),
+            ("x86_64-linux", "riscv64-linux"),
+            ("\"platform\"", "\"platfrom\""),
+            ("{\"computer\"", "\"computer\""),
+        ] {
+            let bad = good.replacen(from, to, 1);
+            assert_ne!(bad, good);
+            assert!(Machine::from_json(bad.as_bytes()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_lock_file_of_the_profile_pins_a_release() {
+        let folder = Try::new();
+        let lock = folder.lock().unwrap();
+        let mut expected = profile_lock();
+        expected["nodes"]["doma"]["original"] = json!({"id": "doma", "type": "indirect"});
+        assert_eq!(lock, expected);
+        folder.set("flake.lock", None);
+        assert!(
+            folder
+                .lock()
+                .unwrap_err()
+                .text
+                .contains("has no flake.lock")
+        );
+    }
+
+    #[test]
+    fn a_lock_file_has_to_pin_everything() {
+        for (place, value) in [
+            ("/version", json!(8)),
+            ("/root", json!("elsewhere")),
+            ("/nodes", json!([])),
+            ("/nodes/root/inputs", json!({})),
+            ("/nodes/root/inputs/doma", json!("missing")),
+            (
+                "/nodes/nixpkgs/locked",
+                json!({"type": "github", "owner": "NixOS"}),
+            ),
+            (
+                "/nodes/nixpkgs/locked",
+                json!({"type": "path", "path": "/home/anna/x"}),
+            ),
+            ("/nodes/doma/inputs/nixpkgs", json!(["nixpkgs"])),
+        ] {
+            let folder = Try::new();
+            let mut lock = profile_lock();
+            *lock.pointer_mut(place).unwrap() = value;
+            folder.set("flake.lock", Some(&lock));
+            let error = folder.lock().unwrap_err();
+            assert_eq!(error.kind, crate::error::Kind::Refused, "{place}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_frozen_build_is_pinned_by_its_content() {
+        let folder = Try::new();
+        let source = folder.snapshot().join(DOMA_SOURCE);
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("flake.nix"), "{ }").unwrap();
+        folder.set("doma-source/flake.lock", Some(&build_lock()));
+        // The profile's lock file knows no home-manager, so it is for another build.
+        let lock = folder.lock().unwrap();
+        let hash = nar::hash(&source).unwrap();
+        assert_eq!(lock["nodes"]["root"]["locked"]["narHash"], hash);
+        assert_eq!(lock["root"], "root_");
+        assert_eq!(lock["nodes"]["root_"], json!({"inputs": {"doma": "root"}}));
+        assert_eq!(
+            lock["nodes"]["home-manager"]["inputs"]["nixpkgs"],
+            json!(["doma", "nixpkgs"])
+        );
+        // The source isn't in the folder with the profile.
+        let flake = folder.write().unwrap();
+        assert_eq!(flake.source(), Some(&*source));
+        assert!(!flake.folder().join(DOMA_SOURCE).exists());
+
+        // One that fits wins, also with other versions.
+        let mut own = build_lock();
+        own["nodes"]["root"]["inputs"] = json!({"nixpkgs": "nixpkgs"});
+        own["nodes"]["nixpkgs"]["locked"]["rev"] = json!("2".repeat(40));
+        folder.set("doma-source/flake.lock", Some(&own));
+        let lock = folder.lock().unwrap();
+        assert_eq!(lock["nodes"]["nixpkgs"]["locked"]["rev"], "1".repeat(40));
+        assert_eq!(lock["nodes"]["doma"]["locked"]["path"], "/doma-source");
+
+        folder.set("doma-source/flake.lock", None);
+        assert!(folder.lock().is_ok());
+        folder.set("flake.lock", None);
+        assert!(folder.lock().is_err());
+    }
+
+    #[test]
+    fn addresses_are_escaped() {
+        assert_eq!(
+            address(Path::new("/a b#c?d%")).unwrap(),
+            "path:/a%20b%23c%3Fd%25"
+        );
+        assert_eq!(
+            address(Path::new("/var/lib/x-1_2~")).unwrap(),
+            "path:/var/lib/x-1_2~"
+        );
+        assert!(address(Path::new("relative")).is_err());
+    }
+}
