@@ -1,0 +1,37 @@
+# Settings inside the home folder, through Home Manager.
+#
+# No setting of a profile needs it so far, and it takes its time whenever a version is worked out. So it only joins in for
+# a Doma build that adds something here.
+{
+  config,
+  lib,
+  ...
+}:
+let
+  inherit (config.doma) owner;
+in
+{
+  options.doma.home = lib.mkOption {
+    type = lib.types.listOf lib.types.raw;
+    default = [ ];
+    description = "Home Manager modules for the owner's home folder.";
+  };
+
+  config = lib.mkIf (config.doma.home != [ ]) {
+    home-manager = {
+      useGlobalPkgs = true;
+      useUserPackages = true;
+      # A file the owner made stays, under another name.
+      backupFileExtension = "before-doma";
+      users.${owner} = {
+        imports = config.doma.home;
+        home.stateVersion = config.system.stateVersion;
+      };
+    };
+    # Otherwise it would write into folders that the kept ones then cover.
+    systemd.services."home-manager-${owner}" = {
+      after = [ "doma-folders-boot.service" ];
+      wants = [ "doma-folders-boot.service" ];
+    };
+  };
+}

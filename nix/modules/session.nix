@@ -1,0 +1,143 @@
+# Signing in, and what a session needs from the system around it.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  inherit (config.doma) package;
+  # A program of Doma that the message bus starts when somebody asks for it.
+  onDemand = name: description: bus: {
+    inherit description;
+    partOf = [ "doma-session.target" ];
+    after = [ "doma-session.target" ];
+    # A switch in the middle of a session leaves its parts alone. The session manager replaces them.
+    restartIfChanged = false;
+    serviceConfig = {
+      Type = "dbus";
+      BusName = bus;
+      ExecStart = "${package}/bin/${name}";
+      Slice = "session.slice";
+    };
+  };
+in
+{
+  # The login service is greetd. It checks the password with PAM and starts the session as its owner. What it shows
+  # meanwhile is Doma's own greeter.
+  services.greetd = {
+    enable = true;
+    settings.default_session.command = lib.mkDefault "${package}/bin/doma-session-manager --greeter";
+  };
+  security.pam.services = {
+    # The lock screen asks PAM under a name of its own.
+    doma-lock = { };
+    # Noting the time of each sign-in needs a database on the root. With a full disk there is none, and then nobody could
+    # sign in to make room.
+    login.lastlog.enable = lib.mkForce false;
+  };
+
+  # You type your password to sign in and to unlock the screen, and never after that (docs/SECURITY.md).
+  security.sudo = {
+    wheelNeedsPassword = false;
+    execWheelOnly = true;
+  };
+  security.polkit = {
+    enable = true;
+    extraConfig = ''
+      polkit.addRule(function (action, subject) {
+        if (subject.isInGroup("wheel")) {
+          return polkit.Result.YES;
+        }
+      });
+    '';
+  };
+
+  # `passwd` works as anywhere else: a changed password goes to where the next start finds it.
+  systemd.paths.doma-keep-password = {
+    description = "Notices a new password";
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/etc/shadow";
+  };
+  systemd.services.doma-keep-password = {
+    description = "Keeps a new password after a restart";
+    serviceConfig = {
+      Type = "oneshot";
+      UMask = "0077";
+    };
+    script = ''
+      file=${lib.escapeShellArg config.users.users.${config.doma.owner}.hashedPasswordFile}
+      hash=$(${lib.getExe pkgs.gawk} -F : -v user=${lib.escapeShellArg config.doma.owner} '$1 == user { print $2 }' /etc/shadow)
+      # Anything else means that there is no password right now, and that must not become permanent.
+      case $hash in
+        '$'*) ;;
+        *) exit 0 ;;
+      esac
+      if [ -e "$file" ] && [ "$(<"$file")" = "$hash" ]; then
+        exit 0
+      fi
+      mkdir -p "$(dirname "$file")"
+      echo "$hash" > "$file.new"
+      sync "$file.new"
+      mv "$file.new" "$file"
+      sync "$(dirname "$file")"
+    '';
+  };
+
+  # The session manager starts and ends this target, and services that wait for a desktop come along.
+  systemd.user.targets.doma-session = {
+    description = "Doma session";
+    bindsTo = [ "graphical-session.target" ];
+    wants = [ "graphical-session-pre.target" ];
+    after = [ "graphical-session-pre.target" ];
+  };
+  systemd.user.services = {
+    # Not part of the target: the session manager asks for it first, because it knows the shortcuts and displays.
+    doma-profile-service = {
+      description = "Reads, checks and changes the profile";
+      restartIfChanged = false;
+      # It works out versions with Nix, and asks Git for changes.
+      path = [ "/run/current-system/sw" ];
+      serviceConfig = {
+        Type = "dbus";
+        BusName = "os.doma.Profile";
+        ExecStart = "${package}/bin/doma-profile-service";
+        Slice = "session.slice";
+      };
+    };
+    doma-confirm =
+      onDemand "doma-confirm" "Asks before another program changes the system"
+        "os.doma.Confirm";
+    doma-notifications =
+      onDemand "doma-notifications" "Shows notifications"
+        "org.freedesktop.Notifications";
+    doma-portal =
+      onDemand "doma-portal" "Answers what apps ask any desktop"
+        "org.freedesktop.impl.portal.desktop.doma";
+  };
+
+  # Drawing, sound, and what every app expects.
+  hardware.graphics.enable = true;
+  security.rtkit.enable = true;
+  services.pipewire = {
+    enable = true;
+    alsa.enable = true;
+    pulse.enable = true;
+  };
+  services.upower.enable = true;
+  services.udisks2.enable = true;
+  programs.dconf.enable = true;
+  fonts.enableDefaultPackages = true;
+  # Older apps talk to an X server. This one is a client of Doma's compositor.
+  environment.systemPackages = [ pkgs.xwayland-satellite ];
+
+  # File dialogs, screen sharing, and whether the desktop is dark or light. The package has a portal once it is written.
+  xdg.portal = lib.mkIf (builtins.pathExists ../../services/portal/data/doma.portal) {
+    enable = true;
+    extraPortals = [ package ];
+    configPackages = [ package ];
+  };
+
+  # A little memory instead of a swap file on the disk.
+  zramSwap.enable = true;
+}

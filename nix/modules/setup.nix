@@ -1,0 +1,119 @@
+# From a setting in the profile to NixOS. Settings that the session reads itself aren't here: a new wallpaper needs no build.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  inherit (config.doma) setup files owner;
+  inherit (import ../apps.nix { inherit lib; }) findApp;
+
+  # Services this build has a switch for. The same ones are in `crates/profile/src/schema.rs`.
+  switches = [
+    "bluetooth"
+    "printing"
+    "remote-sign-in"
+    "tailscale"
+  ];
+  unknown = lib.subtractLists switches (lib.attrNames setup.services);
+  service =
+    name:
+    if unknown != [ ] then
+      throw "services: this build of Doma has no switch named ${builtins.toJSON (lib.head unknown)}."
+    else
+      setup.services.${name} or false;
+
+  # `us(intl),de` is one text in the profile, and two lists for the keyboard: `us,de` and `intl,`.
+  layouts = map (
+    layout:
+    let
+      parts = builtins.match "([^(]*)(\\((.*)\\))?" layout;
+    in
+    {
+      name = lib.elemAt parts 0;
+      variant = if lib.elemAt parts 2 == null then "" else lib.elemAt parts 2;
+    }
+  ) (lib.splitString "," setup.system.keyboard);
+in
+{
+  # Apps, by their names in nixpkgs. Doma has said that some aren't free, and the owner has decided.
+  nixpkgs.config.allowUnfree = true;
+  environment.systemPackages = map (findApp pkgs) setup.software.apps;
+  # Games for Windows and older ones need more than a package.
+  programs.steam.enable = lib.elem "steam" setup.software.apps;
+
+  # Services.
+  services.printing.enable = service "printing";
+  # Finds printers in the network.
+  services.avahi = lib.mkIf (service "printing") {
+    enable = true;
+    nssmdns4 = true;
+    openFirewall = true;
+  };
+  hardware.bluetooth.enable = service "bluetooth";
+  services.tailscale.enable = service "tailscale";
+  services.openssh = lib.mkIf (service "remote-sign-in") {
+    enable = true;
+    settings.PermitRootLogin = "no";
+    # Straight from persistent storage. A key of another age would look like another computer.
+    hostKeys = [
+      {
+        path = "/persistent/system/etc/ssh/ssh_host_ed25519_key";
+        type = "ed25519";
+      }
+    ];
+  };
+
+  # The system.
+  boot.kernelPackages =
+    {
+      default = pkgs.linuxPackages;
+      latest = pkgs.linuxPackages_latest;
+    }
+    .${setup.system.kernel};
+  i18n.defaultLocale = setup.system.language;
+  time.timeZone = setup.system.time-zone;
+  services.xserver.xkb = {
+    layout = lib.concatMapStringsSep "," (layout: layout.name) layouts;
+    variant = lib.concatMapStringsSep "," (layout: layout.variant) layouts;
+  };
+  # The passphrase of the disk is typed with the same keys.
+  console = {
+    useXkbConfig = true;
+    earlySetup = true;
+  };
+
+  # The network. The profile names no protocol for a port, so both are open.
+  networking = {
+    hostName = config.doma.computer;
+    networkmanager.enable = true;
+    firewall.allowedTCPPorts = setup.network.open-ports;
+    firewall.allowedUDPPorts = setup.network.open-ports;
+    proxy.default = setup.network.proxy or null;
+    nameservers = setup.network.dns;
+    # Only the chosen servers. Otherwise those of each network would be asked as well.
+    networkmanager.dns = lib.mkIf (setup.network.dns != [ ]) "none";
+  };
+  security.pki.certificateFiles = map files setup.network.certificates;
+
+  # Package caches, besides the one of NixOS.
+  nix.settings = {
+    substituters = map (cache: cache.url) setup.nix.caches;
+    trusted-public-keys = map (cache: cache.key) setup.nix.caches;
+  };
+
+  # The one person whose computer this is. The clean root forgets every password, so its hash is in persistent storage,
+  # and never in the profile.
+  users.mutableUsers = false;
+  users.users.${owner} = {
+    isNormalUser = true;
+    uid = 1000;
+    description = setup.account.full-name or "";
+    extraGroups = [
+      "networkmanager"
+      "wheel"
+    ];
+    hashedPasswordFile = "/persistent/doma/accounts/${owner}.hash";
+  };
+}
