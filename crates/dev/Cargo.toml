@@ -25,3 +25,8 @@ tar.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+
+# Runs a compiler, a linker or a VM once there is room for it on this computer.
+[[bin]]
+name = "doma-slot"
+path = "src/bin/doma-slot.rs"

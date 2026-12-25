@@ -13,12 +13,14 @@ mod places;
 mod process;
 mod result;
 mod sandbox;
+mod slots;
 
 pub use changes::Selection;
 pub use error::{Error, Result};
 pub use places::Places;
 pub use process::Cancel;
 pub use result::{CaseResult, Failure, RunResult, Tests, Times};
+pub use slots::{Slots, slot_program};
 
 use sha2::{Digest, Sha256};
 
