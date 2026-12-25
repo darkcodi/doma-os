@@ -6,6 +6,7 @@
 //! | Run the case again after every edit | [`Engine::watch`] |
 //! | Test exactly the selected changes | [`Engine::check`] |
 //! | Commit exactly what passed | [`Engine::commit`] |
+//! | Test several branches together before they are merged | [`Engine::combine`] |
 //! | Run a failure from somebody else again | [`Engine::replay`] |
 //!
 //! Two sides never mix. Everything that comes from a task, such as its code, its tests and its build, runs in a
@@ -13,6 +14,7 @@
 
 mod changes;
 mod check;
+mod combine;
 mod commit;
 mod desk;
 mod engine;
@@ -33,6 +35,7 @@ mod watch;
 
 pub use changes::Selection;
 pub use check::{CheckOptions, Identity};
+pub use combine::{Combined, Merged};
 pub use commit::Committed;
 pub use engine::{Engine, Programs, Progress, Report};
 pub use error::{Error, Result};
