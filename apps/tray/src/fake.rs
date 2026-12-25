@@ -76,9 +76,19 @@ pub struct World {
 
 /// The moment that the design shows.
 pub fn noon() -> ZonedDateTime {
-    "2026-12-24T14:05:00+01:00[Europe/Vienna]"
-        .parse()
-        .expect("a time")
+    "2026-12-24T14:05:00+00:00[UTC]".parse().expect("a time")
+}
+
+/// This time of day, so many days before `now`.
+fn before(now: &ZonedDateTime, days: i64, clock: &str) -> String {
+    use jiff::ToSpan;
+    let time = clock.parse().expect("a time of day");
+    let day = now.date().saturating_sub(days.days());
+    let then = day
+        .to_datetime(time)
+        .to_zoned_datetime(now.time_zone().clone())
+        .expect("a time");
+    then.timestamp().to_string()
 }
 
 fn shortcut(keys: &str, open: &str) -> Shortcut {
@@ -160,6 +170,11 @@ impl Default for World {
 impl World {
     /// The six versions of the design, with nothing changed since.
     pub fn new() -> World {
+        World::at(&noon())
+    }
+
+    /// The same, as long before this moment as in the design.
+    pub fn at(now: &ZonedDateTime) -> World {
         let a = both(first_setup());
         let b = change(&a, |s| s.night_light.on = false);
         let c = change(&b, |s| {
@@ -176,23 +191,23 @@ impl World {
                 6,
                 "Warmer evenings",
                 "desktop",
-                "2026-12-24T09:12:00+01:00",
+                &before(now, 0, "09:12"),
                 a.clone(),
-                2,
+                3,
             ),
             made(
                 5,
                 "Firefox and printing",
                 "desktop",
-                "2026-12-21T18:40:00+01:00",
+                &before(now, 3, "18:40"),
                 b,
-                2,
+                3,
             ),
             made(
                 4,
                 "System update",
                 "thinkpad",
-                "2026-12-21T08:05:00+01:00",
+                &before(now, 3, "08:05"),
                 c.clone(),
                 2,
             ),
@@ -200,7 +215,7 @@ impl World {
                 3,
                 "Plain blue wallpaper",
                 "desktop",
-                "2026-12-12T21:17:00+01:00",
+                &before(now, 12, "21:17"),
                 c,
                 1,
             ),
@@ -208,18 +223,11 @@ impl World {
                 2,
                 "Terminal shortcut",
                 "desktop",
-                "2026-11-30T15:33:00+01:00",
+                &before(now, 24, "15:33"),
                 e,
                 1,
             ),
-            made(
-                1,
-                "Start fresh",
-                "desktop",
-                "2026-11-30T14:02:00+01:00",
-                f,
-                1,
-            ),
+            made(1, "Start fresh", "desktop", &before(now, 24, "14:02"), f, 1),
         ];
         World {
             computer: "desktop".into(),
@@ -232,7 +240,7 @@ impl World {
             pending: Vec::new(),
             visiting: None,
             start: None,
-            looked: Some("2026-12-24T13:45:00+01:00".into()),
+            looked: Some(before(now, 0, "13:45")),
             notice: None,
             at_risk: Vec::new(),
             open_to_strangers: false,
@@ -243,13 +251,17 @@ impl World {
             jobs: BTreeMap::new(),
             under_way: VecDeque::new(),
             last_job: 0,
-            now: noon(),
+            now: now.clone(),
         }
     }
 
     /// The scene **tray** of the design: Blender is built, three changes aren't committed, and thinkpad has news.
     pub fn studio() -> World {
-        let mut world = World::new();
+        World::studio_at(&noon())
+    }
+
+    pub fn studio_at(now: &ZonedDateTime) -> World {
+        let mut world = World::at(now);
         world.edit("desktop", |s| s.software.apps.push("blender".into()));
         world.edit_all(|s| {
             s.shortcuts.push(shortcut("Super+B", "blender"));
@@ -276,17 +288,17 @@ impl World {
                 8,
                 "Shortcut for mail",
                 "thinkpad",
-                "2026-12-23T22:31:00+01:00",
+                &before(&self.now, 1, "22:31"),
                 two,
-                2,
+                3,
             ),
             made(
                 7,
                 "Thunderbird on both",
                 "thinkpad",
-                "2026-12-23T22:10:00+01:00",
+                &before(&self.now, 1, "22:10"),
                 one,
-                2,
+                3,
             ),
         ];
         self.questions = vec![Question {
@@ -348,7 +360,7 @@ impl World {
             .unwrap_or(&made.setups.common)
     }
 
-    fn at(&self) -> &Made {
+    fn shows(&self) -> &Made {
         let visited = self.visiting.as_ref();
         visited
             .and_then(|id| self.find(id))
@@ -360,11 +372,11 @@ impl World {
     }
 
     fn changes(&self) -> Vec<Difference> {
-        differences_everywhere(&self.at().setups, &self.work, &app_title)
+        differences_everywhere(&self.shows().setups, &self.work, &app_title)
     }
 
     fn shown(&self, made: &Made) -> Version {
-        let here = self.at();
+        let here = self.shows();
         let mut version = made.version.clone();
         version.current = version.id == here.version.id;
         version.reach = match () {
@@ -398,7 +410,7 @@ impl World {
             pending: self.pending.clone(),
             uncommitted: changes.collect(),
             unpushed: unpushed.map(|made| made.version.message.clone()).collect(),
-            visiting: self.visiting.as_ref().map(|_| self.shown(self.at())),
+            visiting: self.visiting.as_ref().map(|_| self.shown(self.shows())),
             computer: Some(self.computer.clone()),
             computers: self.work.computers.keys().cloned().collect(),
             notice: self.notice.clone(),
@@ -450,8 +462,8 @@ impl World {
                 let (here, there) = (self.here(), self.setup_of(made));
                 let mut differences = differences(&here, there);
                 differences.retain(|d| !d.key.starts_with("keep.") && !d.key.starts_with("git."));
-                let older = made.system < self.at().system;
-                if made.system != self.at().system {
+                let older = made.system < self.shows().system;
+                if made.system != self.shows().system {
                     differences.push(Difference {
                         key: "lock".into(),
                         text: match older {
@@ -495,7 +507,7 @@ impl World {
                 Ok(Reply::Text(diff(old, &self.versions[at].setups)))
             }
             Call::Diff(ids) => {
-                let old = &self.at().setups;
+                let old = &self.shows().setups;
                 let new = self.with(ids);
                 Ok(Reply::Text(diff(Some(old), &new)))
             }
@@ -534,7 +546,7 @@ impl World {
                         ));
                     }
                 };
-                let old = self.at().setups.clone();
+                let old = self.shows().setups.clone();
                 carry_all(&old, &mut self.work, &key);
                 self.pending.retain(|pending| pending.difference.key != key);
                 self.signals.push_back(Signal::Status);
@@ -672,7 +684,7 @@ impl World {
         if ids.is_empty() {
             return self.work.clone();
         }
-        let mut setups = self.at().setups.clone();
+        let mut setups = self.shows().setups.clone();
         for change in self.status().uncommitted {
             if ids.contains(&change.id) {
                 carry_all(&self.work, &mut setups, &change.difference.key);
@@ -747,12 +759,12 @@ impl World {
             Effect::Visit(id) => {
                 let restart = self
                     .find(&id)
-                    .is_some_and(|made| made.system != self.at().system);
+                    .is_some_and(|made| made.system != self.shows().system);
                 self.go(&id);
                 result = json!({ "generation": 12, "needs-restart": restart });
             }
             Effect::EndVisit => {
-                let restart = self.at().system != self.head().system;
+                let restart = self.shows().system != self.head().system;
                 self.visiting = None;
                 if let Some(start) = self.start.take() {
                     self.work = start;

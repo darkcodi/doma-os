@@ -17,6 +17,7 @@ fake = ["dep:tempfile"]
 [dependencies]
 doma-bus.workspace = true
 doma-profile.workspace = true
+doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false }
 jiff.workspace = true
 serde.workspace = true

@@ -863,7 +863,6 @@ dependencies = [
  "clap",
  "doma-bus",
  "doma-dev",
- "doma-history",
  "doma-profile",
  "doma-profile-service",
  "doma-screens",
@@ -938,8 +937,11 @@ dependencies = [
  "doma-platform",
  "doma-profile",
  "doma-screens",
+ "doma-toolkit",
  "futures-util",
+ "image",
  "jiff",
+ "resvg",
  "rustix 1.1.7",
  "serde",
  "serde_json",
@@ -1121,11 +1123,17 @@ dependencies = [
 name = "doma-installer-app"
 version = "0.1.0"
 dependencies = [
+ "doma-installer",
+ "doma-platform",
  "doma-profile",
  "doma-toolkit",
+ "jiff",
  "kurbo",
+ "rustix 1.1.7",
  "serde",
  "serde_json",
+ "tokio",
+ "zbus",
  "zeroize",
 ]
 
@@ -5647,6 +5655,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

@@ -180,6 +180,29 @@ fn what_is_ticked_is_what_gets_committed() {
 }
 
 #[test]
+fn every_change_has_a_name_of_its_own() {
+    let mut world = World::studio();
+    // Each computer gets another picture.
+    world.edit("thinkpad", |setup| {
+        if let Some(wallpaper) = &mut setup.appearance.wallpaper {
+            wallpaper.file = "assets/meadow.jpg".into();
+        }
+    });
+    let (bench, changes) = open(world);
+    let rows = shown(&bench, &changes).changes;
+    let controls: Vec<&str> = rows.iter().map(|row| row.control.as_str()).collect();
+    assert_eq!(
+        controls,
+        [
+            "tray.change.app-blender",
+            "tray.change.cut-Super-B",
+            "tray.change.wallpaper",
+            "tray.change.wallpaper.2"
+        ]
+    );
+}
+
+#[test]
 fn nothing_ticked_never_means_everything() {
     let (mut bench, mut changes) = open(World::studio());
     act(&mut bench, &mut changes, Action::Message("All".into()));

@@ -109,7 +109,7 @@ pub struct WaitingButton {
 pub struct Row {
     /// For [`Action::Tick`].
     pub id: String,
-    /// `tray.change.software-apps-blender`
+    /// `tray.change.app-blender`
     pub control: String,
     pub key: String,
     pub text: String,
@@ -1069,17 +1069,7 @@ impl Changes {
             } else {
                 String::new()
             },
-            changes: self
-                .uncommitted()
-                .iter()
-                .map(|change| Row {
-                    id: change.id.clone(),
-                    control: format!("tray.change.{}", slug(&change.difference.key)),
-                    key: change.difference.key.clone(),
-                    text: change.difference.text.clone(),
-                    ticked: !self.left_out.contains(&change.id),
-                })
-                .collect(),
+            changes: self.rows(),
             changes_empty: match &self.status {
                 Some(_) => "Nothing. Your profile is as you last committed it".into(),
                 None if self.trouble.is_some() => String::new(),
@@ -1095,6 +1085,29 @@ impl Changes {
             can_commit: self.can_commit(),
             not_pushed: self.not_pushed(now),
         }
+    }
+
+    fn rows(&self) -> Vec<Row> {
+        let mut names: BTreeMap<String, usize> = BTreeMap::new();
+        let row = |change: &Uncommitted| {
+            let name = control_name(&change.difference.key);
+            // Two computers can have the same setting changed, each in its own way.
+            let nth = names
+                .entry(name.clone())
+                .and_modify(|nth| *nth += 1)
+                .or_insert(1);
+            Row {
+                id: change.id.clone(),
+                control: match nth {
+                    1 => format!("tray.change.{name}"),
+                    nth => format!("tray.change.{name}.{nth}"),
+                },
+                key: change.difference.key.clone(),
+                text: change.difference.text.clone(),
+                ticked: !self.left_out.contains(&change.id),
+            }
+        };
+        self.uncommitted().iter().map(row).collect()
     }
 
     fn notice(&self) -> Option<(String, bool)> {
@@ -1392,6 +1405,25 @@ impl Changes {
             footer,
         })
     }
+}
+
+/// The end of a change's control ID. The design calls them `app-blender` and `cut-Super-B`.
+fn control_name(key: &str) -> String {
+    const NAMES: &[(&str, &str)] = &[
+        ("software.apps.", "app-"),
+        ("shortcut.", "cut-"),
+        ("services.", "svc-"),
+        ("keep.folders.", "keep-"),
+        ("files.", "file-"),
+        ("appearance.", ""),
+        ("night-light.on", "nightlight"),
+        ("night-light.", "nightlight-"),
+    ];
+    let named = NAMES.iter().find_map(|(long, short)| {
+        let rest = key.strip_prefix(long)?;
+        Some(format!("{short}{}", slug(rest)))
+    });
+    named.unwrap_or_else(|| slug(key))
 }
 
 fn asked(merge: &Merge, at: usize, question: &doma_bus::types::Question, here: &str) -> Asked {

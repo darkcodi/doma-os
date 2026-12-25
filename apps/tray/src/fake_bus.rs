@@ -8,15 +8,39 @@ use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use tokio::sync::{Notify, oneshot};
 use zbus::object_server::SignalEmitter;
 
 /// The world, shared by both services and by whoever moves it on.
-pub type Shared = Arc<Mutex<World>>;
+#[derive(Clone)]
+pub struct Shared(Arc<Inner>);
+
+struct Inner {
+    world: Mutex<World>,
+    /// The world may have something to say.
+    news: Notify,
+}
+
+impl Shared {
+    pub fn new(world: World) -> Shared {
+        Shared(Arc::new(Inner {
+            world: Mutex::new(world),
+            news: Notify::new(),
+        }))
+    }
+
+    /// Looks at the world or changes it. What it says then goes over the bus.
+    pub fn with<T>(&self, change: impl FnOnce(&mut World) -> T) -> T {
+        let result = change(&mut self.0.world.lock().unwrap_or_else(PoisonError::into_inner));
+        self.0.news.notify_one();
+        result
+    }
+}
 
 struct Profile(Shared);
 struct Session(Shared);
 
-/// Both services on one connection. They are gone when it is dropped.
+/// Both services on one connection. They are gone when it is closed.
 pub async fn serve(bus: Option<&str>, world: Shared) -> zbus::Result<zbus::Connection> {
     let builder = match bus {
         Some(address) => zbus::connection::Builder::address(address),
@@ -31,16 +55,26 @@ pub async fn serve(bus: Option<&str>, world: Shared) -> zbus::Result<zbus::Conne
         .await
 }
 
-/// Says what the world has to say, and moves its jobs on, one step after each pause. Goes on for good.
+/// Says what the world has to say, for good. With a pause, its jobs move on by themselves, one step after each.
 pub async fn live(
     connection: zbus::Connection,
     world: Shared,
-    pause: Duration,
+    pause: Option<Duration>,
 ) -> zbus::Result<()> {
     loop {
         speak(&connection, &world).await?;
-        tokio::time::sleep(pause).await;
-        lock(&world).step();
+        let step = async {
+            match pause.filter(|_| !world.with(|world| world.is_idle())) {
+                Some(pause) => tokio::time::sleep(pause).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            () = world.0.news.notified() => {}
+            () = step => {
+                world.with(World::step);
+            }
+        }
     }
 }
 
@@ -48,7 +82,11 @@ pub async fn live(
 pub async fn speak(connection: &zbus::Connection, world: &Shared) -> zbus::Result<()> {
     let emitter = SignalEmitter::new(connection, PROFILE.path)?;
     loop {
-        let Some(signal) = lock(world).signals.pop_front() else {
+        let signal = {
+            let mut world = world.0.world.lock().unwrap_or_else(PoisonError::into_inner);
+            world.signals.pop_front()
+        };
+        let Some(signal) = signal else {
             return Ok(());
         };
         match signal {
@@ -60,10 +98,6 @@ pub async fn speak(connection: &zbus::Connection, world: &Shared) -> zbus::Resul
             Signal::Gone | Signal::Here => {}
         }
     }
-}
-
-fn lock(world: &Shared) -> std::sync::MutexGuard<'_, World> {
-    world.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn text(value: &impl Serialize) -> Result<String, Error> {
@@ -91,7 +125,7 @@ fn error(failure: Failure) -> Error {
 
 /// The answer to a call, in the form in which it travels.
 fn answer(world: &Shared, call: &Call) -> Result<String, Error> {
-    match lock(world).answer(call).map_err(error)? {
+    match world.with(|world| world.answer(call)).map_err(error)? {
         Reply::Nothing | Reply::Finished(_) | Reply::Paths(_) => Ok(String::new()),
         Reply::Text(text) | Reply::Started(text) => Ok(text),
         Reply::Job(job) => text(&job),
@@ -167,7 +201,7 @@ impl Profile {
         answer(&self.0, &Call::CheckRepository(address))
     }
     async fn at_risk(&self) -> Result<Vec<String>, Error> {
-        Ok(lock(&self.0).at_risk.clone())
+        Ok(self.0.with(|world| world.at_risk.clone()))
     }
     async fn job(&self, id: String) -> Result<String, Error> {
         answer(&self.0, &Call::Job(id))
@@ -256,5 +290,76 @@ impl Drop for TestBus {
     fn drop(&mut self) {
         let _ = self.daemon.kill();
         let _ = self.daemon.wait();
+    }
+}
+
+/// A world on a bus of its own, alive on a thread of its own until this is dropped. For tests of whole windows.
+pub struct Stage {
+    pub world: Shared,
+    bus: TestBus,
+    end: Option<oneshot::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Stage {
+    /// Jobs end soon after they began.
+    pub fn new(world: World) -> Stage {
+        Stage::open(world, Some(Duration::from_millis(5)))
+    }
+
+    /// Jobs only move on with [`World::step`].
+    pub fn still(world: World) -> Stage {
+        Stage::open(world, None)
+    }
+
+    fn open(world: World, pause: Option<Duration>) -> Stage {
+        let bus = TestBus::start();
+        let world = Shared::new(world);
+        let (end, ended) = oneshot::channel::<()>();
+        let (ready, is_ready) = std::sync::mpsc::channel();
+        let (address, inside) = (bus.address().to_owned(), world.clone());
+        let thread = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build();
+            runtime.expect("a runtime").block_on(async move {
+                let connection = serve(Some(&address), inside.clone())
+                    .await
+                    .expect("the names on the bus");
+                let _ = ready.send(());
+                tokio::select! {
+                    _ = ended => {}
+                    end = live(connection.clone(), inside, pause) => end.expect("the bus"),
+                }
+                let _ = connection.close().await;
+            });
+        });
+        is_ready.recv().expect("the services");
+        Stage {
+            world,
+            bus,
+            end: Some(end),
+            thread: Some(thread),
+        }
+    }
+
+    pub fn address(&self) -> &str {
+        self.bus.address()
+    }
+
+    /// The services vanish. The bus stays.
+    pub fn vanish(&mut self) {
+        if let Some(end) = self.end.take() {
+            let _ = end.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        self.vanish();
     }
 }
