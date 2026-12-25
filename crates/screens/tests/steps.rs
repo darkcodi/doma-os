@@ -734,6 +734,76 @@ fn dragging_one_thing_onto_another() {
 }
 
 #[test]
+fn an_app_that_takes_a_moment_gets_one_press_for_a_drag() {
+    let mut screen = FakeScreen::default();
+    screen.open(
+        "files",
+        "Home",
+        (0.0, 50.0, 300.0, 300.0),
+        Some(vec![folder("Sample", 0), folder("Archive", 5)]),
+    );
+    let heard = app(&mut screen, |_, _, _| {});
+    screen.prompt = false;
+    let mut bench = Bench::new(screen);
+    bench.send(json!([{"do": "drag", "from": {"role": "folder", "name": "Sample"}, "to": {"role": "folder", "name": "Archive"}}]));
+    for _ in 0..50 {
+        bench.screen.react();
+        bench.dispatch();
+    }
+    let presses = bench
+        .screen
+        .sent
+        .iter()
+        .filter(|input| matches!(input, Input::Press { .. }));
+    assert_eq!(presses.count(), 1);
+    assert!(matches!(heard.borrow().last(), Some(Event::Drop { .. })));
+    assert!(bench.reply().ok);
+}
+
+#[test]
+fn a_mistake_in_the_look_file_is_reported() {
+    let mut bench = Bench::new(FakeScreen::default());
+    bench
+        .screen
+        .refuse(Refusal::refused("look.toml:3: that isn't a color."));
+    let failure = bench.fails(json!([{"do": "reload-look"}]), "refused");
+    assert!(
+        failure.message.contains("look.toml:3"),
+        "{}",
+        failure.message
+    );
+}
+
+#[test]
+fn a_window_behind_others_in_its_stack_shows_its_tab() {
+    let mut screen = FakeScreen::default();
+    let back = screen.open(
+        "files",
+        "Home",
+        (0.0, 50.0, 300.0, 300.0),
+        Some(vec![folder("Sample", 0)]),
+    );
+    screen.open(
+        "settings",
+        "Settings",
+        (400.0, 50.0, 300.0, 300.0),
+        Some(vec![]),
+    );
+    screen.change_window(back, |w| w.visible = false);
+    let mut bench = Bench::new(screen);
+    // What is in it can't be clicked.
+    bench.fails(json!([{"do": "click", "target": {"window": format!("#{back}"), "role": "folder", "name": "Sample"}}]), "covered");
+    let reply = {
+        bench.send(json!([{"do": "click", "target": {"window": format!("#{back}"), "id": "window.files.tab"}}]));
+        bench.reply()
+    };
+    let hidden = reply
+        .failure
+        .is_some_and(|failure| failure.message.contains("hidden"));
+    assert!(!hidden);
+}
+
+#[test]
 fn a_drag_whose_goal_disappears_drops_nothing() {
     let mut screen = FakeScreen::default();
     screen.open(

@@ -129,6 +129,7 @@ enum Phase {
     /// Everything has been sent, and the app has to answer.
     Reacting {
         control: Option<Control>,
+        /// The app or the compositor may refuse it once it has looked at it.
         invoked: bool,
     },
     Waiting {
@@ -545,7 +546,12 @@ impl Engine {
             Action::ReloadLook => {
                 if let Phase::Begin = job.phase {
                     screen.reload_look()?;
-                    return Ok(react(job, None, now));
+                    // Whoever reads the look file may find a mistake in it, a moment later.
+                    let next = react(job, None, now);
+                    if let Phase::Reacting { invoked, .. } = &mut job.phase {
+                        *invoked = true;
+                    }
+                    return Ok(next);
                 }
                 self.reacted(job, screen, now)
             }
@@ -836,7 +842,9 @@ impl Engine {
         let Some(seen) = view.window(control.window.id) else {
             return Err(covered(format!("{} is gone.", capital(&control.title()))));
         };
-        if !control.window.visible {
+        // Of a window that isn't in front of its stack, only the tab shows. The compositor lists it as long as it does.
+        let on_its_frame = matches!(control.place, Place::Around(..));
+        if !control.window.visible && !on_its_frame {
             return Err(covered(format!(
                 "{} can't be reached, because its window is hidden or on another workspace.",
                 capital(&control.title())
@@ -1051,12 +1059,13 @@ impl Engine {
                     return Ok(Flow::Again);
                 };
                 let keys = Modifier::list(held).map_err(Refusal::refused)?;
+                // This may have to wait for the app, and then all of this begins again. So nothing is pressed before it.
+                let end = self.look_for_drop(job, to, screen, now)?;
                 if !keys.is_empty() {
                     self.send(screen, now, &Input::Hold { keys })?;
                 }
                 self.send(screen, now, &Input::Press { button })?;
                 // Apps take it for a click until the pointer has moved a little.
-                let end = self.look_for_drop(job, to, screen, now)?;
                 let (dx, dy) = (end.0 - aim.point.0, end.1 - aim.point.1);
                 let far = dx.hypot(dy).max(1.0);
                 let near = (12.0 / far).min(1.0);
