@@ -1,0 +1,470 @@
+use super::*;
+use doma_tray::fake::{Bench, Model, World, noon};
+
+struct App(Timeline);
+
+impl Model for App {
+    fn hear(&mut self, heard: Heard, _now: &ZonedDateTime) -> Vec<Ask> {
+        self.0.hear(heard)
+    }
+}
+
+fn open(world: World) -> (Bench, App) {
+    let mut bench = Bench::new(world);
+    let (timeline, asks) = Timeline::start(Saved::default());
+    let mut app = App(timeline);
+    bench.run(asks, &mut app);
+    (bench, app)
+}
+
+fn act(bench: &mut Bench, app: &mut App, action: Action) {
+    let asks = app.0.act(action);
+    bench.run(asks, app);
+}
+
+fn shown(app: &App) -> Shown {
+    app.0.shown(&noon())
+}
+
+fn rows(app: &App) -> Vec<Row> {
+    (0..app.0.len())
+        .filter_map(|at| app.0.row(at, &noon()))
+        .collect()
+}
+
+fn count_of(bench: &Bench, like: impl Fn(&Call) -> bool) -> usize {
+    bench.calls.iter().filter(|call| like(call)).count()
+}
+
+fn is_visit(call: &Call) -> bool {
+    matches!(call, Call::Visit(_))
+}
+
+#[test]
+fn it_shows_the_design() {
+    let (mut bench, mut app) = open(World::studio());
+    act(&mut bench, &mut app, Action::Select(1));
+    let rows = rows(&app);
+    let said: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            (
+                r.day.as_str(),
+                r.title.as_str(),
+                r.computer.as_str(),
+                r.reach,
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("Today", "Warmer evenings", "desktop", "current"),
+            ("Monday", "Firefox and printing", "desktop", "right away"),
+            ("Monday", "System update", "thinkpad", "right away"),
+            ("12 Dec", "Plain blue wallpaper", "desktop", "restart"),
+            ("30 Nov", "Terminal shortcut", "desktop", "restart"),
+            ("30 Nov", "Start fresh", "desktop", "restart"),
+        ]
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.picked)
+            .map(|row| row.control.as_str())
+            .collect::<Vec<_>>(),
+        ["history.version.1"]
+    );
+    assert!(rows[0].here && rows.iter().all(|row| row.pushed));
+
+    let shown = shown(&app);
+    assert_eq!(shown.status, "Earlier versions stay on the disk for 7 days");
+    assert_eq!(
+        (shown.title.as_str(), shown.when.as_str()),
+        ("Firefox and printing", "Monday 18:40, from desktop")
+    );
+    assert_eq!(shown.changed, ["Firefox installed", "Printing on"]);
+    assert_eq!(
+        shown.sentence,
+        "Going there removes Blender and its shortcut, changes the wallpaper to default.jpg and turns night light off."
+    );
+    assert!(shown.can_go_back && !shown.can_go_forward && shown.can_go && shown.can_show_diff);
+}
+
+#[test]
+fn it_opens_before_anything_is_known() {
+    let (timeline, asks) = Timeline::start(Saved::default());
+    assert!(
+        asks.iter()
+            .any(|ask| matches!(ask, Ask::Call(_, Call::Versions)))
+    );
+    let shown = timeline.shown(&noon());
+    assert_eq!(
+        (shown.empty.as_str(), shown.status.as_str()),
+        ("Reading your versions", "")
+    );
+    assert!(!shown.can_go && !shown.can_go_back && !shown.can_go_forward && !shown.can_show_diff);
+}
+
+#[test]
+fn there_and_back() {
+    let world = World::studio();
+    let before = world.work.clone();
+    let (mut bench, mut app) = open(world);
+    act(&mut bench, &mut app, Action::Select(1));
+    act(&mut bench, &mut app, Action::Go);
+
+    // What wasn't committed became a version of its own, on this computer only.
+    let list = rows(&app);
+    assert_eq!(
+        (list[0].title.as_str(), list[0].pushed),
+        ("Changes you hadn't committed", false)
+    );
+    assert_eq!(
+        (list[2].reach, list[2].here, list[2].picked),
+        ("you are here", true, true)
+    );
+    let now = shown(&app);
+    assert_eq!(now.visit, Some(("Firefox and printing".into(), true)));
+    assert_eq!(
+        (now.sentence.as_str(), now.soft, now.can_go),
+        ("This is the version you are using.", true, false)
+    );
+    assert!(now.can_go_back && now.can_go_forward);
+    act(&mut bench, &mut app, Action::Select(0));
+    assert!(
+        shown(&app)
+            .when
+            .ends_with(", from desktop, only on this computer")
+    );
+
+    act(&mut bench, &mut app, Action::Return);
+    assert_eq!(bench.world.work, before);
+    let now = shown(&app);
+    assert_eq!(now.visit, None);
+    assert_eq!(
+        now.title, "Warmer evenings",
+        "the current version is picked again"
+    );
+    assert_eq!(app.0.len(), 6);
+}
+
+#[test]
+fn back_and_forward_move_one_version() {
+    let (mut bench, mut app) = open(World::new());
+    act(&mut bench, &mut app, Action::Back);
+    act(&mut bench, &mut app, Action::Back);
+    assert_eq!(rows(&app).iter().position(|row| row.here), Some(2));
+    act(&mut bench, &mut app, Action::Forward);
+    assert_eq!(rows(&app).iter().position(|row| row.here), Some(1));
+    let titles: Vec<_> = rows(&app)
+        .into_iter()
+        .filter(|row| row.picked)
+        .map(|row| row.title)
+        .collect();
+    assert_eq!(titles, ["Firefox and printing"], "the list follows");
+    for _ in 0..10 {
+        act(&mut bench, &mut app, Action::Back);
+        act(&mut bench, &mut app, Action::Choose(Choice::Nothing));
+    }
+    let now = shown(&app);
+    assert!(!now.can_go_back && now.can_go_forward);
+    assert_eq!(now.changed, ["The desktop as Doma set it up"]);
+    assert!(!now.can_show_diff, "there is nothing before it");
+}
+
+#[test]
+fn while_going_there_nothing_else_starts() {
+    let (mut bench, mut app) = open(World::new());
+    act(&mut bench, &mut app, Action::Select(1));
+    let asks = app.0.act(Action::Go);
+    bench.take(asks);
+    for action in [Action::Go, Action::Back, Action::Forward] {
+        let asks = app.0.act(action);
+        bench.take(asks);
+    }
+    assert_eq!(count_of(&bench, is_visit), 1);
+    bench.quiet(&mut app);
+    bench.world.step();
+    bench.quiet(&mut app);
+    let now = shown(&app);
+    assert_eq!(
+        (now.status.as_str(), now.percent, now.going),
+        ("Going there", Some(50), true)
+    );
+    assert!(!now.can_go && !now.can_go_back && !now.can_stop);
+    bench.finish(&mut app);
+    assert!(!shown(&app).going);
+}
+
+#[test]
+fn a_restart_is_announced_before_and_asked_for_after() {
+    let mut world = World::new();
+    world.at_risk = vec!["~/Scratch".into()];
+    let (mut bench, mut app) = open(world);
+    act(&mut bench, &mut app, Action::Select(3));
+    let now = shown(&app);
+    assert!(
+        now.sentence
+            .ends_with("and puts back an older system. It needs a restart."),
+        "{}",
+        now.sentence
+    );
+    act(&mut bench, &mut app, Action::Go);
+    let alert = app.0.alert().expect("a question");
+    assert_eq!(
+        (alert.text.as_str(), alert.more.as_str()),
+        (
+            "“Plain blue wallpaper” starts after a restart.",
+            "Nothing changes until then."
+        )
+    );
+    act(&mut bench, &mut app, Action::Choose(Choice::Restart));
+    assert!(
+        app.0
+            .alert()
+            .is_some_and(|alert| alert.more.contains("Scratch")),
+        "files that would be gone are named"
+    );
+    assert!(bench.world.session.is_empty());
+    act(&mut bench, &mut app, Action::Choose(Choice::RestartKnowing));
+    assert_eq!(bench.world.session, [Call::Restart { anyway: false }]);
+}
+
+#[test]
+fn apps_that_become_older_are_named() {
+    let mut world = World::new();
+    // Firefox is in the older system, too.
+    let newer = world.versions[0].setups.clone();
+    world.versions[3].setups = newer;
+    let (mut bench, mut app) = open(world);
+    act(&mut bench, &mut app, Action::Select(3));
+    assert_eq!(
+        shown(&app).older.as_deref(),
+        Some("Firefox would become older, and may not open its newer data.")
+    );
+}
+
+#[test]
+fn a_version_that_is_gone_takes_longer_and_can_be_stopped() {
+    let mut world = World::new();
+    world.versions[4].gone = true;
+    let (mut bench, mut app) = open(world);
+    act(&mut bench, &mut app, Action::Select(4));
+    assert_eq!(rows(&app)[4].reach, "takes longer");
+    assert!(
+        shown(&app)
+            .sentence
+            .ends_with("It takes longer, because Doma has to download or build it again.")
+    );
+    let asks = app.0.act(Action::Go);
+    bench.take(asks);
+    bench.quiet(&mut app);
+    assert!(shown(&app).can_stop);
+    act(&mut bench, &mut app, Action::Stop);
+    let now = shown(&app);
+    assert_eq!((now.going, now.visit), (false, None));
+    assert_eq!(app.0.alert(), None);
+}
+
+#[test]
+fn keeping_a_version_puts_it_on_top() {
+    let (mut bench, mut app) = open(World::new());
+    act(&mut bench, &mut app, Action::Back);
+    act(&mut bench, &mut app, Action::KeepVersion);
+    let list = rows(&app);
+    assert_eq!(
+        (list[0].title.as_str(), list[0].reach),
+        ("Back to \"Firefox and printing\"", "current")
+    );
+    assert!(list[0].picked && !list[0].pushed);
+    assert_eq!(shown(&app).visit, None);
+    assert!(shown(&app).when.ends_with(", not pushed"));
+}
+
+#[test]
+fn holding_an_arrow_key_asks_only_about_where_it_ends() {
+    let (mut bench, mut app) = open(World::new());
+    bench.calls.clear();
+    for at in 1..6 {
+        let asks = app.0.act(Action::Select(at));
+        bench.take(asks);
+    }
+    assert_eq!(count_of(&bench, |call| matches!(call, Call::Compare(_))), 1);
+    bench.finish(&mut app);
+    assert_eq!(
+        count_of(&bench, |call| matches!(call, Call::Compare(_))),
+        2,
+        "the first and the last"
+    );
+    assert!(shown(&app).sentence.contains("restart"));
+}
+
+#[test]
+fn a_late_answer_belongs_to_its_own_version() {
+    let (mut bench, mut app) = open(World::new());
+    let asks = app.0.act(Action::Select(1));
+    bench.take(asks);
+    let asks = app.0.act(Action::Select(3));
+    bench.take(asks);
+    let at = bench
+        .held
+        .iter()
+        .position(|(_, call)| matches!(call, Call::Compare(_)))
+        .expect("asked");
+    bench.answer(at, &mut app);
+    let now = shown(&app);
+    assert_eq!(
+        (now.title.as_str(), now.sentence.as_str()),
+        ("Plain blue wallpaper", ""),
+        "nothing, rather than another version's"
+    );
+    bench.finish(&mut app);
+    assert!(shown(&app).sentence.contains("older system"));
+}
+
+#[test]
+fn a_new_change_is_part_of_the_way() {
+    let (mut bench, mut app) = open(World::new());
+    act(&mut bench, &mut app, Action::Select(1));
+    assert_eq!(shown(&app).sentence, "Going there turns night light off.");
+    bench
+        .world
+        .edit_all(|setup| setup.software.apps.push("gimp".into()));
+    bench.finish(&mut app);
+    assert_eq!(
+        shown(&app).sentence,
+        "Going there removes GIMP and turns night light off."
+    );
+}
+
+#[test]
+fn the_diff_belongs_to_the_version_and_stays_open() {
+    let (mut bench, mut app) = open(World::new());
+    act(&mut bench, &mut app, Action::Select(1));
+    act(&mut bench, &mut app, Action::ShowDiff);
+    act(&mut bench, &mut app, Action::Select(3));
+    let diff = app.0.diff_shown(&noon()).expect("open");
+    assert_eq!(diff.footer, "“Firefox and printing”, Monday 18:40");
+    assert_eq!(diff.files[0].path, "doma.toml");
+    act(&mut bench, &mut app, Action::Close(Window::Diff));
+    assert_eq!(app.0.windows(), [Window::Main]);
+}
+
+#[test]
+fn a_broken_version_says_why() {
+    let mut world = World::new();
+    let any = Call::Compare(String::new());
+    world.refuse.push((
+        any,
+        Failure::new(
+            Code::InvalidProfile,
+            "doma.toml:7: unknown key.\ndoma.toml:9: too long.",
+        ),
+    ));
+    let (mut bench, mut app) = open(world);
+    act(&mut bench, &mut app, Action::Select(2));
+    let now = shown(&app);
+    assert_eq!(
+        now.sentence,
+        "doma.toml:7: unknown key.\ndoma.toml:9: too long."
+    );
+    assert!(!now.can_go);
+}
+
+#[test]
+fn going_nowhere_is_explained() {
+    let mut world = World::new();
+    world.refuse.push((
+        Call::Visit(String::new()),
+        Failure::new(Code::Busy, "A build is still running."),
+    ));
+    let (mut bench, mut app) = open(world);
+    act(&mut bench, &mut app, Action::Back);
+    let alert = app.0.alert().expect("bad news");
+    assert_eq!(
+        (alert.title.as_str(), alert.text.as_str()),
+        ("Go to this version", "A build is still running.")
+    );
+    assert!(shown(&app).can_go_back, "and nothing is stuck");
+}
+
+#[test]
+fn it_survives_a_service_that_vanishes() {
+    let (mut bench, mut app) = open(World::new());
+    let asks = app.0.act(Action::Back);
+    bench.take(asks);
+    bench.held.clear();
+    bench.say(Signal::Gone, &mut app);
+    let now = shown(&app);
+    assert_eq!(
+        now.notice.as_deref(),
+        Some("Doma can't reach your profile right now.")
+    );
+    assert!(!now.going && !now.can_go_back && !now.can_go);
+    assert_eq!(app.0.len(), 6, "the list stays");
+    assert!(bench.held.is_empty(), "it doesn't keep knocking");
+    bench.say(Signal::Here, &mut app);
+    bench.finish(&mut app);
+    assert_eq!((shown(&app).notice, shown(&app).can_go_back), (None, true));
+}
+
+#[test]
+fn a_profile_without_versions_says_so() {
+    let mut world = World::new();
+    let any = Call::Versions;
+    world
+        .refuse
+        .push((any, Failure::new(Code::Unavailable, "x")));
+    let (mut bench, mut app) = open(world);
+    let asks = app.0.hear(Heard::Signal(Signal::Here));
+    bench.take(asks);
+    let at = bench
+        .held
+        .iter()
+        .position(|(_, call)| *call == Call::Versions)
+        .expect("asked again");
+    let (ticket, _) = bench.held.remove(at);
+    bench.reply(ticket, Ok(Reply::Versions(Vec::new())), &mut app);
+    let now = shown(&app);
+    assert_eq!(
+        now.empty,
+        "There is no version yet. Your first commit makes one."
+    );
+    assert_eq!(now.title, "");
+    assert!(!now.can_go && !now.can_show_diff);
+    // Nothing falls over with an empty list.
+    for action in [
+        Action::Select(3),
+        Action::Back,
+        Action::Forward,
+        Action::Go,
+        Action::ShowDiff,
+    ] {
+        assert_eq!(app.0.act(action), Vec::new());
+    }
+}
+
+#[test]
+fn it_comes_back_as_it_was() {
+    let (mut bench, mut app) = open(World::studio());
+    act(&mut bench, &mut app, Action::Select(2));
+    act(&mut bench, &mut app, Action::ShowDiff);
+    let saved = serde_json::to_value(app.0.saved()).expect("JSON");
+    let (timeline, asks) = Timeline::start(serde_json::from_value(saved).expect("the same"));
+    let mut again = App(timeline);
+    bench.run(asks, &mut again);
+    assert_eq!(shown(&again), shown(&app));
+    assert_eq!(again.0.diff_shown(&noon()), app.0.diff_shown(&noon()));
+}
+
+#[test]
+fn versions_with_the_same_message_arent_confused() {
+    let mut world = World::new();
+    for made in &mut world.versions {
+        made.version.message = "Changes".into();
+    }
+    world.pushed -= 2;
+    let (_, app) = open(world);
+    let pushed: Vec<bool> = rows(&app).iter().map(|row| row.pushed).collect();
+    assert_eq!(pushed, [false, false, true, true, true, true]);
+}

@@ -11,6 +11,15 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-bus.workspace = true
+doma-profile.workspace = true
+doma-tray = { path = "../tray" }
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+doma-tray = { path = "../tray", features = ["fake"] }
 
 [[bin]]
 name = "doma-history"
