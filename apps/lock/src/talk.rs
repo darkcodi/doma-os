@@ -21,7 +21,7 @@ pub enum Say {
         #[serde(default)]
         wrong: bool,
     },
-    /// The right person. Counts only if the program then ends with 0, see [`crate::checker`].
+    /// The right person. Counts only if the program then ends with 0, see `doma_lock::checker`.
     Granted,
     /// The wrong password, or an account that may not sign in.
     Denied,

@@ -1,6 +1,6 @@
 //! The lock screen: a [`Card`] in front of a session that is out of sight.
 
-use crate::card::{Attempt, Card, Do as Next, Note, wrong};
+use crate::card::{Attempt, Card, Do as Next, Edit};
 use crate::layouts::Layouts;
 use crate::person::Person;
 use crate::secret::Secret;
@@ -25,7 +25,6 @@ pub struct Lock {
     /// What this computer is called, if anybody knows.
     pub computer: Option<String>,
     pub layouts: Layouts,
-    pub caps_lock: bool,
     asleep: bool,
 }
 
@@ -36,13 +35,12 @@ impl Lock {
             person,
             computer,
             layouts,
-            caps_lock: false,
             asleep: false,
         }
     }
 
-    pub fn typing(&mut self, text: Secret) {
-        self.card.typing(text);
+    pub fn edit(&mut self, edit: Edit) {
+        self.card.edit(edit);
     }
 
     pub fn submit(&mut self) -> Vec<Do> {
@@ -99,14 +97,10 @@ impl Lock {
     }
 }
 
-/// When the compositor turns the lock screen away, which it does if another one is there already.
-pub fn turned_away() -> Option<Note> {
-    wrong("Another lock screen is there already.")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::wrong;
 
     fn lock() -> Lock {
         Lock::new(
@@ -117,7 +111,7 @@ mod tests {
     }
 
     fn begun(lock: &mut Lock, password: &str) -> Attempt {
-        lock.typing(Secret::new(password));
+        lock.card.typing(Secret::new(password));
         match lock.submit()[..] {
             [Do::Begin(attempt)] => attempt,
             ref other => panic!("{other:?}"),
@@ -145,7 +139,7 @@ mod tests {
     #[test]
     fn half_a_password_doesnt_wait_for_the_next_person() {
         let mut lock = lock();
-        lock.typing(Secret::new("amb"));
+        lock.card.typing(Secret::new("amb"));
         lock.falls_asleep();
         assert!(lock.card.typed().is_empty());
         // Keys that the keyboard still sends on the way down.

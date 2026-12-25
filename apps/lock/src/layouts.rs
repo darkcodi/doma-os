@@ -39,30 +39,26 @@ impl Layouts {
         self.names.len() > 1
     }
 
-    pub fn current(&self) -> usize {
-        self.current
-    }
-
     pub fn current_name(&self) -> &str {
         &self.names[self.current]
     }
 
     /// The keyboard says which one is in use. A number that isn't in the list changes nothing.
-    pub fn is_now(&mut self, index: usize) -> bool {
-        let new = index < self.names.len() && index != self.current;
-        if new {
-            self.current = index;
+    pub fn using(&self, index: u32) -> Layouts {
+        let index = index as usize;
+        Layouts {
+            names: self.names.clone(),
+            current: if index < self.names.len() {
+                index
+            } else {
+                self.current
+            },
         }
-        new
     }
 
-    /// New ones from the profile. The one in use stays, if it is still there.
-    pub fn replace(&mut self, setting: &str) {
-        let mut new = Layouts::new(setting);
-        if let Some(same) = new.names.iter().position(|n| n == self.current_name()) {
-            new.current = same;
-        }
-        *self = new;
+    /// The one after the one in use, and after the last one the first.
+    pub fn next(&self) -> u32 {
+        ((self.current + 1) % self.names.len()) as u32
     }
 }
 
@@ -150,20 +146,17 @@ mod tests {
 
     #[test]
     fn a_layout_that_isnt_there_changes_nothing() {
-        let mut layouts = Layouts::new("us,de");
-        assert!(layouts.is_now(1));
-        assert!(!layouts.is_now(1));
-        assert!(!layouts.is_now(7));
-        assert_eq!(layouts.current_name(), "German");
+        let layouts = Layouts::new("us,de");
+        assert_eq!(layouts.current_name(), "English (US)");
+        assert_eq!(layouts.using(1).current_name(), "German");
+        assert_eq!(layouts.using(1).using(7).current_name(), "German");
     }
 
     #[test]
-    fn new_layouts_keep_the_one_in_use() {
-        let mut layouts = Layouts::new("us,de");
-        layouts.is_now(1);
-        layouts.replace("fr,us,de");
-        assert_eq!(layouts.current(), 2);
-        layouts.replace("gr");
-        assert_eq!(layouts.current_name(), "Greek");
+    fn after_the_last_one_comes_the_first() {
+        let layouts = Layouts::new("us,de,fr");
+        assert_eq!(layouts.next(), 1);
+        assert_eq!(layouts.using(2).next(), 0);
+        assert_eq!(Layouts::new("us").next(), 0);
     }
 }

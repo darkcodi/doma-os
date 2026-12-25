@@ -63,7 +63,7 @@ impl Screen {
     }
 
     fn enter(&mut self, password: &str) {
-        self.lock.typing(Secret::new(password));
+        self.lock.card.typing(Secret::new(password));
         let next = self.lock.submit();
         self.follow(next);
     }

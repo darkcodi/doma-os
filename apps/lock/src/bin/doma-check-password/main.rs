@@ -8,11 +8,18 @@
 //! except to try passwords, which `su` offers as well.
 
 mod pam;
+// These two files and not the whole library, which would bring a toolkit into the one process that has to stay small.
+#[path = "../../secret.rs"]
+#[allow(dead_code, reason = "the library uses the rest")]
+mod secret;
+#[path = "../../talk.rs"]
+#[allow(dead_code, reason = "the library uses the rest")]
+mod talk;
 
-use doma_lock::secret::Secret;
-use doma_lock::talk::{Answer, LONGEST_LINE, Say};
+use secret::Secret;
 use std::io::{BufRead, Read, Write};
 use std::process::ExitCode;
+use talk::{Answer, LONGEST_LINE, Say};
 
 /// The PAM service. NixOS sets it up as `security.pam.services.doma-lock`.
 const SERVICE: &str = "doma-lock";

@@ -24,6 +24,8 @@ pub const CAPS_LOCK: &str = "Caps Lock is on";
 
 /// Questions and messages come from other programs. Longer ones are cut.
 const LONGEST: usize = 300;
+/// PAM takes no more, and a book on the keyboard shouldn't fill the memory.
+const LONGEST_ANSWER: usize = 1024;
 
 /// One try to get in. A number is never used twice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -40,6 +42,14 @@ pub enum Do {
     Stop(Attempt),
     /// The right person. Said once.
     Granted,
+}
+
+/// What a key does to the text in the field. The cursor is always at the end: nobody corrects dots in the middle.
+#[derive(Debug, PartialEq)]
+pub enum Edit {
+    Insert(Secret),
+    Backspace,
+    Clear,
 }
 
 /// The line below the field.
@@ -135,15 +145,29 @@ impl Card {
         (self.state == State::Waiting).then_some(self.turn)
     }
 
-    /// The field has a new text.
-    pub fn typing(&mut self, text: Secret) {
+    /// Something was typed in the field.
+    pub fn edit(&mut self, edit: Edit) {
         if self.is_busy() {
             return;
         }
-        if !text.is_empty() && self.state == State::Ready {
-            self.note = None;
+        match edit {
+            Edit::Insert(text) => {
+                if !text.is_empty() && self.state == State::Ready {
+                    self.note = None;
+                }
+                if self.typed.len() + text.len() <= LONGEST_ANSWER {
+                    self.typed.push(text.expose());
+                }
+            }
+            Edit::Backspace => self.typed.pop(),
+            Edit::Clear => self.typed = Secret::default(),
         }
-        self.typed = text;
+    }
+
+    /// The whole text of the field, for tests.
+    pub fn typing(&mut self, text: Secret) {
+        self.edit(Edit::Clear);
+        self.edit(Edit::Insert(text));
     }
 
     /// `Return`, or the button.
@@ -501,6 +525,19 @@ mod tests {
             card.hear(attempt, ask("", true)),
             [Do::Answer(attempt, Secret::new("amber"))]
         );
+    }
+
+    #[test]
+    fn a_book_on_the_keyboard_is_no_password() {
+        let mut card = Card::default();
+        for _ in 0..5_000 {
+            card.edit(Edit::Insert(Secret::new("a")));
+        }
+        assert_eq!(card.typed().len(), LONGEST_ANSWER);
+        card.edit(Edit::Backspace);
+        assert_eq!(card.typed().len(), LONGEST_ANSWER - 1);
+        card.edit(Edit::Clear);
+        assert!(card.typed().is_empty());
     }
 
     #[test]

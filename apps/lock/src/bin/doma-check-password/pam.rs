@@ -3,8 +3,8 @@
 //! Declared by hand instead of through a crate. They haven't changed in twenty years, and the crates that wrap them need PAM's
 //! headers at build time.
 
-use doma_lock::secret::Secret;
-use doma_lock::talk::Say;
+use crate::secret::Secret;
+use crate::talk::Say;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::ptr;

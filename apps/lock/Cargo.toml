@@ -11,6 +11,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-desktop.workspace = true
+doma-look.workspace = true
+doma-platform.workspace = true
+doma-profile.workspace = true
+doma-toolkit.workspace = true
+image.workspace = true
 jiff.workspace = true
 libc.workspace = true
 rustix.workspace = true
@@ -18,10 +24,13 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 tracing.workspace = true
+zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["async-await-macro", "std"] }
 tempfile.workspace = true
+tokio.workspace = true
 
 [[bin]]
 name = "doma-lock"

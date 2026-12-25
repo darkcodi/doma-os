@@ -7,6 +7,8 @@
 //! nothing in it can stop the greeter: it then shows less.
 
 use crate::person::{Account, Person, System};
+use crate::wallpaper::Wallpaper;
+use doma_profile::Fit;
 use rustix::fs::{FileType, Mode, OFlags};
 use serde::Deserialize;
 use std::io::Read;
@@ -21,8 +23,7 @@ pub struct Known {
     pub users: Vec<User>,
     /// The name of a file in the same folder.
     pub wallpaper: Option<String>,
-    /// `fill`, `fit`, `center`… as in the profile.
-    pub fit: Option<String>,
+    pub fit: Fit,
     /// As the setting `system.keyboard`, such as `us,de`.
     pub keyboard: Option<String>,
 }
@@ -54,8 +55,25 @@ impl Known {
             .unwrap_or_default()
     }
 
+    /// What to draw behind everything.
+    pub fn picture(&self, folder: &Path) -> Wallpaper {
+        Wallpaper {
+            file: self.wallpaper(folder),
+            fit: self.fit,
+        }
+    }
+
+    /// The full name that Doma has for an account.
+    pub fn name_of(&self, account: &str) -> Option<&str> {
+        let user = self.users.iter().find(|user| user.name == account)?;
+        user.full_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+    }
+
     /// The picture, if the name stays in the folder and is that of a file.
-    pub fn wallpaper(&self, folder: &Path) -> Option<PathBuf> {
+    fn wallpaper(&self, folder: &Path) -> Option<PathBuf> {
         let name = self.wallpaper.as_deref()?;
         if name.is_empty() || name.contains('/') || name == ".." {
             return None;
@@ -85,14 +103,9 @@ impl Known {
         });
         accounts
             .iter()
-            .map(|account| {
-                let user = self.users.iter().find(|user| user.name == account.account);
-                match user.and_then(|user| user.full_name.as_deref()) {
-                    Some(name) if !name.trim().is_empty() => {
-                        Person::new(&account.account, Some(name))
-                    }
-                    _ => account.person(),
-                }
+            .map(|account| match self.name_of(&account.account) {
+                Some(name) => Person::new(&account.account, Some(name)),
+                None => account.person(),
             })
             .collect()
     }

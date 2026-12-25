@@ -1,0 +1,288 @@
+//! The lock screen as somebody in front of it sees it: keys, clicks and words. Its checker is `fake-checker`.
+
+use doma_lock::app::{INFO, LockScreen, Msg, Start};
+use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
+use doma_lock::layouts::Layouts;
+use doma_lock::person::Person;
+use doma_lock::sleep::Sleep;
+use doma_lock::wallpaper::Wallpaper;
+use doma_toolkit::{Harness, Sender};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+const WINDOW: &str = "lock@HEADLESS-1";
+
+struct Screen {
+    app: Harness<LockScreen>,
+    /// For what comes from outside, such as sleep.
+    sender: Rc<RefCell<Option<Sender<Msg>>>>,
+}
+
+impl Screen {
+    fn with(keyboard: &'static str, checker: Result<PathBuf, String>) -> Screen {
+        let sender = Rc::new(RefCell::new(None));
+        let give = sender.clone();
+        let app = Harness::new(INFO, move |_, cx| {
+            *give.borrow_mut() = Some(cx.sender());
+            let start = Start {
+                person: Person::new("ana", Some("Ana")),
+                computer: Some("desktop".into()),
+                layouts: Layouts::new(keyboard),
+                wallpaper: Wallpaper::default(),
+                checker: checker.clone(),
+                hears_sleep: false,
+            };
+            LockScreen::start(start, cx)
+        });
+        let mut screen = Screen { app, sender };
+        screen.app.set_displays(&["HEADLESS-1"]);
+        screen.app.resize(WINDOW, 1440.0, 900.0);
+        screen
+    }
+
+    fn new() -> Screen {
+        Screen::with("us", Ok(fake()))
+    }
+
+    fn enter(&mut self, password: &str) {
+        self.app.type_text(password);
+        self.app.press("Return");
+    }
+
+    fn message(&mut self) -> String {
+        if self.app.has("lock.message") {
+            self.app.node("lock.message").name
+        } else {
+            String::new()
+        }
+    }
+
+    fn until(&mut self, message: &str) {
+        let what = format!("the message \"{message}\"");
+        self.app.wait_until(&what, |app| {
+            app.has("lock.message") && app.node("lock.message").name == message
+        });
+    }
+
+    fn send(&mut self, message: Msg) {
+        self.sender.borrow().as_ref().unwrap().send(message);
+        self.app.settle();
+    }
+
+    fn is_open(&self) -> bool {
+        self.app.windows().is_empty()
+    }
+}
+
+fn fake() -> PathBuf {
+    let test = std::env::current_exe().unwrap();
+    let mut folders = test.ancestors();
+    folders
+        .find_map(|folder| Some(folder.join("examples/fake-checker")).filter(|path| path.exists()))
+        .expect("the example fake-checker is built")
+}
+
+#[test]
+fn typing_and_return_is_all_it_takes() {
+    let mut screen = Screen::new();
+    assert_eq!(screen.app.node("lock.who").name, "Ana on desktop");
+    assert_eq!(screen.app.node("lock.clock").name, "14:05");
+    assert_eq!(screen.app.node("lock.date").name, "Thursday, 24 December");
+    assert!(screen.app.node("lock.password").focused);
+    screen.enter("amber");
+    assert_eq!(screen.message(), CHECKING);
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+}
+
+#[test]
+fn a_wrong_password_leaves_it_locked_and_the_field_ready() {
+    let mut screen = Screen::new();
+    screen.app.type_text("late");
+    screen.app.click("lock.unlock");
+    assert!(screen.app.node("lock.password").disabled);
+    screen.until(WRONG);
+    assert!(!screen.is_open());
+    assert_eq!(
+        screen.app.node("lock.message").value.as_deref(),
+        Some("wrong")
+    );
+    let field = screen.app.node("lock.password");
+    assert!(field.focused && !field.disabled, "typing goes on at once");
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+}
+
+/// Neither the tree nor the saved state may hold it. Both leave the program.
+#[test]
+fn a_password_is_nowhere_to_be_read() {
+    let mut screen = Screen::new();
+    screen.app.type_text("hunter2");
+    let tree = serde_json::to_string(&screen.app.tree()).unwrap();
+    assert!(!tree.contains("hunter2") && tree.contains("password-input"));
+    assert_eq!(screen.app.node("lock.password").value, None);
+    let saved = screen.app.saved().to_string();
+    assert!(!saved.contains("hunter2"), "{saved}");
+}
+
+/// The clipboard belongs to the session, and whoever stands here may not.
+#[test]
+fn the_clipboard_stays_out_of_reach() {
+    let mut screen = Screen::with("us", Ok(fake()));
+    screen.app.clipboard().push_str("code");
+    for keys in ["Ctrl+V", "Shift+Insert", "Menu", "Ctrl+C", "Ctrl+A"] {
+        screen.app.press(keys);
+        assert!(screen.app.open_menu().is_empty(), "{keys}");
+    }
+    assert_eq!(*screen.app.clipboard(), "code");
+    screen.enter("ember");
+    screen.until(WRONG);
+}
+
+#[test]
+fn a_second_question_shows_what_is_typed() {
+    let mut screen = Screen::new();
+    screen.enter("code");
+    screen.app.wait_until("the question", |app| {
+        app.node("lock.password").name == "Verification code"
+    });
+    screen.app.type_text("123");
+    assert_eq!(
+        screen.app.node("lock.password").value.as_deref(),
+        Some("123")
+    );
+    screen.app.press("Escape");
+    assert_eq!(screen.app.node("lock.password").name, "Password");
+    assert_eq!(screen.app.node("lock.password").value, None);
+    assert!(!screen.is_open());
+}
+
+#[test]
+fn a_checker_that_never_answers_doesnt_keep_the_owner_out() {
+    let mut screen = Screen::new();
+    screen.enter("never");
+    screen.app.pass(Duration::from_secs(61));
+    assert_eq!(screen.message(), TOO_LONG);
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+}
+
+#[test]
+fn a_missing_checker_says_so() {
+    let mut screen = Screen::with("us", Err("There is no checker.".into()));
+    screen.enter("amber");
+    assert_eq!(screen.message(), "There is no checker.");
+    assert!(!screen.is_open());
+}
+
+#[test]
+fn sleep_empties_the_field_and_waking_up_shows_the_right_time() {
+    let mut screen = Screen::new();
+    screen.enter("late");
+    screen.send(Msg::Sleep(Sleep::Coming));
+    assert_eq!(screen.message(), "");
+    screen.send(Msg::Sleep(Sleep::Over));
+    assert!(!screen.is_open());
+    assert!(screen.app.node("lock.password").focused);
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+}
+
+#[test]
+fn the_clock_goes_on_and_nothing_else_wakes_up() {
+    let mut screen = Screen::new();
+    // The wallpaper comes from a thread of its own.
+    screen.app.wait_until("the wallpaper", |app| {
+        let blue = |picture: doma_toolkit::Picture| picture.pixels[0] != [0x46, 0x70, 0x8f, 255];
+        blue(app.picture_of(WINDOW))
+    });
+    let before = screen.app.counts();
+    screen.app.pass(Duration::from_secs(59));
+    assert_eq!(screen.app.counts().frames, before.frames);
+    screen.app.pass(Duration::from_secs(2));
+    assert_eq!(screen.app.node("lock.clock").name, "14:06");
+    assert_eq!(screen.app.counts().frames, before.frames + 1);
+    assert_eq!(screen.app.repaint(WINDOW).1, 0);
+}
+
+#[test]
+fn every_display_is_covered() {
+    let mut screen = Screen::new();
+    screen.app.set_displays(&["HEADLESS-1", "HEADLESS-2"]);
+    assert_eq!(screen.app.windows().len(), 2);
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+}
+
+#[test]
+fn caps_lock_and_the_layout_show_as_soon_as_they_change() {
+    let mut screen = Screen::with("us,de", Ok(fake()));
+    assert!(!screen.app.has("lock.caps-lock"));
+    screen.app.set_keyboard(true, 1);
+    assert_eq!(screen.app.node("lock.caps-lock").name, "Caps Lock is on");
+    assert_eq!(screen.app.node("lock.keyboard").name, "German");
+    screen.app.set_keyboard(false, 0);
+    assert!(!screen.app.has("lock.caps-lock"));
+}
+
+#[test]
+fn the_layout_button_goes_on_to_the_next_one() {
+    assert!(
+        !Screen::new().app.has("lock.keyboard"),
+        "with one there is no choice"
+    );
+    let mut screen = Screen::with("us,de", Ok(fake()));
+    let told = |screen: &Screen| serde_json::to_string(&screen.app.told_desktop).unwrap();
+    assert_eq!(screen.app.node("lock.keyboard").name, "English (US)");
+    screen.app.click("lock.keyboard");
+    assert!(told(&screen).ends_with(r#"{"type":"set-layout","layout":1}]"#));
+    screen.app.set_keyboard(false, 1);
+    assert_eq!(screen.app.node("lock.keyboard").name, "German");
+    screen.app.click("lock.keyboard");
+    assert!(told(&screen).ends_with(r#"{"type":"set-layout","layout":0}]"#));
+    // Typing goes on in the field, without a click.
+    assert!(screen.app.node("lock.password").focused);
+}
+
+/// Pictures to look at: `DOMA_PICTURES=folder cargo test -p doma-lock --test screen pictures`.
+#[test]
+fn pictures() {
+    let Some(folder) = std::env::var_os("DOMA_PICTURES").map(PathBuf::from) else {
+        return;
+    };
+    let mut screen = Screen::with("us,de", Ok(fake()));
+    let drawn =
+        |app: &mut Harness<LockScreen>| app.picture_of(WINDOW).pixels[0] != [0x46, 0x70, 0x8f, 255];
+    screen.app.wait_until("the wallpaper", drawn);
+    let save = |screen: &mut Screen, name: &str| {
+        let path = folder.join(format!("lock-{name}.png"));
+        screen.app.save_picture(path).unwrap();
+    };
+    save(&mut screen, "empty");
+    screen.app.type_text("late");
+    screen.app.set_keyboard(true, 1);
+    save(&mut screen, "typed");
+    screen.app.press("Return");
+    save(&mut screen, "checking");
+    screen.until(WRONG);
+    save(&mut screen, "wrong");
+    screen.enter("reason");
+    screen.until("The account is locked for 10 minutes.");
+    screen.enter("code");
+    screen.app.wait_until("the question", |app| {
+        app.node("lock.password").name == "Verification code"
+    });
+    screen.app.type_text("123");
+    save(&mut screen, "code");
+}
