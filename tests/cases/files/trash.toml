@@ -1,0 +1,64 @@
+# docs/DESIGN.md, "Files": nothing is lost by deleting it.
+schema = 1
+title = "A deleted folder comes back from the Trash, still kept"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "files", name = "Music" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "files.move-to-trash" }
+
+[[step]]
+do = "file"
+path = "~/Music"
+exists = false
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { window = "files", name = "Music" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "files.menu.file" }
+
+[[step]]
+do = "click"
+target = { id = "files.trash" }
+
+[[step]]
+do = "wait"
+target = { id = "trash.item.0" }
+until = { name = "Music" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "trash.item.0" }
+
+[[step]]
+do = "click"
+target = { id = "trash.put-back" }
+
+[[expect]]
+do = "file"
+path = "~/Music"
+exists = true
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "keep.folders"
+contains = "~/Music"
+timeout-ms = 10000
