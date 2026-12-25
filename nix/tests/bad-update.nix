@@ -57,6 +57,7 @@ in
           nodes.newer.system.build.toplevel
         ];
       };
+    # These two are only versions for the disk of `machine`, so nobody has to make disks for them.
     bad =
       { lib, ... }:
       {
@@ -64,14 +65,20 @@ in
           computer
           bad
         ];
+        virtualisation.qemu.drives = lib.mkForce [ ];
         # Three starts of a minute and a half each prove nothing more than three short ones.
         systemd.services.doma-greeter-ready.serviceConfig.TimeoutStartSec = lib.mkForce 15;
       };
-    newer.imports = [
-      computer
-      good
-      { environment.etc."newer".text = "yes"; }
-    ];
+    newer =
+      { lib, ... }:
+      {
+        imports = [
+          computer
+          good
+        ];
+        virtualisation.qemu.drives = lib.mkForce [ ];
+        environment.etc."newer".text = "yes";
+      };
   };
 
   testScript =
@@ -123,7 +130,8 @@ in
 
 
       def restart_and_connect() -> None:
-          machine.execute("systemctl --no-block reboot")
+          # Without waiting for an answer: the shell may be gone before it can give one.
+          machine.execute("systemctl --no-block reboot", check_return=False, check_output=False)
           machine.connected = False
           machine.connect()
 
