@@ -104,7 +104,6 @@ impl Bus {
             .receive_owner_changed()
             .await
             .map_err(fault)?;
-        let mut gone = false;
         loop {
             let news = tokio::select! {
                 // The end of a program comes after its last words.
@@ -115,17 +114,9 @@ impl Bus {
                     Ok(Ok(job)) => News::Job(job),
                     _ => continue,
                 },
-                Some(owner) = owner.next() => match (owner.is_some(), gone) {
-                    (false, _) => {
-                        gone = true;
-                        News::Gone
-                    }
-                    (true, true) => {
-                        gone = false;
-                        News::Back
-                    }
-                    // It was started by our own question.
-                    (true, false) => continue,
+                Some(owner) = owner.next() => match owner {
+                    Some(_) => News::Back,
+                    None => News::Gone,
                 },
                 else => return Ok(()),
             };
@@ -584,6 +575,34 @@ mod tests {
             assert_eq!(refused.kind, FaultKind::Failed);
             let nowhere = Bus::at("unix:path=/nonexistent/bus");
             assert_eq!(nowhere.status().await, Err(Fault::gone()));
+        };
+        tokio::time::timeout(DEADLINE, test).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn hears_of_a_service_that_somebody_else_starts() {
+        let test = async {
+            let fake = Fake::new();
+            // The service can come before anybody listens. Each round gives the listener some more time.
+            for round in 1.. {
+                let private = Private::start();
+                let bus = Bus::at(&private.address);
+                let (sender, mut heard) = tokio::sync::mpsc::unbounded_channel();
+                let sender = Mutex::new(sender);
+                let watch = tokio::spawn(bus.watch(Sender::new(move |news| {
+                    let _ = sender.lock().unwrap().send(news);
+                })));
+                for _ in 0..round {
+                    assert_eq!(bus.setup().await, Err(Fault::gone()));
+                }
+                let _services = serve(&private.address, &fake).await;
+                let news = tokio::time::timeout(Duration::from_millis(300), heard.recv()).await;
+                watch.abort();
+                if let Ok(news) = news {
+                    assert_eq!(news, Some(News::Back));
+                    return;
+                }
+            }
         };
         tokio::time::timeout(DEADLINE, test).await.unwrap();
     }

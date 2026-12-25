@@ -8,7 +8,7 @@ use doma_bus::types::{
     Access, Applied, Asking, Cleared, Computer, GitKey, GitState, Pushed, Repository, Status,
     Version,
 };
-use doma_profile::{Activation, Change, Profile, Setup};
+use doma_profile::{Activation, Change, Computers, Profile, Setup};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -213,6 +213,11 @@ impl Fake {
         self.tell(News::Gone);
     }
 
+    /// It isn't there, and wasn't before either, so nobody says so.
+    pub fn world_is_gone(&self) {
+        self.world().gone = true;
+    }
+
     pub fn come_back(&self) {
         self.world().gone = false;
         self.tell(News::Back);
@@ -319,8 +324,10 @@ impl Service for Fake {
                 activation: Activation::Immediate,
                 files: Vec::new(),
             };
+            let mut own = in_own_file(world);
             for change in &changes {
-                let change = copied(change, next.root());
+                let change = for_this_computer(change, &mut own, &world.here);
+                let change = copied(&change, next.root());
                 let edited = next.apply(&change).map_err(said)?;
                 applied.changed |= edited.changed;
                 applied.activation = applied.activation.max(edited.activation);
@@ -450,8 +457,15 @@ impl Service for Fake {
     }
 }
 
-/// The settings in this computer's own file, as the profile service names them.
+/// The settings in which this computer differs, as the profile service names them.
 fn own(world: &World) -> Vec<String> {
+    let mut own = in_own_file(world);
+    let left_out = world.profile.left_out(&world.here);
+    own.extend(left_out.iter().map(|keys| format!("shortcut.{keys}")));
+    own
+}
+
+fn in_own_file(world: &World) -> Vec<String> {
     let file = world
         .profile
         .root()
@@ -472,6 +486,28 @@ fn own(world: &World) -> Vec<String> {
         }
     }
     own
+}
+
+/// The rule of the profile service: what this computer has for itself is changed there, also by a change for all.
+fn for_this_computer(change: &Change, own: &mut Vec<String>, here: &str) -> Change {
+    let mut change = change.clone();
+    let (key, computers, removes) = match &mut change {
+        Change::Set { key, computers, .. } => (key.clone(), computers, false),
+        Change::Unset { key, computers } => (key.clone(), computers, true),
+        Change::SetShortcut {
+            shortcut,
+            computers,
+        } => (format!("shortcut.{}", shortcut.keys), computers, false),
+        Change::RemoveShortcut { keys, computers } => (format!("shortcut.{keys}"), computers, true),
+        _ => return change,
+    };
+    if own.contains(&key) && *computers == Computers::All {
+        *computers = Computers::Only(vec![here.to_owned()]);
+    }
+    if removes {
+        own.retain(|own| *own != key);
+    }
+    change
 }
 
 /// A picture from elsewhere is copied into the profile first.

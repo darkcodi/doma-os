@@ -29,8 +29,18 @@ struct Click {
     changes: Vec<Change>,
     /// Wants to know how it went, and shows a refusal itself.
     tell: Tell,
-    /// The profile service has written it. The first reading that began afterwards has it in it.
-    written_before: Option<u64>,
+    step: Step,
+}
+
+/// How far a click has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// One that was clicked earlier has to be written first.
+    Waiting,
+    /// The profile service is at it.
+    Sent,
+    /// It is written. The reading with this number is the first one that has it in it.
+    Written(u64),
 }
 
 /// Someone looks at an earlier version and wants to change something.
@@ -69,8 +79,12 @@ pub struct Desk {
     setups: Latest,
     setups_asked: u64,
     statuses: Latest,
-    /// Why there is no profile to show, or why the last change didn't work.
-    trouble: Option<Fault>,
+    /// Why there is no profile to show, or why what shows may be out of date. The next good reading ends it.
+    unreachable: Option<Fault>,
+    /// Why the last change didn't work. It stays until the next one, whatever is read in between.
+    refused: Option<Fault>,
+    /// Counts the changes that didn't work, for whoever waits until all are written.
+    refusals: u64,
     keep_first: Option<KeepFirst>,
     watch: Option<Watch>,
 }
@@ -90,7 +104,9 @@ impl Desk {
             setups: Latest::default(),
             setups_asked: 0,
             statuses: Latest::default(),
-            trouble: None,
+            unreachable: None,
+            refused: None,
+            refusals: 0,
             keep_first: None,
             watch: None,
         }
@@ -177,16 +193,22 @@ impl Desk {
 
     /// Why nothing can be shown, or why the last change didn't work.
     pub fn trouble(&self) -> Option<&Fault> {
-        self.trouble.as_ref()
+        self.unreachable.as_ref().or(self.refused.as_ref())
     }
 
+    /// What was said about the last change has been read.
     pub fn dismiss_trouble(&mut self) {
-        self.trouble = None;
+        self.refused = None;
     }
 
     /// Something that was asked for elsewhere didn't work. Shown like a change that didn't.
     pub fn report(&mut self, fault: Fault) {
-        self.trouble = Some(fault);
+        self.refused = Some(fault);
+    }
+
+    /// How many changes didn't work since Settings started.
+    pub fn refusals(&self) -> u64 {
+        self.refusals
     }
 
     /// Stops listening.
@@ -203,18 +225,19 @@ impl Desk {
     pub fn is_busy(&self) -> bool {
         self.clicks
             .iter()
-            .any(|click| click.written_before.is_none())
+            .any(|click| !matches!(click.step, Step::Written(_)))
     }
 
     /// Asks again, after a failure.
     pub fn retry(&mut self, cx: &mut Cx<Msg>) {
-        self.trouble = None;
+        self.unreachable = None;
+        self.refused = None;
         self.read(cx);
     }
 
     /// Changes the profile. Pages do this through [`Cx::apply`].
     pub fn apply(&mut self, changes: Vec<Change>, tell: Tell, cx: &mut Cx<Msg>) {
-        self.trouble = None;
+        self.refused = None;
         if let Some(visiting) = &self.status.visiting {
             self.keep_first = Some(KeepFirst {
                 version: visiting.message.clone(),
@@ -225,16 +248,28 @@ impl Desk {
             return;
         }
         self.clicked += 1;
-        let id = self.clicked;
-        let answer = self.service.apply(changes.clone());
         self.clicks.push(Click {
-            id,
+            id: self.clicked,
             changes,
             tell,
-            written_before: None,
+            step: Step::Waiting,
         });
         self.show();
-        cx.ask(async move { Msg::Applied(id, answer.await) });
+        self.send_next(cx);
+    }
+
+    /// Sends the click whose turn it is, once the one before it is answered. The profile service may write two that arrive
+    /// at the same time in any order, and then the first of two clicks on a switch would win.
+    fn send_next(&mut self, cx: &mut Cx<Msg>) {
+        if self.clicks.iter().any(|click| click.step == Step::Sent) {
+            return;
+        }
+        let next = |click: &&mut Click| click.step == Step::Waiting;
+        if let Some(click) = self.clicks.iter_mut().find(next) {
+            click.step = Step::Sent;
+            let (id, answer) = (click.id, self.service.apply(click.changes.clone()));
+            cx.ask(async move { Msg::Applied(id, answer.await) });
+        }
     }
 
     /// Yes: the visited version becomes the current one, and then the change is made.
@@ -271,18 +306,13 @@ impl Desk {
                         if let Some(own) = own {
                             self.own_confirmed = own;
                         }
-                        self.clicks
-                            .retain(|click| click.written_before.is_none_or(|first| first > asked));
-                        if self
-                            .trouble
-                            .as_ref()
-                            .is_some_and(|t| t.kind == FaultKind::Gone)
-                        {
-                            self.trouble = None;
-                        }
+                        self.clicks.retain(
+                            |click| !matches!(click.step, Step::Written(first) if first <= asked),
+                        );
+                        self.unreachable = None;
                     }
                     // What was read before is still the best there is.
-                    Err(fault) => self.trouble = Some(fault),
+                    Err(fault) => self.unreachable = Some(fault),
                 }
                 self.show();
             }
@@ -298,7 +328,7 @@ impl Desk {
                     // The reading below is the first one that has it.
                     let first = self.setups_asked + 1;
                     if let Some(click) = self.clicks.iter_mut().find(|click| click.id == id) {
-                        click.written_before = Some(first);
+                        click.step = Step::Written(first);
                         if let Some(tell) = click.tell.take() {
                             tell.send(Ok(()));
                         }
@@ -307,13 +337,15 @@ impl Desk {
                         let answer = self.service.build();
                         cx.ask(async move { Msg::Built(answer.await) });
                     }
+                    self.send_next(cx);
                     self.read(cx);
                 }
                 Err(fault) => {
                     let at = self.clicks.iter().position(|click| click.id == id);
                     let tell = at.and_then(|at| self.clicks.remove(at).tell);
-                    self.refused(tell, fault);
+                    self.refuse(tell, fault);
                     self.show();
+                    self.send_next(cx);
                     // It may have been refused because something is different now.
                     self.read(cx);
                 }
@@ -328,7 +360,7 @@ impl Desk {
                         self.apply(first.changes, first.tell, cx);
                         self.read_status(cx);
                     }
-                    Err(fault) => self.refused(first.tell, fault),
+                    Err(fault) => self.refuse(first.tell, fault),
                 }
             }
             // A build that can't start is the tray's to show. It has Retry and Undo.
@@ -343,20 +375,30 @@ impl Desk {
             }
             Msg::News(News::Job(_)) => return false,
             Msg::News(News::Gone) => {
-                self.trouble = Some(Fault::gone());
+                self.unreachable = Some(Fault::gone());
             }
+            // Whoever started it. If it was a question of ours, the answer to that is on its way already.
             Msg::News(News::Back) => {
-                self.trouble = None;
-                self.read(cx);
+                if self.unreachable.is_some() {
+                    self.read(cx);
+                }
+                return false;
             }
         }
         true
     }
 
-    fn refused(&mut self, tell: Tell, fault: Fault) {
+    fn refuse(&mut self, tell: Tell, fault: Fault) {
+        self.refusals += 1;
         match tell {
             Some(tell) => tell.send(Err(fault)),
-            None => self.trouble = Some(fault),
+            // By the time that anybody reads this, the profile can be there again. The change is lost all the same.
+            None if fault.kind == FaultKind::Gone => {
+                self.refused = Some(Fault::new(
+                    "Your last change wasn't saved, because your profile couldn't be reached. Make it again.",
+                ))
+            }
+            None => self.refused = Some(fault),
         }
     }
 
@@ -421,7 +463,14 @@ fn put_own(own: &mut Vec<String>, change: &Change, here: &Computers) {
         }
         Change::Unset { key, computers } if computers == here => own.retain(|k| k != key),
         Change::RemoveShortcut { keys, computers } if computers == here => {
-            own.retain(|k| k.strip_prefix("shortcut.") != Some(keys))
+            let key = format!("shortcut.{keys}");
+            match own.iter().position(|known| *known == key) {
+                Some(at) => {
+                    own.remove(at);
+                }
+                // The others keep it, so this computer is different now.
+                None => own.push(key),
+            }
         }
         _ => {}
     }
@@ -562,9 +611,15 @@ mod tests {
         apply(&mut bench, printing(false));
         apply(&mut bench, printing(true));
         assert!(shown(&bench));
+        bench.settle();
+        // The second one isn't on its way before the first is written, because the profile service may swap them.
+        assert_eq!(bench.fake.sent("apply").len(), 1);
+        assert!(bench.frame.desk().is_busy());
         bench.fake.release("apply");
         bench.settle();
         assert!(shown(&bench));
+        assert_eq!(bench.fake.sent("apply").len(), 2);
+        assert!(!bench.frame.desk().is_busy());
         assert!(bench.fake.file("doma.toml").contains("printing = true"));
     }
 
@@ -637,7 +692,45 @@ mod tests {
         bench.fake.come_back();
         bench.settle();
         assert!(shown(&bench));
+        // It is there again, but the click is lost, and that is said until the next one.
+        let trouble = bench.frame.desk().trouble().unwrap();
+        assert!(trouble.text.contains("wasn't saved"), "{trouble}");
+        bench.fake.tell(News::Changed);
+        bench.settle();
+        assert!(bench.frame.desk().trouble().is_some());
+        apply(&mut bench, printing(false));
+        bench.settle();
+        assert!(!shown(&bench));
         assert!(bench.frame.desk().trouble().is_none());
+    }
+
+    #[test]
+    fn a_click_is_lost_with_a_word_even_if_the_service_is_back_at_once() {
+        let mut bench = ready();
+        bench.fake.fail("apply", Fault::gone());
+        apply(&mut bench, printing(false));
+        bench.settle();
+        assert!(shown(&bench));
+        let trouble = bench.frame.desk().trouble().unwrap();
+        assert!(trouble.text.contains("wasn't saved"), "{trouble}");
+    }
+
+    #[test]
+    fn a_service_that_somebody_else_starts_is_noticed() {
+        let fake = Fake::new();
+        fake.world_is_gone();
+        let mut bench = bench(fake);
+        bench.settle();
+        assert!(bench.frame.desk().trouble().is_some());
+        bench.fake.come_back();
+        bench.settle();
+        assert!(shown(&bench));
+        assert!(bench.frame.desk().trouble().is_none());
+        // One that our own question has started is no news.
+        let asked = bench.fake.sent("setup").len();
+        bench.fake.tell(News::Back);
+        bench.settle();
+        assert_eq!(bench.fake.sent("setup").len(), asked);
     }
 
     #[test]
