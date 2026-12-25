@@ -50,8 +50,8 @@ To see it, run `nix run .#vm`, or [a session without a monitor](../AGENTS.md#see
 | 22. There and back | Passes | | `vm-going-back` |
 | 23. A new desktop under open windows | In part | Files and a terminal with unsent text stayed, there and back, also while locked. History did it only with stand-ins for the systems | `vm-replace` |
 | 24. Nothing at rest | Passes | No frame and no wakeup in a minute with four windows, at 1440 × 900 and 5120 × 2160. The clock's change of minute wasn't seen | `doma test --case session.at-rest` |
-| 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. Only averages were within the budget for certain | |
-| 26. No creep | In part | 200 rounds instead of a thousand, for eight apps. Threads and files stayed level. The compositor grew by up to 1 MiB each time | |
+| 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. The compositor stayed within the budget in every frame: at most 3.9 ms of 4.1. In the slowest 1% of the frames, it and the app together took about 4.6 ms | |
+| 26. No creep | In part | A thousand rounds for each of ten windows. Memory, threads and files of the apps ended where they began. The compositor grew by about 4 MiB in 5,000 rounds, probably from fragmented memory. Welcome, the greeter, the lock screen and the prompt weren't part of it | |
 | 27. A preview sees only what you included | Passes | No recovery key was set up, so an encrypted file was only a rule | |
 | 28. Everything comes along | In part | Files, SSH key and Wi-Fi password arrived. The signed-in app was a plain file, and no radio used the password | |
 | 29. One profile, two computers | Passes | | `vm-two-computers` |
@@ -79,7 +79,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **An official release.** Until there is one, every review says that Doma couldn't check the build.
 - **A real Git host.** Pushing and getting changes used local servers without a sign-in, and updates a made-up internet.
 - **Final images.** With quick compression, an offline one had 2.8 GB. The release build with full compression was never made.
-- **Other people's apps come at their versions.** The review says that Doma can't tell whether that version of nixpkgs is an official one.
+- **Other people's apps come at their versions.** Doma can't check whether that version of nixpkgs comes from NixOS, and the review says so.
 - **Previews:** the clipboard, sound, USB and graphics card weren't tried, and no app can be installed in one.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **Reading the controls of third-party apps,** and screen readers for Doma's own.
