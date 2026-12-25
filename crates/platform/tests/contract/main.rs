@@ -5,6 +5,7 @@
 
 mod bluetooth;
 mod bus;
+mod login;
 mod mock;
 mod network;
 

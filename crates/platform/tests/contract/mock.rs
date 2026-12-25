@@ -382,22 +382,6 @@ impl Mock {
             .insert(name.to_owned(), value);
     }
 
-    /// A property doesn't exist any more.
-    pub async fn drop_value(&self, path: &str, interface: &str, name: &str) {
-        if let Some(object) = self.state().objects.get_mut(path)
-            && let Some(values) = object.get_mut(interface)
-        {
-            values.remove(name);
-        }
-        self.emit(
-            path,
-            PROPERTIES,
-            "PropertiesChanged",
-            &(interface, Values::new(), vec![name]),
-        )
-        .await;
-    }
-
     /// The next request fails with this.
     pub fn fail(&self, name: &str, text: &str) {
         let next = Next::Fail(name.to_owned(), text.to_owned());

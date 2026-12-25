@@ -8,6 +8,7 @@
 //! | --- | --- | --- |
 //! | [`network::Network`] | NetworkManager | [`network::FakeNetwork`] |
 //! | [`bluetooth::Bluetooth`] | BlueZ | [`bluetooth::FakeBluetooth`] |
+//! | [`login::Login`] | logind | [`login::FakeLogin`] |
 //!
 //! They all work alike:
 //!
@@ -29,6 +30,7 @@ mod error;
 pub mod fake;
 mod files;
 mod follow;
+pub mod login;
 mod mirror;
 pub mod network;
 mod text;

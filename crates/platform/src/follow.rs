@@ -249,11 +249,15 @@ async fn run(
             () = again.notified() => follower.read(),
             message = signals.next() => {
                 let Some(message) = message else { break };
-                let mut effect = follower.message(message);
                 // Services often send several changes at once. They make one update.
+                let mut messages = vec![message];
                 while let Some(Some(message)) = signals.next().now_or_never() {
-                    effect = effect.max(follower.message(message));
+                    messages.push(message);
                 }
+                // Each object has a queue of its own. This puts them back in the order in which they were sent.
+                messages.sort_by_key(|message| message.as_ref().ok().map(Message::recv_position));
+                let effects = messages.into_iter().map(|message| follower.message(message));
+                let effect = effects.max().unwrap_or(Effect::Nothing);
                 follower.after(effect);
             }
         }
