@@ -3,6 +3,7 @@
 #   setup.json      the checked profile for one computer
 #   snapshot.json   what the version consists of
 #   hardware.json   the computer's name and hardware settings. Missing for previews and images
+#   flake.lock      every version it uses. The system only passes it on, for the next one
 #   assets/…        files that the setup names, and secrets/ with encrypted passwords
 #
 # The folder is data. Nothing in it is ever run, and its own path never gets into a system: every new wallpaper would
@@ -62,6 +63,7 @@ in
           "setup.json"
           "snapshot.json"
           "hardware.json"
+          "flake.lock"
         ]) copy
         # For a session that starts with the recorded setup.
         // lib.optionalAttrs (setup.appearance ? wallpaper && exists setup.appearance.wallpaper.file) {

@@ -5,10 +5,11 @@
 {
   inputs,
   pkgs,
-  # Doma's modules, its programs, and a module with the settings of the computer.
+  # Doma's modules, a module with the settings of the computer, and Doma's programs: those of the system alone, and all.
   module,
-  package,
   computer,
+  package,
+  desktop,
 }:
 let
   inherit (pkgs) lib;
@@ -36,6 +37,7 @@ let
             pkgs
             lib
             vm
+            desktop
             ;
           doma = package;
         })

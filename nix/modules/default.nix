@@ -21,6 +21,16 @@
   ];
 
   doma.package = lib.mkDefault doma.${pkgs.stdenv.hostPlatform.system};
+  # What a first profile pins its versions with. A system that was made from a folder has the lock file of that one.
+  doma.recorded."flake.lock" = lib.mkDefault (
+    builtins.toFile "flake.lock" (
+      import ../lock.nix {
+        inherit lib;
+        inherit (inputs) self;
+      }
+    )
+  );
+
   # An installed computer has to be able to work out its next version without a network.
   doma.sources = lib.mapAttrsToList (_: input: input.outPath) (removeAttrs inputs [ "self" ]) ++ [
     inputs.self.outPath

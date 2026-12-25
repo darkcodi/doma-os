@@ -32,25 +32,33 @@ let
   readFolder = import ./from-folder.nix { inherit lib; };
   # What the profile service, the activation helper, the preview and the installer evaluate: the systems for a folder with
   # a checked profile as JSON.
-  fromFolder =
-    folder:
+  fromFolder = fromFolderWith [ ];
+  # The same for a Doma build of one's own that brings modules, such as the one that tests go back and forth with.
+  fromFolderWith =
+    modules: folder:
     let
       read = readFolder folder;
       # For something else than a computer that has been set up already.
       other =
         extra:
-        nixosSystem [
-          read.settings
-          extra
-          { nixpkgs.hostPlatform = lib.mkDefault read.platform; }
-        ];
+        nixosSystem (
+          [
+            read.settings
+            extra
+            { nixpkgs.hostPlatform = lib.mkDefault read.platform; }
+          ]
+          ++ modules
+        );
     in
     {
       nixosConfigurations = {
-        doma = nixosSystem [
-          read.settings
-          read.computer
-        ];
+        doma = nixosSystem (
+          [
+            read.settings
+            read.computer
+          ]
+          ++ modules
+        );
         preview = other ./preview.nix;
       }
       // lib.optionalAttrs (builtins.pathExists ./iso/default.nix) { installer = other ./iso; };
@@ -72,11 +80,12 @@ let
       inherit inputs module computer;
       pkgs = pkgsFor.${system};
       package = buildFor.${system}.doma-system;
+      desktop = buildFor.${system}.doma-quick;
     };
 in
 {
   lib = {
-    inherit fromFolder;
+    inherit fromFolder fromFolderWith;
     disk = import ./disk.nix { inherit lib; };
 
     # The test `name` in `nix/tests`, with the setup in a folder instead of the example.
@@ -123,6 +132,11 @@ in
       settings = import ./checks/settings.nix {
         pkgs = pkgsFor.${system};
         inherit nixosSystem fromFolder;
+      };
+      preview = import ./checks/preview.nix {
+        pkgs = pkgsFor.${system};
+        inherit nixosSystem;
+        package = buildFor.${system}.doma-system;
       };
     }
   );

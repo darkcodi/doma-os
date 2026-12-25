@@ -408,6 +408,7 @@ let
         "desktop"
         true
         [
+          "flake.lock"
           "hardware.json"
           "setup.json"
           "snapshot.json"
