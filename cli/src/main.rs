@@ -10,6 +10,7 @@ mod output;
 mod paths;
 mod profile;
 mod screen;
+mod tasks;
 mod testing;
 mod vm;
 mod watch;

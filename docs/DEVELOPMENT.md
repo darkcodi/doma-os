@@ -73,7 +73,7 @@ The agent and its test processes share one sandbox, with [no way to reach the ho
 
 **Sharing the machine.** One limit covers all compilers, linkers and VMs across every task. Interactive reruns go before background checks. Finished dependencies are shared between trusted tasks, writable caches never are.
 
-**Staying in charge.** You can watch any screen live, pause it or take it over. Taking over drops the agent's queued input and refuses new input until you hand the screen back. When a task times out, its processes stop and its temporary state is discarded.
+**Staying in charge.** You can watch any screen live, pause it or take it over. `doma screen list` names those of a task as `TASK:SCREEN`, for `doma screen watch`, `pause` and `take-over`. Taking over drops the agent's queued input and refuses new input until you hand the screen back. When a task times out, its processes stop and its temporary state is discarded.
 
 ## Merging
 

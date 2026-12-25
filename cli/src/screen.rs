@@ -112,7 +112,7 @@ enum Command {
         #[command(flatten)]
         options: builds::Options,
     },
-    /// All screens
+    /// All screens. One in the shell of a task is called TASK:SCREEN out here, and can be watched, paused and taken over
     List,
     /// The variables that a program needs to be on this screen
     Env {
@@ -430,15 +430,32 @@ pub fn open(name: &str) -> Result<LiveScreen> {
         let known = screens.list().unwrap_or_default();
         match known.iter().any(|screen| screen.name == name) {
             true => error.into(),
-            false => Error::not_found(error.to_string()),
+            false => Error::not_found(error.to_string() + &in_tasks(name)),
         }
     })
+}
+
+/// Where else a screen of this name is.
+fn in_tasks(name: &str) -> String {
+    let all = crate::tasks::screens();
+    let names = all.iter().filter_map(|screen| screen["name"].as_str());
+    let same: Vec<&str> = names
+        .filter(|known| crate::tasks::split(known).is_some_and(|(_, screen)| screen == name))
+        .collect();
+    match same.is_empty() {
+        true => String::new(),
+        false => format!(" In a task, there is {}.", same.join(" and ")),
+    }
 }
 
 /// Whoever answers for this screen. With a slash in it, the name is a socket: the one of a test VM, for example.
 pub fn client(name: &str) -> Result<Client> {
     if name.contains('/') {
         return Ok(Client::connect(Path::new(name))?);
+    }
+    if let Some((task, screen)) = crate::tasks::split(name) {
+        let socket = crate::tasks::agent(task, screen)?;
+        return Ok(Client::connect(&socket.path())?);
     }
     Ok(running(name)?.client()?)
 }
@@ -477,7 +494,7 @@ fn remember(name: &str, steps: &[Action]) {
         .filter_map(|step| serde_json::to_string(step).ok())
         .map(|step| step + "\n")
         .collect();
-    if lines.is_empty() || name.contains('/') {
+    if lines.is_empty() || name.contains(['/', ':']) {
         return;
     }
     if let Ok(screen) = open(name) {
@@ -512,6 +529,11 @@ fn fine() -> Said {
 pub fn run(args: Args) -> Result<Said> {
     let act = |screen: &str, action: Action| Ok(json(&step(screen, action)?));
     let owner = |screen: &str, action: Action| -> Result<Said> {
+        if let Some((task, screen)) = crate::tasks::split(screen) {
+            let socket = crate::tasks::owner(task, screen)?;
+            Client::connect(&socket.path())?.step(action)?;
+            return Ok(fine());
+        }
         open(screen)?.owner()?.step(action)?;
         Ok(fine())
     };
@@ -533,7 +555,12 @@ pub fn run(args: Args) -> Result<Said> {
             )?))
         }
         Command::Mcp { options } => crate::mcp::serve(&options),
-        Command::List => Ok(json(&Screens::of_this_user()?.list()?)),
+        Command::List => {
+            let screens = Screens::of_this_user()?.list()?;
+            let mut all: Vec<Value> = screens.iter().map(|screen| json!(screen)).collect();
+            all.extend(crate::tasks::screens());
+            Ok(json(&all))
+        }
         Command::Env { screen } => Ok(json(&json!({"env": open(&screen)?.info.environment}))),
         Command::Run {
             screen,

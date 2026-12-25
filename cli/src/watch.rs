@@ -69,7 +69,17 @@ struct Canvas {
 /// Prints one line for each picture and for each change of who is in charge, until the screen ends or somebody presses
 /// Ctrl+C.
 pub fn watch(name: &str, out: Option<&Path>) -> Result<Said> {
-    let (socket, folder) = places(name, out)?;
+    let task = crate::tasks::split(name);
+    let held = task
+        .map(|(task, screen)| crate::tasks::watch(task, screen))
+        .transpose()?;
+    let (socket, folder) = match (&held, task, out) {
+        (Some(socket), Some(_), Some(out)) => (socket.path(), crate::paths::absolute(out)?),
+        (Some(socket), Some((task, screen)), None) => {
+            (socket.path(), crate::tasks::pictures(task, screen)?)
+        }
+        _ => places(name, out)?,
+    };
     let stream = UnixStream::connect(&socket).map_err(|e| {
         Error::new(
             "unavailable",

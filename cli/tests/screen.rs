@@ -159,6 +159,40 @@ fn whoever_takes_over_keeps_agents_out() {
     computer.doma(&["screen", "resume", "one"]).ok();
 }
 
+/// What an agent has open in the shell of a task. Its folders are elsewhere, and everything in them may be a lie.
+#[test]
+fn the_owner_takes_over_a_screen_in_a_task() {
+    let computer = Computer::with_screens();
+    let info = computer.doma(&["screen", "create", "one"]).ok().json();
+    let owner = Path::new(info["owner-socket"].as_str().unwrap());
+    let here = owner.parent().unwrap();
+    let screens = computer.path("home/.local/state/doma/tasks/wording/room/runtime/doma-screens");
+    fs::create_dir_all(&screens).unwrap();
+    fs::rename(here, screens.join("one")).unwrap();
+    std::os::unix::fs::symlink(screens.join("one"), screens.join("two")).unwrap();
+
+    let list = computer.doma(&["screen", "list"]).ok().json();
+    assert_eq!(
+        list,
+        json!([{"name": "wording:one", "task": "wording", "running": true}])
+    );
+    let lost = computer.doma(&["screen", "take-over", "one"]);
+    assert!(lost.out.contains("there is wording:one"), "{}", lost.out);
+    computer.doma(&["screen", "take-over", "wording:one"]).ok();
+    let agent = computer.doma(&["screen", "press", "wording:one", "Super"]);
+    assert_eq!((agent.exit, agent.error().as_str()), (3, "refused"));
+    computer.doma(&["screen", "hand-back", "wording:one"]).ok();
+    computer
+        .doma(&["screen", "press", "wording:one", "Super"])
+        .ok();
+    // A link could lead to anything of the owner's.
+    let link = computer.doma(&["screen", "take-over", "wording:two"]);
+    assert_ne!(link.exit, 0, "{}", link.out);
+
+    fs::rename(screens.join("one"), here).unwrap();
+    computer.doma(&["screen", "destroy", "one"]).ok();
+}
+
 #[test]
 fn pictures_are_compared_to_the_last_pixel() {
     let computer = Computer::with_screens();
