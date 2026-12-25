@@ -1,0 +1,197 @@
+//! A window without a window: hands the model's requests to the test, which answers when it likes.
+
+use doma_installer_app::engine::*;
+use doma_installer_app::fake;
+use doma_installer_app::model::*;
+
+pub struct Bench {
+    pub model: Model,
+    /// Requests without an answer, the oldest first.
+    pub open: Vec<(Ticket, Ask)>,
+    /// Requests that nobody needs an answer to any more.
+    pub stopped: Vec<(Ticket, Ask)>,
+    pub copied: Vec<String>,
+    pub closed: bool,
+    /// Every request to write, in order.
+    pub orders: Vec<Order>,
+}
+
+#[allow(dead_code)]
+impl Bench {
+    pub fn new() -> Bench {
+        Bench::saved(None)
+    }
+
+    pub fn saved(saved: Option<&serde_json::Value>) -> Bench {
+        let (model, work) = Model::start(saved);
+        let mut bench = Bench {
+            model,
+            open: vec![],
+            stopped: vec![],
+            copied: vec![],
+            closed: false,
+            orders: vec![],
+        };
+        bench.take(work);
+        bench
+    }
+
+    fn take(&mut self, work: Vec<Do>) {
+        for work in work {
+            match work {
+                Do::Ask(ticket, ask) => {
+                    if let Ask::Install(order) = &ask {
+                        self.orders.push((**order).clone());
+                    }
+                    self.open.push((ticket, ask));
+                }
+                Do::Stop(ticket) => {
+                    let at = self.open.iter().position(|(open, _)| *open == ticket);
+                    let at = at.expect("only an open request can be stopped");
+                    self.stopped.push(self.open.remove(at));
+                }
+                Do::Copy(text) => self.copied.push(text),
+                Do::Close => self.closed = true,
+            }
+        }
+    }
+
+    pub fn act(&mut self, act: Act) -> &mut Bench {
+        let work = self.model.act(act);
+        self.take(work);
+        self
+    }
+
+    pub fn hear(&mut self, news: News) -> &mut Bench {
+        let work = self.model.hear(news);
+        self.take(work);
+        self
+    }
+
+    /// The newest open request of this kind.
+    pub fn ticket(&self, kind: impl Fn(&Ask) -> bool) -> Option<Ticket> {
+        self.open
+            .iter()
+            .rev()
+            .find(|(_, ask)| kind(ask))
+            .map(|(ticket, _)| *ticket)
+    }
+
+    /// Answers an open request.
+    pub fn answer(&mut self, ticket: Ticket, answer: Answer) -> &mut Bench {
+        self.open.retain(|(open, _)| *open != ticket);
+        self.hear(News::Answer(ticket, Box::new(answer)))
+    }
+
+    /// Answers the newest open request that fits this answer.
+    pub fn say(&mut self, answer: Answer) -> &mut Bench {
+        let ticket = self.ticket(|ask| fits(ask, &answer));
+        let ticket =
+            ticket.unwrap_or_else(|| panic!("nobody asked for {answer:?}. Open: {:?}", self.open));
+        self.answer(ticket, answer)
+    }
+
+    pub fn report(&mut self, kind: impl Fn(&Ask) -> bool, report: Report) -> &mut Bench {
+        let ticket = self.ticket(kind).expect("an open request");
+        self.hear(News::Report(ticket, report))
+    }
+
+    /// Answers everything that is open, and what follows from it, as a computer where all is well would.
+    pub fn settle(&mut self) -> &mut Bench {
+        for _ in 0..50 {
+            let Some((ticket, ask)) = self
+                .open
+                .iter()
+                .find(|(_, ask)| !matches!(ask, Ask::Install(_)))
+                .cloned()
+            else {
+                return self;
+            };
+            self.answer(ticket, good(&ask));
+        }
+        panic!("it never settles: {:?}", self.open);
+    }
+
+    pub fn type_password(&mut self) -> &mut Bench {
+        self.act(Act::Password(Secret::new("ship ahoy")))
+            .act(Act::PasswordAgain(Secret::new("ship ahoy")))
+    }
+
+    /// From the first page to the last one before the question, on a new computer.
+    pub fn up_to_confirm(&mut self) -> &mut Bench {
+        self.settle().act(Act::Next).act(Act::Next);
+        self.act(Act::FullName("Ana Lindqvist".into()))
+            .type_password()
+            .act(Act::Next);
+        self.settle().act(Act::Next).act(Act::Next);
+        assert_eq!(self.model.page(), Page::Disk);
+        self.act(Act::PickDisk(fake::disks()[0].id.clone()))
+            .settle()
+            .act(Act::Next);
+        assert_eq!(self.model.page(), Page::Confirm);
+        self
+    }
+
+    pub fn type_passphrase(&mut self) -> &mut Bench {
+        let text = "correct horse battery staple";
+        self.act(Act::Passphrase(Secret::new(text)))
+            .act(Act::PassphraseAgain(Secret::new(text)))
+    }
+
+    /// Up to the moment when steps 5 to 7 begin.
+    pub fn installing(&mut self) -> &mut Bench {
+        self.up_to_confirm()
+            .type_passphrase()
+            .act(Act::Install)
+            .act(Act::Yes);
+        assert_eq!(self.orders.len(), 1);
+        self
+    }
+}
+
+pub fn good(ask: &Ask) -> Answer {
+    match ask {
+        Ask::Hardware => Answer::Hardware(Ok(fake::hardware())),
+        Ask::Drive => Answer::Drive(Ok(Drive {
+            offer: fake::someone_elses(),
+            missing: 0,
+        })),
+        Ask::GitKey => Answer::GitKey(Ok(fake::GIT_KEY.into())),
+        Ask::Versions { .. } => Answer::Versions(Ok(fake::versions())),
+        Ask::Offer { .. } => Answer::Offer(Ok(fake::own())),
+        Ask::Verify(_) => Answer::Verified(Ok(())),
+        Ask::OpenFiles(_) => Answer::FilesOpened(Ok(())),
+        Ask::RecoveryKey { .. } => Answer::RecoveryKey(Ok(())),
+        Ask::Disks => Answer::Disks(Ok(fake::disks())),
+        Ask::Plan { disk, encrypted } => Answer::Plan(Ok(fake::plan(disk, *encrypted))),
+        Ask::Install(_) => Answer::Installed(Ok(Installed::default())),
+        Ask::Join { .. } => Answer::Joined(Ok(())),
+        Ask::LookForNetworks => Answer::Looked(Ok(())),
+        Ask::Restart => Answer::Restarting(Ok(())),
+    }
+}
+
+/// The same answer with a trouble in it.
+#[allow(dead_code)]
+pub fn bad(ask: &Ask, trouble: Trouble) -> Answer {
+    match ask {
+        Ask::Hardware => Answer::Hardware(Err(trouble)),
+        Ask::Drive => Answer::Drive(Err(trouble)),
+        Ask::GitKey => Answer::GitKey(Err(trouble)),
+        Ask::Versions { .. } => Answer::Versions(Err(trouble)),
+        Ask::Offer { .. } => Answer::Offer(Err(trouble)),
+        Ask::Verify(_) => Answer::Verified(Err(trouble)),
+        Ask::OpenFiles(_) => Answer::FilesOpened(Err(trouble)),
+        Ask::RecoveryKey { .. } => Answer::RecoveryKey(Err(trouble)),
+        Ask::Disks => Answer::Disks(Err(trouble)),
+        Ask::Plan { .. } => Answer::Plan(Err(trouble)),
+        Ask::Install(_) => Answer::Installed(Err(trouble)),
+        Ask::Join { .. } => Answer::Joined(Err(trouble)),
+        Ask::LookForNetworks => Answer::Looked(Err(trouble)),
+        Ask::Restart => Answer::Restarting(Err(trouble)),
+    }
+}
+
+fn fits(ask: &Ask, answer: &Answer) -> bool {
+    std::mem::discriminant(&good(ask)) == std::mem::discriminant(answer)
+}

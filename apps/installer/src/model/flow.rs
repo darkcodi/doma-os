@@ -1,0 +1,480 @@
+//! Which page comes when, and what still has to happen before the next one.
+
+use super::*;
+use serde::{Deserialize, Serialize};
+
+/// The pages before anything is written, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Page {
+    /// From this drive, or from the owner's repository.
+    #[default]
+    Desktop,
+    Network,
+    Repository,
+    /// A new one or one from the profile, its name and its apps.
+    Computer,
+    /// Who signs in.
+    Account,
+    /// 1. Check that the hardware is supported.
+    Hardware,
+    /// 2. Verify everything, and open what is encrypted.
+    Drive,
+    /// 3. The disk and the plan for it.
+    Disk,
+    /// 4. The passphrase, and the last question.
+    Confirm,
+}
+
+/// One line of the outline at the left of the window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outline {
+    pub key: &'static str,
+    /// The number of the step in docs/INSTALLER.md. The questions before step 1 have none.
+    pub number: Option<u8>,
+    pub title: &'static str,
+    pub mark: Mark,
+    pub current: bool,
+    /// Where a click leads, if it leads anywhere now.
+    pub page: Option<Page>,
+    /// It writes to the disk.
+    pub writes: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Ahead,
+    /// Works beside whatever the owner is doing. With the percentage, if somebody knows it.
+    Busy(Option<u8>),
+    Done,
+    Trouble,
+}
+
+impl Mark {
+    /// What tests read.
+    pub fn value(self) -> &'static str {
+        match self {
+            Mark::Ahead => "ahead",
+            Mark::Busy(_) => "busy",
+            Mark::Done => "done",
+            Mark::Trouble => "trouble",
+        }
+    }
+}
+
+impl Model {
+    pub fn page(&self) -> Page {
+        self.page
+    }
+
+    pub fn question(&self) -> Option<&Question> {
+        self.question.as_ref()
+    }
+
+    /// What is true about the disks of this computer. Stands at the bottom of every page.
+    pub fn status(&self) -> String {
+        match &self.erased {
+            Some(disk) => words::erased(disk),
+            None => words::UNTOUCHED.into(),
+        }
+    }
+
+    /// A disk isn't what it was before.
+    pub fn has_written(&self) -> bool {
+        self.erased.is_some()
+    }
+
+    pub fn notice(&self) -> Option<Notice> {
+        if self.work.is_some() || self.installed.is_some() {
+            return None;
+        }
+        if self.notice.is_some() {
+            return self.notice.clone();
+        }
+        let stops = self.hardware.ready().is_some_and(stops);
+        (stops && self.page < Page::Hardware).then(|| Notice {
+            text: "Something about this computer has to change before Doma can be installed."
+                .into(),
+            about: Some(Page::Hardware),
+        })
+    }
+
+    /// The pages of this installation, in order.
+    pub fn pages(&self) -> Vec<Page> {
+        use Page::*;
+        let mut pages = vec![Desktop];
+        pages.extend(self.needs_network().then_some(Network));
+        pages.extend((self.source == Source::Repository).then_some(Repository));
+        pages.extend([Computer, Account, Hardware, Drive, Disk, Confirm]);
+        pages
+    }
+
+    pub fn needs_network(&self) -> bool {
+        self.source == Source::Repository
+            || self.drive.ready().is_some_and(|drive| drive.missing > 0)
+    }
+
+    /// The desktop that was chosen, once it has been read.
+    pub fn offer(&self) -> Option<&Offer> {
+        match self.source {
+            Source::Drive => self.drive.ready().map(|drive| &drive.offer),
+            Source::Repository => self.offer.ready(),
+        }
+    }
+
+    /// How reading the chosen version of the repository is going.
+    pub fn repository_offer(&self) -> &Load<Offer> {
+        &self.offer
+    }
+
+    pub(super) fn computer(&self, name: &str) -> Option<&Computer> {
+        self.offer()?
+            .computers
+            .iter()
+            .find(|computer| computer.name == name)
+    }
+
+    /// The apps of the computer that was chosen. For a new one, those that all have in common.
+    pub fn offered_apps(&self) -> &[App] {
+        match &self.known {
+            Some(name) => self.computer(name).map_or(&[], |computer| &computer.apps),
+            None => self.offer().map_or(&[], |offer| &offer.apps),
+        }
+    }
+
+    /// Whether this app goes onto the computer.
+    pub fn has_app(&self, name: &str) -> bool {
+        self.known.is_some() || !self.without.contains(name)
+    }
+
+    pub fn computer_name(&self) -> &str {
+        self.known.as_deref().unwrap_or(&self.computer_name.text)
+    }
+
+    pub fn computer_name_problem(&self) -> Option<String> {
+        if self.known.is_some() {
+            return None;
+        }
+        let name = self.computer_name();
+        if name.is_empty() {
+            return Some("Give this computer a name.".into());
+        }
+        if self.computer(name).is_some() {
+            return Some(format!(
+                "“{name}” is in your profile already. Choose it above, or take another name."
+            ));
+        }
+        doma_profile::check_computer_name(name)
+            .is_err()
+            .then(|| "Small letters, digits and “-” are fine, such as “thinkpad”.".into())
+    }
+
+    /// The profile says who signs in, so there is nothing to choose.
+    pub fn account_is_known(&self) -> bool {
+        self.offer().is_some_and(|offer| offer.login.is_some())
+    }
+
+    pub fn full_name(&self) -> &str {
+        match self.offer().filter(|offer| offer.login.is_some()) {
+            Some(offer) => offer.full_name.as_deref().unwrap_or_default(),
+            None => &self.full_name,
+        }
+    }
+
+    pub fn login(&self) -> &str {
+        self.offer()
+            .and_then(|offer| offer.login.as_deref())
+            .unwrap_or(&self.login.text)
+    }
+
+    pub fn login_problem(&self) -> Option<String> {
+        if self.account_is_known() {
+            None
+        } else {
+            words::login_problem(self.login())
+        }
+    }
+
+    pub fn password_problem(&self) -> Option<&'static str> {
+        if self.password.is_empty() {
+            Some("Choose a password.")
+        } else {
+            repeated(&self.password, &self.password_again, "password")
+        }
+    }
+
+    pub fn encrypted(&self) -> bool {
+        !self.unencrypted
+    }
+
+    pub fn passphrase_problem(&self) -> Option<&'static str> {
+        if self.unencrypted {
+            None
+        } else if self.passphrase.is_empty() {
+            Some("Choose a passphrase for the disk.")
+        } else {
+            repeated(&self.passphrase, &self.passphrase_again, "passphrase")
+        }
+    }
+
+    pub fn locked_files(&self) -> Option<LockedFiles> {
+        // Only a drive carries files of its own.
+        self.offer()
+            .filter(|_| self.source == Source::Drive)?
+            .locked_files
+    }
+
+    /// The disk that was chosen, as long as it is there and can be used.
+    pub fn disk(&self) -> Option<&Disk> {
+        let id = self.disk.as_ref()?;
+        self.disks
+            .ready()?
+            .iter()
+            .find(|disk| disk.id == *id && disk.refused.is_none())
+    }
+
+    pub(super) fn wanted(&self) -> Option<Wanted> {
+        let desktop = match self.source {
+            Source::Drive => Desktop::Drive,
+            Source::Repository => Desktop::Repository {
+                address: self.address.trim().into(),
+                version: self.version.clone()?,
+            },
+        };
+        self.offer()?;
+        let which = match &self.known {
+            Some(name) => Which::Known { name: name.clone() },
+            None => Which::New {
+                name: self.computer_name().into(),
+                without: self.without.iter().cloned().collect(),
+            },
+        };
+        self.computer_name_problem()
+            .is_none()
+            .then_some(Wanted { desktop, which })
+    }
+
+    /// What keeps the owner on this page, as a sentence.
+    pub fn obstacle_on(&self, page: Page) -> Option<String> {
+        let text = match page {
+            Page::Desktop => match (&self.source, &self.drive) {
+                (Source::Repository, _) | (_, Load::Ready(_)) => return None,
+                (_, Load::Failed(trouble)) => trouble.message.clone(),
+                _ => "Reading the drive…".into(),
+            },
+            Page::Network if self.network.online => return None,
+            Page::Network => "Connect to a network first.".into(),
+            Page::Repository => match (&self.versions, &self.offer) {
+                (Load::Ready(versions), _) if versions.is_empty() => {
+                    "This repository has no versions yet.".into()
+                }
+                (Load::Ready(_), Load::Ready(_)) => return None,
+                (Load::Ready(_), Load::Failed(trouble)) | (Load::Failed(trouble), _) => {
+                    trouble.message.clone()
+                }
+                (Load::Idle, _) => "Connect to your repository first.".into(),
+                _ => "Reading your repository…".into(),
+            },
+            Page::Computer => return self.computer_name_problem(),
+            Page::Account => {
+                return self
+                    .login_problem()
+                    .or(self.password_problem().map(Into::into));
+            }
+            Page::Hardware => match &self.hardware {
+                Load::Ready(hardware) if !stops(hardware) => return None,
+                Load::Ready(_) => "Doma can't be installed like this.".into(),
+                Load::Failed(trouble) => trouble.message.clone(),
+                _ => "Checking the hardware…".into(),
+            },
+            Page::Drive => match &self.verified {
+                Load::Ready(()) => return self.locked_obstacle(),
+                Load::Failed(trouble) => trouble.message.clone(),
+                _ => "This has to finish first. Nothing is written to a disk of this computer."
+                    .into(),
+            },
+            Page::Disk => match (self.disk(), &self.plan) {
+                (None, _) => "Choose a disk.".into(),
+                (_, Load::Ready(_)) => return None,
+                (_, Load::Failed(trouble)) => trouble.message.clone(),
+                _ => "Working out the plan…".into(),
+            },
+            Page::Confirm => return self.passphrase_problem().map(Into::into),
+        };
+        Some(text)
+    }
+
+    fn locked_obstacle(&self) -> Option<String> {
+        if self.locked_files().is_some() && !self.files_left_out && self.files.ready().is_none() {
+            return Some("Open the files that came along, or leave them out.".into());
+        }
+        let typed =
+            self.offer().is_some_and(|offer| offer.locked_secrets) && !self.recovery_key.is_empty();
+        (typed && self.secrets.ready().is_none())
+            .then(|| "Open the secrets with the recovery key, or leave it empty.".into())
+    }
+
+    /// The first thing that has to happen before the page after this one.
+    pub fn obstacle(&self) -> Option<String> {
+        let upto = self
+            .pages()
+            .into_iter()
+            .take_while(|page| *page <= self.page);
+        upto.into_iter().find_map(|page| self.obstacle_on(page))
+    }
+
+    /// Everything before this page is done.
+    pub fn reachable(&self, page: Page) -> bool {
+        let pages = self.pages();
+        pages.contains(&page)
+            && self.work.is_none()
+            && self.installed.is_none()
+            && pages
+                .iter()
+                .take_while(|before| **before < page)
+                .all(|before| self.obstacle_on(*before).is_none())
+    }
+
+    pub(super) fn next(&mut self) {
+        // The page itself decides, not one before it: a list that is being read again must not hold up everything.
+        if self.obstacle_on(self.page).is_some() {
+            return;
+        }
+        let online = self.network.online;
+        let next = self
+            .pages()
+            .into_iter()
+            .find(|page| *page > self.page && !(online && *page == Page::Network));
+        if let Some(next) = next {
+            self.turn_to(next);
+        }
+    }
+
+    pub(super) fn back(&mut self) {
+        let online = self.network.online;
+        let before = |page: &Page| *page < self.page && !(online && *page == Page::Network);
+        if let Some(back) = self.pages().into_iter().rfind(before) {
+            self.turn_to(back);
+        }
+    }
+
+    pub(super) fn turn_to(&mut self, page: Page) {
+        self.page = page;
+        self.notice = None;
+    }
+
+    pub fn has_back(&self) -> bool {
+        self.page != Page::Desktop
+    }
+
+    /// The lines at the left. The first three have no number, because docs/INSTALLER.md starts counting after them.
+    pub fn outline(&self) -> Vec<Outline> {
+        let checking = match self.source {
+            Source::Drive if !self.needs_network() => "Check the drive",
+            _ => "Download and check",
+        };
+        let before = [
+            ("desktop", None, "Desktop", Page::Desktop),
+            ("computer", None, "Computer", Page::Computer),
+            ("account", None, "Account", Page::Account),
+            ("hardware", Some(1), "Check the hardware", Page::Hardware),
+            ("drive", Some(2), checking, Page::Drive),
+            ("disk", Some(3), "Choose the disk", Page::Disk),
+            ("confirm", Some(4), "Confirm", Page::Confirm),
+        ];
+        let running = self.work.is_some() || self.installed.is_some();
+        let mut lines: Vec<Outline> = Vec::with_capacity(10);
+        for (key, number, title, page) in before {
+            let here = match self.page {
+                Page::Network | Page::Repository => Page::Desktop,
+                page => page,
+            };
+            lines.push(Outline {
+                key,
+                number,
+                title,
+                mark: if running { Mark::Done } else { self.mark(page) },
+                current: !running && page == here,
+                page: self.reachable(page).then_some(page),
+                writes: false,
+            });
+        }
+        let writing = [
+            ("partition", 5, Step::Partition),
+            ("set-up", 6, Step::SetUp),
+            ("install", 7, Step::Install),
+        ];
+        for (key, number, step) in writing {
+            let (mark, current) = match &self.work {
+                _ if self.installed.is_some() => (Mark::Done, false),
+                None => (Mark::Ahead, false),
+                Some(work) if step < work.step => (Mark::Done, false),
+                Some(work) if step > work.step => (Mark::Ahead, false),
+                Some(work) if work.failed.is_some() => (Mark::Trouble, true),
+                Some(work) => (Mark::Busy(work.progress.percent), true),
+            };
+            lines.push(Outline {
+                key,
+                number: Some(number),
+                title: words::step(step),
+                mark,
+                current,
+                page: None,
+                writes: true,
+            });
+        }
+        lines
+    }
+
+    fn mark(&self, page: Page) -> Mark {
+        // These two work ahead, beside whatever the owner is filling in.
+        match page {
+            Page::Hardware => match &self.hardware {
+                Load::Ready(hardware) if stops(hardware) => return Mark::Trouble,
+                Load::Ready(_) => return Mark::Done,
+                Load::Failed(_) => return Mark::Trouble,
+                Load::Waiting(_, progress) => return Mark::Busy(progress.percent),
+                Load::Idle => return Mark::Ahead,
+            },
+            Page::Drive => match &self.verified {
+                Load::Failed(_) => return Mark::Trouble,
+                Load::Waiting(_, progress) => return Mark::Busy(progress.percent),
+                Load::Ready(()) if self.locked_obstacle().is_none() => return Mark::Done,
+                _ => return Mark::Ahead,
+            },
+            _ => {}
+        }
+        let mut parts = self.pages().into_iter().filter(|p| match page {
+            Page::Desktop => *p <= Page::Repository,
+            page => *p == page,
+        });
+        let done = page < self.page && parts.all(|page| self.obstacle_on(page).is_none());
+        if done { Mark::Done } else { Mark::Ahead }
+    }
+}
+
+fn stops(hardware: &Hardware) -> bool {
+    hardware
+        .checks
+        .iter()
+        .any(|check| check.verdict == Verdict::Stops)
+}
+
+fn repeated(first: &Secret, again: &Secret, what: &'static str) -> Option<&'static str> {
+    let password = what == "password";
+    if again.is_empty() {
+        Some(if password {
+            "Type the password again."
+        } else {
+            "Type the passphrase again."
+        })
+    } else if first != again {
+        Some(if password {
+            "The two passwords differ."
+        } else {
+            "The two passphrases differ."
+        })
+    } else {
+        None
+    }
+}
