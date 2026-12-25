@@ -1,0 +1,92 @@
+# Every setting that a profile can have. tests/load.rs compares it with the schema.
+schema = 1
+name = "Everything"
+build = "1.0"
+
+[appearance]
+wallpaper = { file = "assets/harbor.jpg", fit = "center" }
+
+[night-light]
+on = true
+warmth = 2700
+from = "21:30"
+to = "06:15"
+
+[software]
+apps = [
+  "firefox",
+  "blender",
+  "kdePackages.kate",
+]
+
+[services]
+printing = true
+bluetooth = false
+tailscale = true
+remote-sign-in = true
+
+[system]
+kernel = "latest"
+language = "de_DE.UTF-8"
+keyboard = "de(nodeadkeys)"
+time-zone = "Europe/Berlin"
+
+[network]
+open-ports = [443, 80, 8080]
+dns = ["9.9.9.9", "149.112.112.112"]
+proxy = "http://proxy.example.org:8080"
+certificates = ["certificates/company.pem"]
+
+[[nix.caches]]
+url = "https://cache.example.org"
+key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+[keep]
+folders = [
+  "~/Documents",
+  "~/Projects",
+]
+
+[[shortcut]]
+keys = "Super+B"
+open = "blender"
+
+[[shortcut]]
+keys = "Ctrl+Alt+T"
+run = "foot --title 'A terminal'"
+
+[[shortcut]]
+keys = "Super+L"
+do = "lock"
+
+[[startup]]
+open = "firefox"
+
+[[startup]]
+run = "notify-send hello"
+
+[files]
+"~/test.txt" = { include = true }
+"~/.aws/credentials" = { include = true, encrypted = true }
+
+[storage]
+versions-days = 14
+cleared-days = 3
+
+[account]
+name = "amber"
+full-name = "Amber Ito"
+
+[git]
+private = "git@example.org:amber/doma.git"
+public = "https://example.org/amber/desktop.git"
+
+[[wifi]]
+name = "Studio"
+password = "studio"
+
+[[wifi]]
+name = "Café"
+
+[changes]
+automatic = true

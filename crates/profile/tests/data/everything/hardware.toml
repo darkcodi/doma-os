@@ -1,0 +1,31 @@
+# Every setting that a computer's hardware can have.
+platform = "x86_64-linux"
+firmware = true
+microcode = "amd"
+kernel-modules = ["kvm-amd"]
+initrd-modules = ["nvme", "xhci_pci"]
+graphics = ["amdgpu"]
+
+[[disk]]
+device = "/dev/disk/by-id/nvme-Example_1TB_S0123"
+encrypted = true
+boot = "/dev/disk/by-uuid/0123-4567"
+
+[[display]]
+name = "Example EX27 0123"
+x = 0
+y = 0
+width = 2560
+height = 1440
+refresh = 143998
+
+[[display]]
+name = "Example EX40 4567"
+on = false
+x = -5120
+y = 0
+width = 5120
+height = 2160
+refresh = 120000
+scale = 1.25
+rotation = 90
