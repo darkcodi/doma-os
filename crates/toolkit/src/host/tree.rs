@@ -12,7 +12,7 @@ use crate::{
     app::MenuItem,
     control::{MenuPlace, Refusal},
     draw::key_of,
-    geometry::Point,
+    geometry::{Point, Rect},
     layout::{Element, children},
     view::Role,
 };
@@ -101,7 +101,12 @@ impl Host {
         let scale = f64::from(win.scale);
         let shown = element.rect.intersect(element.clip);
         let rect = if shown.is_empty() {
-            element.rect
+            // Lists have some rows more than they show. They lie under whatever is above the list, and nobody should
+            // take them for something that covers it, or click there.
+            let (at, clip) = (element.rect, element.clip);
+            let x = at.x.clamp(clip.x, clip.right().max(clip.x));
+            let y = at.y.clamp(clip.y, clip.bottom().max(clip.y));
+            Rect::new(x, y, 0, 0)
         } else {
             shown
         };

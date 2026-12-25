@@ -169,7 +169,7 @@ fn a_scroll_bar_can_be_pulled_and_its_arrows_repeat() {
         app.node("gallery.list")
             .children
             .iter()
-            .filter(|row| row.bounds.y >= list.y && !row.id.is_empty())
+            .filter(|row| row.bounds.y >= list.y && row.bounds.height > 0.0 && !row.id.is_empty())
             .map(|row| row.id.clone())
             .next()
     };

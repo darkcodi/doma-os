@@ -300,6 +300,35 @@ fn a_tree_opens_with_the_triangle_and_with_arrows() {
 }
 
 #[test]
+fn rows_that_are_scrolled_away_cover_nothing() {
+    let mut app = Harness::new(APP, |_, _| Shelf::huge(200));
+    app.invoke(
+        "shelf",
+        "shelf.list",
+        "scroll-into-view",
+        Some("Item 000060"),
+    )
+    .unwrap();
+    let list = app.node("shelf.list");
+    let head = app.node("shelf.list.column.name").bounds;
+    let (from, to) = (head.y + head.height, list.bounds.y + list.bounds.height);
+    fn rows(node: &doma_screens::protocol::Node, all: &mut Vec<(f64, f64)>) {
+        if node.id.starts_with("shelf.item.") {
+            all.push((node.bounds.y, node.bounds.height));
+        }
+        node.children.iter().for_each(|child| rows(child, all));
+    }
+    let mut all = Vec::new();
+    rows(&list, &mut all);
+    let (away, shown): (Vec<_>, Vec<_>) = all.into_iter().partition(|(_, height)| *height == 0.0);
+    // There are some on both sides, so that scrolling has them ready.
+    assert!(!away.is_empty() && !shown.is_empty());
+    for (y, height) in shown {
+        assert!(y >= from && y + height <= to, "{y} and {height}");
+    }
+}
+
+#[test]
 fn a_frame_around_rows_begins_beside_them() {
     let mut app = shelf();
     let last = app.node("shelf.item.shopping.txt").bounds;
@@ -473,6 +502,9 @@ fn places_stay_right_at_every_scale() {
         for name in ["Desktop", "studio-notes.txt", "Builds", "shopping.txt"] {
             app.click(&format!("shelf.item.{name}"));
             assert_eq!(selected(&app, "shelf.list"), [name], "at {scale}");
+            // The last row of icons is below the edge.
+            app.invoke("shelf", "shelf.icons", "scroll-into-view", Some(name))
+                .unwrap();
             app.click(&format!("shelf.icon.{name}"));
             assert_eq!(selected(&app, "shelf.icons"), [name], "at {scale}");
         }
