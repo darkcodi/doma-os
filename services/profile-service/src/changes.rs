@@ -17,6 +17,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+/// After this, a Git that somebody killed has left nothing behind any more. A little longer than `doma_history` waits.
+const GIT_ENDS: Duration = Duration::from_secs(6);
 
 /// The last answer to [`status`], so that nobody waits for Git to open a menu.
 #[derive(Default)]
@@ -26,6 +30,8 @@ pub struct Keeper {
     looking: tokio::sync::Mutex<()>,
     /// Somebody waits to look after that.
     next: AtomicBool,
+    /// Another program was using Git at the last look, and there will be one more.
+    again: AtomicBool,
 }
 
 #[derive(Default)]
@@ -98,12 +104,25 @@ async fn look(service: &Arc<Service>) -> Result<Status> {
     let keeper = &service.keeper;
     // From here on, whatever changes makes this answer old.
     let changes = keeper.known().changes;
-    let status = service.apart(compute).await;
-    match &status {
-        Ok(status) => keeper.keep(changes, status),
-        Err(_) => keeper.is_stale(),
+    let (status, busy) = match service.apart(compute).await {
+        Ok(found) => found,
+        Err(failure) => {
+            keeper.is_stale();
+            return Err(failure);
+        }
+    };
+    keeper.keep(changes, &status);
+    if !busy {
+        keeper.again.store(false, Ordering::SeqCst);
+    } else if !keeper.again.swap(true, Ordering::SeqCst) {
+        // Maybe it was killed, and only its lock is left. Doma removes that once it is old enough.
+        let service = Arc::clone(service);
+        tokio::spawn(async move {
+            tokio::time::sleep(GIT_ENDS).await;
+            service.tell(News::Status);
+        });
     }
-    status
+    Ok(status)
 }
 
 /// Brings everything in the repository folder up to date that comes from the home folder, and the other way round what
@@ -162,7 +181,8 @@ fn not_encrypted(path: &str, why: &Failure) -> String {
     }
 }
 
-fn compute(service: &Arc<Service>) -> Result<Status> {
+/// Returns also whether another program was using Git.
+fn compute(service: &Arc<Service>) -> Result<(Status, bool)> {
     let places = &service.places;
     let now = service.now();
     let mut status = Status {
@@ -170,9 +190,10 @@ fn compute(service: &Arc<Service>) -> Result<Status> {
         ..Status::default()
     };
     if matches!(now, Now::Nothing) {
-        return Ok(status);
+        return Ok((status, false));
     }
     let mut notices = Vec::new();
+    let mut busy = false;
     match &now {
         Now::Broken { problems, last, .. } => {
             let first = problems
@@ -228,13 +249,14 @@ fn compute(service: &Arc<Service>) -> Result<Status> {
     // Looking at a folder doesn't make it a repository, unless it is the owner's own profile.
     let looks = service.is_on_the_bus() || places.profile.join(".git").exists();
     if looks && let Err(failure) = git() {
+        busy = failure.code == "busy";
         notices.push(failure.text);
     }
     if let Now::Good(loaded) = &now {
         status.pending = builds::pending(service, loaded)?;
     }
     status.notice = notices.into_iter().next();
-    Ok(status)
+    Ok((status, busy))
 }
 
 /// The changes with these IDs as a unified diff, or all of them.

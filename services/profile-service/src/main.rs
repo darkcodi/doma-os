@@ -41,6 +41,8 @@ fn main() -> ExitCode {
         // The session's log adds its own time and has no colors.
         .without_time()
         .with_ansi(false)
+        // If the log can't be written, on a full disk for example, the service goes on without it.
+        .log_internal_errors(false)
         .init();
     let done = match &line.work {
         Some(Work::ShrinkPicture { from, to }) => upkeep::shrink(from, to),
