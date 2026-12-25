@@ -55,6 +55,8 @@ struct Program {
     /// With more, the ones of closed windows are thrown away.
     most_trees: usize,
     word: Word,
+    /// It was asked once more, because a window of it was about to open.
+    twice: bool,
     /// Windows that were there when it last said that it had told everything. One without a tree describes nothing.
     told: BTreeSet<u64>,
 }
@@ -96,6 +98,7 @@ impl Apps {
                 trees: HashMap::new(),
                 most_trees: SPARE,
                 word: Word::Old,
+                twice: false,
                 told: BTreeSet::new(),
             },
         );
@@ -137,12 +140,17 @@ impl Apps {
         }
     }
 
-    /// Takes the answer to a question of this module. `shown` are the windows the program has now.
+    /// Takes the answer to a question of this module. `shown` are the windows the program has now. `opening` says that another one
+    /// has no picture yet.
+    ///
+    /// A program can only draw a new window once it has heard how large that is. So the first answer comes without it, and the
+    /// second one with it.
     pub fn done(
         &mut self,
         id: ProgramId,
         done: doma_desktop::Done,
         shown: impl FnOnce(u32) -> BTreeSet<u64>,
+        opening: impl FnOnce(u32) -> bool,
     ) {
         let Some(program) = self.programs.get_mut(&id) else {
             return;
@@ -156,7 +164,11 @@ impl Apps {
             && request == done.request
         {
             // One that can't answer this question gives the same answer every time, so it counts as well.
-            program.word = if again { Word::Old } else { Word::Good };
+            program.twice = !program.twice && opening(program.pid);
+            program.word = match again || program.twice {
+                true => Word::Old,
+                false => Word::Good,
+            };
             program.told = shown(program.pid);
         } else if let Err(refusal) = done.into_result() {
             // Such as a look file with a mistake in it.
@@ -232,22 +244,13 @@ impl Apps {
 
     /// Whether somebody hasn't answered yet. `to` is the process that got the last input, and when.
     ///
-    /// `has_windows` tells whether a process has any. Others, such as a program that only watches the displays, have nothing to
-    /// say.
-    pub fn busy(
-        &self,
-        to: Option<(u32, Instant)>,
-        has_windows: impl Fn(u32) -> bool,
-        now: Instant,
-    ) -> Busy {
+    /// Programs without a window count, too: Search opens one when it hears of a tap on `Super`.
+    pub fn busy(&self, to: Option<(u32, Instant)>, now: Instant) -> Busy {
         if self.invoked.is_some() {
             return Busy::Yes;
         }
         let mut until: Option<Instant> = None;
         for (_, program) in self.describers() {
-            if program.trees.is_empty() && !has_windows(program.pid) {
-                continue;
-            }
             match program.word {
                 Word::Good => {}
                 Word::Old => return Busy::Yes,
@@ -271,11 +274,12 @@ impl Apps {
     pub fn to_ask(&self, windows: &[(u64, u32)]) -> Vec<ProgramId> {
         self.describers()
             .filter(|(_, program)| {
-                let mut own = windows.iter().filter(|(_, pid)| *pid == program.pid);
                 match program.word {
-                    Word::Old => !program.trees.is_empty() || own.next().is_some(),
+                    Word::Old => true,
                     // A window has come since, and nothing was said about it.
-                    Word::Good => own.any(|(window, _)| !program.told.contains(window)),
+                    Word::Good => windows
+                        .iter()
+                        .any(|(window, pid)| *pid == program.pid && !program.told.contains(window)),
                     Word::Asked { .. } => false,
                 }
             })
@@ -394,12 +398,12 @@ mod tests {
         Done::new(request, Ok(()))
     }
 
+    fn never(_: u32) -> bool {
+        false
+    }
+
     const FILES: u32 = 10;
     const DESKBAR: u32 = 20;
-
-    fn both(_: u32) -> bool {
-        true
-    }
 
     fn homes(_: u32) -> BTreeSet<String> {
         ["~".to_owned()].into()
@@ -423,18 +427,18 @@ mod tests {
         apps.asked(files, 4, now);
         assert!(apps.to_ask(&[(1, FILES)]).is_empty());
         let to = Some((FILES, now));
-        assert_eq!(apps.busy(to, both, now), Busy::Until(now + RECIPIENT));
-        apps.done(files, yes(3), |_| [1].into());
+        assert_eq!(apps.busy(to, now), Busy::Until(now + RECIPIENT));
+        apps.done(files, yes(3), |_| [1].into(), never);
         assert_eq!(said(&apps), Said::Tree(tree.clone(), false), "another one");
-        apps.done(files, yes(4), |_| [1].into());
+        apps.done(files, yes(4), |_| [1].into(), never);
         assert_eq!(said(&apps), Said::Tree(tree.clone(), true));
-        assert_eq!(apps.busy(to, both, now), Busy::No);
+        assert_eq!(apps.busy(to, now), Busy::No);
 
         // Input after the question: the answer doesn't cover it.
         apps.all_have_news();
         apps.asked(files, 5, now);
         apps.all_have_news();
-        apps.done(files, yes(5), |_| [1].into());
+        apps.done(files, yes(5), |_| [1].into(), never);
         assert_eq!(said(&apps), Said::Tree(tree, false));
         assert_eq!(apps.to_ask(&[(1, FILES)]), [files]);
     }
@@ -445,7 +449,7 @@ mod tests {
         let (mut apps, files) = (Apps::default(), ids.next());
         apps.came(files, FILES, "files");
         apps.asked(files, 1, Instant::now());
-        apps.done(files, yes(1), |_| [1].into());
+        apps.done(files, yes(1), |_| [1].into(), never);
         assert_eq!(apps.said(Some(FILES), 1, &key("~")), Said::Nothing);
         // A second one is new, so it may still come.
         assert_eq!(
@@ -458,6 +462,21 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_is_about_to_open_takes_a_second_answer() {
+        let mut ids = Ids::new();
+        let (mut apps, search) = (Apps::default(), ids.next());
+        let now = Instant::now();
+        apps.came(search, 40, "search");
+        assert_eq!(apps.to_ask(&[]), [search], "also without a window");
+        for (request, busy) in [(1, Busy::Yes), (2, Busy::No)] {
+            apps.asked(search, request, now);
+            apps.done(search, yes(request), |_| BTreeSet::new(), |_| true);
+            // One that never shows its window isn't asked for ever.
+            assert_eq!(apps.busy(None, now), busy);
+        }
+    }
+
+    #[test]
     fn a_program_that_hangs_holds_up_only_its_own_input() {
         let mut ids = Ids::new();
         let (files, deskbar) = (ids.next(), ids.next());
@@ -466,20 +485,18 @@ mod tests {
         apps.came(deskbar, DESKBAR, "deskbar");
         apps.asked(files, 1, now);
         apps.asked(deskbar, 2, now);
-        apps.done(files, yes(1), |_| BTreeSet::new());
+        apps.done(files, yes(1), |_| BTreeSet::new(), never);
         let end = now + BYSTANDER;
-        assert_eq!(apps.busy(Some((FILES, now)), both, now), Busy::Until(end));
-        assert_eq!(apps.busy(Some((FILES, now)), both, end), Busy::No);
+        assert_eq!(apps.busy(Some((FILES, now)), now), Busy::Until(end));
+        assert_eq!(apps.busy(Some((FILES, now)), end), Busy::No);
         let its_own = Some((DESKBAR, now));
         let limit = now + RECIPIENT;
-        assert_eq!(apps.busy(its_own, both, end), Busy::Until(limit));
+        assert_eq!(apps.busy(its_own, end), Busy::Until(limit));
         assert_eq!(
-            apps.busy(its_own, both, now + doma_screens::ANSWER),
+            apps.busy(its_own, now + doma_screens::ANSWER),
             Busy::Until(limit)
         );
-        assert_eq!(apps.busy(its_own, both, limit), Busy::No, "it hangs");
-        // It has no window: it only watches something.
-        assert_eq!(apps.busy(None, |pid| pid == FILES, now), Busy::No);
+        assert_eq!(apps.busy(its_own, limit), Busy::No, "it hangs");
     }
 
     #[test]
@@ -503,9 +520,14 @@ mod tests {
         let who = apps.who_does(Some(FILES), &key("~"));
         assert_eq!(who, Some((files, "~".into())));
         apps.invoked(files, 7);
-        assert_eq!(apps.busy(None, both, Instant::now()), Busy::Yes);
+        assert_eq!(apps.busy(None, Instant::now()), Busy::Yes);
         let no = doma_desktop::Refusal::new(doma_desktop::code::DISABLED, "Not now.");
-        apps.done(files, Done::new(7, Err::<(), _>(no)), |_| BTreeSet::new());
+        apps.done(
+            files,
+            Done::new(7, Err::<(), _>(no)),
+            |_| BTreeSet::new(),
+            never,
+        );
         let refusal = apps.take_refusal().unwrap();
         assert_eq!(
             (refusal.code, refusal.message.as_str()),

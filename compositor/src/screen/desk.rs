@@ -13,6 +13,7 @@ use doma_screens::{
     protocol::{Button, Display, Node, Rect, Window},
 };
 use smithay::{
+    backend::renderer::utils::with_renderer_surface_state,
     desktop::{LayerSurface, find_popup_root_surface, layer_map_for_output},
     output::Output,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -95,6 +96,11 @@ fn pid_of(surface: &WlSurface) -> Option<u32> {
     u32::try_from(pid).ok()
 }
 
+/// Whether a surface shows anything. Without a picture it is only about to open, or hidden.
+fn has_picture(surface: &WlSurface) -> bool {
+    with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
+}
+
 /// The number of something that isn't a window.
 fn number(surface: &WlSurface, next: &Cell<u64>) -> u64 {
     with_states(surface, |states| {
@@ -161,6 +167,9 @@ fn layers(state: &State, next: &Cell<u64>) -> Vec<Listed> {
             };
             place.loc += output.current_location();
             let surface = layer.wl_surface().clone();
+            if !has_picture(&surface) {
+                continue;
+            }
             all.push(Listed {
                 id: number(&surface, next),
                 pid: pid_of(&surface),
@@ -172,6 +181,20 @@ fn layers(state: &State, next: &Cell<u64>) -> Vec<Listed> {
         }
     }
     all
+}
+
+/// Whether a process has a window or a layer that hasn't drawn anything yet.
+pub(super) fn is_opening(state: &State, pid: u32) -> bool {
+    let windows = state.protocols.xdg_shell.toplevel_surfaces().iter();
+    let windows = windows.map(|window| window.wl_surface().clone());
+    let layers = state.displays.outputs().flat_map(|output| {
+        let map = layer_map_for_output(output);
+        let layers = map.layers().map(|layer| layer.wl_surface().clone());
+        layers.collect::<Vec<_>>()
+    });
+    windows
+        .chain(layers)
+        .any(|surface| surface.alive() && pid_of(&surface) == Some(pid) && !has_picture(&surface))
 }
 
 /// Counts what every window has drawn. Returns the processes that did.
@@ -199,10 +222,6 @@ impl Desk<'_> {
             return window(self.state, WindowId(id));
         }
         self.list().into_iter().find(|listed| listed.id == id)
-    }
-
-    fn has_windows(&self, pid: u32) -> bool {
-        self.list().iter().any(|listed| listed.pid == Some(pid))
     }
 
     /// The surface of the window that has the keyboard, also while a menu of it is open.
@@ -323,11 +342,7 @@ impl Desk<'_> {
         let sent = self.served.hand.sent;
         let to = sent.and_then(|sent| self.find(sent.to?));
         let got_it = sent.and_then(|sent| Some((to.as_ref()?.pid?, sent.at)));
-        let busy = self
-            .served
-            .apps
-            .busy(got_it, |pid| self.has_windows(pid), now);
-        match busy {
+        match self.served.apps.busy(got_it, now) {
             Busy::Yes => return false,
             Busy::Until(end) => {
                 self.served.wake_at(end);

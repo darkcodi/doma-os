@@ -357,12 +357,15 @@ pub(crate) fn done(state: &mut State, id: ProgramId, done: Done) {
             }
         }
         let next = &served.next;
-        served.apps.done(id, done, |pid| {
+        let shown = |pid| {
             desk::list(state, next)
                 .into_iter()
                 .filter(|listed| listed.pid == Some(pid))
                 .map(|listed| listed.id)
                 .collect()
-        });
+        };
+        served
+            .apps
+            .done(id, done, shown, |pid| desk::is_opening(state, pid));
     });
 }

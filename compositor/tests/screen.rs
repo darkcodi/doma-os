@@ -26,7 +26,7 @@ use common::{
     *,
 };
 use doma_compositor::seat::LEFT;
-use doma_desktop::{Client as Desktop, ClientEvent, Refusal, ToCompositor, ToProgram, code};
+use doma_desktop::{Client as Desktop, ClientEvent, Refusal, ToCompositor, ToProgram, Topic, code};
 use doma_screens::{
     Client,
     protocol::{Action, Failure, Node, Outcome, Rect, Reply, Window},
@@ -255,7 +255,9 @@ fn control(id: &str, role: &str, name: &str, at: (i32, i32, i32, i32), actions: 
 impl Files {
     fn open() -> Files {
         let mut app = App::connect(&runtime_folder().join("wayland-doma-0"));
-        let desktop = Desktop::connect("files", "test").unwrap().unwrap();
+        let mut desktop = Desktop::connect("files", "test").unwrap().unwrap();
+        let what = vec![Topic::Super];
+        desktop.send(&ToCompositor::Watch { what });
         open_window(&mut app, "files", "Home", "~", (400, 300), TEMPORARY);
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let us = xkb::Keymap::new_from_names(&context, "", "", "us", "", None, 0).unwrap();
@@ -631,6 +633,8 @@ impl Files {
             match event {
                 ClientEvent::Gone => std::process::exit(0),
                 ClientEvent::Line(ToProgram::Describe { on }) => self.describing = on,
+                // Search does this. Here, it opens the folder.
+                ClientEvent::Line(ToProgram::Super) => self.open_folder(),
                 ClientEvent::Line(ToProgram::Sync { request }) => {
                     // Everything sent before is here after this.
                     self.app.roundtrip();
@@ -681,10 +685,10 @@ impl Files {
             if desktop {
                 self.hear_desktop();
             }
-            if next.is_some_and(|time| time <= Instant::now()) {
-                if let Some((_, Later::Keep)) = self.later.pop_front() {
-                    (self.kept, self.dirty) = (true, true);
-                }
+            if next.is_some_and(|time| time <= Instant::now())
+                && let Some((_, Later::Keep)) = self.later.pop_front()
+            {
+                (self.kept, self.dirty) = (true, true);
             }
         }
     }
@@ -713,11 +717,14 @@ fn an_app_from_elsewhere() {
     }
     let mut app = App::connect(&runtime_folder().join("wayland-doma-0"));
     app.window("Elsewhere", (300, 200), BLUE);
-    let _helper = Command::new("sleep").arg("1000").spawn().unwrap();
+    // Something without a window that belongs to it. It ends with its input.
+    let mut helper = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
     let wayland = app.descriptor();
     loop {
         readable(&wayland, Instant::now() + 100 * PATIENCE);
         if app.try_roundtrip().is_err() {
+            drop(helper.stdin.take());
+            let _ = helper.wait();
             std::process::exit(0);
         }
         let clicks = app.count(|seen| *seen == Seen::Button(LEFT, false));
@@ -886,6 +893,21 @@ fn text_arrives_letter_by_letter() {
         agent.value("files.heard"),
         "key Control_L, key Shift_L, key Right"
     );
+}
+
+#[test]
+fn a_tap_on_super_is_followed_to_its_end() {
+    let screen = Screen::start("800x600");
+    screen.run("an_app_like_files");
+    let mut agent = screen.agent();
+    // No key arrives in the window. The desktop tells a program, and that opens a window.
+    let tapped = agent.ok(json!({"do": "press", "keys": "Super"}));
+    assert!(
+        tapped.changed.iter().any(|node| node.name == "Sample"),
+        "{:#?}",
+        tapped.changed
+    );
+    assert_eq!(windows(&mut agent)[0].title, "Sample");
 }
 
 #[test]
@@ -1083,7 +1105,7 @@ fn what_everything_costs() {
     assert_eq!((rest.frames, rest.damaged_pixels), (0, 0));
     let names: Vec<&str> = rest.programs.iter().map(|p| p.name.as_str()).collect();
     // Two apps, and what the second one has started. It has no window.
-    for name in ["compositor", "files", "Elsewhere", "sleep"] {
+    for name in ["compositor", "files", "Elsewhere", "cat"] {
         assert!(names.contains(&name), "{names:?}");
     }
     for program in &rest.programs {
