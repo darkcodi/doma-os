@@ -151,7 +151,6 @@ impl Hands {
             }
             Ask::Follow(link) => Box::new(move |tell| {
                 let to = fs::canonicalize(&link)
-                    .map(|path| at_home(path, hands.home.path(), kept_files().as_deref()))
                     .and_then(|path| Ok((path.clone(), fs::metadata(&path)?.is_dir())))
                     .map_err(|e| Trouble::from(e).0);
                 tell(News::Followed { link, to });
@@ -389,23 +388,6 @@ impl Inner {
     }
 }
 
-/// Where the files of kept folders really are. A home folder shows them in their usual places.
-fn kept_files() -> Option<PathBuf> {
-    let persistent = std::env::var_os("DOMA_PERSISTENT").unwrap_or_else(|| "/persistent".into());
-    let user = std::env::var_os("USER")?;
-    fs::canonicalize(Path::new(&persistent).join("home").join(user)).ok()
-}
-
-/// A link can lead to where kept files really are. The owner knows that folder by its place in the home folder, and only
-/// there does it have an entry in the profile. On a virtual screen, every kept folder is such a link.
-fn at_home(path: PathBuf, home: &Path, kept: Option<&Path>) -> PathBuf {
-    let usual = kept.and_then(|kept| crate::home::follow(&path, kept, home));
-    match usual {
-        Some(usual) if fs::canonicalize(&usual).is_ok_and(|there| there == path) => usual,
-        _ => path,
-    }
-}
-
 fn outcome(done: Done, held: bool) -> Outcome {
     Outcome {
         landed: done.landed,
@@ -433,26 +415,6 @@ fn set_rights(path: &Path, change: bool, run: bool) -> Result<(), Trouble> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_kept_folder_is_called_by_its_place_at_home() {
-        let folder = tempfile::tempdir().unwrap();
-        let folder = fs::canonicalize(folder.path()).unwrap();
-        let (home, kept) = (folder.join("home"), folder.join("persistent/home/ana"));
-        fs::create_dir_all(&home).unwrap();
-        fs::create_dir_all(kept.join("Sample/Projects")).unwrap();
-        fs::create_dir_all(kept.join("Other")).unwrap();
-        std::os::unix::fs::symlink(kept.join("Sample"), home.join("Sample")).unwrap();
-        let shown = |path: PathBuf| at_home(path, &home, Some(&kept));
-        assert_eq!(shown(kept.join("Sample")), home.join("Sample"));
-        assert_eq!(
-            shown(kept.join("Sample/Projects")),
-            home.join("Sample/Projects")
-        );
-        // Nothing at home shows this one, and that one has nothing to do with kept folders.
-        assert_eq!(shown(kept.join("Other")), kept.join("Other"));
-        assert_eq!(shown(folder.join("persistent")), folder.join("persistent"));
-    }
 
     #[test]
     fn rights_follow_who_may_read() {
