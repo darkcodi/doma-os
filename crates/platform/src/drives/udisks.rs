@@ -52,7 +52,7 @@ impl UDisks {
                 connection: system_bus.clone(),
                 service: SERVICE,
                 name: "UDisks",
-                what: "Drives",
+                what: "The list of drives",
                 patience,
             },
             state,

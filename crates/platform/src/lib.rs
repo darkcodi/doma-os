@@ -8,6 +8,7 @@
 //! | --- | --- | --- |
 //! | [`network::Network`] | NetworkManager | [`network::FakeNetwork`] |
 //! | [`bluetooth::Bluetooth`] | BlueZ | [`bluetooth::FakeBluetooth`] |
+//! | [`sound::Sound`] | PipeWire | [`sound::FakeSound`] |
 //! | [`login::Login`] | logind | [`login::FakeLogin`] |
 //! | [`backlight::Backlight`] | The kernel and logind | [`backlight::FakeBacklight`] |
 //! | [`power::Power`] | UPower | [`power::FakePower`] |
@@ -25,8 +26,8 @@
 //!   deadline, except where the time depends on the owner's data.
 //! - An [`Error`] is a sentence for the owner.
 //!
-//! The real adapters need a tokio runtime with a [`zbus::Connection`] to the system bus. One connection is enough for all.
-//! An adapter stops when it is dropped.
+//! The real adapters need a tokio runtime and a [`zbus::Connection`] to the system bus. One connection is enough for all of
+//! them. Sound has a connection of its own to PipeWire. An adapter stops when it is dropped.
 
 pub mod backlight;
 pub mod bluetooth;
@@ -41,6 +42,7 @@ mod mirror;
 pub mod network;
 pub mod power;
 pub mod region;
+pub mod sound;
 mod text;
 
 pub use client::PATIENCE;

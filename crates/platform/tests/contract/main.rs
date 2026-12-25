@@ -12,6 +12,7 @@ mod mock;
 mod network;
 mod power;
 mod region;
+mod sound;
 
 use std::fmt::Debug;
 use std::time::Duration;

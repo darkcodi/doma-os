@@ -13,7 +13,6 @@ workspace = true
 [dependencies]
 async-trait = "0.1.92"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-pulseaudio = "0.3.2"
 rustix.workspace = true
 serde.workspace = true
 thiserror.workspace = true
@@ -22,4 +21,6 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+# Somebody else's version of the protocol that `sound` speaks, for the stand-in of PipeWire
+pulseaudio = "0.3.2"
 tempfile.workspace = true

@@ -166,34 +166,12 @@ impl Client {
 
     /// Puts a fault into words. `doing` completes "Doma can't …", such as `join Home`.
     pub fn explain(&self, fault: Fault, doing: &str) -> Error {
-        let name = self.name;
-        if fault.late {
-            Error::Timeout(format!(
-                "{name} gave no answer when asked to {doing}. Look whether it worked, and try again if not."
-            ))
-        } else if fault.lost() {
-            self.missing()
-        } else if fault.denied() {
-            Error::Denied(format!("Your account isn't allowed to {doing}."))
-        } else if fault.missing() {
-            Error::NotFound(format!(
-                "Doma can't {doing}, because it isn't there any more."
-            ))
-        } else {
-            let text = match fault.text.trim().trim_end_matches('.') {
-                "" => fault.name.as_str(),
-                text => text,
-            };
-            Error::Failed(format!("Doma can't {doing}. {name} says: {text}."))
-        }
+        explain(self.what, self.name, fault, doing)
     }
 
     /// The service isn't there.
     pub fn missing(&self) -> Error {
-        Error::Unavailable(format!(
-            "{} isn't available, because {} isn't running.",
-            self.what, self.name
-        ))
+        missing(self.what, self.name)
     }
 
     pub async fn ask<B, R>(
@@ -211,6 +189,34 @@ impl Client {
         self.call(path, interface, method, body)
             .await
             .map_err(|fault| self.explain(fault, doing))
+    }
+}
+
+fn missing(what: &str, name: &str) -> Error {
+    Error::Unavailable(format!(
+        "{what} isn't available, because {name} isn't running."
+    ))
+}
+
+fn explain(what: &str, name: &str, fault: Fault, doing: &str) -> Error {
+    if fault.late {
+        Error::Timeout(format!(
+            "{name} gave no answer when asked to {doing}. Look whether it worked, and try again if not."
+        ))
+    } else if fault.lost() {
+        missing(what, name)
+    } else if fault.denied() {
+        Error::Denied(format!("Your account isn't allowed to {doing}."))
+    } else if fault.missing() {
+        Error::NotFound(format!(
+            "Doma can't {doing}, because it isn't there any more."
+        ))
+    } else {
+        let text = match fault.text.trim().trim_end_matches('.') {
+            "" => fault.name.as_str(),
+            text => text,
+        };
+        Error::Failed(format!("Doma can't {doing}. {name} says: {text}."))
     }
 }
 
@@ -233,12 +239,46 @@ fn seconds(time: Duration) -> String {
 }
 
 #[cfg(test)]
-impl Fault {
-    pub fn new(name: &str, text: &str) -> Fault {
-        Fault {
-            name: name.to_owned(),
-            text: text.to_owned(),
-            late: false,
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_is_a_sentence() {
+        for (name, text, wanted) in [
+            (
+                "org.freedesktop.NetworkManager.Settings.PermissionDenied",
+                "x",
+                Error::Denied("Your account isn't allowed to forget Buds.".into()),
+            ),
+            (
+                "org.freedesktop.DBus.Error.ServiceUnknown",
+                "The name is not activatable",
+                Error::Unavailable(
+                    "Bluetooth isn't available, because BlueZ isn't running.".into(),
+                ),
+            ),
+            (
+                "org.freedesktop.DBus.Error.UnknownObject",
+                "x",
+                Error::NotFound("Doma can't forget Buds, because it isn't there any more.".into()),
+            ),
+            (
+                "org.bluez.Error.Failed",
+                " Out of luck. ",
+                Error::Failed("Doma can't forget Buds. BlueZ says: Out of luck.".into()),
+            ),
+            (
+                "org.bluez.Error.Odd",
+                "",
+                Error::Failed("Doma can't forget Buds. BlueZ says: org.bluez.Error.Odd.".into()),
+            ),
+        ] {
+            let fault = Fault {
+                name: name.to_owned(),
+                text: text.to_owned(),
+                late: false,
+            };
+            assert_eq!(explain("Bluetooth", "BlueZ", fault, "forget Buds"), wanted);
         }
     }
 }
