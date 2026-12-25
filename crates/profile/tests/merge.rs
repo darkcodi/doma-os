@@ -217,25 +217,6 @@ mod both_sides {
     }
 
     #[test]
-    fn what_is_new_brings_its_comment_where_lines_cannot_be_merged() {
-        // The same table twice, once with a header and once without, so the lines of both are no valid file.
-        let ours = with(&[(GIMP, "  \"gimp\",\n  \"blender\",\n")]);
-        let theirs = "schema = 1\nname = \"Animation studio\"\nbuild = \"1.0\"\nappearance.wallpaper = { file = \"assets/default.jpg\", fit = \"fill\" }\nkeep.folders = [\n  \"~/Documents\",\n]\nsoftware.apps = [\n  \"firefox\",\n  \"gimp\",\n  \"krita\", # to draw\n]\n\n[files]\n\"~/x\" = { include = false } # private\n\n[[shortcut]]\nkeys = \"Super+F\"\nopen = \"firefox\"\n\n[[shortcut]]\n# for the tablet\nkeys = \"Super+K\"\nopen = \"krita\"\n";
-        let merged = clean(BASE, &ours, theirs);
-        for new in [
-            "  \"krita\", # to draw\n",
-            "\"~/x\" = { include = false }",
-            "[[shortcut]]\n# for the tablet\nkeys = \"Super+K\"\n",
-        ] {
-            assert!(merged.contains(new), "{new}\n{merged}");
-        }
-        assert_eq!(
-            value(&merged)["software"]["apps"],
-            json!(["firefox", "gimp", "blender", "krita"])
-        );
-    }
-
-    #[test]
     fn our_comment_stays_with_its_item_in_the_others_order() {
         let base = "[network]\ndns = [\n  \"1.1.1.1\",\n  \"9.9.9.9\",\n]\n";
         for noted in ["1.1.1.1", "9.9.9.9"] {
@@ -473,6 +454,15 @@ mod an_order_that_counts {
         let theirs = dns(&["9.9.9.9", "1.1.1.1"]);
         assert_eq!(clean(&base, &ours, &theirs), theirs.replace("a:1", "b:1"));
         assert_eq!(clean(&base, &theirs, &ours), theirs.replace("a:1", "b:1"));
+
+        // Lines can't put these together at all.
+        let base = "[network]\nproxy = \"http://a:1\"\ndns = [\"1.1.1.1\", \"9.9.9.9\"]\n";
+        let ours = base.replace("a:1", "b:1");
+        let theirs = base.replace("\"1.1.1.1\", \"9.9.9.9\"", "\"9.9.9.9\", \"1.1.1.1\"");
+        for text in [clean(base, &ours, &theirs), clean(base, &theirs, &ours)] {
+            assert_eq!(servers(&text), ["9.9.9.9", "1.1.1.1"]);
+            assert!(text.contains("b:1"), "{text}");
+        }
 
         let base = "x = 1\n\n[[startup]]\nopen = \"a\"\n\n[[startup]]\nopen = \"b\" # late\n";
         let ours = base.replace("x = 1", "x = 2");

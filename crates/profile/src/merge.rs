@@ -604,3 +604,32 @@ fn merge_lines(base: &str, ours: &str, theirs: &str) -> String {
     }
     out.concat()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How it goes if the lines of both sides make no valid file.
+    #[test]
+    fn setting_by_setting_comments_of_the_other_side_arrive_too() {
+        let base = "[software]\napps = [\n  \"firefox\", # web\n]\n";
+        let ours = "[software]\napps = [\n  \"firefox\",\n  \"blender\", # 3D\n]\n";
+        let new = "[files]\n\"~/x\" = { include = false } # private\n\n[[shortcut]]\n# for the tablet\nkeys = 'Super+K'\nopen = \"krita\"\n";
+        let theirs = format!(
+            "{new}\n[software]\napps = [\n  \"krita\", # to draw\n  \"firefox\", # web\n]\n"
+        );
+        let [base, mut text, theirs] =
+            [base, ours, &theirs].map(|text| Text::new(text).expect("valid TOML"));
+        let sides = [&base, &text, &theirs].map(|text| text.value().expect("a table"));
+        let mut merge = Merge::new("doma.toml", false);
+        merge.tables(&mut Vec::new(), sides.each_ref());
+        merge
+            .carry_out(&mut text, &theirs)
+            .expect("no strange file");
+        // Ours took the comment behind Firefox out, so it stays away.
+        assert_eq!(
+            text.as_str(),
+            "[software]\napps = [\n  \"firefox\",\n  \"blender\", # 3D\n  \"krita\", # to draw\n]\n\n[files]\n\"~/x\" = { include = false } # private\n\n[[shortcut]]\n# for the tablet\nkeys = 'Super+K'\nopen = \"krita\"\n"
+        );
+    }
+}
