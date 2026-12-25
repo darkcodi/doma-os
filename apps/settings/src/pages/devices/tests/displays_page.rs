@@ -213,13 +213,17 @@ fn drag(displays: &mut Displays) -> Vec<Ask> {
 }
 
 async fn start() -> (Bench, Arc<Desktop>, Computer) {
+    start_with(Fake::new()).await
+}
+
+async fn start_with(fake: Fake) -> (Bench, Arc<Desktop>, Computer) {
     let desktop = Desktop::start();
     let computer = Computer {
         desktop: Some(desktop.clone()),
         ..Computer::default()
     };
     let page = DisplaysPage::new(Arc::new(computer.clone()));
-    let mut bench = Bench::new(Fake::new(), vec![Box::new(page)]);
+    let mut bench = Bench::new(fake, vec![Box::new(page)]);
     assert_eq!(
         model(&bench).words(),
         Some(("Looking for your screens…".into(), false))
@@ -249,6 +253,24 @@ async fn a_confirmed_layout_goes_into_the_hardware_settings() {
     let hardware = bench.fake.file("hosts/desktop/hardware.toml");
     assert_eq!(hardware.matches("[[display]]").count(), 3, "{hardware}");
     assert!(hardware.contains("name = \"At work 003\""), "{hardware}");
+}
+
+#[tokio::test]
+async fn a_yes_before_the_profile_has_answered_is_written_too() {
+    let fake = Fake::new();
+    fake.hold("status");
+    let (mut bench, desktop, _) = start_with(fake).await;
+    act(&mut bench, drag);
+    until(&mut bench, &desktop, |page| page.countdown().is_some()).await;
+    act(&mut bench, Displays::keep);
+    until(&mut bench, &desktop, |page| page.countdown().is_none()).await;
+    bench.settle();
+    assert!(bench.fake.sent("apply").is_empty());
+    bench.fake.release("status");
+    bench.settle();
+    assert_eq!(model(&bench).trouble(), None);
+    let hardware = bench.fake.file("hosts/desktop/hardware.toml");
+    assert!(hardware.contains("name = \"Studio 27 001\""), "{hardware}");
 }
 
 #[tokio::test]

@@ -93,8 +93,14 @@ impl DisplaysPage {
                 let service = desk.service().clone();
                 let here = desk.here().map(str::to_owned);
                 cx.ask(async move {
-                    let Some(computer) = here else {
-                        return answer(ticket, Err(Fault::gone()));
+                    // Whoever is quick has said yes before the names of the computers have arrived.
+                    let computer = match here {
+                        Some(here) => here,
+                        None => match service.status().await.map(|status| status.computer) {
+                            Ok(Some(here)) => here,
+                            Ok(None) => return answer(ticket, Err(Fault::gone())),
+                            Err(fault) => return answer(ticket, Err(fault)),
+                        },
                     };
                     let saved = match saved.await {
                         Ok(saved) => saved,
