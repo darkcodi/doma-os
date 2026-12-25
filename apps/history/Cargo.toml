@@ -1,5 +1,5 @@
 [package]
-name = "doma-history"
+name = "doma-history-app"
 description = "Go back and forth between versions"
 version.workspace = true
 edition.workspace = true
@@ -11,3 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+
+[[bin]]
+name = "doma-history"
+path = "src/main.rs"

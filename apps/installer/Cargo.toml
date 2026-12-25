@@ -1,5 +1,5 @@
 [package]
-name = "doma-installer"
+name = "doma-installer-app"
 description = "Puts Doma on a computer"
 version.workspace = true
 edition.workspace = true
@@ -11,3 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+
+[[bin]]
+name = "doma-installer"
+path = "src/main.rs"
