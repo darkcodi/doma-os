@@ -1,6 +1,9 @@
 //! Lists with groups and columns, an icon view and a tree, as one window. The gallery shows it, and
 //! `tests/collections.rs` uses it.
 
+// Nobody who shares this file uses all of it.
+#![allow(dead_code)]
+
 use doma_toolkit::*;
 
 pub const APP: AppInfo = AppInfo {
@@ -41,7 +44,11 @@ fn item(name: &str, kept: bool, size: u64) -> Item {
 
 impl Shelf {
     pub fn new(start: Start, _: &mut Cx<Msg>) -> Shelf {
-        let saved = start.saved.unwrap_or_default();
+        Shelf::with(&start.saved.unwrap_or_default())
+    }
+
+    /// With the widths and the order of columns from the last time.
+    pub fn with(saved: &serde_json::Value) -> Shelf {
         let mut shelf = Shelf {
             items: vec![
                 item("Desktop", true, 4),
@@ -62,7 +69,7 @@ impl Shelf {
                 Column::new("size", "Size", 78.0).right(),
             ])
             .sorted_by("name")
-            .restored(&saved),
+            .restored(saved),
             selection: Selection::one(9),
             open: vec!["apps".into()],
             node: Selection::none(),
@@ -74,7 +81,6 @@ impl Shelf {
     }
 
     /// A shelf with very many things on it, for tests.
-    #[allow(dead_code)]
     pub fn huge(count: usize) -> Shelf {
         let items = (0..count)
             .map(|at| item(&format!("Item {at:06}"), at < count / 2, at as u64))
