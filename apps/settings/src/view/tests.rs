@@ -302,6 +302,19 @@ fn with_one_computer_nothing_asks_where_a_setting_belongs() {
 #[test]
 fn a_picture_of_ones_own() {
     let mut screen = Screen::at(fake(), "doma:settings/appearance");
+    let pictures = screen.home.path().join("Pictures");
+    let sea = image::RgbImage::from_pixel(320, 200, image::Rgb([60, 110, 140]));
+    sea.save(pictures.join("family.jpg")).unwrap();
+    fs::write(pictures.join("notes.png"), "Not a picture at all").unwrap();
+    screen.click("settings.wallpaper.choose");
+    screen.click("settings.chooser.item.notes.png");
+    screen.press("Return");
+    assert!(
+        screen
+            .name("settings.wallpaper.problem")
+            .starts_with("“notes.png” isn't a picture")
+    );
+    screen.picture("no-picture");
     screen.click("settings.wallpaper.choose");
     assert_eq!(screen.app.active_window(), "appearance.chooser");
     assert!(screen.app.node("settings.chooser.choose").disabled);
@@ -548,6 +561,62 @@ fn an_address_is_saved_with_return_and_checked() {
         screen.value("settings.git.private"),
         "https://example.org/open.git"
     );
+}
+
+#[test]
+fn an_address_is_saved_when_the_keyboard_leaves_the_field() {
+    type Leaves = fn(&mut Screen);
+    let ways: [Leaves; 3] = [
+        |screen| screen.press("Tab"),
+        |screen| screen.click("settings.page.services"),
+        |screen| screen.app.close("main"),
+    ];
+    for leaves in ways {
+        let mut screen = Screen::at(fake(), "doma:settings/git");
+        screen.fill("settings.git.private", "https://example.org/two.git");
+        screen.picture("git-not-saved");
+        assert!(!screen.profile().contains("two.git"));
+        leaves(&mut screen);
+        screen.app.wait_until("the address is saved", |_| {
+            screen.fake.file("doma.toml").contains("two.git")
+        });
+    }
+}
+
+#[test]
+fn the_window_closes_at_once_if_nothing_is_open() {
+    let mut screen = Screen::at(fake(), "doma:settings/git");
+    screen.app.close("main");
+    assert!(screen.app.has_quit());
+}
+
+#[test]
+fn what_is_only_here_says_so_in_its_line() {
+    let mut screen = Screen::at(fake(), "doma:settings/services");
+    screen.choose("settings.scope.svc", "settings.scope.here");
+    screen.click("settings.service.ssh");
+    screen.choose("settings.scope.svc", "settings.scope.all");
+    screen.click("settings.service.tailscale");
+    assert_eq!(
+        screen.name("settings.service.ssh.only-here"),
+        "Only on this computer"
+    );
+    assert!(!screen.app.has("settings.service.tailscale.only-here"));
+    assert!(screen.profile().contains("tailscale = true"));
+    screen.picture("services-only-here");
+    screen.click("settings.page.shortcuts");
+    screen.choose("settings.scope.cut", "settings.scope.here");
+    screen.click("settings.shortcut.0");
+    screen.click("settings.shortcut.remove");
+    screen.click("settings.shortcut.add");
+    screen.app.press("Super+B");
+    screen.choose("settings.shortcut.open", "settings.shortcut.open.firefox");
+    screen.click("settings.shortcut.save");
+    screen.choose("settings.scope.cut", "settings.scope.all");
+    screen.picture("shortcuts-only-here");
+    screen.click("settings.same-as-others");
+    assert!(!screen.app.has("settings.same-as-others"));
+    screen.picture("shortcuts-same-again");
 }
 
 #[test]

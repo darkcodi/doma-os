@@ -8,11 +8,33 @@ use doma_profile::{Change, Setup, Shortcut, app_title, canonical_keys};
 use doma_toolkit::{Event, View, ViewCx};
 use serde_json::{Value, json};
 
-/// Shortcuts that Doma has from the start. One of the owner's on the same keys takes their place.
-const BUILT_IN: &[(&str, &str, &str)] = &[
-    ("Super", "Super", "Opens Search"),
-    ("Super+Q", "Super+Q", "Close the window"),
-    ("Super+1 … 4", "Super+1", "Go to a workspace"),
+/// Shortcuts that Doma has from the start: how the list writes the keys, the keys themselves, and what they do. One of the
+/// owner's on the same keys takes their place. The session manager has the first ones (`setup.rs`), the compositor the rest
+/// (`seat/shortcuts.rs`).
+const BUILT_IN: &[(&str, &[&str], &str)] = &[
+    ("Super", &["Super"], "Opens Search"),
+    ("Super+Q", &["Super+Q"], "Close the window"),
+    (
+        "Super+1 … 4",
+        &["Super+1", "Super+2", "Super+3", "Super+4"],
+        "Go to a workspace",
+    ),
+    ("Super+Tab", &["Super+Tab"], "Go to the next window"),
+    (
+        "Shift+Super+Tab",
+        &["Shift+Super+Tab"],
+        "Go back one window",
+    ),
+    (
+        "Ctrl+Alt+Arrows",
+        &[
+            "Ctrl+Alt+Left",
+            "Ctrl+Alt+Right",
+            "Ctrl+Alt+Up",
+            "Ctrl+Alt+Down",
+        ],
+        "Change the workspace",
+    ),
 ];
 
 /// Doma's own apps that a shortcut can open, by the names that the profile has for them.
@@ -48,6 +70,8 @@ pub struct Row {
     pub text: String,
     /// **Part of Doma**: can be replaced but not removed.
     pub built_in: bool,
+    /// This computer has it for itself.
+    pub only_here: bool,
 }
 
 /// What a shortcut does.
@@ -104,7 +128,7 @@ impl Shortcuts {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Shortcuts {
         Shortcuts {
-            scope: Scope::new("shortcut"),
+            scope: Scope::of_many("shortcut"),
             selected: None,
             form: None,
         }
@@ -125,16 +149,22 @@ impl Shortcuts {
                 app,
                 text,
                 built_in: false,
+                only_here: desk.several() && desk.is_own(&format!("shortcut.{}", shortcut.keys)),
             }
         });
         let built_in = BUILT_IN
             .iter()
-            .filter(|(_, first, _)| !setup.shortcuts.iter().any(|s| s.keys == *first))
+            // As long as one of the keys still does it.
+            .filter(|(_, keys, _)| {
+                let taken = |keys: &&str| setup.shortcuts.iter().any(|s| s.keys == *keys);
+                !keys.iter().all(taken)
+            })
             .map(|(keys, _, text)| Row {
                 keys: (*keys).into(),
                 app: None,
                 text: (*text).into(),
                 built_in: true,
+                only_here: false,
             });
         own.chain(built_in).collect()
     }
@@ -277,18 +307,11 @@ impl Shortcuts {
         }]);
     }
 
-    pub fn choose(&mut self, reach: Reach, desk: &Desk, cx: &mut Cx<()>) {
-        match (reach, desk.setup()) {
-            (Reach::All, Some(setup)) => self.scope.for_all(desk, cx, |key| {
-                let keys = key.strip_prefix("shortcut.")?;
-                let shortcut = setup.shortcuts.iter().find(|s| s.keys == keys)?;
-                Some(Change::SetShortcut {
-                    shortcut: shortcut.clone(),
-                    computers: desk.reach(Reach::All),
-                })
-            }),
-            (Reach::All, None) => {}
-            (Reach::Here, _) => self.scope.only_here(),
+    /// Which computers the next changes count for.
+    pub fn choose(&mut self, reach: Reach) {
+        match reach {
+            Reach::All => self.scope.next_for_all(),
+            Reach::Here => self.scope.only_here(),
         }
     }
 }
@@ -336,6 +359,12 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
         .and_then(|k| k.parse::<u8>().ok());
     match keys {
         "Super+Q" => Some("closes the window".into()),
+        "Super+Tab" => Some("goes to the next window".into()),
+        "Shift+Super+Tab" => Some("goes back one window".into()),
+        "Ctrl+Alt+Left" => Some("goes to the workspace on the left".into()),
+        "Ctrl+Alt+Right" => Some("goes to the workspace on the right".into()),
+        "Ctrl+Alt+Up" => Some("goes to the workspace above".into()),
+        "Ctrl+Alt+Down" => Some("goes to the workspace below".into()),
         _ => workspace
             .filter(|number| (1..=4).contains(number))
             .map(|number| format!("goes to workspace {number}")),
@@ -411,6 +440,10 @@ impl Page for Shortcuts {
             self.add(cx);
             "settings.shortcut.keys".into()
         })
+    }
+
+    fn close(&mut self) {
+        self.scope.close();
     }
 
     fn save(&self) -> Value {
@@ -497,6 +530,9 @@ mod tests {
                 ("Super", "Opens Search"),
                 ("Super+Q", "Close the window"),
                 ("Super+1 … 4", "Go to a workspace"),
+                ("Super+Tab", "Go to the next window"),
+                ("Shift+Super+Tab", "Go back one window"),
+                ("Ctrl+Alt+Arrows", "Change the workspace"),
             ]
             .map(|(k, t)| (k.to_string(), t.to_string()))
         );
@@ -541,6 +577,18 @@ mod tests {
             (
                 "Super+3",
                 Some("Now goes to workspace 3. Saving replaces that."),
+            ),
+            (
+                "Super+Tab",
+                Some("Now goes to the next window. Saving replaces that."),
+            ),
+            (
+                "Super+Shift+Tab",
+                Some("Now goes back one window. Saving replaces that."),
+            ),
+            (
+                "Ctrl+Alt+Left",
+                Some("Now goes to the workspace on the left. Saving replaces that."),
             ),
             ("Super+7", None),
             ("Super+B", None),
@@ -611,51 +659,90 @@ mod tests {
         assert_eq!(bench.fake.sent("apply").len(), 1);
     }
 
+    /// The keys of the lines that say that they are only here.
+    fn only_here(bench: &Bench) -> Vec<String> {
+        let rows = bench.page::<Shortcuts>().rows(bench.frame.desk());
+        let own = rows.into_iter().filter(|row| row.only_here);
+        own.map(|row| row.keys).collect()
+    }
+
+    fn is_different(bench: &Bench) -> bool {
+        let page = bench.page::<Shortcuts>();
+        page.scope.is_different(bench.frame.desk())
+    }
+
     #[test]
-    fn a_shortcut_only_for_this_computer() {
+    fn one_shortcut_only_here_and_the_next_one_for_all() {
         let mut bench = bench();
-        act(&mut bench, |page, desk, cx| {
-            page.choose(Reach::Here, desk, cx)
-        });
+        assert!(!is_different(&bench));
+        act(&mut bench, |page, _, _| page.choose(Reach::Here));
         save(&mut bench, "Super+B", open("blender"));
-        assert!(
-            bench
-                .fake
-                .file("hosts/desktop/doma.toml")
-                .contains("Super+B")
-        );
+        let here = "hosts/desktop/doma.toml";
+        assert!(bench.fake.file(here).contains("Super+B"));
         assert!(!bench.fake.file("doma.toml").contains("Super+B"));
-        // Everybody gets it.
-        act(&mut bench, |page, desk, cx| {
-            page.choose(Reach::All, desk, cx)
-        });
-        bench.settle();
-        assert!(
-            !bench
-                .fake
-                .file("hosts/desktop/doma.toml")
-                .contains("Super+B")
+        assert_eq!(only_here(&bench), ["Super+B"]);
+
+        // The person closes Settings and opens it again.
+        bench.act(|frame, _| frame.close());
+        let saved = bench.frame.save();
+        let mut again = Bench::start(
+            bench.fake.clone(),
+            vec![Box::new(Shortcuts::new())],
+            Some(&saved),
+            &[],
         );
-        assert!(bench.fake.file("doma.toml").contains("Super+B"));
-        assert_eq!(rows(&bench)[0].0, "Super+B");
+        again.settle();
+        save(&mut again, "Super+F", open("firefox"));
+        assert!(again.fake.file("doma.toml").contains("Super+F"));
+        assert!(!again.fake.file(here).contains("Super+F"));
+        assert_eq!(only_here(&again), ["Super+B"]);
+        assert!(is_different(&again));
     }
 
     #[test]
     fn same_as_the_others_brings_back_theirs() {
         let mut bench = bench();
-        act(&mut bench, |page, desk, cx| {
-            page.choose(Reach::Here, desk, cx)
-        });
+        act(&mut bench, |page, _, _| page.choose(Reach::Here));
         save(&mut bench, "Super+E", open("firefox"));
         act(&mut bench, |page, desk, cx| {
             page.scope.same_as_others(desk, cx)
         });
         bench.settle();
         assert!(rows(&bench).contains(&("Super+E".into(), "Opens Files".into())));
+        assert!(!is_different(&bench));
         assert_eq!(
             bench.page::<Shortcuts>().scope.reach(bench.frame.desk()),
             Reach::All
         );
+    }
+
+    #[test]
+    fn same_as_the_others_brings_back_what_was_removed_only_here() {
+        let mut bench = bench();
+        act(&mut bench, |page, desk, cx| {
+            page.choose(Reach::Here);
+            page.select("Super+E");
+            page.remove(desk, cx);
+        });
+        assert!(is_different(&bench));
+        bench.settle();
+        assert!(!rows(&bench).iter().any(|(keys, _)| keys == "Super+E"));
+        // It still says so later, whatever was chosen last.
+        act(&mut bench, |page, _, _| page.choose(Reach::All));
+        assert!(is_different(&bench));
+        act(&mut bench, |page, desk, cx| {
+            page.scope.same_as_others(desk, cx)
+        });
+        bench.settle();
+        assert!(rows(&bench).contains(&("Super+E".into(), "Opens Files".into())));
+        assert!(bench.fake.file("doma.toml").contains("Super+E"));
+        assert!(
+            !bench
+                .fake
+                .file("hosts/thinkpad/doma.toml")
+                .contains("Super+E")
+        );
+        assert!(!is_different(&bench));
     }
 
     #[test]

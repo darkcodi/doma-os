@@ -8,13 +8,31 @@ use doma_profile::{Change, Computers};
 #[derive(Debug, Clone)]
 pub struct Scope {
     keys: &'static str,
-    /// The owner wants the next changes only here. Afterwards the profile itself says so.
+    /// The page has many settings, and each of them can be only here.
+    many: bool,
+    /// The owner wants the next changes only here.
     here: bool,
 }
 
 impl Scope {
-    pub fn new(keys: &'static str) -> Scope {
-        Scope { keys, here: false }
+    /// For a page with one setting. If this computer has a value of its own for it, the page says so, and a change is for
+    /// that.
+    pub fn of_one(key: &'static str) -> Scope {
+        Scope {
+            keys: key,
+            many: false,
+            here: false,
+        }
+    }
+
+    /// For a page with many settings. The choice is about the next changes, and starts with all computers whenever Settings
+    /// opens: one shortcut that is only here says nothing about the next one. Each setting that is only here says so itself.
+    pub fn of_many(section: &'static str) -> Scope {
+        Scope {
+            keys: section,
+            many: true,
+            here: false,
+        }
     }
 
     /// Whether there is a choice. With a single computer, there is none.
@@ -22,9 +40,9 @@ impl Scope {
         desk.several()
     }
 
-    /// Which computers a change counts for. If this computer has a value of its own already, a change is for that.
+    /// Which computers a change counts for.
     pub fn reach(&self, desk: &Desk) -> Reach {
-        if desk.several() && (self.here || desk.is_own(self.keys)) {
+        if desk.several() && (self.here || !self.many && desk.is_own(self.keys)) {
             Reach::Here
         } else {
             Reach::All
@@ -35,13 +53,23 @@ impl Scope {
         desk.reach(self.reach(desk))
     }
 
+    /// Whether **Same as the others** has something to take back.
+    pub fn is_different(&self, desk: &Desk) -> bool {
+        desk.several() && (self.here || desk.is_own(self.keys))
+    }
+
     /// **Only on this computer**, from the next change on.
     pub fn only_here(&mut self) {
         self.here = true;
     }
 
-    /// **For all my computers**. `all` turns a setting that this computer has for itself, such as `services.printing`,
-    /// into the one that all have.
+    /// **For all my computers**, from the next change on. What is only here stays so.
+    pub fn next_for_all(&mut self) {
+        self.here = false;
+    }
+
+    /// **For all my computers**, on a page with one setting. `all` turns the value that this computer has for itself into
+    /// the one that all have.
     pub fn for_all<M: Send + 'static>(
         &mut self,
         desk: &Desk,
@@ -72,6 +100,13 @@ impl Scope {
             computers: here.clone(),
         });
         cx.apply(changes.collect());
+    }
+
+    /// Settings closes.
+    pub fn close(&mut self) {
+        if self.many {
+            self.here = false;
+        }
     }
 
     pub fn save(&self) -> bool {

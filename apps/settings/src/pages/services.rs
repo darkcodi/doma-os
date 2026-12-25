@@ -22,6 +22,8 @@ pub struct Service {
     pub on: Option<bool>,
     /// Where a change stands that isn't active yet.
     pub note: Option<&'static str>,
+    /// This computer has it for itself.
+    pub only_here: bool,
 }
 
 const SERVICES: &[(&str, &str, &str, &str)] = &[
@@ -59,7 +61,7 @@ impl Services {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Services {
         Services {
-            scope: Scope::new("services"),
+            scope: Scope::of_many("services"),
         }
     }
 
@@ -75,6 +77,7 @@ impl Services {
                 about,
                 on: desk.setup().map(|setup| is_on(setup, key)),
                 note: note(desk, key),
+                only_here: desk.several() && desk.is_own(key),
             })
             .collect()
     }
@@ -94,17 +97,11 @@ impl Services {
         }
     }
 
-    pub fn choose(&mut self, reach: Reach, desk: &Desk, cx: &mut Cx<()>) {
-        match (reach, desk.setup()) {
-            (Reach::All, Some(setup)) => self.scope.for_all(desk, cx, |key| {
-                Some(Change::Set {
-                    key: key.into(),
-                    value: is_on(setup, key).into(),
-                    computers: desk.reach(Reach::All),
-                })
-            }),
-            (Reach::All, None) => {}
-            (Reach::Here, _) => self.scope.only_here(),
+    /// Which computers the next changes count for.
+    pub fn choose(&mut self, reach: Reach) {
+        match reach {
+            Reach::All => self.scope.next_for_all(),
+            Reach::Here => self.scope.only_here(),
         }
     }
 }
@@ -140,6 +137,10 @@ impl Page for Services {
     fn go_to(&mut self, place: &str, desk: &Desk, _: &mut Cx<()>) -> Option<String> {
         let there = self.list(desk).iter().any(|s| s.id == place);
         there.then(|| format!("settings.service.{place}"))
+    }
+
+    fn close(&mut self) {
+        self.scope.close();
     }
 
     fn save(&self) -> Value {
@@ -181,6 +182,11 @@ mod tests {
 
     fn reach(bench: &Bench) -> Reach {
         bench.page::<Services>().scope.reach(bench.frame.desk())
+    }
+
+    fn only_here(bench: &Bench) -> Vec<&'static str> {
+        let own = list(bench).into_iter().filter(|s| s.only_here);
+        own.map(|s| s.id).collect()
     }
 
     fn toggle(bench: &mut Bench, id: &str) {
@@ -231,7 +237,7 @@ mod tests {
     fn only_on_this_computer_and_back() {
         let mut bench = bench();
         assert_eq!(reach(&bench), Reach::All);
-        bench.on::<Services>(|page, desk, cx| page.choose(Reach::Here, desk, cx));
+        bench.on::<Services>(|page, _, _| page.choose(Reach::Here));
         assert_eq!(reach(&bench), Reach::Here);
         toggle(&mut bench, "printing");
         bench.settle();
@@ -243,16 +249,31 @@ mod tests {
                 .file("hosts/desktop/doma.toml")
                 .contains("printing = false")
         );
-        // It still says so after a restart of Settings, because the profile does.
-        let again = Bench::start(
+        // After Settings was closed, the switch still says so, because the profile does. The next change is for all again.
+        bench.act(|frame, _| frame.close());
+        let saved = bench.frame.save();
+        let mut again = Bench::start(
             bench.fake.clone(),
             vec![Box::new(Services::new())],
-            None,
+            Some(&saved),
             &[],
         );
-        let mut again = again;
         again.settle();
-        assert_eq!(reach(&again), Reach::Here);
+        assert_eq!(only_here(&again), ["printing"]);
+        assert_eq!(reach(&again), Reach::All);
+        toggle(&mut again, "tailscale");
+        again.settle();
+        assert_eq!(only_here(&again), ["printing"]);
+        assert!(again.fake.file("doma.toml").contains("tailscale = true"));
+        // A click on the one that is only here is about that one, and the others keep theirs.
+        toggle(&mut again, "printing");
+        again.settle();
+        assert_eq!(on(&again, "printing"), Some(true));
+        assert_eq!(only_here(&again), ["printing"]);
+        toggle(&mut again, "printing");
+        again.settle();
+        assert!(again.fake.file("doma.toml").contains("printing = true"));
+        let mut bench = again;
 
         bench.on::<Services>(|page, desk, cx| page.scope.same_as_others(desk, cx));
         assert_eq!(reach(&bench), Reach::All);
@@ -267,23 +288,16 @@ mod tests {
     }
 
     #[test]
-    fn what_was_only_here_can_become_everybodys() {
+    fn choosing_all_again_leaves_what_is_only_here() {
         let mut bench = bench();
-        bench.on::<Services>(|page, desk, cx| page.choose(Reach::Here, desk, cx));
+        bench.on::<Services>(|page, _, _| page.choose(Reach::Here));
         toggle(&mut bench, "printing");
         bench.settle();
-        bench.on::<Services>(|page, desk, cx| page.choose(Reach::All, desk, cx));
+        bench.on::<Services>(|page, _, _| page.choose(Reach::All));
         assert_eq!(reach(&bench), Reach::All);
-        assert_eq!(on(&bench, "printing"), Some(false));
         bench.settle();
-        assert_eq!(on(&bench, "printing"), Some(false));
-        assert!(bench.fake.file("doma.toml").contains("printing = false"));
-        assert!(
-            !bench
-                .fake
-                .file("hosts/desktop/doma.toml")
-                .contains("printing")
-        );
+        assert_eq!(bench.fake.sent("apply").len(), 1);
+        assert_eq!(only_here(&bench), ["printing"]);
     }
 
     #[test]
@@ -293,7 +307,7 @@ mod tests {
             vec![Box::new(Services::new())],
         );
         bench.settle();
-        bench.on::<Services>(|page, desk, cx| page.choose(Reach::Here, desk, cx));
+        bench.on::<Services>(|page, _, _| page.choose(Reach::Here));
         assert_eq!(reach(&bench), Reach::All);
         toggle(&mut bench, "printing");
         bench.settle();
@@ -338,7 +352,7 @@ mod tests {
     #[test]
     fn a_choice_outlives_a_restart() {
         let mut bench = bench();
-        bench.on::<Services>(|page, desk, cx| page.choose(Reach::Here, desk, cx));
+        bench.on::<Services>(|page, _, _| page.choose(Reach::Here));
         let saved = bench.frame.save();
         let mut again = Bench::start(
             Fake::new(),

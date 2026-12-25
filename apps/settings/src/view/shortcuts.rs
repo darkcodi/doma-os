@@ -13,6 +13,8 @@ const OPEN: &str = "settings.shortcut.open";
 /// The columns: keys, what they do, whose they are.
 const KEYS_WIDE: f32 = 150.0;
 const WHOSE_WIDE: f32 = 100.0;
+/// With **Only on this computer** in it.
+const WHOSE_WIDER: f32 = 146.0;
 const ROW: f32 = 23.0;
 const FIELD: f32 = 190.0;
 
@@ -28,6 +30,10 @@ pub fn view(page: &Shortcuts, desk: &Desk, cx: &ViewCx) -> View {
         3 => KEYS_WIDE + 50.0,
         _ => KEYS_WIDE + 110.0,
     };
+    let whose_wide = match rows.iter().any(|row| row.only_here) {
+        true => WHOSE_WIDER,
+        false => WHOSE_WIDE,
+    };
     let list = List::new(LIST, rows.len())
         .name("Shortcuts")
         .selection(&Selection::maybe(at))
@@ -35,9 +41,9 @@ pub fn view(page: &Shortcuts, desk: &Desk, cx: &ViewCx) -> View {
         .header(header([
             cell("Keys").width(keys_wide).rigid(),
             cell("What they do").grow(),
-            cell("").width(WHOSE_WIDE).rigid(),
+            cell("").width(whose_wide).rigid(),
         ]))
-        .show(cx, |at| line(at, &rows[at], keys_wide, cx))
+        .show(cx, |at| line(at, &rows[at], (keys_wide, whose_wide), cx))
         .surface(Part::Sunk);
     let foot = buttons([
         button("settings.shortcut.remove", "Remove").enabled(page.can_remove(desk)),
@@ -53,17 +59,17 @@ pub fn view(page: &Shortcuts, desk: &Desk, cx: &ViewCx) -> View {
     )
 }
 
-fn line(at: usize, shortcut: &Row, keys_wide: f32, cx: &ViewCx) -> View {
+fn line(at: usize, shortcut: &Row, (keys_wide, whose_wide): (f32, f32), cx: &ViewCx) -> View {
     let look = cx.look();
     let padding = look.size.list.padding;
     let picture = shortcut
         .app
         .as_deref()
         .map(|app| icon(parts::app_icon(app), look.size.icon_small));
-    let whose = if shortcut.built_in {
-        "Part of Doma"
-    } else {
-        ""
+    let whose = match (shortcut.built_in, shortcut.only_here) {
+        (true, _) => "Part of Doma",
+        (_, true) => parts::ONLY_HERE,
+        _ => "",
     };
     let does = text(shortcut.text.as_str()).grow();
     row([
@@ -80,7 +86,7 @@ fn line(at: usize, shortcut: &Row, keys_wide: f32, cx: &ViewCx) -> View {
             .soft()
             .text_right()
             .paddings(0.0, padding, 0.0, padding)
-            .width(WHOSE_WIDE)
+            .width(whose_wide)
             .rigid(),
     ])
     .id(format!("settings.shortcut.{at}"))
@@ -135,7 +141,7 @@ fn form(page: &Shortcuts, form: &Form, desk: &Desk, cx: &ViewCx) -> View {
 pub fn event(page: &mut Shortcuts, event: &Event, desk: &Desk, cx: &mut Cx<()>) {
     let id = event.id.as_str();
     if let Some(reach) = parts::scope_choice(id, &event.what) {
-        return page.choose(reach, desk, cx);
+        return page.choose(reach);
     }
     match (id, &event.what) {
         (LIST, What::Select(selection)) => {

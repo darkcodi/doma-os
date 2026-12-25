@@ -22,14 +22,20 @@ pub fn view(page: &Services, desk: &Desk) -> View {
 fn line(service: &Service) -> View {
     let id = format!("settings.service.{}", service.id);
     let words = column([text(service.name).strong(), text(service.about).soft()]);
-    let note = service
-        .note
-        .map(|note| label(format!("{id}.note"), note).soft().rigid());
+    let here = service
+        .only_here
+        .then_some((".only-here", parts::ONLY_HERE));
+    let notes = [here, service.note.map(|note| (".note", note))];
+    let notes = notes.into_iter().flatten().map(|(ending, words)| {
+        let line = label(format!("{id}{ending}"), words);
+        line.soft().text_right()
+    });
+    let notes = column(notes).rigid();
     let switch = check_box_with(id, service.name, words, service.on.unwrap_or(false))
         .disabled(service.on.is_none())
         .profile_key(service.key)
         .grow();
-    row([switch].into_iter().chain(note))
+    row([switch, notes])
         .gap(9.0)
         .surface(Part::RowTall)
         .paddings(4.0, 9.0, 4.0, 9.0)
@@ -39,7 +45,7 @@ fn line(service: &Service) -> View {
 pub fn event(page: &mut Services, event: &Event, desk: &Desk, cx: &mut Cx<()>) {
     let id = event.id.as_str();
     if let Some(reach) = parts::scope_choice(id, &event.what) {
-        return page.choose(reach, desk, cx);
+        return page.choose(reach);
     }
     match &event.what {
         What::Change(Value::Bool(_)) => {

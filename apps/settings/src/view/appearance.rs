@@ -54,8 +54,8 @@ pub fn view(page: &Appearance, desk: &Desk, cx: &ViewCx) -> View {
     .margins(4.0, 0.0, 0.0, 0.0)
     .rigid();
     let problem = page
-        .problem()
-        .map(|problem| parts::warning("settings.wallpaper.problem", problem));
+        .problem(desk)
+        .map(|problem| parts::warning("settings.wallpaper.problem", &problem));
     column(
         [heading("Wallpaper"), all, choices]
             .into_iter()

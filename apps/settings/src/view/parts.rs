@@ -8,6 +8,9 @@ use doma_toolkit::{
     dialog, form, glyph, icon, label, line, row, text,
 };
 
+/// What a setting says of itself that isn't the same on the owner's other computers.
+pub const ONLY_HERE: &str = "Only on this computer";
+
 /// Whether a check box, radio button or button was used.
 pub fn used(what: &What) -> bool {
     matches!(what, What::Activate | What::Change(Value::Bool(_)))
@@ -114,7 +117,9 @@ pub fn scope(key: &str, scope: &Scope, desk: &Desk) -> Option<View> {
     let words = "Changes here count";
     let id = format!("settings.scope.{key}");
     let choice = doma_toolkit::drop_down(id, Some(usize::from(here)), choices).name(words);
-    let same = here.then(|| link("settings.same-as-others", "Same as the others"));
+    let same = scope
+        .is_different(desk)
+        .then(|| link("settings.same-as-others", "Same as the others"));
     let line = row([text(words).soft(), choice].into_iter().chain(same))
         .gap(8.0)
         .paddings(4.0, 0.0, 0.0, 0.0)
