@@ -17,6 +17,7 @@ use smithay::{
         selection::{
             SelectionHandler, SelectionSource, SelectionTarget,
             data_device::{DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler},
+            ext_data_control::{DataControlHandler, DataControlState},
             primary_selection::{PrimarySelectionHandler, PrimarySelectionState},
         },
     },
@@ -56,6 +57,12 @@ impl SelectionHandler for State {
 impl DataDeviceHandler for State {
     fn data_device_state(&mut self) -> &mut DataDeviceState {
         &mut self.protocols.data_device
+    }
+}
+
+impl DataControlHandler for State {
+    fn data_control_state(&mut self) -> &mut DataControlState {
+        &mut self.protocols.data_control
     }
 }
 

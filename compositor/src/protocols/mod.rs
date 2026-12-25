@@ -28,7 +28,10 @@ use smithay::{
         fractional_scale::FractionalScaleManagerState,
         output::OutputManagerState,
         presentation::PresentationState,
-        selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
+        selection::{
+            data_device::DataDeviceState, ext_data_control::DataControlState,
+            primary_selection::PrimarySelectionState,
+        },
         shell::{
             kde::decoration::KdeDecorationState,
             xdg::{XdgShellState, decoration::XdgDecorationState},
@@ -40,7 +43,7 @@ use smithay::{
     },
 };
 
-use crate::state::State;
+use crate::{clients::is_part, state::State};
 
 /// Smithay's state for every protocol that is always there.
 #[derive(Debug)]
@@ -54,6 +57,7 @@ pub struct Protocols {
     pub output_manager: OutputManagerState,
     pub data_device: DataDeviceState,
     pub primary_selection: PrimarySelectionState,
+    pub data_control: DataControlState,
     pub viewporter: ViewporterState,
     pub fractional_scale: FractionalScaleManagerState,
     pub cursor_shape: CursorShapeManagerState,
@@ -74,6 +78,8 @@ impl Protocols {
             output_manager: OutputManagerState::new_with_xdg_output::<State>(display),
             data_device: DataDeviceState::new::<State>(display),
             primary_selection: PrimarySelectionState::new::<State>(display),
+            // Only for Doma's own parts. An app could read whatever anybody copies.
+            data_control: DataControlState::new::<State, _>(display, None, is_part),
             viewporter: ViewporterState::new::<State>(display),
             fractional_scale: FractionalScaleManagerState::new::<State>(display),
             cursor_shape: CursorShapeManagerState::new::<State>(display),
