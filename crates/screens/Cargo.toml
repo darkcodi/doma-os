@@ -1,0 +1,36 @@
+[package]
+name = "doma-screens"
+description = "Virtual screens, control tree, cases and replays"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["cases"]
+# Making screens, running cases and replaying failures. The compositor needs none of it.
+cases = ["dep:doma-snapshot", "dep:jiff", "dep:sha2"]
+
+[dependencies]
+doma-snapshot = { workspace = true, optional = true }
+hex.workspace = true
+image.workspace = true
+jiff = { workspace = true, optional = true }
+libc.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "net", "pipe", "process", "rand", "time"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
+strsim.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+# Stands in for the compositor in tests. The real one is `doma-compositor`.
+[[bin]]
+name = "doma-fake-screen"
+path = "src/bin/doma-fake-screen.rs"
