@@ -12,7 +12,7 @@ use crate::{
     app::MenuItem,
     control::{MenuPlace, Refusal},
     draw::key_of,
-    geometry::{Point, Rect},
+    geometry::Point,
     layout::{Element, children},
     view::Role,
 };
@@ -361,10 +361,7 @@ impl Host {
                     self.wins[win].reveal.push((id.to_string(), row));
                     self.wins[win].needs(super::Mark::Layout);
                 }
-                None => {
-                    let whole = Rect::from_size(own.rect.size());
-                    self.reveal_part(win, element, whole);
-                }
+                None => self.reveal_whole(win, element),
             },
             _ => {
                 let key = own.key;

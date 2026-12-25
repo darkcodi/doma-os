@@ -640,13 +640,23 @@ impl Host {
         true
     }
 
-    /// Scrolls everything around a control until this part of it shows.
+    /// Scrolls until this part of a control shows. In a control that scrolls its own content, it is a part of that.
     pub(super) fn reveal_part(&mut self, win: usize, element: usize, part: Rect) {
-        let own = &self.wins[win].elements[element];
-        if own.scroll.is_some() {
+        if self.wins[win].elements[element].scroll.is_some() {
             self.scroll_until(win, element, part);
-            return;
+        } else {
+            self.reveal_in_others(win, element, part);
         }
+    }
+
+    /// Scrolls what is around a control until the control shows. What it scrolls itself stays where it is.
+    pub(super) fn reveal_whole(&mut self, win: usize, element: usize) {
+        let whole = Rect::from_size(self.wins[win].elements[element].rect.size());
+        self.reveal_in_others(win, element, whole);
+    }
+
+    fn reveal_in_others(&mut self, win: usize, element: usize, part: Rect) {
+        let own = &self.wins[win].elements[element];
         let on_canvas = part.translate(own.rect.x, own.rect.y);
         let mut around = own.parent;
         while let Some(at) = around {
@@ -743,11 +753,7 @@ impl Host {
             if let Some(element) = found {
                 let ring = window.ring;
                 self.focus(win, Some(element), ring);
-                self.reveal_part(
-                    win,
-                    element,
-                    Rect::from_size(self.wins[win].elements[element].rect.size()),
-                );
+                self.reveal_whole(win, element);
                 return;
             }
         }
@@ -841,10 +847,7 @@ impl Host {
             Key::Tab if press.mods.is_none() || shift_only => {
                 if let Some(next) = self.next_focus(win, shift_only) {
                     self.focus(win, Some(next), true);
-                    let whole = Rect::from_size(self.wins[win].elements[next].rect.size());
-                    if self.wins[win].elements[next].scroll.is_none() {
-                        self.reveal_part(win, next, whole);
-                    }
+                    self.reveal_whole(win, next);
                 }
                 return;
             }
