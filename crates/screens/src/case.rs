@@ -74,6 +74,9 @@ pub enum Check {
         /// One item of a list.
         #[serde(default)]
         contains: Option<Value>,
+        /// Exactly what a list has now and didn't have at the start, whatever else is in it.
+        #[serde(default)]
+        gains: Option<Vec<Value>>,
         #[serde(default)]
         absent: bool,
         #[serde(default)]
@@ -351,6 +354,7 @@ fn read_step(value: &Value) -> Result<What, String> {
         fields.remove("is");
         if name == "profile" {
             fields.remove("contains");
+            fields.remove("gains");
         }
     }
     if let Some((key, known)) = unknown_key(&given, &understood) {
@@ -369,17 +373,19 @@ fn check_check(check: &Check) -> Result<(), String> {
             key,
             is,
             contains,
+            gains,
             absent,
             changed,
             ..
         } => {
             let ways = usize::from(is.is_some())
                 + usize::from(contains.is_some())
+                + usize::from(gains.is_some())
                 + usize::from(*absent)
                 + usize::from(changed.is_some());
             if ways != 1 || key.is_none() != changed.is_some() {
                 return Err(
-                    "Check a profile with \"key\" and one of \"is\", \"contains\" and \"absent\", or with \"changed\" alone."
+                    "Check a profile with \"key\" and one of \"is\", \"contains\", \"gains\" and \"absent\", or with \"changed\" alone."
                         .into(),
                 );
             }

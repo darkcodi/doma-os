@@ -16,7 +16,7 @@ use crate::sandbox::SandboxMode;
 use crate::screen::{Code, Refusal};
 use crate::screens::{Compositor, Create, LiveScreen, Screens};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -657,6 +657,7 @@ impl Attempt<'_> {
             key,
             is,
             contains,
+            gains,
             absent,
             changed,
             timeout_ms,
@@ -703,6 +704,24 @@ impl Attempt<'_> {
             }
             let key = key.as_deref().unwrap_or_default();
             let value = now.value(key, computer)?;
+            if let Some(expected) = gains {
+                let list = |value: Option<Value>| match value {
+                    Some(Value::Array(list)) => list,
+                    _ => Vec::new(),
+                };
+                let before = list(self.screen.profile_before()?.value(key, computer)?);
+                let mut new = list(value);
+                new.retain(|item| !before.contains(item));
+                if new == *expected {
+                    return Ok(());
+                }
+                let (wanted, actual) = (json!(expected), json!(new));
+                return Err(Trouble::not_true(
+                    format!("{key} in the profile should have got {wanted}, and it got {actual}."),
+                    wanted,
+                    actual,
+                ));
+            }
             let shown = value.as_ref().map_or("not set".into(), Value::to_string);
             let (fits, wanted) = match (is, contains) {
                 (Some(is), _) => (value.as_ref() == Some(is), is.to_string()),

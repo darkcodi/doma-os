@@ -56,7 +56,7 @@ timeout-ms = 10000
 [[expect]]
 do = "profile"
 key = "keep.folders"
-is = ["~/Sample"]
+gains = ["~/Sample"]
 timeout-ms = 10000
 
 [[expect]]
