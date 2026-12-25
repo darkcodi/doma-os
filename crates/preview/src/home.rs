@@ -189,6 +189,18 @@ wallpaper = { file = "assets/harbor.jpg" }
     }
 
     #[test]
+    fn a_picture_that_was_replaced_since_is_still_the_one_that_was_opened() {
+        let author = Author::new();
+        let snapshot = author.snapshot(None);
+        author.put("profile/assets/harbor.jpg", "another picture");
+        author.put("profile/home/notes/a.txt", "another note");
+        let home = author.home(&snapshot);
+        let read = |path: &str| std::fs::read_to_string(home.join(path)).unwrap();
+        assert_eq!(read(".config/doma/assets/harbor.jpg"), "a harbor");
+        assert_eq!(read("notes/a.txt"), "a note");
+    }
+
+    #[test]
     fn other_computers_of_the_author_stay_behind() {
         let author = Author::new();
         author.put(

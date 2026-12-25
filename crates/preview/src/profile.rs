@@ -18,6 +18,11 @@ const LOCK: &str = "flake.lock";
 
 pub(crate) fn write(snapshot: &Snapshot, home: &Folder) -> Result<()> {
     let place = Path::new(PLACE);
+    let frozen = snapshot
+        .manifest()
+        .map_err(|error| Error::System(error.to_string()))?
+        .files;
+    let is_frozen = |path: &Path| path.to_str().is_some_and(|path| frozen.contains_key(path));
     let (source, files) = match as_written(snapshot) {
         Some(written) => written,
         None => {
@@ -28,12 +33,8 @@ pub(crate) fn write(snapshot: &Snapshot, home: &Folder) -> Result<()> {
             entry.write_all(text.as_bytes()).map_err(at(ENTRY))?;
             std::io::Seek::rewind(&mut entry).map_err(at(ENTRY))?;
             home.copy(&place.join(ENTRY), &entry).map_err(at(ENTRY))?;
-            let assets = snapshot
-                .manifest()
-                .map_err(|error| Error::System(error.to_string()))?
-                .files;
-            let assets = assets
-                .into_keys()
+            let assets = frozen
+                .keys()
                 .map(PathBuf::from)
                 .filter(|path| path.starts_with("assets"))
                 .collect();
@@ -46,8 +47,11 @@ pub(crate) fn write(snapshot: &Snapshot, home: &Folder) -> Result<()> {
         let lock = std::fs::File::open(&lock).map_err(at(&lock))?;
         home.copy(&place.join(LOCK), &lock).map_err(at(LOCK))?;
     }
-    let from = Folder::open(&source).map_err(at(&source))?;
+    let written = Folder::open(&source).map_err(at(&source))?;
+    let kept = Folder::open(&snapshot.folder).map_err(at(&snapshot.folder))?;
     for path in files {
+        // The settings are the same, so a picture has the same path in both. Its author may have replaced it since.
+        let from = if is_frozen(&path) { &kept } else { &written };
         let file = from.file(&path).map_err(at(source.join(&path)))?;
         home.copy(&place.join(&path), &file).map_err(at(&path))?;
     }
