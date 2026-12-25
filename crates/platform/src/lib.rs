@@ -10,6 +10,7 @@
 //! | [`bluetooth::Bluetooth`] | BlueZ | [`bluetooth::FakeBluetooth`] |
 //! | [`login::Login`] | logind | [`login::FakeLogin`] |
 //! | [`backlight::Backlight`] | The kernel and logind | [`backlight::FakeBacklight`] |
+//! | [`power::Power`] | UPower | [`power::FakePower`] |
 //!
 //! They all work alike:
 //!
@@ -35,6 +36,7 @@ mod follow;
 pub mod login;
 mod mirror;
 pub mod network;
+pub mod power;
 mod text;
 
 pub use client::PATIENCE;

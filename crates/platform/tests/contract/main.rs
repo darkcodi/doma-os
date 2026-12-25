@@ -9,6 +9,7 @@ mod bus;
 mod login;
 mod mock;
 mod network;
+mod power;
 
 use std::fmt::Debug;
 use std::time::Duration;
