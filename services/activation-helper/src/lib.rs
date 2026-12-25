@@ -8,10 +8,18 @@
 //! | --- | --- |
 //! | [`flake`] | The small flake that Nix evaluates. Also for the profile service, the preview and the installer |
 //! | [`nix`] | Works out and builds a system, at low priority and with a memory limit |
+//! | [`machine`] | What a switch would do, without doing it |
+//! | [`generations`] | The versions on the disk |
+//! | [`change`] | The switch itself, and the way back when it fails |
+//! | [`helper`] | The interface on the system bus |
 
+pub mod change;
 pub mod error;
 mod files;
 pub mod flake;
+pub mod generations;
+pub mod helper;
+pub mod machine;
 mod nar;
 pub mod nix;
 pub mod places;

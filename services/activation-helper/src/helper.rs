@@ -1,0 +1,649 @@
+//! `os.doma.Activation1` on the system bus.
+//!
+//! Every request is hostile until checked. The caller has to be the owner of this computer or root. It hands over open
+//! files, and names what this helper has worked out itself. It never names a path, a command or a package.
+//!
+//! **Preparing runs nothing of the new system.** Nix builds it in its sandbox, and this program only reads what came
+//! out. The first program of the new system runs in [`Interface::switch`], after the owner's click.
+
+use crate::change::{Outcome, When};
+use crate::error::{Error, Kind, Result};
+use crate::flake::{Flake, Machine};
+use crate::nix::{Nix, Progress};
+use crate::places::Places;
+use crate::program::Job;
+use crate::{files, generations, machine};
+use doma_bus::types;
+use futures_util::StreamExt;
+use jiff::Timestamp;
+use rustix::fd::AsFd;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+use tokio::sync::{Mutex, watch};
+use zbus::message::Header;
+use zbus::object_server::SignalEmitter;
+
+/// How often progress is told, at most.
+const TELL_EVERY: Duration = Duration::from_millis(250);
+
+/// The ID that [`Interface::prepare`] gives to a system. The caller can know it beforehand, to recognize the signals.
+pub fn prepared_id(snapshot: &str, machine: &Machine) -> Result<String> {
+    let snapshot = snapshot.strip_prefix("sha256-").unwrap_or(snapshot);
+    let hash = files::sha256(&machine.to_json()?);
+    Ok(format!(
+        "{}-{}",
+        snapshot.get(..16).unwrap_or(snapshot),
+        &hash[..16]
+    ))
+}
+
+/// What the helper remembers about a system it has worked out: `prepared/<id>.json`. Beside it is `prepared/<id>`, a
+/// link that keeps Nix from clearing the system away.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct Record {
+    snapshot: String,
+    /// The hash of the hardware settings with the computer's name.
+    machine: String,
+    system: PathBuf,
+    made: Timestamp,
+}
+
+/// What the helper is doing right now.
+#[derive(Debug, Default, Clone, Copy)]
+struct Work {
+    requests: usize,
+    preparing: usize,
+    clearing: bool,
+}
+
+/// The part without D-Bus.
+pub struct Helper {
+    places: Places,
+    nix: Nix,
+    /// `/etc/doma/system.json`, which says who owns this computer.
+    owner: PathBuf,
+    work: watch::Sender<Work>,
+    /// One turn for each system that is being prepared, so that asking twice doesn't work twice.
+    turns: Mutex<HashMap<String, Weak<Mutex<()>>>>,
+    /// Only one change is worked out at a time, because each takes a lot of memory.
+    evaluating: Mutex<()>,
+    /// For names that nothing else has.
+    next: AtomicU64,
+}
+
+/// Counts a request for as long as it is there.
+struct Counted<'a> {
+    work: &'a watch::Sender<Work>,
+    preparing: bool,
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.work.send_modify(|work| {
+            work.requests -= 1;
+            work.preparing -= usize::from(self.preparing);
+        });
+    }
+}
+
+impl Helper {
+    /// Makes the helper's folder ready, and clears away what an earlier run left half done.
+    pub fn new(places: Places, nix: Nix, owner: PathBuf) -> Result<Helper> {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut folder = std::fs::DirBuilder::new();
+        folder.recursive(true).mode(0o700);
+        let working = places.state.join("work");
+        remove_folder(&working)?;
+        for place in [&places.state, &working, &places.state.join("prepared")] {
+            folder
+                .create(place)
+                .map_err(|error| Error::io(place, error))?;
+        }
+        Ok(Helper {
+            places,
+            nix,
+            owner,
+            work: watch::Sender::default(),
+            turns: Mutex::default(),
+            evaluating: Mutex::default(),
+            next: AtomicU64::new(1),
+        })
+    }
+
+    fn count(&self, preparing: bool) -> Counted<'_> {
+        self.work.send_modify(|work| {
+            work.requests += 1;
+            work.preparing += usize::from(preparing);
+        });
+        Counted {
+            work: &self.work,
+            preparing,
+        }
+    }
+
+    /// Returns once nobody has asked for anything for this long.
+    pub async fn idle(&self, long: Duration) {
+        let mut work = self.work.subscribe();
+        let resting = |work: &Work| work.requests == 0 && !work.clearing;
+        loop {
+            if work.wait_for(resting).await.is_err() {
+                return;
+            }
+            tokio::select! {
+                () = tokio::time::sleep(long) => return,
+                _ = work.changed() => {}
+            }
+        }
+    }
+
+    /// Whether this user may ask for anything. The owner can also use `sudo` without a password, so this gives nobody
+    /// a right they don't have. It keeps out everyone else, such as a service that was broken into.
+    fn check(&self, user: Option<u32>) -> Result<()> {
+        #[derive(Deserialize)]
+        struct System {
+            uid: u32,
+        }
+        let owner = || -> Option<u32> {
+            let system: System = serde_json::from_str(&machine::text(&self.owner)?).ok()?;
+            Some(system.uid)
+        };
+        match user {
+            Some(0) => Ok(()),
+            Some(user) if owner() == Some(user) => Ok(()),
+            _ => Err(Error::denied(
+                "Only the owner of this computer can change its system.",
+            )),
+        }
+    }
+
+    /// Works out which system a snapshot and the hardware settings lead to, makes it ready, and says what switching to
+    /// it would mean.
+    pub async fn prepare(
+        &self,
+        snapshot: OwnedFd,
+        hardware: OwnedFd,
+        begin: impl FnOnce(&str),
+        mut tell: impl FnMut(Progress),
+    ) -> Result<types::Prepared> {
+        let (snapshot, claimed, machine) = apart(move || {
+            let machine = Machine::from_json(&files::read_hardware(hardware.as_fd())?)?;
+            let claimed = files::claimed_id(snapshot.as_fd())?;
+            Ok((snapshot, claimed, machine))
+        })
+        .await?;
+        let id = prepared_id(&claimed, &machine)?;
+        begin(&id);
+
+        let turn = self.turn(&id).await;
+        let _turn = turn.lock().await;
+        let machine_hash = files::sha256(&machine.to_json()?);
+        let known = self.record(&id).filter(|record| {
+            record.snapshot == claimed && record.machine == machine_hash && record.system.exists()
+        });
+        let system = match known {
+            Some(record) => record.system,
+            None => {
+                self.make(&id, snapshot, &claimed, machine, &mut tell)
+                    .await?
+            }
+        };
+        self.remember(
+            &id,
+            &Record {
+                snapshot: claimed.clone(),
+                machine: machine_hash,
+                system: system.clone(),
+                made: Timestamp::now(),
+            },
+        )?;
+
+        // Always asked again. The computer may have moved on since a system was made.
+        let reasons = machine::compare(&self.places, &system)?;
+        let restarts = match reasons.is_empty() {
+            true => machine::restarts(&self.places, &system).await,
+            false => Some(Vec::new()),
+        };
+        Ok(types::Prepared {
+            id,
+            snapshot: claimed,
+            system: system.display().to_string(),
+            // If NixOS can't tell what a switch would do, a restart is the way that always works.
+            needs_restart: !reasons.is_empty() || restarts.is_none(),
+            restarts: restarts.unwrap_or_default(),
+        })
+    }
+
+    async fn make(
+        &self,
+        id: &str,
+        snapshot: OwnedFd,
+        claimed: &str,
+        machine: Machine,
+        tell: &mut impl FnMut(Progress),
+    ) -> Result<PathBuf> {
+        let look = |text: &str| Progress {
+            text: text.to_owned(),
+            percent: None,
+        };
+        tell(look("Working out what changes"));
+        let number = self.next.fetch_add(1, Ordering::Relaxed);
+        let work = WorkFolder(
+            self.places
+                .state
+                .join("work")
+                .join(format!("{id}-{number}")),
+        );
+        let (folder, name) = (work.0.clone(), claimed.to_owned());
+        let flake = apart(move || take_over(&snapshot, &name, &machine, &folder)).await?;
+        let plan = {
+            let _only = self.evaluating.lock().await;
+            self.nix.evaluate(&flake).await?
+        };
+        let link = self.places.state.join("prepared").join(id);
+        let system = self.nix.build(&plan, Some(&link), tell).await?;
+
+        // Whatever the store has under this name is what Nix worked out. But only a system that says where it comes
+        // from can be in History later.
+        let whole = system.join("bin/switch-to-configuration").exists();
+        if !whole || generations::snapshot_of(&system).as_deref() != Some(claimed) {
+            let _ = std::fs::remove_file(&link);
+            return Err(Error::build(
+                "This Doma build makes systems that don't say which version they come from, so Doma can't switch to \
+                 one. The running system is unchanged.",
+            ));
+        }
+        Ok(system)
+    }
+
+    async fn turn(&self, id: &str) -> Arc<Mutex<()>> {
+        let mut turns = self.turns.lock().await;
+        turns.retain(|_, turn| turn.strong_count() > 0);
+        if let Some(turn) = turns.get(id).and_then(Weak::upgrade) {
+            return turn;
+        }
+        let turn = Arc::new(Mutex::new(()));
+        turns.insert(id.to_owned(), Arc::downgrade(&turn));
+        turn
+    }
+
+    fn record(&self, id: &str) -> Option<Record> {
+        let text = machine::text(
+            &self
+                .places
+                .state
+                .join("prepared")
+                .join(format!("{id}.json")),
+        )?;
+        let record: Record = serde_json::from_str(&text).ok()?;
+        self.places.in_store(&record.system).ok()?;
+        Some(record)
+    }
+
+    fn remember(&self, id: &str, record: &Record) -> Result<()> {
+        let place = self
+            .places
+            .state
+            .join("prepared")
+            .join(format!("{id}.json"));
+        crate::change::write_whole(&place, record)
+    }
+
+    /// Switches to a system that [`Helper::prepare`] has worked out.
+    pub async fn switch(&self, prepared: &str, when: &str) -> Result<()> {
+        let when = When::parse(when)?;
+        // The ID is part of a path, so only its exact form gets that far.
+        let hex = |part: &str| {
+            part.len() == 16 && part.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        };
+        let known = prepared
+            .split_once('-')
+            .is_some_and(|(one, two)| hex(one) && hex(two));
+        let record = known.then(|| self.record(prepared)).flatten();
+        let record = record
+            .filter(|record| record.system.exists())
+            .ok_or_else(|| {
+                Error::not_found(
+                    "This version isn't ready to be activated. It has to be built first.",
+                )
+            })?;
+        self.change(vec![
+            "switch".into(),
+            when.name().into(),
+            "--system".into(),
+            record.system.into(),
+        ])
+        .await?;
+        Ok(())
+    }
+
+    /// Goes to a version that is still on the disk.
+    pub async fn go_to(&self, generation: u64, when: &str) -> Result<()> {
+        let when = When::parse(when)?;
+        generations::find(&self.places, generation)?;
+        self.change(vec![
+            "switch".into(),
+            when.name().into(),
+            "--generation".into(),
+            generation.to_string().into(),
+        ])
+        .await?;
+        Ok(())
+    }
+
+    /// Removes versions that were replaced more than this many days ago, and returns how many.
+    pub async fn tidy(self: &Arc<Self>, days: u32) -> Result<u32> {
+        let arguments = vec!["tidy".into(), "--days".into(), days.to_string().into()];
+        let Outcome::Removed(systems) = self.change(arguments).await? else {
+            return Err(Error::failed("Tidying ended with something else."));
+        };
+        let forgotten = self.forget(days, &systems).await;
+        if !systems.is_empty() || forgotten {
+            self.work.send_modify(|work| work.clearing = true);
+            tokio::spawn(Arc::clone(self).clear_away());
+        }
+        Ok(u32::try_from(systems.len()).unwrap_or(u32::MAX))
+    }
+
+    /// Lets go of prepared systems that are old or belonged to a removed version.
+    async fn forget(&self, days: u32, removed: &[PathBuf]) -> bool {
+        let folder = self.places.state.join("prepared");
+        let now = Timestamp::now().as_second();
+        let mut any = false;
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".json")) else {
+                continue;
+            };
+            let old = self.record(id).is_none_or(|record| {
+                let age = now.saturating_sub(record.made.as_second());
+                age >= i64::from(days) * 24 * 60 * 60 || removed.contains(&record.system)
+            });
+            // One that someone is waiting for stays.
+            if old && self.turn(id).await.try_lock().is_ok() {
+                let _ = std::fs::remove_file(folder.join(id));
+                let _ = std::fs::remove_file(entry.path());
+                any = true;
+            }
+        }
+        any
+    }
+
+    /// Frees the space, and gives way whenever a change is being prepared: Nix could otherwise clear away what was just
+    /// worked out and isn't built yet.
+    async fn clear_away(self: Arc<Self>) {
+        let mut work = self.work.subscribe();
+        loop {
+            if work.wait_for(|work| work.preparing == 0).await.is_err() {
+                break;
+            }
+            let done = tokio::select! {
+                done = self.nix.clear_away() => done,
+                _ = work.wait_for(|work| work.preparing > 0) => continue,
+            };
+            if let Err(error) = done {
+                tracing::warn!("{error}");
+            }
+            break;
+        }
+        self.work.send_modify(|work| work.clearing = false);
+    }
+
+    /// Lets a program of its own do the change, see [`crate::change`].
+    async fn change(&self, arguments: Vec<OsString>) -> Result<Outcome> {
+        let number = self.next.fetch_add(1, Ordering::Relaxed);
+        let name = format!("outcome-{}-{number}.json", std::process::id());
+        let outcome = self.places.state.join(name);
+        let run = async |arguments: Vec<OsString>| -> Result<()> {
+            let program = std::env::current_exe().map_err(|error| {
+                Error::failed(format!("Doma can't find its own program: {error}"))
+            })?;
+            let mut all = self.places.arguments();
+            all.extend(arguments);
+            all.extend(["--outcome".into(), outcome.clone().into()]);
+            let path = std::env::var_os("PATH").map(|path| ("PATH".to_owned(), path));
+            let job = Job {
+                what: "switch",
+                program,
+                arguments: all,
+                environment: path.into_iter().collect(),
+                // Someone is waiting for this one.
+                limits: Vec::new(),
+            };
+            job.run_detached(&self.places).await.map(drop)
+        };
+        run(arguments).await?;
+        let answer = machine::text(&outcome).and_then(|text| serde_json::from_str(&text).ok());
+        let _ = std::fs::remove_file(&outcome);
+        match answer {
+            Some(Outcome::Failed { kind, text }) => Err(Error { kind, text }),
+            Some(done) => Ok(done),
+            None => {
+                run(vec!["recover".into()]).await?;
+                let _ = std::fs::remove_file(&outcome);
+                Err(Error::failed(
+                    "The change was interrupted. Doma went back to the version before.",
+                ))
+            }
+        }
+    }
+}
+
+/// Copies the snapshot out of the caller's hands and writes the flake for it. Every byte is checked against the ID on
+/// the way, so it doesn't matter what the caller does to the folder meanwhile.
+fn take_over(snapshot: &OwnedFd, claimed: &str, machine: &Machine, work: &Path) -> Result<Flake> {
+    let incoming = work.join("incoming");
+    let snapshots = work.join("snapshots");
+    for place in [work, &incoming, &snapshots] {
+        std::fs::create_dir(place).map_err(|error| Error::io(place, error))?;
+    }
+    // Copying starts from a folder that has the snapshot under its ID. This one has the caller's open folder there,
+    // whatever its path may lead to by now.
+    let open = format!("/proc/self/fd/{}", snapshot.as_raw_fd());
+    let link = incoming.join(claimed);
+    std::os::unix::fs::symlink(open, &link).map_err(|error| Error::io(&link, error))?;
+    let limits = doma_snapshot::Limits::default();
+    let copy = doma_snapshot::Snapshot::copy(claimed, &incoming, &snapshots, &limits)
+        .map_err(|error| Error::refused(error.to_string()))?;
+    Flake::write(&copy.folder, Some(machine), &work.join("flake"))
+}
+
+/// Does something with files beside everything else, so that no other request waits for the disk.
+async fn apart<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| {
+        Err(Error::failed(
+            "Something in Doma's activation helper broke.",
+        ))
+    })
+}
+
+/// A folder that goes away with everything in it.
+struct WorkFolder(PathBuf);
+
+impl Drop for WorkFolder {
+    fn drop(&mut self) {
+        if let Err(error) = remove_folder(&self.0) {
+            tracing::warn!("{error}");
+        }
+    }
+}
+
+/// Snapshots are folders that can't be written to, which has to change before they can go.
+fn remove_folder(folder: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fn open_up(folder: &Path) -> std::io::Result<()> {
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))?;
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                open_up(&entry.path())?;
+            }
+        }
+        Ok(())
+    }
+    if !folder.exists() {
+        return Ok(());
+    }
+    open_up(folder)
+        .and_then(|()| std::fs::remove_dir_all(folder))
+        .map_err(|error| Error::io(folder, error))
+}
+
+/// What is served on the bus.
+pub struct Interface {
+    pub helper: Arc<Helper>,
+}
+
+impl From<Error> for doma_bus::Error {
+    fn from(error: Error) -> doma_bus::Error {
+        let text = error.text;
+        match error.kind {
+            Kind::Denied => doma_bus::Error::Denied(text),
+            Kind::Refused => doma_bus::Error::Refused(text),
+            Kind::NotFound => doma_bus::Error::NotFound(text),
+            Kind::BuildFailed => doma_bus::Error::BuildFailed(text),
+            Kind::Failed => doma_bus::Error::Failed(text),
+        }
+    }
+}
+
+impl Interface {
+    async fn check(
+        &self,
+        header: &Header<'_>,
+        connection: &zbus::Connection,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        let user = match header.sender() {
+            Some(sender) => zbus::fdo::DBusProxy::new(connection)
+                .await?
+                .get_connection_credentials(sender.to_owned().into())
+                .await
+                .ok()
+                .and_then(|credentials| credentials.unix_user_id()),
+            None => None,
+        };
+        Ok(self.helper.check(user)?)
+    }
+}
+
+// Written out, because zbus recognizes a method that can fail by the name of its result.
+#[zbus::interface(name = "os.doma.Activation1")]
+impl Interface {
+    async fn prepare(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        snapshot: zbus::OwnedFd,
+        hardware: zbus::OwnedFd,
+    ) -> std::result::Result<String, doma_bus::Error> {
+        let _counted = self.helper.count(true);
+        self.check(&header, connection).await?;
+        let Some(caller) = header.sender().map(|sender| sender.to_owned()) else {
+            return Err(Error::denied("The caller has no name.").into());
+        };
+        let bus = zbus::fdo::DBusProxy::new(connection).await?;
+        let mut gone = bus
+            .receive_name_owner_changed_with_args(&[(0, caller.as_str())])
+            .await?;
+        // Only the caller hears about it. What someone installs is nobody else's business.
+        let emitter = emitter.set_destination(caller.to_owned().into());
+
+        let (id, known_id) = watch::channel(String::new());
+        let (now, mut changed) = watch::channel(None::<Progress>);
+        let work = self.helper.prepare(
+            snapshot.into(),
+            hardware.into(),
+            |prepared| {
+                id.send_replace(prepared.to_owned());
+            },
+            |progress| {
+                now.send_replace(Some(progress));
+            },
+        );
+        let tell = async {
+            while changed.changed().await.is_ok() {
+                let progress = changed.borrow_and_update().clone();
+                if let Some(Progress { text, percent }) = progress {
+                    let percent = percent.map_or(-1, i32::from);
+                    let id = known_id.borrow().clone();
+                    if let Err(error) = emitter.preparing(id, text, percent).await {
+                        tracing::warn!("Telling how far it is: {error}");
+                    }
+                }
+                tokio::time::sleep(TELL_EVERY).await;
+            }
+            std::future::pending::<()>().await
+        };
+        let prepared = tokio::select! {
+            prepared = work => prepared?,
+            () = tell => unreachable!("it never ends by itself"),
+            // Nobody waits for the answer any more. Dropping the work stops it.
+            _ = gone.next() => return Err(Error::failed("The caller has gone away.").into()),
+        };
+        Ok(to_text(&prepared)?)
+    }
+
+    async fn switch(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        prepared: String,
+        when: String,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        let _counted = self.helper.count(false);
+        self.check(&header, connection).await?;
+        Ok(self.helper.switch(&prepared, &when).await?)
+    }
+
+    async fn generations(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) -> std::result::Result<String, doma_bus::Error> {
+        let _counted = self.helper.count(false);
+        self.check(&header, connection).await?;
+        Ok(to_text(&generations::list(&self.helper.places)?)?)
+    }
+
+    async fn go_to(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        generation: u64,
+        when: String,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        let _counted = self.helper.count(false);
+        self.check(&header, connection).await?;
+        Ok(self.helper.go_to(generation, &when).await?)
+    }
+
+    async fn tidy(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        days: u32,
+    ) -> std::result::Result<u32, doma_bus::Error> {
+        let _counted = self.helper.count(false);
+        self.check(&header, connection).await?;
+        Ok(self.helper.tidy(days).await?)
+    }
+
+    #[zbus(signal)]
+    async fn preparing(
+        emitter: &SignalEmitter<'_>,
+        prepared: String,
+        text: String,
+        percent: i32,
+    ) -> zbus::Result<()>;
+}
+
+fn to_text(value: &impl Serialize) -> Result<String> {
+    serde_json::to_string(value).map_err(|error| Error::failed(error.to_string()))
+}
