@@ -172,6 +172,7 @@ fn field(
     Field {
         folders: folder.shown().map(|entry| entry.folder).collect(),
         free: matches!(places, Places::Cells { .. }),
+        still: false,
         selection: selection.clone(),
         places,
         dragged,

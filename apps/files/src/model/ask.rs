@@ -61,6 +61,8 @@ pub enum Ask {
     },
     Stop(u64),
 
+    /// Whether `~/Desktop` and `~/Projects` are there.
+    Desk,
     /// What is in the Trash.
     Trash,
     PutBack(Vec<Trashed>),
@@ -209,6 +211,11 @@ pub enum News {
     Followed {
         link: PathBuf,
         to: Result<(PathBuf, bool), Sentence>,
+    },
+    /// These folders are there, or aren't.
+    Desk {
+        desktop: bool,
+        projects: bool,
     },
     NewFolder(Result<PathBuf, Sentence>),
     Renamed {

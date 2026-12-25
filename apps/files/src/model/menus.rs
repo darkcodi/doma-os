@@ -15,7 +15,7 @@ pub struct Item {
 }
 
 impl Item {
-    fn new(id: &str, text: impl Into<String>, keys: &'static str) -> Self {
+    pub(super) fn new(id: &str, text: impl Into<String>, keys: &'static str) -> Self {
         Item {
             id: id.into(),
             text: text.into(),
@@ -25,7 +25,7 @@ impl Item {
         }
     }
 
-    fn line() -> Self {
+    pub(super) fn line() -> Self {
         Item::default()
     }
 
@@ -33,12 +33,12 @@ impl Item {
         self.id.is_empty()
     }
 
-    fn only_if(mut self, on: bool) -> Self {
+    pub(super) fn only_if(mut self, on: bool) -> Self {
         self.off = !on;
         self
     }
 
-    fn tick(mut self, ticked: bool) -> Self {
+    pub(super) fn tick(mut self, ticked: bool) -> Self {
         self.ticked = Some(ticked);
         self
     }

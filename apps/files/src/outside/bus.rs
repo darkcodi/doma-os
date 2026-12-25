@@ -497,15 +497,15 @@ const COMMON_NAME: &str = "org.freedesktop.FileManager1";
 pub enum Claim {
     /// It is. Keep this for as long as Files runs, and take the calls from it.
     First(Connection, tokio::sync::mpsc::UnboundedReceiver<Call>),
-    /// Another one runs, and has been told what to open.
+    /// Another one runs, and has been told what to open. Never if this one is to `stay`.
     HandedOver,
     /// There is no bus. Files works without one, but nobody else can reach it.
     Alone,
 }
 
 /// Makes this process the one that everybody talks to, or hands what it should open to the one that runs already.
-pub async fn claim(files: &[String]) -> Claim {
-    match tokio::time::timeout(SOON, try_claim(files)).await {
+pub async fn claim(files: &[String], stay: bool) -> Claim {
+    match tokio::time::timeout(SOON, try_claim(files, stay)).await {
         Ok(Ok(claim)) => claim,
         Ok(Err(e)) => {
             tracing::info!("Files runs without the message bus: {e}");
@@ -518,7 +518,7 @@ pub async fn claim(files: &[String]) -> Claim {
     }
 }
 
-async fn try_claim(files: &[String]) -> zbus::Result<Claim> {
+async fn try_claim(files: &[String], stay: bool) -> zbus::Result<Claim> {
     let (calls, heard) = tokio::sync::mpsc::unbounded_channel();
     let bus = zbus::connection::Builder::session()
         .serve_at(OWN_PATH, Application(calls.clone()))
@@ -534,6 +534,7 @@ async fn try_claim(files: &[String]) -> zbus::Result<Claim> {
             }
             Ok(Claim::First(bus, heard))
         }
+        Err(zbus::Error::NameTaken) if stay => Ok(Claim::Alone),
         Err(zbus::Error::NameTaken) => {
             let mut about: std::collections::HashMap<&str, zbus::Variant<'_>> = Default::default();
             let token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();

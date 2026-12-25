@@ -1,19 +1,22 @@
 //! Draws [`Files`] with Doma's toolkit, and carries what happens on screen to it.
 
 mod check;
+mod desk;
 mod dialogs;
 mod entry;
 mod field;
 mod folder;
 mod lists;
 mod places;
+mod wallpaper;
 
 use crate::disk::watch::Changes;
 use crate::home::Home;
-use crate::model::{Ask, Files, Folder, Ground, News, Saved, Show, Window};
+use crate::model::{Ask, DESK, Files, Folder, Ground, News, Saved, Show, Thing, Window};
 use crate::outside::apps::Apps;
 use crate::outside::bus::{Call, Services};
 use crate::outside::{Hands, Work};
+use doma_desktop::{ToCompositor, ToProgram, Topic};
 use doma_toolkit::*;
 use field::Said;
 use folder::{LIST, menu_item};
@@ -22,6 +25,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use wallpaper::{Walls, Wanted};
 
 pub const APP: AppInfo = AppInfo {
     id: "files",
@@ -37,6 +41,9 @@ pub enum Msg {
     /// Something that was asked for has ended. What there was to say has been said, but for this.
     Ended(Option<News>),
     Calls(Call),
+    /// A wallpaper is ready for this window.
+    #[doc(hidden)]
+    Painted(String, Wanted, Option<Arc<Picture>>),
     /// Nobody has typed for a moment.
     Typed(u64),
 }
@@ -51,6 +58,8 @@ pub trait World: 'static {
     fn listen(&mut self, cx: &mut Cx<Msg>);
     /// Drives are mounted here.
     fn drives(&self, places: Vec<PathBuf>);
+    /// The folder of the profile.
+    fn profile(&self) -> PathBuf;
 }
 
 /// The disk and the other programs of this computer.
@@ -123,6 +132,13 @@ impl World for RealWorld {
             hands.set_drives(places);
         }
     }
+
+    fn profile(&self) -> PathBuf {
+        let named = std::env::var_os("DOMA_PROFILE").map(PathBuf::from);
+        named
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| self.home.path().join(".config/doma"))
+    }
 }
 
 /// The app: the model, and what only matters on screen.
@@ -136,7 +152,15 @@ pub struct FilesApp<W: World> {
     /// Answers that are still missing. Files doesn't end before.
     missing: usize,
     boot: String,
+    walls: Walls,
+    /// How often the look in the profile has changed.
+    looks: u64,
+    /// The names of all displays that are on. The icons are on the first one.
+    displays: Vec<String>,
 }
+
+/// The argument that makes Files show the desktop.
+pub const DESKTOP: &str = "--desktop";
 
 #[derive(Debug, Clone, Default)]
 struct Lead {
@@ -151,6 +175,7 @@ impl<W: World> FilesApp<W> {
         let boot = boot.trim().to_owned();
         let saved: Saved = start.saved_as();
         let again = !saved.open.is_empty() && start.args.is_empty();
+        let walls = Walls::new(world.profile(), cx.sender());
         let mut app = FilesApp {
             files: Files::new(home, saved.in_boot(&boot)),
             world,
@@ -159,12 +184,22 @@ impl<W: World> FilesApp<W> {
             typing: 0,
             missing: 0,
             boot,
+            walls,
+            looks: 0,
+            displays: Vec::new(),
         };
         if start.args.is_empty() && !again {
             app.files.open_named("~");
         }
         for name in &start.args {
-            app.files.open_named(name);
+            if name == DESKTOP {
+                app.files.show_desk();
+                cx.desktop(ToCompositor::Watch {
+                    what: vec![Topic::Displays],
+                });
+            } else {
+                app.files.open_named(name);
+            }
         }
         app.carry_out(cx);
         app
@@ -208,14 +243,18 @@ impl<W: World> FilesApp<W> {
         let lead = self.leads.get(window).cloned().unwrap_or_default();
         let mut selection = Selection::none();
         let mut rows = Vec::new();
-        for (at, entry) in folder.shown().enumerate() {
-            if folder.selected.contains(&entry.name) {
+        for (at, name) in self.names(window, folder).iter().enumerate() {
+            let fixed = window == DESK
+                && name
+                    .to_str()
+                    .is_some_and(|name| self.files.is_fixed_chosen(name));
+            if fixed || folder.selected.contains(name) {
                 rows.push(at);
             }
-            if lead.lead.as_ref() == Some(&entry.name) {
+            if lead.lead.as_ref() == Some(name) {
                 selection.lead = Some(at);
             }
-            if lead.anchor.as_ref() == Some(&entry.name) {
+            if lead.anchor.as_ref() == Some(name) {
                 selection.anchor = Some(at);
             }
         }
@@ -232,6 +271,79 @@ impl<W: World> FilesApp<W> {
         selection
     }
 
+    /// What each row or icon is called in the model.
+    fn names(&self, window: &str, folder: &Folder) -> Vec<OsString> {
+        match window {
+            DESK => desk::keys(&self.files, folder),
+            _ => folder.shown().map(|entry| entry.name.clone()).collect(),
+        }
+    }
+
+    /// The key of the desktop's window on a display.
+    fn desk_key(&self, display: usize) -> String {
+        match self.displays.get(display) {
+            Some(name) if self.displays.len() > 1 => format!("{}{name}", desk::OTHER),
+            // Nearly always there is one, and then nobody has to know its name.
+            _ => DESK.into(),
+        }
+    }
+
+    /// The model knows only one desktop: the one with the icons.
+    fn key_of<'a>(&self, window: &'a str) -> &'a str {
+        if window.starts_with(desk::OTHER) && window == self.desk_key(0) {
+            DESK
+        } else {
+            window
+        }
+    }
+
+    fn desktop_specs(&self) -> impl Iterator<Item = WindowSpec> + '_ {
+        let count = match self.files.window(DESK) {
+            Some(_) => self.displays.len().max(1),
+            None => 0,
+        };
+        (0..count).map(|at| {
+            let bar = Bar {
+                name: DESK.into(),
+                layer: Layer::Background,
+                sides: [true; 4],
+                // Under the Deskbar as well.
+                keeps_free: -1.0,
+                keyboard: match at {
+                    0 => BarKeyboard::OnDemand,
+                    _ => BarKeyboard::None,
+                },
+                display: self
+                    .displays
+                    .get(at)
+                    .filter(|_| self.displays.len() > 1)
+                    .cloned(),
+                ..Bar::default()
+            };
+            WindowSpec::bar(self.desk_key(at), bar, Extent::Fixed(0.0, 0.0))
+        })
+    }
+
+    fn wallpaper(&self, window: &str, cx: &ViewCx) -> Option<Arc<Picture>> {
+        // Before anybody knows, no picture is better than the wrong one.
+        let picture = self.files.wallpaper()?.clone();
+        let (width, height) = cx.window_size();
+        let px = |side: f32| u32::try_from(cx.px(side)).unwrap_or(0);
+        let size = (px(width), px(height));
+        if size.0 == 0 || size.1 == 0 {
+            return None;
+        }
+        let turn = self.looks;
+        self.walls.get(
+            window,
+            Wanted {
+                picture,
+                size,
+                turn,
+            },
+        )
+    }
+
     fn select(&mut self, window: &str, selection: &Selection) {
         let Some(folder) = self.files.folder(window) else {
             // The other lists have rows without names.
@@ -239,7 +351,7 @@ impl<W: World> FilesApp<W> {
             self.files.select(window, rows);
             return;
         };
-        let names: Vec<OsString> = folder.shown().map(|entry| entry.name.clone()).collect();
+        let names = self.names(window, folder);
         let name = |row: Option<usize>| row.and_then(|row| names.get(row).cloned());
         let lead = Lead {
             lead: name(selection.lead),
@@ -267,9 +379,26 @@ impl<W: World> FilesApp<W> {
                     .iter()
                     .map(|entry| folder.path.join(&entry.name))
                     .collect();
-                if let Some(target) = onto.and_then(|row| folder.shown().nth(row)) {
-                    let target = folder.path.join(&target.name);
-                    self.files.drop_into(Some(window), chosen, &target, copy);
+                let names = self.names(window, folder);
+                if let Some(target) = onto.and_then(|row| names.get(row)) {
+                    let fixed = self
+                        .files
+                        .fixed()
+                        .into_iter()
+                        .find(|fixed| window == DESK && target == fixed.key().as_str());
+                    let into = match &fixed {
+                        Some(fixed) => self.files.folder_of(&fixed.thing),
+                        None => Some(folder.path.join(target)),
+                    };
+                    match (into, fixed) {
+                        (Some(into), _) => {
+                            self.files.drop_into(Some(window), chosen, &into, copy);
+                        }
+                        (None, Some(fixed)) if fixed.thing == Thing::Trash => {
+                            self.files.throw_away(Some(window), chosen);
+                        }
+                        _ => {}
+                    }
                 } else if let Some(ground) = ground {
                     self.files.drop_on(
                         window,
@@ -281,8 +410,6 @@ impl<W: World> FilesApp<W> {
                     );
                 } else {
                     // Icons were let go on their own ground: that is where they are now.
-                    let names: Vec<OsString> =
-                        folder.shown().map(|entry| entry.name.clone()).collect();
                     for (row, x, y) in places {
                         if let Some(name) = names.get(row) {
                             self.files.place(window, name, (x, y));
@@ -341,12 +468,14 @@ impl<W: World> FilesApp<W> {
         let open = &look.size.open;
         let key = window.key.as_str();
         let title = self.files.title(window);
+        // Nothing can hang on the wallpaper, so its questions stand alone.
+        let parent = window.parent.clone().filter(|parent| parent != DESK);
         let dialog = |size: [f32; 2]| WindowSpec {
             size: Extent::Framed(size[0], size[1]),
             ..WindowSpec::dialog(
                 key,
                 title.as_str(),
-                window.parent.clone().unwrap_or_default(),
+                parent.clone().unwrap_or_default(),
                 size[0],
             )
         };
@@ -426,18 +555,29 @@ impl<W: World> App for FilesApp<W> {
     type Msg = Msg;
 
     fn windows(&self) -> Vec<WindowSpec> {
-        self.files
+        let shown = self
+            .files
             .windows()
             .iter()
-            .filter_map(|window| self.spec(window))
-            .collect()
+            .filter(|window| window.key != DESK)
+            .filter_map(|window| self.spec(window));
+        self.desktop_specs().chain(shown).collect()
     }
 
     fn view(&self, window: &str, cx: &ViewCx) -> View {
+        let window = self.key_of(window);
         let Some(shown) = self.files.window(window) else {
-            return View::new();
+            return match window.starts_with(desk::OTHER) {
+                true => desk::behind(self.wallpaper(window, cx)),
+                false => View::new(),
+            };
         };
         match &shown.what {
+            Show::Folder(open) if window == DESK => {
+                let selection = self.selection(window, open);
+                let wallpaper = self.wallpaper(window, cx);
+                desk::window(&self.files, open, &selection, wallpaper, cx)
+            }
             Show::Folder(open) => {
                 let selection = self.selection(window, open);
                 folder::window(&self.files, open, &selection, cx)
@@ -449,10 +589,13 @@ impl<W: World> App for FilesApp<W> {
     }
 
     fn menu(&self, window: &str, id: &str) -> Vec<MenuItem> {
+        let window = self.key_of(window);
         let Some(folder) = self.files.folder(window) else {
             return Vec::new();
         };
-        let items = if id == LIST || folder.chosen().is_empty() {
+        let items = if window == DESK {
+            self.files.desk_menu(id == desk::ICONS)
+        } else if id == LIST || folder.chosen().is_empty() {
             self.files.ground_menu(folder)
         } else {
             self.files.context_menu(folder)
@@ -461,19 +604,19 @@ impl<W: World> App for FilesApp<W> {
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
-        let (window, id) = (event.window.as_str(), event.id.as_str());
+        let (window, id) = (self.key_of(&event.window), event.id.as_str());
         match event.what {
             What::Close => self.files.close(window),
             What::Resized { width, height } => self.files.resized(window, (width, height)),
             What::Select(selection) => self.select(window, &selection),
             What::Open(row) => match self.files.folder(window) {
-                Some(_) if id != LIST => return,
+                Some(_) if id != LIST && id != desk::ICONS => return,
                 Some(folder) => {
-                    let name = folder.shown().nth(row).map(|entry| entry.name.clone());
-                    let several = folder.selected.len() > 1;
+                    let name = self.names(window, folder).get(row).cloned();
+                    let chosen = self.selection(window, folder);
                     match name {
                         // With several selected, `Return` opens them all.
-                        Some(name) if several && folder.selected.contains(&name) => {
+                        Some(_) if chosen.len() > 1 && chosen.contains(row) => {
                             self.files.click(window, "files.open");
                         }
                         Some(name) => self.files.open(window, &name),
@@ -511,7 +654,15 @@ impl<W: World> App for FilesApp<W> {
                     self.files.news(news);
                 }
             }
-            Msg::News(news) => self.files.news(news),
+            Msg::News(news) => {
+                if let News::ProfileChanged(keys) = &news
+                    && (keys.is_empty() || keys.iter().any(|key| key.starts_with("appearance")))
+                {
+                    self.looks += 1;
+                }
+                self.files.news(news);
+            }
+            Msg::Painted(window, order, picture) => self.walls.painted(&window, &order, picture),
             Msg::Calls(call) => match call {
                 Call::Activate => self.files.open_named("~"),
                 Call::Open(names) => names.iter().for_each(|name| self.files.open_named(name)),
@@ -523,14 +674,26 @@ impl<W: World> App for FilesApp<W> {
         self.carry_out(cx);
     }
 
+    fn desktop(&mut self, line: &ToProgram, _: &mut Cx<Msg>) {
+        if let ToProgram::Displays { list, .. } = line {
+            let on = list.iter().filter(|display| display.on);
+            self.displays = on.map(|display| display.name.clone()).collect();
+            let keys: Vec<String> = (0..self.displays.len().max(1))
+                .map(|at| self.key_of(&self.desk_key(at)).to_owned())
+                .collect();
+            self.walls.keep(&keys);
+        }
+    }
+
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize> {
-        if list != LIST {
+        if list != LIST && list != desk::ICONS {
             return None;
         }
+        let window = self.key_of(window);
         let folder = self.files.folder(window)?;
-        folder
-            .shown()
-            .position(|entry| entry.name == OsStr::new(name))
+        self.names(window, folder)
+            .iter()
+            .position(|own| own == OsStr::new(name))
     }
 
     fn stays_without_windows(&self) -> bool {

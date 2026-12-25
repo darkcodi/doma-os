@@ -51,6 +51,8 @@ pub struct Field {
     pub dragged: Option<Dragged>,
     /// Whether icons can be put anywhere.
     pub free: bool,
+    /// It has the size of its content and never scrolls, as the desktop.
+    pub still: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -110,8 +112,19 @@ impl Field {
         }
     }
 
-    /// The place in the content. Unlike [`InputCx::in_content`] also beside it, while a button is held.
-    fn content_at(at: Point, cx: &InputCx) -> Option<Point> {
+    /// The place in the content, or `None` beside it.
+    fn inside(&self, at: Point, cx: &InputCx) -> Option<Point> {
+        if self.still {
+            return Rect::from_size(cx.rect().size()).contains(at).then_some(at);
+        }
+        cx.in_content(at)
+    }
+
+    /// The place in the content. Unlike [`Field::inside`] also beside it, while a button is held.
+    fn content_at(&self, at: Point, cx: &InputCx) -> Option<Point> {
+        if self.still {
+            return Some(at);
+        }
         let inside = Point::new(at.x.clamp(0, cx.port().width.max(1) - 1), at.y);
         cx.in_content(inside).or_else(|| {
             // Above or below what shows: the nearest line that does, and as much further.
@@ -124,7 +137,7 @@ impl Field {
 
     fn press(&self, at: Point, button: MouseButton, count: u32, cx: &mut InputCx) -> bool {
         let mods = cx.mods();
-        let Some(place) = cx.in_content(at) else {
+        let Some(place) = self.inside(at, cx) else {
             return false;
         };
         let item = self.places.at(place);
@@ -170,7 +183,7 @@ impl Field {
 
     fn moved(&self, at: Point, cx: &mut InputCx) -> bool {
         let far = cx.px(cx.look().size.window.drag_after);
-        let Some(now) = Self::content_at(at, cx) else {
+        let Some(now) = self.content_at(at, cx) else {
             return false;
         };
         let hold = cx.state::<Hold>();
@@ -189,7 +202,7 @@ impl Field {
         (hold.now, hold.at) = (now, at);
         match hold.pull {
             Pull::Files => {
-                let inside = cx.in_content(at).is_some();
+                let inside = self.inside(at, cx).is_some();
                 let target = if inside {
                     self.target(now, cx)
                 } else {
@@ -212,6 +225,9 @@ impl Field {
                 }
             }
             Pull::Nothing => {}
+        }
+        if self.still {
+            return true;
         }
         // Goes on at the edge.
         let (top, bottom) = (cx.rect().height - cx.port().height, cx.rect().height);

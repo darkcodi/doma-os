@@ -78,6 +78,7 @@ impl Files {
     /// What has to survive a restart of Files. `boot` names the boot, because some of it is over with the next one.
     pub fn save(&self, boot: &str) -> Saved {
         let open = self.windows.iter().filter_map(|window| match &window.what {
+            Show::Folder(_) if window.key == DESK => None,
             Show::Folder(folder) => {
                 let renaming = self.windows.iter().find_map(|child| match &child.what {
                     Show::Rename(rename) if rename.path.parent() == Some(&*folder.path) => Some((

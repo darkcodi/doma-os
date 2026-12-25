@@ -5,6 +5,7 @@
 //! reads a clock or touches a disk, so every order of events can be played through in a test.
 
 mod ask;
+mod desk;
 mod dialogs;
 mod folder;
 mod keep;
@@ -15,6 +16,7 @@ mod saved;
 mod work;
 
 pub use ask::*;
+pub use desk::{DESK, Fixed, Thing};
 pub use dialogs::{Alert, AlertButton, Properties, Rename, Unlock};
 pub use folder::{Around, Folder, Ground, Look, Reading, Row, Sort, Zone, natural};
 pub use keep::{Keeping, Phase};
@@ -104,6 +106,9 @@ pub struct Files {
     looks: saved::Looks,
     drives: Vec<Drive>,
     trash: Option<Vec<Trashed>>,
+    desk: desk::Desk,
+    /// As the profile says. `None` until somebody knows.
+    wallpaper: Option<Option<doma_profile::Wallpaper>>,
     /// Which window a wait is about.
     waits: HashMap<u64, Wait>,
     /// Folder windows that wait for a link to be followed, or a drive to open.
@@ -141,6 +146,8 @@ impl Files {
             looks: saved::Looks::default(),
             drives: Vec::new(),
             trash: None,
+            desk: desk::Desk::default(),
+            wallpaper: None,
             waits: HashMap::new(),
             asks: vec![Ask::Setup, Ask::Status],
             watched: Vec::new(),
@@ -299,7 +306,10 @@ impl Files {
 
     /// Shows a folder in its own window, or brings the window it already has to the front.
     pub fn open_folder(&mut self, path: &Path) {
-        let key = match self.folders().find(|(_, folder)| folder.path == path) {
+        let open = self
+            .folders()
+            .find(|(key, folder)| *key != DESK && folder.path == path);
+        let key = match open {
             Some((key, _)) => key.to_owned(),
             None => {
                 let mut key = self.home.key(path);
@@ -360,6 +370,9 @@ impl Files {
         let Some(at) = self.windows.iter().position(|window| window.key == key) else {
             return;
         };
+        if key == DESK {
+            return;
+        }
         match &self.windows[at].what {
             Show::Folder(folder) => self.looks.keep(&self.home.key(&folder.path), &folder.look),
             Show::Question(work) => {
@@ -426,6 +439,9 @@ impl Files {
                 Closeness::Count,
             );
         }
+        for folder in self.watched_for_desk() {
+            wanted.entry(folder).or_insert(Closeness::Count);
+        }
         let wanted: Vec<_> = wanted.into_iter().collect();
         if wanted != self.watched {
             self.watched.clone_from(&wanted);
@@ -442,6 +458,10 @@ impl Files {
 
     /// Selects these files, and nothing else.
     pub fn select(&mut self, key: &str, names: impl IntoIterator<Item = OsString>) {
+        let mut names: Vec<OsString> = names.into_iter().collect();
+        if key == DESK {
+            names = self.select_fixed(names);
+        }
         match self.window_mut(key).map(|window| &mut window.what) {
             Some(Show::Folder(folder)) => {
                 folder.select_next.clear();
@@ -465,6 +485,9 @@ impl Files {
     }
 
     fn open_chosen(&mut self, key: &str) {
+        if key == DESK {
+            self.open_fixed();
+        }
         let Some(folder) = self.folder(key) else {
             return;
         };
@@ -515,7 +538,11 @@ impl Files {
             return;
         };
         match &window.what {
-            Show::Folder(_) => self.click_folder(key, id),
+            Show::Folder(_) => {
+                if key != DESK || !self.click_desk(id) {
+                    self.click_folder(key, id);
+                }
+            }
             Show::Trash(_) => self.click_trash(key, id),
             Show::Cleared(_) => self.click_cleared(key, id),
             Show::Properties(_) => self.click_properties(key, id),
@@ -615,7 +642,8 @@ impl Files {
             folder.path.clone(),
             hidden != folder.look.hidden,
         );
-        self.looks.keep(&self.home.key(&path), &look);
+        let known = self.look_key(key, &path);
+        self.looks.keep(&known, &look);
         if hidden {
             self.count(&path);
         }
@@ -641,6 +669,9 @@ impl Files {
 
     /// A window has another size now.
     pub fn resized(&mut self, key: &str, size: (f32, f32)) {
+        if key == DESK {
+            return;
+        }
         self.relook(key, |look| look.size = Some(size));
     }
 
@@ -725,7 +756,7 @@ impl Files {
     fn close_folders_in(&mut self, path: &Path) {
         let keys: Vec<String> = self
             .folders()
-            .filter(|(_, folder)| is_in(&folder.path, path))
+            .filter(|(key, folder)| *key != DESK && is_in(&folder.path, path))
             .map(|(key, _)| key.to_owned())
             .collect();
         for key in keys {
@@ -766,6 +797,9 @@ impl Files {
                 for folder in &changes.whole {
                     self.read_again(folder);
                 }
+                if changes.count.contains(self.home.path()) {
+                    self.ask(Ask::Desk);
+                }
                 for folder in changes.count {
                     if folder.ends_with(".local/share/Trash/files") {
                         self.ask(Ask::Trash);
@@ -793,6 +827,7 @@ impl Files {
                     &sentence(&why),
                 ),
             },
+            News::Desk { desktop, projects } => self.has_seen_desk(desktop, projects),
             News::Renamed { from, to, result } => self.has_renamed(&from, &to, result),
             News::RenameNeedsCopy { from, to } => self.rename_by_copy(from, to),
             News::Progress { work, progress } => self.progressed(work, progress),
@@ -837,7 +872,7 @@ impl Files {
             News::Setup(result) => self.has_setup(result),
             News::ProfileChanged(keys) => {
                 let concerns = |key: &String| {
-                    ["keep", "files", "storage"]
+                    ["keep", "files", "storage", "appearance"]
                         .iter()
                         .any(|part| key.split('.').next() == Some(part))
                 };
@@ -1078,8 +1113,10 @@ impl Files {
 
     /// Something has another path now, and everything that names it follows.
     fn moved(&mut self, from: &Path, to: &Path) {
-        for folder in self.folders_mut() {
-            if let Some(new) = follow(&folder.path, from, to) {
+        for window in self.windows.iter_mut().filter(|window| window.key != DESK) {
+            if let Show::Folder(folder) = &mut window.what
+                && let Some(new) = follow(&folder.path, from, to)
+            {
                 folder.path = new;
             }
         }
@@ -1136,6 +1173,7 @@ impl Files {
     fn has_setup(&mut self, result: Result<Box<doma_profile::Setup>, String>) {
         match result {
             Ok(setup) => {
+                self.wallpaper = Some(setup.appearance.wallpaper.clone());
                 self.rules = Some(Rules::of(&setup));
                 self.unknown = None;
                 self.rules_changed();

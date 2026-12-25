@@ -51,6 +51,10 @@ impl World for Fake {
     }
 
     fn drives(&self, _: Vec<PathBuf>) {}
+
+    fn profile(&self) -> PathBuf {
+        self.home.path().join(".config/doma")
+    }
 }
 
 struct Screen {
@@ -142,7 +146,8 @@ fn screen(
     let app = {
         let (home, service, tell) = (home.clone(), service.clone(), tell.clone());
         Harness::new(APP, move |mut start: Start, cx| {
-            if start.saved.is_none() {
+            // The session starts the desktop the same way each time.
+            if start.saved.is_none() || args.iter().any(|arg| arg == "--desktop") {
                 start.args.clone_from(&args);
             }
             let home = Home::new(&home);
@@ -522,6 +527,141 @@ fn every_state_of_a_folder_looks_right() {
     s.look("smallest");
     s.app.set_scale(1.5);
     s.look("large");
+}
+
+/// The desktop of the mock.
+fn desk(name: &'static str, data: Data) -> Screen {
+    let mut s = screen(name, data, &["--desktop"], |service| {
+        service.setup.keep.folders = ["Desktop", "Documents", "Projects"]
+            .map(|name| format!("~/{name}"))
+            .to_vec();
+    });
+    s.app.resize("desktop", 1440.0, 900.0);
+    s.app.wait();
+    s
+}
+
+#[test]
+fn the_desktop_looks_like_the_mock() {
+    let mut s = desk(
+        "desk",
+        &[
+            ("Projects/", 2, "24 10:00"),
+            ("Desktop/idea.txt", 20, "24 10:00"),
+        ],
+    );
+    let ids: Vec<(String, f64, f64)> = ["Doma", "Home", "Projects", "idea.txt", "Trash"]
+        .iter()
+        .map(|name| {
+            let at = s.app.node(&format!("desktop.item.{name}")).bounds;
+            (name.to_string(), at.x, at.y)
+        })
+        .collect();
+    let x = 1440.0 - 164.0 - 98.0;
+    let there = |name: &str, y: f64| (name.to_string(), x, y);
+    assert_eq!(
+        ids,
+        [
+            there("Doma", 14.0),
+            there("Home", 96.0),
+            there("Projects", 178.0),
+            there("idea.txt", 260.0),
+            there("Trash", 812.0)
+        ]
+    );
+    // A moment later, the wallpaper is there.
+    let bare = s.app.picture().pixels[0];
+    s.app
+        .wait_until("the wallpaper shows", |app| app.picture().pixels[0] != bare);
+    s.look("plain");
+    s.click("desktop.item.Home");
+    assert!(s.app.node("desktop.item.Home").selected);
+    s.look("selected");
+    // Drags the Home icon away, and it stays there.
+    s.app.point_at("desktop.item.Home", 0.5, 0.3);
+    s.app.press_button(MouseButton::Left);
+    s.app.move_to(500.0, 300.0);
+    s.app.move_to(400.0, 200.0);
+    s.app.release_button(MouseButton::Left);
+    s.app.wait();
+    let at = s.app.node("desktop.item.Home").bounds;
+    assert!((350.0..=400.0).contains(&at.x) && at.y > 150.0, "{at:?}");
+    s.app.restart();
+    s.app.wait();
+    s.app.resize("desktop", 1440.0, 900.0);
+    assert_eq!(s.app.node("desktop.item.Home").bounds, at);
+    s.app.right_click("desktop.icons");
+    let menu: Vec<String> = s
+        .app
+        .open_menu()
+        .into_iter()
+        .map(|item| item.text)
+        .collect();
+    assert_eq!(
+        menu,
+        [
+            "New folder",
+            "Clean up",
+            "",
+            "Change the wallpaper…",
+            "Displays…"
+        ]
+    );
+    s.look("menu");
+    s.click("files.clean-up");
+    assert_eq!(s.app.node("desktop.item.Home").bounds.y, 96.0);
+    s.app.double_click("desktop.item.Home");
+    s.app.wait();
+    let keys: Vec<String> = s.app.windows().iter().map(|w| w.key.clone()).collect();
+    assert_eq!(keys, ["desktop", "~"]);
+}
+
+#[test]
+fn the_desktop_is_a_folder_too() {
+    let mut s = desk("desk-files", &[("Desktop/idea.txt", 20, "24 10:00")]);
+    assert!(!s.app.has("desktop.item.Projects"));
+    s.click("desktop.item.idea.txt");
+    s.app.point_at("desktop.item.idea.txt", 0.5, 0.3);
+    s.app.press_button(MouseButton::Left);
+    s.app.point_at("desktop.item.Trash", 0.5, 0.5);
+    s.app.release_button(MouseButton::Left);
+    s.app.wait();
+    assert!(!s.home.join("Desktop/idea.txt").exists());
+    s.app
+        .wait_until("the icon is gone", |app| !app.has("desktop.item.idea.txt"));
+    s.app.right_click("desktop.icons");
+    s.click("files.new-folder");
+    assert!(s.home.join("Desktop/New folder").exists());
+    s.app
+        .wait_until("it shows", |app| app.has("desktop.item.New folder"));
+    // A folder made elsewhere shows as well.
+    fs::create_dir(s.home.join("Projects")).unwrap();
+    s.app
+        .wait_until("Projects shows", |app| app.has("desktop.item.Projects"));
+    // Every display has a wallpaper, and one of them the icons.
+    let display = |name: &str, x| doma_profile::Display {
+        name: name.into(),
+        on: true,
+        x,
+        y: 0,
+        width: 1440,
+        height: 900,
+        refresh: 60_000,
+        scale: 1.0,
+        rotation: 0,
+    };
+    s.app.from_desktop(&doma_desktop::ToProgram::Displays {
+        list: vec![display("A", 0), display("B", 1440)],
+        unconfirmed: false,
+        seconds: None,
+        screens: Vec::new(),
+    });
+    let keys: Vec<String> = s.app.windows().iter().map(|w| w.key.clone()).collect();
+    assert_eq!(keys, ["desktop@A", "desktop@B"]);
+    s.app.resize("desktop@A", 1440.0, 900.0);
+    s.app.activate_window("desktop@A");
+    s.click("desktop.item.Home");
+    assert!(s.app.node("desktop.item.Home").selected);
 }
 
 #[test]

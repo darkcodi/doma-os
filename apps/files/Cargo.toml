@@ -15,10 +15,13 @@ name = "doma_files"
 
 [dependencies]
 doma-bus.workspace = true
+doma-desktop.workspace = true
+doma-look.workspace = true
 doma-platform.workspace = true
 doma-profile.workspace = true
 doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+image.workspace = true
 jiff.workspace = true
 rustix.workspace = true
 serde.workspace = true

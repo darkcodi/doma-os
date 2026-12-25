@@ -1183,7 +1183,6 @@ dependencies = [
  "doma-profile",
  "doma-toolkit",
  "jiff",
- "kurbo",
  "rustix 1.1.7",
  "serde",
  "serde_json",
@@ -1452,6 +1451,7 @@ dependencies = [
  "doma-look",
  "doma-platform",
  "doma-profile",
+ "doma-screens",
  "doma-secrets",
  "doma-toolkit",
  "futures-util",
@@ -1578,6 +1578,7 @@ name = "doma-tray"
 version = "0.1.0"
 dependencies = [
  "doma-bus",
+ "doma-look",
  "doma-profile",
  "doma-screens",
  "doma-toolkit",
