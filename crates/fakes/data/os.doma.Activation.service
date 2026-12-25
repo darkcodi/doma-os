@@ -1,0 +1,4 @@
+# For virtual screens only, where one plain bus is the system's and the session's. A package must not have this file.
+[D-BUS Service]
+Name=os.doma.Activation
+Exec=doma-fake activation

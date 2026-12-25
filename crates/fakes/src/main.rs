@@ -1,0 +1,117 @@
+//! `doma-fake`: stands in for the parts of Doma that a virtual screen can't have for real.
+//!
+//! | Command | Stands in for |
+//! | --- | --- |
+//! | `activation` | The activation helper, which is root and switches the system |
+//! | `folders` | The folder helper, which is root and mounts |
+//! | `confirm` | The owner, who answers when a program from outside Doma wants a change |
+//! | `login` | greetd, which needs PAM and a display |
+//!
+//! The bus of a screen starts the first three, through the service files in `data/`. Everything else on a screen is the real
+//! program. It is never part of a package or an image, and refuses to work anywhere but on a virtual screen.
+//!
+//! Every call is written to `fake-calls.jsonl` in Doma's folder for state, and `fake.toml` there says what should go wrong
+//! (see [`wishes`]).
+
+mod activation;
+mod calls;
+mod confirm;
+mod folders;
+mod login;
+mod moves;
+mod screen;
+mod wishes;
+
+use clap::{Parser, Subcommand};
+use doma_bus::types::Name;
+use screen::Screen;
+use std::ffi::OsString;
+use std::process::ExitCode;
+use tokio::signal::unix::{SignalKind, signal};
+use zbus::object_server::Interface;
+
+/// Stands in for parts of Doma on a virtual screen, and refuses to run anywhere else.
+#[derive(Debug, Parser)]
+#[command(name = "doma-fake", version)]
+struct Arguments {
+    #[command(subcommand)]
+    part: Part,
+}
+
+#[derive(Debug, Subcommand)]
+enum Part {
+    /// The activation helper: prepares and switches without Nix
+    Activation {
+        /// What never works
+        #[arg(long, value_name = "STEP")]
+        fail: Option<wishes::Fail>,
+    },
+    /// The folder helper: moves kept folders below DOMA_PERSISTENT and links to them
+    Folders,
+    /// The prompt: answers yes or no, as DOMA_CONFIRM says
+    Confirm,
+    /// The login service at GREETD_SOCK. User and password are amber
+    Login {
+        /// A greeter to run. The login service ends with it
+        #[arg(last = true)]
+        greeter: Vec<OsString>,
+    },
+}
+
+fn main() -> ExitCode {
+    let arguments = Arguments::parse();
+    match run(arguments.part) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(part: Part) -> Result<ExitCode, String> {
+    let screen = Screen::here()?;
+    if let Part::Confirm = part {
+        confirm::become_the_real_one(&screen)?;
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("doma-fake can't start: {e}."))?;
+    let work = async {
+        let (on_system, on_session) = ("DBUS_SYSTEM_BUS_ADDRESS", "DBUS_SESSION_BUS_ADDRESS");
+        match part {
+            Part::Activation { fail } => {
+                let activation = activation::Activation::new(screen, fail)?;
+                serve(doma_bus::ACTIVATION, on_system, activation).await?;
+            }
+            Part::Folders => {
+                serve(doma_bus::FOLDERS, on_system, folders::Folders::new(screen)?).await?;
+            }
+            Part::Confirm => {
+                serve(doma_bus::CONFIRM, on_session, confirm::Prompt::new(screen)).await?;
+            }
+            Part::Login { greeter } => return login::run(&screen, &greeter).await,
+        }
+        Ok(ExitCode::SUCCESS)
+    };
+    tokio::task::LocalSet::new().block_on(&runtime, work)
+}
+
+/// Serves until the screen's bus goes away or somebody stops this program.
+async fn serve(name: Name, variable: &str, interface: impl Interface) -> Result<(), String> {
+    let address = screen::bus(variable)?;
+    let odd = |e: zbus::Error| format!("{} can't be served: {e}.", name.bus);
+    let mut terminate = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
+    let connection = zbus::connection::Builder::address(address.as_str())
+        .serve_at(name.path, interface)
+        .name(name.bus)
+        .build()
+        .await
+        .map_err(odd)?;
+    tokio::select! {
+        () = connection.closed() => {}
+        _ = terminate.recv() => connection.graceful_shutdown().await,
+    }
+    Ok(())
+}
