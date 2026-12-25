@@ -512,6 +512,7 @@ impl Wm {
                 hold_right: false,
                 hold_bottom: false,
                 centered: false,
+                slide: 0,
                 frame: Frame {
                     tabs: vec![(window, self.usual_tab)],
                     ..self.usual.clone()
@@ -1027,6 +1028,7 @@ impl Wm {
                         .as_ref()
                         .and_then(|zoom| zoom.moved.as_ref())
                         .map(SavedSpot::from),
+                    slide: stack.slide,
                 })
                 .collect(),
             active: self.waking.or(self.active).map(|id| id.0),
@@ -1100,6 +1102,7 @@ impl Wm {
                 }
                 state.minimized = stack.minimized;
                 state.spot = stack.spot.map(Spot::from).unwrap_or_default();
+                state.slide = stack.slide.max(0);
                 state.zoom = stack.zoomed.then(|| Zoom {
                     fit: None,
                     moved: stack.zoomed_spot.map(Spot::from),

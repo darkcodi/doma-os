@@ -77,13 +77,15 @@ pub(super) struct Wish {
     pub title: i32,
 }
 
-/// Puts the tabs side by side, from the left edge of the frame on. They end where the frame ends: titles are cut, the longest
-/// ones first, and if that isn't enough, the tabs farthest from the front one don't show.
+/// Puts the tabs side by side, from the left edge of the frame on, or `slide` pixels farther. They end where the frame ends:
+/// first they don't slide as far, then titles are cut, the longest ones first, and if that isn't enough, the tabs farthest
+/// from the front one don't show.
 pub(super) fn places(
     wishes: &[Wish],
     front: WindowId,
     zoom: bool,
     width: i32,
+    slide: i32,
     frame: Insets,
     look: &Look,
 ) -> Vec<Place> {
@@ -121,9 +123,11 @@ pub(super) fn places(
         .iter()
         .map(|wish| wish.title.clamp(0, sizes.title_max))
         .collect();
-    let limit = limit(&titles, room - count * boxes + (count - 1) * sizes.overlap);
+    let free = room - count * boxes + (count - 1) * sizes.overlap;
+    let limit = limit(&titles, free);
+    let taken: i32 = titles.iter().map(|title| title.min(&limit)).sum();
     // The left edge of the frame.
-    let mut x = -frame.left;
+    let mut x = -frame.left + slide.clamp(0, (free - taken).max(0));
     let bottom = -frame.top + sizes.overlap;
     shown
         .iter()
@@ -207,6 +211,10 @@ mod tests {
     const FRAME: Insets = Insets::new(5, 5, 5, 5);
 
     fn row(titles: &[i32], front: u64, width: i32) -> Vec<Place> {
+        slid(titles, front, width, 0)
+    }
+
+    fn slid(titles: &[i32], front: u64, width: i32, slide: i32) -> Vec<Place> {
         let wishes: Vec<Wish> = (1..)
             .zip(titles)
             .map(|(id, title)| Wish {
@@ -219,6 +227,7 @@ mod tests {
             WindowId(front),
             true,
             width,
+            slide,
             FRAME,
             Look::built_in(),
         )
@@ -274,6 +283,21 @@ mod tests {
     }
 
     #[test]
+    fn tabs_slide_until_the_frame_ends() {
+        let areas = |slide| -> Vec<(i32, i32)> {
+            let row = slid(&[51, 50, 55], 2, 350, slide);
+            row.iter()
+                .map(|place| (place.area.x, place.area.right()))
+                .collect()
+        };
+        assert_eq!(areas(20), [(15, 116), (115, 215), (214, 319)]);
+        assert_eq!(areas(9000), [(51, 152), (151, 251), (250, 355)]);
+        assert_eq!(areas(-20), areas(0));
+        let narrow = slid(&[60, 200, 20], 2, 210, 50);
+        assert_eq!(narrow[0].area.x, -5, "titles are cut only without a gap");
+    }
+
+    #[test]
     fn long_titles_give_way_first() {
         assert_eq!(limit(&[10, 200, 100], 160), 75);
         assert_eq!(limit(&[10, 20], 30), i32::MAX);
@@ -287,7 +311,7 @@ mod tests {
             title: 116,
         }];
         let look = Look::built_in();
-        let row = places(&wish, WindowId(1), false, 350, FRAME, look);
+        let row = places(&wish, WindowId(1), false, 350, 0, FRAME, look);
         assert_eq!(row[0].area.width, 146, "measured in the design");
         assert_eq!(row[0].knob(Knob::Zoom, look), None);
     }

@@ -14,7 +14,8 @@
 //!   resizing it paint nothing.
 //! - Pressing a tab brings its window to the front, and dragging it moves the whole stack. A tab that was behind another one
 //!   changes its place among them, or leaves the stack when it is dragged out. `Super` does the same with the tab in front.
-//!   Dropped on another tab, windows are stacked. A double-click on a tab hides the window.
+//!   Dropped on another tab, windows are stacked. With `Shift`, the tabs slide along the top of their window. A double-click on
+//!   a tab hides the window.
 //! - A button does its work when it is let go, unless the pointer has left it. It doesn't bring the window to the front.
 //! - [`Dress::style`] knows two words: `temporary` hatches the tab, and `preview` puts stripes around the window as well.
 //! - The controls are `window.<app>.tab`, `.close`, `.zoom` and `.resize`.
@@ -79,6 +80,8 @@ struct Painted {
     shape: Shape,
     place: Place,
     scale: f32,
+    /// Between two pixels, the same tab can be one pixel wider than elsewhere.
+    size: doma_toolkit::Size,
     margin: i32,
     picture: MemoryRenderBuffer,
 }
@@ -143,6 +146,7 @@ impl Tabs {
             dress.stack.front,
             dress.stack.resizable,
             dress.stack.size.width,
+            dress.stack.slide,
             self.insets(dress),
             &self.look,
         )
@@ -205,7 +209,11 @@ impl Tabs {
         let known = kept.tabs.entry(place.window).or_default();
         let at = known.iter().position(|painted| painted.scale == scale);
         let (margin, picture) = match at.map(|at| &known[at]) {
-            Some(painted) if painted.shape == shape && painted.place.title == place.title => {
+            Some(painted)
+                if painted.shape == shape
+                    && painted.place.title == place.title
+                    && painted.size == size =>
+            {
                 (painted.margin, painted.picture.clone())
             }
             _ => {
@@ -223,6 +231,7 @@ impl Tabs {
                     shape,
                     place: place.clone(),
                     scale,
+                    size,
                     margin,
                     picture: picture.clone(),
                 });
@@ -258,7 +267,7 @@ impl Decor for Tabs {
             title: self.look.size.tab.title_max.round() as i32,
         }];
         let width = self.look.size.window.min_width.round() as i32;
-        let row = row::places(&wish, WindowId(0), true, width, border, &self.look);
+        let row = row::places(&wish, WindowId(0), true, width, 0, border, &self.look);
         let tab = row.first().map(|place| place.area).unwrap_or_default();
         (self.frame(border, true), tab)
     }
@@ -548,7 +557,7 @@ impl Tabs {
         match spot.part {
             Part::Tab if button == LEFT && count == 2 => answer.acts = vec![Act::Minimize(window)],
             // A tab that was behind another one can be pulled out. The one in front takes all of them along.
-            Part::Tab if button == LEFT && window != dress.stack.front => {
+            Part::Tab if button == LEFT && window != dress.stack.front && !spot.shift => {
                 answer.acts = vec![Act::Activate(window), Act::MoveTab(window)];
             }
             Part::Border(edges) if !dress.stack.resizable && edges != Edges::default() => {

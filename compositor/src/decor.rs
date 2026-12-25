@@ -133,6 +133,7 @@ pub struct Spot {
     pub at: Point<f64, Logical>,
     /// `Super` is held.
     pub logo: bool,
+    pub shift: bool,
 }
 
 /// What the pointer does there.
@@ -161,6 +162,8 @@ pub enum Act {
     Move(WindowId),
     /// Move this one tab: within its row, or out of the stack.
     MoveTab(WindowId),
+    /// Move the tabs of the stack along the top of their window, which stays where it is.
+    Slide(WindowId),
     /// Resize while the button is held.
     Resize(WindowId, Edges),
     /// Ask the app to close this one window. It may ask back, about unsaved work for example.
@@ -193,14 +196,17 @@ impl Answer {
 
 /// What a frame does in any design. A button on a tab comes first, and everything it isn't pressed on can go here:
 ///
-/// - Pressing a tab brings its window to the front. Dragging it moves the whole stack, and with `Super` only this window.
+/// - Pressing a tab brings its window to the front. Dragging it moves the whole stack, with `Super` only this window, and with
+///   `Shift` only the tabs, along the top of the window.
 /// - Dragging an edge or a corner resizes. The pointer shows it beforehand.
 pub fn habits(spot: Spot, event: Pointer) -> Answer {
     const LEFT: u32 = crate::seat::LEFT;
     let window = spot.window;
     match (event, spot.part) {
         (Pointer::Press { button: LEFT, .. }, Part::Tab) => {
-            let drag = if spot.logo {
+            let drag = if spot.shift {
+                Act::Slide(window)
+            } else if spot.logo {
                 Act::MoveTab(window)
             } else {
                 Act::Move(window)
@@ -304,18 +310,23 @@ mod tests {
     }
 
     fn press(part: Part, logo: bool) -> Vec<Act> {
+        press_holding(part, logo, false)
+    }
+
+    fn press_holding(part: Part, logo: bool, shift: bool) -> Vec<Act> {
         let spot = Spot {
             window: WindowId(1),
             part,
             at: Point::default(),
             logo,
+            shift,
         };
         let button = crate::seat::LEFT;
         habits(spot, Pointer::Press { button, count: 1 }).acts
     }
 
     #[test]
-    fn a_tab_moves_its_stack_and_with_super_only_itself() {
+    fn a_tab_moves_its_stack_or_with_super_only_itself_or_with_shift_only_the_tabs() {
         let one = WindowId(1);
         assert_eq!(
             press(Part::Tab, false),
@@ -324,6 +335,10 @@ mod tests {
         assert_eq!(
             press(Part::Tab, true),
             [Act::Activate(one), Act::MoveTab(one)]
+        );
+        assert_eq!(
+            press_holding(Part::Tab, false, true),
+            [Act::Activate(one), Act::Slide(one)]
         );
     }
 

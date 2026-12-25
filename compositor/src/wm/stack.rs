@@ -45,6 +45,21 @@ impl Frame {
         })
     }
 
+    /// How far the row of tabs is from the left edge now, and how far it could be around content of this width.
+    pub(super) fn slides(&self, width: i32) -> (i32, i32) {
+        let tabs = || {
+            let tabs = self.tabs.iter().map(|(_, tab)| tab);
+            tabs.filter(|tab| !tab.is_empty())
+        };
+        let Some(left) = tabs().map(|tab| tab.x).min() else {
+            return (0, 0);
+        };
+        let right = tabs().map(|tab| tab.right()).max().unwrap_or(left);
+        let edge = -self.border.left;
+        let free = width + self.border.right - edge - (right - left);
+        ((left - edge).max(0), free.max(0))
+    }
+
     pub(super) fn limited(self) -> Self {
         Frame {
             border: self.border.limited(),
@@ -84,6 +99,8 @@ pub struct StackInfo {
     /// There is no frame around a window that fills the display.
     pub fullscreen: bool,
     pub resizable: bool,
+    /// How far the tabs are from the left edge of the frame, if it is wide enough for that. Never negative.
+    pub slide: i32,
 }
 
 /// Zoomed windows go back to the spot of their stack.
@@ -113,6 +130,8 @@ pub(super) struct Stack {
     pub hold_bottom: bool,
     /// A dialog that nobody has moved stays in the middle of its parent when it grows.
     pub centered: bool,
+    /// See [`StackInfo::slide`]. A window that gets narrower pushes its tabs back, and they return when it gets wider again.
+    pub slide: i32,
     pub frame: Frame,
 }
 
@@ -220,6 +239,18 @@ mod tests {
         assert_eq!(frame().tab(WindowId(2)), Some(Rect::new(75, -25, 60, 20)));
         assert_eq!(frame().tab(WindowId(3)), None);
         assert_eq!(Frame::default().room(), Insets::default());
+    }
+
+    #[test]
+    fn tabs_can_slide_as_far_as_the_frame_is_wide() {
+        assert_eq!(frame().slides(200), (0, 70));
+        assert_eq!(frame().slides(100), (0, 0));
+        let mut frame = frame();
+        for (_, tab) in &mut frame.tabs {
+            tab.x += 30;
+        }
+        assert_eq!(frame.slides(200), (30, 70));
+        assert_eq!(Frame::default().slides(200), (0, 0));
     }
 
     #[test]

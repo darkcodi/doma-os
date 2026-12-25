@@ -165,6 +165,7 @@ impl Wm {
             zoomed: stack.zoom.is_some(),
             fullscreen: self.fills(stack),
             resizable: !self.limits(stack).fixed(),
+            slide: stack.slide,
         })
     }
 

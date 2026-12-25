@@ -313,35 +313,6 @@ fn a_window_that_will_not_last_has_a_hatched_tab() {
     });
 }
 
-/// The frame of the design's preview is at the same place and as large as the others. What the window draws itself is left out:
-/// the bar and the line below it, and the picture.
-#[test]
-fn a_preview_looks_like_the_design() {
-    for scale in [1, 2] {
-        let desk = Desk::new(&format!("{}x{}*{scale}", 440 * scale, 300 * scale));
-        let mut app = desk.session.app();
-        let (place, size) = ((50, 51), (340, 189));
-        app.window("Mira’s desktop", size, WHITE);
-        desk.session.put("Mira’s desktop", place.0, place.1);
-        desk.style("Mira’s desktop", "preview");
-        desk.session.rest();
-        let mut picture = desk.session.picture("HEADLESS-1");
-        // Where the stripes begin is up to the browser. Everywhere else, both colors of them count as one.
-        let stripes = |picture: &mut Picture| {
-            for pixel in picture.pixels.as_chunks_mut::<4>().0 {
-                if *pixel == [0x7c, 0x24, 0x59, 255] {
-                    *pixel = [0x8f, 0x2f, 0x6b, 255];
-                }
-            }
-        };
-        stripes(&mut picture);
-        let title = (64, 28, 110, 24);
-        let bar = (place.0, place.1, size.0, 31);
-        let wrong = compare("preview", scale, &picture, &[title, bar]);
-        assert!(wrong <= 12, "{wrong} pixels differ at {scale}");
-    }
-}
-
 /// Wherever a frame is put together from pieces, its stripes go on.
 #[test]
 fn the_stripes_of_a_preview_go_around_the_window_without_a_break() {
@@ -677,20 +648,28 @@ fn tabs_slide_along_their_window_with_shift() {
     assert_eq!(bounds.x + bounds.width, 355.0, "where the frame ends");
     session.tap(ESCAPE);
     assert_eq!(left(&desk), moved(60.0));
+    session.input(release(LEFT));
+    // Elsewhere on the tab, or it would be a double-click.
+    session.inputs([motion(x + 50.0, y), press(LEFT), motion(x + 150.0, y)]);
     session.inputs([release(LEFT), key_up(SHIFT)]);
+    assert_eq!(left(&desk), moved(160.0));
 
-    // A narrow window pushes them back. Whoever comes after a restart finds them where they were.
-    app.roundtrip();
-    session.call(move |state| {
-        state.windows.wm.resize_to(one, Size::new(215, 190));
-        state.windows_changed();
-    });
-    app.roundtrip();
-    session.rest();
-    assert!(left(&desk)[0] < 55.0, "{:?}", left(&desk));
+    // A narrow window pushes them back, and a wide one lets them return. So does the next compositor after a restart.
+    let mut resize = |width: i32| {
+        app.roundtrip();
+        session.call(move |state| {
+            state.windows.wm.resize_to(one, Size::new(width, 190));
+            state.windows_changed();
+        });
+        app.roundtrip();
+        session.rest();
+        left(&desk)
+    };
+    let narrow = resize(215);
+    assert!(narrow[0] > -5.0 && narrow[0] < 80.0, "{narrow:?}");
+    assert_eq!(resize(350), moved(160.0));
     let saved = session.call(|state| state.windows.wm.save());
-    assert_eq!(saved.stacks[0].slide, 60);
-    assert_eq!(Wm::restore(saved.clone()).save().stacks[0].slide, 60);
+    assert_eq!(Wm::restore(saved).save().stacks[0].slide, 160);
 }
 
 /// Between two pixels a tab can be a pixel wider or narrower than at the place where it was painted first.

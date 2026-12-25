@@ -19,6 +19,8 @@ pub enum Take {
     Stack,
     /// Only this one. Inside the row of tabs it changes places with the others. Outside, it leaves the stack.
     Tab,
+    /// No window at all. The row of tabs slides along the top of its window.
+    Row,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +28,7 @@ enum Kind {
     Move,
     /// One tab among others, still in its row.
     Tab,
+    Slide,
     Resize(Edges),
 }
 
@@ -40,6 +43,7 @@ struct Before {
     centered: bool,
     hold_right: bool,
     hold_bottom: bool,
+    slide: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +53,8 @@ pub(super) struct Drag {
     /// Where the pointer was at the start, and the content.
     from: Point,
     content: Rect,
+    /// How far the tabs really were from the left edge then. There may not be as much room as they were moved once.
+    slid: i32,
     /// The window it would be stacked with, if it were let go now.
     drop: Option<Drop>,
     before: Before,
@@ -70,6 +76,7 @@ impl Wm {
             .is_some_and(|stack| stack.windows.len() > 1);
         let kind = match take {
             Take::Tab if among_others => Kind::Tab,
+            Take::Row => Kind::Slide,
             _ => Kind::Move,
         };
         self.begin(id, pointer, kind)
@@ -100,7 +107,7 @@ impl Wm {
         // shrink by the rest of a line each time.
         let drawn = self.content(stack, self.front_of(stack));
         let content = match kind {
-            Kind::Resize(_) => drawn,
+            Kind::Resize(_) | Kind::Slide => drawn,
             _ => Rect::at(drawn.origin(), self.target(stack).size()),
         };
         self.drag = Some(Drag {
@@ -108,6 +115,7 @@ impl Wm {
             kind,
             from: pointer.limited(),
             content,
+            slid: stack.frame.slides(drawn.width).0,
             drop: None,
             before: Before {
                 stack: stack.id,
@@ -122,6 +130,7 @@ impl Wm {
                 centered: stack.centered,
                 hold_right: stack.hold_right,
                 hold_bottom: stack.hold_bottom,
+                slide: stack.slide,
             },
         });
         self.settle();
@@ -139,6 +148,7 @@ impl Wm {
             Kind::Move => self.move_by(&drag, way, pointer),
             Kind::Resize(edges) => self.resize_by(&drag, way, edges),
             Kind::Tab => self.drag_tab(&drag, pointer),
+            Kind::Slide => self.slide_by(&drag, way.x),
         }
         self.settle();
     }
@@ -201,6 +211,7 @@ impl Wm {
                 stack.centered = before.centered;
                 stack.hold_right = before.hold_right;
                 stack.hold_bottom = before.hold_bottom;
+                stack.slide = before.slide;
             }
             self.move_tab(window, before.index);
         }
@@ -359,6 +370,18 @@ impl Wm {
             // The app takes a moment to follow. Meanwhile the opposite edge must not move.
             stack.hold_right = edges.left;
             stack.hold_bottom = edges.top;
+        }
+    }
+
+    /// The size of the window doesn't change meanwhile, so the row of tabs is as wide as at the start.
+    fn slide_by(&mut self, drag: &Drag, way: i32) {
+        let Some(stack) = self.stack_of(drag.window) else {
+            return;
+        };
+        let (_, most) = stack.frame.slides(drag.content.width);
+        let (id, slide) = (stack.id, (drag.slid + way).clamp(0, most));
+        if let Some(stack) = self.stacks.get_mut(&id) {
+            stack.slide = slide;
         }
     }
 

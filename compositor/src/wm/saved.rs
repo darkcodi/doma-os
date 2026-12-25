@@ -129,6 +129,9 @@ pub struct SavedStack {
         deserialize_with = "or_default"
     )]
     pub zoomed_spot: Option<SavedSpot>,
+    /// How far the tabs are from the left edge of the frame.
+    #[serde(deserialize_with = "or_default")]
+    pub slide: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
