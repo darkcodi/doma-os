@@ -127,11 +127,16 @@ pub trait Profile {
     fn activate(&self, snapshot: &str) -> zbus::Result<String>;
     /// Undoes the change behind a failed build.
     fn undo(&self, change: &str) -> zbus::Result<()>;
-    /// **Try** in Software: runs an app in a temporary session. Returns a job ID.
+    /// Which computers have which app. Returns a map from the app's name in nixpkgs to the names of its computers.
+    fn apps(&self) -> zbus::Result<String>;
+    /// **Try** in Software: runs an app in a temporary session. Returns a job ID. The job is `running` while the app is
+    /// downloaded and started, `waiting` while its window is open, and `done` once it is closed and its settings are gone.
     fn try_app(&self, app: &str) -> zbus::Result<String>;
+    /// What the last look for updates found, without looking again. Returns [`types::Updates`].
+    fn updates(&self) -> zbus::Result<String>;
     /// Looks for security fixes and newer versions. Returns a job ID.
     fn look_for_updates(&self) -> zbus::Result<String>;
-    /// Takes the tested update into the profile. Returns a job ID.
+    /// Takes the tested update into the profile. Returns a job ID. Nothing is built yet: ask for `build`.
     fn update(&self) -> zbus::Result<String>;
     /// Returns [`types::Repository`]: whether an address can be reached, and whether strangers can read it.
     fn check_repository(&self, address: &str) -> zbus::Result<String>;
@@ -190,8 +195,13 @@ pub trait Session {
     fn lock(&self) -> zbus::Result<()>;
     #[zbus(property)]
     fn locked(&self) -> zbus::Result<bool>;
-    /// `restart`, `shut-down`, `sleep` or `sign-out`.
+    /// The store path of the Doma build that the desktop runs from. After an update it can be older than the system.
+    #[zbus(property)]
+    fn build(&self) -> zbus::Result<String>;
+    /// `restart`, `shut-down`, `sleep` or `sign-out`. If a program asks to wait, the error names it, and the same word with
+    /// `-anyway`, such as `restart-anyway`, doesn't ask.
     fn leave(&self, how: &str) -> zbus::Result<()>;
+    /// `part` is a [`types::Part`].
     #[zbus(signal)]
     fn part_changed(&self, part: String) -> zbus::Result<()>;
 }

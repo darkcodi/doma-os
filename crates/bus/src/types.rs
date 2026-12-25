@@ -155,7 +155,8 @@ pub struct Answer {
 #[serde(rename_all = "kebab-case")]
 pub struct Job {
     pub id: String,
-    /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `share`.
+    /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `try-app`, `look-for-updates`, `update`,
+    /// `share`.
     pub kind: String,
     pub state: JobState,
     pub text: String,
@@ -178,6 +179,33 @@ pub enum JobState {
     Done,
     Failed,
     Cancelled,
+}
+
+/// What **Updates** shows. All computers that share a profile use the same versions, so this isn't about one of them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Updates {
+    /// When Doma last looked, RFC 3339. `None` if it never has.
+    pub checked: Option<String>,
+    /// Newer versions of what is installed, security fixes first. Empty if everything is up to date.
+    pub list: Vec<Update>,
+}
+
+/// A newer version of one app, or of one part of the system.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Update {
+    /// The name in nixpkgs, such as `openssl`. Also names the icon.
+    pub name: String,
+    /// What people call it: "Firefox", or "Secure connections" for `openssl`.
+    pub title: String,
+    pub from: String,
+    pub to: String,
+    pub security: bool,
+    /// It has been built and started together with the others. `update` takes only what is tested.
+    pub tested: bool,
+    /// What changes, in plain words, if anyone has said it.
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
