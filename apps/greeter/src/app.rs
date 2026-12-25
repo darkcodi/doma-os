@@ -215,7 +215,8 @@ impl App for GreeterScreen {
     fn windows(&self) -> Vec<WindowSpec> {
         let bar = |key: String, display: Option<String>, keyboard| {
             let bar = Bar {
-                name: INFO.id.into(),
+                // `doma screen` finds the controls of a bar by its name, so with two of them each needs its own.
+                name: key.clone(),
                 layer: Layer::Overlay,
                 sides: [true; 4],
                 keyboard,

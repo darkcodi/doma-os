@@ -1,0 +1,50 @@
+# With two displays, the greeter covers both, and the left one has the field.
+schema = 1
+title = "Signing in works on the left one of two displays"
+fixture = "ana"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Studio", width = 1440, height = 900, scale = 1.0, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Side", width = 1280, height = 800, scale = 1.0, rotation = 0, refresh = 60000, x = 1440, y = 0 },
+]
+
+[[step]]
+do = "run"
+command = ["sh", "-c", '''
+mkdir -p "$DOMA_PERSISTENT/doma/greeter"
+echo '{"version":1,"users":[{"name":"amber","full-name":"Ana"}],"keyboard":"us"}' >"$DOMA_PERSISTENT/doma/greeter/greeter.json"
+export GREETD_SOCK="$XDG_RUNTIME_DIR/greetd.sock" WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/doma/wayland-shell"
+doma-fake login -- doma-greeter && echo signed in >"$HOME/signed-in"
+''']
+
+[[step]]
+do = "wait"
+target = { window = "greeter@Studio", id = "greeter.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "greeter@Side", id = "greeter.clock" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { window = "greeter@Side", id = "greeter.password" }
+until = { gone = true }
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "click"
+target = { window = "greeter@Studio", id = "greeter.sign-in" }
+
+[[expect]]
+do = "file"
+path = "~/signed-in"
+exists = true
+timeout-ms = 10000

@@ -10,7 +10,7 @@ use doma_lock::layouts::Layouts;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
 use doma_lock::wallpaper::Wallpaper;
-use doma_toolkit::{Harness, Sender};
+use doma_toolkit::{Harness, Kind, Sender};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -193,6 +193,17 @@ fn every_display_is_covered_and_one_has_the_field() {
         .map(|spec| spec.key.clone())
         .collect();
     assert_eq!(keys, ["greeter@Studio", "greeter@Side"]);
+    // The compositor only sees the names, and finds the controls by them.
+    let names: Vec<String> = screen
+        .app
+        .windows()
+        .iter()
+        .filter_map(|spec| match &spec.kind {
+            Kind::Bar(bar) => Some(bar.name.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, keys);
     let tree = |window| serde_json::to_string(&screen.app.tree_of(window)).unwrap();
     assert!(tree("greeter@Studio").contains("greeter.password"));
     assert!(!tree("greeter@Side").contains("greeter.password"));
