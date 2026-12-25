@@ -1,0 +1,5 @@
+//! Search: tap `Super` and type.
+//!
+//! This part of the crate has everything Search knows and decides, and draws nothing. The window is in the program.
+
+pub mod sum;
