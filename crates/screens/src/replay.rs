@@ -395,6 +395,7 @@ mod tests {
             compositor: Compositor {
                 command: vec!["/no/such/program".into()],
                 owner_socket: false,
+                session: false,
             },
             programs: Vec::new(),
             build: None,

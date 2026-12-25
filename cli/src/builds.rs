@@ -6,6 +6,7 @@ use doma_screens::{Compositor, SandboxMode, build_id};
 use std::path::{Path, PathBuf};
 
 const COMPOSITOR: &str = "doma-compositor";
+const SESSION: &str = "doma-session-manager";
 
 /// Options that every command with a screen has.
 #[derive(Debug, Clone, clap::Args)]
@@ -19,6 +20,9 @@ pub struct Options {
     /// Let programs on the screen use the network
     #[arg(long)]
     pub network: bool,
+    /// Only a compositor, without the rest of the desktop
+    #[arg(long)]
+    pub compositor_only: bool,
     /// Don't keep the programs away from the rest of this computer
     #[arg(long)]
     pub no_sandbox: bool,
@@ -62,10 +66,22 @@ impl Options {
             ));
         }
         let all = programs_in(&programs)?;
+        // A whole desktop needs more than programs. What Cargo leaves in target/debug has only those.
+        let whole = programs.parent().filter(|build| {
+            build.join("share/doma/session.toml").is_file() && programs.join(SESSION).is_file()
+        });
+        let words = |path: &Path| path.to_string_lossy().into_owned();
+        let command = match whole {
+            Some(build) if !self.compositor_only => {
+                vec![words(&programs.join(SESSION)), "--build".into(), words(build)]
+            }
+            _ => vec![words(&compositor)],
+        };
         Ok(Build {
             id: build_id(&all)?,
             compositor: Compositor {
-                command: vec![compositor.to_string_lossy().into_owned()],
+                session: command.len() > 1,
+                command,
                 owner_socket: true,
             },
             programs,

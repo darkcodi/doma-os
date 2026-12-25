@@ -501,3 +501,59 @@ fn wishes_that_cant_be_met() {
     assert!(Path::new(&compositor().command[0]).is_file());
     assert_eq!(fixture("temporary-home").name, "temporary-home");
 }
+
+#[test]
+fn a_whole_session_has_its_folder_and_its_bus_to_itself() {
+    let place = Place::new();
+    let mut create = place.create("session", "temporary-home");
+    create.compositor.session = true;
+    // As in a real build, there is something beside the folder with the programs.
+    let build = place.folder.path().join("build");
+    fs::create_dir_all(build.join("bin")).unwrap();
+    fs::create_dir_all(build.join("share")).unwrap();
+    fs::write(build.join("share/session.toml"), "parts\n").unwrap();
+    let program = build.join("bin/doma-session-manager");
+    fs::copy(&create.compositor.command[0], &program).unwrap();
+    create.compositor.command = vec![program.to_string_lossy().into_owned()];
+    let screen = place.screens.create(&create).unwrap();
+    let info = &screen.info;
+    let state = info.home.parent().unwrap();
+    // Its bus and its sockets are in the folder it was given. The way in for agents isn't.
+    assert_eq!(info.bus, format!("unix:path={}/bus.sock", state.display()));
+    assert_eq!(info.wayland_display, state.join("run/wayland-doma-0"));
+    assert!(!info.socket.starts_with(state));
+    let mut client = screen.client().unwrap();
+    client.step(run(&["files"], true)).unwrap();
+    client.step(wait("files.persistence", "temporary")).ok();
+
+    let runtime = ask(&screen, "echo $XDG_RUNTIME_DIR");
+    assert_eq!(runtime.trim(), state.join("run").to_str().unwrap());
+    let beside = build.join("share/session.toml");
+    assert_eq!(
+        ask(&screen, &format!("cat {}", beside.display())),
+        "parts\n"
+    );
+    // The bus can be made there, and what the profile was before can't be changed.
+    let bus = state.join("bus.sock");
+    ask(&screen, &format!("echo x > {}", bus.display()));
+    assert!(bus.exists());
+    let before = state.join("profile-before/doma.toml");
+    ask(&screen, &format!("echo x > {}", before.display()));
+    assert_ne!(fs::read_to_string(&before).unwrap(), "x\n");
+    place.screens.destroy("session").unwrap();
+    place.is_empty();
+}
+
+#[test]
+fn a_session_that_ends_before_it_is_ready_says_why() {
+    let place = Place::new();
+    let mut create = place.create("session", "temporary-home");
+    create.compositor.session = true;
+    let words = "The compositor can't be started.";
+    create
+        .environment
+        .insert("DOMA_FAKE_REFUSES".into(), words.into());
+    let error = place.screens.create(&create).unwrap_err().to_string();
+    assert!(error.contains(words), "{error}");
+    place.is_empty();
+}

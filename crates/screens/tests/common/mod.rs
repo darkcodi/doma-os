@@ -27,6 +27,7 @@ pub fn compositor() -> Compositor {
     Compositor {
         command: vec![env!("CARGO_BIN_EXE_doma-fake-screen").into()],
         owner_socket: true,
+        session: false,
     }
 }
 

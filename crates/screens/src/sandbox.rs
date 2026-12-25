@@ -62,6 +62,8 @@ const SETTINGS: &[&str] = &[
 pub(crate) struct Rooms<'a> {
     /// Folders they may write to, at the same path as outside.
     pub writable: Vec<&'a Path>,
+    /// Parts of those that they can only read.
+    pub never_written: Vec<&'a Path>,
     /// Files and folders to read, at the same path as outside.
     pub readable: Vec<&'a Path>,
     /// Files that stand in for others, such as `/etc/passwd`.
@@ -162,6 +164,9 @@ impl Sandbox {
         }
         for path in &rooms.writable {
             add(&[s("--bind"), path.as_os_str(), path.as_os_str()]);
+        }
+        for path in &rooms.never_written {
+            add(&[s("--ro-bind"), path.as_os_str(), path.as_os_str()]);
         }
         add(&[s("--clearenv")]);
         for (name, value) in rooms.environment {

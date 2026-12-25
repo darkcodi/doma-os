@@ -5,6 +5,8 @@ use doma_screens::fake::{FakeFiles, FakeScreen};
 use doma_screens::protocol::Display;
 use doma_screens::{Folders, Server, Who};
 use rustix::event::{PollFd, PollFlags, poll};
+use std::fs::File;
+use std::io::Write;
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -23,6 +25,7 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let mut displays = Vec::new();
     let mut sockets = Vec::new();
+    let (mut session, mut ready) = (None, None);
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let mut value = || arguments.next().ok_or(format!("{argument} needs a value."));
@@ -31,6 +34,9 @@ fn run() -> Result<(), String> {
             "--screen-fd" => sockets.push((socket(&value()?)?, Who::Agent)),
             "--screen-owner-fd" => sockets.push((socket(&value()?)?, Who::Owner)),
             "--backend" | "--renderer" => drop(value()?),
+            // As if it were a session manager with nothing but this screen in its session.
+            "--virtual" => session = Some(PathBuf::from(value()?)),
+            "--ready-fd" => ready = Some(File::from(socket(&value()?)?)),
             other => return Err(format!("Unknown option {other}.")),
         }
     }
@@ -56,6 +62,21 @@ fn run() -> Result<(), String> {
         server
             .adopt(socket.into(), who)
             .map_err(|e| e.to_string())?;
+    }
+    if let Some(folder) = session {
+        let bus = format!("unix:path={}", folder.join("bus.sock").display());
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        if home != folder.join("home") {
+            return Err(format!(
+                "{} isn't the home folder of this session.",
+                home.display()
+            ));
+        }
+        if let Some(mut ready) = ready.take() {
+            writeln!(ready, "{{\"bus\":\"{bus}\"}}").map_err(|e| e.to_string())?;
+        }
     }
     loop {
         server.dispatch(&mut screen);

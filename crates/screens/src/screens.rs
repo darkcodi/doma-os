@@ -71,6 +71,9 @@ pub struct Create {
 
 /// The program that draws, with its own arguments. The ones every screen needs are added: `--backend headless`,
 /// `--display`, `--screen-fd` with a listening socket for agents.
+///
+/// With `session`, it is `doma-session-manager`, which starts the compositor and all other parts of the desktop. Then
+/// `--virtual` with the screen's folder and `--ready-fd` are added instead of `--backend`, and it brings its own bus.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Compositor {
@@ -78,6 +81,9 @@ pub struct Compositor {
     /// It also takes `--screen-owner-fd`, a socket for the owner alone.
     #[serde(default)]
     pub owner_socket: bool,
+    /// It starts a whole session, and not only a compositor.
+    #[serde(default)]
+    pub session: bool,
 }
 
 /// `screen.json`: everything somebody needs to use a screen, or to remove it.
@@ -244,7 +250,10 @@ impl Screens {
             SandboxMode::Required => Ok(Sandbox::find()?),
             SandboxMode::IfPossible => Sandbox::find().map_err(|e| e.to_string()),
         };
-        let places = Places::of(self, &wanted.name);
+        let mut places = Places::of(self, &wanted.name);
+        if wanted.compositor.session {
+            places.for_a_session();
+        }
         self.claim(&places)?;
         // From here on, everything there is goes away again unless we get to the end.
         let started = self
@@ -364,18 +373,27 @@ impl Screens {
         let (info, info_writer) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)
             .map_err(|e| Error::io("Can't start the screen", e))?;
 
+        let (ready, ready_writer) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)
+            .map_err(|e| Error::io("Can't start the screen", e))?;
+
         let mut passed: Vec<RawFd> = vec![agents.as_raw_fd()];
         passed.extend(owner.as_ref().map(AsRawFd::as_raw_fd));
-        let mut inner: Vec<String> = [
-            "dbus-run-session",
-            "--config-file",
-            &places.bus_settings.to_string_lossy(),
-            "--",
-        ]
-        .map(str::to_owned)
-        .to_vec();
+        let session = wanted.compositor.session;
+        let bus_settings = places.bus_settings.to_string_lossy();
+        let mut inner: Vec<String> = Vec::new();
+        if !session {
+            let bus = ["dbus-run-session", "--config-file", &bus_settings, "--"];
+            inner.extend(bus.map(str::to_owned));
+        }
         inner.extend(wanted.compositor.command.iter().cloned());
-        inner.extend(["--backend".into(), "headless".into()]);
+        if session {
+            passed.push(ready_writer.as_raw_fd());
+            let folder = places.state.to_string_lossy().into_owned();
+            inner.extend(["--virtual".into(), folder]);
+            inner.extend(["--ready-fd".into(), ready_writer.as_raw_fd().to_string()]);
+        } else {
+            inner.extend(["--backend".into(), "headless".into()]);
+        }
         for display in displays {
             inner.extend(["--display".into(), describe_display(display)]);
         }
@@ -390,7 +408,15 @@ impl Screens {
             .first()
             .map(Path::new)
             .filter(|program| program.is_absolute())
-            .and_then(Path::parent);
+            .and_then(Path::parent)
+            // A session also needs what is beside the folder with the programs, such as `share/`.
+            .and_then(|folder| {
+                if session {
+                    folder.parent()
+                } else {
+                    Some(folder)
+                }
+            });
         let mut command = match &sandbox {
             Ok(sandbox) => {
                 passed.push(info_writer.as_raw_fd());
@@ -413,9 +439,16 @@ impl Screens {
                 if remote.is_dir() {
                     writable.push(&remote);
                 }
+                let mut never_written = Vec::new();
+                if session {
+                    // The session makes its bus in there. What the profile was before stays out of its reach.
+                    writable = vec![&places.state];
+                    never_written.extend(places.before.is_dir().then_some(places.before.as_path()));
+                }
                 let mut command = sandbox.command(
                     &Rooms {
                         writable,
+                        never_written,
                         readable,
                         instead: vec![
                             (&passwd, Path::new("/etc/passwd")),
@@ -465,7 +498,7 @@ impl Screens {
             .map_err(|e| Error::io("Can't start the screen. It needs dbus-run-session", e))?;
         let pid = child.id();
         // Only the screen itself holds these now. If it ends, whoever talks to it notices at once.
-        drop((agents, owner, info_writer));
+        drop((agents, owner, info_writer, ready_writer));
         let started = Reading::start_of(pid).unwrap_or_default();
         let mut screen = ScreenInfo {
             version: 1,
@@ -501,6 +534,10 @@ impl Screens {
             let inside = first_inside(&info, deadline).ok_or_else(|| didnt_start(&log))?;
             screen.inside = Some((inside, Reading::start_of(inside).unwrap_or_default()));
             places.write(&screen)?;
+        }
+        if session {
+            is_ready(&ready, deadline)
+                .map_err(|why| why.map_or_else(|| didnt_start(&log), Error::DidntStart))?;
         }
         let live = LiveScreen { info: screen };
         // If it has ended already, there is nobody to connect to.
@@ -690,6 +727,14 @@ impl<'a> Places<'a> {
         }
     }
 
+    /// A session keeps its sockets and its bus in the folder it is given, next to `home/`. The sockets for agents and for
+    /// the owner stay outside.
+    fn for_a_session(&mut self) {
+        self.run = self.state.join("run");
+        self.bus = self.state.join("bus.sock");
+        self.socket = self.runtime.join("screen.sock");
+    }
+
     fn read(&self) -> io::Result<ScreenInfo> {
         let text = fs::read_to_string(self.runtime.join("screen.json"))?;
         let mut info: ScreenInfo = serde_json::from_str(&text)?;
@@ -860,6 +905,31 @@ fn first_inside(info: &OwnedFd, deadline: Instant) -> Option<u32> {
             n => text.extend_from_slice(&chunk[..n]),
         }
     }
+}
+
+/// Waits for the one line that a session writes once everything has started. The error says why it gives up, if it does.
+fn is_ready(ready: &OwnedFd, deadline: Instant) -> Result<(), Option<String>> {
+    #[derive(Deserialize)]
+    struct Ready {
+        #[serde(default)]
+        failed: Option<String>,
+    }
+    let mut text = Vec::new();
+    while !text.ends_with(b"\n") {
+        if !wait_for(&[ready.as_fd()], deadline).map_err(|_| None)? {
+            return Err(Some(format!(
+                "The session wasn't ready within {} seconds.",
+                START.as_secs()
+            )));
+        }
+        let mut chunk = [0; 1024];
+        match rustix::io::read(ready, &mut chunk).map_err(|_| None)? {
+            0 => return Err(None),
+            n => text.extend_from_slice(&chunk[..n]),
+        }
+    }
+    let ready: Ready = serde_json::from_slice(&text).map_err(|_| None)?;
+    ready.failed.map_or(Ok(()), |why| Err(Some(why)))
 }
 
 /// Whether this very process is there and hasn't ended.
