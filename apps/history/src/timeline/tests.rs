@@ -179,6 +179,29 @@ fn back_and_forward_move_one_version() {
 }
 
 #[test]
+fn a_click_on_the_way_isnt_forgotten_at_the_end_of_it() {
+    let (mut bench, mut app) = open(World::new());
+    act(&mut bench, &mut app, Action::Back);
+    let asks = app.0.act(Action::Return);
+    bench.take(asks);
+    // It is still the current one, and won't be any more at the end.
+    let asks = app.0.act(Action::Select(1));
+    bench.take(asks);
+    bench.finish(&mut app);
+    let now = shown(&app);
+    assert_eq!((now.visit, now.can_go), (None, true));
+    assert_eq!(now.title, "Firefox and printing");
+
+    // Without a click, the list follows the desktop as soon as it says where that is.
+    act(&mut bench, &mut app, Action::Back);
+    let asks = app.0.act(Action::Return);
+    bench.take(asks);
+    app.0.versions.as_mut().unwrap()[0].current = true;
+    app.0.versions.as_mut().unwrap()[1].current = false;
+    assert_eq!(shown(&app).title, "Warmer evenings");
+}
+
+#[test]
 fn while_going_there_nothing_else_starts() {
     let (mut bench, mut app) = open(World::new());
     act(&mut bench, &mut app, Action::Select(1));

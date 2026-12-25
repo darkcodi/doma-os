@@ -452,12 +452,15 @@ impl Timeline {
         let from = self.visiting().map(|version| version.id.clone());
         self.before = Some(from.map_or(Way::Back, Way::To));
         let call = match way {
+            // The list goes along from the start. Whoever picks another version on the way keeps that one.
             Way::To(id) => {
                 self.to = Some(id.clone());
+                self.picked = Some(id.clone());
                 Call::Visit(id)
             }
             Way::Back => {
                 self.to = None;
+                self.picked = None;
                 Call::EndVisit
             }
         };
@@ -642,7 +645,6 @@ impl Timeline {
                         None => Alert::back_after_restart(),
                     });
                 }
-                self.picked = id;
                 self.moved(asks);
             }
             Err(failure) => {
