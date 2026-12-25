@@ -130,7 +130,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Page | What you set |
 | --- | --- |
 | Wi-Fi, Bluetooth | Networks and devices, and whether a password is included in your repository, where it is always encrypted |
-| Displays | Layout, resolution and night light |
+| Displays | Layout, resolution and night light. After how long displays switch off and the session locks when nobody is there: 10 and 15 minutes at first, and each can be turned off |
 | Appearance | The wallpaper |
 | Shortcuts | Which keys open or do what |
 | Services | Switches for what runs in the background, such as printing |

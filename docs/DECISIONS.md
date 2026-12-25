@@ -33,6 +33,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | Workspaces and stacked tabs, as in Haiku. Every window gets Doma's tab | [Design](DESIGN.md#windows) |
 | Third-party apps run through Wayland and XWayland, with [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) for X11 apps | [Architecture](ARCHITECTURE.md#third-party-apps) |
 | The desktop is replaced in place while windows stay open, the way Olo does it | [Architecture](ARCHITECTURE.md#replacing-the-desktop-in-place) |
+| When nobody is there, displays switch off after 10 minutes and the session locks after 15. Settings changes both. Not while a video plays | [Design](DESIGN.md#settings), [Roadmap](ROADMAP.md#m9-loose-ends) |
 
 ### The system
 

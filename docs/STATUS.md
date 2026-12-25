@@ -105,7 +105,6 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 ## What the owner has to decide
 
 - After how long does an agent stop seeing a window that you share with it?
-- After how long do displays switch off, and when does the session lock? [M9](ROADMAP.md#m9-loose-ends) proposes 10 and 15 minutes.
 - Are these words right: "Doma couldn't check whether this is an official release"? Such builds come first in a review and aren't blocked.
 - Icons for devices, kinds of files and some apps go beyond the approved design. Are they right?
 - [What these docs filled in](DECISIONS.md#filled-in-by-these-docs) still needs a look.
