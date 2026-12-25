@@ -402,9 +402,10 @@ impl Shell {
 
     /// The title, or something else that isn't in the picture.
     pub(super) fn changed(&mut self, id: WinId) {
-        let (Some(at), Some(win)) = (self.shown(id), self.host.win(id)) else {
-            return;
-        };
+        let Some(at) = self.shown(id) else { return };
+        // The compositor hasn't answered a new window yet, so its size is the one that it asks for.
+        let asked = (!self.shown[at].configured).then(|| self.host.wanted_size(id));
+        let Some(win) = self.host.win(id) else { return };
         let Role::Window(window) = &self.shown[at].role else {
             self.dress_bar(id);
             return;
@@ -416,7 +417,8 @@ impl Shell {
             window.set_min_size(Some(least).filter(|least| *least != (0, 0)));
             window.set_max_size(None);
         } else {
-            let own = (win.size.0 as u32, win.size.1 as u32);
+            let own = asked.unwrap_or(win.size);
+            let own = (own.0 as u32, own.1 as u32);
             window.set_min_size(Some(own));
             window.set_max_size(Some(own));
         }
