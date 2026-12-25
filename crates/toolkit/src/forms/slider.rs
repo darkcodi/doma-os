@@ -187,7 +187,9 @@ impl Control for Slider {
             cx.push(op);
         }
         let notch = cx.px(sizes.notch);
-        let mark = Rect::new(knob.x + line * 5, knob.y + line * 5, line, notch);
+        // A dark and a light line, together in the middle of the knob.
+        let both = knob.centered(Size::new(2 * line, notch));
+        let mark = Rect::new(both.x, both.y, line, notch);
         cx.fill(mark, cx.color(Paint::ShadeDeep));
         cx.fill(mark.translate(line, 0), cx.color(Paint::Doc));
         if cx.mood().shows_focus {
