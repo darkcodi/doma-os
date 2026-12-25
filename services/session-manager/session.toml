@@ -57,6 +57,8 @@ socket = "shell"
 name = "search"
 program = "doma-search"
 socket = "shell"
+# `Open("search")` shows it, although it always runs.
+opens = true
 
 # The wallpaper and the icons on the desktop.
 [[part]]

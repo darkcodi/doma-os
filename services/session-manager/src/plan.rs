@@ -41,6 +41,8 @@ pub struct Part {
     pub after: Vec<String>,
     pub ready: ReadyWhen,
     pub socket: Socket,
+    /// It can be opened by its name like an app, although it always runs.
+    pub opens: bool,
     /// If it can't be started, a new build has failed as a whole.
     pub required: bool,
     pub ready_within: Duration,
@@ -117,6 +119,8 @@ struct Entry {
     ready: ReadyWhen,
     #[serde(default)]
     socket: Socket,
+    #[serde(default)]
+    opens: bool,
     #[serde(default)]
     required: bool,
     ready_within: Option<f64>,
@@ -230,6 +234,7 @@ impl Plan {
                 after,
                 ready: entry.ready,
                 socket: entry.socket,
+                opens: entry.opens,
                 required: entry.required || entry.role == Role::Compositor,
                 ready_within: seconds(entry.ready_within, 10.0, &entry.name)?,
                 stop_within: seconds(entry.stop_within, 10.0, &entry.name)?,

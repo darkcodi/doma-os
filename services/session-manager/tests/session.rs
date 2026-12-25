@@ -1006,6 +1006,30 @@ async fn opening_an_app_that_runs_hands_it_the_files() {
     assert!(stage.ended().await);
 }
 
+#[tokio::test]
+async fn search_opens_although_it_always_runs() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["profile-service", "compositor", "search"]);
+    stage.setup(json!({"shortcut": [{"keys": "Super+S", "open": "search"}]}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    let search = stage.started("search").await;
+    let session = stage.session().await;
+    let pid = session.open("search", &[], "").await.unwrap();
+    assert_eq!(pid, search.pid);
+    stage.wait("search", "activate").await;
+    stage
+        .find("the shortcuts", |h| {
+            h.what == "set-shortcuts" && h.data["line"]["list"][0]["id"] == "Super+S"
+        })
+        .await;
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+S"}));
+    stage.wait("search", "activate").await;
+    // Other parts aren't for opening.
+    let e = session.open("compositor", &[], "").await.unwrap_err();
+    assert!(e.to_string().contains("NotFound"), "{e}");
+}
+
 // ---- Around it ----
 
 #[tokio::test]

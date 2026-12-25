@@ -17,6 +17,7 @@ fn part(name: &str, role: Role, after: &[&str]) -> Part {
             _ => ReadyWhen::Started,
         },
         socket: Socket::App,
+        opens: false,
         required: role == Role::Compositor,
         ready_within: Duration::from_secs(10),
         stop_within: Duration::from_secs(10),

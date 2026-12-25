@@ -197,13 +197,13 @@ async fn play(open: Vec<RawFd>) -> i32 {
             Err(_) => return 1,
         }
     }
-    if name == "files" && does != "deaf" {
+    if ["files", "search"].contains(&&*name) && does != "deaf" {
         let app = Application {
             report: report.clone(),
         };
         let service = zbus::connection::Builder::session()
-            .serve_at("/os/doma/App/files", app)
-            .name("os.doma.App.files")
+            .serve_at(format!("/os/doma/App/{name}"), app)
+            .name(format!("os.doma.App.{name}"))
             .build()
             .await;
         services.extend(service);
@@ -284,7 +284,7 @@ fn take_listener(number: String) -> UnixListener {
     UnixListener::from_std(listener).unwrap()
 }
 
-/// Answers with what the test wrote to `setup.json`. Without that file, there is no profile.
+/// Answers with what the test wrote to `setup.json` and `displays.json`. Without the first, there is no profile.
 struct Profile {
     root: PathBuf,
 }
@@ -294,6 +294,10 @@ impl Profile {
     fn setup(&self) -> Result<String, doma_bus::Error> {
         std::fs::read_to_string(self.root.join("setup.json"))
             .map_err(|_| doma_bus::Error::NotFound("There is no profile yet.".into()))
+    }
+
+    fn displays(&self) -> String {
+        std::fs::read_to_string(self.root.join("displays.json")).unwrap_or("[]".into())
     }
 
     #[zbus(signal)]

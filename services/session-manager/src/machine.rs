@@ -723,7 +723,7 @@ impl Machine {
         let own = self
             .slots
             .iter_mut()
-            .find(|slot| slot.part.role == Role::App && slot.part.name == app);
+            .find(|slot| slot.part.name == app && (slot.part.role == Role::App || slot.part.opens));
         let Some(slot) = own else {
             self.effects.push(Effect::Launch {
                 app,
@@ -750,6 +750,12 @@ impl Machine {
                     ticket,
                 });
             }
+            return;
+        }
+        if slot.part.role != Role::App {
+            // It starts by itself, or has failed too often.
+            let text = format!("\"{app}\" isn't running at the moment.");
+            self.answer(ticket, Err(Refusal::new(Code::Unavailable, text)));
             return;
         }
         if slot.state == State::Failed {
