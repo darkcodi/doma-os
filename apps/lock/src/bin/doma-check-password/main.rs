@@ -27,7 +27,9 @@ const SERVICE: &str = "doma-lock";
 const INSTEAD: &str = "login";
 
 fn main() -> ExitCode {
-    keep_out();
+    // `no_new_privs` has to stay off. Only root can read the stored passwords, so PAM starts a small setuid program for that,
+    // `unix_chkpwd`, which answers for the account that runs it and for no other.
+    secret::keep_out();
     let verdict = match account() {
         Some(account) => pam::check(&pam::Stack::new(service()), &account, &mut Pipe),
         None => Say::Failed {
@@ -87,19 +89,6 @@ fn service() -> &'static str {
     } else {
         INSTEAD
     }
-}
-
-/// Another program of the same user can't look into this one's memory, and a crash leaves no copy of it on the disk.
-fn keep_out() {
-    use rustix::process::{DumpableBehavior, Resource, Rlimit, set_dumpable_behavior, setrlimit};
-    let none = Rlimit {
-        current: Some(0),
-        maximum: Some(0),
-    };
-    let _ = setrlimit(Resource::Core, none);
-    let _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
-    // `no_new_privs` has to stay off. Only root can read the stored passwords, so PAM starts a small setuid program for that,
-    // `unix_chkpwd`, which answers for the account that runs it and for no other.
 }
 
 /// The name of the account that runs this program, from the system and not from the environment.

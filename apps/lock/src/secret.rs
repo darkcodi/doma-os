@@ -56,6 +56,18 @@ impl Secret {
     }
 }
 
+/// Keeps other programs of the same user from looking into the memory of this one, and a crash from leaving a copy of it on the
+/// disk. For programs in which somebody types a password.
+pub fn keep_out() {
+    use rustix::process::{DumpableBehavior, Resource, Rlimit, set_dumpable_behavior, setrlimit};
+    let none = Rlimit {
+        current: Some(0),
+        maximum: Some(0),
+    };
+    let _ = setrlimit(Resource::Core, none);
+    let _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
+}
+
 impl Drop for Secret {
     fn drop(&mut self) {
         self.0.zeroize();

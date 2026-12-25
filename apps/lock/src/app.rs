@@ -180,6 +180,9 @@ impl LockScreen {
     }
 
     fn follow(&mut self, next: Vec<Do>, cx: &mut Cx<Msg>) {
+        if next.is_empty() {
+            return;
+        }
         for next in next {
             match next {
                 Do::Begin(attempt) => self.begin(attempt, cx),

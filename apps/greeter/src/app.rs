@@ -145,6 +145,9 @@ impl GreeterScreen {
     }
 
     fn follow(&mut self, next: Vec<Do>, cx: &mut Cx<Msg>) {
+        if next.is_empty() {
+            return;
+        }
         for next in next {
             let service = self.service.clone();
             match next {
