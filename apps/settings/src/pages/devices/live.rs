@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::os::fd::AsFd;
 use std::sync::Arc;
+use std::time::Duration;
 
 use doma_bus::ProfileProxy;
 use doma_bus::types::Access;
@@ -20,6 +21,9 @@ use super::system::System;
 use super::wallpaper;
 use crate::folders::Folders;
 use crate::service::{Answer, Fault, FaultKind};
+
+/// A profile service that says nothing for this long won't. Encrypting for many computers takes a moment.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The computer that Settings runs on.
 #[derive(Clone, Default)]
@@ -85,7 +89,7 @@ impl System for Live {
 
     fn needs_recovery_key(&self) -> Answer<bool> {
         let live = self.clone();
-        Box::pin(async move {
+        patiently(async move {
             let access = live.profile().await?.access().await.map_err(fault)?;
             // An answer that can't be read comes from a newer service, which then says itself what is missing.
             let access: Option<Access> = serde_json::from_str(&access).ok();
@@ -95,7 +99,7 @@ impl System for Live {
 
     fn put_password(&self, name: String, password: Zeroizing<String>) -> Answer<()> {
         let live = self.clone();
-        Box::pin(async move {
+        patiently(async move {
             let profile = live.profile().await?;
             // It travels in a pipe, so that nobody who listens on the bus sees it. A pipe holds far more than the longest
             // password there is, so writing doesn't wait for a reader.
@@ -113,7 +117,7 @@ impl System for Live {
 
     fn saved_displays(&self) -> Answer<Vec<Display>> {
         let live = self.clone();
-        Box::pin(async move {
+        patiently(async move {
             let displays = live.profile().await?.displays().await.map_err(fault)?;
             serde_json::from_str(&displays).map_err(|_| {
                 Fault::new("The profile service gave an answer that Settings can't read.")
@@ -124,6 +128,16 @@ impl System for Live {
     fn wallpaper(&self, file: Option<&str>) -> Option<Arc<Picture>> {
         wallpaper::small(&Folders::from_env().profile, file).map(Arc::new)
     }
+}
+
+fn patiently<T: Send + 'static>(
+    answer: impl Future<Output = Result<T, Fault>> + Send + 'static,
+) -> Answer<T> {
+    Box::pin(async move {
+        let late = |_| Err(Fault::new("Doma got no answer. Try again in a moment."));
+        let answer = tokio::time::timeout(PATIENCE, answer).await;
+        answer.unwrap_or_else(late)
+    })
 }
 
 fn fault(error: zbus::Error) -> Fault {
