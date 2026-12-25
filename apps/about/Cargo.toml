@@ -14,8 +14,17 @@ workspace = true
 doma-bus.workspace = true
 doma-profile.workspace = true
 doma-share = { path = "../share" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+image.workspace = true
+libc.workspace = true
+rustix.workspace = true
+seccompiler = "0.5"
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
+# The display of a preview speaks D-Bus without a bus in between.
+zbus = { workspace = true, features = ["p2p"] }
 
 [dev-dependencies]
 doma-share = { path = "../share", features = ["fake"] }
+tempfile.workspace = true
