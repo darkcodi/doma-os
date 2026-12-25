@@ -5,6 +5,7 @@ use crate::error::{Error, Result};
 use crate::output::{Said, line, note};
 use crate::paths;
 use doma_bus::SessionProxy;
+use doma_screens::protocol::Action;
 use doma_screens::replay::Replay;
 use doma_screens::{
     Case, Cases, Check, Code, Fixture, Frozen, Keep, LiveScreen, Outside, Refusal, RunDifference,
@@ -431,15 +432,8 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Compiles the programs in a folder with Doma's source, and puts them together like the package.
-fn compile(source: &Path, stop: &Stop) -> Result<Build> {
-    let script = source.join("tests/stage.sh");
-    if !script.is_file() {
-        return Err(Error::not_found(format!(
-            "{} isn't Doma's source: there is no tests/stage.sh in it.",
-            source.display()
-        )));
-    }
+/// Where the compiler works for a source folder, and where its programs are put together.
+fn places_for(source: &Path) -> Result<(PathBuf, PathBuf)> {
     let shared = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from);
     // Beside what the compiler makes, copies of its programs take no space. Without Git, nobody would leave that folder
     // out when the source is frozen.
@@ -453,6 +447,19 @@ fn compile(source: &Path, stop: &Stop) -> Result<Build> {
     // One place for each source folder, so that two of them don't replace each other's programs.
     let name = source.file_name().unwrap_or_default().to_string_lossy();
     let stage = stages.join(format!("{name}-{:016x}", paths::number_of(source)));
+    Ok((target, stage))
+}
+
+/// Compiles the programs in a folder with Doma's source, and puts them together like the package.
+fn compile(source: &Path, stop: &Stop) -> Result<Build> {
+    let script = source.join("tests/stage.sh");
+    if !script.is_file() {
+        return Err(Error::not_found(format!(
+            "{} isn't Doma's source: there is no tests/stage.sh in it.",
+            source.display()
+        )));
+    }
+    let (target, stage) = places_for(source)?;
     let mut child = Command::new("bash")
         .arg(&script)
         .args([&target, &stage])
@@ -584,6 +591,11 @@ fn watch(args: &Test) -> Result<Said> {
     let mut number = 0;
     // `None` is all of them.
     let mut chosen: Option<BTreeSet<String>> = None;
+    // The screen stays warm between two edits. It goes with the next one that needs new programs.
+    let args = &Test {
+        keep: KeepOpen::All,
+        ..args.clone()
+    };
     loop {
         number += 1;
         let stop = Stop::default();
@@ -598,18 +610,31 @@ fn watch(args: &Test) -> Result<Said> {
         );
         let mut finished = false;
         let mut ended = false;
+        let mut warm = None;
         while !ended {
             match messages.recv() {
                 Ok(Message::Done(edit, result)) => {
                     finished |= edit == number;
                     match *result {
-                        Ok(result) => line(&result),
+                        Ok(result) => {
+                            line(&result);
+                            warm = result.screen;
+                        }
                         Err(error) => line(&error.json()),
                     }
                 }
                 Ok(Message::Edit(paths)) => {
                     let paths =
                         eyes.whole_edit(paths, &messages, number, &mut finished, &mut ended);
+                    if let Some(screen) = &warm
+                        && let Some(source) = only_the_look(args, &paths)
+                    {
+                        match show_look(&source, screen) {
+                            Ok(shown) => line(&shown),
+                            Err(error) => line(&error.json()),
+                        }
+                        continue;
+                    }
                     chosen = affected(args, &paths);
                     // Nobody has to test a sentence in the docs.
                     if chosen.as_ref().is_none_or(|cases| !cases.is_empty()) {
@@ -644,6 +669,39 @@ fn watch(args: &Test) -> Result<Said> {
             return Ok(Said::nothing());
         }
     }
+}
+
+/// Colors, fonts, icons and wallpapers. A build has a copy, and a running desktop can read it again.
+const LOOK: &str = "crates/look/assets";
+
+/// The source folder, if nothing but the look in it has changed.
+fn only_the_look(args: &Test, edited: &[PathBuf]) -> Option<PathBuf> {
+    let source = paths::absolute(args.source.as_deref()?).ok()?;
+    let look = source.join(LOOK);
+    let only = !edited.is_empty() && edited.iter().all(|path| path.starts_with(&look));
+    only.then_some(source)
+}
+
+/// Shows a new look on the screen that is there. Nothing is compiled and nothing starts again.
+fn show_look(source: &Path, screen: &str) -> Result<serde_json::Value> {
+    let began = Instant::now();
+    let (_, stage) = places_for(source)?;
+    copy(&source.join(LOOK), &stage.join("share/doma/look"))?;
+    let mut client = crate::screen::client(screen)?;
+    let shown = client.step(Action::ReloadLook)?;
+    let picture = client.step(Action::Capture {
+        window: None,
+        region: None,
+        out: None,
+    })?;
+    Ok(json!({
+        "reloaded": true,
+        "screen": screen,
+        "frame": picture.frame,
+        "changed": shown.changed,
+        "picture": picture.picture,
+        "ms": u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+    }))
 }
 
 fn start(

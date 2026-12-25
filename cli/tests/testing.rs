@@ -51,11 +51,15 @@ fn with_source() -> Computer {
     );
     computer.write("home/doma/tests/cases/files/keep.toml", KEEP);
     computer.write("home/doma/README.md", "# Doma\n");
+    computer.write(
+        "home/doma/crates/look/assets/look.toml",
+        "accent = \"#ffcb00\"\n",
+    );
     let build = computer.path("build");
     computer.write(
         "home/doma/tests/stage.sh",
         &format!(
-            "set -e\nif [ -e broken ]; then echo 'error: nonsense' >&2; exit 1; fi\nrm -rf \"$2\"; mkdir -p \"$2\"; cp -a '{}'/. \"$2/bin\"\necho \"$2 is done.\"\n",
+            "set -e\nif [ -e broken ]; then echo 'error: nonsense' >&2; exit 1; fi\nrm -rf \"$2\"; mkdir -p \"$2\"; cp -a '{}'/. \"$2/bin\"\nmkdir -p \"$2/share/doma\"; cp -r crates/look/assets \"$2/share/doma/look\"; echo x >> ../compiled\necho \"$2 is done.\"\n",
             build.display()
         ),
     );
@@ -305,6 +309,20 @@ fn every_edit_is_tested_again() {
     let last = next();
     assert_eq!(last["passed"], true);
     assert_ne!(last["snapshot"], first["snapshot"]);
+    // Only a color: it is on the same screen a moment later, and nobody has compiled anything.
+    let compiled = computer.read("home/compiled");
+    computer.write(
+        "home/doma/crates/look/assets/look.toml",
+        "accent = \"#ff0000\"\n",
+    );
+    let shown = next();
+    assert_eq!(
+        (&shown["reloaded"], &shown["screen"]),
+        (&json!(true), &last["screen"]),
+        "{shown}"
+    );
+    assert!(Path::new(shown["picture"].as_str().unwrap()).exists());
+    assert_eq!(computer.read("home/compiled"), compiled);
     // It doesn't compile any more, so nothing passes.
     computer.write("home/doma/broken", "");
     assert_eq!(next()["error"]["code"], "build-failed");
