@@ -20,9 +20,9 @@ const LAST_ANSWERS: Duration = Duration::from_secs(5);
 struct Line {
     #[command(subcommand)]
     work: Option<Work>,
-    /// The system that is running.
-    #[arg(long, default_value = "/run/current-system")]
-    system: PathBuf,
+    /// The system that is running. /run/current-system, unless named, and the made-up one on a virtual screen.
+    #[arg(long)]
+    system: Option<PathBuf>,
     /// The file that says who owns this computer.
     #[arg(long, default_value = "/etc/doma/system.json")]
     about: PathBuf,
@@ -62,10 +62,15 @@ fn main() -> ExitCode {
 }
 
 fn serve(line: Line) -> Result<()> {
+    let here = Places::here()?;
+    let on_a_screen = std::env::var_os("DOMA_SCREEN").and(here.home.parent());
+    let system = line
+        .system
+        .or(on_a_screen.map(|folder| folder.join("system")));
     let places = Places {
-        system: line.system,
+        system: system.unwrap_or_else(|| here.system.clone()),
         about: line.about,
-        ..Places::here()?
+        ..here
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
