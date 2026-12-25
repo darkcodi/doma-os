@@ -830,11 +830,14 @@ pub fn read_json<T: serde::de::DeserializeOwned>(file: &Path, what: &str) -> Res
 /// The ID of a snapshot from its first digits, 8 or more.
 fn whole_id(given: &str) -> Result<String> {
     let digits = given.strip_prefix("sha256-").unwrap_or(given);
-    let hex = digits.bytes().all(|b| b.is_ascii_hexdigit());
-    if digits.len() == 64 && hex {
+    // Behind a plus comes what was beside a profile that somebody opened. It is a part of the name.
+    let parts: Vec<&str> = digits.split('+').collect();
+    let hex = |part: &&str| part.bytes().all(|b| b.is_ascii_hexdigit());
+    let is_id = parts.len() <= 2 && parts.iter().all(hex);
+    if is_id && parts.iter().all(|part| part.len() == 64) {
         return Ok(format!("sha256-{digits}"));
     }
-    if !hex || !(8..64).contains(&digits.len()) {
+    if !is_id || parts[0].len() < 8 || parts.iter().any(|part| part.len() > 64) {
         return Err(Error::not_found(format!(
             "\"{given}\" isn't the ID of a snapshot. Give at least 8 of its digits."
         )));
@@ -854,5 +857,23 @@ fn whole_id(given: &str) -> Result<String> {
                 several.len()
             ),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::whole_id;
+
+    #[test]
+    fn the_name_of_an_opened_profile_has_two_parts() {
+        let (id, beside) = ("a1".repeat(32), "0c".repeat(32));
+        for name in [id.clone(), format!("{id}+{beside}")] {
+            let whole = format!("sha256-{name}");
+            assert_eq!(whole_id(&whole).unwrap(), whole);
+            assert_eq!(whole_id(&name).unwrap(), whole);
+        }
+        for wrong in ["a1", "sha256-", "../a1a1a1a1", "a1a1a1a1+b2+c3"] {
+            assert_eq!(whole_id(wrong).unwrap_err().code, "not-found", "{wrong}");
+        }
     }
 }
