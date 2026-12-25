@@ -51,6 +51,17 @@ impl Icons {
         }
     }
 
+    /// Icons can be put anywhere in their group, as in a folder where everything has its place. Those that nobody moved
+    /// fill the places of the grid that are left.
+    ///
+    /// The app is told [`What::Placed`](crate::What::Placed), keeps that with the names of the items, and gives it back
+    /// here. To tidy up, it forgets the places. Icons are dragged for this, so it also has to answer
+    /// [`What::PickUp`](crate::What::PickUp).
+    pub fn free(mut self, places: impl IntoIterator<Item = (usize, (f32, f32))>) -> Icons {
+        self.base.free = Some(places.into_iter().collect());
+        self.carries()
+    }
+
     /// Makes the items that show. See [`icon_cell`].
     #[track_caller]
     pub fn show(self, cx: &ViewCx, mut item: impl FnMut(usize) -> View) -> View {

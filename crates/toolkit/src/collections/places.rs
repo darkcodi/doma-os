@@ -11,6 +11,19 @@ pub(crate) struct Places {
     pub shape: Shape,
     /// The groups from the top. There is always at least one.
     pub spans: Vec<Span>,
+    /// For each group, what was put somewhere by hand. Empty if nothing was.
+    put: Vec<Put>,
+}
+
+/// The items of one group that were put somewhere by hand. The others fill the places of the grid that are left.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Put {
+    /// Their numbers within the group, in order.
+    items: Vec<usize>,
+    /// Where each of them is.
+    places: Vec<Rect>,
+    /// The numbers of the grid's places that they cover, in order.
+    covered: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,9 +61,25 @@ pub(crate) struct Around {
 
 /// Wide enough for every window, and far from the end of what the numbers can hold.
 const WIDE: i32 = 1 << 24;
+/// Nobody puts anything further away. A damaged file may say so.
+const FAR: i32 = 1 << 20;
 
 impl Places {
+    #[cfg(test)]
     pub fn new(shape: Shape, groups: &[Around]) -> Places {
+        Places::with(shape, groups, 0, Vec::new())
+    }
+
+    /// With cells that were put somewhere by hand. Their places are counted from the corner of their group, which is
+    /// this far above its first cell.
+    pub fn with(
+        shape: Shape,
+        groups: &[Around],
+        edge: i32,
+        mut put: Vec<(usize, Point)>,
+    ) -> Places {
+        put.sort_by_key(|(item, _)| *item);
+        put.dedup_by_key(|(item, _)| *item);
         let shape = match shape {
             Shape::Rows { height } => Shape::Rows {
                 height: height.max(1),
@@ -70,18 +99,34 @@ impl Places {
         let mut places = Places {
             shape,
             spans: Vec::with_capacity(groups.len()),
+            put: Vec::new(),
         };
         let (mut first, mut top) = (0, 0);
+        let mut rest = put.as_slice();
         for group in groups {
             let inside = top + group.above;
-            let lines = places.lines(group.count) as i32;
+            let (own, others) =
+                rest.split_at(rest.partition_point(|(item, _)| *item < first + group.count));
+            rest = others;
+            let put = places.put_at(inside, edge, first, own);
+            // As many places of the grid as it takes until all the others have one.
+            let used = match group.count - put.items.len() {
+                0 => 0,
+                left => nth_beside(&put.covered, left - 1) + 1,
+            };
+            let lines = places.lines(used) as i32;
             let items = match shape {
                 Shape::Rows { height } => lines * height,
                 Shape::Cells { cell, gap, .. } => {
                     (lines * (cell.height + gap.height) - gap.height).max(0)
                 }
             };
-            let bottom = inside + items + group.below;
+            let lowest = put.places.iter().map(|place| place.bottom() - inside);
+            let bottom = inside + lowest.fold(items, i32::max) + group.below;
+            if !own.is_empty() {
+                places.put.resize_with(places.spans.len(), Put::default);
+                places.put.push(put);
+            }
             places.spans.push(Span {
                 first,
                 count: group.count,
@@ -93,6 +138,77 @@ impl Places {
             top = bottom;
         }
         places
+    }
+
+    /// Works out what cells that were put somewhere by hand cover.
+    fn put_at(&self, inside: i32, edge: i32, first: usize, own: &[(usize, Point)]) -> Put {
+        let Shape::Cells {
+            cell,
+            gap,
+            left,
+            across,
+        } = self.shape
+        else {
+            return Put::default();
+        };
+        let mut put = Put::default();
+        for (item, at) in own {
+            let corner = inside - edge;
+            let place = Rect::new(
+                at.x.clamp(0, FAR),
+                corner + at.y.clamp(0, FAR),
+                cell.width,
+                cell.height,
+            );
+            put.items.push(item - first);
+            put.places.push(place);
+            let pitch = Size::new(cell.width + gap.width, cell.height + gap.height);
+            let columns = (place.x - left).div_euclid(pitch.width).max(0)
+                ..=((place.right() - 1 - left).div_euclid(pitch.width)).min(across as i32 - 1);
+            let lines = (place.y - inside).div_euclid(pitch.height).max(0)
+                ..=(place.bottom() - 1 - inside).div_euclid(pitch.height);
+            for number in lines.flat_map(|line| {
+                let line = line as usize * across;
+                columns.clone().map(move |column| line + column as usize)
+            }) {
+                // Half covered is covered, but a little at the edge is nobody's problem.
+                let both = self.cell(inside, number).intersect(place);
+                if both.width > cell.width / 4 && both.height > cell.height / 4 {
+                    put.covered.push(number);
+                }
+            }
+        }
+        put.covered.sort_unstable();
+        put.covered.dedup();
+        put
+    }
+
+    /// A place of the grid by its number, in a group whose first one is at this height.
+    fn cell(&self, inside: i32, number: usize) -> Rect {
+        match self.shape {
+            Shape::Rows { height } => Rect::new(0, inside + number as i32 * height, WIDE, height),
+            Shape::Cells {
+                cell,
+                gap,
+                left,
+                across,
+            } => Rect::new(
+                left + (number % across) as i32 * (cell.width + gap.width),
+                inside + (number / across) as i32 * (cell.height + gap.height),
+                cell.width,
+                cell.height,
+            ),
+        }
+    }
+
+    fn put(&self, group: usize) -> Option<&Put> {
+        self.put.get(group).filter(|put| !put.items.is_empty())
+    }
+
+    /// How far right anything goes that was put somewhere by hand.
+    pub fn width(&self) -> i32 {
+        let all = self.put.iter().flat_map(|put| &put.places);
+        all.map(|place| place.right()).max().unwrap_or(0)
     }
 
     /// How many cells fit side by side.
@@ -146,29 +262,31 @@ impl Places {
     }
 
     pub fn of(&self, item: usize) -> Option<Rect> {
-        let span = self.spans[self.span_of(item)?];
+        let group = self.span_of(item)?;
+        let span = &self.spans[group];
         let within = item - span.first;
-        Some(match self.shape {
-            Shape::Rows { height } => {
-                Rect::new(0, span.inside + within as i32 * height, WIDE, height)
-            }
-            Shape::Cells {
-                cell,
-                gap,
-                left,
-                across,
-            } => Rect::new(
-                left + (within % across) as i32 * (cell.width + gap.width),
-                span.inside + (within / across) as i32 * (cell.height + gap.height),
-                cell.width,
-                cell.height,
-            ),
+        let Some(put) = self.put(group) else {
+            return Some(self.cell(span.inside, within));
+        };
+        Some(match put.items.binary_search(&within) {
+            Ok(own) => put.places[own],
+            Err(before) => self.cell(span.inside, nth_beside(&put.covered, within - before)),
         })
     }
 
-    /// The item at a place.
+    /// The item at a place. Of several, the one in front.
     pub fn at(&self, at: Point) -> Option<usize> {
-        let span = self.spans[self.span_at(at.y)?];
+        let group = self.span_at(at.y)?;
+        let span = &self.spans[group];
+        let own = self.put(group).and_then(|put| {
+            let own = put.places.iter().rposition(|place| place.contains(at))?;
+            Some(span.first + put.items[own])
+        });
+        self.in_grid(group, at).max(own)
+    }
+
+    fn in_grid(&self, group: usize, at: Point) -> Option<usize> {
+        let span = &self.spans[group];
         let line = at.y.checked_sub(span.inside).filter(|y| *y >= 0)? / self.pitch();
         let column = match self.shape {
             Shape::Rows { .. } => 0,
@@ -182,7 +300,13 @@ impl Places {
                 (column as usize).lt(&across).then_some(column as usize)?
             }
         };
-        let within = line as usize * self.side_by_side() + column;
+        let mut within = line as usize * self.side_by_side() + column;
+        if let Some(put) = self.put(group) {
+            let before = put.covered.binary_search(&within).err()?;
+            let left = span.count - put.items.len();
+            let nth = Some(within - before).filter(|nth| *nth < left)?;
+            within = nth_beside(&put.items, nth);
+        }
         let item = (within < span.count).then_some(span.first + within)?;
         self.of(item).filter(|place| place.contains(at))?;
         Some(item)
@@ -198,16 +322,44 @@ impl Places {
         end(first)..end(last.max(first))
     }
 
-    /// Every item that a frame touches, from the top.
+    /// The items of a group that are at least partly between these heights, in order.
+    pub fn seen(&self, group: usize, from: i32, to: i32) -> Vec<usize> {
+        let span = &self.spans[group];
+        let Some(put) = self.put(group) else {
+            return self.between(span, from, to).collect();
+        };
+        let (pitch, side) = (self.pitch(), self.side_by_side());
+        let left = span.count - put.items.len();
+        // How many of those in the grid come before a line.
+        let before = |line: i32| {
+            let number = line.max(0) as usize * side;
+            (number - put.covered.partition_point(|own| *own < number)).min(left)
+        };
+        let first = before((from - span.inside).div_euclid(pitch));
+        let last = before((to - span.inside + pitch - 1).div_euclid(pitch));
+        let own = put.items.iter().zip(&put.places);
+        let own = own.filter(|(_, place)| place.y < to && place.bottom() > from);
+        let mut all: Vec<usize> = (first..last)
+            .map(|nth| nth_beside(&put.items, nth))
+            .chain(own.map(|(item, _)| *item))
+            .map(|within| span.first + within)
+            .collect();
+        all.sort_unstable();
+        all
+    }
+
+    /// Every item that a frame touches, from the first one.
     pub fn within(&self, frame: Rect) -> impl Iterator<Item = usize> + '_ {
-        self.spans
-            .iter()
-            .flat_map(move |span| self.between(span, frame.y, frame.bottom()))
+        (0..self.spans.len())
+            .flat_map(move |group| self.seen(group, frame.y, frame.bottom()))
             .filter(move |item| self.of(*item).is_some_and(|place| place.intersects(frame)))
     }
 
     /// The next item in this direction: `across` to the right, `down` below. `None` at the end.
     pub fn step(&self, from: usize, across: i32, down: i32) -> Option<usize> {
+        if !self.put.is_empty() {
+            return self.nearest(from, across, down);
+        }
         let count = self.count();
         if across != 0 {
             let next = from.checked_add_signed(across as isize)?;
@@ -233,8 +385,48 @@ impl Places {
         Some(below.first + column.min(below.count - 1))
     }
 
+    /// The next item in this direction where some are anywhere: straight ahead comes before nearer but to the side.
+    fn nearest(&self, from: usize, across: i32, down: i32) -> Option<usize> {
+        let place = self.of(from)?;
+        let middle = |place: Rect| (place.x + place.width / 2, place.y + place.height / 2);
+        let here = middle(place);
+        let rate = |item: usize| {
+            let there = middle(self.of(item)?);
+            let (x, y) = (there.0 - here.0, there.1 - here.1);
+            let (ahead, aside) = if across != 0 {
+                (x * across, y.abs())
+            } else {
+                (y * down, x.abs())
+            };
+            (item != from && ahead > 0 && aside <= ahead * 2 + place.height)
+                .then_some((ahead + aside * 3, item))
+        };
+        // Whatever is further away than this is rated higher, so most of the time a few lines around it are enough.
+        let mut reach = self.pitch() * 4;
+        loop {
+            let around = Rect::from_edges(-WIDE, here.1 - reach, WIDE, here.1 + reach);
+            let best = self.within(around).filter_map(rate).min();
+            let all = reach >= self.height();
+            if all || best.is_some_and(|(rating, _)| rating <= reach) {
+                return best.map(|(_, item)| item);
+            }
+            reach *= 4;
+        }
+    }
+
     /// The item about this many pixels below, or above.
     pub fn far(&self, from: usize, by: i32) -> usize {
+        if !self.put.is_empty() {
+            let height = |item: usize| self.of(item).map_or(0, |place| place.y);
+            let mut at = from;
+            while let Some(next) = self.step(at, 0, by.signum()) {
+                if at != from && (height(next) - height(from)).abs() > by.abs() {
+                    break;
+                }
+                at = next;
+            }
+            return at;
+        }
         let lines = (by.abs() / self.pitch()).max(1);
         let mut at = from;
         for _ in 0..lines {
@@ -247,6 +439,20 @@ impl Places {
         }
         at
     }
+}
+
+/// The number that has this many smaller ones which aren't in the list. The list is in order.
+fn nth_beside(list: &[usize], nth: usize) -> usize {
+    let (mut low, mut high) = (0, list.len());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if list[middle] - middle <= nth {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    nth + low
 }
 
 #[cfg(test)]
@@ -353,5 +559,108 @@ mod tests {
         assert_eq!(Places::across(20, 8, 92, 2), 1);
         assert_eq!(Places::across(16 + 92 * 3 + 4, 8, 92, 2), 3);
         assert_eq!(Places::across(16 + 92 * 3 + 3, 8, 92, 2), 2);
+    }
+
+    /// The groups of [`cells`], with some that were put somewhere.
+    fn put(counts: &[usize], put: &[(usize, (i32, i32))]) -> Places {
+        let plain = cells(counts);
+        let groups: Vec<Around> = counts
+            .iter()
+            .map(|count| Around {
+                count: *count,
+                above: 10,
+                below: 10,
+            })
+            .collect();
+        let put = put.iter().map(|(item, (x, y))| (*item, Point::new(*x, *y)));
+        Places::with(plain.shape, &groups, 10, put.collect())
+    }
+
+    fn corners(places: &Places) -> Vec<(i32, i32)> {
+        let all = (0..places.count()).map(|item| places.of(item).unwrap());
+        all.map(|place| (place.x, place.y)).collect()
+    }
+
+    #[test]
+    fn the_others_fill_the_places_that_are_left() {
+        // The fourth was put where the first would go, and covers no more than a bit of the second place.
+        let places = put(&[4], &[(3, (10, 12))]);
+        assert_eq!(
+            corners(&places),
+            [(100, 10), (192, 10), (284, 10), (10, 12)]
+        );
+        // Between four places, all of them are covered.
+        let places = put(&[3], &[(0, (54, 42))]);
+        assert_eq!(corners(&places), [(54, 42), (192, 10), (284, 10)]);
+        // Far below makes the content longer, and only the group that it belongs to.
+        let places = put(&[2, 2], &[(1, (0, 900))]);
+        assert_eq!(places.spans[0].bottom, 900 + 60 + 10);
+        assert_eq!(corners(&places)[2], (8, 970 + 10));
+        // Whoever is put somewhere twice or isn't there changes nothing.
+        assert_eq!(put(&[2], &[(7, (0, 0))]), cells(&[2]));
+    }
+
+    #[test]
+    fn a_damaged_place_is_still_a_place() {
+        let places = put(&[3], &[(0, (i32::MIN, i32::MAX)), (1, (i32::MAX, 5))]);
+        assert_eq!(corners(&places), [(0, FAR), (FAR, 5), (8, 10)]);
+        assert_eq!(places.width(), FAR + 90);
+        assert_eq!(places.step(2, 0, 1), Some(0));
+        assert_eq!(places.step(0, 0, -1), Some(2));
+    }
+
+    #[test]
+    fn what_was_put_somewhere_is_found_like_the_rest() {
+        let mut chance = 7_u32;
+        let mut next = |below: i32| {
+            chance = chance.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            ((chance >> 16) as i32) % below
+        };
+        for _ in 0..200 {
+            let counts = [next(30) as usize, next(30) as usize];
+            let own: Vec<_> = (0..next(12))
+                .map(|_| (next(60) as usize, (next(500), next(700))))
+                .collect();
+            let places = put(&counts, &own);
+            let all: Vec<Rect> = (0..places.count())
+                .map(|item| places.of(item).unwrap())
+                .collect();
+            for (item, place) in all.iter().enumerate() {
+                let span = &places.spans[places.span_of(item).unwrap()];
+                assert!(place.y >= span.top && place.bottom() <= span.bottom);
+                // The last one that contains a place is in front.
+                let at = Point::new(place.x + next(90), place.y + next(60));
+                let front = all.iter().rposition(|place| place.contains(at));
+                assert_eq!(places.at(at), front, "{own:?}");
+            }
+            let frame = Rect::new(next(400), next(700), 1 + next(300), 1 + next(300));
+            let touched = all.iter().enumerate();
+            let touched = touched.filter(|(_, place)| place.intersects(frame));
+            assert_eq!(
+                places.within(frame).collect::<Vec<_>>(),
+                touched.map(|(item, _)| item).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn arrows_lead_to_the_neighbour_wherever_it_is() {
+        // The first is at the right of the third line, below nothing but the third place.
+        let places = put(&[6], &[(0, (192, 138))]);
+        assert_eq!(corners(&places)[0], (192, 138));
+        assert_eq!(places.step(1, 1, 0), Some(2));
+        assert_eq!(places.step(3, 0, 1), Some(0));
+        assert_eq!(places.step(0, 0, -1), Some(3));
+        assert_eq!(places.step(1, -1, 0), None);
+        assert_eq!(places.far(3, 1000), 0);
+        assert_eq!(places.far(0, -1000), 3);
+    }
+
+    #[test]
+    fn a_few_that_were_moved_cost_nothing_in_a_large_folder() {
+        let places = put(&[100_000], &[(5, (300, 40)), (99_999, (700, 1_000_000))]);
+        assert!(places.seen(0, 1_000, 1_400).len() <= 32);
+        assert_eq!(places.step(50_000, 0, 1), Some(50_004));
+        assert!(places.seen(0, 1_000_000, 1_000_050).contains(&99_999));
     }
 }

@@ -30,6 +30,8 @@ pub struct Items {
     /// Items can be dragged out.
     pub(super) carries: bool,
     pub(super) drops: Drops,
+    /// Items can be put anywhere in their group. Its corner is this far above its first item.
+    pub(super) free: Option<i32>,
     /// For a tree: about the item the keyboard is at.
     pub(super) branch: Option<Lead>,
 }
@@ -105,12 +107,30 @@ struct Hold {
 #[derive(Default)]
 struct Typing(String);
 
+/// Where the items that are on their way out were taken.
+#[derive(Default)]
+struct Taken {
+    from: Point,
+    group: Option<usize>,
+}
+
 /// Where something would be dropped.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 struct Target {
     item: Option<usize>,
     group: Option<usize>,
     here: bool,
+    /// Items of this view go to another place of their group.
+    place: bool,
+}
+
+/// What is dragged over it.
+#[derive(Default, Clone, Copy)]
+struct Over {
+    /// It came out of here.
+    own: bool,
+    /// It has a form that can be dropped here.
+    fits: bool,
 }
 
 impl Items {
@@ -134,7 +154,8 @@ impl Items {
 
     fn reveal(&self, item: usize, cx: &mut InputCx) {
         if let Some((top, height)) = self.shown_with(item) {
-            cx.reveal(Rect::new(0, top, 1, height));
+            let (left, width) = self.place_across(item).unwrap_or((0, 1));
+            cx.reveal(Rect::new(left, top, width, height));
         }
     }
 
@@ -230,6 +251,8 @@ impl Items {
             hold.later = None;
             if out {
                 hold.pull = Pull::Out;
+                let group = self.places.span_at(from.y);
+                *cx.state::<Taken>() = Taken { from, group };
                 cx.tell(What::PickUp);
                 return true;
             }
@@ -408,7 +431,16 @@ impl Items {
             .iter()
             .find(|kind| kinds.contains(kind))
             .cloned();
-        let Some(kind) = kind else { return false };
+        let over = Over {
+            own: cx.is_own_drag(),
+            fits: kind.is_some(),
+        };
+        *cx.state::<Over>() = over;
+        // A place for its own items needs no form that anybody understands.
+        let own = kinds.first().filter(|_| over.own && self.free.is_some());
+        let Some(kind) = kind.or(own.cloned()) else {
+            return false;
+        };
         cx.state::<Hold>().at = at;
         let target = self.target(at, cx);
         *cx.state::<Target>() = target;
@@ -425,24 +457,55 @@ impl Items {
         let Some(place) = Items::inside(at, cx) else {
             return Target::default();
         };
-        let own = cx.state::<Hold>().pull == Pull::Out;
+        let Over { own, fits } = *cx.state::<Over>();
+        // Items can't be dropped into themselves.
         let takes = |item: &usize| {
-            self.drops.into.contains(item) && !(own && self.selection.contains(*item))
+            fits && self.drops.into.contains(item) && !(own && self.selection.contains(*item))
         };
         if let Some(item) = self.places.at(place).filter(takes) {
             return Target {
                 item: Some(item),
                 group: self.places.span_of(item),
                 here: true,
+                place: false,
             };
         }
         let group = self.places.span_at(place.y);
+        if own && self.free.is_some() && group == cx.state::<Taken>().group {
+            return Target {
+                here: true,
+                place: true,
+                ..Target::default()
+            };
+        }
+        if !fits {
+            return Target::default();
+        }
         let takes = |group: &usize| self.drops.groups.get(*group).copied().unwrap_or(true);
         Target {
             item: None,
             group: group.filter(takes),
             here: group.is_none_or(|group| takes(&group)),
+            place: false,
         }
+    }
+
+    /// Where the selected items are after they were moved from one place to another, in logical pixels from the corner
+    /// of their group.
+    fn moved_by(&self, from: Point, to: Point, scale: f32) -> Vec<(usize, (f32, f32))> {
+        let logical = |px: i32| px.max(0) as f32 / scale;
+        let moved = |item: usize| {
+            let place = self.places.of(item)?;
+            let corner = self.places.spans[self.places.span_of(item)?].inside - self.free?;
+            Some((
+                item,
+                (
+                    logical(place.x + to.x - from.x),
+                    logical(place.y + to.y - from.y - corner),
+                ),
+            ))
+        };
+        self.selection.rows().filter_map(moved).collect()
     }
 
     fn drop_here(&self, at: Point, kind: &str, data: &[u8], cx: &mut InputCx) {
@@ -453,6 +516,11 @@ impl Items {
         }
         let place = self.around(at, cx);
         let scale = cx.scale();
+        if target.place {
+            let from = cx.state::<Taken>().from;
+            cx.tell(What::Placed(self.moved_by(from, place, scale)));
+            return;
+        }
         let copy = cx.mods().ctrl;
         cx.tell(What::Drop(Dropped {
             kind: kind.to_string(),
@@ -498,11 +566,7 @@ impl Control for Items {
                 true
             }
             Input::Lost => {
-                // Items that are on their way out can't be dropped into themselves.
-                let hold = std::mem::take(cx.state::<Hold>());
-                if hold.pull == Pull::Out {
-                    cx.state::<Hold>().pull = Pull::Out;
-                }
+                *cx.state::<Hold>() = Hold::default();
                 true
             }
             // A field or a switch in a row has keys of its own.
@@ -541,7 +605,8 @@ impl Control for Items {
             .flatten()
             .map(|from| frame(from, hold.now));
         let target = *cx.state::<Target>();
-        if pulled.is_none() && target == Target::default() {
+        // What moves within its group hangs on the pointer, and that says enough.
+        if pulled.is_none() && (target == Target::default() || target.place) {
             // The selected item shows where the keyboard is. Without one, the list itself has to.
             if cx.mood().shows_focus && self.selection.is_empty() {
                 let place = cx.rect().inset(cx.px(1.0));
@@ -609,6 +674,11 @@ impl Control for Items {
 
     fn place_of(&self, item: usize, _: &mut MeasureCx) -> Option<(i32, i32)> {
         self.shown_with(item)
+    }
+
+    fn place_across(&self, item: usize) -> Option<(i32, i32)> {
+        let place = self.places.of(item).filter(|_| self.is_grid())?;
+        Some((place.x, place.width))
     }
 
     fn describe(&self, node: &mut accesskit::Node) {

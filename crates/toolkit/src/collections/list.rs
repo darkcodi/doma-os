@@ -15,7 +15,7 @@ use crate::{
     control::Control,
     draw::DrawCx,
     event::Selection,
-    geometry::Rect,
+    geometry::{Point, Rect},
     look::{Look, Paint, Part, State, Type},
     style::{Align, Flow, Lay, Len},
     view::{Role, Scroll, View, Virtual, column, row, spacer},
@@ -66,6 +66,8 @@ pub(super) struct Base {
     pub drops: Vec<String>,
     pub grip: bool,
     pub groups: Vec<Group>,
+    /// Items can be put anywhere, and these were: where they are in their group, in logical pixels.
+    pub free: Option<Vec<(usize, (f32, f32))>>,
 }
 
 /// The methods that [`List`] and [`Icons`](crate::Icons) share.
@@ -264,8 +266,14 @@ impl Base {
                 below: cx.px(group.below) + edge,
             })
             .collect();
-        let places = Places::new(shape, &around);
+        let free = self.free.is_some().then_some(edge);
+        let put = self.free.into_iter().flatten();
+        let put = put.map(|(item, (x, y))| (item, Point::new(cx.px(x), cx.px(y))));
+        let places = Places::with(shape, &around, edge, put.collect());
         let visible = cx.visible(&self.id);
+        // An icon may be further right than the window is wide now.
+        let width = places.width();
+        let across = width > 0 && width > cx.visible_width(&self.id);
         // What the selection is asked for once per item, never more often than there are items to see.
         let selected = |at: usize| self.selection.contains(at);
         let mut into = Vec::new();
@@ -288,8 +296,8 @@ impl Base {
         } else {
             let last = groups.len() - 1;
             for (at, (group, span)) in groups.into_iter().zip(places.spans.clone()).enumerate() {
-                let shows = places.between(&span, visible.start, visible.end);
-                let items = shows.filter_map(|item| {
+                let shows = places.seen(at, visible.start, visible.end);
+                let items = shows.into_iter().filter_map(|item| {
                     let place = places.of(item)?;
                     let top = logical(place.y - span.top, cx);
                     let view = make(item);
@@ -308,6 +316,9 @@ impl Base {
                 };
                 ground.lay.min_height = Some(logical(span.bottom - span.top, cx));
                 ground.lay.shrink = Some(0.0);
+                if across {
+                    ground.lay.min_width = Some(logical(width, cx));
+                }
                 if plain {
                     ground.id.clear();
                     ground.role = Role::None;
@@ -326,6 +337,7 @@ impl Base {
                 into,
                 groups: grounds,
             },
+            free,
             branch,
             places,
         };
@@ -335,6 +347,7 @@ impl Base {
             .children(children)
             .grow();
         view.scroll = Some(Scroll {
+            across,
             down: true,
             grip: self.grip,
             part: (plain && rows).then_some(Virtual { start, total }),
