@@ -11,6 +11,7 @@ use doma_updates::catalog::make::{
 };
 use doma_updates::catalog::{FILE, PICTURES, Renown};
 use std::io::Write;
+use std::path::Path;
 
 const OLD: &str = include_str!("data/packages-old.json");
 const NEW: &str = include_str!("data/packages-new.json");
@@ -155,6 +156,10 @@ fn the_obvious_comes_first() {
         ("BLEND", "blender"),
         ("browser", "firefox"),
         ("web browser", "firefox"),
+        ("tor", "tor-browser"),
+        ("email", "thunderbird"),
+        ("1password", "_1password-gui"),
+        ("java", "jdk"),
         ("firefox", "firefox"),
         ("office", "libreoffice"),
         ("excel", "libreoffice"),
@@ -182,6 +187,26 @@ fn the_obvious_comes_first() {
         ("ssh", "openssh"),
     ] {
         assert_eq!(first(typed), name, "{typed:?}");
+    }
+}
+
+/// With all well-known apps there, as in the real catalog. The recorded lists have only some of them.
+#[test]
+fn of_all_browsers_the_best_known_comes_first() {
+    let known: toml::Table = include_str!("../data/well-known.toml").parse().unwrap();
+    let mut maker = Maker::new(Listings::new()).unwrap();
+    for app in known["apps"].as_array().unwrap() {
+        maker.add(Package {
+            name: app["name"].as_str().unwrap().into(),
+            version: "1".into(),
+            ..Package::default()
+        });
+    }
+    let made = maker.finish(NEW_REVISION, 0).unwrap();
+    let catalog = Catalog::from_bytes(made.file).unwrap();
+    for typed in ["browser", "web", "internet"] {
+        let place = catalog.search(typed)[0];
+        assert_eq!(catalog.app(place).unwrap().name, "firefox", "{typed:?}");
     }
 }
 
@@ -423,4 +448,25 @@ fn hostile_searches_do_no_harm() {
     assert!(catalog.search("").is_empty());
     // A mark inside the file is nothing to find.
     assert!(catalog.search("=chrome").is_empty());
+}
+
+#[test]
+fn the_catalog_is_made_of_the_packages_that_doma_uses() {
+    let read = |path: &str| {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(path);
+        let text = std::fs::read(path).ok()?;
+        Some(serde_json::from_slice::<serde_json::Value>(&text).unwrap())
+    };
+    // A build of the package alone doesn't have them.
+    let (Some(lock), Some(sources)) = (read("flake.lock"), read("nix/catalog/sources.json")) else {
+        return;
+    };
+    let root = lock["root"].as_str().unwrap();
+    let node = lock["nodes"][root]["inputs"]["nixpkgs"].as_str().unwrap();
+    assert_eq!(
+        sources["nixpkgs"]["revision"], lock["nodes"][node]["locked"]["rev"],
+        "flake.lock has moved: run nix/catalog/update.sh"
+    );
 }

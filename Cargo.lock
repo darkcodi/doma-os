@@ -958,10 +958,12 @@ dependencies = [
  "thiserror 2.0.24",
  "tracing",
  "tracing-subscriber",
+ "wayland-backend",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
+ "wayland-scanner",
  "xcursor",
 ]
 
@@ -1583,6 +1585,8 @@ dependencies = [
  "serde_json",
  "smithay",
  "tempfile",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]

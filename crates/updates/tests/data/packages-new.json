@@ -36,6 +36,70 @@
    "system": "x86_64-linux",
    "version": "4.6.1"
   },
+  "_1password-cli": {
+   "meta": {
+    "available": false,
+    "broken": false,
+    "description": "1Password command-line tool",
+    "homepage": "https://developer.1password.com/docs/cli/",
+    "insecure": false,
+    "license": {
+     "shortName": "unfree"
+    },
+    "mainProgram": "op",
+    "name": "1password-cli-2.42.0",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-darwin",
+     "aarch64-linux",
+     "x86_64-linux"
+    ],
+    "unfree": true,
+    "unsupported": false
+   },
+   "name": "1password-cli-2.42.0",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "1password-cli",
+   "system": "x86_64-linux",
+   "version": "2.42.0"
+  },
+  "_1password-gui": {
+   "meta": {
+    "available": false,
+    "broken": false,
+    "description": "Multi-platform password manager",
+    "homepage": "https://1password.com/",
+    "insecure": false,
+    "license": {
+     "shortName": "unfree"
+    },
+    "mainProgram": "1password",
+    "name": "1password-8.12.46",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux",
+     "aarch64-darwin"
+    ],
+    "unfree": true,
+    "unsupported": false
+   },
+   "name": "1password-8.12.46",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "1password",
+   "system": "x86_64-linux",
+   "version": "8.12.46"
+  },
   "animeko": {
    "meta": {
     "available": false,
@@ -693,6 +757,38 @@
    "system": "x86_64-linux",
    "version": "1.12.38"
   },
+  "email": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Command line SMTP client",
+    "homepage": "https://deanproxy.com/code",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl2Plus"
+    },
+    "mainProgram": "email",
+    "name": "email-git-unstable-2016-01-31",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "email-git-unstable-2016-01-31",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "email-git",
+   "system": "x86_64-linux",
+   "version": "unstable-2016-01-31"
+  },
   "expat": {
    "meta": {
     "available": true,
@@ -1225,6 +1321,39 @@
    "pname": "inkscape",
    "system": "x86_64-linux",
    "version": "1.4.4"
+  },
+  "jdk": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Open-source Java Development Kit",
+    "homepage": "https://openjdk.java.net/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl2Only"
+    },
+    "mainProgram": "java",
+    "name": "openjdk-21.0.13.1+2",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux",
+     "aarch64-darwin"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "openjdk-21.0.13.1+2",
+   "outputName": "out",
+   "outputs": {
+    "debug": null,
+    "out": null
+   },
+   "pname": "openjdk",
+   "system": "x86_64-linux",
+   "version": "21.0.13.1+2"
   },
   "kdePackages.kate": {
    "meta": {
@@ -2187,6 +2316,74 @@
    "pname": "thunderbird",
    "system": "x86_64-linux",
    "version": "162.0"
+  },
+  "tor-browser": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Privacy-focused browser routing traffic through the Tor network",
+    "homepage": "https://www.torproject.org/",
+    "insecure": false,
+    "license": [
+     {
+      "deprecated": false,
+      "free": true,
+      "fullName": "Mozilla Public License 2.0",
+      "licenseType": "simple",
+      "redistributable": true,
+      "shortName": "mpl20",
+      "spdxId": "MPL-2.0",
+      "url": "https://spdx.org/licenses/MPL-2.0.html"
+     },
+     {
+      "deprecated": false,
+      "free": true,
+      "fullName": "GNU Lesser General Public License v2.1 or later",
+      "licenseType": "simple",
+      "redistributable": true,
+      "shortName": "lgpl21Plus",
+      "spdxId": "LGPL-2.1-or-later",
+      "url": "https://spdx.org/licenses/LGPL-2.1-or-later.html"
+     },
+     {
+      "deprecated": false,
+      "free": true,
+      "fullName": "GNU Lesser General Public License v3.0 or later",
+      "licenseType": "simple",
+      "redistributable": true,
+      "shortName": "lgpl3Plus",
+      "spdxId": "LGPL-3.0-or-later",
+      "url": "https://spdx.org/licenses/LGPL-3.0-or-later.html"
+     },
+     {
+      "deprecated": false,
+      "free": true,
+      "fullName": "Unspecified free software license",
+      "licenseType": "simple",
+      "redistributable": true,
+      "shortName": "free"
+     }
+    ],
+    "mainProgram": "tor-browser",
+    "name": "tor-browser-16.0.4",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-linux",
+     "x86_64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "tor-browser-16.0.4",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "tor-browser",
+   "system": "x86_64-linux",
+   "version": "16.0.4"
   },
   "ungoogled-chromium": {
    "meta": {

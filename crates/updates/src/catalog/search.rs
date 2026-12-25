@@ -17,8 +17,8 @@ mod points {
     /// The title begins with it.
     pub const TITLE: i32 = 850;
     /// It is a later word of the title.
-    pub const TITLE_WORD: i32 = 790;
-    /// It is one of the other words that lead to the app.
+    pub const TITLE_WORD: i32 = 760;
+    /// It is one of the other words that lead to the app. No less than the title, or `browser` would lead to the Tor Browser.
     pub const WORD: i32 = 760;
     /// A later word of the title begins with it.
     pub const IN_TITLE: i32 = 700;

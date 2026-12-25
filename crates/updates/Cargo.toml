@@ -79,3 +79,4 @@ walkdir = { workspace = true, optional = true }
 flate2 = "1.1"
 serde_json.workspace = true
 tempfile.workspace = true
+toml.workspace = true
