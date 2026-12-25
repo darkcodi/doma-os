@@ -149,7 +149,7 @@ fn tag(text: &str) -> Option<(Tag, &str)> {
             value[1..].split_once(quote).map(|(alt, _)| alt.to_owned())
         })
         .unwrap_or_default();
-    Some((Tag { name, closes, alt }, &after[..]))
+    Some((Tag { name, closes, alt }, after))
 }
 
 /// The letter that `&amp;` and the like stand for.

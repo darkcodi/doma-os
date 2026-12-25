@@ -185,7 +185,12 @@ impl Standard {
             })
             .or_else(|| by_name(&app_icon, &self.apps.places))
             .or_else(|| known.as_ref().map(|app| Picture::Icon(app.icon.clone())))
-            .or_else(|| hints.pixels(&["icon_data"]));
+            .or_else(|| hints.pixels(&["icon_data"]))
+            // Doma itself, and apps that say only their name.
+            .or_else(|| {
+                let name = app_name.to_lowercase();
+                doma_look_has(&name).then(|| Picture::Icon(Icon::look(&name)))
+            });
         let asked = Asked {
             sender: header.sender().map(|s| s.to_string()).unwrap_or_default(),
             app: known.as_ref().map_or(app_name, |app| app.name.clone()),
@@ -194,7 +199,9 @@ impl Standard {
             title: summary,
             text: body,
             actions: actions
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|pair| (pair[0].clone(), pair[1].clone()))
                 .collect(),
             urgency: hints.urgency(),
@@ -351,7 +358,7 @@ impl Service {
 
     /// Takes the name, or takes it back after [`release`](Service::release).
     pub async fn claim(&self) -> Result<(), StartError> {
-        let flags = RequestNameFlags::DO_NOT_QUEUE.into();
+        let flags = RequestNameFlags::DO_NOT_QUEUE;
         match self
             .connection
             .request_name_with_flags(INTERFACE, flags)

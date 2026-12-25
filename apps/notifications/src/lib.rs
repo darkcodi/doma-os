@@ -4,10 +4,12 @@
 //! beside the Deskbar for a few seconds. What nobody answers waits in a list, which the Deskbar shows.
 //!
 //! [`model`] decides, and nothing in it draws, waits or talks to anyone. [`service`] talks to the bus, and [`desk`]
-//! puts the two together.
+//! puts the two together. [`app`] has the windows.
 
+pub mod app;
 pub mod desk;
 pub mod markup;
 pub mod model;
 pub mod picture;
 pub mod service;
+mod view;
