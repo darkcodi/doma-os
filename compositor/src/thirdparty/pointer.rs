@@ -192,7 +192,10 @@ impl PointerConstraintsHandler for State {
 mod tests {
     use super::*;
 
-    fn region(rects: &[(RectangleKind, (i32, i32, i32, i32))]) -> RegionAttributes {
+    /// Its corner and its two sides.
+    type Area = (i32, i32, i32, i32);
+
+    fn region(rects: &[(RectangleKind, Area)]) -> RegionAttributes {
         RegionAttributes {
             rects: rects
                 .iter()

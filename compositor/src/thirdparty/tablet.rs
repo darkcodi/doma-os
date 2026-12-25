@@ -85,6 +85,9 @@ impl Tablets {
 
 type Tool = tool::TabletToolHandle<State>;
 
+/// A surface, and where its corner is on the desktop.
+type Focus = (WlSurface, Point<f64, Logical>);
+
 impl State {
     pub(crate) fn pen(&mut self, pen: Pen) {
         let tablets = self.seat.handle().tablet_seat();
@@ -221,7 +224,7 @@ impl State {
     }
 
     /// The surface under the pen, if its app knows pens.
-    fn pen_target(&self, tool: &Tool) -> Option<((WlSurface, Point<f64, Logical>), Owner)> {
+    fn pen_target(&self, tool: &Tool) -> Option<(Focus, Owner)> {
         if !self.thirdparty.tablet.pressed.is_empty() {
             return None;
         }
@@ -244,7 +247,7 @@ impl State {
         tool: &Tool,
         at: Point<f64, Logical>,
         time: InputTime,
-    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+    ) -> Option<Focus> {
         if self.thirdparty.tablet.drawing {
             self.hide_pointer_behind_pen(at, time);
             let target = self.under(at);
