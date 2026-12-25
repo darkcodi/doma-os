@@ -25,7 +25,9 @@ pub fn best(pixmaps: Vec<Pixmap>) -> Option<Pixels> {
         })
         .map(|(width, height, argb)| {
             let rgba = argb
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .flat_map(|p| [p[1], p[2], p[3], p[0]])
                 .collect();
             smaller(Pixels {
@@ -35,7 +37,7 @@ pub fn best(pixmaps: Vec<Pixmap>) -> Option<Pixels> {
             })
         })
         // Some send an empty picture instead of none.
-        .filter(|picture| picture.rgba.chunks_exact(4).any(|p| p[3] != 0))
+        .filter(|picture| picture.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0))
 }
 
 fn check((width, height, argb): Pixmap) -> Option<(u32, u32, Vec<u8>)> {

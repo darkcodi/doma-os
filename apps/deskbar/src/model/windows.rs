@@ -267,7 +267,7 @@ impl Windows {
             .all
             .values()
             .find(|w| w.active && !w.minimized)
-            .map(|w| w.stack.map_or(Err(w.id), Ok));
+            .map(|w| w.stack.ok_or(w.id));
         let desktop = self.desktop;
         (1..=self.workspaces.clamp(1, MOST_WORKSPACES))
             .map(|number| {
@@ -276,7 +276,7 @@ impl Windows {
                     if window.workspace != number || window.minimized {
                         continue;
                     }
-                    let frame = window.stack.map_or(Err(window.id), Ok);
+                    let frame = window.stack.ok_or(window.id);
                     // Windows in a stack are all in the same place, and count once.
                     if !frames.iter().any(|(other, _)| *other == frame) {
                         frames.push((frame, window.area));
