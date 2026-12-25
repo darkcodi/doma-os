@@ -1,0 +1,227 @@
+# Test 22 in docs/TESTING.md, as far as a virtual screen goes: a wallpaper, an app and a service as three versions, then one
+# more setting that isn't committed. In History to the first of them and to the second, and back. What each version has shows
+# at every stop, what wasn't committed comes back, and a folder that is kept today is there the whole time.
+schema = 1
+title = "The desktop matches the version at every stop in History, and returns to exactly where it was"
+fixture = "story"
+
+# Three versions, the first one with real clicks.
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/appearance"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.wallpaper.default" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.wallpaper.harbor" }
+
+[[step]]
+do = "wait"
+target = { id = "desktop.wallpaper" }
+until = { value = "assets/harbor.jpg" }
+timeout-ms = 30000
+
+[[step]]
+do = "run"
+command = [
+  "bash", "-c",
+  '''
+  set -e
+  build_and_activate() {
+    doma profile activate "$(doma profile build --json | grep -o 'sha256-[0-9a-f]*' | head -n 1)"
+  }
+  echo 'takes-ms = 200' > ~/.local/state/doma/fake.toml
+  doma profile commit -m 'The harbor'
+  doma profile add software.apps gimp
+  build_and_activate
+  doma profile commit -m 'Pictures'
+  echo Boats > ~/Downloads/boats.txt
+  doma profile keep '~/Downloads'
+  doma profile set services.tailscale true
+  build_and_activate
+  doma profile commit -m 'Reach it from anywhere'
+  doma profile set night-light.on true
+  touch ~/ready
+  ''',
+]
+
+[[step]]
+do = "file"
+path = "~/ready"
+exists = true
+timeout-ms = 60000
+
+# The first one: its wallpaper, but no GIMP and no Tailscale.
+[[step]]
+do = "run"
+command = ["history"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "history.version.2" }
+until = { name = "The harbor" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.version.2" }
+
+[[step]]
+do = "wait"
+target = { id = "history.go" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.go" }
+
+[[step]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { value = "The harbor" }
+timeout-ms = 60000
+
+[[step]]
+do = "check"
+target = { id = "desktop.wallpaper" }
+until = { value = "assets/harbor.jpg" }
+
+[[step]]
+do = "click"
+target = { id = "deskbar.menu" }
+
+[[step]]
+do = "wait"
+target = { id = "deskbar.menu.gimp" }
+until = { gone = true }
+timeout-ms = 30000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "profile"
+key = "services.tailscale"
+absent = true
+timeout-ms = 10000
+
+[[step]]
+do = "profile"
+key = "night-light.on"
+absent = true
+
+[[step]]
+do = "file"
+path = "~/Downloads/boats.txt"
+text = "Boats\n"
+
+# The second one has GIMP. What wasn't committed is the newest line meanwhile.
+[[step]]
+do = "wait"
+target = { id = "history.version.2" }
+until = { name = "Pictures" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.version.2" }
+
+[[step]]
+do = "wait"
+target = { id = "history.go" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.go" }
+
+[[step]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { value = "Pictures" }
+timeout-ms = 60000
+
+[[step]]
+do = "click"
+target = { id = "deskbar.menu" }
+
+[[step]]
+do = "wait"
+target = { id = "deskbar.menu.gimp" }
+timeout-ms = 30000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "profile"
+key = "services.tailscale"
+absent = true
+
+[[step]]
+do = "file"
+path = "~/Downloads/boats.txt"
+text = "Boats\n"
+
+# And return.
+[[step]]
+do = "wait"
+target = { id = "history.return" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.return" }
+
+[[step]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { gone = true }
+timeout-ms = 60000
+
+[[expect]]
+do = "profile"
+key = "services.tailscale"
+is = true
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "night-light.on"
+is = true
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "keep.folders"
+contains = "~/Downloads"
+
+[[expect]]
+do = "file"
+path = "~/Downloads/boats.txt"
+text = "Boats\n"
+
+[[expect]]
+do = "wait"
+target = { id = "desktop.wallpaper" }
+until = { value = "assets/harbor.jpg" }
+timeout-ms = 20000
+
+# Only the change that isn't committed is left to commit.
+[[expect]]
+do = "wait"
+target = { id = "deskbar.changes" }
+until = { name = "1 change" }
+timeout-ms = 20000

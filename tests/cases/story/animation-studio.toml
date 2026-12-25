@@ -169,6 +169,12 @@ do = "click"
 target = { id = "settings.shortcut.open.blender" }
 
 [[step]]
+do = "wait"
+target = { id = "settings.shortcut.save" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
 do = "click"
 target = { id = "settings.shortcut.save" }
 
@@ -178,7 +184,12 @@ target = { id = "settings.shortcut.keys" }
 until = { gone = true }
 timeout-ms = 20000
 
-# It works at once.
+# It works at once, or as fast as anybody can press it.
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 10000
+
 [[step]]
 do = "press"
 keys = "Super+B"
@@ -249,6 +260,12 @@ until = { name = "Wallpaper: harbor.jpg", checked = true }
 timeout-ms = 20000
 
 [[step]]
+do = "wait"
+target = { id = "tray.show-diff" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
 do = "click"
 target = { id = "tray.show-diff" }
 
@@ -278,6 +295,12 @@ target = { id = "tray.message" }
 text = "Set up my animation studio"
 
 [[step]]
+do = "wait"
+target = { id = "tray.commit" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
 do = "click"
 target = { id = "tray.commit" }
 
@@ -285,6 +308,12 @@ target = { id = "tray.commit" }
 do = "wait"
 target = { id = "tray.not-pushed" }
 until = { name = "2 versions" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "tray.push" }
+until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
@@ -317,6 +346,12 @@ do = "click"
 target = { id = "history.version.1" }
 
 [[step]]
+do = "wait"
+target = { id = "history.go" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
 do = "click"
 target = { id = "history.go" }
 
@@ -347,6 +382,12 @@ do = "press"
 keys = "Escape"
 
 # And return.
+[[step]]
+do = "wait"
+target = { id = "history.return" }
+until = { disabled = false }
+timeout-ms = 20000
+
 [[step]]
 do = "click"
 target = { id = "history.return" }
