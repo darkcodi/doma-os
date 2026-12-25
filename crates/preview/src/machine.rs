@@ -31,13 +31,17 @@ pub enum Display {
 }
 
 /// What draws the desktop.
+///
+/// With a card, QEMU hands every picture to the window as a buffer on that card (`ScanoutDMABUF`), and never as pixels.
+/// A window that can't show those shows nothing at all.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Graphics {
     /// The first graphics card there is. If it can't be used, everything is drawn in software.
-    #[default]
     Auto,
     /// This one, such as `/dev/dri/renderD129`. If it can't be used, everything is drawn in software, too.
     Card(PathBuf),
+    /// Slower, and every window can show it. The default until the window of About Doma can take buffers from a card.
+    #[default]
     Software,
 }
 
