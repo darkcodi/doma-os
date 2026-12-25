@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use doma_app_proxy::model::MOST_BYTES;
 use doma_app_proxy::wire::Outbox;
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{FdFlags, fcntl_setfd};
 
 use crate::stage::*;
@@ -294,6 +295,55 @@ fn an_app_that_hangs_holds_up_nobody() {
         requests.iter().any(|text| text.contains("get_toplevel")),
         "{requests:#?}"
     );
+}
+
+/// It asks and asks and never listens. The proxy has to answer these by itself.
+#[test]
+fn an_app_that_never_reads_its_answers() {
+    let stage = Stage::new();
+    let (mut app, compositor) = stage.pair(GLOBALS);
+    drop(compositor);
+    let _nobody = stage.accept();
+    let before = memory(&stage);
+    let mut out = Outbox::default();
+    let mut asked = 0;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if out.is_empty() {
+            for _ in 0..100 {
+                out.message(1, 1, &[app.make("wl_registry")]);
+            }
+            asked += 100;
+        }
+        match out.flush(&app.socket) {
+            Ok(true) => {}
+            Ok(false) if waits(&app.socket) => break,
+            Ok(false) => {}
+            Err(error) => panic!("{error}"),
+        }
+        assert!(Instant::now() < deadline, "asked {asked} times");
+    }
+    let now = memory(&stage);
+    assert!(
+        now < before + (48 << 20),
+        "{asked} questions take {} bytes",
+        now - before
+    );
+    // It reads after all, and everything is there.
+    let mut answers = 0;
+    while answers < (asked - 100) * 8 {
+        assert_eq!(app.read().expect("an answer").name, "global");
+        answers += 1;
+    }
+}
+
+/// Whether there is still no room to write after a moment that is long for the proxy.
+fn waits(socket: &UnixStream) -> bool {
+    let moment = Timespec {
+        tv_sec: 0,
+        tv_nsec: 300_000_000,
+    };
+    poll(&mut [PollFd::new(socket, PollFlags::OUT)], Some(&moment)) == Ok(0)
 }
 
 /// The compositor hangs. Apps wait, instead of filling the memory of the proxy.

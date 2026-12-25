@@ -288,7 +288,7 @@ impl Client {
             return Ok(());
         }
         if !self.listens_for.contains(EventFlags::IN) {
-            // It has left while the compositor was too busy to hear it out.
+            // It has left while nobody could hear it out.
             return match flags.intersects(EventFlags::HUP | EventFlags::ERR) {
                 true => Err(Leaves::ByItself),
                 false => Ok(()),
@@ -441,9 +441,10 @@ impl Client {
         }
         self.app.down.compact();
 
-        let wanted = wanted(!compositor_is_full, &self.app.down);
-        listen(epoll, &self.socket, number, &mut self.listens_for, wanted);
         let app_is_slow = self.is_slow();
+        // An app that doesn't read its answers may not ask for more of them.
+        let wanted = wanted(!compositor_is_full && !app_is_slow, &self.app.down);
+        listen(epoll, &self.socket, number, &mut self.listens_for, wanted);
         if let (Some(link), Some(compositor)) = (&self.app.link, &mut self.compositor) {
             let wanted = self::wanted(!app_is_slow, &link.out);
             listen(
