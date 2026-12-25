@@ -54,6 +54,14 @@ impl Kind {
             }
         }
     }
+
+    /// How much of the content, from the top, still looks like a part of the frame. The well begins below it.
+    fn bar(self, look: &Look, scale: f32) -> i32 {
+        match self {
+            Kind::Preview => px(look.size.preview.bar, scale),
+            _ => 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -95,7 +103,8 @@ impl Skin {
             insets.right + shadow.right,
             insets.bottom + shadow.bottom,
         );
-        let bend = (shadow.left.max(shadow.top)).max(shadow.right.max(shadow.bottom)) + 1;
+        let shadows = (shadow.left.max(shadow.top)).max(shadow.right.max(shadow.bottom));
+        let bend = shadows.max(kind.bar(look, scale)) + 1;
         let period = match frame.pattern {
             Pattern::None => 1,
             pattern => pattern
@@ -327,9 +336,9 @@ fn ops(kind: Kind, look: &Look, scale: f32, content: Rect, stripes: Dot) -> Vec<
     let mut well = look.surface(well, State::Rest).clone();
     let mut inside = content.inset(-line);
     if kind == Kind::Preview {
-        // On top, the bar comes first.
+        // The window draws the bar, and the line below it.
         well.border.top = None;
-        inside = content.inset_by(-line, 0, -line, -line);
+        inside = content.inset_by(-line, kind.bar(look, scale), -line, -line);
     }
     surface(&well, inside, scale, &mut ops);
     ops

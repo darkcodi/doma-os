@@ -313,6 +313,38 @@ fn a_window_that_will_not_last_has_a_hatched_tab() {
     });
 }
 
+/// The frame of the design's preview is at the same place and as large as the others. What the window draws itself is left out:
+/// the bar and the line below it, and the picture.
+#[test]
+fn a_preview_looks_like_the_design() {
+    for scale in [1, 2] {
+        let desk = Desk::new(&format!("{}x{}*{scale}", 440 * scale, 300 * scale));
+        let mut app = desk.session.app();
+        let (place, size) = ((50, 51), (340, 189));
+        app.window("Mira’s desktop", size, WHITE);
+        desk.session.put("Mira’s desktop", place.0, place.1);
+        desk.style("Mira’s desktop", "preview");
+        desk.session.rest();
+        let mut picture = desk.session.picture("HEADLESS-1");
+        // Where the stripes begin is up to the browser. Everywhere else, both colors of them count as one.
+        let stripes = |picture: &mut Picture| {
+            for pixel in picture.pixels.as_chunks_mut::<4>().0 {
+                let [red, green, blue, _] = pixel;
+                if let (0x7c..=0x8f, 0x24..=0x2f, 0x59..=0x6b) = (red, green, blue) {
+                    *pixel = [0x8f, 0x2f, 0x6b, 255];
+                }
+            }
+        };
+        stripes(&mut picture);
+        let title = (64, 28, 110, 24);
+        let bar = (place.0, place.1, size.0, 31);
+        let wrong = compare("preview", scale, &picture, &[title, bar]);
+        // At twice the size, the browser draws the hatching with steps, and Doma with lines.
+        let most = if scale == 1 { 12 } else { 120 };
+        assert!(wrong <= most, "{wrong} pixels differ at {scale}");
+    }
+}
+
 /// Wherever a frame is put together from pieces, its stripes go on.
 #[test]
 fn the_stripes_of_a_preview_go_around_the_window_without_a_break() {

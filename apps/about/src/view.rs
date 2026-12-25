@@ -98,7 +98,8 @@ fn how_far(id: &str, percent: u8) -> View {
     progress(id, "How far it is", f64::from(percent) / 100.0)
 }
 
-/// The bar on top of a preview. The stripes of the window's frame go on in it, without a border in between.
+/// The bar on top of a preview, and the line between it and the picture. The stripes of the window's frame go on in it, without
+/// a border in between, and so does the light line on top of them.
 #[derive(Debug, PartialEq)]
 struct Bar;
 
@@ -118,10 +119,18 @@ impl Control for Bar {
         stripes.ring.clear();
         stripes.border = Default::default();
         stripes.outer = Default::default();
+        let light = stripes.inner.top;
         stripes.inner = Default::default();
+        stripes.inner.top = light;
         stripes.radius = 0.0;
         let mut ops = Vec::new();
         surface(&stripes, cx.rect(), cx.scale(), &mut ops);
+        // The top of the well that the picture lies in. The compositor draws its sides, in the frame.
+        let line = px(cx.look.size.window.well, cx.scale());
+        let below = cx.rect().inset_by(0, cx.rect().height - line, 0, 0);
+        if let Some(color) = cx.look.surface(Part::WellPreview, State::Rest).border.top {
+            ops.push(Op::Fill { rect: below, color });
+        }
         for op in ops {
             cx.push(op);
         }
@@ -151,8 +160,15 @@ pub fn all_windows(about: &About) -> Vec<WindowSpec> {
             list.push(spec.min_size(500.0, 320.0));
         }
         if desktop.preview.is_some() {
-            let spec =
-                WindowSpec::framed(format!("{}{key}", windows::PREVIEW), &title, open.preview);
+            // The frame with stripes: on top it is only a line, because the bar is in the window.
+            let (window, stripes) = (&look.size.window, look.size.preview.frame);
+            let side = window.border + stripes + window.well;
+            let spec = WindowSpec::new(
+                format!("{}{key}", windows::PREVIEW),
+                &title,
+                open.preview[0] - 2.0 * side,
+                open.preview[1] - window.border - side,
+            );
             // Not `temporary` as well: that would take the place of the frame with stripes, whose tab is hatched, too.
             list.push(spec.min_size(640.0, 400.0));
         }
@@ -780,7 +796,8 @@ pub fn preview_view(desktop: &Desktop, preview: &Preview, beside: &Beside, cx: &
     let bar = View::of("preview.bar", Kit::Toolbar, Bar)
         .child(row(bar).gap(look.size.preview.gap).grow())
         .name("Preview")
-        .height(look.size.preview.bar);
+        .paddings(0.0, 0.0, look.size.window.well, 0.0)
+        .height(look.size.preview.bar + look.size.window.well);
 
     let message = |words: View, more: Option<View>| {
         column(std::iter::once(words).chain(more))
@@ -796,7 +813,8 @@ pub fn preview_view(desktop: &Desktop, preview: &Preview, beside: &Beside, cx: &
             percent.map(|p| how_far("preview.progress", p).width(220.0)),
         ),
         (PreviewState::Running(_), Some(viewer)) => {
-            viewer.view(ids::PREVIEW_SCREEN, &whose, look.size.preview.bar, cx)
+            let above = look.size.preview.bar + look.size.window.well;
+            viewer.view(ids::PREVIEW_SCREEN, &whose, above, cx)
         }
         (PreviewState::Running(_), None) => message(
             label("preview.status", "It runs in a window of its own."),
