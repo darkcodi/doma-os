@@ -271,18 +271,19 @@ pub async fn use_here(
     let (service, snapshot) = (Arc::clone(service), snapshot.to_owned());
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
         let work = handle.clone();
-        let mut result = service
+        let (mut result, from_folder) = service
             .apart(move |service| {
                 let snapshot = Snapshot::open(&service.places.snapshots(), &snapshot)?;
-                match service.now() {
+                let result = match service.now() {
                     Now::Nothing if is_the_owners_own(&snapshot) => join(service, &snapshot, &work),
                     _ => take_over(service, &snapshot, &computers, &work),
-                }
+                };
+                Ok((result?, snapshot.manifest()?.build == Build::Folder))
             })
             .await?;
         // Null if it is for other computers. They get it from the repository.
         if !result["snapshot"].is_null() {
-            let switched = build_and_switch(&service, &handle).await?;
+            let switched = build_and_switch(&service, from_folder, &handle).await?;
             if let (Some(result), Value::Object(switched)) = (result.as_object_mut(), switched) {
                 result.extend(switched);
             }
@@ -292,10 +293,15 @@ pub async fn use_here(
 }
 
 /// Builds the present profile and switches to it, as a part of another job.
-async fn build_and_switch(service: &Arc<Service>, handle: &Handle) -> Result<Value> {
+async fn build_and_switch(
+    service: &Arc<Service>,
+    from_folder: bool,
+    handle: &Handle,
+) -> Result<Value> {
     let nothing = json!({"generation": null, "needs-restart": false});
     let pending = service.apart(|service| builds::not_active(&service.places, &*service.loaded()?));
-    if pending.await?.is_empty() {
+    // Whoever chooses a folder wants what is in it now, also if the build that runs came from there.
+    if pending.await?.is_empty() && !from_folder {
         // Only settings that the session reads itself. They are there already.
         return Ok(nothing);
     }
@@ -314,6 +320,7 @@ async fn build_and_switch(service: &Arc<Service>, handle: &Handle) -> Result<Val
             _ => None,
         },
         hardware: Some(wanted.machine.hardware.clone()),
+        from_folder,
     };
     let switched = builds::switch(service, &prepared, &wanted.key, running).await?;
     Ok(switched.result())

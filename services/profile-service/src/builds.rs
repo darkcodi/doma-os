@@ -258,6 +258,9 @@ pub struct Running {
     /// The hash of its `flake.lock`.
     pub lock: Option<String>,
     pub hardware: Option<Hardware>,
+    /// Whether its Doma build came from a folder on this computer. No profile can say so.
+    #[serde(default)]
+    pub from_folder: bool,
 }
 
 impl Running {
@@ -293,6 +296,7 @@ impl Running {
                 setup,
                 lock,
                 hardware,
+                from_folder: manifest["build"]["from"] == "folder",
             });
         }
         if let Ok(text) = std::fs::read(Running::path(places))
@@ -316,6 +320,7 @@ impl Running {
             .all(|difference| difference.activation < Activation::Rebuild)
             && (wanted.lock.is_none() || self.lock == wanted.lock)
             && (self.hardware.is_none() || self.hardware == wanted.hardware)
+            && self.from_folder == wanted.from_folder
     }
 
     /// The system that the profile in this folder leads to.
@@ -325,6 +330,8 @@ impl Running {
             setup: loaded.setup.clone(),
             lock: lock.map(|lock| hash(&lock)),
             hardware: Some(machine(places, loaded).hardware),
+            // A version from History has the build that it names.
+            from_folder: folder == places.profile && others::local_build(places).is_some(),
         }
     }
 
@@ -358,6 +365,19 @@ fn between(running: &Running, wanted: &Running) -> Vec<Difference> {
     }
     if running.hardware.is_some() && running.hardware != wanted.hardware {
         also("hardware", "Hardware settings", Activation::Reboot);
+    }
+    if running.from_folder != wanted.from_folder && !found.iter().any(|d| d.key == "build") {
+        let text = match wanted.from_folder {
+            true => "Doma from a folder on this computer".into(),
+            false => format!("Doma {}", wanted.setup.build),
+        };
+        found.push(Difference {
+            key: "build".into(),
+            text,
+            activation: Activation::Rebuild,
+            sensitive: wanted.from_folder,
+            computers: Vec::new(),
+        });
     }
     found
 }
@@ -879,6 +899,7 @@ pub async fn activate(service: &Arc<Service>, caller: &Caller, snapshot: &str) -
                     .ok()
                     .map(|lock| hash(&lock)),
                 hardware: Some(machine.hardware.clone()),
+                from_folder: frozen.manifest()?.build == doma_snapshot::Build::Folder,
             };
             // What will really happen, and not what the profile says by now.
             let changes = between(&Running::read(places, &loaded)?, &running);
