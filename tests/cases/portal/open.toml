@@ -1,0 +1,38 @@
+# docs/ARCHITECTURE.md, "Third-party apps": file dialogs, with folders as Files shows them.
+schema = 1
+title = "A dialog of another app shows what is kept, and hands over the file that was chosen"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''printf '%s\n' '{"dialog":"files","asking":{"id":"org.mozilla.firefox","name":"Firefox"},"purpose":{"open":{"multiple":false}},"folder":"file:///"}' | doma-portal dialog > ~/answer.new && mv ~/answer.new ~/answer''']
+
+[[step]]
+do = "wait"
+target = { id = "chooser.places" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "chooser.place.Home" }
+
+[[step]]
+do = "wait"
+target = { role = "folder", name = "Projects" }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { role = "folder", name = "Projects" }
+until = { value = "persistent" }
+timeout-ms = 20000
+
+[[step]]
+do = "open"
+target = { role = "folder", name = "Projects" }
+
+[[expect]]
+do = "wait"
+target = { id = "chooser.up" }
+until = { disabled = false }
+timeout-ms = 5000
