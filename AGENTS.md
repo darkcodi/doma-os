@@ -19,6 +19,7 @@ Each step sends your whole conversation again, so a long conversation and many s
 - **Print little and read once.** `| tail -20`, `--message-format short`, a search before you read.
 - **Stop when it works and is tested.** One review round, no polish, no very rare cases.
 - **At about 300,000 tokens, hand over.** Commit, write down what is left, and let a fresh agent go on.
+- **Heavy commands stand in line.** See [Builds stand in line](#builds-stand-in-line).
 - **Before you start other agents,** read [the rules for that](docs/TOKENS_EFFICIENCY.md#rules-for-whoever-starts-other-agents): one job each, shared notes in a file, no duplicates, scripts that watch.
 
 ## Tools
@@ -26,6 +27,19 @@ Each step sends your whole conversation again, so a long conversation and many s
 `nix develop` has all of them in the right versions, and with direnv, entering the folder is enough.
 
 Without Nix you need the toolchain in `rust-toolchain.toml`, which rustup gets by itself, and the development files of pixman, xkbcommon, libinput, libudev, libseat, libdisplay-info, gbm and PipeWire. Tests also start `git`, `ssh-keygen`, `sshd`, `dbus-daemon`, `dbus-run-session`, `bwrap` (bubblewrap) and `jq`.
+
+## Builds stand in line
+
+The owner works on this computer while you build. Put `tests/queue.sh` in front of every heavy command: `cargo` with `check`, `test`, `clippy`, `build` or `run`, `tests/stage.sh`, and `nix build`.
+
+```sh
+tests/queue.sh cargo test -p doma-files
+```
+
+- **All agents share one line.** Whoever comes first goes first. It fits the number of places to the computer, and all builds together get at most 80% of the processors and 60% of the memory. What the Nix daemon builds is outside of that limit.
+- **Waiting is part of the command.** Start it in the background if your harness ends long commands, and don't start it a second time.
+- **Only commands that end by themselves,** because each one keeps its place until then. A session of `tests/run-screen.sh` stays outside.
+- **Several agents at once:** each sets a `CARGO_TARGET_DIR` of its own and deletes it at the end. In a shared one, Cargo lets only one of them build. These folders grow to many gigabytes.
 
 ## The same five commands for every part
 
@@ -57,7 +71,7 @@ cargo fmt -p doma-files
 | `crates/preview` | `doma-preview` | Boots somebody's desktop in a virtual machine | With a stand-in for QEMU |
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
 | `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
-| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests `tests/run-screen.sh` | On a bus of its own |
+| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests `tests/run-screen.sh` and `tests/queue.sh` | On a bus of its own |
 
 ## Services
 

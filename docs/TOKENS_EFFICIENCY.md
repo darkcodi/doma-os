@@ -37,7 +37,7 @@ The weights are rough and relative to one token of plain input. Two things follo
 4. **Check what is already running before you start something.** That night, some steps ran twice, and others waited for work they didn't need.
 5. **Ask for short reports:** what is done, how it was tested and what is still open.
 6. **Let scripts watch.** Finished jobs, the limit and the load of the computer don't need an agent that looks at them.
-7. **Limit the computer, too.** Dozens of builds at once slow each other down while the agents wait. Queue them, and leave the owner at least 10% of the CPU and memory.
+7. **Limit the computer, too.** Dozens of builds at once slow each other down while the agents wait. [Builds stand in line](../AGENTS.md#builds-stand-in-line) here, so that the owner can still use it.
 8. **Measure early.** Most harnesses record the tokens of each step. Add them up for each agent with the weights above after the first hour, not at the end of the night.
 
 ## What it brought
