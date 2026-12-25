@@ -135,13 +135,16 @@ fn list(app: &UpdatesApp, window: &Window, cx: &ViewCx) -> View {
 /// The parts of the system have no icon of their own name.
 fn icon_of(line: &Line) -> &str {
     match line.name.as_str() {
-        "openssl" | "gnutls" | "nss" | "gnupg" => "lock",
-        "mesa" | "nvidia" | "linux-firmware" => "display",
-        "pipewire" | "wireplumber" | "alsa-lib" => "audacity",
-        "networkmanager" | "wpa_supplicant" | "iwd" => "wifi",
+        "openssl" | "openssh" | "cryptsetup" => "lock",
+        "mesa" => "display",
+        "pipewire" | "wireplumber" => "audacity",
+        "networkmanager" | "wpa_supplicant" => "wifi",
         "bluez" => "bluetooth",
-        "ffmpeg" | "gstreamer" => "video",
-        "linux" | "systemd" | "glibc" => "computer",
+        "ffmpeg" => "video",
+        "linux" | "systemd" | "glibc" | "linux-firmware" => "computer",
+        "sudo" => "person",
+        "tailscale" | "curl" => "network",
+        "xwayland" => "window",
         name => name,
     }
 }

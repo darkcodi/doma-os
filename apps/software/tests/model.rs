@@ -183,6 +183,12 @@ fn typing_finds_everything_in_nixpkgs() {
     world.settle();
     assert_eq!(world.titles(), ["Blender", "Blobby"]);
     assert_eq!(world.app.hint(), "2 found");
+    world.select("blobby");
+    let facts = world.app.detail().expect("blobby").facts;
+    assert_eq!(
+        facts,
+        [("Version", "1.0".into()), ("Website", "example.org".into())]
+    );
     world.app.find("nothing like it");
     world.settle();
     assert_eq!(

@@ -110,6 +110,8 @@ pub struct Software {
     shelf: Option<Arc<dyn Shelf>>,
     outside: Box<dyn Outside>,
     pub(crate) pictures: Pictures,
+    /// The selected app has to come into sight, but the catalog can be faster than the window.
+    reveal: bool,
 }
 
 impl Software {
@@ -126,6 +128,7 @@ impl Software {
             shelf: None,
             outside: Box::new(outside),
             pictures: Pictures::new(cx.sender()),
+            reveal: false,
         };
         software.outside.listen(cx);
         software.carry_out(cx);
@@ -148,6 +151,12 @@ impl Software {
                     });
                 }
             }
+        }
+    }
+
+    fn reveal_selected(&mut self, cx: &mut Cx<Msg>) {
+        if let Some(row) = self.model.selected() {
+            cx.reveal(view::MAIN, view::LIST, row);
         }
     }
 
@@ -220,6 +229,10 @@ impl App for Software {
         let model = &mut self.model;
         match (event.id.as_str(), &event.what) {
             ("", What::Close) if event.window == view::MAIN => return cx.quit(),
+            ("", What::Active(true)) if event.window == view::MAIN && self.reveal => {
+                self.reveal = false;
+                self.reveal_selected(cx);
+            }
             ("", What::Close | What::Cancel) if event.window == view::QUESTION => model.dismiss(),
             ("", What::Key(press)) if event.window == view::MAIN => {
                 let press = press.clone();
@@ -280,11 +293,13 @@ impl App for Software {
             Msg::Shelf(shelf) => {
                 self.shelf = shelf.as_ref().ok().cloned();
                 self.model.shelf(shelf);
-                if let Some(row) = self.model.selected() {
-                    cx.reveal(view::MAIN, view::LIST, row);
-                }
+                self.reveal = true;
+                self.reveal_selected(cx);
             }
-            Msg::Found { words, places } => self.model.found(&words, places),
+            Msg::Found { words, places } => {
+                self.model.found(&words, places);
+                self.reveal_selected(cx);
+            }
             Msg::PicturesWanted => return self.pictures.load(cx),
             Msg::Pictures(pictures) => return self.pictures.loaded(pictures),
         }

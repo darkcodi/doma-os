@@ -1338,6 +1338,7 @@ dependencies = [
  "doma-profile",
  "doma-secrets",
  "doma-snapshot",
+ "doma-updates",
  "futures-util",
  "hex",
  "image",

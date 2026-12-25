@@ -677,7 +677,7 @@ impl Model {
         fact("Size", app.size.map(size));
         fact("Made by", app.maker.clone());
         if app.maker.is_none() {
-            fact("Website", app.website.clone());
+            fact("Website", app.website.as_deref().map(address));
         }
         if app.insecure {
             fact(
@@ -1068,6 +1068,17 @@ impl Model {
 /// The key of an app in the list of differences.
 fn key(app: &str) -> String {
     format!("software.apps.{app}")
+}
+
+/// Without what every address begins with.
+fn address(website: &str) -> String {
+    let address = website
+        .trim_start_matches("https://")
+        .trim_start_matches("http://");
+    address
+        .trim_start_matches("www.")
+        .trim_end_matches('/')
+        .into()
 }
 
 fn summary(app: &App, standing: &Standing) -> String {

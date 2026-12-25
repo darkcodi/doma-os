@@ -285,6 +285,29 @@ fn an_app_that_the_look_doesnt_know_shows_its_own_icon() {
 }
 
 #[test]
+fn an_app_that_somebody_asks_for_is_in_sight() {
+    for (asked, shown) in [
+        ("doma:software/steam", "steam"),
+        ("kdePackages.kate", "kdePackages.kate"),
+    ] {
+        let desktop = FakeDesktop::new(FakeDoma::new(), FakeShelf::new());
+        let args = vec![asked.to_string()];
+        let mut app = Harness::with(APP, 1.0, serde_json::Value::Null, args, move |start, cx| {
+            Software::with(desktop.clone(), start, cx)
+        });
+        app.wait();
+        let row = app.node(&format!("software.app.{shown}"));
+        let list = app.node("software.apps").bounds;
+        assert!(row.selected, "{asked}");
+        assert!(
+            row.bounds.y + row.bounds.height <= list.y + list.height,
+            "{asked}: {:?}",
+            row.bounds
+        );
+    }
+}
+
+#[test]
 fn a_visit_asks_first() {
     let mut window = Window::open(FakeDoma::new());
     window

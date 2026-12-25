@@ -344,6 +344,12 @@ impl Model {
             Some(Going::Built { changes }) => also(changes),
             _ => None,
         };
+        let some_tested = list.iter().any(|update| update.tested);
+        let untested = (going.is_none() && !list.is_empty() && !some_tested && !self.checking)
+            .then(|| {
+                "These didn't pass their test on this computer yet. Doma offers them once they do."
+                    .into()
+            });
         let selected = self.selected().and_then(|row| list[row].text.clone());
         let mut trouble = self.work.trouble(LOCK).map(String::from);
         if let Some(Going::Failed { text, .. }) = &going {
@@ -362,8 +368,11 @@ impl Model {
                 (None, None) => String::new(),
                 (Some(_), None) => "Nothing new".into(),
             }),
-            rows: list.iter().map(line).collect(),
-            note: selected.or(note),
+            rows: list
+                .iter()
+                .map(|update| line(update, some_tested))
+                .collect(),
+            note: selected.or(note).or(untested),
             trouble,
             main,
             can_main,
@@ -439,7 +448,8 @@ fn also(changes: &[String]) -> Option<String> {
     (!others.is_empty()).then(|| format!("Takes effect with it: {}.", others.join(", ")))
 }
 
-fn line(update: &Update) -> Line {
+/// `some_tested`: the new versions were tried out together, so one that wasn't tested isn't on this computer.
+fn line(update: &Update, some_tested: bool) -> Line {
     Line {
         name: update.name.clone(),
         title: if update.title.is_empty() {
@@ -449,10 +459,14 @@ fn line(update: &Update) -> Line {
         },
         from: update.from.clone(),
         to: update.to.clone(),
-        kind: match update {
-            Update { tested: false, .. } => "Being tested",
-            Update { security: true, .. } => "Security fix",
-            _ => "Tested",
+        kind: if update.security {
+            "Security fix"
+        } else if update.tested {
+            "Tested"
+        } else if some_tested {
+            "On the others"
+        } else {
+            "Not ready yet"
         },
         security: update.security,
     }

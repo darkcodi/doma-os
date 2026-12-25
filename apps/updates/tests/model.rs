@@ -126,13 +126,31 @@ fn one_of_each_is_said_in_the_singular() {
 #[test]
 fn a_version_that_nobody_has_tested_isnt_offered() {
     let mut doma = FakeDoma::new();
-    doma.updates.list.truncate(1);
-    doma.updates.list[0].tested = false;
+    for update in &mut doma.updates.list {
+        update.tested = false;
+    }
+    let window = World::new(doma.clone()).window();
+    assert_eq!(
+        (window.rows[2].kind, window.can_main),
+        ("Not ready yet", false)
+    );
+    assert!(
+        window
+            .note
+            .expect("a reason")
+            .starts_with("These didn't pass their test")
+    );
+    // Only the app that is on another computer wasn't tested here.
+    for update in &mut doma.updates.list[3..] {
+        update.tested = true;
+    }
     let window = World::new(doma).window();
     assert_eq!(
-        (window.rows[0].kind, window.can_main),
-        ("Being tested", false)
+        (window.rows[2].kind, window.can_main),
+        ("On the others", true)
     );
+    assert_eq!(window.rows[0].kind, "Security fix");
+    assert_eq!(window.note, None);
 }
 
 #[test]

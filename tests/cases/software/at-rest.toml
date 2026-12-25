@@ -1,0 +1,33 @@
+# Acceptance test 24 and docs/PERFORMANCE.md: a hundred thousand apps to choose from, and a window at rest costs nothing.
+schema = 1
+title = "Software at rest draws nothing, wakes up for nothing and keeps its budget"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["software"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "software.app.firefox" }
+until = { value = "Installed" }
+timeout-ms = 20000
+
+[[step]]
+do = "settle"
+quiet-ms = 10000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 20000
+program = "software"
+frames = 0
+wakeups = 0
+
+[[expect]]
+do = "stats"
+for-ms = 1000
+program = "software"
+private-kib = 20480

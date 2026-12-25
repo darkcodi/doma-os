@@ -19,6 +19,8 @@ pub const LIST: &str = "software.apps";
 pub const KEYS: &str = "software.window";
 /// More than nixpkgs says about nearly all of its packages.
 const ABOUT: usize = 280;
+/// So many changes are named before **Activate**.
+const CHANGES: usize = 6;
 /// Lower than this, a window has no room for the picture of an app.
 const ROOM_FOR_PICTURE: f32 = 420.0;
 
@@ -319,7 +321,21 @@ fn going(going: &Going, _: &ViewCx) -> View {
         ]),
         Going::Built { changes } => {
             let mut lines = vec![text("Not active yet").strong()];
-            lines.extend(changes.iter().map(|change| text(change.as_str())));
+            lines.extend(
+                changes
+                    .iter()
+                    .take(CHANGES)
+                    .map(|change| text(change.as_str())),
+            );
+            if changes.len() > CHANGES {
+                lines.push(
+                    text(format!(
+                        "and {} more in Your changes",
+                        changes.len() - CHANGES
+                    ))
+                    .soft(),
+                );
+            }
             lines.push(
                 row([
                     state("Built.", "built").ink(Paint::Yes).grow(),
@@ -363,17 +379,15 @@ fn going(going: &Going, _: &ViewCx) -> View {
 fn trial(trial: &TrialView, _: &ViewCx) -> View {
     let words = label("software.trial", trial.text.as_str())
         .value(if trial.can_cancel { "starting" } else { "open" })
-        .wrapped()
-        .grow();
-    let progress = trial
-        .percent
-        .map(|percent| parts::percent("software.trial.progress", &trial.text, Some(percent)));
-    let cancel = trial
-        .can_cancel
-        .then(|| button("software.try.cancel", "Cancel"));
-    row([words].into_iter().chain(progress).chain(cancel))
+        .wrapped();
+    let cancel = trial.can_cancel.then(|| {
+        row([
+            parts::percent("software.trial.progress", &trial.text, trial.percent).grow(),
+            button("software.try.cancel", "Cancel"),
+        ])
         .gap(8.0)
-        .rigid()
+    });
+    column([words].into_iter().chain(cancel)).gap(6.0).rigid()
 }
 
 fn question(dialog: &DialogView, cx: &ViewCx) -> View {
