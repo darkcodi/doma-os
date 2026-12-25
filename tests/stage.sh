@@ -5,7 +5,7 @@
 #   STAGE     the build: a folder with bin/ and share/, as nix/package.nix makes it. Replaced if it is there already
 #   PROGRAM   only these, such as doma-files. Without any, all of them
 #
-# It compiles in the dev profile and copies the programs, so a session can run from STAGE while the next build is under way.
+# It compiles in the dev profile, or for measurements in the release profile with DOMA_RELEASE=1, and copies the programs, so a session can run from STAGE while the next build is under way.
 # On top of the real package, it has doma-fake, and the bus of a virtual screen finds that in place of the helpers that run
 # as root. Its app catalog is a small one, made from the recorded package list in crates/updates/tests. DOMA_CATALOG can name
 # the whole one, which only Nix makes (nix/catalog). The folder app-pictures beside it comes along.
@@ -86,9 +86,12 @@ mkdir -p "$new/bin" "$new/share/doma" "$new/share/dbus-1/services"
 examples=()
 [[ " ${names[*]} " != *" doma-lock "* ]] || examples=(--example fake-checker)
 
+release=()
+[ -z "${DOMA_RELEASE:-}" ] || release=(--release)
+
 # cargo says itself which files it has made, so nothing old from an earlier build gets in.
 compiled=yes
-cargo build --keep-going --target-dir "$target" --message-format json-render-diagnostics "${packages[@]}" --bins "${examples[@]}" \
+cargo build "${release[@]}" --keep-going --target-dir "$target" --message-format json-render-diagnostics "${packages[@]}" --bins "${examples[@]}" \
   >"$new/messages" || compiled=no
 while IFS=$'\t' read -r name file; do
   if [ "$name" = fake-checker ]; then
@@ -133,7 +136,7 @@ if [ -n "${DOMA_CATALOG:-}" ]; then
 else
   recorded=crates/updates/tests/data
   # It says which well-known apps aren't in the recorded list. That matters only if it fails.
-  cargo run --quiet --target-dir "$target" --package doma-updates --features make --bin doma-catalog -- make \
+  cargo run --quiet "${release[@]}" --target-dir "$target" --package doma-updates --features make --bin doma-catalog -- make \
     --packages $recorded/packages-new.json --appstream $recorded/appstream.xml \
     --revision 0000000000000000000000000000000000000000 --time 1766000000 --out "$new/share/doma/catalog.bin" >"$new/messages" 2>&1 || {
     cat "$new/messages" >&2
