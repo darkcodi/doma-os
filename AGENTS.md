@@ -10,6 +10,17 @@ For coding agents and people. This page says where each part of Doma is, how to 
 - **A change comes with the cheapest test that would have caught the problem.** [Testing](docs/TESTING.md#pick-the-cheapest-test-that-can-catch-the-defect) helps to pick it. Tests wait for events with a deadline and never sleep.
 - **At rest, nothing wakes up.** No polling, no timer that repeats, no frame without a change. See [Performance](docs/PERFORMANCE.md).
 
+## Save tokens
+
+Each step sends your whole conversation again, so a long conversation and many small steps are what costs. The reasons and the numbers are in [Token efficiency](docs/TOKENS_EFFICIENCY.md).
+
+- **Few, large steps.** Several edits and the test run go into one command.
+- **Never poll.** Use one command that ends when the thing has happened, or a background command that wakes you.
+- **Print little and read once.** `| tail -20`, `--message-format short`, a search before you read.
+- **Stop when it works and is tested.** One review round, no polish, no very rare cases.
+- **At about 300,000 tokens, hand over.** Commit, write down what is left, and let a fresh agent go on.
+- **Before you start other agents,** read [the rules for that](docs/TOKENS_EFFICIENCY.md#rules-for-whoever-starts-other-agents): one job each, shared notes in a file, no duplicates, scripts that watch.
+
 ## Tools
 
 `nix develop` has all of them in the right versions, and with direnv, entering the folder is enough.
