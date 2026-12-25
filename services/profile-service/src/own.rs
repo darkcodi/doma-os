@@ -10,7 +10,7 @@ use doma_bus::types::{Applied, Computer};
 use doma_history::Repository;
 use doma_profile::{
     Activation, Change, Computers, Difference, Format, Hardware, Kind, Problem, Profile, Schema,
-    Scope, app_title, canonical_keys, check_computer_name, check_folder, differences,
+    Scope, Setup, app_title, canonical_keys, check_computer_name, check_folder, differences,
 };
 use serde::Deserialize;
 use serde_json::Value as Json;
@@ -38,10 +38,7 @@ pub fn create(service: &Service, name: &str, computer: &str) -> Result<()> {
     // What this computer has inside is known from its installation, and so are the versions it runs.
     if let Some(hardware) = running_hardware(places) {
         let file = format!("hosts/{computer}/hardware.toml");
-        let text = toml::to_string(&hardware)
-            .map_err(|error| Failure::failed(format!("{file}: {error}")))?;
-        let path = places.profile.join(&file);
-        crate::places::write_whole(&path, text.as_bytes())?;
+        write_hardware(&places.profile.join(&file), &hardware)?;
     }
     if let Ok(lock) = std::fs::read(places.recorded("flake.lock")) {
         crate::places::write_whole(&places.profile.join("flake.lock"), &lock)?;
@@ -108,6 +105,15 @@ pub fn running_hardware(places: &Places) -> Option<Hardware> {
     let text = std::fs::read(places.recorded("hardware.json")).ok()?;
     let recorded: Recorded = serde_json::from_slice(&text).ok()?;
     Some(recorded.hardware)
+}
+
+/// Writes `hardware.toml`, without the lists that have nothing in them.
+pub fn write_hardware(path: &Path, hardware: &Hardware) -> Result<()> {
+    let text = toml::to_string(hardware)
+        .map_err(|error| Failure::failed(format!("{}: {error}", path.display())))?;
+    let lines = text.lines().filter(|line| !line.ends_with(" = []"));
+    let text: String = lines.flat_map(|line| [line, "\n"]).collect();
+    crate::places::write_whole(path, text.as_bytes())
 }
 
 /// Everything wrong with the files as they are now.
@@ -200,8 +206,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         profile.computers().iter().any(|known| known == name)
     }))?;
     if let Agreed::To(agreed) = agreed {
-        let mut sensitive = differences(&before.setup, &after);
-        sensitive.retain(|difference| difference.sensitive);
+        let sensitive = sensitive(&before, &profile, changes, &after)?;
         if sensitive.iter().any(|one| !agreed.contains(one)) {
             return Ok(Outcome::Ask(sensitive));
         }
@@ -219,6 +224,46 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     others::profile_changed(&writer, &before, &after, changes);
     writer.take(Some(Ok(after)));
     Ok(Outcome::Done(applied))
+}
+
+/// The sensitive settings that some changes bring to any of the owner's computers. `here` is what this one has
+/// afterwards. The others get theirs with a push, and maybe without a click.
+fn sensitive(
+    before: &Loaded,
+    after: &Profile,
+    changes: &[Change],
+    here: &Setup,
+) -> Result<Vec<Difference>> {
+    let risky = |old: &Setup, new: &Setup| {
+        let mut found = differences(old, new);
+        // A file that is in the home folder already does nothing new when it is included.
+        found.retain(|difference| difference.sensitive && !difference.key.starts_with("files."));
+        found
+    };
+    let computers = after.computers();
+    let mut found = risky(&before.setup, here);
+    let known = before.profile.computers();
+    for name in computers.iter().filter(|name| **name != before.computer) {
+        let renamed = changes.iter().find_map(|change| match change {
+            Change::RenameComputer { from, to } if to == name => Some(from),
+            _ => None,
+        });
+        let old = Some(renamed.unwrap_or(name)).filter(|name| known.contains(name));
+        let old = before.profile.setup(old.map(String::as_str))?;
+        for mut difference in risky(&old, &after.setup(Some(name))?) {
+            // What this computer gets as well has been said.
+            if found.iter().any(|known| {
+                known.computers.is_empty()
+                    && (&known.key, &known.text) == (&difference.key, &difference.text)
+            }) {
+                continue;
+            }
+            difference.text = format!("{} on {name}", difference.text);
+            difference.computers = vec![name.clone()];
+            found.push(difference);
+        }
+    }
+    Ok(found)
 }
 
 /// A click changes the file that already holds the setting. So if this computer has a value of its own, a change for
@@ -449,14 +494,16 @@ fn read_file(path: &Path, named: &str) -> Result<Vec<u8>> {
 
 // Which computer has what.
 
-/// The settings for which this computer has a value of its own.
+/// The settings in which this computer differs from the others: those for which it has a value of its own, and the
+/// shortcuts that were removed only here. Unsetting one for this computer makes it the same again.
 pub fn own(loaded: &Loaded) -> Vec<String> {
     if loaded.profile.computers().len() < 2 {
         return Vec::new();
     }
-    own_in(&loaded.files, &loaded.computer)
-        .into_iter()
-        .collect()
+    let mut own = own_in(&loaded.files, &loaded.computer);
+    let left_out = loaded.profile.left_out(&loaded.computer);
+    own.extend(left_out.iter().map(|keys| shortcut_key(keys)));
+    own.into_iter().collect()
 }
 
 /// The dotted keys of everything that is in a computer's own files, except for what always belongs to one computer.
