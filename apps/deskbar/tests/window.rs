@@ -10,7 +10,7 @@ use doma_deskbar::model::{How, ItemUse, News, Order, Refusal, Reply, Sent};
 use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use doma_profile::{Activation, Difference, Display};
 use doma_screens::protocol::{Rect, Window};
-use doma_toolkit::{Harness, Sender};
+use doma_toolkit::{Harness, Kind, Layer, Sender};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -930,4 +930,22 @@ fn after_a_restart_the_icons_of_other_apps_are_looked_for() {
         desk.before.borrow().is_empty(),
         "nonsense counts as nothing"
     );
+}
+
+#[test]
+fn nothing_covers_the_sign_that_somebody_is_watching() {
+    let mut desk = Desk::new();
+    let layer = |desk: &Desk| match &desk.app.windows()[0].kind {
+        Kind::Bar(bar) => bar.layer,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(layer(&desk), Layer::Top);
+    desk.hear(News::Sharing(vec![doma_bus::types::Shared {
+        id: "/a".into(),
+        app: "Firefox".into(),
+        sees: vec!["Notes".into()],
+    }]));
+    assert_eq!(layer(&desk), Layer::Overlay, "also over a full screen");
+    desk.hear(News::Sharing(Vec::new()));
+    assert_eq!(layer(&desk), Layer::Top);
 }

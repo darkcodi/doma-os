@@ -451,7 +451,11 @@ impl App for Bar {
         let look = Look::built_in();
         let bar = doma_toolkit::Bar {
             name: "deskbar".into(),
-            layer: Layer::Top,
+            // A window that fills the display covers the Deskbar, but never the sign that somebody is watching.
+            layer: match self.model.sharing() {
+                Some(_) => Layer::Overlay,
+                None => Layer::Top,
+            },
             sides: [true, true, false, false],
             // On demand, only a click gives it the keyboard. A question has a window of its own, which needs it.
             keyboard: if self.model.is_by_key() && self.model.question().is_none() {
