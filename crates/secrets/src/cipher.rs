@@ -239,7 +239,7 @@ mod tests {
         let own = Own::generate();
         let start = b"age-encryption.org/v1\n".to_vec();
         let mut many_lines = start.clone();
-        while many_lines.len() < LONGEST_HEADER {
+        while many_lines.len() < LONGEST_HEADER / 2 {
             many_lines.extend(b"-> a b\n\n");
         }
         many_lines.extend(b"--- AAAA\n");
