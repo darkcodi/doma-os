@@ -144,5 +144,21 @@ in
           assert machine.succeed(f"readlink -f /nix/var/nix/profiles/system-{way_back}-link").strip() == updated
           assert set(boot_menu()) == set(after)
           photo("07-tidy")
+
+      with subtest("After starting the version before, the profile still has the newer one, and Doma shows the difference"):
+          profile = amber("cat .config/doma/doma.toml")
+          # What choosing it in the boot menu does, and what the computer does by itself after a bad update.
+          machine.succeed(f"bootctl set-oneshot {boot_menu()[way_back][0]}.conf && sync")
+          restart_and_connect()
+          started()
+          assert running() == updated
+          sign_in()
+          assert amber("cat .config/doma/doma.toml") == profile
+          assert [entry["difference"]["key"] for entry in status()["pending"]] == ["services.remote-sign-in"], pending()
+          click("deskbar", id="deskbar.changes")
+          shows("tray", {"disabled": False}, id="tray.activate")
+          photo("08-side-by-side")
+          # Nobody asked for it to be built again.
+          assert set(generations()) == set(after) and running() == updated
     '';
 }
