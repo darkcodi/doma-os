@@ -162,10 +162,12 @@ impl Runner for ByCommand {
                 ..Shown::default()
             });
         };
-        let command: Vec<String> = inside
-            .map
-            .cases
-            .command
+        let cases = &inside.map.cases;
+        let command = match work.reload && !cases.reload.is_empty() {
+            true => &cases.reload,
+            false => &cases.command,
+        };
+        let command: Vec<String> = command
             .iter()
             .map(|arg| arg.replace("{case}", case))
             .collect();
@@ -719,7 +721,7 @@ impl Bench<'_> {
             reload,
         };
         let inside = Inside {
-            sandbox: sandbox.set("DOMA_BUILD", &work.build),
+            sandbox,
             map: &map,
             room: &self.room,
             cancel: &order.cancel,

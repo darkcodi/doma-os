@@ -228,6 +228,34 @@ fn the_command_on_the_map_runs_the_case() {
     assert!(!task.worktree.join("target").exists());
 }
 
+/// The usual command would compile every program that has the colors in it.
+#[test]
+fn a_color_uses_the_programs_that_are_there() {
+    let project = Project::new();
+    let map = project.owner().join("tests/map.toml");
+    let text = fs::read_to_string(&map).unwrap();
+    let reload = r#"reload = ["sh", "-c", "echo '{\"passed\":true,\"frame\":7}' # {case}"]"#;
+    write(
+        &map,
+        &text.replace("[uses]", &format!("{reload}\n\n[uses]")),
+    );
+    project.git(&["commit", "--quiet", "--all", "-m", "Load colors again"]);
+    let task = project.start("reload", Some("files.persistence"));
+    watching(&project.engine, &task, None, |events| {
+        events.until(1, State::Failed);
+        write(
+            &task.worktree.join("crates/schema/look/colors.toml"),
+            "accent = \"#ff0000\"\n",
+        );
+        let frame = events.until(2, State::Passed).frame.unwrap();
+        assert_eq!((frame.number, frame.edit), (Some(7), 2));
+        // Code needs the other one.
+        write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
+        let frame = events.until(3, State::Passed).frame.unwrap();
+        assert_eq!((frame.number, frame.edit), (Some(1), 3));
+    });
+}
+
 /// `doma test` says where the case left its files, and not which frame it saw.
 #[test]
 fn the_last_picture_of_a_case_is_its_frame() {

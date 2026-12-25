@@ -746,8 +746,7 @@ impl Stages<'_> {
         let inside = "/doma/state";
         let sandbox = (self.sandbox.clone())
             .write(state, inside)
-            .set("DOMA_STATE", inside)
-            .set("DOMA_BUILD", build_id(&prepared.identity));
+            .set("DOMA_STATE", inside);
         let outcome = self.run_case(map, case, &sandbox)?;
         let path = |path: Option<String>| {
             // What the case wrote is outside of the sandbox now.

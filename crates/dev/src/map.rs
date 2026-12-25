@@ -8,6 +8,9 @@
 //! fixtures = "tests/fixtures"
 //! # `{case}` is replaced. Ends with 0 if the case passed, and prints its result as JSON.
 //! command = ["cargo", "run", "--quiet", "--package", "doma-cli", "--", "test", "--source", ".", "--screen", "--case", "{case}"]
+//! # The same with the programs that the command above has built last, for `doma dev watch` after a change of what a
+//! # running program can load again. Compiles nothing. Without it, the first one runs.
+//! reload = ["sh", "tests/reload.sh", "{case}"]
 //!
 //! # Which programs the cases of a folder use. They run again when one of these packages is affected.
 //! # `*` is for what every case uses. A folder without a line of its own runs after every change of code.
@@ -59,6 +62,7 @@ pub(crate) struct Cases {
     pub(crate) folder: String,
     pub(crate) fixtures: String,
     pub(crate) command: Vec<String>,
+    pub(crate) reload: Vec<String>,
 }
 
 impl Default for Cases {
@@ -67,6 +71,7 @@ impl Default for Cases {
             folder: "tests/cases".into(),
             fixtures: "tests/fixtures".into(),
             command: Vec::new(),
+            reload: Vec::new(),
         }
     }
 }
