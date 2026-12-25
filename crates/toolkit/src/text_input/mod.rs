@@ -1,0 +1,35 @@
+//! Everything that is typed into: fields for text, passwords, numbers and shortcuts, texts of many lines, and texts that
+//! can only be read and copied, such as a diff.
+//!
+//! All of them share one way of editing: [`edit`] knows keys, the mouse, the clipboard and input methods, [`sheet`] knows
+//! where every letter is, [`history`] takes changes back, and [`paint`] draws the lines that show.
+
+mod area;
+mod edit;
+mod field;
+mod history;
+mod keys;
+mod note;
+mod number;
+mod paint;
+mod sheet;
+
+pub use area::{LongText, diff_view, long_text, text_area};
+pub use field::{
+    Field, FieldKind, keys_field, large_search_field, number_field, password_field, search_field,
+    text_field,
+};
+pub use note::field_note;
+pub use number::Number;
+
+use crate::{control::InputCx, geometry::Rect};
+
+/// Scrolls a text of many lines until the cursor shows. A field of one line does that when it is drawn.
+fn keep_in_view(edit: &edit::Edit, caret: Rect, rules: edit::Rules, cx: &mut InputCx) {
+    let Some(scrolled) = cx.scrolled.filter(|_| rules.lines) else {
+        return;
+    };
+    let (x, y) = (scrolled.at.x - edit.port.x, scrolled.at.y - edit.port.y);
+    // With the room around the text at its edges.
+    cx.reveal(caret.translate(x, y).inset(-cx.px(3.0)));
+}
