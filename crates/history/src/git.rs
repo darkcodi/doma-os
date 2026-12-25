@@ -193,6 +193,12 @@ impl<'a> Call<'a> {
         self
     }
 
+    /// A setting for this call only.
+    pub(crate) fn setting(mut self, setting: &str) -> Self {
+        self.command.args(["-c", setting]);
+        self
+    }
+
     /// Another index than the owner's.
     pub(crate) fn index(self, index: &Path) -> Self {
         self.env("GIT_INDEX_FILE", index)

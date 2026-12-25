@@ -209,6 +209,10 @@ fn index_line(line: &[u8]) -> Option<(Name, Id)> {
     index_entry(line).map(|(name, entry)| (name, entry.id))
 }
 
+/// Waiting for the disk after every single file takes a second for about a hundred of them. From here on, all wait
+/// together.
+const MANY: usize = 32;
+
 fn update_index<'a>(
     call: crate::git::Call<'_>,
     index: &Path,
@@ -223,9 +227,12 @@ fn update_index<'a>(
     if input.is_empty() {
         return Ok(());
     }
-    let mut call = call
-        .index(index)
-        .args(["update-index", "--add", "--remove", "--replace"]);
+    let mut call = call.index(index);
+    if store && input.iter().filter(|&&byte| byte == 0).count() > MANY {
+        // All of them in one file of Git's, so it waits for the disk only once.
+        call = call.setting("core.bigFileThreshold=1");
+    }
+    call = call.args(["update-index", "--add", "--remove", "--replace"]);
     if !store {
         call = call.arg("--info-only");
     }
@@ -383,10 +390,19 @@ impl<'a> Folder<'a> {
             (name == b"doma.toml", name.ends_with(b".toml"))
         });
         let ids: Vec<&Id> = put.iter().map(|(_, to)| &to.id).collect();
+        let many = put.len() > MANY;
+        let mut written = Vec::new();
         store.each(&ids, |at, _, content| {
             let (change, to) = put[at];
-            self.put(change, to.kind, disk, content)
+            written.push(self.write(&change.name, to.kind, content, !many)?);
+            Ok(())
         })?;
+        if many {
+            rustix::fs::syncfs(&self.aside).map_err(at_os(&self.aside_path))?;
+        }
+        for ((change, _), aside) in put.iter().zip(written) {
+            self.put(&change.name, disk, aside)?;
+        }
 
         for gone in last {
             self.remove(&gone.name, disk)?;
@@ -448,15 +464,15 @@ impl<'a> Folder<'a> {
             .insert(folder.map_or_else(|| b".".to_vec(), |f| f.bytes().to_vec()));
     }
 
-    /// Writes the new file next to nothing the owner can see, and swaps it in once it is complete.
-    fn put(
+    /// Writes a new file where the owner doesn't see it. Returns its name there. It has to be on the disk before
+    /// [`Folder::put`] swaps it in, so either this waits for that or the caller does.
+    fn write(
         &mut self,
-        change: &Move,
+        name: &Name,
         kind: Kind,
-        disk: &Disk,
         content: &mut dyn std::io::Read,
-    ) -> Result<()> {
-        let name = &change.name;
+        wait: bool,
+    ) -> Result<String> {
         let full = self.full(name);
         let aside = self.next_aside();
         let aside_path = self.aside_path.join(&aside);
@@ -480,9 +496,16 @@ impl<'a> Folder<'a> {
                 _ => old & !0o111,
             };
             rustix::fs::fchmod(&file, Mode::from_raw_mode(mode)).map_err(at_os(&aside_path))?;
-            file.sync_all().map_err(at(&full))?;
+            if wait {
+                file.sync_all().map_err(at(&full))?;
+            }
         }
+        Ok(aside)
+    }
 
+    /// Swaps in a file that has been written completely.
+    fn put(&mut self, name: &Name, disk: &Disk, aside: String) -> Result<()> {
+        let full = self.full(name);
         self.make_parents(name)?;
         let Some((parent, file)) = self.parent(name)? else {
             return Err(Error::KeepsChanging(self.path.into()));
