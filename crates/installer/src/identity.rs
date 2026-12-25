@@ -40,11 +40,15 @@ pub(crate) fn write_machine(places: &Places, computer: &str, job: &Job) -> Resul
     // systemd wants a random UUID, version 4.
     id[6] = id[6] & 0x0f | 0x40;
     id[8] = id[8] & 0x3f | 0x80;
-    root_file(
-        &etc.join("machine-id"),
-        format!("{}\n", hex::encode(id)).as_bytes(),
-        0o444,
-    )?;
+    // The second one is only for `nixos-install`, which names the first entry of the boot menu after it. With another
+    // number there, the first update wouldn't recognize that entry, and Doma would have to prove itself again.
+    for place in [&etc, &places.target.join("etc")] {
+        root_file(
+            &place.join("machine-id"),
+            format!("{}\n", hex::encode(id)).as_bytes(),
+            0o444,
+        )?;
+    }
     let ssh = etc.join("ssh");
     std::fs::create_dir_all(&ssh).map_err(at(&ssh))?;
     make_key(
