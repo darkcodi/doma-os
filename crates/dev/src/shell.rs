@@ -11,7 +11,7 @@ use crate::inspect::{Control, NewCase};
 use crate::places::make_folder;
 use crate::process::{Cancel, Deadline, wait, which};
 use crate::result::RunResult;
-use crate::sandbox::PROGRAMS;
+use crate::sandbox::{HOME, PROGRAMS};
 use crate::surroundings::{Room, Surroundings};
 use crate::task::Task;
 use crate::watch::WatchEvent;
@@ -29,6 +29,8 @@ use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
 const SOCKET: &str = "/doma/task/socket";
+/// Pictures of the last check, for programs inside. They can't change anything there.
+const PICTURES: &str = "/doma/task/pictures";
 /// Names the socket for programs inside.
 const VARIABLE: &str = "DOMA_TASK";
 /// Edits travel as files, not over the socket.
@@ -172,7 +174,7 @@ impl Engine {
     ) -> Result<ExitStatus> {
         let surroundings = Surroundings::find(&self.programs, &task.worktree, cancel)?;
         let (target, room) = self.room(task)?;
-        let place = self.places.tasks().join(&task.task).join("socket");
+        let place = self.shared(&task.task);
         make_folder(&place)?;
         let listener = listen(&place)?;
         let sandbox_room = Room {
@@ -222,6 +224,30 @@ impl Engine {
             }
             status
         })
+    }
+
+    /// What the shell of a task can read besides its worktree.
+    fn shared(&self, task: &str) -> PathBuf {
+        self.places.tasks().join(task).join("socket")
+    }
+
+    /// Runs are outside, together with those of other tasks. So the pictures of a failure are copied to where programs
+    /// inside can open them, and what they can do about it is another check.
+    fn for_inside(&self, task: &str, result: &mut RunResult) -> Result<()> {
+        let place = self.shared(task).join("pictures");
+        crate::places::remove_folder(&place)?;
+        make_folder(&place)?;
+        for (number, failure) in result.all_failures().enumerate() {
+            failure.replay = failure.replay.take().map(|_| "doma dev check".into());
+            if let Some(picture) = failure.picture.take() {
+                let name = format!("{number}.png");
+                // One that isn't there can't be shown.
+                if std::fs::copy(&picture, place.join(&name)).is_ok() {
+                    failure.picture = Some(format!("{PICTURES}/{name}"));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn serve(&self, task: &str, listener: &UnixListener, end: &Cancel) {
@@ -323,12 +349,20 @@ impl Engine {
             })
         };
         match request {
-            Request::Check { options } => json(serde_json::to_value(
-                self.check(&task, &options, report, cancel)?,
-            )),
-            Request::Commit { run, message } => json(serde_json::to_value(
-                self.commit(&task, &run, &message, report, cancel)?,
-            )),
+            Request::Check { options } => {
+                let mut result = self.check(&task, &options, report, cancel)?;
+                self.for_inside(&task.task, &mut result)?;
+                json(serde_json::to_value(result))
+            }
+            Request::Commit { run, message } => {
+                match self.commit(&task, &run, &message, report, cancel) {
+                    Err(Error::DidNotPass(mut result)) => {
+                        self.for_inside(&task.task, &mut result)?;
+                        Err(Error::DidNotPass(result))
+                    }
+                    committed => json(serde_json::to_value(committed?)),
+                }
+            }
             Request::Status => json(serde_json::to_value(self.status(&task)?)),
             Request::Inspect { id, control } => json(serde_json::to_value(self.inspect(
                 &task,
@@ -344,7 +378,24 @@ impl Engine {
             }
             // Has been answered already.
             Request::Watch => Ok(Value::Null),
-            Request::Watched => json(serde_json::to_value(self.watched(&task)?)),
+            Request::Watched => {
+                let (_, room) = self.room(&task)?;
+                let home = room.join("home");
+                // The pictures are in the home folder that both sides see, each under its own name.
+                let inside = |path: &mut Option<String>| {
+                    if let Some(path) = path
+                        && let Ok(rest) = Path::new(path).strip_prefix(&home)
+                    {
+                        *path = Path::new(HOME).join(rest).display().to_string();
+                    }
+                };
+                let mut event = self.watched(&task)?;
+                if let Some(event) = &mut event {
+                    (event.frame.iter_mut()).for_each(|frame| inside(&mut frame.picture));
+                    (event.failure.iter_mut()).for_each(|failure| inside(&mut failure.picture));
+                }
+                json(serde_json::to_value(event))
+            }
             Request::StopWatch => {
                 self.stop_watch(&task.task)?;
                 Ok(Value::Null)

@@ -109,7 +109,10 @@ fn late_results_are_thrown_away() {
     let screen = Screen::default();
     screen.let_finish(1);
     watching(&project.engine, &task, Some(&screen), |events| {
-        assert_eq!(events.until(1, State::Passed).frame.unwrap().number, 100);
+        assert_eq!(
+            events.until(1, State::Passed).frame.unwrap().number,
+            Some(100)
+        );
 
         write(
             &schema,
@@ -128,7 +131,10 @@ fn late_results_are_thrown_away() {
         let passed = events.until(3, State::Passed);
         let frame = passed.frame.clone().unwrap();
         assert!(passed.passed());
-        assert_eq!((frame.number, frame.edit, frame.stale), (300, 3, false));
+        assert_eq!(
+            (frame.number, frame.edit, frame.stale),
+            (Some(300), 3, false)
+        );
         assert_eq!(
             (Some(&frame.build), Some(&frame.run)),
             (passed.build.as_ref(), passed.run.as_ref())
@@ -147,7 +153,7 @@ fn late_results_are_thrown_away() {
         let stale = events.next();
         assert_eq!((stale.edit, stale.state), (4, State::Stale));
         let frame = stale.frame.clone().unwrap();
-        assert!(frame.stale && frame.number == 300 && !stale.passed());
+        assert!(frame.stale && frame.number == Some(300) && !stale.passed());
         assert_eq!(project.engine.watched(&task).unwrap(), Some(stale));
     });
     assert_eq!(project.engine.watched(&task).unwrap(), None);
@@ -216,10 +222,35 @@ fn the_command_on_the_map_runs_the_case() {
         assert_eq!(second.unwrap_err().code(), "busy");
         write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
         let passed = events.until(2, State::Passed);
-        assert_eq!(passed.frame.unwrap().number, 1);
+        assert_eq!(passed.frame.unwrap().number, Some(1));
     });
     // The build belongs to the worktree of the task, which is as the editor left it.
     assert!(!task.worktree.join("target").exists());
+}
+
+/// `doma test` says where the case left its files, and not which frame it saw.
+#[test]
+fn the_last_picture_of_a_case_is_its_frame() {
+    let project = Project::new();
+    let task = project.start("picture", Some("files.persistence"));
+    write(
+        &task.worktree.join("tests/run-case.sh"),
+        r#"case=~/.local/state/doma/runs/run-1/files.persistence
+mkdir -p $case/pictures
+echo picture > $case/pictures/last.png
+echo '{"passed":true,"cases":[{"case":"files.persistence","passed":true,"folder":"'$case'"}]}'
+"#,
+    );
+    watching(&project.engine, &task, None, |events| {
+        let frame = events.until(1, State::Passed).frame.unwrap();
+        assert_eq!((frame.number, frame.edit, frame.stale), (None, 1, false));
+        let picture = frame.picture.unwrap();
+        assert_eq!(fs::read_to_string(&picture).unwrap(), "picture\n");
+
+        write(&task.worktree.join("crates/schema/src/lib.rs"), "pub fn");
+        let stale = events.until(2, State::Stale).frame.unwrap();
+        assert!(stale.stale && stale.picture == Some(picture));
+    });
 }
 
 #[test]

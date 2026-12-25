@@ -289,6 +289,27 @@ fn commands_inside_are_answered_from_the_outside() {
     );
 }
 
+/// The run is outside, but whoever is inside has to see why a case failed.
+#[test]
+fn pictures_of_a_failure_can_be_opened_inside() {
+    let project = Project::new();
+    let task = project.start("pictures", None);
+    write(&task.worktree.join("tests/run-case.sh"), LEAVES_FILES);
+    write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
+    fs::copy(std::env::current_exe().unwrap(), task.worktree.join("asks")).unwrap();
+    write(
+        &task.worktree.join("request.json"),
+        r#"{"do": "check", "options": {}}"#,
+    );
+    let script = r#"./asks --exact asks_from_inside > /dev/null
+        picture=$(sed -E 's/.*"picture":"([^"]+)".*/\1/' answer.json)
+        test "$(cat "$picture")" = picture && ! touch "$picture" 2> /dev/null"#;
+    assert_eq!(in_shell(&project, &task, script, false), 0);
+    let answer = fs::read_to_string(task.worktree.join("answer.json")).unwrap();
+    let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(answer["failure"]["replay"], "doma dev check", "{answer}");
+}
+
 /// Two tasks that would break each other if they shared anything.
 #[test]
 fn two_tasks_do_not_meet() {

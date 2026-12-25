@@ -11,7 +11,7 @@ use crate::places::{Lock, make_folder, new_run_id, read_json, write_json};
 use crate::plan::{Change, plan};
 use crate::process::{Cancel, Deadline, Stream, run};
 use crate::result::{Failure, from_compiler};
-use crate::sandbox::Sandbox;
+use crate::sandbox::{HOME, Sandbox};
 use crate::surroundings::{Room, Surroundings};
 use crate::task::Task;
 use notify::{RecursiveMode, Watcher};
@@ -59,7 +59,8 @@ pub enum State {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Frame {
-    pub number: u64,
+    /// The screen counts its frames. A picture of a screen that is gone by now has no number.
+    pub number: Option<u64>,
     pub picture: Option<String>,
     pub edit: u64,
     pub build: String,
@@ -101,10 +102,20 @@ pub trait Runner: Sync {
 pub struct Inside<'a> {
     sandbox: Sandbox,
     map: &'a Map,
+    room: &'a Path,
     cancel: &'a Cancel,
 }
 
 impl Inside<'_> {
+    /// Where a file from the home folder in there is for everybody else. `None` if it isn't there any more.
+    pub fn outside(&self, path: &str) -> Option<String> {
+        let path = self
+            .room
+            .join("home")
+            .join(Path::new(path).strip_prefix(HOME).ok()?);
+        path.is_file().then(|| path.display().to_string())
+    }
+
     /// Runs a command to its end and passes on what it prints.
     pub fn run(
         &self,
@@ -173,20 +184,37 @@ impl Runner for ByCommand {
             text.push_str(line);
             text.push('\n');
         })?;
+        /// A warm screen says what it shows. `doma test` leaves a folder with the last picture of the case.
         #[derive(Deserialize, Default)]
+        #[serde(default)]
         struct Picture {
             frame: Option<u64>,
             picture: Option<String>,
+            cases: Vec<Left>,
+        }
+        #[derive(Deserialize)]
+        struct Left {
+            folder: Option<String>,
         }
         let last = out.lines().last().unwrap_or_default();
         let picture: Picture = serde_json::from_str(&out)
             .or_else(|_| serde_json::from_str(last))
             .unwrap_or_default();
-        let found = case_outcome(inside.map, case, status, &out, &err).found;
+        let left = picture.cases.into_iter().rev().find_map(|case| {
+            let folder = case.folder?;
+            Some(format!("{folder}/pictures/last.png"))
+        });
+        let mut found = case_outcome(inside.map, case, status, &out, &err).found;
+        if let Some(failure) = &mut found.failure {
+            failure.picture = failure
+                .picture
+                .take()
+                .and_then(|path| inside.outside(&path));
+        }
         Ok(Shown {
             passed: found.passed,
             frame: picture.frame,
-            picture: picture.picture,
+            picture: (picture.picture.or(left)).and_then(|path| inside.outside(&path)),
             failure: found.failure,
         })
     }
@@ -430,7 +458,9 @@ impl Engine {
         if Lock::try_take(&place.join("lock"))?.is_none() {
             let stop = place.join("control/stop");
             fs::write(&stop, "").map_err(Error::writing(&stop))?;
-            drop(Lock::take(&place.join("lock"))?);
+            let _lock = Lock::take(&place.join("lock"))?;
+            // It may have ended just before, and the next one must not stop because of this.
+            let _ = fs::remove_file(&stop);
         }
         Ok(())
     }
@@ -545,9 +575,9 @@ impl Current {
             }
             Outcome::Shown(result) => {
                 *shown = Some(self.tree.clone());
-                if let Some(number) = result.frame {
+                if result.frame.is_some() || result.picture.is_some() {
                     *frame = Some(Frame {
-                        number,
+                        number: result.frame,
                         picture: result.picture,
                         edit: self.edit,
                         build: self.build.clone(),
@@ -688,6 +718,7 @@ impl Bench<'_> {
         let inside = Inside {
             sandbox: sandbox.set("DOMA_BUILD", &work.build),
             map: &map,
+            room: &self.room,
             cancel: &order.cancel,
         };
         Ok(Outcome::Shown(self.runner.run(&work, &inside)?))
