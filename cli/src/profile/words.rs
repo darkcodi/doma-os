@@ -128,13 +128,17 @@ fn pending(pending: &Pending) -> String {
     format!("{}: {state}", said(&pending.difference))
 }
 
-/// Enough of an ID to name it again: 8 digits or more are.
-fn short(id: &str) -> &str {
+/// Enough of an ID to name it again: 8 digits or more are. The name of an opened profile has two parts.
+fn short(id: &str) -> String {
     let (start, digits) = match id.strip_prefix("sha256-") {
-        Some(digits) => ("sha256-".len(), digits),
-        None => (0, id),
+        Some(digits) => ("sha256-", digits),
+        None => ("", id),
     };
-    id.get(..start + digits.len().min(12)).unwrap_or(id)
+    let parts: Vec<&str> = digits
+        .split('+')
+        .map(|part| part.get(..12).unwrap_or(part))
+        .collect();
+    format!("{start}{}", parts.join("+"))
 }
 
 pub fn versions(versions: &[Version]) -> String {
@@ -324,6 +328,8 @@ mod tests {
         let id = format!("sha256-{}", "0123456789abcdef".repeat(4));
         assert_eq!(short(&id), "sha256-0123456789ab");
         assert_eq!(short("0123456789abcdef0123"), "0123456789ab");
+        let opened = format!("{id}+{}", "fedcba9876543210".repeat(4));
+        assert_eq!(short(&opened), "sha256-0123456789ab+fedcba987654");
         assert_eq!(short(""), "");
     }
 }

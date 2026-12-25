@@ -631,7 +631,7 @@ async fn work(args: Args) -> Result<Said> {
             Said::new(&opened, text)
         }
         Command::Try { snapshot, wait } => {
-            let snapshot = whole_id(&snapshot)?;
+            let snapshot = whole_name(&snapshot)?;
             way.run(Start::Try(&snapshot), wait).await?
         }
         Command::Use {
@@ -639,7 +639,7 @@ async fn work(args: Args) -> Result<Said> {
             mut computers,
             wait,
         } => {
-            let snapshot = whole_id(&snapshot)?;
+            let snapshot = whole_name(&snapshot)?;
             if computers.is_empty() {
                 computers.extend(way.status().await?.computer);
             }
@@ -647,7 +647,7 @@ async fn work(args: Args) -> Result<Said> {
         }
         Command::SaveAs { snapshot, folder } => {
             let path = paths::absolute(&folder)?;
-            let snapshot = whole_id(&snapshot)?;
+            let snapshot = whole_name(&snapshot)?;
             let target = path.to_string_lossy();
             service.save_as(&snapshot, &target).await?;
             let text = format!("Saved in {target}.");
@@ -836,25 +836,21 @@ pub fn read_json<T: serde::de::DeserializeOwned>(file: &Path, what: &str) -> Res
 
 /// The ID of a snapshot from its first digits, 8 or more.
 fn whole_id(given: &str) -> Result<String> {
+    id_in(&paths::state()?.join("snapshots"), given)
+}
+
+fn id_in(store: &Path, given: &str) -> Result<String> {
     let digits = given.strip_prefix("sha256-").unwrap_or(given);
-    // Behind a plus comes what was beside a profile that somebody opened. It is a part of the name.
-    let parts: Vec<&str> = digits.split('+').collect();
-    let hex = |part: &&str| part.bytes().all(|b| b.is_ascii_hexdigit());
-    let is_id = parts.len() <= 2 && parts.iter().all(hex);
-    if is_id && parts.iter().all(|part| part.len() == 64) {
-        return Ok(format!("sha256-{digits}"));
-    }
-    if !is_id || parts[0].len() < 8 || parts.iter().any(|part| part.len() > 64) {
+    if !(8..=64).contains(&digits.len()) || !is_hex(digits) {
         return Err(Error::not_found(format!(
             "\"{given}\" isn't the ID of a snapshot. Give at least 8 of its digits."
         )));
     }
     let start = format!("sha256-{digits}");
-    let folder = paths::state()?.join("snapshots");
-    let names = std::fs::read_dir(&folder).into_iter().flatten().flatten();
-    let names = names.filter_map(|entry| entry.file_name().into_string().ok());
-    let found: Vec<String> = names.filter(|name| name.starts_with(&start)).collect();
-    match found.as_slice() {
+    if digits.len() == 64 {
+        return Ok(start);
+    }
+    match names_in(store, &start).as_slice() {
         [one] => Ok(one.clone()),
         [] => Err(Error::not_found(format!("There is no snapshot {given}."))),
         several => Err(Error::new(
@@ -867,20 +863,96 @@ fn whole_id(given: &str) -> Result<String> {
     }
 }
 
+/// The name of an opened profile: its ID, a plus, and what stands for the files that came along. Of both, the first
+/// digits are enough. Without the second part, it has to be clear which files are meant, because the ID doesn't say.
+fn whole_name(given: &str) -> Result<String> {
+    name_in(&paths::state()?.join("snapshots"), given)
+}
+
+fn name_in(store: &Path, given: &str) -> Result<String> {
+    let (id, beside) = match given.split_once('+') {
+        Some((id, beside)) => (id, Some(beside)),
+        None => (given, None),
+    };
+    let id = id_in(store, id)?;
+    let digits = beside.unwrap_or_default();
+    if !is_hex(digits) || digits.len() > 64 || (beside.is_some() && digits.len() < 8) {
+        return Err(Error::not_found(format!(
+            "\"{given}\" isn't the name of an opened profile. Give at least 8 digits behind the plus."
+        )));
+    }
+    if digits.len() == 64 {
+        return Ok(format!("{id}+{digits}"));
+    }
+    let mut found = names_in(&store.join(".along").join(&id), digits);
+    // Next to them is a note about which one came last.
+    found.retain(|name| name.len() == 64 && is_hex(name));
+    match (found.as_slice(), beside) {
+        ([one], _) => Ok(format!("{id}+{one}")),
+        // The service knows whether there is such a snapshot at all.
+        ([], None) => Ok(id),
+        ([], Some(_)) => Err(Error::not_found(format!(
+            "There is no opened profile {given}. Open its source again."
+        ))),
+        (_, _) => Err(Error::new(
+            "ambiguous",
+            format!(
+                "{given} was opened more than once, from other places or with other files. Use the whole name that \
+                 \"doma profile open\" gave you."
+            ),
+        )),
+    }
+}
+
+fn is_hex(digits: &str) -> bool {
+    digits.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn names_in(folder: &Path, start: &str) -> Vec<String> {
+    let names = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let names = names.filter_map(|entry| entry.file_name().into_string().ok());
+    names.filter(|name| name.starts_with(start)).collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::whole_id;
+    use super::{id_in, name_in};
+    use std::path::Path;
 
     #[test]
     fn the_name_of_an_opened_profile_has_two_parts() {
         let (id, beside) = ("a1".repeat(32), "0c".repeat(32));
+        let nowhere = Path::new("/nowhere");
         for name in [id.clone(), format!("{id}+{beside}")] {
             let whole = format!("sha256-{name}");
-            assert_eq!(whole_id(&whole).unwrap(), whole);
-            assert_eq!(whole_id(&name).unwrap(), whole);
+            assert_eq!(name_in(nowhere, &whole).unwrap(), whole);
+            assert_eq!(name_in(nowhere, &name).unwrap(), whole);
         }
         for wrong in ["a1", "sha256-", "../a1a1a1a1", "a1a1a1a1+b2+c3"] {
-            assert_eq!(whole_id(wrong).unwrap_err().code, "not-found", "{wrong}");
+            assert_eq!(id_in(nowhere, wrong).unwrap_err().code, "not-found");
+            assert_eq!(name_in(nowhere, wrong).unwrap_err().code, "not-found");
         }
+    }
+
+    #[test]
+    fn a_short_name_never_leads_to_files_that_nobody_chose() {
+        let store = tempfile::tempdir().unwrap();
+        let id = format!("sha256-{}", "a1".repeat(32));
+        let (first, second) = ("0c".repeat(32), "0d".repeat(32));
+        let open = |beside: &str| {
+            std::fs::create_dir_all(store.path().join(".along").join(&id).join(beside)).unwrap();
+        };
+        std::fs::create_dir(store.path().join(&id)).unwrap();
+        open(&first);
+        std::fs::write(store.path().join(".along").join(&id).join("latest"), "").unwrap();
+        let name = |given: &str| name_in(store.path(), given);
+        assert_eq!(name("a1a1a1a1").unwrap(), format!("{id}+{first}"));
+
+        open(&second);
+        assert_eq!(name("a1a1a1a1").unwrap_err().code, "ambiguous");
+        assert_eq!(name(&id).unwrap_err().code, "ambiguous");
+        let short = "sha256-a1a1a1a1a1a1+0c0c0c0c0c0c";
+        assert_eq!(name(short).unwrap(), format!("{id}+{first}"));
+        assert_eq!(name("a1a1a1a1+0e0e0e0e").unwrap_err().code, "not-found");
     }
 }
