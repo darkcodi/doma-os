@@ -1,0 +1,610 @@
+//! What the bus calls. Each of these gathers what the module behind it needs to know about this computer, and runs it
+//! apart from the bus, as a job if it can take long.
+
+use super::drives::Look;
+use super::file_versions as versions_of_files;
+use super::open::{Opener, describe};
+use super::share::Reviewed;
+use super::{Here, Work, git_host, secrets};
+use crate::caller::Caller;
+use crate::jobs::{Handle, Order};
+use crate::places::{self, set_local};
+use crate::service::{Loaded, News, Now, Service};
+use crate::{Failure, Result};
+use doma_bus::types::{
+    Access, Asking, Drive, GitState, Opened, Repository, ShareRequest, ShareReview, Sources,
+    Version,
+};
+use doma_history::{KeyHolder, NoKey};
+use doma_profile::{Change, Profile, Setup, is_official_build};
+use doma_snapshot::{Build, Computer, Options, Snapshot, Source, resolve_with};
+use serde_json::{Value, json};
+use std::os::fd::OwnedFd;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// More than anybody looks at side by side.
+const MOST_REVIEWS: usize = 8;
+
+/// What these calls remember in between.
+#[derive(Default)]
+pub struct Others {
+    opener: Opener,
+    /// The newest last. Gone with the service: whoever shared nothing by then looks once more.
+    reviews: Mutex<Vec<(String, Arc<Reviewed>)>>,
+}
+
+fn hold<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Work for Handle {
+    fn say(&self, text: &str, percent: Option<u8>) {
+        Handle::say(self, text, percent);
+    }
+    fn is_cancelled(&self) -> bool {
+        self.stop.is_set()
+    }
+}
+
+/// This computer, whether it has a profile already or not.
+struct Own {
+    setup: Setup,
+    computer: String,
+    computers: Vec<String>,
+    ssh_key: Option<PathBuf>,
+    /// `None`: there is no profile yet.
+    profile: Option<Profile>,
+}
+
+impl Own {
+    fn of(service: &Service) -> Result<Own> {
+        let key = places::git_key(&service.places);
+        // Without one, Git still reaches everything that is open to strangers.
+        let ssh_key = key.exists().then_some(key);
+        match service.now() {
+            Now::Nothing => Ok(Own {
+                setup: nothing()?,
+                computer: crate::service::this_computer(&service.places),
+                computers: Vec::new(),
+                ssh_key,
+                profile: None,
+            }),
+            _ => Ok(Own::from(service, &*service.loaded()?)),
+        }
+    }
+
+    fn from(service: &Service, loaded: &Loaded) -> Own {
+        let key = places::git_key(&service.places);
+        Own {
+            setup: loaded.setup.clone(),
+            computer: loaded.computer.clone(),
+            computers: loaded.profile.computers(),
+            ssh_key: key.exists().then_some(key),
+            profile: Some(loaded.profile.clone()),
+        }
+    }
+
+    fn here<'a>(&'a self, service: &'a Service) -> Here<'a> {
+        Here {
+            places: &service.places,
+            setup: &self.setup,
+            computer: &self.computer,
+            computers: &self.computers,
+            ssh_key: self.ssh_key.as_deref(),
+            profile: self.profile.as_ref(),
+        }
+    }
+}
+
+/// The setup of a computer without a profile, to compare the first one with.
+fn nothing() -> Result<Setup> {
+    let nothing = json!({"schema": doma_profile::SCHEMA, "name": "", "build": ""});
+    Ok(serde_json::from_value(nothing)?)
+}
+
+/// Runs something that needs to know this computer.
+async fn with_own<T: Send + 'static>(
+    service: &Arc<Service>,
+    work: impl FnOnce(&Arc<Service>, Here) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let work = move |service: &Arc<Service>| {
+        let own = Own::of(service)?;
+        work(service, own.here(service))
+    };
+    service.apart(work).await
+}
+
+/// Runs something that changes files of the repository besides the setup, and lets the tray know.
+async fn changing<T: Send + 'static>(
+    service: &Arc<Service>,
+    work: impl FnOnce(Here) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let work = move |service: &Arc<Service>| {
+        let writer = service.write()?;
+        let own = Own::of(service)?;
+        if own.profile.is_none() {
+            return Err(Failure::no_profile());
+        }
+        let done = work(own.here(service));
+        drop(writer);
+        service.tell(News::Status);
+        done
+    };
+    service.apart(work).await
+}
+
+// Somebody else's desktop.
+
+pub async fn open(service: &Arc<Service>, source: &str, computer: &str) -> Result<Opened> {
+    read(service, source, computer, None).await
+}
+
+/// Like [`open`], with another Doma build. An empty source is the owner's own profile.
+pub async fn open_on(
+    service: &Arc<Service>,
+    source: &str,
+    computer: &str,
+    build: &str,
+) -> Result<Opened> {
+    let build = build.trim();
+    if build.is_empty() {
+        return Err(Failure::refused(
+            "Name a Doma build: a release such as 1.0, the address of a fork, or a folder on this computer.",
+        ));
+    }
+    read(service, source, computer, Some(build.to_owned())).await
+}
+
+async fn read(
+    service: &Arc<Service>,
+    source: &str,
+    computer: &str,
+    build: Option<String>,
+) -> Result<Opened> {
+    let (source, computer) = (source.trim().to_owned(), computer.trim().to_owned());
+    with_own(service, move |service, here| {
+        let own = source.is_empty();
+        let source = match own {
+            true => here.places.profile.display().to_string(),
+            false => source,
+        };
+        let computer = match computer.is_empty() {
+            // Of the owner's own computers, it is about this one.
+            true if own && !here.computers.is_empty() => Some(here.computer),
+            true => None,
+            false => Some(computer.as_str()),
+        };
+        let build = match &build {
+            Some(build) if build.starts_with("~/") => {
+                Some(here.places.at_home(build).display().to_string())
+            }
+            build => build.clone(),
+        };
+        service
+            .others
+            .opener
+            .open(here, &source, computer, build.as_deref())
+    })
+    .await
+}
+
+pub async fn save_as(service: &Arc<Service>, snapshot: &str, folder: &str) -> Result<()> {
+    let (snapshot, folder) = (snapshot.to_owned(), folder.to_owned());
+    with_own(service, move |_, here| {
+        let snapshot = Snapshot::open(&here.places.snapshots(), &snapshot)?;
+        super::save_as::save_as(here, &snapshot, &folder).map(drop)
+    })
+    .await
+}
+
+/// Which build and which version of the profile are running.
+pub async fn sources(service: &Arc<Service>) -> Result<Sources> {
+    service.apart(running).await
+}
+
+fn running(service: &Arc<Service>) -> Result<Sources> {
+    let places = &service.places;
+    let recorded = |name: &str| std::fs::read(places.recorded(name)).ok();
+    let setup = recorded("setup.json").and_then(|text| serde_json::from_slice::<Setup>(&text).ok());
+    let manifest = recorded("snapshot.json")
+        .and_then(|text| serde_json::from_slice::<doma_snapshot::Manifest>(&text).ok());
+    let named = setup
+        .map(|setup| setup.build)
+        .or_else(|| places.about().build);
+    let (build, revision) = match manifest.map(|manifest| manifest.build) {
+        Some(Build::Release { version }) => (Some(version), None),
+        Some(Build::Repository { url, commit }) => (named.or(Some(url)), Some(commit)),
+        Some(Build::Folder) => (Some("A folder on this computer".into()), None),
+        None => (named, None),
+    };
+    let build = match build {
+        Some(build) => build,
+        None => service.setup()?.build,
+    };
+    let profile = match service.visiting()? {
+        Some(version) => Some(version),
+        None if places.profile.join(".git").exists() => {
+            let versions = service.repository()?.versions(0)?;
+            versions.into_iter().find(|version| version.current)
+        }
+        None => None,
+    };
+    Ok(Sources {
+        official_build: is_official_build(&build),
+        build,
+        build_revision: revision,
+        profile,
+    })
+}
+
+/// **Use on This Machine**, for the named computers. The owner has seen the review.
+pub async fn use_here(
+    service: &Arc<Service>,
+    caller: &Caller,
+    snapshot: &str,
+    computers: Vec<String>,
+) -> Result<String> {
+    let id = snapshot.to_owned();
+    let (title, differences) = with_own(service, move |_, here| {
+        let snapshot = Snapshot::open(&here.places.snapshots(), &id)?;
+        let opened = describe(here, &snapshot)?;
+        Ok((opened.name, opened.differences))
+    })
+    .await?;
+    let wants = format!("use \"{title}\" on this computer, in place of your own setup");
+    caller.confirm(&service.places, &wants, differences).await?;
+
+    let order = Order::new("use", format!("Taking over {title}"))
+        .about(format!("{snapshot} {}", computers.join(" ")));
+    let (service, snapshot) = (Arc::clone(service), snapshot.to_owned());
+    Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
+        let work = handle.clone();
+        service
+            .apart(move |service| take_over(service, &snapshot, &computers, &work))
+            .await
+    }))
+}
+
+fn take_over(
+    service: &Arc<Service>,
+    id: &str,
+    computers: &[String],
+    work: &dyn Work,
+) -> Result<Value> {
+    let places = &service.places;
+    let snapshot = Snapshot::open(&places.snapshots(), id)?;
+    let folder = match snapshot.manifest()?.build {
+        Build::Folder => {
+            let folder = service.others.opener.build_folder(id);
+            let folder = folder.ok_or_else(|| {
+                Failure::not_found(
+                    "Doma no longer knows in which folder this build is. Open the profile with it again.",
+                )
+            })?;
+            Some(folder)
+        }
+        _ => None,
+    };
+    let writer = service.write()?;
+    let is_first = matches!(service.now(), Now::Nothing);
+    if is_first {
+        // What a new profile keeps is there from the start, and the author's setup comes on top.
+        Profile::create(&places.profile, &snapshot.setup.name, &snapshot.setup.build)?;
+        writer.reload();
+    }
+    let loaded = writer.loaded()?;
+    let own = Own::from(service, &loaded);
+    let mut profile = loaded.profile.clone();
+    let before = local_build(places);
+    let used =
+        super::use_here::use_here(own.here(service), &mut profile, &snapshot, computers, work)?;
+    set_local(places, "build", folder.as_deref())?;
+
+    // What was reviewed is what gets used (docs/SECURITY.md, rule 6).
+    let for_this_one = computers.is_empty() || computers.contains(&own.computer);
+    let mut now = None;
+    if for_this_one {
+        let same = present(service, &profile, &own).and_then(|present| {
+            super::use_here::same_desktop(&snapshot, &present)?;
+            Ok(present.id)
+        });
+        match same {
+            Ok(id) => now = Some(id),
+            Err(failure) => {
+                used.take_back(&places.profile)?;
+                set_local(places, "build", before.as_deref())?;
+                writer.reload();
+                return Err(failure);
+            }
+        }
+    }
+    writer.reload();
+    drop(writer);
+    let mut result = serde_json::to_value(&used)?;
+    result["snapshot"] = now.into();
+    Ok(result)
+}
+
+/// A Doma build in a folder on this computer, which no profile can name.
+pub fn local_build(places: &crate::places::Places) -> Option<String> {
+    let text = std::fs::read_to_string(places.local()).unwrap_or_default();
+    let local: toml::Table = toml::from_str(&text).ok()?;
+    Some(local.get("build")?.as_str()?.to_owned())
+}
+
+/// Freezes the profile as it is on the disk, for this computer.
+fn present(service: &Service, profile: &Profile, own: &Own) -> Result<Snapshot> {
+    let source = Source::Folder {
+        path: service.places.profile.clone(),
+        entry: None,
+    };
+    let build = local_build(&service.places);
+    let options = Options {
+        computer: match profile.computers().contains(&own.computer) {
+            true => Computer::Named(&own.computer),
+            false => Computer::Common,
+        },
+        build: build.as_deref(),
+        ssh_key: own.ssh_key.as_deref(),
+        ..Options::default()
+    };
+    Ok(resolve_with(
+        &source,
+        &service.places.snapshots(),
+        &options,
+    )?)
+}
+
+// Sharing.
+
+pub async fn review_share(
+    service: &Arc<Service>,
+    request: ShareRequest,
+    passphrase: Option<OwnedFd>,
+) -> Result<ShareReview> {
+    with_own(service, move |service, here| {
+        if matches!(service.now(), Now::Nothing) {
+            return Err(Failure::no_profile());
+        }
+        let passphrase = passphrase.map(secrets::read).transpose()?;
+        let (shown, reviewed) = super::share::review(here, &request, passphrase)?;
+        let mut reviews = hold(&service.others.reviews);
+        reviews.retain(|(id, _)| *id != shown.id);
+        if reviews.len() == MOST_REVIEWS {
+            reviews.remove(0);
+        }
+        reviews.push((shown.id.clone(), Arc::new(reviewed)));
+        Ok(shown)
+    })
+    .await
+}
+
+/// Sends exactly what the review with this ID listed.
+pub async fn share(service: &Arc<Service>, caller: &Caller, review: &str) -> Result<String> {
+    let reviewed = {
+        let reviews = hold(&service.others.reviews);
+        let found = reviews.iter().find(|(id, _)| id == review);
+        found
+            .map(|(_, reviewed)| Arc::clone(reviewed))
+            .ok_or_else(|| {
+                Failure::not_found(
+                    "Doma doesn't know this review any more. Look at what goes along once more.",
+                )
+            })?
+    };
+    let files = reviewed.review().files.len() + reviewed.review().other_files.len();
+    let wants = format!("share your setup and {files} files");
+    caller.confirm(&service.places, &wants, Vec::new()).await?;
+
+    let order = Order::new("share", "Sharing your setup").about(review);
+    let (service, review) = (Arc::clone(service), review.to_owned());
+    Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
+        let work = handle.clone();
+        let result = with_own(&service, move |service, here| {
+            let result = reviewed.hand_over(here, &work)?;
+            if reviewed.form() == doma_snapshot::share::Form::Git {
+                git_host::note_shared(&service.places, now())?;
+            }
+            Ok(result)
+        });
+        let result = result.await?;
+        // It may hold a passphrase, and nobody needs that any longer.
+        hold(&service.others.reviews).retain(|(id, _)| *id != review);
+        Ok(result)
+    }))
+}
+
+pub async fn drives(service: &Arc<Service>) -> Result<Vec<Drive>> {
+    service.apart(|_| Ok(Look::default().drives())).await
+}
+
+fn now() -> String {
+    let now = jiff::ZonedDateTime::now();
+    // Without the name of the time zone, which RFC 3339 doesn't have.
+    now.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
+}
+
+// Secrets.
+
+pub async fn access(service: &Arc<Service>) -> Result<Access> {
+    let access = with_own(service, |service, here| {
+        if matches!(service.now(), Now::Nothing) {
+            return Ok(Access::NotSetUp);
+        }
+        secrets::access(here)
+    });
+    match access.await? {
+        // A new computer shows its code as soon as somebody looks.
+        Access::NotAllowed => {
+            changing(service, |here| {
+                secrets::ask_if_new(here)?;
+                secrets::access(here)
+            })
+            .await
+        }
+        known => Ok(known),
+    }
+}
+
+pub async fn asking(service: &Arc<Service>) -> Result<Vec<Asking>> {
+    with_own(service, |service, here| match service.now() {
+        Now::Nothing => Ok(Vec::new()),
+        _ => secrets::asking(here),
+    })
+    .await
+}
+
+pub async fn allow(service: &Arc<Service>, computer: &str, code: &str) -> Result<()> {
+    let (computer, code) = (computer.to_owned(), code.to_owned());
+    changing(service, move |here| {
+        secrets::allow(here, &computer, &code).map(drop)
+    })
+    .await
+}
+
+pub async fn decline(service: &Arc<Service>, computer: &str, code: &str) -> Result<()> {
+    let (computer, code) = (computer.to_owned(), code.to_owned());
+    changing(service, move |here| {
+        secrets::decline(here, &computer, &code).map(drop)
+    })
+    .await
+}
+
+pub async fn set_recovery_key(service: &Arc<Service>, words: OwnedFd) -> Result<()> {
+    let words = service.apart(move |_| secrets::read(words)).await?;
+    changing(service, move |here| {
+        secrets::set_recovery_key(here, &words).map(drop)
+    })
+    .await
+}
+
+pub async fn recover(service: &Arc<Service>, words: OwnedFd) -> Result<()> {
+    let words = service.apart(move |_| secrets::read(words)).await?;
+    changing(service, move |here| {
+        secrets::recover(here, &words)?;
+        let differ = secrets::open_files(here)?;
+        if !differ.is_empty() {
+            tracing::info!(
+                "Other files stay in place of encrypted ones: {}",
+                differ.join(", ")
+            );
+        }
+        Ok(())
+    })
+    .await
+}
+
+pub async fn set_secret(service: &Arc<Service>, name: &str, value: OwnedFd) -> Result<()> {
+    let name = name.to_owned();
+    // Whoever sends it may take their time. Nobody else has to wait for that.
+    let value = service.apart(move |_| secrets::read(value)).await?;
+    changing(service, move |here| {
+        secrets::set_secret(here, &name, &value).map(drop)
+    })
+    .await
+}
+
+// The Git host.
+
+pub async fn check_repository(service: &Arc<Service>, address: &str) -> Result<Repository> {
+    let address = address.to_owned();
+    with_own(service, move |_, here| git_host::check(here, &address)).await
+}
+
+pub async fn git_key(service: &Arc<Service>) -> Result<String> {
+    with_own(service, |_, here| Ok(git_host::key(here)?.public)).await
+}
+
+pub async fn git_state(service: &Arc<Service>) -> Result<GitState> {
+    service
+        .apart(|service| Ok(git_host::state(&service.places)))
+        .await
+}
+
+pub async fn choose_git_key(service: &Arc<Service>, path: &str) -> Result<()> {
+    let path = path.to_owned();
+    service
+        .apart(move |service| git_host::choose_key(&service.places, &path))
+        .await
+}
+
+// Earlier versions of a file.
+
+pub async fn file_versions(service: &Arc<Service>, path: &str) -> Result<Vec<Version>> {
+    let path = path.to_owned();
+    service
+        .apart(move |service| versions_of_files::list(&*service.repository()?, &path))
+        .await
+}
+
+pub async fn bring_back(service: &Arc<Service>, path: &str, version: &str) -> Result<String> {
+    let (path, version) = (path.to_owned(), version.to_owned());
+    with_own(service, move |service, here| {
+        versions_of_files::bring_back(here, &*service.repository()?, &path, &version)
+    })
+    .await
+}
+
+// What a change of the profile means for everything else that is stored.
+
+/// Called with the writer in hand, after the profile was saved: secrets follow the names of computers and networks.
+pub fn profile_changed(
+    writer: &crate::service::Writer<'_>,
+    before: &Loaded,
+    after: &Loaded,
+    changes: &[Change],
+) {
+    let own = Own::from(writer.service, after);
+    let here = own.here(writer.service);
+    // The change itself is done. What is left over here does no harm, and the next change takes it along.
+    if let Err(failure) = secrets::follow(here, &before.setup, changes) {
+        tracing::warn!("The secrets didn't follow a change of the profile: {failure}");
+    }
+}
+
+/// Whoever can look into secrets, for comparing the encrypted files of two computers in **Get changes**.
+pub fn key_holder(service: &Service) -> Box<dyn KeyHolder + Send + Sync> {
+    match Own::of(service) {
+        Ok(own) => secrets::key_holder(own.here(service)),
+        Err(_) => Box::new(NoKey),
+    }
+}
+
+/// Encrypts included files whose content differs from the copy in the repository, before a commit or a comparison.
+pub fn encrypt_files(writer: &crate::service::Writer<'_>, loaded: &Loaded) -> Result<()> {
+    let own = Own::from(writer.service, loaded);
+    secrets::encrypt_files(own.here(writer.service))
+}
+
+fn not_yet<T>() -> Result<T> {
+    Err(Failure::unavailable("This part of Doma isn't ready yet."))
+}
+
+pub async fn try_app(_: &Arc<Service>, _: &str) -> Result<String> {
+    not_yet()
+}
+pub async fn updates(_: &Arc<Service>) -> Result<doma_bus::types::Updates> {
+    not_yet()
+}
+pub async fn look_for_updates(_: &Arc<Service>) -> Result<String> {
+    not_yet()
+}
+pub async fn update(_: &Arc<Service>) -> Result<String> {
+    not_yet()
+}
+pub async fn try_desktop(_: &Arc<Service>, _: &str) -> Result<String> {
+    not_yet()
+}
+pub async fn preview_files(_: &Arc<Service>, _: &str) -> Result<Vec<doma_bus::types::SharedFile>> {
+    not_yet()
+}
+pub async fn take_files(_: &Arc<Service>, _: &str, _: Vec<String>) -> Result<Vec<String>> {
+    not_yet()
+}
+pub async fn preview_setup(_: &Arc<Service>, _: &str) -> Result<String> {
+    not_yet()
+}
+pub async fn end_preview(_: &Arc<Service>, _: &str) -> Result<()> {
+    not_yet()
+}
