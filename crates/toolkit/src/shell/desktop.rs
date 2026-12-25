@@ -185,7 +185,7 @@ impl Shell {
                         Refusal::new(code::UNSUPPORTED, format!("{name} doesn't know this line."));
                     self.answer(request, Err::<(), _>(refusal));
                 }
-                None => self.host.from_desktop(&line),
+                None => self.host.hear(&line),
             },
         }
     }

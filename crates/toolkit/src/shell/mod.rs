@@ -434,7 +434,7 @@ impl Shell {
         let Some(file) = self.state_file.clone() else {
             return;
         };
-        if let Some(state) = self.host.to_save() {
+        if let Some(state) = self.host.unsaved() {
             let turn = SAVES.next();
             std::thread::spawn(move || {
                 if let Err(error) = SAVES.write(turn, &file, &state) {

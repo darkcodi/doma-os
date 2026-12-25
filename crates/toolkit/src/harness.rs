@@ -697,14 +697,14 @@ impl<A: App> Harness<A> {
 
     /// A line from the compositor, for parts of the desktop.
     pub fn from_desktop(&mut self, line: &ToProgram) {
-        self.host.from_desktop(line);
+        self.host.hear(line);
         self.settle();
     }
 
     /// Gives the control with the keyboard what an input method writes: [`Input::Preedit`] and [`Input::Commit`].
     pub fn write(&mut self, input: &Input) {
         if let Some(id) = self.active {
-            self.host.to_focus(id, input);
+            self.host.tell_focused(id, input);
             self.settle();
         }
     }

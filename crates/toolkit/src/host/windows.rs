@@ -41,7 +41,7 @@ impl Others {
 
 impl Host {
     /// A line from the compositor.
-    pub fn from_desktop(&mut self, line: &ToProgram) {
+    pub fn hear(&mut self, line: &ToProgram) {
         if self.others.hear(line) {
             self.refill_menu();
             // An app that never asked isn't woken for windows it knows nothing about.
@@ -65,7 +65,7 @@ impl Host {
     }
 
     /// The app says something to the compositor.
-    pub(super) fn to_desktop(&mut self, line: Box<ToCompositor>) {
+    pub(super) fn say(&mut self, line: Box<ToCompositor>) {
         if let ToCompositor::Watch { what } = &*line
             && what.contains(&Topic::Windows)
         {

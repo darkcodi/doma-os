@@ -697,7 +697,7 @@ impl Host {
 
     /// Gives other input to the control with the keyboard, such as text from an input method.
     #[cfg_attr(not(feature = "shell"), allow(dead_code))]
-    pub fn to_focus(&mut self, id: WinId, input: &Input) -> bool {
+    pub fn tell_focused(&mut self, id: WinId, input: &Input) -> bool {
         self.at(id)
             .and_then(|win| Some((win, self.wins[win].element(self.wins[win].focus?)?)))
             .is_some_and(|(win, element)| self.dispatch_one(win, element, input))
@@ -804,7 +804,7 @@ impl Host {
         }
         let Some(win) = self.at(id) else { return };
         if press.key == Key::Modifier {
-            self.to_focus(id, &Input::Key(press.clone()));
+            self.tell_focused(id, &Input::Key(press.clone()));
             return;
         }
         // The control with the keyboard first, then whatever is around it.
@@ -850,14 +850,14 @@ impl Host {
             }
             Key::Return if press.mods.is_none() && !press.repeat => {
                 if self.use_first(win, |view| view.is_default)
-                    || self.to_focus(id, &Input::Unused(press.clone()))
+                    || self.tell_focused(id, &Input::Unused(press.clone()))
                 {
                     return;
                 }
             }
             Key::Escape if press.mods.is_none() && !press.repeat => {
                 if !self.use_first(win, |view| view.is_cancel)
-                    && !self.to_focus(id, &Input::Unused(press.clone()))
+                    && !self.tell_focused(id, &Input::Unused(press.clone()))
                 {
                     self.tell(win, "", "", What::Cancel);
                 }

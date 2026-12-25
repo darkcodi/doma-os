@@ -322,7 +322,11 @@ impl Shell {
         layer.set_anchor(anchor);
         let display = self.host.display_of(win);
         let margin = |side: usize| {
-            let along = if side % 2 == 0 { display.1 } else { display.0 };
+            let along = if side.is_multiple_of(2) {
+                display.1
+            } else {
+                display.0
+            };
             let own = match bar.margins[side] {
                 Len::Auto => 0.0,
                 Len::Px(px) => px,

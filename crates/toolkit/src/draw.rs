@@ -131,10 +131,7 @@ pub fn difference(from: &[Drawn], to: &[Drawn]) -> Region {
         // One that is drawn earlier than before can now be behind something.
         let moved = furthest.is_some_and(|furthest| at < furthest);
         furthest = furthest.max(Some(at));
-        if moved {
-            region.add(old.bounds());
-            region.add(new.bounds());
-        } else if old.clip != new.clip {
+        if moved || old.clip != new.clip {
             region.add(old.bounds());
             region.add(new.bounds());
         } else if old.ops != new.ops {

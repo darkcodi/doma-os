@@ -220,7 +220,7 @@ impl Dispatch<ZwpTextInputV3, ()> for Shell {
                 );
                 if let Some((id, _)) = method.field {
                     for input in &input {
-                        shell.host.to_focus(id, input);
+                        shell.host.tell_focused(id, input);
                     }
                 }
             }

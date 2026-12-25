@@ -127,7 +127,7 @@ impl Painter {
                     resources: &mut self.resources,
                 };
                 self.letters
-                    .draw(text, *at, *ink, tones, bounds, canvas, &mut pen);
+                    .draw(text, *at, (*ink, tones), bounds, canvas, &mut pen);
             }
             Op::Outline { .. } => {
                 // Only the corners are round. Everything between them is copied.

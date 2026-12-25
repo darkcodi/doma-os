@@ -532,7 +532,7 @@ impl Host {
                         self.requests.push(Request::Window(id, action));
                     }
                 }
-                Wanted::Desktop(line) => self.to_desktop(line),
+                Wanted::Desktop(line) => self.say(line),
                 Wanted::Quit => self.quit(),
             }
         }
@@ -772,7 +772,7 @@ impl Host {
     }
 
     /// What has to be written, if anything is different from last time.
-    pub fn to_save(&mut self) -> Option<Value> {
+    pub fn unsaved(&mut self) -> Option<Value> {
         let saved = self.saved();
         (saved != self.last_saved).then(|| {
             self.last_saved = saved.clone();
