@@ -348,7 +348,12 @@ impl Profile {
     /// TOML files next to those of the profile that nobody imports, which may be a typo. `origin.toml` says where a copy
     /// of somebody else's profile came from.
     fn unused_files(&self) -> BTreeSet<String> {
-        let used: HashSet<&str> = self.files.iter().map(|f| f.path.as_str()).collect();
+        let real = |path: &str| match resolve(&self.root, "", path) {
+            Ok(Target::File(real)) => real,
+            _ => path.to_owned(),
+        };
+        // An import can name a link. Then the profile needs the link as well as the file it leads to.
+        let used: HashSet<String> = self.files.iter().map(|f| real(&f.path)).collect();
         let folders: BTreeSet<&str> = self.files.iter().map(|f| folder_of(&f.path)).collect();
         let mut unused = BTreeSet::new();
         for folder in folders {
@@ -359,8 +364,8 @@ impl Profile {
                     format!("{folder}/{name}")
                 };
                 let is_file = || fs::metadata(self.root.join(&path)).is_ok_and(|m| m.is_file());
-                let ours = used.contains(path.as_str()) || path == "origin.toml";
-                if path.ends_with(".toml") && !ours && is_file() {
+                let is_ours = || path == "origin.toml" || used.contains(&real(&path));
+                if path.ends_with(".toml") && is_file() && !is_ours() {
                     unused.insert(path);
                 }
             }

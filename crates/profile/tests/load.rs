@@ -2205,6 +2205,22 @@ mod notices {
         assert_eq!(notices(&folder, Some("desktop")), [unused, bare]);
         assert_eq!(notices(&folder, Some("thinkpad")), [unused, bare, not_here]);
     }
+
+    /// Whoever follows the notice deletes the file.
+    #[test]
+    fn a_link_that_is_imported_is_in_use() {
+        let folder = Folder::new(&[
+            ("doma.toml", &format!("imports = [\"s.toml\"]\n{TOP}")),
+            ("parts/real.toml", "[services]\nprinting = true\n"),
+            ("parts/other.toml", ""),
+        ]);
+        folder.link("s.toml", "parts/real.toml");
+        assert!(folder.setup(None).services["printing"]);
+        assert_eq!(
+            notices(&folder, None),
+            ["parts/other.toml isn't imported by any file."]
+        );
+    }
 }
 
 mod anything_at_all {
