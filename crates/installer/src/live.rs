@@ -26,8 +26,27 @@ pub fn fill(places: &Places, home: &Path, job: &Job) -> Result<()> {
     unpack_shared(&crate::drive::bundle(places), Part::Everything, &new, job)?;
     std::fs::rename(&new, &profile).map_err(at(&profile))?;
     let along = profile.join(ALONG);
-    match along.is_dir() {
-        true => copy_all(&along, home, |_| true),
-        false => Ok(()),
+    if along.is_dir() {
+        copy_all(&along, home, |_| true)?;
+    }
+    // Otherwise everything in it would count as a change that the owner still has to commit. The desktop works without.
+    let options = crate::desktop::options(places, None, "Doma");
+    let _ = doma_history::Repository::open(&profile, options)
+        .and_then(|repository| repository.commit("Try Doma", &[]));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_drive_leaves_no_half_profile() {
+        let place = tempfile::tempdir().unwrap();
+        let places = Places::inside(place.path());
+        let home = place.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        assert!(fill(&places, &home, &Job::quiet()).is_err());
+        assert!(!home.join(PROFILE).exists());
     }
 }
