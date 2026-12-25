@@ -114,6 +114,14 @@ pub fn find(app: &str, files: &[String], places: &Places) -> Result<Vec<Launch>,
         });
     let files: Vec<OsString> = files.iter().map(|file| places.expand(file)).collect();
     match found {
+        // No terminal takes a folder as a file. It starts in it instead.
+        Some(entry) if entry.is_terminal && files.len() == 1 && Path::new(&files[0]).is_dir() => {
+            let mut launches = entry.launch(app, &[], places)?;
+            for launch in &mut launches {
+                launch.folder = Some(PathBuf::from(&files[0]));
+            }
+            Ok(launches)
+        }
         Some(entry) => entry.launch(app, &files, places),
         None => places
             .program(wanted)
@@ -135,7 +143,10 @@ struct Entry {
     icon: Option<String>,
     exec: String,
     folder: Option<PathBuf>,
+    /// It has to run in a terminal.
     terminal: bool,
+    /// It is one.
+    is_terminal: bool,
     no_display: bool,
 }
 
@@ -210,6 +221,9 @@ impl Entry {
                 "Path" if !value.is_empty() => entry.folder = Some(unescape(value).into()),
                 "Terminal" => entry.terminal = value == "true",
                 "NoDisplay" => entry.no_display = value == "true",
+                "Categories" => {
+                    entry.is_terminal = value.split(';').any(|one| one == "TerminalEmulator");
+                }
                 "Hidden" if value == "true" => return None,
                 "TryExec" => {
                     places.program(&unescape(value))?;
@@ -434,6 +448,28 @@ mod tests {
         std::iter::once(program.to_string_lossy().into_owned())
             .chain(launch.arguments.iter().map(|a| a.to_string_lossy().into()))
             .collect()
+    }
+
+    #[test]
+    fn a_terminal_opens_a_folder_by_starting_in_it() {
+        let terminal = entry("foot --maximized") + "Categories=System;TerminalEmulator;\n";
+        let installed = install(
+            &["foot", "code"],
+            &[
+                ("shared/applications/foot.desktop", &terminal),
+                ("shared/applications/code.desktop", &entry("code %F")),
+            ],
+        );
+        let folder = installed.folder.path().to_owned();
+        let open = |app: &str| {
+            let files = [folder.to_str().unwrap().to_owned()];
+            find(app, &files, &installed.places).unwrap().remove(0)
+        };
+        assert_eq!(words(&open("foot"), &folder), ["foot", "--maximized"]);
+        assert_eq!(open("foot").folder.as_ref(), Some(&folder));
+        // Any other app gets the folder itself.
+        assert_eq!(open("code").arguments, [folder.as_os_str()]);
+        assert_eq!(open("code").folder, None);
     }
 
     #[test]
