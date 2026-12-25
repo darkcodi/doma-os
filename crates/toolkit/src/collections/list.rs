@@ -492,16 +492,18 @@ impl Group {
 
 fn ledge(title: &str, meaning: &str, first: bool, look: &Look) -> View {
     let words = |text: View| text.surface(Part::LedgeLabel).paddings(0.0, 4.0, 0.0, 4.0);
-    let line = if first {
+    let files = &look.size.files;
+    // The words are in the middle of what the lines above and below leave.
+    let above = if first {
         0.0
     } else {
-        look.size.files.kept_line
+        files.kept_line + files.ledge_line
     };
     View::of("", Role::None, Ledge { first })
         .child(words(crate::text(title).text(Type::SmallStrong)).rigid())
         .child(spacer())
         .child(words(crate::text(meaning).text(Type::Small)))
-        .paddings(line, 4.0, 0.0, 7.0)
+        .paddings(above, 4.0, 1.0, 7.0)
 }
 
 /// The edge between what stays and what goes: a yellow line, and a hatched ledge below it.
