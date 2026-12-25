@@ -2,11 +2,20 @@
 //!
 //! | Step | Method |
 //! | --- | --- |
+//! | Open a task in a worktree of its own | [`Engine::start`] |
+//! | Run the case again after every edit | [`Engine::watch`] |
+//! | Test exactly the selected changes | [`Engine::check`] |
+//! | Commit exactly what passed | [`Engine::commit`] |
+//! | Run a failure from somebody else again | [`Engine::replay`] |
 //!
 //! Two sides never mix. Everything that comes from a task, such as its code, its tests and its build, runs in a
 //! sandbox. Git's own files are only touched from the outside, by this crate.
 
 mod changes;
+mod check;
+mod commit;
+mod desk;
+mod engine;
 mod error;
 mod git;
 mod map;
@@ -14,19 +23,29 @@ mod packages;
 mod places;
 mod plan;
 mod process;
+mod replay;
 mod result;
 mod sandbox;
 mod slots;
+mod surroundings;
+mod task;
+mod watch;
 
 pub use changes::Selection;
+pub use check::{CheckOptions, Identity};
+pub use commit::Committed;
+pub use engine::{Engine, Programs, Progress, Report};
 pub use error::{Error, Result};
 pub use map::{MAP, Map};
 pub use packages::{Package, Packages};
 pub use places::Places;
 pub use plan::Plan;
 pub use process::Cancel;
+pub use replay::Replayed;
 pub use result::{CaseResult, Failure, RunResult, Tests, Times};
 pub use slots::{Slots, slot_program};
+pub use task::{Prerequisite, StartOptions, Started, Status, Task};
+pub use watch::{Frame, Inside, Runner, Shown, State, WatchEvent, Work};
 
 use sha2::{Digest, Sha256};
 
