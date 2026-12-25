@@ -339,7 +339,13 @@ impl Shared {
     /// Takes as long as services take to restart, and fails if it should.
     async fn start(&self, system: &Path, when: When) -> Result<(), Error> {
         let wishes = self.wishes()?;
-        if when == When::Now {
+        // Like the real helper: whoever goes to the system that runs has nothing to restart for.
+        let runs = {
+            let systems = self.systems();
+            let running = systems.find(systems.current);
+            running.is_some_and(|running| running.system == system)
+        };
+        if when == When::Now && !runs {
             let restart = match read_setup(system) {
                 Some(setup) => self.needs_restart(&setup, &wishes),
                 None => wishes.needs_restart,

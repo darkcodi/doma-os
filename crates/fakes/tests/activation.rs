@@ -207,6 +207,10 @@ async fn another_kernel_needs_a_restart() {
 
     screen.wish("takes-ms = 1\nneeds-restart = true");
     assert!(prepare(&screen, &app).await.unwrap().needs_restart);
+    // What runs already needs none. Only the next start changes, back to this version.
+    let runs = screen.generations().await;
+    let runs = runs.iter().find(|version| version.current).unwrap().number;
+    proxy.go_to(runs, "now").await.unwrap();
 }
 
 #[tokio::test]
