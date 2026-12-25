@@ -10,7 +10,7 @@
 //! There is one Files in a session. A second one hands over what it should open, and ends.
 
 use doma_files::home::Home;
-use doma_files::outside::bus::{Claim, claim};
+use doma_files::outside::bus::hand_over;
 use doma_files::view::{APP, DESKTOP, FilesApp, RealWorld};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -23,21 +23,22 @@ fn main() -> ExitCode {
         eprintln!("Files can't start, because HOME doesn't name your home folder.");
         return ExitCode::FAILURE;
     };
-    // Kept for as long as Files runs: with the connection, the name on the bus would go.
-    let (connection, calls) = {
-        let _runtime = doma_toolkit::enter_runtime();
-        match tokio::runtime::Handle::current().block_on(claim(&names, desktop)) {
-            Claim::First(connection, calls) => (Some(connection), Some(calls)),
-            Claim::HandedOver => return ExitCode::SUCCESS,
-            Claim::Alone => (None, None),
-        }
-    };
-    let code = doma_toolkit::run(APP, move |mut start, cx| {
+    if !desktop && is_told(&names) {
+        return ExitCode::SUCCESS;
+    }
+    doma_toolkit::run(APP, move |mut start, cx| {
         start.args = names;
-        FilesApp::new(home.clone(), RealWorld::new(home.clone(), calls), start, cx)
-    });
-    drop(connection);
-    code
+        FilesApp::new(home.clone(), RealWorld::new(home), start, cx)
+    })
+}
+
+/// Whether another Files runs and opens this.
+fn is_told(names: &[String]) -> bool {
+    // A runtime for this moment only: the toolkit has to be the first to start threads that stay.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    runtime.is_ok_and(|runtime| runtime.block_on(hand_over(names)))
 }
 
 fn home() -> Option<Home> {
@@ -49,7 +50,8 @@ fn home() -> Option<Home> {
 
 /// The one that runs already is in another folder, so a name such as `notes.txt` would mean something else there.
 fn absolute(name: &str) -> String {
-    if name == DESKTOP || name.starts_with(['/', '~']) || name.contains("://") {
+    let is_address = name.starts_with("doma:") || name.contains("://");
+    if name == DESKTOP || is_address || name.starts_with(['/', '~']) {
         return name.into();
     }
     match std::env::current_dir() {

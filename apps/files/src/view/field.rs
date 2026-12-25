@@ -1,10 +1,11 @@
 //! What the pointer and the keyboard do in a folder's window: select, open, pull a frame around files, and drag them
-//! across the line between kept and temporary, into a folder, or to another place.
+//! across the line between kept and temporary, into a folder, to another window, or to another place.
 
 use super::places::Places;
-use crate::model::Ground;
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::Path;
 
 /// What the field tells the app besides [`What::Select`] and [`What::Open`], as [`What::Custom`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -12,33 +13,15 @@ use serde::{Deserialize, Serialize};
 pub enum Said {
     /// Somebody typed the beginning of a name.
     Typed(String),
-    /// The selected files were let go here.
-    Dropped {
-        /// On this folder.
-        onto: Option<usize>,
-        /// Over this ground.
-        ground: Option<String>,
-        /// Or here: each of them by its number, in logical pixels from the corner of its ground.
-        places: Vec<(usize, i32, i32)>,
-        /// With `Ctrl`: they stay where they are as well.
-        copy: bool,
-    },
+    /// Icons were let go on their own ground: each of them by its number, in logical pixels from the corner of its ground.
+    Placed(Vec<(usize, i32, i32)>),
 }
 
-pub fn ground_name(ground: Ground) -> &'static str {
-    match ground {
-        Ground::Kept => "kept",
-        Ground::Temporary => "temporary",
-        Ground::Plain => "plain",
-    }
-}
-
-/// What hangs on the pointer while files are dragged.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Dragged {
-    pub icon: String,
-    pub temporary: bool,
-    pub text: String,
+/// The form that icons of this view have while they are dragged. Other programs see it, so it doesn't say the path.
+pub fn own_form(view: &str, folder: &Path) -> String {
+    let mut hasher = DefaultHasher::new();
+    (view, folder).hash(&mut hasher);
+    format!("application/x-doma-icons.{:x}", hasher.finish())
 }
 
 /// The control behind the files of one folder.
@@ -48,7 +31,8 @@ pub struct Field {
     pub selection: Selection,
     /// Which items are folders, so that something can be dropped into them.
     pub folders: Vec<bool>,
-    pub dragged: Option<Dragged>,
+    /// The form that tells files of this window from all others while they are dragged.
+    pub own: String,
     /// Whether icons can be put anywhere.
     pub free: bool,
     /// It has the size of its content and never scrolls, as the desktop.
@@ -59,7 +43,7 @@ pub struct Field {
 enum Pull {
     #[default]
     Nothing,
-    /// Files hang on the pointer.
+    /// Files are on their way out. The rest isn't for this control.
     Files,
     /// A frame is pulled around files.
     Frame,
@@ -79,8 +63,22 @@ struct Hold {
     later: Option<usize>,
     /// What was selected before the frame.
     before: Selection,
-    /// The folder or the ground under the files.
+}
+
+/// Where the files that are on their way out were taken.
+#[derive(Default)]
+struct Taken {
+    from: Point,
+    item: usize,
+}
+
+/// What is dragged over it, from here or from elsewhere.
+#[derive(Default)]
+struct Over {
     target: Target,
+    /// Where the pointer is in the control, and in the content.
+    at: Point,
+    place: Point,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -88,7 +86,10 @@ enum Target {
     #[default]
     Nothing,
     Folder(usize),
-    Ground(Ground),
+    /// This part of the window, by its number.
+    Ground(usize),
+    /// Icons of this window, that go to another place of it.
+    Place,
 }
 
 impl Field {
@@ -192,24 +193,17 @@ impl Field {
             if (now.x - from.x).abs() + (now.y - from.y).abs() < far {
                 return true;
             }
-            hold.pull = if hold.item.is_some() {
-                Pull::Files
-            } else {
-                Pull::Frame
-            };
             hold.later = None;
+            if let Some(item) = hold.item {
+                hold.pull = Pull::Files;
+                *cx.state::<Taken>() = Taken { from, item };
+                cx.tell(What::PickUp);
+                return true;
+            }
+            hold.pull = Pull::Frame;
         }
         (hold.now, hold.at) = (now, at);
         match hold.pull {
-            Pull::Files => {
-                let inside = self.inside(at, cx).is_some();
-                let target = if inside {
-                    self.target(now, cx)
-                } else {
-                    Target::Nothing
-                };
-                cx.state::<Hold>().target = target;
-            }
             Pull::Frame => {
                 let frame = Rect::from_edges(
                     from.x.min(now.x),
@@ -224,85 +218,120 @@ impl Field {
                     cx.tell(What::Select(next));
                 }
             }
-            Pull::Nothing => {}
+            Pull::Files | Pull::Nothing => return true,
         }
         if self.still {
             return true;
         }
-        // Goes on at the edge.
-        let (top, bottom) = (cx.rect().height - cx.port().height, cx.rect().height);
-        if at.y < top {
-            cx.scroll_by(0, at.y - top);
-        } else if at.y > bottom {
-            cx.scroll_by(0, at.y - bottom);
-        }
+        self.scroll_at_edge(at, 0, cx);
         true
     }
 
-    fn target(&self, now: Point, cx: &mut InputCx) -> Target {
-        let own = cx.state::<Hold>().item;
-        if let Some(item) = self.places.at(now)
+    /// Goes on while the pointer is above or below what shows, or nearer to its edge than `near`.
+    fn scroll_at_edge(&self, at: Point, near: i32, cx: &mut InputCx) {
+        let (top, bottom) = (cx.rect().height - cx.port().height, cx.rect().height);
+        if at.y < top + near {
+            cx.scroll_by(0, at.y - top - near);
+        } else if at.y > bottom - near {
+            cx.scroll_by(0, at.y - bottom + near);
+        }
+    }
+
+    /// Something is dragged over it, in these forms.
+    fn drag_over(&self, at: Point, kinds: &[String], cx: &mut InputCx) -> bool {
+        let own = kinds.contains(&self.own);
+        let files = kinds.iter().any(|kind| kind == FILES);
+        let place = self.inside(at, cx).filter(|_| own || files);
+        let target = place.map_or(Target::Nothing, |place| {
+            self.target(place, own, files, cx.state::<Taken>().item)
+        });
+        *cx.state::<Over>() = Over {
+            target,
+            at,
+            place: place.unwrap_or_default(),
+        };
+        if !self.still {
+            let near = cx.px(cx.look().size.row / 2.0);
+            self.scroll_at_edge(at, near, cx);
+        }
+        if target == Target::Nothing {
+            return false;
+        }
+        cx.accept(match files {
+            true => FILES,
+            false => self.own.as_str(),
+        });
+        true
+    }
+
+    fn target(&self, place: Point, own: bool, files: bool, taken: usize) -> Target {
+        if files
+            && let Some(item) = self.places.at(place)
             && self.folders.get(item) == Some(&true)
-            && !self.selection.contains(item)
-            && Some(item) != own
+            && !(own && self.selection.contains(item))
         {
             return Target::Folder(item);
         }
-        // Only another ground is a place to go to.
-        let home = own
-            .and_then(|own| self.places.of(own))
+        let Some(there) = self.places.ground(place.y) else {
+            return Target::Nothing;
+        };
+        let number = self.places.zones().iter().position(|zone| zone == there);
+        let here = self
+            .places
+            .of(taken)
             .and_then(|place| self.places.ground(place.y));
-        match (self.places.ground(now.y), home) {
-            (Some(there), Some(here)) if there.ground != here.ground => {
-                Target::Ground(there.ground)
+        match number {
+            // From elsewhere, all of the window is one place.
+            Some(number) if !own || here.is_some_and(|here| here.ground != there.ground) => {
+                Target::Ground(number)
             }
+            _ if own && self.free => Target::Place,
             _ => Target::Nothing,
         }
     }
 
-    fn let_go(&self, cx: &mut InputCx) {
-        let copy = cx.mods().ctrl;
+    fn drop_here(&self, at: Point, kind: &str, data: &[u8], cx: &mut InputCx) {
+        let over = std::mem::take(cx.state::<Over>());
+        let taken = std::mem::take(cx.state::<Taken>());
+        let place = self.inside(at, cx).unwrap_or(over.place);
         let scale = cx.scale();
-        let hold = std::mem::take(cx.state::<Hold>());
-        match (hold.pull, hold.from) {
-            (Pull::Files, Some(from)) => {
-                let (onto, ground) = match hold.target {
-                    Target::Folder(item) => (Some(item), None),
-                    Target::Ground(ground) => (None, Some(ground_name(ground).to_owned())),
-                    Target::Nothing if self.free => (None, None),
-                    Target::Nothing => return,
-                };
-                let by = (hold.now.x - from.x, hold.now.y - from.y);
-                let place = |item: usize| {
+        let (row, group) = match over.target {
+            Target::Nothing => return,
+            Target::Folder(item) => (Some(item), None),
+            Target::Ground(number) => (None, Some(number)),
+            Target::Place => {
+                let by = (place.x - taken.from.x, place.y - taken.from.y);
+                let now = |item: usize| {
                     let place = self.places.of(item)?;
                     let zone = self.places.ground(place.y)?;
                     let logical = |px: i32| (px.max(0) as f32 / scale).round() as i32;
-                    Some((
-                        item,
-                        logical(place.x + by.0),
-                        logical(place.y + by.1 - zone.inside),
-                    ))
-                };
-                let places = match self.free {
-                    true => self.selection.rows().filter_map(place).collect(),
-                    false => Vec::new(),
+                    let y = logical(place.y + by.1 - zone.inside);
+                    Some((item, logical(place.x + by.0), y))
                 };
                 say(
-                    Said::Dropped {
-                        onto,
-                        ground,
-                        places,
-                        copy,
-                    },
+                    Said::Placed(self.selection.rows().filter_map(now).collect()),
                     cx,
                 );
+                return;
             }
-            (Pull::Nothing, _) => {
-                if let Some(item) = hold.later {
-                    self.select(item, Mods::NONE, cx);
-                }
-            }
-            _ => {}
+        };
+        let copy = cx.mods().ctrl;
+        cx.tell(What::Drop(Dropped {
+            kind: kind.to_owned(),
+            data: data.to_vec(),
+            row,
+            group,
+            at: (place.x as f32 / scale, place.y as f32 / scale),
+            copy,
+        }));
+    }
+
+    fn let_go(&self, cx: &mut InputCx) {
+        let hold = std::mem::take(cx.state::<Hold>());
+        if hold.pull == Pull::Nothing
+            && let Some(item) = hold.later
+        {
+            self.select(item, Mods::NONE, cx);
         }
     }
 
@@ -428,24 +457,29 @@ impl Control for Field {
                 true
             }
             Input::Key(press) => self.key(press, cx),
+            Input::DragOver { at, kinds } => self.drag_over(*at, kinds, cx),
+            Input::DragLeave => {
+                *cx.state::<Over>() = Over::default();
+                true
+            }
+            Input::Drop { at, kind, data } => {
+                self.drop_here(*at, kind, data, cx);
+                true
+            }
             _ => false,
         }
     }
 
     fn draw_over(&self, cx: &mut DrawCx) {
         let origin = cx.rect().origin();
-        let hold = cx.state::<Hold>();
-        let (pull, target) = (hold.pull, hold.target);
-        if pull == Pull::Nothing {
-            return;
-        }
-        let at = hold.at.offset(origin.x, origin.y);
-        // From a place in the content to one in the window.
-        let shift = Point::new(at.x - hold.now.x, at.y - hold.now.y);
-        let from = hold.from.unwrap_or_default().offset(shift.x, shift.y);
         let line = cx.px(1.0);
         let blue = cx.look.color(Paint::Select);
-        if pull == Pull::Frame {
+        let hold = cx.state::<Hold>();
+        if hold.pull == Pull::Frame {
+            let at = hold.at.offset(origin.x, origin.y);
+            // From a place in the content to one in the window.
+            let shift = Point::new(at.x - hold.now.x, at.y - hold.now.y);
+            let from = hold.from.unwrap_or_default().offset(shift.x, shift.y);
             let frame = Rect::from_edges(
                 from.x.min(at.x),
                 from.y.min(at.y),
@@ -456,45 +490,28 @@ impl Control for Field {
             outline(frame, line, blue, cx);
             return;
         }
-        match target {
-            Target::Folder(item) => {
-                if let Some(place) = self.places.of(item) {
-                    let place = place.translate(shift.x, shift.y);
-                    outline(place.intersect(cx.rect()), line * 2, blue, cx);
-                }
-            }
-            Target::Ground(ground) => {
-                if let Some(zone) = self
-                    .places
-                    .zones()
-                    .iter()
-                    .find(|zone| zone.ground == ground)
-                {
-                    let last = self.places.zones().last().is_some_and(|last| last == zone);
-                    let whole = cx.rect();
-                    let bottom = if last {
-                        whole.bottom()
-                    } else {
-                        zone.bottom + shift.y
-                    };
-                    let place =
-                        Rect::from_edges(whole.x, zone.top + shift.y, whole.right(), bottom);
-                    outline(place.intersect(whole), line * 2, blue, cx);
-                }
-            }
-            Target::Nothing => {}
-        }
-        if let Some(dragged) = &self.dragged {
-            let icon = cx.px(cx.look.size.icon_small);
-            let place = Rect::new(at.x + cx.px(8.0), at.y + cx.px(4.0), icon, icon);
-            let state = IconState {
-                temporary: dragged.temporary,
-                ..IconState::default()
-            };
-            cx.icon(&dragged.icon, cx.look.size.icon_small, state, place);
-            let text = cx.lay_out_as(&TextSpec::new(dragged.text.as_str(), Type::Strong));
-            let ink = cx.look.color(Paint::Ink);
-            cx.text_in(&text, Point::new(place.right() + cx.px(6.0), place.y), ink);
+        let over = cx.state::<Over>();
+        let (target, at, place) = (over.target, over.at, over.place);
+        let at = at.offset(origin.x, origin.y);
+        let shift = Point::new(at.x - place.x, at.y - place.y);
+        let whole = cx.rect();
+        let marked = match target {
+            Target::Folder(item) => self
+                .places
+                .of(item)
+                .map(|place| place.translate(shift.x, shift.y)),
+            Target::Ground(number) => self.places.zones().get(number).map(|zone| {
+                let last = number + 1 == self.places.zones().len();
+                let bottom = match last {
+                    true => whole.bottom(),
+                    false => zone.bottom + shift.y,
+                };
+                Rect::from_edges(whole.x, zone.top + shift.y, whole.right(), bottom)
+            }),
+            Target::Place | Target::Nothing => None,
+        };
+        if let Some(marked) = marked {
+            outline(marked.intersect(whole), line * 2, blue, cx);
         }
     }
 

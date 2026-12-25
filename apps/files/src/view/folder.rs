@@ -1,6 +1,6 @@
 //! A folder's window: menus, the files on their ground, and the status line.
 
-use super::field::{Dragged, Field};
+use super::field::{Field, own_form};
 use super::places::{CellSizes, Group, Places, RowSizes, Zone};
 use crate::disk::read::Entry;
 use crate::kinds::Kind;
@@ -72,7 +72,7 @@ pub fn window(files: &Files, folder: &Folder, selection: &Selection, cx: &ViewCx
         .into_iter()
         .map(|menu| Menu::new(menu.id, menu.title, menu.items.into_iter().map(menu_item)));
     column([
-        menu_bar(menus),
+        menu_bar(menus.chain([Menu::window("files")])),
         content(files, folder, selection, cx),
         status(files, folder, cx),
     ])
@@ -147,35 +147,14 @@ fn entry_at(folder: &Folder, mut item: usize) -> Option<&Entry> {
     None
 }
 
-fn field(
-    files: &Files,
-    folder: &Folder,
-    selection: &Selection,
-    places: Places,
-    now: &Now,
-) -> Field {
-    let lead = selection
-        .lead
-        .filter(|lead| selection.contains(*lead))
-        .or_else(|| selection.rows().next());
-    let dragged = lead.and_then(|lead| entry_at(folder, lead)).map(|entry| {
-        let row = files.row(folder, entry, now);
-        Dragged {
-            icon: icon_of(row.kind).into(),
-            temporary: row.temporary,
-            text: match selection.len() {
-                0 | 1 => row.name,
-                many => crate::words::items(many as u64),
-            },
-        }
-    });
+fn field(folder: &Folder, selection: &Selection, places: Places) -> Field {
     Field {
         folders: folder.shown().map(|entry| entry.folder).collect(),
         free: matches!(places, Places::Cells { .. }),
         still: false,
         selection: selection.clone(),
         places,
-        dragged,
+        own: own_form(LIST, &folder.path),
     }
 }
 
@@ -204,6 +183,14 @@ fn scrolling(field: Field, name: String, header: Option<View>, zones: Vec<View>)
         part: None,
     });
     view
+}
+
+fn ground_name(ground: Ground) -> &'static str {
+    match ground {
+        Ground::Kept => "kept",
+        Ground::Temporary => "temporary",
+        Ground::Plain => "plain",
+    }
 }
 
 /// The ground of a zone, with its ledge.
@@ -238,7 +225,7 @@ fn ground(
             .height(height)
             .rigid()
     });
-    let zone_id = format!("files.zone.{}", super::field::ground_name(zone.ground));
+    let zone_id = format!("files.zone.{}", ground_name(zone.ground));
     let view = column(ledge)
         .surface(part)
         .id(zone_id)
@@ -313,7 +300,7 @@ fn list(files: &Files, folder: &Folder, selection: &Selection, now: &Now, cx: &V
     }
     let head = header_row(folder, &columns, cx);
     scrolling(
-        field(files, folder, selection, places, now),
+        field(folder, selection, places),
         files.home().title(&folder.path),
         Some(head),
         views,
@@ -500,7 +487,7 @@ fn icons(files: &Files, folder: &Folder, selection: &Selection, now: &Now, cx: &
         );
     }
     scrolling(
-        field(files, folder, selection, places, now),
+        field(folder, selection, places),
         files.home().title(&folder.path),
         None,
         views,

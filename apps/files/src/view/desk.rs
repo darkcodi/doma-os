@@ -1,6 +1,6 @@
 //! The desktop: the wallpaper, and the icons on it.
 
-use super::field::{Dragged, Field};
+use super::field::{Field, own_form};
 use super::folder::icon_of;
 use super::places::{Places, Zone};
 use crate::model::{Files, Folder, Ground, Thing};
@@ -13,7 +13,7 @@ pub const ICONS: &str = "desktop.icons";
 pub const OTHER: &str = "desktop@";
 
 /// One thing on the desktop.
-struct Icon_ {
+pub struct Thing_ {
     /// Tells it apart: its name, or something with a `/` if it is no file.
     key: String,
     name: String,
@@ -24,8 +24,8 @@ struct Icon_ {
 }
 
 /// Everything on the desktop, in the order of the keyboard: what is always there first, then the files.
-fn all(files: &Files, folder: &Folder) -> Vec<Icon_> {
-    let fixed = files.fixed().into_iter().map(|fixed| Icon_ {
+fn all(files: &Files, folder: &Folder) -> Vec<Thing_> {
+    let fixed = files.fixed().into_iter().map(|fixed| Thing_ {
         key: fixed.key(),
         temporary: false,
         folder: fixed.thing == Thing::Trash || files.folder_of(&fixed.thing).is_some(),
@@ -33,7 +33,7 @@ fn all(files: &Files, folder: &Folder) -> Vec<Icon_> {
         name: fixed.name,
         icon: fixed.icon,
     });
-    let entries = folder.shown().map(|entry| Icon_ {
+    let entries = folder.shown().map(|entry| Thing_ {
         key: crate::home::shown(&entry.name),
         name: crate::home::shown(&entry.name),
         icon: icon_of(entry.kind).into(),
@@ -45,7 +45,7 @@ fn all(files: &Files, folder: &Folder) -> Vec<Icon_> {
 }
 
 /// Where the icons are, in physical pixels. They fill columns from the upper right, beside the Deskbar.
-fn places(folder: &Folder, icons: &[Icon_], cx: &ViewCx) -> Places {
+fn places(folder: &Folder, icons: &[Thing_], cx: &ViewCx) -> Places {
     let sizes = &cx.look().size.desk;
     let (width, height) = cx.window_size();
     let icon = cx.look().size.icon_desk;
@@ -66,7 +66,7 @@ fn places(folder: &Folder, icons: &[Icon_], cx: &ViewCx) -> Places {
                 let slot = slots.next().unwrap_or(0);
                 let column = (slot / down) as f32;
                 (
-                    (first - column * (sizes.icon_width + 10.0)).max(0.0),
+                    (first - column * (sizes.icon_width + BETWEEN)).max(0.0),
                     sizes.top + (slot % down) as f32 * sizes.step,
                 )
             }
@@ -110,6 +110,9 @@ impl Control for Ground_ {
 #[derive(Debug, Clone, PartialEq)]
 struct Name(String);
 
+/// Between two columns of icons.
+const BETWEEN: f32 = 10.0;
+
 /// The shadows of the design. The soft one is made of several copies, because text isn't blurred.
 const HARD: Color = Color::new(0, 0, 0, 140);
 const SOFT: Color = Color::new(0, 0, 0, 26);
@@ -124,11 +127,16 @@ impl Name {
     }
 }
 
+/// How wide a name with its background can be, in physical pixels: up to the names in the next column.
+fn widest(look: &Look, scale: f32) -> i32 {
+    ((look.size.desk.icon_width + BETWEEN) * scale).floor() as i32
+}
+
 impl Control for Name {
     fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
         let sizes = &cx.look.size.desk;
         let beside = 2 * cx.px(sizes.label_padding);
-        let spec = self.spec(cx.px(sizes.icon_width) - beside);
+        let spec = self.spec(widest(cx.look, cx.scale()) - beside);
         let size = cx.text(&spec).size();
         Size::new(size.width + beside, size.height)
     }
@@ -137,7 +145,7 @@ impl Control for Name {
         let place = cx.rect();
         let sizes = &cx.look.size.desk;
         let beside = cx.px(sizes.label_padding);
-        let spec = self.spec(cx.px(sizes.icon_width) - 2 * beside);
+        let spec = self.spec(place.width - 2 * beside);
         let name = cx.lay_out_as(&spec);
         let at = place.origin().offset(beside, 0);
         if cx.view().selected {
@@ -185,22 +193,11 @@ pub fn window(
             Some(icon_view(one, selection.contains(at), cx).at(left, top))
         })
         .collect();
-    let dragged = match selection.rows().filter_map(|row| icons.get(row)).next() {
-        Some(first) => Some(Dragged {
-            icon: first.icon.clone(),
-            temporary: first.temporary,
-            text: match selection.len() {
-                1 => first.name.clone(),
-                count => crate::words::items(count as u64),
-            },
-        }),
-        None => None,
-    };
     let field = Field {
         places,
         selection: selection.clone(),
         folders: icons.iter().map(|one| one.folder).collect(),
-        dragged,
+        own: own_form(ICONS, &folder.path),
         free: true,
         still: true,
     };
@@ -219,7 +216,7 @@ pub fn behind(wallpaper: Option<Arc<Picture>>) -> View {
     stack([ground]).grow()
 }
 
-fn icon_view(one: &Icon_, selected: bool, cx: &ViewCx) -> View {
+fn icon_view(one: &Thing_, selected: bool, cx: &ViewCx) -> View {
     let sizes = &cx.look().size.desk;
     let picture = icon_as(Icon {
         name: one.icon.clone(),

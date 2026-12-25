@@ -1,0 +1,56 @@
+# Dragging something onto the Trash throws it away. Only emptying it erases something, and that asks first.
+schema = 1
+title = "A file dragged onto the Trash can be erased from there"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "drag"
+from = { window = "files", name = "shopping.txt" }
+to = { window = "desktop", id = "desktop.item.Trash" }
+
+[[step]]
+do = "file"
+path = "~/.local/share/Trash/files/shopping.txt"
+exists = true
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "desktop", id = "desktop.item.Trash" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { window = "desktop", id = "desktop.empty-trash" }
+
+[[step]]
+do = "wait"
+target = { id = "alert.text" }
+until = { name = "Erase this item for good?" }
+timeout-ms = 10000
+
+[[step]]
+do = "file"
+path = "~/.local/share/Trash/files/shopping.txt"
+exists = true
+
+[[step]]
+do = "click"
+target = { id = "alert.erase" }
+
+[[expect]]
+do = "file"
+path = "~/.local/share/Trash/files/shopping.txt"
+exists = false
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { id = "trash.note" }
+until = { name = "The Trash is empty" }
+timeout-ms = 10000

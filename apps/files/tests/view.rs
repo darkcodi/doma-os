@@ -251,6 +251,7 @@ fn home_looks_like_the_mock() {
     let mut s = home("home");
     assert_eq!(s.app.windows()[0].title, "Home");
     assert_eq!(s.status(), ("9 kept, 4 temporary".into(), String::new()));
+    assert!(s.app.has("files.menu.window"));
     s.look("plain");
     s.app.right_click("files.item.Scratch");
     assert_eq!(
@@ -400,6 +401,7 @@ fn dragging_across_the_line_keeps_and_lets_go() {
     let to = |s: &mut Screen, item: &str, over: &str| {
         s.app.point_at(item, 0.2, 0.5);
         s.app.press_button(MouseButton::Left);
+        s.app.move_to(300.0, 100.0);
         s.app.point_at(over, 0.3, 0.5);
         s.look("over");
         s.app.release_button(MouseButton::Left);
@@ -417,6 +419,34 @@ fn dragging_across_the_line_keeps_and_lets_go() {
     // Onto a folder: into it.
     to(&mut s, "files.item.shopping.txt", "files.item.Documents");
     assert!(s.home.join("Documents/shopping.txt").exists());
+}
+
+#[test]
+fn files_are_dragged_from_window_to_window() {
+    let mut s = home("windows");
+    s.app.double_click("files.item.Scratch");
+    s.app.wait();
+    s.app.activate_window("~");
+    s.app.point_at("files.item.shopping.txt", 0.2, 0.5);
+    s.app.press_button(MouseButton::Left);
+    s.app.move_to(300.0, 300.0);
+    s.app.activate_window("~/Scratch");
+    s.app.point_at("files.item.ideas.txt", 0.5, 0.5);
+    s.look("over");
+    s.app.release_button(MouseButton::Left);
+    s.app.wait();
+    assert!(s.home.join("Scratch/shopping.txt").exists());
+    assert!(!s.home.join("shopping.txt").exists());
+    // Onto a folder in it.
+    s.app.activate_window("~");
+    s.app.point_at("files.item.Builds", 0.2, 0.5);
+    s.app.press_button(MouseButton::Left);
+    s.app.move_to(300.0, 300.0);
+    s.app.activate_window("~/Scratch");
+    s.app.point_at("files.item.test-render", 0.5, 0.5);
+    s.app.release_button(MouseButton::Left);
+    s.app.wait();
+    assert!(s.home.join("Scratch/test-render/Builds").is_dir());
 }
 
 #[test]
@@ -548,6 +578,8 @@ fn the_desktop_looks_like_the_mock() {
         &[
             ("Projects/", 2, "24 10:00"),
             ("Desktop/idea.txt", 20, "24 10:00"),
+            ("Desktop/walk-01.mp4", 20, "24 10:00"),
+            ("Desktop/walk with the lamp, take 4.mp4", 20, "24 10:00"),
         ],
     );
     let ids: Vec<(String, f64, f64)> = ["Doma", "Home", "Projects", "idea.txt", "Trash"]
@@ -623,10 +655,19 @@ fn the_desktop_is_a_folder_too() {
     s.click("desktop.item.idea.txt");
     s.app.point_at("desktop.item.idea.txt", 0.5, 0.3);
     s.app.press_button(MouseButton::Left);
+    s.app.move_to(300.0, 100.0);
     s.app.point_at("desktop.item.Trash", 0.5, 0.5);
     s.app.release_button(MouseButton::Left);
     s.app.wait();
     assert!(!s.home.join("Desktop/idea.txt").exists());
+    // The Trash is full now, although its folder wasn't there when the desktop opened.
+    s.app.wait_until("the Trash can be emptied", |app| {
+        app.right_click("desktop.item.Trash");
+        let menu = app.open_menu();
+        app.press("Escape");
+        menu.iter()
+            .any(|item| item.id == "desktop.empty-trash" && !item.disabled)
+    });
     s.app
         .wait_until("the icon is gone", |app| !app.has("desktop.item.idea.txt"));
     s.app.right_click("desktop.icons");

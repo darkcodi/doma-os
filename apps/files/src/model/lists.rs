@@ -69,7 +69,12 @@ impl Files {
     }
 
     pub fn show_trash(&mut self) {
-        self.show_list("trash", Show::Trash(TrashList::default()), Ask::Trash);
+        // What is known already shows at once.
+        let list = TrashList {
+            items: self.trash.clone().map(Ok),
+            ..TrashList::default()
+        };
+        self.show_list("trash", Show::Trash(list), Ask::Trash);
     }
 
     pub fn show_cleared(&mut self) {

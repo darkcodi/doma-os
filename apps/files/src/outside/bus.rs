@@ -493,67 +493,74 @@ const OWN_PATH: &str = "/os/doma/App/files";
 /// How other programs, such as browsers, find the file manager.
 const COMMON_NAME: &str = "org.freedesktop.FileManager1";
 
-/// Whether this is the first Files of the session.
-pub enum Claim {
-    /// It is. Keep this for as long as Files runs, and take the calls from it.
-    First(Connection, tokio::sync::mpsc::UnboundedReceiver<Call>),
-    /// Another one runs, and has been told what to open. Never if this one is to `stay`.
-    HandedOver,
-    /// There is no bus. Files works without one, but nobody else can reach it.
-    Alone,
-}
-
-/// Makes this process the one that everybody talks to, or hands what it should open to the one that runs already.
-pub async fn claim(files: &[String], stay: bool) -> Claim {
-    match tokio::time::timeout(SOON, try_claim(files, stay)).await {
-        Ok(Ok(claim)) => claim,
+/// Asks the Files that runs in this session to open something. False if none does, or if there is no bus.
+pub async fn hand_over(files: &[String]) -> bool {
+    match tokio::time::timeout(SOON, try_hand_over(files)).await {
+        Ok(Ok(done)) => done,
+        // A second one is better than none.
         Ok(Err(e)) => {
-            tracing::info!("Files runs without the message bus: {e}");
-            Claim::Alone
+            tracing::info!("No other Files can be asked: {e}");
+            false
         }
         Err(_) => {
             tracing::warn!("The message bus doesn't answer, so Files runs without it.");
-            Claim::Alone
+            false
         }
     }
 }
 
-async fn try_claim(files: &[String], stay: bool) -> zbus::Result<Claim> {
-    let (calls, heard) = tokio::sync::mpsc::unbounded_channel();
+async fn try_hand_over(files: &[String]) -> zbus::Result<bool> {
+    let bus = Connection::session().await?;
+    let names = zbus::fdo::DBusProxy::new(&bus).await?;
+    if !names.name_has_owner(OWN_NAME.try_into()?).await? {
+        return Ok(false);
+    }
+    let mut about: std::collections::HashMap<&str, zbus::Variant<'_>> = Default::default();
+    let token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();
+    if !token.is_empty() {
+        about.insert("activation-token", token.as_str().into());
+    }
+    let to = Some(OWN_NAME);
+    let interface = Some("org.freedesktop.Application");
+    if files.is_empty() {
+        bus.call_method(to, OWN_PATH, interface, "Activate", &(about,))
+            .await?;
+    } else {
+        bus.call_method(to, OWN_PATH, interface, "Open", &(files, about))
+            .await?;
+    }
+    Ok(true)
+}
+
+/// Makes this process the one that everybody talks to, and passes on what they ask for. Never ends.
+pub async fn serve(tell: impl Fn(Call)) {
+    let (calls, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    // The connection lives as long as this.
+    let _bus = match try_serve(calls).await {
+        Ok(bus) => bus,
+        Err(e) => {
+            tracing::warn!("Nobody can ask Files to open something: {e}");
+            return;
+        }
+    };
+    while let Some(call) = heard.recv().await {
+        tell(call);
+    }
+}
+
+async fn try_serve(calls: tokio::sync::mpsc::UnboundedSender<Call>) -> zbus::Result<Connection> {
     let bus = zbus::connection::Builder::session()
         .serve_at(OWN_PATH, Application(calls.clone()))
         .serve_at("/org/freedesktop/FileManager1", FileManager(calls))
         .build()
         .await?;
     let flags = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;
-    match bus.request_name_with_flags(OWN_NAME, flags).await {
-        Ok(_) => {
-            // Nice to have. Another file manager can only have it in another desktop.
-            if let Err(e) = bus.request_name_with_flags(COMMON_NAME, flags).await {
-                tracing::info!("Other programs can't show files here: {e}");
-            }
-            Ok(Claim::First(bus, heard))
-        }
-        Err(zbus::Error::NameTaken) if stay => Ok(Claim::Alone),
-        Err(zbus::Error::NameTaken) => {
-            let mut about: std::collections::HashMap<&str, zbus::Variant<'_>> = Default::default();
-            let token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();
-            if !token.is_empty() {
-                about.insert("activation-token", token.as_str().into());
-            }
-            let to = Some(OWN_NAME);
-            let interface = Some("org.freedesktop.Application");
-            if files.is_empty() {
-                bus.call_method(to, OWN_PATH, interface, "Activate", &(about,))
-                    .await?;
-            } else {
-                bus.call_method(to, OWN_PATH, interface, "Open", &(files, about))
-                    .await?;
-            }
-            Ok(Claim::HandedOver)
-        }
-        Err(e) => Err(e),
+    bus.request_name_with_flags(OWN_NAME, flags).await?;
+    // Nice to have. Another file manager can only have it in another desktop.
+    if let Err(e) = bus.request_name_with_flags(COMMON_NAME, flags).await {
+        tracing::info!("Other programs can't show files here: {e}");
     }
+    Ok(bus)
 }
 
 type About = std::collections::HashMap<String, zbus::OwnedVariant>;

@@ -292,8 +292,26 @@ impl Files {
 
     /// Files were dropped on a folder. Within Doma that moves them, and with `Ctrl` it copies them.
     pub fn drop_into(&mut self, key: Option<&str>, paths: Vec<PathBuf>, into: &Path, copy: bool) {
-        let what = if copy { What::Copy } else { What::Move };
+        // What is on a drive usually belongs there.
+        let far = |path: &PathBuf| self.drive_at(path) != self.drive_at(into);
+        let what = if copy || paths.iter().any(far) {
+            What::Copy
+        } else {
+            What::Move
+        };
         self.transfer(paths, into.to_owned(), what, key, false);
+    }
+
+    /// The drive that a path is on. `None` is this computer's own.
+    fn drive_at(&self, path: &Path) -> Option<&str> {
+        let holds = |drive: &&Drive| {
+            let place = drive.mounted.as_deref();
+            place.is_some_and(|place| is_in(path, place))
+        };
+        self.drives
+            .iter()
+            .find(holds)
+            .map(|drive| drive.id.as_str())
     }
 
     /// Files were dragged across the line between kept and temporary.
@@ -535,12 +553,12 @@ impl Files {
                     self.close_folders_in(from);
                     self.entries_leave(from);
                 }
-                if self
-                    .windows
-                    .iter()
-                    .any(|window| matches!(window.what, Show::Trash(_)))
-                {
+                let shows =
+                    |window: &Window| window.key == DESK || matches!(window.what, Show::Trash(_));
+                if self.windows.iter().any(shows) {
                     self.ask(Ask::Trash);
+                    // The first thing that is thrown away makes the folder of the Trash.
+                    self.watch_anew();
                 }
             }
             WorkKind::Move if done.held => {

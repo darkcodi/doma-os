@@ -10,13 +10,13 @@ mod wallpaper;
 
 use crate::disk::watch::Changes;
 use crate::home::Home;
-use crate::model::{Ask, DESK, Files, Folder, Ground, News, Saved, Show, Thing, Window};
+use crate::model::{Ask, DESK, Files, Folder, News, Saved, Show, Thing, Window};
 use crate::outside::apps::Apps;
-use crate::outside::bus::{Call, Services};
+use crate::outside::bus::{self, Call, Services};
 use crate::outside::{Hands, Work};
 use doma_desktop::{ToCompositor, ToProgram, Topic};
 use doma_toolkit::*;
-use field::Said;
+use field::{Said, own_form};
 use folder::{LIST, menu_item};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -67,12 +67,10 @@ pub struct RealWorld {
     apps: Apps,
     hands: Option<Hands>,
     services: Arc<Services>,
-    calls: Option<tokio::sync::mpsc::UnboundedReceiver<Call>>,
 }
 
 impl RealWorld {
-    /// `calls` are what other programs ask of Files, if it can be reached.
-    pub fn new(home: Home, calls: Option<tokio::sync::mpsc::UnboundedReceiver<Call>>) -> Self {
+    pub fn new(home: Home) -> Self {
         let apps = Apps::from_environment(home.path());
         let own = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -83,7 +81,6 @@ impl RealWorld {
             services: Arc::new(Services::new(home.clone(), apps.clone())),
             apps,
             home,
-            calls,
         }
     }
 }
@@ -116,13 +113,9 @@ impl World for RealWorld {
                 .listen(move |news| sender.send(Msg::News(news)))
                 .await;
         });
-        if let Some(mut calls) = self.calls.take() {
-            cx.listen(move |sender| async move {
-                while let Some(call) = calls.recv().await {
-                    sender.send(Msg::Calls(call));
-                }
-            });
-        }
+        cx.listen(move |sender| async move {
+            bus::serve(move |call| sender.send(Msg::Calls(call))).await;
+        });
     }
 
     fn drives(&self, places: Vec<PathBuf>) {
@@ -232,7 +225,7 @@ impl<W: World> FilesApp<W> {
             self.missing += 1;
         }
         if let Some(window) = self.files.take_raise() {
-            cx.focus(window, LIST);
+            cx.raise(window);
         }
     }
 
@@ -363,58 +356,89 @@ impl<W: World> FilesApp<W> {
     fn said(&mut self, window: &str, said: Said, cx: &mut Cx<Msg>) {
         match said {
             Said::Typed(text) => self.jump(window, &text, cx),
-            Said::Dropped {
-                onto,
-                ground,
-                places,
-                copy,
-            } => {
+            Said::Placed(places) => {
                 let Some(folder) = self.files.folder(window) else {
                     return;
                 };
-                let chosen: Vec<PathBuf> = folder
-                    .chosen()
-                    .iter()
-                    .map(|entry| folder.path.join(&entry.name))
-                    .collect();
                 let names = self.names(window, folder);
-                if let Some(target) = onto.and_then(|row| names.get(row)) {
-                    let fixed = self
-                        .files
-                        .fixed()
-                        .into_iter()
-                        .find(|fixed| window == DESK && target == fixed.key().as_str());
-                    let into = match &fixed {
-                        Some(fixed) => self.files.folder_of(&fixed.thing),
-                        None => Some(folder.path.join(target)),
-                    };
-                    match (into, fixed) {
-                        (Some(into), _) => {
-                            self.files.drop_into(Some(window), chosen, &into, copy);
-                        }
-                        (None, Some(fixed)) if fixed.thing == Thing::Trash => {
-                            self.files.throw_away(Some(window), chosen);
-                        }
-                        _ => {}
-                    }
-                } else if let Some(ground) = ground {
-                    self.files.drop_on(
-                        window,
-                        match ground.as_str() {
-                            "kept" => Ground::Kept,
-                            "temporary" => Ground::Temporary,
-                            _ => Ground::Plain,
-                        },
-                    );
-                } else {
-                    // Icons were let go on their own ground: that is where they are now.
-                    for (row, x, y) in places {
-                        if let Some(name) = names.get(row) {
-                            self.files.place(window, name, (x, y));
-                        }
+                for (row, x, y) in places {
+                    if let Some(name) = names.get(row) {
+                        self.files.place(window, name, (x, y));
                     }
                 }
             }
+        }
+    }
+
+    /// What is selected in a window, on its way out of it.
+    fn carried(&self, window: &str) -> Option<Carried> {
+        let folder = self.files.folder(window)?;
+        let chosen = folder.chosen();
+        let view = if window == DESK { desk::ICONS } else { LIST };
+        let own = own_form(view, &folder.path);
+        let count = self.selection(window, folder).len();
+        let carried = match chosen.first() {
+            Some(first) => {
+                let paths = chosen.iter().map(|entry| folder.path.join(&entry.name));
+                Carried::files(paths)
+                    .icon(folder::icon_of(first.kind))
+                    .temporary(folder.state_of(&first.name).0.is_temporary())
+                    .words(crate::home::shown(&first.name))
+            }
+            None => {
+                let mut fixed = self.files.fixed().into_iter();
+                let first = fixed.find(|fixed| self.files.is_fixed_chosen(&fixed.key()))?;
+                Carried::default().icon(first.icon).words(first.name)
+            }
+        };
+        let carried = match count {
+            0 | 1 => carried,
+            many => carried.words(crate::words::items(many as u64)),
+        };
+        Some(carried.also(own, ""))
+    }
+
+    /// Files were let go over a window.
+    fn dropped(&mut self, window: &str, dropped: &Dropped) {
+        let Some(folder) = self.files.folder(window) else {
+            return;
+        };
+        let paths = dropped.files();
+        if paths.is_empty() {
+            return;
+        }
+        let names = self.names(window, folder);
+        let onto = dropped.row.and_then(|row| names.get(row));
+        let into = match onto {
+            Some(name) => {
+                let fixed = self.files.fixed();
+                let fixed = fixed
+                    .iter()
+                    .find(|fixed| window == DESK && name == fixed.key().as_str());
+                match fixed {
+                    Some(fixed) if fixed.thing == Thing::Trash => {
+                        self.files.throw_away(Some(window), paths);
+                        return;
+                    }
+                    Some(fixed) => match self.files.folder_of(&fixed.thing) {
+                        Some(into) => into,
+                        None => return,
+                    },
+                    None => folder.path.join(name),
+                }
+            }
+            None => folder.path.clone(),
+        };
+        let at_home = paths
+            .iter()
+            .all(|path| path.parent() == Some(&*folder.path));
+        let ground = dropped.group.and_then(|group| folder.zones.get(group));
+        match ground.map(|zone| zone.ground) {
+            // Across the line in the same window: only what happens to them is different.
+            Some(ground) if at_home => self.files.drop_on(window, ground),
+            _ => self
+                .files
+                .drop_into(Some(window), paths, &into, dropped.copy),
         }
     }
 
@@ -623,6 +647,12 @@ impl<W: World> App for FilesApp<W> {
                 }
                 None => self.files.open_row(window, row),
             },
+            What::PickUp => {
+                if let Some(carried) = self.carried(window) {
+                    cx.carry(carried);
+                }
+            }
+            What::Drop(dropped) => self.dropped(window, &dropped),
             What::Custom(said) => {
                 if let Ok(said) = serde_json::from_value::<Said>(said) {
                     self.said(window, said, cx);
