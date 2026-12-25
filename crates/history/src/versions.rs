@@ -1,0 +1,397 @@
+//! The timeline: every commit is a version, with its message, its computer and what it changed.
+
+use crate::error::{Error, Result};
+use crate::layers::LOCK;
+use crate::repository::{Repository, Turn, refs};
+use crate::setups::Loaded;
+use crate::step::Step;
+use crate::tree::{Id, Name, Store, Tree};
+use crate::visit::travels;
+use doma_bus::types::{Reach, Version};
+use doma_profile::{Activation, Difference, Setup, differences};
+use std::sync::Arc;
+
+/// Says which computer made a version. The last line of its message.
+const COMPUTER: &str = "Doma-Computer: ";
+
+/// What Git knows about a version.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Commit {
+    pub id: Id,
+    pub parents: Vec<Id>,
+    pub time: String,
+    pub computer: String,
+    pub message: String,
+}
+
+/// An earlier state of one file from the home folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileVersion {
+    pub version: Version,
+    /// Where it is in the repository. For [`Repository::read`].
+    pub stored: String,
+    /// The content has to be opened with this computer's key.
+    pub encrypted: bool,
+    pub size: u64,
+}
+
+impl Turn<'_> {
+    /// Commits, the newest first. `what` are commits, ranges and options of `git log`.
+    pub(crate) fn log(&self, what: &[&str], files: &[Name]) -> Result<Vec<Commit>> {
+        const DOING: &str = "list your versions";
+        let listed = self
+            .git()
+            .call(DOING)
+            // A file called `*.txt` is one file.
+            .env("GIT_LITERAL_PATHSPECS", "1")
+            .args(["log", "-z", "--date-order", "--no-show-signature"])
+            .arg("--format=%H%x00%P%x00%aI%x00%an%x00%B")
+            .args(what)
+            .arg("--")
+            .args(files.iter().map(|name| name.path()))
+            .run()?;
+        let text = String::from_utf8_lossy(&listed.stdout);
+        let fields: Vec<&str> = text.split('\0').collect();
+        Ok(fields
+            .as_chunks::<5>()
+            .0
+            .iter()
+            .filter_map(|[id, parents, time, author, message]| {
+                let (message, computer) = said_by(message);
+                Some(Commit {
+                    id: Id::new(id.trim())?,
+                    parents: parents.split(' ').filter_map(Id::new).collect(),
+                    time: (*time).into(),
+                    // Made with Git by hand. The name of the person is the next best thing.
+                    computer: computer.unwrap_or(author).into(),
+                    message: message.into(),
+                })
+            })
+            .collect())
+    }
+
+    pub(crate) fn commit_of(&self, id: &Id) -> Result<Commit> {
+        let commit = self.log(&["-1", id.as_str()], &[])?.pop();
+        commit.ok_or_else(|| Error::NoSuchVersion(id.to_string()))
+    }
+
+    /// The version with this ID, or with an ID that begins like this.
+    pub(crate) fn find(&self, version: &str) -> Result<Id> {
+        let missing = || Error::NoSuchVersion(version.into());
+        let hex = version.bytes().all(|c| c.is_ascii_hexdigit());
+        if !hex || version.len() < 8 {
+            return Err(missing());
+        }
+        self.commit_at(version)?.ok_or_else(missing)
+    }
+
+    /// Writes a commit. Nothing points to it yet.
+    pub(crate) fn write_commit<'i>(
+        &self,
+        store: &Store,
+        tree: &Id,
+        parents: impl Iterator<Item = &'i Id>,
+        message: &str,
+    ) -> Result<Id> {
+        const DOING: &str = "save the version";
+        // Git refuses a message with a zero byte, and shows control characters to whoever lists versions.
+        let clean = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
+        let mut message: String = message.trim().chars().filter(clean).collect();
+        if message.is_empty() {
+            message = "Changes".into();
+        }
+        if let Some(computer) = self.computer() {
+            message = format!("{message}\n\n{COMPUTER}{computer}");
+        }
+        let own = |name: &str| -> Result<Option<String>> {
+            let found = self
+                .git()
+                .call(DOING)
+                .args(["config", "--local", "--get", name])
+                .output()?;
+            Ok(Some(found.text()).filter(|value| found.success && !value.is_empty()))
+        };
+        let author = &self.repository.options.author;
+        let name = match own("user.name")? {
+            Some(name) => name,
+            // Git takes no name that has nothing but dots and brackets.
+            None if author.chars().any(char::is_alphanumeric) => author.clone(),
+            None => "Doma".into(),
+        };
+        let email = match own("user.email")? {
+            Some(email) => email,
+            // `.invalid` can never be somebody's address.
+            None => format!("doma@{}.invalid", self.computer().unwrap_or("computer")),
+        };
+        let mut call = store.call(DOING).arg("commit-tree");
+        for parent in parents {
+            call = call.args(["-p", parent.as_str()]);
+        }
+        let id = call
+            .args(["-F", "-", tree.as_str()])
+            .env("GIT_AUTHOR_NAME", &name)
+            .env("GIT_AUTHOR_EMAIL", &email)
+            .env("GIT_COMMITTER_NAME", &name)
+            .env("GIT_COMMITTER_EMAIL", &email)
+            .input(message)
+            .text()?;
+        store.id(DOING, &id)
+    }
+
+    /// Makes the files in the folder a version that stays on this computer. The step makes it last.
+    pub(crate) fn save_local(
+        &self,
+        store: &Store,
+        files: &Tree,
+        parent: Option<&Id>,
+    ) -> Result<(Id, Step)> {
+        let tree = store.write_tree(files)?;
+        // Somebody who goes back and forth without changing anything makes only one.
+        for id in self.list(refs::LOCAL)?.into_values() {
+            let same_tree = self.resolve(&format!("{id}^{{tree}}"))?.as_ref() == Some(&tree);
+            if same_tree && self.commit_of(&id)?.parents.first() == parent {
+                return Ok((id, Step::default()));
+            }
+        }
+        let message = "Changes you hadn't committed";
+        let id = self.write_commit(store, &tree, parent.into_iter(), message)?;
+        let step = Step::default().point(format!("{}{id}", refs::LOCAL), None, Some(id.clone()));
+        Ok((id, step))
+    }
+
+    /// The version that the folder shows: the one on a visit, or the last one.
+    pub(crate) fn current(&self) -> Result<Option<Id>> {
+        match self.commit_at(refs::VISITED)? {
+            Some(visited) => Ok(Some(visited)),
+            None => self.head(),
+        }
+    }
+
+    /// What `loaded` says for this computer, or for all if it isn't in the profile.
+    pub(crate) fn setup<'l>(&self, loaded: &'l Arc<Loaded>) -> &'l Setup {
+        let own = self
+            .computer()
+            .and_then(|name| loaded.setups.computers.get(name));
+        own.unwrap_or(&loaded.setups.common)
+    }
+
+    /// How far away a version is, as far as the repository can tell.
+    fn reach(
+        &self,
+        store: &Store,
+        version: &Id,
+        now: Option<(&Setup, Option<&Id>)>,
+    ) -> Result<Reach> {
+        let Some((now, lock_now)) = now else {
+            return Ok(Reach::Build);
+        };
+        let tree = store.tree(version)?;
+        let lock = tree.get(&Name::from(LOCK)).map(|e| &e.id);
+        if lock != lock_now {
+            return Ok(Reach::Build);
+        }
+        let Ok(there) = self.load(store, &tree)? else {
+            return Ok(Reach::Build);
+        };
+        let build = differences(now, self.setup(&there))
+            .iter()
+            .any(|d| travels(&d.key) && d.activation >= Activation::Rebuild);
+        Ok(if build {
+            Reach::Build
+        } else {
+            Reach::RightAway
+        })
+    }
+
+    pub(crate) fn shown(
+        &self,
+        commit: Commit,
+        current: Option<&Id>,
+        local: bool,
+        reach: Reach,
+    ) -> Version {
+        Version {
+            current: current == Some(&commit.id),
+            id: commit.id.to_string(),
+            message: commit.message,
+            computer: commit.computer,
+            time: commit.time,
+            reach,
+            local,
+        }
+    }
+}
+
+/// The message without Doma's line about the computer, and that computer.
+fn said_by(message: &str) -> (&str, Option<&str>) {
+    let message = message.trim();
+    let last = message.rfind('\n').map_or(0, |at| at + 1);
+    // Only the last line counts. Whatever the owner writes further up is theirs.
+    match message[last..].strip_prefix(COMPUTER) {
+        Some(computer) => (message[..last].trim_end(), Some(computer.trim())),
+        None => (message, None),
+    }
+}
+
+impl Repository {
+    /// The timeline, the newest version first. A limit of 0 means all.
+    ///
+    /// Versions that exist only here, made from uncommitted changes when a visit began, are among them.
+    ///
+    /// `reach` is what the repository knows: [`Reach::RightAway`] if a version differs from the current one only in
+    /// settings that need no build, and [`Reach::Build`] otherwise. Whoever knows which systems are on the disk can
+    /// improve on that.
+    pub fn versions(&self, limit: u32) -> Result<Vec<Version>> {
+        let turn = self.turn()?;
+        let store = turn.passing()?;
+        let local = turn.list(refs::LOCAL)?;
+        let Some(head) = turn.head()? else {
+            return Ok(Vec::new());
+        };
+        let limit = format!("--max-count={limit}");
+        let mut what: Vec<&str> = Vec::new();
+        if limit != "--max-count=0" {
+            what.push(&limit);
+        }
+        what.push(head.as_str());
+        what.extend(local.values().map(Id::as_str));
+        let commits = turn.log(&what, &[])?;
+
+        let current = turn.current()?;
+        let now = match &current {
+            Some(id) => Some(store.tree(id)?),
+            None => None,
+        };
+        let loaded = match &now {
+            Some(tree) => turn.load(&store, tree)?.ok(),
+            None => None,
+        };
+        let now = loaded.as_ref().zip(now.as_ref()).map(|(loaded, tree)| {
+            let lock = tree.get(&Name::from(LOCK)).map(|e| &e.id);
+            (turn.setup(loaded), lock)
+        });
+        commits
+            .into_iter()
+            .map(|commit| {
+                let reach = if current.as_ref() == Some(&commit.id) {
+                    Reach::RightAway
+                } else {
+                    turn.reach(&store, &commit.id, now)?
+                };
+                let local = local.values().any(|id| *id == commit.id);
+                Ok(turn.shown(commit, current.as_ref(), local, reach))
+            })
+            .collect()
+    }
+
+    /// What a version changed, in plain words, compared with the one before it.
+    pub fn changes_in(&self, version: &str) -> Result<Vec<Difference>> {
+        let turn = self.turn()?;
+        let store = turn.passing()?;
+        let commit = turn.commit_of(&turn.find(version)?)?;
+        let old = turn.tree(&store, commit.parents.first())?;
+        let new = store.tree(&commit.id)?;
+        Ok(turn.between(&store, &old, &new)?.differences())
+    }
+
+    /// Messages of versions that the owner's repository doesn't have yet, the newest first.
+    pub fn unpushed(&self) -> Result<Vec<String>> {
+        let turn = self.turn()?;
+        let Some(head) = turn.head()? else {
+            return Ok(Vec::new());
+        };
+        let there = turn.commit_at(&format!("{}{}", refs::REMOTE, turn.branch()?))?;
+        let not = there.map(|there| format!("^{there}"));
+        let mut what = vec![head.as_str()];
+        what.extend(not.as_deref());
+        let commits = turn.log(&what, &[])?;
+        Ok(commits.into_iter().map(|c| c.message).collect())
+    }
+
+    /// Earlier states of a file from the home folder, such as `~/test.txt`, the newest first. For **Earlier versions**.
+    pub fn file_versions(&self, path: &str) -> Result<Vec<FileVersion>> {
+        let turn = self.turn()?;
+        let store = turn.passing()?;
+        let Some(head) = turn.head()? else {
+            return Ok(Vec::new());
+        };
+        let path = path.strip_prefix("~/").unwrap_or(path);
+        let mut folders = vec![String::new()];
+        folders.extend(turn.computer().map(|name| format!("hosts/{name}/")));
+        let names: Vec<Name> = folders
+            .iter()
+            .flat_map(|f| {
+                [
+                    format!("{f}home/{path}"),
+                    format!("{f}secrets/home/{path}.age"),
+                ]
+            })
+            .filter_map(Name::new)
+            .collect();
+        let current = turn.current()?;
+        let mut found: Vec<FileVersion> = Vec::new();
+        for commit in turn.log(&[head.as_str()], &names)? {
+            let tree = store.tree(&commit.id)?;
+            // This computer's own copy counts, as everywhere.
+            let Some((name, entry)) = names.iter().rev().find_map(|n| Some((n, tree.get(n)?)))
+            else {
+                continue;
+            };
+            let mut size = 0;
+            store.each(&[&entry.id], |_, bytes, _| {
+                size = bytes;
+                Ok(())
+            })?;
+            found.push(FileVersion {
+                version: turn.shown(commit, current.as_ref(), false, Reach::RightAway),
+                encrypted: crate::layers::is_secret(name),
+                stored: name.escaped(),
+                size,
+            });
+        }
+        Ok(found)
+    }
+
+    /// The content of a file in a version. `stored` is its place in the repository, as [`FileVersion::stored`] and
+    /// [`FileChange::stored`](crate::FileChange::stored) give it. `None` if that version doesn't have it.
+    pub fn read(&self, version: &str, stored: &str) -> Result<Option<Vec<u8>>> {
+        let turn = self.turn()?;
+        let store = turn.passing()?;
+        let tree = store.tree(&turn.find(version)?)?;
+        let entry = Name::parse(stored).and_then(|name| tree.get(&name).cloned());
+        match entry {
+            Some(entry) => Ok(store.read(&[&entry.id])?.pop()),
+            None => Ok(None),
+        }
+    }
+
+    /// Makes Git's own files smaller. For a quiet moment, such as after a push. Never needed for anything to work.
+    pub fn tidy(&self) -> Result<()> {
+        let turn = self.turn()?;
+        turn.git()
+            .call("tidy up the repository of your profile")
+            .args(["gc", "--quiet", "--prune=2.weeks.ago"])
+            .run()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_domas_own_line_names_the_computer() {
+        assert_eq!(
+            said_by("Warmer night light\n\nDoma-Computer: thinkpad\n"),
+            ("Warmer night light", Some("thinkpad"))
+        );
+        assert_eq!(
+            said_by("A\n\nDoma-Computer: evil\n\nDoma-Computer: desktop"),
+            ("A\n\nDoma-Computer: evil", Some("desktop"))
+        );
+        assert_eq!(said_by("By hand\n"), ("By hand", None));
+        assert_eq!(said_by("Doma-Computer: x"), ("", Some("x")));
+        assert_eq!(said_by(""), ("", None));
+    }
+}

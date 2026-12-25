@@ -1,0 +1,54 @@
+//! Versions of a profile repository (docs/ARCHITECTURE.md, "Going back and forth").
+//!
+//! This crate works on the repository folder only, `~/.config/doma` as a rule. Activating a system, applying live
+//! settings and writing files into the home folder is the profile service's job.
+//!
+//! # What it can do
+//!
+//! | The owner wants to | Call |
+//! | --- | --- |
+//! | Start, or go on after a crash | [`Repository::open`], [`Repository::join`] |
+//! | See, commit or take back changes | [`Repository::uncommitted`], [`Repository::diff`], [`Repository::commit`], [`Repository::undo`] |
+//! | Look at the timeline | [`Repository::versions`], [`Repository::changes_in`], [`Repository::compare`] |
+//! | Go to a version and return | [`Repository::visit`], [`Repository::end_visit`], [`Repository::keep_version`] |
+//! | Look for versions of other computers | [`Repository::look`], [`Repository::incoming_from`] |
+//! | Push | [`Repository::strangers_can_read`], [`Repository::large_files`], [`Repository::push`] |
+//! | Get an older file back | [`Repository::file_versions`], [`Repository::read`] |
+//!
+//! All calls block, some of them for as long as the network takes. Call them from a thread of their own.
+//!
+//! # What it promises
+//!
+//! - **Everything or nothing.** Each call that changes something does all of it. If it is interrupted, by a crash or a
+//!   power cut, the next call finishes it.
+//! - **No file is lost.** An edit that happens at the same moment is noticed and stays. What was uncommitted when a visit
+//!   began becomes a version of its own.
+//! - **Nothing else runs.** Git runs without the owner's settings, hooks, filters or helper programs, whatever the
+//!   repository contains. SSH uses one key and never asks anything.
+//!
+//! # Included files
+//!
+//! `home/` and `secrets/home/` hold copies of files from the home folder. This crate compares the copies with the last
+//! version, so whoever calls it brings them up to date first.
+
+mod cancel;
+mod changes;
+mod disk;
+mod error;
+mod git;
+mod layers;
+mod parts;
+mod remote;
+mod repository;
+mod setups;
+mod step;
+mod tree;
+mod versions;
+mod visit;
+
+pub use cancel::Cancel;
+pub use error::{Error, Result};
+pub use remote::Pushed;
+pub use repository::{Options, Repository};
+pub use versions::FileVersion;
+pub use visit::Arrived;

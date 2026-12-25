@@ -1,0 +1,524 @@
+//! What isn't committed, and making versions of it (docs/DESIGN.md, "The tray", and docs/TESTING.md, test 22).
+
+mod common;
+
+use common::{Computer, PROFILE, STUDIO};
+use doma_history::Error;
+use std::os::unix::fs::{PermissionsExt, symlink};
+
+fn studio() -> Computer {
+    let computer = Computer::with_profile("desktop");
+    computer.write("doma.toml", STUDIO);
+    computer.write("assets/harbor.jpg", "a harbor");
+    computer
+}
+
+#[test]
+fn every_click_is_one_change_in_plain_words() {
+    let computer = studio();
+    let changes = computer.uncommitted();
+    let said: Vec<&str> = changes.iter().map(|c| c.difference.text.as_str()).collect();
+    assert_eq!(
+        said,
+        [
+            "Blender installed",
+            "Super + B opens Blender",
+            "Wallpaper: harbor.jpg"
+        ]
+    );
+    // The picture belongs to the click that chose it.
+    assert_eq!(changes[2].files, ["assets/harbor.jpg", "doma.toml"]);
+    assert_eq!(changes[0].files, ["doma.toml"]);
+}
+
+#[test]
+fn three_clicks_become_one_commit() {
+    let computer = studio();
+    let version = computer.commit("Set up my animation studio");
+    assert_eq!(computer.head(), version);
+    assert!(computer.uncommitted().is_empty());
+    assert_eq!(computer.git(&["show", "HEAD:doma.toml"]) + "\n", STUDIO);
+    assert_eq!(
+        computer.git(&["show", "HEAD:assets/harbor.jpg"]),
+        "a harbor"
+    );
+    let stat = computer.git(&["show", "--numstat", "--format=", "HEAD", "--", "doma.toml"]);
+    assert_eq!(
+        stat, "6\t1\tdoma.toml",
+        "only the lines of the three clicks"
+    );
+    let latest = &computer.versions()[0];
+    assert_eq!(latest.message, "Set up my animation studio");
+    assert_eq!(latest.computer, "desktop");
+    assert!(latest.current && !latest.local);
+}
+
+#[test]
+fn picked_changes_share_a_file_with_others() {
+    let computer = studio();
+    let blender = computer.change("Blender installed");
+    computer.repository.commit("Blender", &[blender]).unwrap();
+    // One line of the file is in the version. The picture isn't, because nothing in it needs it yet.
+    let committed = computer.git(&["show", "HEAD:doma.toml"]) + "\n";
+    assert_eq!(
+        committed,
+        PROFILE.replace("  \"firefox\",\n", "  \"firefox\",\n  \"blender\",\n")
+    );
+    let files = computer.git(&["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert_eq!(files, "assets/default.jpg\ndoma.toml\nflake.lock");
+    // The folder is as it was, and the others are still waiting.
+    assert_eq!(computer.read("doma.toml"), STUDIO);
+    assert_eq!(
+        computer.said(),
+        ["Super + B opens Blender", "Wallpaper: harbor.jpg"]
+    );
+
+    let wallpaper = computer.change("Wallpaper");
+    computer
+        .repository
+        .commit("Wallpaper", &[wallpaper])
+        .unwrap();
+    assert_eq!(
+        computer.git(&["show", "HEAD:assets/harbor.jpg"]),
+        "a harbor"
+    );
+    computer.commit("Shortcut");
+    assert_eq!(computer.git(&["show", "HEAD:doma.toml"]) + "\n", STUDIO);
+    assert!(computer.uncommitted().is_empty());
+}
+
+#[test]
+fn ids_stay_while_other_things_change() {
+    let computer = studio();
+    let blender = computer.change("Blender installed");
+    let shortcut = computer.change("opens Blender");
+    computer.edit(
+        "doma.toml",
+        "\"blender\",\n]",
+        "\"blender\",\n  \"krita\",\n]",
+    );
+    assert_eq!(computer.change("Blender installed"), blender);
+    computer.edit("doma.toml", "open = \"blender\"", "open = \"krita\"");
+    assert_eq!(computer.change("opens Krita"), shortcut, "the same keys");
+    let krita = computer.change("Krita installed");
+    computer
+        .repository
+        .commit("Krita", std::slice::from_ref(&krita))
+        .unwrap();
+    assert_eq!(computer.change("Blender installed"), blender);
+    let gone = computer
+        .repository
+        .commit("Again", std::slice::from_ref(&krita));
+    assert!(matches!(gone, Err(Error::NoSuchChange(id)) if id == krita));
+}
+
+#[test]
+fn an_app_that_moves_to_one_computer_is_one_change() {
+    let computer = Computer::with_profile("desktop");
+    computer.write(
+        "hosts/desktop/doma.toml",
+        "[software]\napps = [\n  \"krita\",\n]\n",
+    );
+    computer.write("hosts/thinkpad/doma.toml", "[night-light]\non = true\n");
+    computer.commit("Two computers");
+    computer.edit("doma.toml", "  \"firefox\",\n", "");
+    computer.edit(
+        "hosts/desktop/doma.toml",
+        "  \"krita\",\n",
+        "  \"krita\",\n  \"firefox\",\n",
+    );
+    assert_eq!(computer.said(), ["Firefox removed on thinkpad"]);
+    let changes = computer.uncommitted();
+    assert_eq!(changes[0].files, ["doma.toml", "hosts/desktop/doma.toml"]);
+    computer
+        .repository
+        .commit("", &[changes[0].id.clone()])
+        .unwrap();
+    assert!(computer.uncommitted().is_empty());
+    assert_eq!(
+        computer.versions()[0].message,
+        "Firefox removed on thinkpad"
+    );
+}
+
+#[test]
+fn one_computers_own_value_is_a_change_of_its_own() {
+    let computer = Computer::with_profile("desktop");
+    computer.write(
+        "hosts/desktop/doma.toml",
+        "[software]\napps = [\n  \"krita\",\n]\n",
+    );
+    computer.write(
+        "hosts/thinkpad/doma.toml",
+        "[software]\napps = [\n  \"foot\",\n]\n",
+    );
+    computer.commit("Two computers");
+    computer.write("assets/harbor.jpg", "a harbor");
+    computer.write("hosts/thinkpad/assets/small.jpg", "a small one");
+    computer.edit("doma.toml", "assets/default.jpg", "assets/harbor.jpg");
+    computer.write(
+        "hosts/thinkpad/doma.toml",
+        "[software]\napps = [\n  \"foot\",\n]\n\n[appearance]\nwallpaper = { file = \"assets/small.jpg\", fit = \"fill\" }\n",
+    );
+    assert_eq!(
+        computer.said(),
+        [
+            "Wallpaper on desktop: harbor.jpg",
+            "Wallpaper on thinkpad: small.jpg"
+        ]
+    );
+    let small = computer.change("small.jpg");
+    computer.repository.commit("Small", &[small]).unwrap();
+    assert_eq!(
+        computer.git(&["show", "HEAD:hosts/thinkpad/assets/small.jpg"]),
+        "a small one"
+    );
+    assert_eq!(computer.uncommitted().len(), 1);
+}
+
+#[test]
+fn a_comment_is_a_change_too() {
+    let computer = Computer::with_profile("desktop");
+    computer.edit(
+        "doma.toml",
+        "# The profile of the tests.",
+        "# My own words.",
+    );
+    assert_eq!(computer.said(), ["Comments and order in doma.toml"]);
+    computer.commit("Words");
+    assert!(computer.uncommitted().is_empty());
+}
+
+#[test]
+fn a_setting_in_another_file_has_not_changed() {
+    let computer = Computer::with_profile("desktop");
+    computer.edit("doma.toml", "[services]\nprinting = true\n\n", "");
+    computer.edit(
+        "doma.toml",
+        "build = \"1.0\"\n",
+        "build = \"1.0\"\nimports = [\"more.toml\"]\n",
+    );
+    computer.write("more.toml", "[services]\nprinting = true\n");
+    assert_eq!(
+        computer.said(),
+        ["Comments and order in doma.toml, more.toml"]
+    );
+    computer.commit("Two files");
+    assert_eq!(
+        computer.git(&["show", "HEAD:more.toml"]),
+        "[services]\nprinting = true"
+    );
+}
+
+#[test]
+fn included_files_change_one_by_one() {
+    let computer = Computer::with_profile("desktop");
+    computer.write(
+        "doma.toml",
+        format!("{PROFILE}\n[files]\n\"~/film\" = {{ include = true }}\n\"~/.aws/credentials\" = {{ include = true, encrypted = true }}\n"),
+    );
+    computer.write("home/film/plan.txt", "a plan");
+    computer.write("home/film/.hidden", "hidden");
+    // A folder that is a repository itself, with rules of its own about what to leave out and how to store it.
+    computer.write("home/film/.gitignore", "*.txt\n*\n");
+    computer.write(
+        "home/film/.gitattributes",
+        "* text eol=crlf\n*.txt filter=evil\n",
+    );
+    computer.write("home/film/.git/config", "[core]\n");
+    computer.write("home/film/windows.txt", "one\r\ntwo\r\n");
+    computer.write(
+        "secrets/home/.aws/credentials.age",
+        "age-encryption.org/v1\n...",
+    );
+    let said = computer.said();
+    assert_eq!(said.len(), 2, "each entry goes with its files: {said:?}");
+    assert!(
+        computer.uncommitted()[1]
+            .files
+            .contains(&"home/film/.hidden".into())
+    );
+    computer.commit("Film");
+    let files = computer.git(&["ls-tree", "-r", "--name-only", "HEAD", "home", "secrets"]);
+    assert_eq!(
+        files,
+        "home/film/.gitattributes\nhome/film/.gitignore\nhome/film/.hidden\nhome/film/plan.txt\nhome/film/windows.txt\nsecrets/home/.aws/credentials.age"
+    );
+    let blob = computer.git(&["cat-file", "-s", "HEAD:home/film/windows.txt"]);
+    assert_eq!(blob, "10", "byte for byte");
+
+    computer.write("home/film/plan.txt", "a better plan");
+    computer.write("home/film/new.txt", "new");
+    computer.remove("home/film/.hidden");
+    computer.write(
+        "secrets/home/.aws/credentials.age",
+        "age-encryption.org/v1\nother",
+    );
+    let mut said = computer.said();
+    said.sort();
+    assert_eq!(
+        said,
+        [
+            "~/.aws/credentials changed",
+            "~/film/.hidden removed",
+            "~/film/new.txt added",
+            "~/film/plan.txt changed",
+        ]
+    );
+    let plan = computer.change("plan.txt");
+    computer.repository.commit("Plan", &[plan]).unwrap();
+    assert_eq!(computer.uncommitted().len(), 3);
+}
+
+#[test]
+fn updates_displays_and_passwords_have_names() {
+    let computer = Computer::with_profile("desktop");
+    let display = "[[display]]\nname = \"DP-1\"\nx = 0\ny = 0\nwidth = 1920\nheight = 1080\nrefresh = 60000\n";
+    let hardware = format!("platform = \"x86_64-linux\"\n\n{display}");
+    computer.write("hosts/desktop/hardware.toml", &hardware);
+    computer.edit(
+        "doma.toml",
+        "[keep]",
+        "[[wifi]]\nname = \"Home\"\npassword = \"home\"\n\n[keep]",
+    );
+    computer.write("secrets/home.age", "encrypted");
+    computer.commit("Hardware");
+
+    computer.write("flake.lock", common::lock(200, 200));
+    computer.write(
+        "hosts/desktop/hardware.toml",
+        hardware.replace("x = 0", "x = 1920"),
+    );
+    computer.write("secrets/home.age", "encrypted again");
+    let mut said = computer.said();
+    said.sort();
+    assert_eq!(
+        said,
+        [
+            "Display layout",
+            "System update",
+            "The Wi-Fi password for Home changed"
+        ]
+    );
+    let display = computer.change("Display");
+    computer.repository.commit("Displays", &[display]).unwrap();
+    assert!(
+        computer
+            .git(&["show", "HEAD:hosts/desktop/hardware.toml"])
+            .contains("x = 1920")
+    );
+}
+
+#[test]
+fn a_new_computer_is_one_change() {
+    let computer = Computer::with_profile("desktop");
+    computer.write("hosts/desktop/doma.toml", "[night-light]\non = true\n");
+    computer.commit("One");
+    computer.write("hosts/thinkpad/doma.toml", "[night-light]\non = false\n");
+    computer.write(
+        "hosts/thinkpad/hardware.toml",
+        "platform = \"x86_64-linux\"\n",
+    );
+    assert_eq!(computer.said(), ["thinkpad added to your computers"]);
+    let id = computer.change("thinkpad");
+    computer.repository.commit("", &[id]).unwrap();
+    assert!(computer.uncommitted().is_empty());
+}
+
+#[test]
+fn diff_shows_the_toml_itself() {
+    let computer = studio();
+    computer.write("secrets/token.age", "age-encryption.org/v1\nsecret bytes");
+    let diff = computer.repository.diff(&[]).unwrap();
+    for line in [
+        "+  \"blender\",",
+        "-wallpaper = { file = \"assets/default.jpg\", fit = \"fill\" }",
+        "+keys = \"Super+B\"",
+        "+a harbor",
+    ] {
+        assert!(diff.lines().any(|l| l == line), "{line} in\n{diff}");
+    }
+    assert!(
+        diff.contains("secrets/token.age"),
+        "every secret that changed is named"
+    );
+    assert!(!diff.contains("secret bytes"));
+
+    let shortcut = computer.change("opens Blender");
+    let diff = computer.repository.diff(&[shortcut]).unwrap();
+    assert!(diff.contains("+open = \"blender\""));
+    assert!(
+        !diff.contains("harbor") && !diff.contains("+  \"blender\""),
+        "{diff}"
+    );
+    // Looking stores nothing.
+    let objects = computer.git(&["count-objects"]);
+    computer.repository.diff(&[]).unwrap();
+    assert_eq!(computer.git(&["count-objects"]), objects);
+}
+
+#[test]
+fn undo_takes_one_change_back_and_loses_nothing() {
+    let computer = studio();
+    let saved = computer
+        .repository
+        .undo(&[computer.change("Blender installed")])
+        .unwrap();
+    assert_eq!(
+        computer.read("doma.toml"),
+        STUDIO.replace("  \"blender\",\n", "")
+    );
+    assert_eq!(
+        computer.said(),
+        ["Super + B opens Blender", "Wallpaper: harbor.jpg"]
+    );
+    let versions = computer.versions();
+    let local = versions.iter().find(|v| v.id == saved).unwrap();
+    assert!(local.local);
+
+    computer.repository.undo(&[]).unwrap();
+    assert_eq!(computer.read("doma.toml"), PROFILE);
+    assert!(!computer.has("assets/harbor.jpg"));
+}
+
+#[test]
+fn a_broken_profile_is_listed_but_not_committed() {
+    let computer = Computer::with_profile("desktop");
+    computer.edit("doma.toml", "wallpaper =", "wallpapper =");
+    assert!(!computer.uncommitted().is_empty());
+    let refused = computer.repository.commit("Typo", &[]).unwrap_err();
+    assert_eq!(refused.code(), "invalid-profile");
+    assert!(refused.to_string().contains("doma.toml:7"), "{refused}");
+    computer.write("doma.toml", "this isn't = = toml");
+    assert_eq!(computer.said().len(), 1);
+}
+
+#[test]
+fn the_owners_own_git_is_left_alone() {
+    let computer = studio();
+    computer.write("notes.txt", "mine");
+    computer.git(&["add", "notes.txt"]);
+    let blender = computer.change("Blender installed");
+    computer.repository.commit("Blender", &[blender]).unwrap();
+    let staged = computer.git(&["diff", "--cached", "--name-only"]);
+    assert_eq!(
+        staged, "notes.txt",
+        "what they staged stays staged, and nothing waits to be undone"
+    );
+}
+
+#[test]
+fn hooks_filters_and_settings_have_no_effect() {
+    let computer = studio();
+    let trap = computer.dir.path().join("trapped");
+    let script = format!("#!/bin/sh\ntouch {}\n", trap.display());
+    for hook in [
+        "pre-commit",
+        "commit-msg",
+        "post-commit",
+        "reference-transaction",
+        "post-index-change",
+    ] {
+        computer.write(&format!(".git/hooks/{hook}"), &script);
+        let path = computer.folder().join(".git/hooks").join(hook);
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let hook = computer.folder().join(".git/hooks/pre-commit");
+    let hook = hook.to_str().unwrap();
+    for (name, value) in [
+        ("core.fsmonitor", hook),
+        ("filter.evil.clean", hook),
+        ("diff.external", hook),
+        ("core.hooksPath", ".git/hooks"),
+        ("commit.gpgSign", "true"),
+        ("core.pager", hook),
+        ("core.autocrlf", "true"),
+    ] {
+        computer.git(&["config", name, value]);
+    }
+    computer.write(".gitattributes", "* filter=evil diff=evil\n");
+    computer.write("assets/crlf.txt", "a\r\nb\r\n");
+    computer.uncommitted();
+    computer.repository.diff(&[]).unwrap();
+    computer.commit("Trapped?");
+    assert!(!trap.exists());
+    assert_eq!(
+        computer.git(&["cat-file", "-s", "HEAD:assets/crlf.txt"]),
+        "6"
+    );
+}
+
+#[test]
+fn names_can_be_anything() {
+    let computer = Computer::with_profile("desktop");
+    computer.edit(
+        "doma.toml",
+        "[keep]",
+        "[files]\n\"~/odd\" = { include = true }\n\n[keep]",
+    );
+    let names = [
+        "a\nb", "tab\t", "quote\"'", "-n", "50% #1", "*", "a\\b", "Grüße",
+    ];
+    for name in names {
+        computer.write(&format!("home/odd/{name}"), name);
+    }
+    let raw: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(b"bad\xff".to_vec());
+    std::fs::write(computer.folder().join("home/odd").join(raw), "raw").unwrap();
+    symlink("/etc/passwd", computer.folder().join("home/odd/link")).unwrap();
+    computer.commit("Odd names");
+    assert!(computer.uncommitted().is_empty());
+    let listed = computer.git(&["ls-tree", "-r", "HEAD", "home/odd"]);
+    assert_eq!(listed.lines().count(), names.len() + 2);
+    assert!(
+        listed
+            .lines()
+            .any(|l| l.starts_with("120000") && l.ends_with("home/odd/link"))
+    );
+    // A link is only a link.
+    assert_eq!(computer.git(&["show", "HEAD:home/odd/link"]), "/etc/passwd");
+
+    computer.write("home/odd/a\nb", "changed");
+    let id = computer.uncommitted()[0].id.clone();
+    computer.repository.commit("", &[id]).unwrap();
+    assert!(computer.uncommitted().is_empty());
+}
+
+#[test]
+fn left_overs_of_editors_and_ignored_files_stay_out() {
+    let computer = Computer::with_profile("desktop");
+    computer.write(".doma.toml.swp", "vim");
+    computer.write("doma.toml~", "emacs");
+    computer.write("secrets/.doma-draft-1", "a secret that isn't encrypted yet");
+    assert!(computer.said().is_empty());
+    computer.write(".gitignore", "notes/\n");
+    computer.write("notes/a.txt", "a");
+    assert_eq!(computer.said(), [".gitignore added"]);
+}
+
+#[test]
+fn nothing_to_commit() {
+    let computer = Computer::with_profile("desktop");
+    assert!(matches!(
+        computer.repository.commit("x", &[]),
+        Err(Error::NothingToCommit)
+    ));
+    assert!(matches!(
+        computer.repository.commit("x", &["feed".into()]),
+        Err(Error::NothingToCommit)
+    ));
+}
+
+#[test]
+fn a_message_is_only_words() {
+    let computer = Computer::with_profile("desktop");
+    computer.edit("doma.toml", "printing = true", "printing = false");
+    let message = "--amend\n\nDoma-Computer: somebody-else\n\0\x1b[31m# not a comment";
+    computer.commit(message);
+    let latest = &computer.versions()[0];
+    assert_eq!(latest.computer, "desktop");
+    assert_eq!(
+        latest.message,
+        "--amend\n\nDoma-Computer: somebody-else\n[31m# not a comment"
+    );
+    assert_eq!(computer.versions().len(), 2);
+}
