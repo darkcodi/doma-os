@@ -1,6 +1,7 @@
 //! Reads somebody's profile and says what it would mean here. Nothing in it runs (docs/SECURITY.md, rule 2).
 
-use super::Here;
+use super::copies::{self, Origin};
+use super::{Here, save_as};
 use crate::{Failure, Result};
 use doma_bus::types::{Opened, SharedFile};
 use doma_profile::{
@@ -17,6 +18,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// The two lists that belong to a person's files, although they go along in a share.
 const FOLDERS: &str = "keep.folders";
 const FILES: &str = "files";
+const LOCK: &str = "flake.lock";
 
 /// Remembers what a source with several computers was pinned to while the owner chooses one. Otherwise a branch that
 /// moves in between would show one version and open another.
@@ -72,9 +74,10 @@ impl Opener {
         let store = here.places.snapshots();
         match resolve_with(&source, &store, &options) {
             Ok(snapshot) => {
+                let snapshot = with_versions(here, snapshot)?;
                 let opened = describe(here, &snapshot)?;
                 if let (Some(folder), Build::Folder) = (build, snapshot.manifest()?.build) {
-                    hold(&self.folders).insert(snapshot.id.clone(), folder.to_owned());
+                    self.remember_build(&snapshot.id, folder);
                 }
                 Ok(opened)
             }
@@ -103,6 +106,10 @@ impl Opener {
             }
             Err(error) => Err(error.into()),
         }
+    }
+
+    pub fn remember_build(&self, snapshot: &str, folder: &str) {
+        hold(&self.folders).insert(snapshot.to_owned(), folder.to_owned());
     }
 
     /// The folder on this computer that the Doma build of a snapshot was read from, if it was.
@@ -134,6 +141,38 @@ fn parse(here: Here, argument: &str) -> Result<Source> {
     Ok(source)
 }
 
+/// A single `doma.toml` names no versions. It gets those that this computer uses with the same Doma build, so that there
+/// is something to build, and so that nothing changes that its author didn't ask for.
+fn with_versions(here: Here, snapshot: Snapshot) -> Result<Snapshot> {
+    let Build::Release { version } = snapshot.manifest()?.build else {
+        // Any other build brings its own.
+        return Ok(snapshot);
+    };
+    if snapshot.folder.join(LOCK).exists() {
+        return Ok(snapshot);
+    }
+    let running = || {
+        let text = std::fs::read(here.places.recorded("setup.json")).ok()?;
+        let setup: Setup = serde_json::from_slice(&text).ok()?;
+        (setup.build == version).then(|| here.places.recorded(LOCK))
+    };
+    let own = here.places.profile.join(LOCK);
+    let lock = match here.setup.build == version && own.exists() {
+        true => Some(own),
+        false => running().filter(|lock| lock.exists()),
+    };
+    let (Some(lock), Some(root)) = (lock, snapshot.profile_folder()) else {
+        return Ok(snapshot);
+    };
+    let parts = save_as::parts(&root, &snapshot.manifest()?.entry)?;
+    copies::make(here, &snapshot, None, |copy| {
+        save_as::copy_parts(&root, &parts, copy)?;
+        std::fs::copy(&lock, copy.join(LOCK))
+            .map(drop)
+            .map_err(Failure::io(&lock))
+    })
+}
+
 /// Everything the owner sees before they decide.
 pub fn describe(here: Here, snapshot: &Snapshot) -> Result<Opened> {
     let mut theirs = chosen_setup(snapshot)?;
@@ -143,12 +182,13 @@ pub fn describe(here: Here, snapshot: &Snapshot) -> Result<Opened> {
     }
     let mut said = differences(here.setup, &with_own_things(here.setup, &theirs)?);
     said.extend(other_versions(here, snapshot, &theirs));
+    let origin = Origin::of(here.places, snapshot);
     let wallpaper = &snapshot.setup.appearance.wallpaper;
     Ok(Opened {
         snapshot: snapshot.id.clone(),
         name: theirs.name.clone(),
-        source: snapshot.source.to_string(),
-        revision: snapshot.revision.clone(),
+        source: origin.source,
+        revision: origin.revision,
         official_build: is_official_build(&theirs.build),
         build: theirs.build.clone(),
         computers: computers_in(snapshot),
@@ -279,7 +319,7 @@ pub(crate) fn is_the_authors(entry: &doma_profile::Entry) -> bool {
 
 /// All computers of a profile use the same versions, so somebody else's come to all of them.
 fn other_versions(here: Here, snapshot: &Snapshot, theirs: &Setup) -> Option<Difference> {
-    let lock = |folder: &Path| std::fs::read(folder.join("flake.lock")).ok();
+    let lock = |folder: &Path| std::fs::read(folder.join(LOCK)).ok();
     let there = lock(&snapshot.folder);
     if there == lock(&here.places.profile) || (there.is_none() && theirs.build == here.setup.build)
     {

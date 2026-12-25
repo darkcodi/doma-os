@@ -5,6 +5,8 @@
 //! | `calls` | One function for each method of the bus, with the same name, and what is remembered between two calls |
 //! | [`open`](mod@open) | Read somebody's profile and say how it differs from this computer. Runs nothing |
 //! | [`save_as`](mod@save_as) | **Save Profile As…** |
+//! | [`copies`] | Profiles that Doma has changed on the way, such as in a preview |
+//! | `nix`, `try_app` | Building what is needed, and **Try** in Software |
 //! | [`use_here`](mod@use_here) | **Use on This Machine**: the author's setup, the owner's own things |
 //! | [`share`](mod@share) | Review what goes along, and hand over exactly that |
 //! | [`drives`](mod@drives) | USB drives for an image |
@@ -16,14 +18,17 @@
 //! so they run apart from it. Whoever calls one that changes the profile holds the writer.
 
 mod calls;
+pub mod copies;
 pub mod drives;
 pub mod file_versions;
 pub mod git_host;
+mod nix;
 pub mod open;
 pub mod place;
 pub mod save_as;
 pub mod secrets;
 pub mod share;
+mod try_app;
 pub mod use_here;
 
 pub use calls::*;

@@ -1,17 +1,14 @@
 //! **Save Profile As…**: a copy of somebody's profile in a folder of its own, with a note about where it came from.
 
 use super::Here;
+use super::copies::Origin;
 use super::open::chosen_setup;
 use crate::{Failure, Result};
 use doma_profile::{Change, Computers, Profile};
 use doma_snapshot::{Computer, Options, Snapshot, Source, resolve_with};
 use std::collections::BTreeSet;
-use std::fs::File;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-
-/// Says where a copy came from.
-const ORIGIN: &str = "origin.toml";
 
 /// Writes the profile of a snapshot into a new or empty folder. It appears there complete or not at all. Nothing is
 /// committed, pushed or activated. Returns where it is.
@@ -28,32 +25,10 @@ pub fn save_as(here: Here, snapshot: &Snapshot, folder: &str) -> Result<PathBuf>
 
     match &source {
         From::Whole(root) => copy_folder(root, draft.path())?,
-        From::Parts(root, parts) => {
-            for part in parts {
-                let from = root.join(part);
-                if from.is_dir() {
-                    copy_folder(&from, &draft.path().join(part))?;
-                } else {
-                    copy_file(&from, &draft.path().join(part))?;
-                }
-            }
-        }
+        From::Parts(root, parts) => copy_parts(root, parts, draft.path())?,
     }
     name_build(snapshot, draft.path())?;
-    let origin = toml::Table::from_iter(
-        [
-            ("source", Some(snapshot.source.to_string())),
-            ("revision", snapshot.revision.clone()),
-            ("computer", snapshot.computer.clone()),
-            ("id", Some(snapshot.id.clone())),
-        ]
-        .into_iter()
-        .filter_map(|(key, value)| Some((key.to_owned(), toml::Value::String(value?)))),
-    );
-    let text = format!(
-        "# Where this profile came from. Doma wrote this down when it was saved.\n{origin}"
-    );
-    std::fs::write(draft.path().join(ORIGIN), text).map_err(Failure::io(ORIGIN))?;
+    Origin::of(here.places, snapshot).write(draft.path())?;
 
     // This replaces an empty folder, and nothing else.
     std::fs::rename(draft.path(), &into).map_err(|error| match error.kind() {
@@ -156,8 +131,20 @@ fn source_of(here: Here, snapshot: &Snapshot) -> Result<From> {
     }
 }
 
+pub(super) fn copy_parts(root: &Path, parts: &BTreeSet<PathBuf>, into: &Path) -> Result<()> {
+    for part in parts {
+        let from = root.join(part);
+        if from.is_dir() {
+            copy_folder(&from, &into.join(part))?;
+        } else {
+            copy_file(&from, &into.join(part))?;
+        }
+    }
+    Ok(())
+}
+
 /// The files that a profile with this entry point consists of.
-fn parts(root: &Path, entry: &str) -> Result<BTreeSet<PathBuf>> {
+pub(super) fn parts(root: &Path, entry: &str) -> Result<BTreeSet<PathBuf>> {
     let profile = Profile::load(root, Some(entry))?;
     let mut parts = BTreeSet::new();
     let mut open = vec![PathBuf::from(entry)];
@@ -209,7 +196,7 @@ fn plain(path: &Path) -> Option<PathBuf> {
 }
 
 /// Copies a folder without Git's own files. Links stay links, and nothing is followed.
-fn copy_folder(from: &Path, to: &Path) -> Result<()> {
+pub(super) fn copy_folder(from: &Path, to: &Path) -> Result<()> {
     let walk = walkdir::WalkDir::new(from)
         .follow_links(false)
         .into_iter()
@@ -257,7 +244,7 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
         .mode(mode)
         .open(to)
         .map_err(Failure::io(to))?;
-    let source = File::open(from).map_err(Failure::io(from))?;
+    let source = super::place::open(from).map_err(Failure::io(from))?;
     super::place::copy(source, &file).map_err(Failure::io(to))
 }
 

@@ -12,8 +12,8 @@ use crate::places::{self, set_local};
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result};
 use doma_bus::types::{
-    Access, Asking, Drive, GitState, Opened, Repository, ShareRequest, ShareReview, Sources,
-    Version,
+    Access, Asking, Drive, GitState, Opened, Repository, ShareRequest, ShareReview, SharedFile,
+    Sources, Version,
 };
 use doma_history::{KeyHolder, NoKey};
 use doma_profile::{Change, Profile, Setup, is_official_build};
@@ -29,7 +29,7 @@ const MOST_REVIEWS: usize = 8;
 /// What these calls remember in between.
 #[derive(Default)]
 pub struct Others {
-    opener: Opener,
+    pub(super) opener: Opener,
     /// The newest last. Gone with the service: whoever shared nothing by then looks once more.
     reviews: Mutex<Vec<(String, Arc<Reviewed>)>>,
 }
@@ -104,7 +104,7 @@ fn nothing() -> Result<Setup> {
 }
 
 /// Runs something that needs to know this computer.
-async fn with_own<T: Send + 'static>(
+pub(super) async fn with_own<T: Send + 'static>(
     service: &Arc<Service>,
     work: impl FnOnce(&Arc<Service>, Here) -> Result<T> + Send + 'static,
 ) -> Result<T> {
@@ -277,12 +277,7 @@ fn take_over(
     let folder = match snapshot.manifest()?.build {
         Build::Folder => {
             let folder = service.others.opener.build_folder(id);
-            let folder = folder.ok_or_else(|| {
-                Failure::not_found(
-                    "Doma no longer knows in which folder this build is. Open the profile with it again.",
-                )
-            })?;
-            Some(folder)
+            Some(folder.ok_or_else(|| super::copies::lost_build(&snapshot))?)
         }
         _ => None,
     };
@@ -305,7 +300,8 @@ fn take_over(
     let for_this_one = computers.is_empty() || computers.contains(&own.computer);
     let mut now = None;
     if for_this_one {
-        let same = present(service, &profile, &own).and_then(|present| {
+        let now_own = Own::from(service, &Loaded::of(places, profile.clone())?);
+        let same = present(service, now_own.here(service)).and_then(|present| {
             super::use_here::same_desktop(&snapshot, &present)?;
             Ok(present.id)
         });
@@ -334,19 +330,19 @@ pub fn local_build(places: &crate::places::Places) -> Option<String> {
 }
 
 /// Freezes the profile as it is on the disk, for this computer.
-fn present(service: &Service, profile: &Profile, own: &Own) -> Result<Snapshot> {
+pub(super) fn present(service: &Service, here: Here) -> Result<Snapshot> {
     let source = Source::Folder {
         path: service.places.profile.clone(),
         entry: None,
     };
     let build = local_build(&service.places);
     let options = Options {
-        computer: match profile.computers().contains(&own.computer) {
-            true => Computer::Named(&own.computer),
+        computer: match here.computers.iter().any(|name| name == here.computer) {
+            true => Computer::Named(here.computer),
             false => Computer::Common,
         },
         build: build.as_deref(),
-        ssh_key: own.ssh_key.as_deref(),
+        ssh_key: here.ssh_key,
         ..Options::default()
     };
     Ok(resolve_with(
@@ -581,8 +577,9 @@ fn not_yet<T>() -> Result<T> {
     Err(Failure::unavailable("This part of Doma isn't ready yet."))
 }
 
-pub async fn try_app(_: &Arc<Service>, _: &str) -> Result<String> {
-    not_yet()
+/// Runs an app in a temporary session.
+pub async fn try_app(service: &Arc<Service>, app: &str) -> Result<String> {
+    super::try_app::start(service, app).await
 }
 pub async fn updates(_: &Arc<Service>) -> Result<doma_bus::types::Updates> {
     not_yet()
@@ -596,7 +593,7 @@ pub async fn update(_: &Arc<Service>) -> Result<String> {
 pub async fn try_desktop(_: &Arc<Service>, _: &str) -> Result<String> {
     not_yet()
 }
-pub async fn preview_files(_: &Arc<Service>, _: &str) -> Result<Vec<doma_bus::types::SharedFile>> {
+pub async fn preview_files(_: &Arc<Service>, _: &str) -> Result<Vec<SharedFile>> {
     not_yet()
 }
 pub async fn take_files(_: &Arc<Service>, _: &str, _: Vec<String>) -> Result<Vec<String>> {
