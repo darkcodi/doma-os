@@ -85,6 +85,31 @@ in
     };
   };
 
+  # Erases previous roots whose days are over. Every start does that too, but some computers run for months.
+  systemd.services.doma-tidy = {
+    description = "Erases what was cleared away long enough ago";
+    unitConfig.RequiresMountsFor = [
+      "/persistent"
+      "/run/doma/old-roots"
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${package}/bin/doma-folder-helper --tidy";
+      Nice = 19;
+      IOSchedulingClass = "idle";
+    };
+  };
+  systemd.timers.doma-tidy = {
+    description = "Once a day";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "daily";
+      Persistent = true;
+      # Not at the moment when somebody sits down.
+      RandomizedDelaySec = "1h";
+    };
+  };
+
   systemd.services.doma-activation-helper = {
     description = "Switches to a system the owner approved";
     # The switch that this helper asks for must not stop it. It ends by itself soon after.
