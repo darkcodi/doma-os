@@ -1,0 +1,24 @@
+# For Your changes and History: two computers, a private repository, and a second computer that can push something.
+schema = 1
+title = "A profile with a repository, and a thinkpad that shares it"
+computer = "desktop"
+folders = ["~/Documents"]
+remote = true
+
+# What thinkpad does on its own copy, when a case runs it: install Thunderbird on both, and make night light warmer.
+[[file]]
+path = "~/thinkpad.sh"
+text = """
+set -e
+from=$(git -C ~/.config/doma config --get remote.origin.url)
+copy=$(mktemp -d)
+git clone --quiet "$from" "$copy"
+cd "$copy"
+git config user.name Ana
+git config user.email ana@example.org
+sed -i 's/^apps = \\[$/apps = [\\n  "thunderbird",/' doma.toml
+git commit --quiet --all -m "Thunderbird on both" -m "Doma-Computer: thinkpad"
+printf '\\n[night-light]\\non = true\\nwarmth = 2700\\n' >> doma.toml
+git commit --quiet --all -m "Warmer evenings" -m "Doma-Computer: thinkpad"
+git push --quiet
+"""

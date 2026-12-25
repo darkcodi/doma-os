@@ -1,0 +1,89 @@
+# docs/DESIGN.md, "History", and test 22 in docs/TESTING.md, as far as it goes without a restart: go to an earlier version
+# and return. What wasn't committed is back afterwards, and a folder that is kept today stays kept the whole time.
+schema = 1
+title = "Going to an earlier version is a visit, and Return ends it"
+fixture = "changes"
+
+[[step]]
+do = "run"
+command = ["doma", "profile", "set", "night-light.on", "true"]
+
+[[step]]
+do = "run"
+command = ["history"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "history.title" }
+until = { name = "Start" }
+timeout-ms = 20000
+
+# A version with night light, and then a change that isn't committed.
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma profile commit -m 'Night light'; do sleep 0.2; done; doma profile set night-light.warmth 2700"]
+
+[[step]]
+do = "wait"
+target = { id = "history.version.0" }
+until = { name = "Night light" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.version.1" }
+
+[[step]]
+do = "wait"
+target = { id = "history.effect" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { id = "history.version.1" }
+until = { value = "right away" }
+
+[[step]]
+do = "click"
+target = { id = "history.go" }
+
+[[step]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { value = "Start" }
+timeout-ms = 20000
+
+# What wasn't committed is a version of its own now, on this computer only.
+[[step]]
+do = "wait"
+target = { id = "history.version.0" }
+until = { name = "Changes you hadn't committed" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.return" }
+
+[[step]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { id = "history.title" }
+until = { name = "Night light" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "night-light.warmth"
+is = 2700
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "keep.folders"
+is = ["~/Documents"]
