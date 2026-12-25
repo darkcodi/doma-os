@@ -5,6 +5,7 @@
 mod common;
 
 use common::Service;
+use doma_files::disk::drives::Drive;
 use doma_files::home::Home;
 use doma_files::model::{Ask, Moving, News};
 use doma_files::outside::{Hands, Work, apps::Apps};
@@ -575,6 +576,36 @@ fn properties_and_conflicts() {
     s.app.click("question.keep-both");
     s.app.wait();
     assert!(s.home.join("Scratch/shopping 2.txt").exists());
+}
+
+#[test]
+fn an_encrypted_drive_asks_for_its_password() {
+    let mut s = home("drive");
+    s.hears(News::Drives(vec![Drive {
+        id: "sdb1".into(),
+        label: "Backup".into(),
+        size: 2_000_000_000_000,
+        mounted: None,
+        locked: true,
+        icon: "usb",
+    }]));
+    s.click("files.menu.file");
+    s.click("files.drive.sdb1");
+    assert!(s.app.node("unlock.open").disabled);
+    s.app.type_text("a long one");
+    s.app.wait();
+    s.look("password");
+    assert!(!s.app.node("unlock.open").disabled);
+    // Wrong: it says so, and the field is ready for the next try.
+    s.press("Return");
+    s.hears(News::Unlocked {
+        drive: "sdb1".into(),
+        result: Err("That isn't the password of this drive".into()),
+    });
+    s.look("wrong");
+    assert!(s.app.node("unlock.password").focused);
+    s.press("Escape");
+    assert_eq!(s.app.windows().len(), 1);
 }
 
 #[test]
