@@ -244,7 +244,6 @@ impl Files {
     }
 
     pub(super) fn inspected(&mut self, turn: u64, found: Found) {
-        let mut go_on = None;
         for window in &mut self.windows {
             let Show::Include(include) = &mut window.what else {
                 continue;
@@ -257,7 +256,21 @@ impl Files {
                 include.encrypted = true;
             }
             include.found = Some(found.clone());
-            if include.silent {
+        }
+        self.include_without_a_question();
+    }
+
+    /// One computer and nothing to say: a click is enough. Until both are known, there is only a moment to wait.
+    pub(super) fn include_without_a_question(&mut self) {
+        if !self.knows_computers {
+            return;
+        }
+        let mut go_on = None;
+        for window in &mut self.windows {
+            let Show::Include(include) = &mut window.what else {
+                continue;
+            };
+            if include.silent && include.found.is_some() {
                 if include.hints().is_empty() {
                     go_on = Some(window.key.clone());
                 } else {
@@ -265,7 +278,6 @@ impl Files {
                 }
             }
         }
-        // One computer and nothing to say: a click is enough.
         if let Some(key) = go_on {
             self.click_include(&key, "include.confirm");
         }

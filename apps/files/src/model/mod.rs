@@ -90,6 +90,8 @@ pub struct Files {
     unknown: Option<String>,
     computers: Vec<String>,
     this_computer: Option<String>,
+    /// Whether somebody has answered the question about them, even if only that there is no answer.
+    knows_computers: bool,
     /// Files with changes that aren't committed.
     uncommitted: BTreeSet<String>,
     status_is_old: bool,
@@ -138,6 +140,7 @@ impl Files {
             unknown: None,
             computers: Vec::new(),
             this_computer: None,
+            knows_computers: false,
             uncommitted: BTreeSet::new(),
             status_is_old: false,
             lapsing: BTreeSet::new(),
@@ -926,6 +929,8 @@ impl Files {
                     self.computers_known();
                     self.changes_known();
                 }
+                self.knows_computers = true;
+                self.include_without_a_question();
             }
             News::Lapsing(folders) => {
                 for (folder, lapsing) in folders {

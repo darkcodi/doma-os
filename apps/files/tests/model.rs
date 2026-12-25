@@ -538,6 +538,22 @@ fn with_one_computer_a_click_is_enough() {
 }
 
 #[test]
+fn doma_waits_until_it_knows_the_computers() {
+    let mut s = home();
+    s.hold(|ask| matches!(ask, Ask::Status));
+    let mut s = s.restart_held();
+    s.open("~");
+    s.choose("~", "shopping.txt", "files.encrypted");
+    assert_eq!(s.service.rule("~/shopping.txt"), None, "nobody was asked");
+    s.release();
+    let Show::Include(include) = &s.last().what else {
+        panic!("{:?}", s.last())
+    };
+    assert!(!include.silent);
+    assert_eq!(include.computers.len(), 2);
+}
+
+#[test]
 fn with_several_computers_doma_asks_which() {
     let mut s = home();
     s.open("~");
