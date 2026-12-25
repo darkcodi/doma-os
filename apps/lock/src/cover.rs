@@ -93,7 +93,8 @@ pub struct Window<'a> {
     pub card: &'a Card,
     /// The line below the field, if it isn't the one of the card.
     pub note: Option<crate::card::Note>,
-    pub busy: bool,
+    /// Whether anything can be typed: always, until the password was right.
+    pub open: bool,
     pub caps_lock: bool,
 }
 
@@ -108,7 +109,7 @@ impl Window<'_> {
             open_field(id, self.card.question(), self.card.typed().expose())
         };
         let mut body = self.who;
-        body.push(field.first_focus().disabled(self.busy));
+        body.push(field.first_focus().disabled(!self.open));
         body.extend(self.note.map(|note| {
             label(words.id("message"), note.text)
                 .wrapped()
@@ -124,7 +125,7 @@ impl Window<'_> {
         let caps_lock = label(words.id("caps-lock"), CAPS_LOCK).ink(Paint::Warn);
         let submit = button(words.id(words.submit_id), words.submit)
             .on_return()
-            .disabled(self.busy);
+            .disabled(!self.open || !self.card.can_submit());
         body.push(
             row(self
                 .caps_lock

@@ -1,0 +1,49 @@
+# The no takes a while, and whoever has seen the typo types the password again at once. No letter of it may be lost.
+schema = 1
+title = "The password can be typed again while the wrong one is still being checked"
+fixture = "ana"
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+# On a virtual screen, the answer to this one takes a second.
+[[step]]
+do = "type"
+text = "late"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.message" }
+until = { value = "busy" }
+timeout-ms = 5000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.message" }
+until = { value = "wrong" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 10000

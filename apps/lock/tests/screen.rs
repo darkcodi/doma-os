@@ -106,7 +106,7 @@ fn a_wrong_password_leaves_it_locked_and_the_field_ready() {
     let mut screen = Screen::new();
     screen.app.type_text("late");
     screen.app.click("lock.unlock");
-    assert!(screen.app.node("lock.password").disabled);
+    assert!(screen.app.node("lock.unlock").disabled);
     screen.until(WRONG);
     assert!(!screen.is_open());
     assert_eq!(
@@ -115,6 +115,29 @@ fn a_wrong_password_leaves_it_locked_and_the_field_ready() {
     );
     let field = screen.app.node("lock.password");
     assert!(field.focused && !field.disabled, "typing goes on at once");
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+}
+
+/// The no takes a while, and whoever has seen the typo doesn't wait for it.
+#[test]
+fn the_next_password_can_be_typed_while_one_is_checked() {
+    let mut screen = Screen::new();
+    screen.app.type_text("late");
+    screen.app.click("lock.unlock");
+    screen.app.type_text("amb");
+    assert_eq!(screen.message(), CHECKING);
+    screen.until(WRONG);
+    screen.enter("er");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+
+    // With `Return` behind it, nothing is left to press.
+    let mut screen = Screen::new();
+    screen.enter("late");
     screen.enter("amber");
     screen
         .app
@@ -290,6 +313,10 @@ fn pictures() {
     save(&mut screen, "typed");
     screen.app.press("Return");
     save(&mut screen, "checking");
+    screen.app.type_text("amb");
+    save(&mut screen, "typed-ahead");
+    screen.app.press("Escape");
+    screen.enter("late");
     screen.until(WRONG);
     save(&mut screen, "wrong");
     screen.enter("reason");

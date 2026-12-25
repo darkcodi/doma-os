@@ -97,7 +97,6 @@ fn typing_and_return_is_all_it_takes() {
     assert!(screen.app.node("greeter.password").focused);
     screen.enter("late");
     assert_eq!(screen.message(), CHECKING);
-    assert!(screen.app.node("greeter.password").disabled);
     assert!(screen.app.node("greeter.sign-in").disabled);
     screen.until(WRONG);
     screen.enter("amber");
@@ -105,6 +104,7 @@ fn typing_and_return_is_all_it_takes() {
         .app
         .wait_until("the greeter ends", |app| app.has_quit());
     assert_eq!(screen.message(), STARTING);
+    assert!(screen.app.node("greeter.password").disabled);
     let asked = screen.asked.lock().unwrap();
     assert_eq!(asked[1]["username"], "ana");
     assert_eq!(asked.last().unwrap()["type"], "start_session");
@@ -121,6 +121,25 @@ fn a_wrong_password_can_be_corrected() {
     screen
         .app
         .wait_until("the greeter ends", |app| app.has_quit());
+}
+
+/// The no takes a while, and whoever has seen the typo doesn't wait for it.
+#[test]
+fn the_next_password_can_be_typed_while_one_is_checked() {
+    let mut screen = Screen::new();
+    screen.app.type_text("late");
+    screen.app.click("greeter.sign-in");
+    screen.app.type_text("amb");
+    assert_eq!(screen.message(), CHECKING);
+    screen.until(WRONG);
+    screen.enter("ex");
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the greeter ends", |app| app.has_quit());
+    let asked = screen.asked.lock().unwrap();
+    let begun = asked.iter().filter(|line| line["type"] == "create_session");
+    assert_eq!(begun.count(), 3, "every Return was one attempt");
 }
 
 #[test]

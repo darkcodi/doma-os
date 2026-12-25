@@ -6,6 +6,10 @@
 //!
 //! **Every attempt has a number.** What is said about an earlier one is ignored, so an answer that arrives after `Esc` or after
 //! sleep can't open anything.
+//!
+//! **Typing never has to wait.** Whoever notices a typo right after `Return` types the password again, while PAM still holds back
+//! its no. Those letters are the beginning of the next attempt. If they were lost, only the end of the password would arrive, and
+//! the right one would be wrong again.
 
 use crate::secret::Secret;
 use crate::talk::Say;
@@ -87,6 +91,8 @@ pub struct Card {
     note: Option<Note>,
     /// The other side has said itself what is wrong.
     explained: bool,
+    /// `Return` was pressed after what was typed ahead, so the next attempt begins as soon as this one has failed.
+    eager: bool,
 }
 
 impl Default for Card {
@@ -102,6 +108,7 @@ impl Default for Card {
             answered: false,
             note: None,
             explained: false,
+            eager: false,
         }
     }
 }
@@ -121,13 +128,22 @@ impl Card {
         &self.typed
     }
 
-    /// Nothing can be typed right now.
+    /// An attempt is being checked, or was right. Until it was right, letters for the next one can be typed.
     pub fn is_busy(&self) -> bool {
         matches!(self.state, State::Waiting | State::Granted)
     }
 
     pub fn is_granted(&self) -> bool {
         self.state == State::Granted
+    }
+
+    /// Whether [`Card::submit`] does anything.
+    pub fn can_submit(&self) -> bool {
+        match self.state {
+            State::Ready | State::Asked => true,
+            State::Waiting => !self.typed.is_empty(),
+            State::Granted => false,
+        }
     }
 
     /// The line below the field.
@@ -147,9 +163,10 @@ impl Card {
 
     /// Something was typed in the field.
     pub fn edit(&mut self, edit: Edit) {
-        if self.is_busy() {
+        if self.is_granted() {
             return;
         }
+        self.eager = false;
         match edit {
             Edit::Insert(text) => {
                 if !text.is_empty() && self.state == State::Ready {
@@ -190,7 +207,12 @@ impl Card {
                 self.wait();
                 vec![Do::Answer(Attempt(self.attempt), self.typed.take())]
             }
-            State::Waiting | State::Granted => vec![],
+            // `Return` twice is one attempt. With letters in between it is another one, and that waits its turn.
+            State::Waiting => {
+                self.eager = !self.typed.is_empty();
+                vec![]
+            }
+            State::Granted => vec![],
         }
     }
 
@@ -210,9 +232,12 @@ impl Card {
                 }
                 self.question = question(&text, hidden);
                 self.hidden = hidden;
-                self.typed = Secret::default();
                 self.state = State::Asked;
-                vec![]
+                // What was typed ahead is a password. It answers the first question for one, and nothing else.
+                if !hidden || self.answered {
+                    self.typed = Secret::default();
+                }
+                self.go_on(self.eager)
             }
             Say::Tell { text, wrong } => {
                 let text = readable(&text);
@@ -229,13 +254,17 @@ impl Card {
             }
             Say::Denied => {
                 let said = self.note.take().filter(|_| self.explained);
-                let more = self.question != PASSWORD || !self.hidden;
-                let words = if more { WRONG_ANSWER } else { WRONG };
-                self.reset(said.or_else(|| wrong(words)));
-                vec![]
+                let words = if self.asked_more() {
+                    WRONG_ANSWER
+                } else {
+                    WRONG
+                };
+                let eager = self.eager;
+                self.end(said.or_else(|| wrong(words)));
+                self.go_on(eager)
             }
             Say::Failed { text } => {
-                self.reset(wrong(&readable(&text)));
+                self.end(wrong(&readable(&text)));
                 vec![]
             }
         }
@@ -246,7 +275,7 @@ impl Card {
         if self.waits() != Some(turn) {
             return vec![];
         }
-        self.reset(wrong(TOO_LONG));
+        self.end(wrong(TOO_LONG));
         vec![Do::Stop(Attempt(self.attempt))]
     }
 
@@ -278,8 +307,35 @@ impl Card {
         self.turn += 1;
     }
 
+    /// Whether something else than the password was asked for.
+    fn asked_more(&self) -> bool {
+        self.question != PASSWORD || !self.hidden
+    }
+
+    /// Submits what was typed ahead, if `Return` was pressed behind it.
+    fn go_on(&mut self, eager: bool) -> Vec<Do> {
+        self.eager = false;
+        if eager && !self.typed.is_empty() {
+            self.submit()
+        } else {
+            vec![]
+        }
+    }
+
+    /// The attempt is over without a yes. What was typed ahead stays for the next one, unless it could be the answer to another
+    /// question.
+    fn end(&mut self, note: Option<Note>) {
+        let ahead = self.state == State::Waiting && !self.asked_more();
+        let typed = self.typed.take();
+        self.reset(note);
+        if ahead {
+            self.typed = typed;
+        }
+    }
+
     fn reset(&mut self, note: Option<Note>) {
         self.state = State::Ready;
+        self.eager = false;
         self.typed = Secret::default();
         self.kept = None;
         self.question = PASSWORD.into();
@@ -515,16 +571,116 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_typed_while_checking() {
+    fn return_twice_is_one_attempt() {
         let mut card = Card::default();
         let attempt = submitted(&mut card, "amber");
-        card.typing(Secret::new("more"));
-        assert!(card.typed().is_empty());
-        assert_eq!(card.submit(), [], "Return twice is one attempt");
+        assert!(!card.can_submit());
+        assert_eq!(card.submit(), []);
         assert_eq!(
             card.hear(attempt, ask("", true)),
             [Do::Answer(attempt, Secret::new("amber"))]
         );
+        assert_eq!(card.hear(attempt, Say::Denied), [], "nothing was typed");
+    }
+
+    /// Somebody notices the typo at once, and PAM takes two seconds to say so.
+    #[test]
+    fn letters_typed_while_checking_are_the_next_attempt() {
+        let mut card = Card::default();
+        let attempt = submitted(&mut card, "ambre");
+        card.edit(Edit::Insert(Secret::new("a")));
+        // The question comes after the first letter, and gets the password that was submitted.
+        assert_eq!(
+            card.hear(attempt, ask("Password: ", true)),
+            [Do::Answer(attempt, Secret::new("ambre"))]
+        );
+        card.edit(Edit::Insert(Secret::new("mb")));
+        assert_eq!(text(&card), CHECKING);
+        assert_eq!(card.hear(attempt, Say::Denied), []);
+        assert_eq!((text(&card).as_str(), card.typed().letters()), (WRONG, 3));
+        card.edit(Edit::Insert(Secret::new("er")));
+        assert_eq!(card.note(), None);
+        let Some(Do::Begin(attempt)) = card.submit().pop() else {
+            panic!("the next attempt begins");
+        };
+        assert_eq!(
+            card.hear(attempt, ask("Password: ", true)),
+            [Do::Answer(attempt, Secret::new("amber"))]
+        );
+    }
+
+    #[test]
+    fn return_behind_them_begins_it_as_soon_as_the_first_has_failed() {
+        let mut card = Card::default();
+        let first = submitted(&mut card, "ambre");
+        card.hear(first, ask("Password: ", true));
+        card.typing(Secret::new("amber"));
+        assert!(card.can_submit());
+        assert_eq!(card.submit(), [], "one after the other");
+        let Some(Do::Begin(second)) = card.hear(first, Say::Denied).pop() else {
+            panic!("the next attempt begins");
+        };
+        assert_eq!(text(&card), CHECKING);
+        assert_eq!(
+            card.hear(second, ask("Password: ", true)),
+            [Do::Answer(second, Secret::new("amber"))]
+        );
+        assert_eq!(card.hear(second, Say::Denied), [], "and only that one");
+
+        // Another letter after `Return` means that it wasn't finished.
+        let third = submitted(&mut card, "ambre");
+        card.typing(Secret::new("amb"));
+        card.submit();
+        card.edit(Edit::Insert(Secret::new("e")));
+        assert_eq!(card.hear(third, Say::Denied), []);
+        assert_eq!(card.typed().letters(), 4);
+    }
+
+    #[test]
+    fn letters_typed_ahead_wait_for_the_question_after_an_empty_field() {
+        let mut card = Card::default();
+        let attempt = submitted(&mut card, "");
+        card.typing(Secret::new("amb"));
+        assert_eq!(card.hear(attempt, ask("Password: ", true)), []);
+        card.edit(Edit::Insert(Secret::new("er")));
+        assert_eq!(card.submit(), [Do::Answer(attempt, Secret::new("amber"))]);
+    }
+
+    /// Everybody can read the answer to a second question, and the service that asks isn't the one that knows the password.
+    #[test]
+    fn letters_typed_ahead_never_answer_another_question() {
+        for hidden in [false, true] {
+            let mut card = Card::default();
+            let attempt = submitted(&mut card, "amber");
+            card.hear(attempt, ask("Password: ", true));
+            card.typing(Secret::new("amber"));
+            card.submit();
+            assert_eq!(card.hear(attempt, ask("Code: ", hidden)), []);
+            assert!(card.typed().is_empty());
+            // And a code typed ahead is no password.
+            card.typing(Secret::new("1"));
+            card.submit();
+            card.typing(Secret::new("2"));
+            card.submit();
+            assert_eq!(card.hear(attempt, Say::Denied), []);
+            assert!(card.typed().is_empty());
+        }
+    }
+
+    #[test]
+    fn letters_typed_ahead_go_away_with_a_yes_and_with_escape() {
+        let mut card = Card::default();
+        let attempt = submitted(&mut card, "ambre");
+        card.typing(Secret::new("amb"));
+        assert_eq!(card.cancel(), [Do::Stop(attempt)]);
+        assert!(card.typed().is_empty());
+        let attempt = submitted(&mut card, "amber");
+        card.typing(Secret::new("amber"));
+        card.submit();
+        assert_eq!(card.hear(attempt, Say::Granted), [Do::Granted]);
+        assert!(card.typed().is_empty() && !card.can_submit());
+        card.typing(Secret::new("more"));
+        assert!(card.typed().is_empty());
     }
 
     #[test]

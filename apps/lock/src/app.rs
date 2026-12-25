@@ -248,7 +248,7 @@ impl App for LockScreen {
             who: vec![who(WORDS.id("who"), person, self.lock.computer.as_deref())],
             card,
             note: card.note(),
-            busy: card.is_busy(),
+            open: !card.is_granted(),
             caps_lock: cx.caps_lock(),
         };
         Cover {
@@ -273,6 +273,7 @@ impl App for LockScreen {
                 self.follow(next, cx);
             }
             ("lock.unlock", What::Activate) => {
+                cx.focus(event.window, "lock.password");
                 let next = self.lock.submit();
                 self.follow(next, cx);
             }

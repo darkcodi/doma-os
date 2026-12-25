@@ -91,9 +91,14 @@ impl Greeter {
         &self.account
     }
 
-    /// Nothing can be typed or pressed.
+    /// A password is being checked, or was right. Who signs in stays as it is until then.
     pub fn is_busy(&self) -> bool {
         self.stage != Stage::SigningIn || self.card.is_busy()
+    }
+
+    /// Whether a password can be typed. Also while another one is checked, see [`Card`].
+    pub fn can_type(&self) -> bool {
+        self.stage == Stage::SigningIn
     }
 
     /// Whether the buttons in the corner work.
@@ -117,7 +122,7 @@ impl Greeter {
     }
 
     pub fn edit(&mut self, edit: Edit) {
-        if self.stage == Stage::SigningIn {
+        if self.can_type() {
             self.card.edit(edit);
         }
     }
@@ -144,7 +149,7 @@ impl Greeter {
     }
 
     pub fn submit(&mut self) -> Vec<Do> {
-        if self.is_busy() {
+        if !self.can_type() {
             return vec![];
         }
         if self.name().is_empty() {
@@ -335,6 +340,23 @@ mod tests {
         assert_eq!(greeter.hear(attempt, Say::Denied), []);
         assert_eq!(text(&greeter), WRONG);
         assert!(greeter.can_leave());
+    }
+
+    #[test]
+    fn a_password_typed_ahead_is_tried_for_the_same_person() {
+        let mut greeter = greeter(&["ana", "bo"]);
+        let (first, _) = begun(&mut greeter, "ambre");
+        greeter.edit(Edit::Insert(Secret::new("amber")));
+        assert_eq!(greeter.submit(), []);
+        assert_eq!(greeter.choose(1), [], "not while a password is checked");
+        let next = greeter.hear(first, Say::Denied);
+        let [Do::Begin(second, account)] = &next[..] else {
+            panic!("{next:?}");
+        };
+        assert_eq!(account, "ana");
+        assert_eq!(greeter.hear(*second, Say::Granted), [Do::Start(*second)]);
+        greeter.edit(Edit::Insert(Secret::new("amber")));
+        assert!(greeter.card.typed().is_empty());
     }
 
     #[test]

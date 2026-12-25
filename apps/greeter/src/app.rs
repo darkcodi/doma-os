@@ -258,7 +258,7 @@ impl App for GreeterScreen {
             who: self.who(),
             card: &greeter.card,
             note: greeter.note(),
-            busy: greeter.is_busy(),
+            open: greeter.can_type(),
             caps_lock: cx.caps_lock(),
         };
         let leave = |id: &str, words: &str| button(id, words).disabled(!greeter.can_leave());
@@ -286,7 +286,10 @@ impl App for GreeterScreen {
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let next = match (event.id.as_str(), event.what) {
             (_, What::Cancel) => self.greeter.cancel(),
-            ("greeter.sign-in", What::Activate) => self.greeter.submit(),
+            ("greeter.sign-in", What::Activate) => {
+                cx.focus(event.window, "greeter.password");
+                self.greeter.submit()
+            }
             ("greeter.restart", What::Activate) => self.greeter.leave(Leave::Restart),
             ("greeter.shut-down", What::Activate) => self.greeter.leave(Leave::ShutDown),
             ("greeter.keyboard", What::Activate) => {
