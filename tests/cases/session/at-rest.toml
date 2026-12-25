@@ -1,0 +1,75 @@
+# Acceptance test 24 for a whole session: several windows are open, and nobody touches anything for a minute. The limits are
+# the budgets in docs/PERFORMANCE.md, on a display as large as the one of the PC. The wallpaper alone has 42 MiB there.
+schema = 1
+title = "Four open windows cost nothing, and every program keeps to its memory"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Studio", width = 5120, height = 2160, scale = 1.0, rotation = 0, refresh = 120000, x = 0, y = 0 },
+]
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "run"
+command = ["settings"]
+wait-ready = true
+
+[[step]]
+do = "run"
+command = ["software"]
+wait-ready = true
+
+[[step]]
+do = "run"
+command = ["history"]
+wait-ready = true
+
+# See files.at-rest: a minute after the last change the Deskbar looks once more at what is new.
+[[step]]
+do = "settle"
+quiet-ms = 65000
+timeout-ms = 90000
+
+[[expect]]
+do = "stats"
+for-ms = 60000
+frames = 0
+wakeups = 0
+# 0.1% of one core.
+cpu-ms = 60
+
+[[expect]]
+do = "stats"
+for-ms = 1000
+program = "compositor"
+private-kib = 51200
+
+[[expect]]
+do = "stats"
+for-ms = 1000
+program = "files"
+private-kib = 20480
+
+[[expect]]
+do = "stats"
+for-ms = 1000
+program = "settings"
+private-kib = 20480
+
+[[expect]]
+do = "stats"
+for-ms = 1000
+program = "software"
+private-kib = 20480
+
+[[expect]]
+do = "stats"
+for-ms = 1000
+program = "history"
+private-kib = 20480
