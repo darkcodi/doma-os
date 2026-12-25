@@ -259,6 +259,11 @@ fn compilers_of_a_check_count() {
             assert!(std::time::Instant::now() < deadline && !check.is_finished());
             std::thread::yield_now();
         }
+        // The time is written down in milliseconds, so there has to be at least one.
+        let seen = std::time::Instant::now();
+        while seen.elapsed() < Duration::from_millis(5) {
+            std::thread::yield_now();
+        }
         assert!(!check.is_finished());
         holder.end();
         let result = check.join().unwrap();
