@@ -672,6 +672,17 @@ impl Prompt {
     }
 }
 
+/// Returns as soon as something is true on the disk, and a little later in later rounds, so that a kill hits another step
+/// each time. The service tells nobody about these moments, so this has to look.
+pub fn kill_when(what: impl Fn() -> bool, round: u64) {
+    let until = std::time::Instant::now() + DEADLINE;
+    while !what() {
+        assert!(std::time::Instant::now() < until, "it never happened");
+        std::thread::sleep(Duration::from_micros(50));
+    }
+    std::thread::sleep(Duration::from_micros(round * 700));
+}
+
 /// The part of a snapshot's name that says which desktop it is. The rest is about the files that came along.
 pub fn id(snapshot: &str) -> &str {
     snapshot.split('+').next().unwrap()

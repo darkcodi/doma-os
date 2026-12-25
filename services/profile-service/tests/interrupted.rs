@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Activation, Computer, PROFILE, Prompt, in_time};
+use common::{Activation, Computer, PROFILE, Prompt, in_time, kill_when};
 use doma_bus::types::{JobState, Opened};
 use doma_profile::{Change, Computers};
 use std::path::Path;
@@ -39,49 +39,65 @@ fn drafts(folder: &Path) -> Vec<String> {
     found
 }
 
-/// Not a wait for anything: these are the moments at which the service dies.
-fn a_moment(round: u64) {
-    std::thread::sleep(Duration::from_micros(300 + round * 2_700));
-}
-
 #[tokio::test]
 async fn whatever_was_answered_survives_a_kill() {
     let mut computer = committed().await;
+    let (_prompt, _prompt_bus) = Prompt::on(&computer, "yes").await;
+    let helper = Activation::default();
+    let _bus = helper.on(&computer).await;
+    let first = computer.git(&["rev-parse", "HEAD"]);
     let mut apps = vec!["firefox".to_owned()];
-    for round in 0..12 {
+    let mut visits = 0;
+    for round in 0..15 {
         let app = format!("app-{round}");
-        computer.apply(&[add_app(&app)]).await.unwrap();
+        computer
+            .apply(&[add_app(&app), add_app(&format!("back-{round}"))])
+            .await
+            .unwrap();
         apps.push(app);
         // One of the three is under way when the service dies. Nobody hears how it ended.
-        let (one, profile) = (computer.other().await, round % 3);
+        let (one, first) = (computer.other().await, first.clone());
         let work = tokio::spawn(async move {
             let service = doma_bus::ProfileProxy::new(&one).await.unwrap();
-            let _ = match profile {
-                0 => service.commit("Killed", &[]).await,
-                1 => service
-                    .undo("software.apps.firefox")
-                    .await
-                    .map(|()| String::new()),
-                _ => match service.versions(1).await {
-                    Ok(_) => service.visit("HEAD").await,
-                    Err(error) => Err(error),
-                },
-            };
+            match round % 3 {
+                0 => service.commit("Killed", &[]).await.map(drop),
+                1 => service.undo(&format!("software.apps.back-{round}")).await,
+                _ => service.visit(&first).await.map(drop),
+            }
         });
-        tokio::task::yield_now().await;
-        a_moment(round % 5);
+        // The other task needs this thread for its call to leave.
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        let place = computer.home(".config/doma/doma.toml");
+        let (kind, later) = (round % 3, round / 3);
+        tokio::task::spawn_blocking(move || {
+            let text = || std::fs::read_to_string(&place).unwrap_or_default();
+            match kind {
+                0 => kill_when(|| true, later * 9),
+                1 => kill_when(|| !text().contains(&format!("\"back-{round}\"")), later),
+                _ => kill_when(|| text() == PROFILE, later * 3),
+            }
+        })
+        .await
+        .unwrap();
         computer.stop().await;
         work.abort();
         computer.start().await;
         // A Git that died with it may have left a lock. It is there for a few seconds, in case somebody else uses it.
         let status = computer.status_until(|s| s.notice.is_none()).await;
-        assert!(status.visiting.is_none(), "{round}");
+        if status.visiting.is_some() {
+            visits += 1;
+            assert_eq!(computer.setup().await.software.apps, ["firefox"], "{round}");
+            let mut listener = computer.listen().await;
+            let job = in_time(computer.proxy().await.end_visit()).await.unwrap();
+            assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+        }
         let there = computer.setup().await.software.apps;
         for app in &apps {
             assert!(there.contains(app), "{round}: {app} is gone from {there:?}");
         }
         assert_eq!(drafts(&computer.home(".config/doma")), [""; 0], "{round}");
     }
+    assert!(visits > 0, "none of the kills hit a visit");
     in_time(computer.proxy().await.commit("Everything", &[]))
         .await
         .unwrap();
@@ -113,7 +129,16 @@ async fn a_setup_is_taken_over_as_a_whole_or_not_at_all() {
         in_time(service.use_here(&opened.snapshot, &[]))
             .await
             .unwrap();
-        a_moment(round);
+        let note = computer.home(".local/state/doma/taking-over.json");
+        tokio::task::spawn_blocking(move || {
+            kill_when(|| note.exists(), round);
+            if round % 4 == 3 {
+                // It has just ended well.
+                kill_when(|| !note.exists(), 0);
+            }
+        })
+        .await
+        .unwrap();
         computer.stop().await;
         computer.start().await;
         let status = computer.status().await;
@@ -129,7 +154,10 @@ async fn a_setup_is_taken_over_as_a_whole_or_not_at_all() {
             theirs += 1;
         }
     }
-    println!("{mine} times it was the owner's, {theirs} times the author's");
+    assert!(
+        mine > 0 && theirs > 0,
+        "{mine} times it was the owner's, {theirs} times the author's"
+    );
 }
 
 #[tokio::test]

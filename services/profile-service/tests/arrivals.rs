@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Activation, Computer, Listener, PROFILE, error, git, in_time};
+use common::{Activation, Computer, Listener, PROFILE, error, git, in_time, kill_when};
 use doma_bus::types::{Answer, Incoming, Job, JobState};
 use doma_profile::{Change, Computers, FolderState};
 use serde_json::json;
@@ -505,4 +505,52 @@ async fn the_owner_hears_which_files_the_next_restart_takes() {
     assert_eq!(two.computer.status().await.notice, None);
     let result = json!(result["version"]);
     assert_eq!(result, json!(two.computer.git(&["rev-parse", "HEAD"])));
+}
+
+#[tokio::test]
+async fn a_kill_while_files_arrive_loses_none_of_them() {
+    const FILES: u32 = 60;
+    let mut two = with_notes("").await;
+    let mut halfway = 0;
+    for round in 0..5_u32 {
+        for number in 0..FILES {
+            let name = format!("home/notes/{number}.txt");
+            std::fs::write(two.thinkpad.join(name), format!("round {round}")).unwrap();
+        }
+        two.push("Many notes");
+        let mut listener = two.computer.listen().await;
+        two.look(&mut listener).await;
+        let head = two.computer.git(&["rev-parse", "HEAD"]);
+        in_time(two.computer.proxy().await.get_changes(""))
+            .await
+            .unwrap();
+        let (branch, before) = (
+            two.computer.home(".config/doma/.git/refs/heads/main"),
+            head.clone(),
+        );
+        let moved = move || std::fs::read_to_string(&branch).is_ok_and(|now| now.trim() != before);
+        tokio::task::spawn_blocking(move || kill_when(moved, u64::from(round) * 2))
+            .await
+            .unwrap();
+        two.computer.stop().await;
+        let is_new = |number: &u32| {
+            let file = two.computer.home(&format!("notes/{number}.txt"));
+            std::fs::read_to_string(file).is_ok_and(|text| text == format!("round {round}"))
+        };
+        let arrived = two.computer.git(&["rev-parse", "HEAD"]) != head;
+        halfway += u32::from(arrived && !(0..FILES).all(|number| is_new(&number)));
+        two.computer.start().await;
+        let status = two.computer.status_until(|s| s.notice.is_none()).await;
+        assert!(status.uncommitted.is_empty(), "{:?}", status.uncommitted);
+        if !status.incoming.is_empty() {
+            let mut listener = two.computer.listen().await;
+            assert_eq!(two.get(&mut listener, &[]).await.state, JobState::Done);
+            assert!(two.computer.status().await.uncommitted.is_empty());
+        }
+        for number in 0..FILES {
+            let text = two.computer.read(&format!("notes/{number}.txt"));
+            assert_eq!(text, format!("round {round}"), "{number}");
+        }
+    }
+    assert!(halfway > 0, "none of the kills hit the files");
 }
