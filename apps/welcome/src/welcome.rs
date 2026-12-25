@@ -1,6 +1,5 @@
 //! The two choices at the first sign-in, and what comes of them.
 
-use doma_lock::card::Edit;
 use doma_lock::person::Person;
 use serde::{Deserialize, Serialize};
 
@@ -148,17 +147,6 @@ impl Welcome {
         self.trouble = None;
         self.work = Some(Work::Opening);
         vec![Do::OpenProfile]
-    }
-
-    /// Something was typed in the field.
-    pub fn edit(&mut self, edit: Edit) {
-        let mut text = self.typed.clone();
-        match edit {
-            Edit::Insert(more) => text.push_str(more.expose()),
-            Edit::Backspace => drop(text.pop()),
-            Edit::Clear => text.clear(),
-        }
-        self.typing(&text);
     }
 
     /// The field has this text now.

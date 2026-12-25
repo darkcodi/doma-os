@@ -121,14 +121,13 @@ fn a_computer_without_a_name_gets_one() {
     let field = app.node("welcome.computer");
     assert_eq!(field.value.as_deref(), Some("laptop"));
     assert!(field.focused);
-    app.press("Ctrl+U");
     app.type_text("My Studio");
     assert!(app.node("welcome.create").disabled);
     assert_eq!(app.node("welcome.message").value.as_deref(), Some("wrong"));
     app.press("Escape");
     assert!(app.has("welcome.open-profile"), "Esc leads back");
     app.click("welcome.start-fresh");
-    app.press("Ctrl+U");
+    app.press("Ctrl+A");
     app.type_text("Studio");
     app.press("Return");
     app.wait();
@@ -190,6 +189,7 @@ fn a_new_version_shows_the_same_page() {
     let desktop = Arc::new(Fake::default());
     let mut app = window(&desktop, None);
     app.click("welcome.start-fresh");
+    app.press("End");
     app.type_text("-2");
     app.restart();
     assert_eq!(
@@ -226,6 +226,7 @@ fn pictures() {
     let mut app = window(&desktop, None);
     app.click("welcome.start-fresh");
     save(&mut app, "name");
+    app.press("End");
     app.type_text(" 2");
     save(&mut app, "name-wrong");
 }

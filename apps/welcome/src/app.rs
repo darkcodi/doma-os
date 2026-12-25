@@ -3,14 +3,13 @@
 use crate::naming;
 use crate::service::{Answer, OPEN_PROFILE, Service};
 use crate::welcome::{Do, Page, Trouble, Welcome};
-use doma_lock::field::{edit, open_field};
 use doma_lock::person::{Person, System, state_folder};
 use doma_look::size::WindowSize;
 use doma_toolkit::{
-    Align, App, AppInfo, Cx, Event, Extent, Icon, Look, Paint, Part, Start, Type, View, ViewCx,
-    What, WindowSpec, button, column, icon, icon_as, label, row, separator, spacer, text,
+    Align, App, AppInfo, Cx, Event, Extent, Icon, Look, Paint, Part, Start, Type, Value, View,
+    ViewCx, What, WindowSpec, button, column, icon, icon_as, label, row, separator, spacer, text,
+    text_field,
 };
-use serde_json::Value;
 use std::sync::Arc;
 
 pub const INFO: AppInfo = AppInfo {
@@ -176,7 +175,11 @@ impl WelcomeWindow {
                 "The name tells your computers apart, here and in the network.",
             ),
             separator(),
-            open_field("welcome.computer", "Name", welcome.typed())
+            text_field("welcome.computer", welcome.typed())
+                .name("Name of this computer")
+                .invalid(welcome.trouble().is_some())
+                // Typing replaces the suggestion.
+                .select(0..welcome.typed().len())
                 .width(240)
                 .align_self(Align::Start)
                 .margins(14, 0, 14, 1)
@@ -265,10 +268,8 @@ impl App for WelcomeWindow {
                 self.welcome.back();
                 vec![]
             }
-            ("welcome.computer", what) => {
-                if let Some(edit) = edit(what) {
-                    self.welcome.edit(edit);
-                }
+            ("welcome.computer", What::Change(Value::Text(name))) => {
+                self.welcome.typing(&name);
                 vec![]
             }
             // The next sign-in asks again, for as long as there is no profile.
@@ -299,7 +300,7 @@ impl App for WelcomeWindow {
         self.closed
     }
 
-    fn save(&self) -> Value {
+    fn save(&self) -> serde_json::Value {
         serde_json::to_value(self.welcome.save()).unwrap_or_default()
     }
 }
