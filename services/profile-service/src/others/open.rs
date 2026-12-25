@@ -4,6 +4,7 @@ use super::calls::local_build;
 use super::copies::{self, Origin};
 use super::use_here::Assets;
 use super::{Here, save_as};
+use crate::places::Places;
 use crate::{Failure, Result};
 use doma_bus::types::{Opened, SharedFile, Unchecked};
 use doma_profile::{
@@ -16,7 +17,7 @@ use doma_snapshot::{
 use doma_updates::updates::{Quiet, Watch, World, is_released, lock_of_release};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The two lists that belong to a person's files, although they go along in a share.
@@ -271,6 +272,11 @@ impl Opener {
                     })
                     .ok()
             });
+            if answer == Some(false)
+                && let Err(error) = remember_other_code(here.places, &release.1)
+            {
+                tracing::warn!("Doma can't write down that this is no official release: {error:?}");
+            }
             let mut checked = hold(&self.checked);
             // Somebody else may have got an answer in the meantime.
             if answer.is_some() || !matches!(checked.get(&release), Some(Some(_))) {
@@ -502,6 +508,33 @@ fn release(snapshot: &Snapshot) -> Result<Option<Release>> {
 
 /// A build that is called like an official release and isn't one, or may not be one. It comes first, like any other
 /// build that isn't official (docs/SECURITY.md, "Sensitive settings").
+/// The lock files that say they are a release and turned out to be other code, one hash in each line. Once such a build
+/// runs, nobody has opened its profile any more, and it still isn't official.
+fn other_code(places: &Places) -> PathBuf {
+    places.state.join("other-code")
+}
+
+fn remember_other_code(places: &Places, lock: &str) -> Result<()> {
+    let path = other_code(places);
+    let known = std::fs::read_to_string(&path).unwrap_or_default();
+    if known.lines().any(|line| line == lock) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&places.state).map_err(Failure::io(&places.state))?;
+    std::fs::write(&path, format!("{known}{lock}\n")).map_err(Failure::io(&path))
+}
+
+/// Whether a check has found out that the release in this snapshot isn't one.
+pub(super) fn is_other_code(places: &Places, manifest: &Manifest) -> bool {
+    let (Build::Release { .. }, Some(Frozen::File { sha256, .. })) =
+        (&manifest.build, manifest.files.get(LOCK))
+    else {
+        return false;
+    };
+    let known = std::fs::read_to_string(other_code(places)).unwrap_or_default();
+    known.lines().any(|line| line == sha256)
+}
+
 fn not_certain(build: &str, unchecked: Option<Unchecked>) -> Difference {
     let text = match unchecked {
         None => "Its lock file names other code, so this is not an official release",

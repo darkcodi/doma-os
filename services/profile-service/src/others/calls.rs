@@ -3,7 +3,7 @@
 
 use super::drives::Look;
 use super::file_versions as versions_of_files;
-use super::open::{Opener, is_the_owners_own};
+use super::open::{Opener, is_other_code, is_the_owners_own, names};
 use super::previews::{self, Previews};
 use super::share::Reviewed;
 use super::{Here, Work, git_host, nix, secrets};
@@ -19,7 +19,9 @@ use doma_bus::types::{
 };
 use doma_history::{Cancel, KeyHolder, NoKey};
 use doma_profile::{Change, Hardware, Profile, Setup, is_official_build};
-use doma_snapshot::{Build, Computer, Frozen, Options, Snapshot, Source, resolve_with};
+use doma_snapshot::{
+    Build, Computer, Frozen, Options, Snapshot, Source, locked_commit, resolve_with,
+};
 use doma_updates::updates::{self, Internet, World};
 use serde_json::{Value, json};
 use std::os::fd::OwnedFd;
@@ -251,11 +253,20 @@ fn running(service: &Arc<Service>) -> Result<Sources> {
     let named = setup
         .map(|setup| setup.build)
         .or_else(|| places.about().build);
+    // Of a release, only the lock file says which code it is.
+    let locked = || locked_commit(&recorded("flake.lock")?);
+    let is_other = manifest
+        .as_ref()
+        .is_some_and(|manifest| is_other_code(places, manifest));
     let (build, revision) = match manifest.map(|manifest| manifest.build) {
-        Some(Build::Release { version }) => (Some(version), None),
-        Some(Build::Repository { url, commit }) => (named.or(Some(url)), Some(commit)),
+        Some(Build::Release { version }) => (Some(version), locked()),
+        Some(Build::Repository { url, commit }) => {
+            // The name may be that of the build the author used.
+            let named = named.filter(|named| names(named, &url));
+            (named.or(Some(url)), Some(commit))
+        }
         Some(Build::Folder) => (Some(LOCAL.into()), None),
-        None => (named, None),
+        None => (named, locked()),
     };
     let build = match build {
         Some(build) => build,
@@ -270,7 +281,7 @@ fn running(service: &Arc<Service>) -> Result<Sources> {
         None => None,
     };
     Ok(Sources {
-        official_build: is_official_build(&build),
+        official_build: is_official_build(&build) && !is_other,
         build,
         build_revision: revision,
         profile,

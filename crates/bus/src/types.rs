@@ -259,8 +259,9 @@ pub enum Unchecked {
 pub struct Sources {
     /// As a profile names it: a release such as `1.0`, or the address of a fork.
     pub build: String,
+    /// `false` as well for one that is called like a release and turned out to be other code.
     pub official_build: bool,
-    /// The commit of Doma that is running.
+    /// The commit of Doma that is running. `None` for a folder, which can hold edits that aren't in any commit.
     #[serde(default)]
     pub build_revision: Option<String>,
     /// The version of the profile that is running, on a visit the visited one. `None` before the first commit.

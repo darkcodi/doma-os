@@ -1433,6 +1433,9 @@ fn a_build_is_official_only_after_somebody_has_checked_it() {
     assert!(!fork.official_build);
     assert_eq!(fork.unchecked, None);
     assert!(first(&fork).contains("not an official release"));
+    // Written down, because About Doma has to know it when the build runs.
+    let other = read(me.places.state.join("other-code"));
+    assert_eq!(other.lines().count(), 1);
 }
 
 /// A release that this computer doesn't use comes with the versions it was made with, never with those of the author.

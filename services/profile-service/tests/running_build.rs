@@ -80,3 +80,49 @@ async fn the_name_of_the_running_build_leads_to_its_folder() {
     assert_eq!(opened.name, "Theirs");
     assert_eq!(opened.build, "a folder on this computer");
 }
+
+/// What runs is what the system was made from, and not what the profile calls it.
+#[tokio::test]
+async fn a_build_is_shown_with_its_commit() {
+    let (commit, hash) = ("2".repeat(40), "a".repeat(64));
+    let lock = serde_json::json!({"version": 7, "root": "root", "nodes": {
+        "root": {"inputs": {"doma": "doma"}},
+        "doma": {
+            "original": {"type": "indirect", "id": "doma"},
+            "locked": {"type": "github", "owner": "darkcodi", "repo": "doma-os", "rev": commit},
+        },
+    }});
+    let release = serde_json::json!({"from": "release", "version": "1.0"});
+    let url = "https://example.org/mira/doma";
+    let fork = serde_json::json!({"from": "repository", "url": url, "commit": commit});
+    for (build, known, name, official) in [
+        (&release, "", "1.0", true),
+        (&release, hash.as_str(), "1.0", false),
+        (&fork, "", url, false),
+    ] {
+        let mut computer = Computer::empty().await;
+        computer.write(".config/doma/doma.toml", MINE);
+        computer.write(".local/state/doma/other-code", format!("{known}\n"));
+        let recorded = computer.outside("system/doma");
+        std::fs::create_dir_all(&recorded).unwrap();
+        let manifest = serde_json::json!({
+            "id": "", "format": 1, "schema": 1, "entry": "doma.toml", "build": build,
+            "files": {"flake.lock": {"sha256": hash, "size": 1}},
+        });
+        // The author's name for their build is still in the setup.
+        let setup = serde_json::json!({"schema": 1, "name": "Theirs", "build": "1.0"});
+        for (file, content) in [
+            ("snapshot.json", &manifest),
+            ("setup.json", &setup),
+            ("flake.lock", &lock),
+        ] {
+            std::fs::write(recorded.join(file), content.to_string()).unwrap();
+        }
+        computer.start().await;
+        let profile = computer.proxy().await;
+        let sources: Sources = serde_json::from_str(&profile.sources().await.unwrap()).unwrap();
+        assert_eq!(sources.build, name);
+        assert_eq!(sources.build_revision.as_deref(), Some(commit.as_str()));
+        assert_eq!(sources.official_build, official);
+    }
+}

@@ -98,6 +98,21 @@ fn shows_what_is_running() {
     assert_eq!(about.next_build(), None);
 }
 
+/// GitHub hands out the commits of a fork under the address of the original, so its lock file can say 1.0.
+#[test]
+fn a_fork_that_is_called_like_a_release_isnt_one() {
+    let mut desk = Desk::new();
+    desk.about.sources = Load::Ready(Sources {
+        build: "1.0".into(),
+        official_build: false,
+        build_revision: Some("2".repeat(40)),
+        profile: None,
+    });
+    let build = ("Doma 1.0, not an official release".into(), "2222222".into());
+    assert_eq!(desk.about.build(), build);
+    assert_eq!(desk.about.version(), "Not an official release");
+}
+
 #[test]
 fn an_older_service_still_says_which_build_runs() {
     for later in [false, true] {

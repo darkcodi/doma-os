@@ -496,7 +496,12 @@ impl About {
         match self.sources.ready() {
             Some(s) => {
                 let revision = s.build_revision.as_deref().map(words::short_revision);
-                (build_words(&s.build), plain(revision.unwrap_or_default()))
+                // The name alone proves nothing: a fork can call itself 1.0.
+                let name = match !s.official_build && is_official_build(&s.build) {
+                    true => format!("Doma {}, not an official release", s.build),
+                    false => build_words(&s.build),
+                };
+                (name, plain(revision.unwrap_or_default()))
             }
             None => (String::new(), String::new()),
         }
