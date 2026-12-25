@@ -1,0 +1,52 @@
+# docs/DESIGN.md, "Settings": an address counts as soon as the keyboard leaves its field, not only with Return.
+schema = 1
+title = "An address without Return"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/git"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.git.private" }
+until = { value = "" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.git.private" }
+
+[[step]]
+do = "type"
+text = "git@nowhere.invalid:studio/two.git"
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "file"
+path = "~/.config/doma/doma.toml"
+contains = "git@nowhere.invalid:studio/two.git"
+timeout-ms = 20000
+
+# The other one is saved by closing the window.
+[[step]]
+do = "click"
+target = { id = "settings.git.public" }
+
+[[step]]
+do = "type"
+text = "git@nowhere.invalid:studio/my-desktop.git"
+
+[[step]]
+do = "press"
+keys = "Super+Q"
+
+[[expect]]
+do = "profile"
+key = "git.public"
+is = "git@nowhere.invalid:studio/my-desktop.git"
+timeout-ms = 20000
