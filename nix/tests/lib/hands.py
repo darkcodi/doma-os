@@ -56,28 +56,29 @@ def wait_for_window(app: str, user: str = "amber") -> dict[str, Any]:
 
 
 def where(window: str, user: str = "amber", **target: Any) -> tuple[float, float]:
-    """The middle of a control, on the display, once it isn't gray any more."""
-    bounds = shows(window, {"disabled": False}, user=user, **target)["bounds"]
+    """The middle of a control, on the display: once it isn't gray any more, nothing covers its window, and it has stopped
+    moving, as in a list that is still being searched."""
     end = time.monotonic() + SOON
+    before = None
     while True:
+        bounds = shows(window, {"disabled": False}, user=user, **target)["bounds"]
         shown = [found for found in windows(user) if found["visible"]]
         # Another window could be in the way, and get the click. Bars are always in front, and have no tab.
         active = [found for found in shown if found["active"] and found["tab"]["width"]]
         front = [
-            found
+            found["bounds"]
             for found in shown
             if found["app"] == window and (found in active or not active or not found["tab"]["width"])
         ]
-        if front:
-            break
+        if front and (bounds, front[0]) == before:
+            return (
+                front[0]["x"] + bounds["x"] + bounds["width"] / 2,
+                front[0]["y"] + bounds["y"] + bounds["height"] / 2,
+            )
+        before = (bounds, front[0]) if front else None
         titles = [found["title"] for found in active]
-        assert time.monotonic() < end, f"{window} doesn't come to the front. {titles} is there."
+        assert time.monotonic() < end, f"{window} doesn't come to the front, or never rests. {titles} is there."
         time.sleep(0.2)
-    frame = front[0]["bounds"]
-    return (
-        frame["x"] + bounds["x"] + bounds["width"] / 2,
-        frame["y"] + bounds["y"] + bounds["height"] / 2,
-    )
 
 
 def photo(name: str) -> None:
@@ -135,6 +136,16 @@ def click(window: str, which: str = "left", times: int = 1, **target: Any) -> No
 def press(keys: str) -> None:
     """Keys at the same time, by QEMU's names, such as `meta_l-q`."""
     machine.send_key(keys)
+
+
+def close(window: str, **target: Any) -> None:
+    """Closes a window of an app with the keyboard, once it is in front. `target` is anything in it."""
+    where(window, **target)
+    press("meta_l-q")
+    end = time.monotonic() + SOON
+    while any(found["app"] == window for found in windows()):
+        assert time.monotonic() < end, f"{window} is still open"
+        time.sleep(0.2)
 
 
 # --- Signing in

@@ -87,9 +87,11 @@ def commit(message: str) -> None:
     click("tray", id="tray.message")
     machine.send_chars(message)
     click("tray", id="tray.commit")
-    shows("tray", {"gone": True}, id="tray.commit")
-    assert in_session("git -C .config/doma log -1 --format=%s").strip() == message
-    press("meta_l-q")
+    subject = "runuser -u amber -- git -C /home/amber/.config/doma log -1 --format=%s"
+    machine.wait_until_succeeds(f"{subject} | grep -Fx {shlex.quote(message)}", timeout=PATIENCE)
+    # Nothing is left to commit.
+    shows("tray", {"disabled": True}, id="tray.commit")
+    close("tray", id="tray.message")
 
 
 def activate() -> None:
@@ -98,4 +100,4 @@ def activate() -> None:
     shows("tray", {"disabled": False}, patience=BUILD, id="tray.activate")
     click("tray", id="tray.activate")
     shows("tray", {"name": "Everything is active"}, patience=BUILD, id="tray.waiting")
-    press("meta_l-q")
+    close("tray", id="tray.message")
