@@ -30,7 +30,7 @@ let
     lastModified = self.lastModified or 1;
     type = "github";
     owner = "darkcodi";
-    repo = "doma";
+    repo = "doma-os";
     rev =
       self.rev
         or (lib.removeSuffix "-dirty" (self.dirtyRev or (lib.concatStrings (lib.replicate 40 "0"))));
