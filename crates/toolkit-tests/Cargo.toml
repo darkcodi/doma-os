@@ -1,0 +1,28 @@
+[package]
+name = "doma-toolkit-tests"
+description = "Tries the toolkit in Doma's own compositor. Apart from the toolkit, so that its other tests build quickly"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-toolkit.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+doma-compositor = { path = "../../compositor" }
+doma-desktop.workspace = true
+doma-screens = { workspace = true, default-features = false }
+image.workspace = true
+rustix.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies.smithay]
+git = "https://github.com/Smithay/smithay"
+rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12"
+default-features = false

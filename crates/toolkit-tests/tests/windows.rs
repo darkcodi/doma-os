@@ -1,0 +1,171 @@
+//! Windows, menus, input and scale in Doma's compositor.
+
+mod stage;
+
+use doma_compositor::seat::RIGHT;
+use doma_desktop::ToProgram;
+use stage::Stage;
+
+const ALT: u32 = 56;
+const K: u32 = 37;
+const N: u32 = 49;
+const ESC: u32 = 1;
+const RETURN: u32 = 28;
+const DOWN: u32 = 108;
+const F10: u32 = 68;
+
+#[test]
+fn a_window_opens_in_its_size_and_looks_as_in_the_harness() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    let (.., width, height) = stage.place("Sample").expect("the window is open");
+    assert_eq!((width, height), (400, 300));
+
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("harness.png");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_doma-toolkit-tests"))
+        .arg(&file)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let expected = image::open(&file).unwrap().to_rgba8();
+    let shown = stage.picture_of("Sample");
+    assert_eq!((shown.width, shown.height), expected.dimensions());
+    let most = shown
+        .pixels
+        .iter()
+        .zip(expected.as_raw())
+        .map(|(a, b)| a.abs_diff(*b))
+        .max();
+    assert!(most <= Some(3), "the pictures differ by {most:?}");
+    drop(app);
+}
+
+#[test]
+fn a_click_and_a_key_reach_the_app_and_change_the_picture() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    app.click("sample.add");
+    app.click("sample.add");
+    assert_eq!(app.node("sample.clicks").name, "2");
+    app.press(&[ALT, K]);
+    let (.., width, height) = stage.place("Sure?").expect("the question is open");
+    assert_eq!(width, 260);
+    assert!((60..200).contains(&height), "{height}");
+    app.press(&[ESC]);
+    assert_eq!(stage.place("Sure?"), None);
+    assert!(app.repaint("main").largest_difference <= 2);
+}
+
+#[test]
+fn a_menu_opens_below_its_title_and_does_what_it_says() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    app.click("sample.menu.file");
+    assert_eq!(app.node("sample.menu.file").expanded, Some(true));
+    let title = app.node("sample.menu.file").bounds;
+    let item = app.node("sample.second-window").bounds;
+    assert!(item.y >= title.y + title.height && item.x < title.x + 20.0);
+    app.click("sample.second-window");
+    assert!(!app.has("sample.second-window"), "the menu is closed");
+    assert!(stage.place("Second").is_some());
+    // The new window has the keyboard. A click gives it back to the first one, and the shortcut works there.
+    app.click("sample.add");
+    app.press(&[ALT, N]);
+    assert_eq!(stage.place("Second"), None);
+}
+
+#[test]
+fn a_menu_works_with_keys_alone_and_goes_away_with_escape() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    app.press(&[F10]);
+    assert!(app.has("sample.ask"));
+    app.press(&[ESC]);
+    assert!(!app.has("sample.ask"));
+    app.press(&[F10]);
+    app.press(&[DOWN]);
+    app.press(&[RETURN]);
+    assert!(stage.place("Second").is_some());
+}
+
+#[test]
+fn a_right_click_selects_and_opens_the_menu_of_the_row() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    app.click_with("sample.row.3", RIGHT);
+    assert!(app.node("sample.row.3").selected);
+    assert!(app.has("sample.choose"));
+    app.click("sample.choose");
+    assert_eq!(app.node("sample.chosen").name, "sample.choose sample.row.3");
+}
+
+#[test]
+fn a_menu_opened_by_name_needs_no_click_and_a_click_elsewhere_closes_it() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    app.ask(|request| ToProgram::Invoke {
+        request,
+        window: "main".into(),
+        id: "sample.row.2".into(),
+        action: "show-context-menu".into(),
+        value: None,
+    })
+    .unwrap();
+    app.sync();
+    assert!(app.has("sample.choose"));
+    app.click("sample.add");
+    assert!(!app.has("sample.choose"));
+    assert_eq!(
+        app.node("sample.clicks").name,
+        "0",
+        "that click only closed"
+    );
+}
+
+#[test]
+fn a_row_far_away_can_be_found_by_name() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    assert!(!app.has("sample.row.7777"));
+    app.ask(|request| ToProgram::Invoke {
+        request,
+        window: "main".into(),
+        id: "sample.list".into(),
+        action: "scroll-into-view".into(),
+        value: Some("Row 7777".into()),
+    })
+    .unwrap();
+    app.sync();
+    app.click("sample.row.7777");
+    assert!(app.node("sample.row.7777").selected);
+    assert!(app.repaint("main").largest_difference <= 2);
+}
+
+#[test]
+fn text_goes_from_one_program_to_another() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    app.click("sample.add");
+    app.click("sample.copy");
+    app.click("sample.paste");
+    app.idle();
+    assert_eq!(
+        app.node("sample.chosen").value.as_deref(),
+        Some("clicks: 1")
+    );
+}
+
+#[test]
+fn a_window_is_sharp_at_every_scale() {
+    for (display, scale) in [("1500x1050*1.5", 1.5), ("2000x1400*2", 2.0)] {
+        let stage = Stage::new(display);
+        let app = stage.start();
+        let shown = stage.picture_of("Sample");
+        let expected = (400.0 * scale, 300.0 * scale);
+        assert_eq!((f64::from(shown.width), f64::from(shown.height)), expected);
+        app.click("sample.add");
+        assert_eq!(app.node("sample.clicks").name, "1");
+        assert!(app.repaint("main").largest_difference <= 2);
+    }
+}
