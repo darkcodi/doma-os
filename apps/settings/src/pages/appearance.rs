@@ -9,14 +9,21 @@ use doma_profile::{Change, Computers, Fit, Wallpaper};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const KEY: &str = "appearance.wallpaper";
 
-/// The pictures that come with Doma, in the order of the mock. Others follow by name.
-const FIRST: &[&str] = &["default", "harbor", "meadow", "dunes"];
-
-/// What the owner gets without choosing anything.
+/// What the owner sees without choosing anything.
 const DEFAULT: &str = "default";
+
+/// Draws the wallpapers that come with Doma.
+pub trait Gallery: Send + Sync + 'static {
+    /// Their names, in the order to show them: `default`, `harbor`.
+    fn names(&self) -> &'static [&'static str];
+
+    /// Writes one as a JPEG that is large enough for any display. Takes a while.
+    fn draw(&self, name: &str, to: &Path) -> Result<(), String>;
+}
 
 /// One picture to choose.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,10 +32,19 @@ pub struct Picture {
     pub id: String,
     /// `harbor.jpg`
     pub name: String,
-    /// Where to read it.
-    pub path: PathBuf,
-    /// What the profile is told. A path inside the profile if it is there already.
-    pub file: String,
+    pub source: Source,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// One of Doma's own, by its name in the [`Gallery`]. The profile doesn't have it yet.
+    Doma(&'static str),
+    /// In the profile.
+    File {
+        path: PathBuf,
+        /// What the profile calls it: `assets/harbor.jpg`.
+        file: String,
+    },
 }
 
 /// The words for each way to fit a picture. The last two only show up for those who wrote them into the profile.
@@ -44,29 +60,39 @@ const EVERYDAY_FITS: usize = 3;
 #[derive(Debug)]
 pub enum Msg {
     Found(u64, Vec<Picture>),
+    /// One of Doma's pictures is a file now.
+    Drawn(&'static str, Result<PathBuf, String>),
     Listed(Listed),
 }
 
 pub struct Appearance {
     pub scope: Scope,
     folders: Folders,
+    gallery: Arc<dyn Gallery>,
     /// `None` while the folders are being read for the first time.
     pictures: Option<Vec<Picture>>,
     latest: Latest,
-    chooser: Option<Chooser>,
-    /// The wallpaper the pictures were read for.
+    /// The wallpaper that the pictures were read for.
     read_for: Option<Wallpaper>,
+    /// A picture of Doma's that was clicked and is being drawn, and how it should fit.
+    drawing: Option<(&'static str, Fit)>,
+    /// Why the last one couldn't be drawn.
+    problem: Option<String>,
+    chooser: Option<Chooser>,
 }
 
 impl Appearance {
-    pub fn new(folders: Folders) -> Appearance {
+    pub fn new(folders: Folders, gallery: Arc<dyn Gallery>) -> Appearance {
         Appearance {
             scope: Scope::new(KEY),
             folders,
+            gallery,
             pictures: None,
             latest: Latest::default(),
-            chooser: None,
             read_for: None,
+            drawing: None,
+            problem: None,
+            chooser: None,
         }
     }
 
@@ -74,20 +100,30 @@ impl Appearance {
         self.read_for = wallpaper(desk).cloned();
         let (asked, folders) = (self.latest.next(), self.folders.clone());
         let chosen = self.read_for.as_ref().map(|w| w.file.clone());
-        cx.block(move || Msg::Found(asked, find(&folders, chosen.as_deref())));
+        let names = self.gallery.names();
+        cx.block(move || Msg::Found(asked, find(&folders, names, chosen.as_deref())));
     }
 
     pub fn pictures(&self) -> Option<&[Picture]> {
         self.pictures.as_deref()
     }
 
-    /// Whether this is the wallpaper now.
+    /// Whether this is the wallpaper now, or was clicked and will be in a moment.
     pub fn is_chosen(&self, picture: &Picture, desk: &Desk) -> bool {
+        if let Some((drawing, _)) = self.drawing {
+            return picture.source == Source::Doma(drawing);
+        }
         match (desk.setup(), wallpaper(desk)) {
             (None, _) => false,
             (Some(_), None) => picture.id == DEFAULT,
-            (Some(_), Some(now)) => now.file == picture.file || name(&now.file) == picture.name,
+            // A picture that was just clicked still has its path outside the profile here.
+            (Some(_), Some(now)) => name(&now.file) == picture.name,
         }
+    }
+
+    /// Why the last picture couldn't be taken.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
     }
 
     pub fn choose(&mut self, id: &str, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -95,12 +131,30 @@ impl Appearance {
         let Some(picture) = found.filter(|p| !self.is_chosen(p, desk)) else {
             return;
         };
-        let file = picture.file.clone();
-        self.set(file, self.fit(desk), self.scope.computers(desk), desk, cx);
+        if desk.setup().is_none() {
+            return;
+        }
+        let (source, fit) = (picture.source.clone(), self.fit(desk));
+        self.problem = None;
+        self.drawing = None;
+        match source {
+            Source::File { file, .. } => self.set(file, fit, desk, cx),
+            Source::Doma(name) => self.draw(name, fit, cx),
+        }
+    }
+
+    /// Makes a file of one of Doma's pictures. The profile gets it when it is done.
+    fn draw(&mut self, name: &'static str, fit: Fit, cx: &mut Cx<Msg>) {
+        self.drawing = Some((name, fit));
+        let (gallery, folder) = (self.gallery.clone(), self.folders.cache.clone());
+        cx.block(move || Msg::Drawn(name, draw(&*gallery, name, &folder)));
     }
 
     pub fn fit(&self, desk: &Desk) -> Fit {
-        wallpaper(desk).map(|w| w.fit).unwrap_or_default()
+        match self.drawing {
+            Some((_, fit)) => fit,
+            None => wallpaper(desk).map(|w| w.fit).unwrap_or_default(),
+        }
     }
 
     /// What the menu offers.
@@ -118,23 +172,24 @@ impl Appearance {
         if desk.setup().is_none() || fit == self.fit(desk) {
             return;
         }
-        if let Some(file) = self.file(desk) {
-            self.set(file, fit, self.scope.computers(desk), desk, cx);
+        if let Some((_, waiting)) = &mut self.drawing {
+            *waiting = fit;
+            return;
+        }
+        match wallpaper(desk) {
+            Some(now) => self.set(now.file.clone(), fit, desk, cx),
+            // The profile names no picture yet, so it gets the one that is on the screen.
+            None => {
+                let start = self.gallery.names().iter().find(|name| **name == DEFAULT);
+                if let Some(name) = start {
+                    self.draw(name, fit, cx);
+                }
+            }
         }
     }
 
-    /// The picture that the profile names, or the one that everybody starts with.
-    fn file(&self, desk: &Desk) -> Option<String> {
-        let start = || self.pictures.iter().flatten().find(|p| p.id == DEFAULT);
-        wallpaper(desk)
-            .map(|w| w.file.clone())
-            .or_else(|| Some(start()?.file.clone()))
-    }
-
-    fn set(&self, file: String, fit: Fit, computers: Computers, desk: &Desk, cx: &mut Cx<Msg>) {
-        if desk.setup().is_some() {
-            cx.apply(vec![set(file, fit, computers)]);
-        }
+    fn set(&self, file: String, fit: Fit, desk: &Desk, cx: &mut Cx<Msg>) {
+        cx.apply(vec![set(file, fit, self.scope.computers(desk))]);
     }
 
     /// **Changes here count**. A wallpaper is one value, so it belongs to this computer from the moment that is chosen.
@@ -142,15 +197,17 @@ impl Appearance {
         if reach == self.scope.reach(desk) {
             return;
         }
-        let Some(file) = self.file(desk) else { return };
-        let fit = self.fit(desk);
+        let now = wallpaper(desk).cloned();
         match reach {
             Reach::Here => {
                 self.scope.only_here();
-                self.set(file, fit, desk.reach(Reach::Here), desk, cx);
+                if let Some(now) = now {
+                    self.set(now.file, now.fit, desk, cx);
+                }
             }
             Reach::All => self.scope.for_all(desk, cx, |_| {
-                Some(set(file.clone(), fit, desk.reach(Reach::All)))
+                let now = now.clone()?;
+                Some(set(now.file, now.fit, desk.reach(Reach::All)))
             }),
         }
     }
@@ -187,12 +244,14 @@ impl Appearance {
         let Some(file) = chooser.choose(path, cx, Msg::Listed) else {
             return;
         };
-        if let Some(file) = file.to_str() {
-            // The profile service copies it into the profile.
-            let (fit, computers) = (self.fit(desk), self.scope.computers(desk));
-            self.set(file.to_owned(), fit, computers, desk, cx);
-        }
         self.chooser = None;
+        if let Some(file) = file.to_str().filter(|_| desk.setup().is_some()) {
+            self.problem = None;
+            let fit = self.fit(desk);
+            self.drawing = None;
+            // The profile service copies it into the profile.
+            self.set(file.to_owned(), fit, desk, cx);
+        }
     }
 }
 
@@ -212,45 +271,54 @@ fn name(file: &str) -> &str {
     file.rsplit('/').next().unwrap_or(file)
 }
 
+/// Makes a file of one of Doma's pictures, unless there is one already.
+fn draw(gallery: &dyn Gallery, name: &str, folder: &Path) -> Result<PathBuf, String> {
+    let to = folder.join(format!("{name}.jpg"));
+    if to.is_file() {
+        return Ok(to);
+    }
+    let failed = |error: std::io::Error| format!("The picture can't be saved: {error}");
+    std::fs::create_dir_all(folder).map_err(failed)?;
+    // Nobody ever sees half a picture.
+    let unfinished = folder.join(format!(".{name}-{}.jpg", std::process::id()));
+    let drawn = gallery.draw(name, &unfinished);
+    let done = drawn.and_then(|()| std::fs::rename(&unfinished, &to).map_err(failed));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&unfinished);
+    }
+    done.map(|()| to)
+}
+
 /// Doma's pictures, those in the profile, and the one that is in use, wherever it is.
-fn find(folders: &Folders, chosen: Option<&str>) -> Vec<Picture> {
-    let assets = folders.profile.join("assets");
-    let mut by_name: BTreeMap<String, Picture> = BTreeMap::new();
-    let mut add = |name: String, path: PathBuf, file: String| {
+fn find(folders: &Folders, names: &'static [&'static str], chosen: Option<&str>) -> Vec<Picture> {
+    let picture = |name: String, source: Source| {
         let id = name.rsplit_once('.').map_or(&*name, |(stem, _)| stem);
         let id = id.to_lowercase().replace(char::is_whitespace, "-");
-        by_name.insert(
-            name.clone(),
-            Picture {
-                id,
-                name,
-                path,
-                file,
-            },
-        );
+        Picture { id, name, source }
     };
-    for name in pictures_in(&folders.wallpapers) {
-        let path = folders.wallpapers.join(&name);
-        if let Some(file) = path.to_str().map(str::to_owned) {
-            add(name, path, file);
+    let mut others: BTreeMap<String, Picture> = BTreeMap::new();
+    let mut add = |file: String| {
+        let path = folders.profile.join(&file);
+        if path.is_file() {
+            let name = name(&file).to_owned();
+            others.insert(name.clone(), picture(name, Source::File { path, file }));
         }
-    }
-    // A picture that the profile has already isn't copied once more.
-    for name in pictures_in(&assets) {
-        let (path, file) = (assets.join(&name), format!("assets/{name}"));
-        add(name, path, file);
+    };
+    for name in pictures_in(&folders.profile.join("assets")) {
+        add(format!("assets/{name}"));
     }
     if let Some(chosen) = chosen {
-        let path = folders.profile.join(chosen);
-        if path.is_file() {
-            add(name(chosen).to_owned(), path, chosen.to_owned());
-        }
+        add(chosen.to_owned());
     }
-    let mut pictures: Vec<Picture> = by_name.into_values().collect();
-    pictures.sort_by_key(|p| {
-        let first = FIRST.iter().position(|id| *id == p.id);
-        first.unwrap_or(FIRST.len())
+    let own = names.iter().map(|&name| {
+        // The profile may have it already.
+        let file = format!("{name}.jpg");
+        others
+            .remove(&file)
+            .unwrap_or_else(|| picture(file, Source::Doma(name)))
     });
+    let mut pictures: Vec<Picture> = own.collect();
+    pictures.extend(others.into_values());
     // Two files can lead to the same ID, such as `sea.jpg` and `sea.png`.
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for picture in &mut pictures {
@@ -283,23 +351,40 @@ impl Page for Appearance {
         self.look(desk, cx);
     }
 
+    fn hide(&mut self) {
+        self.problem = None;
+        self.chooser = None;
+    }
+
     fn desk_changed(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
-        // A picture that was just copied into the profile, or one that came from another computer.
         let now = wallpaper(desk);
-        let known = self
-            .pictures
-            .iter()
-            .flatten()
-            .any(|p| now.is_none_or(|now| now.file == p.file));
-        if now != self.read_for.as_ref() && !known {
+        if now == self.read_for.as_ref() {
+            return;
+        }
+        // A picture that was just copied into the profile, or one that came from another computer.
+        let known = now.is_none_or(|now| {
+            let mut all = self.pictures.iter().flatten();
+            all.any(|p| matches!(&p.source, Source::File { file, .. } if *file == now.file))
+        });
+        if !known {
             self.look(desk, cx);
         }
     }
 
-    fn message(&mut self, message: Msg, _: &Desk, _: &mut Cx<Msg>) {
+    fn message(&mut self, message: Msg, desk: &Desk, cx: &mut Cx<Msg>) {
         match message {
             Msg::Found(asked, pictures) if self.latest.is(asked) => self.pictures = Some(pictures),
             Msg::Found(..) => {}
+            Msg::Drawn(name, drawn) => {
+                // Another picture was clicked in the meantime.
+                let Some((_, fit)) = self.drawing.take_if(|(waiting, _)| *waiting == name) else {
+                    return;
+                };
+                match drawn {
+                    Ok(path) => self.set(path.display().to_string(), fit, desk, cx),
+                    Err(problem) => self.problem = Some(problem),
+                }
+            }
             Msg::Listed(listed) => {
                 if let Some(chooser) = &mut self.chooser {
                     chooser.listed(listed);
@@ -312,12 +397,10 @@ impl Page for Appearance {
         if place != "wallpaper" {
             return None;
         }
-        let chosen = self
-            .pictures
-            .iter()
-            .flatten()
-            .find(|p| self.is_chosen(p, desk));
-        let id = chosen.map_or(DEFAULT, |p| &*p.id);
+        let mut all = self.pictures.iter().flatten();
+        let id = all
+            .find(|p| self.is_chosen(p, desk))
+            .map_or(DEFAULT, |p| &*p.id);
         Some(format!("settings.wallpaper.{id}"))
     }
 
@@ -337,28 +420,38 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
+    /// Writes the name of the picture instead of drawing it.
+    struct Names;
+
+    impl Gallery for Names {
+        fn names(&self) -> &'static [&'static str] {
+            &["default", "harbor", "meadow", "dunes"]
+        }
+
+        fn draw(&self, name: &str, to: &Path) -> Result<(), String> {
+            if name == "dunes" {
+                return Err("The picture can't be drawn.".into());
+            }
+            fs::write(to, name).map_err(|e| e.to_string())
+        }
+    }
+
     struct Room {
         bench: Bench,
-        /// Home, and Doma's own pictures.
         _home: TempDir,
         folders: Folders,
     }
 
     fn room_with(fake: Fake) -> Room {
         let home = tempfile::tempdir().unwrap();
-        let wallpapers = home.path().join("share/wallpapers");
-        fs::create_dir_all(&wallpapers).unwrap();
-        for name in ["default", "dunes", "harbor", "meadow"] {
-            fs::write(wallpapers.join(format!("{name}.jpg")), name).unwrap();
-        }
         fs::create_dir(home.path().join("Pictures")).unwrap();
         fs::write(home.path().join("Pictures/Our boat.jpg"), "boat").unwrap();
         let folders = Folders {
             home: home.path().into(),
             profile: fake.world().profile.root().into(),
-            wallpapers,
+            cache: home.path().join(".cache/doma/wallpapers"),
         };
-        let page = Appearance::new(folders.clone());
+        let page = Appearance::new(folders.clone(), Arc::new(Names));
         let mut bench = Bench::new(fake, vec![Box::new(page)]);
         bench.settle();
         Room {
@@ -565,11 +658,55 @@ mod tests {
         let folders = Folders {
             home: "/nonexistent".into(),
             profile: "/nonexistent/doma".into(),
-            wallpapers: "/nonexistent/wallpapers".into(),
+            cache: "/nonexistent/wallpapers".into(),
         };
-        let mut bench = Bench::new(fake, vec![Box::new(Appearance::new(folders))]);
+        let page = Appearance::new(folders, Arc::new(Names));
+        let mut bench = Bench::new(fake, vec![Box::new(page)]);
         assert!(bench.page::<Appearance>().pictures().is_none());
         bench.settle();
-        assert_eq!(bench.page::<Appearance>().pictures().unwrap(), []);
+        assert_eq!(bench.page::<Appearance>().pictures().unwrap().len(), 4);
+        bench.on::<Appearance>(|page, desk, cx| page.choose("harbor", desk, cx));
+        bench.settle();
+        assert!(
+            bench
+                .page::<Appearance>()
+                .problem()
+                .unwrap()
+                .starts_with("The picture can't be saved")
+        );
+        assert!(bench.fake.sent("apply").is_empty());
+    }
+
+    #[test]
+    fn a_picture_of_domas_is_drawn_once() {
+        let mut room = room();
+        for name in ["harbor", "dunes"] {
+            fs::remove_file(room.folders.profile.join(format!("assets/{name}.jpg"))).unwrap();
+        }
+        room.act(|page, desk, cx| page.show(desk, cx));
+        room.bench.settle();
+        // Two clicks, and the second one counts, whatever is drawn first.
+        room.act(|page, desk, cx| page.choose("harbor", desk, cx));
+        assert_eq!(room.chosen(), ["harbor.jpg"]);
+        room.act(|page, desk, cx| page.choose("meadow", desk, cx));
+        assert_eq!(room.chosen(), ["meadow.jpg"]);
+        room.bench.settle();
+        assert_eq!(room.chosen(), ["meadow.jpg"]);
+        assert_eq!(room.bench.fake.sent("apply").len(), 1);
+        assert!(room.folders.cache.join("harbor.jpg").is_file());
+        // One that can't be drawn leaves the old one, and says why.
+        room.act(|page, desk, cx| page.choose("dunes", desk, cx));
+        assert_eq!(room.chosen(), ["dunes.jpg"]);
+        room.bench.settle();
+        assert_eq!(room.chosen(), ["meadow.jpg"]);
+        assert_eq!(
+            room.bench.page::<Appearance>().problem(),
+            Some("The picture can't be drawn.")
+        );
+        assert_eq!(
+            fs::read_dir(&room.folders.cache).unwrap().count(),
+            1,
+            "nothing is left over"
+        );
     }
 }

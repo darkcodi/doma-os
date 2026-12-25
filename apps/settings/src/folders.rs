@@ -7,23 +7,24 @@ pub struct Folders {
     pub home: PathBuf,
     /// The profile repository.
     pub profile: PathBuf,
-    /// The pictures that come with Doma.
-    pub wallpapers: PathBuf,
+    /// For Doma's own wallpapers as files. Can be made again at any time.
+    pub cache: PathBuf,
 }
 
 impl Folders {
     /// The usual places, or the ones that the environment names.
-    pub fn from_env(wallpapers: PathBuf) -> Folders {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
-        let profile = std::env::var_os("DOMA_PROFILE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".config/doma"));
+    pub fn from_env() -> Folders {
+        let named = |name| {
+            let folder = std::env::var_os(name).map(PathBuf::from);
+            folder.filter(|folder| folder.is_absolute())
+        };
+        let home = named("HOME").unwrap_or_else(|| "/".into());
         Folders {
+            profile: named("DOMA_PROFILE").unwrap_or_else(|| home.join(".config/doma")),
+            cache: named("XDG_CACHE_HOME")
+                .unwrap_or_else(|| home.join(".cache"))
+                .join("doma/wallpapers"),
             home,
-            profile,
-            wallpapers,
         }
     }
 
