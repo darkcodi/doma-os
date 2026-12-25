@@ -256,6 +256,15 @@ impl Host {
     }
 
     fn scroll_to_wishes(&mut self, at: usize) {
+        let id = self.wins[at].id;
+        let menu = self.menus.iter_mut().find(|menu| menu.win == id);
+        if let Some(line) = menu.and_then(|menu| menu.reveal.take()) {
+            // The menu itself is the first element.
+            self.reveal_whole(at, line + 1);
+            if self.wins[at].mark == Mark::Layout {
+                self.lay_out(at);
+            }
+        }
         for (key, part) in std::mem::take(&mut self.wins[at].reveal_parts) {
             if let Some(element) = self.wins[at].element(key) {
                 self.reveal_part(at, element, part);

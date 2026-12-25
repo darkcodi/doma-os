@@ -179,6 +179,57 @@ fn a_menu_is_as_wide_as_its_drop_down() {
     assert!(menu.width + 10.0 >= own.width, "{menu:?} {own:?}");
 }
 
+/// More choices than a display is high, as with the apps for a shortcut in Settings.
+struct Many(usize);
+
+impl App for Many {
+    type Msg = ();
+
+    fn windows(&self) -> Vec<WindowSpec> {
+        vec![WindowSpec::new("many", "Many", 300.0, 200.0)]
+    }
+
+    fn view(&self, _: &str, _: &ViewCx) -> View {
+        let choices = (0..60).map(|at| format!("Choice {at}"));
+        column([drop_down("many", Some(self.0), choices).name("Many")])
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx<()>) {
+        if let What::Change(Value::Choice(at)) = event.what {
+            self.0 = at;
+        }
+    }
+}
+
+#[test]
+fn a_menu_longer_than_the_display_scrolls() {
+    let mut app = Harness::new(APP, |_, _| Many(50));
+    let shows = |app: &Harness<Many>, id: &str| app.node(id).bounds.height > 20.0;
+    app.click("many");
+    assert!(shows(&app, "many.50"), "it opens where the choice is");
+    assert!(!shows(&app, "many.0"));
+
+    app.hover("many.50");
+    app.scroll("many.50", -5000.0);
+    assert!(shows(&app, "many.0") && !shows(&app, "many.50"));
+    app.click("many.3");
+    assert_eq!(app.node("many").value.as_deref(), Some("Choice 3"));
+
+    app.press("Space");
+    assert!(shows(&app, "many.3"));
+    app.press("End");
+    assert!(shows(&app, "many.59"), "the keyboard takes the menu along");
+    app.press("Up");
+    app.press("Return");
+    assert_eq!(app.node("many").value.as_deref(), Some("Choice 58"));
+
+    app.click("many");
+    if let Ok(folder) = std::env::var("DOMA_PICTURES") {
+        app.save_picture(std::path::Path::new(&folder).join("long.png"))
+            .unwrap();
+    }
+}
+
 #[test]
 fn a_slider_follows_the_pointer() {
     let (mut app, heard) = page();

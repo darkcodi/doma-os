@@ -352,6 +352,11 @@ impl Host {
         }
         for element in chain {
             if self.scroll_by(win, element, dx, dy) {
+                // Another line of a menu is under the pointer now.
+                if let Some(depth) = self.menu_depth(id) {
+                    self.lay_out(win);
+                    self.menu_moved(depth, at);
+                }
                 return;
             }
         }

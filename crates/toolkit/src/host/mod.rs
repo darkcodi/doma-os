@@ -197,6 +197,8 @@ pub(crate) struct OpenMenu {
     pub win: WinId,
     pub items: Vec<MenuItem>,
     pub hot: Option<usize>,
+    /// This line has to show the next time the menu is laid out. A menu longer than the display scrolls.
+    pub reveal: Option<usize>,
     /// The window and control it belongs to.
     pub owner: WinId,
     pub owner_key: u64,

@@ -12,7 +12,7 @@ use crate::{
     look::{IconState, Look, Paint, Part, State, Type},
     style::{Align, Flow, Lay, Len},
     text::TextSpec,
-    view::View,
+    view::{Scroll, View},
 };
 
 /// A menu bar. The shortcuts of its items work while the menus are closed.
@@ -208,6 +208,12 @@ pub(crate) fn menu_view(items: &[MenuItem], hot: Option<usize>, look: &Look) -> 
         .surface(Part::Menu)
         .padding(sizes.padding)
         .min_width(sizes.min_width);
+    // Only while it is longer than the display.
+    menu.scroll = Some(Scroll {
+        down: true,
+        when_needed: true,
+        ..Scroll::default()
+    });
     menu.source = None;
     menu
 }

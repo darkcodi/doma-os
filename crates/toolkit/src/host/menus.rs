@@ -33,6 +33,8 @@ impl Host {
         let Some(win) = self.at(owner_win) else {
             return;
         };
+        // The menu of a drop-down opens where its choice is, however long it is.
+        let reveal = items.iter().position(|item| item.checked == Some(true));
         let corner = self.wins[win].elements[element].rect.origin();
         let anchor = match place {
             MenuPlace::At(at) => Rect::new(corner.x + at.x, corner.y + at.y, 1, 1),
@@ -45,6 +47,7 @@ impl Host {
                 win: 0,
                 items,
                 hot: None,
+                reveal,
                 owner: owner_win,
                 owner_key,
                 owner_id,
@@ -186,7 +189,7 @@ impl Host {
         win.elements
             .iter()
             .skip(1)
-            .position(|line| line.rect.contains(at))
+            .position(|line| line.rect.intersect(line.clip).contains(at))
     }
 
     fn set_hot(&mut self, depth: usize, hot: Option<usize>) {
@@ -197,6 +200,12 @@ impl Host {
                 self.wins[at].needs(Mark::State);
             }
         }
+    }
+
+    /// What the keyboard marks also has to show. What the pointer marks does so anyway.
+    fn mark_by_key(&mut self, depth: usize, hot: Option<usize>) {
+        self.menus[depth].reveal = hot;
+        self.set_hot(depth, hot);
     }
 
     pub(super) fn menu_moved(&mut self, depth: usize, at: Point) {
@@ -247,6 +256,7 @@ impl Host {
                 win: 0,
                 items,
                 hot: None,
+                reveal: None,
                 owner,
                 owner_key,
                 owner_id,
@@ -357,7 +367,7 @@ impl Host {
             _ => None,
         };
         if let Some(next) = next {
-            self.set_hot(depth, Some(choices[next]));
+            self.mark_by_key(depth, Some(choices[next]));
         }
     }
 
@@ -376,7 +386,7 @@ impl Host {
                 .iter()
                 .position(|item| is_choice && item.checked == Some(true) && item.can_be_chosen())
                 .or_else(|| items.iter().position(MenuItem::can_be_chosen));
-            self.set_hot(depth, first);
+            self.mark_by_key(depth, first);
         }
     }
 
