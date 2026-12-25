@@ -58,15 +58,6 @@ fn with_repository() -> Computer {
                 .push((name.into(), set.to_str().unwrap().into()));
         }
     }
-    let examples = Path::new(env!("CARGO_BIN_EXE_doma")).with_file_name("examples");
-    assert!(
-        examples.join("doma-slot").exists(),
-        "doma-slot is missing. Run cargo test for the whole package."
-    );
-    let path = std::env::var("PATH").unwrap_or_default();
-    computer
-        .more
-        .push(("PATH".into(), format!("{}:{path}", examples.display())));
     computer.write(
         "home/.config/git/config",
         "[user]\nname = Amber\nemail = amber@example.org\n",

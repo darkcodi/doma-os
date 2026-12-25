@@ -15,6 +15,7 @@ mod vm;
 use clap::{Parser, Subcommand};
 use error::{Error, Result};
 use output::Said;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 /// Everything about a Doma desktop and its development, from a terminal.
@@ -47,6 +48,15 @@ enum Command {
 }
 
 fn main() -> ExitCode {
+    // `doma dev` puts this program into its sandbox under this name, and Cargo starts every compiler through it.
+    let mut words = std::env::args_os();
+    let name = words.next().map(PathBuf::from);
+    if name.is_some_and(|name| name.file_name().is_some_and(|name| name == "doma-slot")) {
+        let error = doma_dev::slot_program(words);
+        output::note(&format!("doma-slot: {error}"));
+        // What a shell answers when it can't start a program.
+        return ExitCode::from(127);
+    }
     let line = Line::parse();
     // What programs use most prints JSON without being asked to.
     let json = line.json

@@ -48,8 +48,3 @@ path = "../services/profile-service/src/main.rs"
 [[example]]
 name = "doma-fake-screen"
 path = "../crates/screens/src/bin/doma-fake-screen.rs"
-
-# Cargo starts every compiler of a task through it.
-[[example]]
-name = "doma-slot"
-path = "../crates/dev/src/bin/doma-slot.rs"

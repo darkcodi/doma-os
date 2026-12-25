@@ -57,13 +57,17 @@ pub(crate) fn step(report: Report, text: impl Into<String>) {
 impl Engine {
     /// With the programs of the development environment.
     pub fn from_environment() -> Result<Engine> {
-        let beside = std::env::current_exe()
-            .ok()
+        let own = std::env::current_exe().ok();
+        let beside = own
+            .as_ref()
             .and_then(|own| Some(own.parent()?.join("doma-slot")));
+        let doma = own.filter(|own| own.file_name().is_some_and(|name| name == "doma"));
         let path = std::env::var("PATH").unwrap_or_default();
         let slot = beside
             .filter(|slot| slot.is_file())
-            .or_else(|| which(Path::new("doma-slot"), &path));
+            .or_else(|| which(Path::new("doma-slot"), &path))
+            // Under that name, the command is this program as well.
+            .or_else(|| doma.clone());
         let slot = slot.ok_or_else(|| {
             Error::Unavailable(
                 "The program doma-slot is missing. It belongs beside the doma command.".into(),
@@ -77,9 +81,7 @@ impl Engine {
                 nextest: "cargo-nextest".into(),
                 nix: "nix".into(),
                 slot,
-                doma: std::env::current_exe()
-                    .ok()
-                    .filter(|own| own.file_name().is_some_and(|name| name == "doma")),
+                doma,
             },
         )
     }
