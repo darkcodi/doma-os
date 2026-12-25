@@ -1,0 +1,51 @@
+# docs/ARCHITECTURE.md, "When something fails": the previous layout returns without any input. Acceptance test 17, by hand.
+schema = 1
+title = "A new layout goes back by itself, and nothing is written"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Studio 27", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 144000, x = 0, y = 0 },
+  { name = "Side 24", width = 1920, height = 1200, scale = 1.0, rotation = 0, refresh = 60000, x = 2560, y = 140 },
+]
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/displays"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.scale" }
+until = { value = "100%" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.displays.scale" }
+
+[[step]]
+do = "click"
+target = { id = "settings.displays.scale.3" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.trial.more" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.trial.more" }
+until = { gone = true }
+timeout-ms = 30000
+
+[[expect]]
+do = "wait"
+target = { id = "settings.displays.scale" }
+until = { value = "100%" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+changed = []

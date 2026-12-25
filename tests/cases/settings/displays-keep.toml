@@ -1,0 +1,54 @@
+# docs/DESIGN.md, "Settings": moving a display applies the new layout at once and starts a countdown. It is written once
+# the owner has said yes.
+schema = 1
+title = "A display that was dragged stays after a yes"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Studio 27", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 144000, x = 0, y = 0 },
+  { name = "Side 24", width = 1920, height = 1200, scale = 1.0, rotation = 0, refresh = 60000, x = 2560, y = 140 },
+]
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/displays"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.screen.2" }
+until = { value = "on" }
+timeout-ms = 20000
+
+[[step]]
+do = "drag"
+from = { id = "settings.displays.screen.1" }
+to = { id = "settings.displays.screen.2" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.confirm" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.trial.more" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.displays.confirm" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.confirm" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/hosts/desktop/hardware.toml"
+contains = "name = \"Studio 27\""
+timeout-ms = 20000

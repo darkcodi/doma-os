@@ -1,0 +1,64 @@
+# docs/DESIGN.md, "Settings": networks. A wrong password can be mended.
+schema = 1
+title = "A network with a password is joined at the second attempt"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/wifi"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.wifi.network.atelier" }
+until = { value = "Connected" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.wifi.network.atelier-guests" }
+
+[[step]]
+do = "type"
+target = { id = "settings.wifi.password" }
+text = "not this one"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "settings.wifi.trouble" }
+timeout-ms = 20000
+
+# The field has the keyboard again, with everything in it selected.
+[[step]]
+do = "wait"
+target = { id = "settings.wifi.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "welcome in"
+
+[[step]]
+do = "click"
+target = { id = "settings.wifi.connect" }
+
+[[expect]]
+do = "wait"
+target = { id = "settings.wifi.network.atelier-guests" }
+until = { value = "Connected" }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { id = "settings.wifi.network.atelier" }
+until = { value = "Saved" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+changed = []

@@ -1,0 +1,59 @@
+# docs/DESIGN.md, "Settings": devices. Both sides show the same code.
+schema = 1
+title = "A phone is paired after its code was compared"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/bluetooth"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.bluetooth.device.0" }
+until = { value = "Connected" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.bluetooth.add" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.bluetooth.near.0" }
+until = { name = "Ana's phone" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.bluetooth.near.0" }
+
+[[step]]
+do = "click"
+target = { id = "settings.bluetooth.pair" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.bluetooth.question" }
+until = { name = "Does Ana's phone show the code 493 021?" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.bluetooth.yes" }
+
+[[expect]]
+do = "wait"
+target = { role = "list-item", name = "Ana's phone" }
+until = { value = "Connected" }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { id = "settings.bluetooth.near" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+changed = []

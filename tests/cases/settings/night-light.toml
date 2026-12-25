@@ -1,0 +1,37 @@
+# docs/DESIGN.md, "How it should feel": night light responds at once, and it is part of the profile.
+schema = 1
+title = "Night light gets warmer"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/displays/night-light"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.night-light.off" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.night-light.warmer" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.night-light.warmer" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "night-light.on"
+is = true
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "night-light.warmth"
+is = 2700
+timeout-ms = 20000

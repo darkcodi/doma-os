@@ -1,0 +1,49 @@
+# docs/DESIGN.md, "A name for every control": everything works by keyboard.
+schema = 1
+title = "A display is moved and the layout refused without the pointer"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Studio 27", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 144000, x = 0, y = 0 },
+  { name = "Side 24", width = 1920, height = 1200, scale = 1.0, rotation = 0, refresh = 60000, x = 2560, y = 140 },
+]
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/displays"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.screen.1" }
+timeout-ms = 20000
+
+[[step]]
+do = "invoke"
+target = { id = "settings.displays.screen.1" }
+action = "focus"
+
+[[step]]
+do = "press"
+keys = "Right"
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.trial.more" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.trial.more" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+changed = []
