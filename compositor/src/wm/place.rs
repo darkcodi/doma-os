@@ -32,12 +32,14 @@ pub(super) fn centered(size: Size, over: Rect) -> Rect {
     )
 }
 
-/// The first window on a display: in the middle, and a little higher, where one looks first.
-pub(super) fn alone(size: Size, room: Rect) -> Rect {
+/// The first window on a display: in the middle, and a little higher, where one looks first. The design has windows whose size
+/// is `fixed`, such as dialogs, a little lower than others.
+pub(super) fn alone(size: Size, room: Rect, fixed: bool) -> Rect {
+    let free = room.height - size.height;
     inside(
         Rect::new(
             room.x + (room.width - size.width) / 2,
-            room.y + (room.height - size.height) / 3,
+            room.y + if fixed { free * 2 / 5 } else { free / 3 },
             size.width,
             size.height,
         ),
@@ -110,9 +112,16 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_is_alone_is_a_little_above_the_middle() {
+        let size = Size::new(400, 200);
+        assert_eq!(alone(size, ROOM, false).origin(), Point::new(300, 166));
+        assert_eq!(alone(size, ROOM, true).origin(), Point::new(300, 200));
+    }
+
+    #[test]
     fn many_windows_open_side_by_side_without_covering_a_tab() {
         let size = Size::new(400, 300);
-        let mut taken = vec![alone(size, ROOM).origin()];
+        let mut taken = vec![alone(size, ROOM, false).origin()];
         for _ in 0..60 {
             let near = taken[taken.len() - 1];
             let next = beside(size, near, 20, &taken, ROOM);

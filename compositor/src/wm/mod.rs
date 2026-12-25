@@ -805,7 +805,7 @@ impl Wm {
             .find(|(other, _)| self.active.is_some_and(|active| self.is_in(active, *other)))
             .or(corners.last());
         let rect = match near {
-            None => place::alone(size, room),
+            None => place::alone(size, room, self.limits(stack).fixed()),
             Some((_, near)) => {
                 let taken: Vec<Point> = corners.iter().map(|(_, corner)| *corner).collect();
                 place::beside(size, *near, stack.frame.room().top, &taken, room)
