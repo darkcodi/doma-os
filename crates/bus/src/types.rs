@@ -16,6 +16,10 @@ pub struct Name {
 pub struct Status {
     /// What is new from my other computers?
     pub incoming: Vec<IncomingFrom>,
+    /// When the newest of them was made, RFC 3339.
+    pub newest: Option<String>,
+    /// When Doma last looked for them and reached the repository, RFC 3339.
+    pub looked: Option<String>,
     /// What isn't active yet?
     pub pending: Vec<Pending>,
     /// What isn't committed?
@@ -225,9 +229,49 @@ pub struct Opened {
     pub files: Vec<SharedFile>,
     /// What the setup needs and can't bring.
     pub missing: Vec<String>,
+    /// The frozen copy of its wallpaper on this disk. Somebody else made this file, so whoever shows it decodes it in a
+    /// process that can't reach anything (docs/SECURITY.md, "Sensitive settings").
+    #[serde(default)]
+    pub wallpaper: Option<String>,
 }
 
+/// What is running: a Doma build and a system profile (docs/SHARING.md, "Two choices").
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Sources {
+    /// As a profile names it: a release such as `1.0`, or the address of a fork.
+    pub build: String,
+    pub official_build: bool,
+    /// The commit of Doma that is running.
+    #[serde(default)]
+    pub build_revision: Option<String>,
+    /// The version of the profile that is running, on a visit the visited one. `None` before the first commit.
+    #[serde(default)]
+    pub profile: Option<Version>,
+}
+
+/// What a `try` job has as its `result` while the other desktop is running. When it ended, it is
+/// `{"new-files":[SharedFile]}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct PreviewRunning {
+    /// A private socket with QEMU's D-Bus display on it. `None` if the preview has a window of its own.
+    #[serde(default)]
+    pub display: Option<String>,
+}
+
+/// A drive that an image can be written to. Never one that the system runs from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Drive {
+    /// For `ShareRequest::drive`. Another drive in the same port has another one.
+    pub id: String,
+    /// What is printed on it, such as `Kingston DataTraveler`.
+    pub model: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct ShareRequest {
     /// `git`, `folder`, `bundle`, `single-file` or `image`.
@@ -239,6 +283,16 @@ pub struct ShareRequest {
     /// The owner chose not to encrypt `extra`. Otherwise a passphrase has to come along.
     #[serde(default)]
     pub unencrypted: bool,
+    /// Paths as in `ShareReview::files` that stay behind this time. The profile doesn't change. Without its wallpaper, a
+    /// setup has Doma's own.
+    #[serde(default)]
+    pub leave_out: Vec<String>,
+    /// Only for `image`: `offline` or `lightweight`.
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// Only for `image`: the [`Drive`] to erase and write to, after the owner has confirmed it. Instead of `target`.
+    #[serde(default)]
+    pub drive: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -252,6 +306,27 @@ pub struct ShareReview {
     /// Entries whose file is gone.
     pub gone: Vec<String>,
     pub missing: Vec<String>,
+    /// The same as `setup`, with the key of each setting. Empty if the service doesn't know them.
+    #[serde(default)]
+    pub settings: Vec<Difference>,
+    /// What was added just this once.
+    #[serde(default)]
+    pub extra: Vec<SharedFile>,
+    /// Only for `image`.
+    #[serde(default)]
+    pub image: Option<ImageFacts>,
+}
+
+/// What Doma knows about an image before it is built (docs/INSTALLER.md, "Making an image").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct ImageFacts {
+    /// An estimate, in bytes.
+    pub size: u64,
+    /// What has to be downloaded first, in bytes.
+    pub download: u64,
+    /// Which computers can start from it, such as `x86_64-linux`.
+    pub platform: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -344,4 +419,90 @@ pub struct Repository {
 pub struct Asking {
     pub computer: String,
     pub code: String,
+}
+
+/// One of the owner's computers, for the page Computers in Settings.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Computer {
+    pub name: String,
+    /// The one this service runs on.
+    pub this: bool,
+    /// It has a built-in display.
+    pub laptop: bool,
+    /// What kind of computer it is, in a word or two: `Laptop`, `ThinkPad T460s`. Empty if nobody knows.
+    pub about: String,
+    /// When its last version reached this repository, RFC 3339.
+    pub seen: Option<String>,
+    /// What is different on it, in plain words: `Two displays, 1 left of 2`, `Blender is only here`.
+    pub different: Vec<String>,
+}
+
+/// Both repositories, and the key that opens them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct GitState {
+    /// The last push to the private one.
+    pub pushed: Option<Pushed>,
+    /// When something was last shared to the public one, RFC 3339.
+    pub shared: Option<String>,
+    pub key: Option<GitKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Pushed {
+    /// RFC 3339.
+    pub time: String,
+    /// The message of the newest version in it.
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct GitKey {
+    /// The public half, as one line of `authorized_keys`.
+    pub public: String,
+    /// The private half, starting with `~/` if it is in the home folder.
+    pub path: String,
+    /// Doma made it. Otherwise the owner chose it.
+    pub made_by_doma: bool,
+    /// When the file was made, RFC 3339.
+    pub made: Option<String>,
+}
+
+/// Whether this computer can read the secrets.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum Access {
+    /// There is no recovery key yet, and therefore no secret either.
+    NotSetUp,
+    Allowed,
+    /// Another computer has to allow it, and shows the same code.
+    Asking {
+        code: String,
+    },
+    /// It was removed, or hasn't asked yet.
+    NotAllowed,
+}
+
+/// A notification that has gone from the screen without an answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Missed {
+    pub id: u32,
+    /// The name of the app, as it is on screen.
+    pub app: String,
+    /// The app's short name or the ID of its desktop file, if it said so.
+    pub entry: Option<String>,
+    pub title: String,
+    /// Plain text, without markup.
+    pub text: String,
+    /// RFC 3339.
+    pub time: String,
+    pub urgent: bool,
+    /// The owner hasn't seen it in the list yet.
+    pub new: bool,
+    /// A click on it leads somewhere.
+    pub opens: bool,
 }

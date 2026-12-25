@@ -59,6 +59,12 @@ pub const FOLDERS: Name = Name {
     path: "/os/doma/Folders",
     interface: "os.doma.Folders1",
 };
+/// Doma's notifications, on the session bus, beside the standard interface `org.freedesktop.Notifications` that apps use.
+pub const NOTIFICATIONS: Name = Name {
+    bus: "org.freedesktop.Notifications",
+    path: "/os/doma/Notifications",
+    interface: "os.doma.Notifications1",
+};
 /// The confirmation prompt, on the session bus. Asks the owner when a program from outside Doma wants a change.
 pub const CONFIRM: Name = Name {
     bus: "os.doma.Confirm",
@@ -114,6 +120,10 @@ pub trait Profile {
     fn versions(&self, limit: u32) -> zbus::Result<String>;
     /// What going to a version would change. Returns [`types::Visit`].
     fn compare(&self, version: &str) -> zbus::Result<String>;
+    /// What a version itself changed, compared with the one before it. Returns a list of `doma_profile::Difference`.
+    fn changes_in(&self, version: &str) -> zbus::Result<String>;
+    /// The TOML of a version compared with the one before it, as a unified diff.
+    fn diff_of(&self, version: &str) -> zbus::Result<String>;
     /// Goes to a version. Returns a job ID.
     fn visit(&self, version: &str) -> zbus::Result<String>;
     /// Ends the visit: back to where you were. Returns a job ID.
@@ -142,18 +152,55 @@ pub trait Profile {
     fn check_repository(&self, address: &str) -> zbus::Result<String>;
     /// The public half of the SSH key for the Git host, made on first use.
     fn git_key(&self) -> zbus::Result<String>;
+    /// What Settings shows about both repositories and the key that opens them. Returns [`types::GitState`]. Asks nobody
+    /// on the network.
+    fn git_state(&self) -> zbus::Result<String>;
+    /// Uses this SSH key for the Git host from now on: the path of a private key, absolute or starting with `~/`. An
+    /// empty one goes back to the key that Doma makes.
+    fn choose_git_key(&self, path: &str) -> zbus::Result<()>;
+
+    /// The settings for which this computer has a value of its own, as dotted keys with the item where there is one:
+    /// `appearance.wallpaper`, `shortcut.Super+B`. Leaves out what always belongs to one computer, such as displays.
+    /// Empty if the profile has a single computer.
+    fn own(&self) -> zbus::Result<Vec<String>>;
+    /// The computers in the profile and what is different on each. Returns a list of [`types::Computer`].
+    fn computers(&self) -> zbus::Result<String>;
 
     /// Computers that ask to read the secrets. Returns a list of [`types::Asking`].
     fn asking(&self) -> zbus::Result<String>;
     /// Lets a computer in, after the owner has compared the code on both screens.
     fn allow(&self, computer: &str, code: &str) -> zbus::Result<()>;
+    /// Turns a computer away. It gets nothing, and stops asking.
+    fn decline(&self, computer: &str, code: &str) -> zbus::Result<()>;
+    /// Whether this computer can read the secrets. Returns [`types::Access`].
+    fn access(&self) -> zbus::Result<String>;
+    /// Makes these words the recovery key, in place of the one before. The owner has written them down and typed them
+    /// back. They travel as a descriptor, like a password.
+    fn set_recovery_key(&self, words: zbus::Fd<'_>) -> zbus::Result<()>;
+    /// Lets this computer read the secrets with the recovery key, without asking another one.
+    fn recover(&self, words: zbus::Fd<'_>) -> zbus::Result<()>;
     /// Stores a password. It travels as a descriptor, so that nothing listening on the bus sees it.
     fn set_secret(&self, name: &str, value: zbus::Fd<'_>) -> zbus::Result<()>;
 
     /// Reads a profile from a file, folder, bundle, repository or link. Runs nothing. Returns [`types::Opened`].
     fn open(&self, source: &str, computer: &str) -> zbus::Result<String>;
-    /// Boots an opened profile in a virtual machine. Returns a job ID.
+    /// Like `open`, but put together with another Doma build than the one it was made with: a release or an address.
+    fn open_on(&self, source: &str, computer: &str, build: &str) -> zbus::Result<String>;
+    /// Which Doma build and which version of the profile are running. Returns [`types::Sources`].
+    fn sources(&self) -> zbus::Result<String>;
+    /// Boots an opened profile in a virtual machine. Returns a job ID. While the desktop runs, the job's result is a
+    /// [`types::PreviewRunning`].
     fn try_desktop(&self, snapshot: &str) -> zbus::Result<String>;
+    /// The files made or changed inside a preview so far, by the ID of its job. Returns a list of
+    /// [`types::SharedFile`]. After a crash they stay until `end_preview`.
+    fn preview_files(&self, job: &str) -> zbus::Result<String>;
+    /// Copies files out of a preview. Never replaces one of the owner's. Returns the paths they got, in the same order.
+    fn take_files(&self, job: &str, paths: &[&str]) -> zbus::Result<Vec<String>>;
+    /// Freezes the profile of a preview with everything that was changed inside it, for `save_as`. Returns the name of
+    /// the snapshot.
+    fn preview_setup(&self, job: &str) -> zbus::Result<String>;
+    /// Ends a preview and throws away what wasn't taken.
+    fn end_preview(&self, job: &str) -> zbus::Result<()>;
     fn save_as(&self, snapshot: &str, folder: &str) -> zbus::Result<()>;
     /// Makes an opened profile this machine's own, for the named computers. The caller has shown the review.
     fn use_here(&self, snapshot: &str, computers: &[&str]) -> zbus::Result<String>;
@@ -162,6 +209,8 @@ pub trait Profile {
     fn review_share(&self, request: &str, passphrase: Vec<zbus::Fd<'_>>) -> zbus::Result<String>;
     /// Shares exactly what the review with this ID listed. Returns a job ID.
     fn share(&self, review: &str) -> zbus::Result<String>;
+    /// USB drives that an image can be written to. Returns a list of [`types::Drive`].
+    fn drives(&self) -> zbus::Result<String>;
 
     /// Returns [`types::Job`].
     fn job(&self, id: &str) -> zbus::Result<String>;
@@ -267,4 +316,23 @@ pub trait Folders {
 pub trait Confirm {
     /// Takes [`types::Ask`], shows it and waits for the click. Returns `yes` or `no`. Closing the prompt means `no`.
     fn ask(&self, ask: &str) -> zbus::Result<String>;
+}
+
+/// The notifications that nobody has answered. The Deskbar lists them.
+#[zbus::proxy(
+    interface = "os.doma.Notifications1",
+    default_service = "org.freedesktop.Notifications",
+    default_path = "/os/doma/Notifications"
+)]
+pub trait Notifications {
+    /// Returns a list of [`types::Missed`], the newest first.
+    fn missed(&self) -> zbus::Result<String>;
+    /// The owner has looked at the list, so nothing in it is new any more.
+    fn seen(&self) -> zbus::Result<()>;
+    /// Does what a click on it does, or with the ID of an action, that action. It leaves the list.
+    fn answer(&self, id: u32, action: &str) -> zbus::Result<()>;
+    /// Takes these off the list.
+    fn forget(&self, ids: &[u32]) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn missed_changed(&self) -> zbus::Result<()>;
 }
