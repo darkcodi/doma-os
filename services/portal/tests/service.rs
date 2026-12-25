@@ -1,5 +1,5 @@
 //! The portal on a bus of its own, with Doma's compositor in memory and a PipeWire of its own. The owner is played by the
-//! test.
+//! test, and in the last tests with the pointer and the keyboard, in the real windows.
 
 #[path = "../../../compositor/tests/common/app.rs"]
 #[allow(dead_code)]
@@ -25,9 +25,16 @@ use doma_compositor::{
 };
 use doma_portal::{
     cast::Places,
-    dialogs::{Answer, Pattern, Purpose, Request},
+    dialogs::{
+        Answer, Pattern, Purpose, Request,
+        ids::{access, chooser, share},
+    },
     screen::Screen,
     service::{FRONTEND, NAME, Owner, PATH, Portal, Reply},
+};
+use doma_screens::{
+    Client,
+    protocol::{Action, Button, Target, Until},
 };
 use futures_util::StreamExt;
 use tokio::sync::Notify;
@@ -152,9 +159,12 @@ fn compositor(folder: &Path, displays: &[&str]) -> (Remote, std::thread::JoinHan
             .map(|text| parse_display(text).unwrap())
             .collect(),
         wayland: Listen::At(folder.join("wayland-app")),
-        shell: Listen::At(folder.join("wayland-shell")),
+        shell: Listen::At(folder.join("doma/wayland-shell")),
+        desktop: Listen::At(folder.join("doma/desktop.sock")),
+        screen: Listen::At(folder.join("doma/screen.sock")),
         ..Options::default()
     };
+    std::fs::create_dir_all(folder.join("doma")).unwrap();
     let (ready, started) = mpsc::channel();
     let thread = std::thread::spawn(move || {
         let compositor = Compositor::new(options).expect("the compositor starts");
@@ -200,7 +210,7 @@ impl Desk {
         let address = address.trim().to_owned();
         let owner = Script::default();
         let places = Places {
-            desktop: Some(folder.path().join("wayland-shell")),
+            desktop: Some(folder.path().join("doma/wayland-shell")),
             pipewire: Some(folder.path().join("pipewire-0")),
             pictures: Some(folder.path().join("pictures")),
         };
@@ -426,7 +436,7 @@ fn everything_that_can_be_shared_is_listed() {
     let (desktop, thread) = compositor(folder.path(), &["300x200", "400x200*2"]);
     let mut app = App::connect(&folder.path().join("wayland-app"));
     app.window("Notes", (100, 60), RED);
-    let mut screen = Screen::connect_to(&folder.path().join("wayland-shell")).unwrap();
+    let mut screen = Screen::connect_to(&folder.path().join("doma/wayland-shell")).unwrap();
     let sources = screen.sources().unwrap();
     let names: Vec<(&str, &str)> = sources
         .iter()
@@ -491,7 +501,7 @@ async fn a_screenshot_shows_the_whole_desktop() {
     assert_eq!(picture.get_pixel(5, 5).0, [0, 0, 0, 255]);
 
     // One window, which the owner picks.
-    let window = Screen::connect_to(&desk.folder.path().join("wayland-shell"))
+    let window = Screen::connect_to(&desk.folder.path().join("doma/wayland-shell"))
         .unwrap()
         .sources()
         .unwrap()
@@ -833,7 +843,7 @@ async fn a_shared_window_ends_with_the_window() {
     start_pipewire(&mut desk);
     let mut app = desk.app();
     app.window("One", (100, 60), RED);
-    let window = Screen::connect_to(&desk.folder.path().join("wayland-shell"))
+    let window = Screen::connect_to(&desk.folder.path().join("doma/wayland-shell"))
         .unwrap()
         .sources()
         .unwrap()
@@ -886,28 +896,101 @@ async fn nothing_is_shared_without_a_yes_and_nothing_goes_on_without_the_portal(
     in_time(desk.portal.rest(short)).await;
 }
 
+impl Desk {
+    /// Starts a program and waits until it has this name on the bus.
+    async fn launch(&mut self, name: &'static str, command: &mut Command) {
+        let bus = zbus::fdo::DBusProxy::new(&self.frontend).await.unwrap();
+        let mut came = bus
+            .receive_name_owner_changed_with_args(&[(0, name)])
+            .await
+            .unwrap();
+        let child = command
+            .env_clear()
+            .env("PATH", "/usr/bin")
+            .env("HOME", self.folder.path())
+            .env("XDG_RUNTIME_DIR", self.folder.path())
+            .env("XDG_CURRENT_DESKTOP", "Doma")
+            .env("XDG_DESKTOP_PORTAL_DIR", self.folder.path().join("portals"))
+            .env("WAYLAND_DISPLAY", "wayland-app")
+            .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", &self.address)
+            .env("GSETTINGS_BACKEND", "memory")
+            .spawn()
+            .unwrap();
+        self.children.push(child);
+        in_time(came.next()).await.unwrap();
+    }
+
+    /// The program in place of the parts that run inside the test.
+    async fn start_portal(&mut self) {
+        assert!(self._served.release_name(NAME).await.unwrap());
+        let mut program = Command::new(env!("CARGO_BIN_EXE_doma-portal"));
+        self.launch(NAME, &mut program).await;
+    }
+
+    /// The real xdg-desktop-portal. Returns false if this computer has none.
+    async fn start_frontend(&mut self) -> bool {
+        let program = "/usr/libexec/xdg-desktop-portal";
+        if !Path::new(program).exists() {
+            eprintln!("Skipped: xdg-desktop-portal isn't installed");
+            return false;
+        }
+        let folder = self.folder.path().join("portals");
+        std::fs::create_dir_all(&folder).unwrap();
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+        for file in ["doma.portal", "doma-portals.conf"] {
+            std::fs::copy(data.join(file), folder.join(file)).unwrap();
+        }
+        self.launch(FRONTEND, Command::new(program).stderr(Stdio::null()))
+            .await;
+        true
+    }
+
+    /// Does this with the pointer and the keyboard, as `doma screen` does.
+    async fn does(&self, steps: Vec<Action>) {
+        let socket = self.folder.path().join("doma/screen.sock");
+        let reply =
+            tokio::task::spawn_blocking(move || Client::connect(&socket).unwrap().run(steps))
+                .await
+                .unwrap()
+                .unwrap();
+        assert!(reply.ok, "{:?}", reply.failure);
+    }
+}
+
+fn control(id: &str) -> Target {
+    Target {
+        id: Some(id.into()),
+        ..Target::default()
+    }
+}
+
+/// Clicks a control as soon as it can be used.
+fn click(id: &str) -> [Action; 2] {
+    let ready = Until {
+        disabled: Some(false),
+        ..Until::default()
+    };
+    [
+        Action::Wait {
+            target: control(id),
+            until: ready,
+            timeout_ms: PATIENCE.as_millis() as u64,
+        },
+        Action::Click {
+            target: control(id),
+            button: Button::Left,
+            count: None,
+            held: vec![],
+        },
+    ]
+}
+
 /// The program as the bus starts it, not only the parts that it is made of.
 #[tokio::test]
 async fn the_program_answers_on_the_bus() {
     let mut desk = Desk::new(&["300x200"]).await;
-    // Makes room for the program.
-    assert!(desk._served.release_name(NAME).await.unwrap());
-    let bus = zbus::fdo::DBusProxy::new(&desk.frontend).await.unwrap();
-    let mut came = bus
-        .receive_name_owner_changed_with_args(&[(0, NAME)])
-        .await
-        .unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_doma-portal"))
-        .env_clear()
-        .env("HOME", desk.folder.path())
-        .env("XDG_RUNTIME_DIR", desk.folder.path())
-        .env("WAYLAND_DISPLAY", desk.folder.path().join("wayland-shell"))
-        .env("DBUS_SESSION_BUS_ADDRESS", &desk.address)
-        .spawn()
-        .unwrap();
-    desk.children.push(child);
-    in_time(came.next()).await.unwrap();
-
+    desk.start_portal().await;
     let checked: Given = HashMap::from([("permission_store_checked", Variant::from(true))]);
     let body = (path("request/1"), "org.example.Editor", "", checked);
     let reply = desk.call("Screenshot", "Screenshot", &body).await.unwrap();
@@ -918,42 +1001,43 @@ async fn the_program_answers_on_the_bus() {
     assert_eq!(image::image_dimensions(file).unwrap(), (300, 200));
 }
 
+/// The answers of the real xdg-desktop-portal, as an app gets them.
+async fn responses(app: &Connection) -> zbus::MessageStream {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.portal.Request")
+        .build()
+        .unwrap();
+    zbus::MessageStream::for_match_rule(rule, app, None)
+        .await
+        .unwrap()
+}
+
+async fn next(responses: &mut zbus::MessageStream) -> Reply {
+    let response = in_time(responses.next()).await.unwrap().unwrap();
+    response.body().deserialize().unwrap()
+}
+
+async fn open_file(app: &Connection, title: &str, options: Given<'_>) {
+    let interface = Some("org.freedesktop.portal.FileChooser");
+    app.call_method(
+        Some(FRONTEND),
+        PATH,
+        interface,
+        "OpenFile",
+        &("", title, options),
+    )
+    .await
+    .unwrap();
+}
+
 /// The real xdg-desktop-portal in front of ours, as an app sees it.
 #[tokio::test]
 async fn the_real_portal_passes_questions_on() {
-    let program = "/usr/libexec/xdg-desktop-portal";
-    if !Path::new(program).exists() {
-        eprintln!("Skipped: xdg-desktop-portal isn't installed");
+    let mut desk = Desk::without_frontend(&["300x200"]).await;
+    if !desk.start_frontend().await {
         return;
     }
-    let mut desk = Desk::without_frontend(&["300x200"]).await;
-    let folder = desk.folder.path().join("portals");
-    std::fs::create_dir_all(&folder).unwrap();
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
-    for file in ["doma.portal", "doma-portals.conf"] {
-        std::fs::copy(data.join(file), folder.join(file)).unwrap();
-    }
-    let bus = zbus::fdo::DBusProxy::new(&desk.frontend).await.unwrap();
-    let mut came = bus
-        .receive_name_owner_changed_with_args(&[(0, FRONTEND)])
-        .await
-        .unwrap();
-    let child = Command::new(program)
-        .env_clear()
-        .env("PATH", "/usr/bin")
-        .env("HOME", desk.folder.path())
-        .env("XDG_RUNTIME_DIR", desk.folder.path())
-        .env("XDG_CURRENT_DESKTOP", "Doma")
-        .env("XDG_DESKTOP_PORTAL_DIR", &folder)
-        .env("DBUS_SESSION_BUS_ADDRESS", &desk.address)
-        .env("DBUS_SYSTEM_BUS_ADDRESS", &desk.address)
-        .env("GSETTINGS_BACKEND", "memory")
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    desk.children.push(child);
-    in_time(came.next()).await.unwrap();
-
     let scheme = desk
         .frontend
         .call_method(
@@ -968,14 +1052,7 @@ async fn the_real_portal_passes_questions_on() {
     let scheme: OwnedVariant = scheme.body().deserialize().unwrap();
     assert_eq!(u32::try_from(scheme).unwrap(), 2);
 
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface("org.freedesktop.portal.Request")
-        .build()
-        .unwrap();
-    let mut responses = zbus::MessageStream::for_match_rule(rule, &desk.frontend, None)
-        .await
-        .unwrap();
+    let mut responses = responses(&desk.frontend).await;
     let file = desk.folder.path().join("letter.txt");
     std::fs::write(&file, "Dear Ana").unwrap();
     desk.owner.says(Answer::Files {
@@ -983,22 +1060,89 @@ async fn the_real_portal_passes_questions_on() {
         filter: None,
         choices: vec![],
     });
-    let nothing: Given = HashMap::new();
-    desk.frontend
-        .call_method(
-            Some(FRONTEND),
-            PATH,
-            Some("org.freedesktop.portal.FileChooser"),
-            "OpenFile",
-            &("", "Open a letter", nothing),
-        )
-        .await
-        .unwrap();
-    let response = in_time(responses.next()).await.unwrap().unwrap();
-    let reply: Reply = response.body().deserialize().unwrap();
+    open_file(&desk.frontend, "Open a letter", HashMap::new()).await;
+    let reply = next(&mut responses).await;
     assert_eq!(reply.0, 0);
     assert_eq!(
         read::<Vec<String>>(&reply, "uris"),
         [format!("file://{}", file.display())]
     );
+}
+
+/// Everything at once: an app, xdg-desktop-portal, our program, its window and somebody who clicks in it.
+#[tokio::test]
+async fn an_app_gets_the_file_that_was_clicked() {
+    let mut desk = Desk::without_frontend(&["1200x800"]).await;
+    desk.start_portal().await;
+    if !desk.start_frontend().await {
+        return;
+    }
+    let letters = desk.folder.path().join("letters");
+    std::fs::create_dir(&letters).unwrap();
+    for name in ["ana.txt", "bo.txt"] {
+        std::fs::write(letters.join(name), "Dear").unwrap();
+    }
+    let mut responses = responses(&desk.frontend).await;
+    let asks = || {
+        let mut folder = letters.as_os_str().as_encoded_bytes().to_vec();
+        folder.push(0);
+        let options = HashMap::from([("current_folder", Variant::from(folder))]);
+        open_file(&desk.frontend, "Open a letter", options)
+    };
+    asks().await;
+    let mut steps = Vec::from(click(&chooser::item("bo.txt")));
+    steps.extend(click(chooser::ACCEPT));
+    desk.does(steps).await;
+    let reply = next(&mut responses).await;
+    let uri = format!("file://{}", letters.join("bo.txt").display());
+    assert_eq!(
+        (reply.0, read::<Vec<String>>(&reply, "uris")),
+        (0, vec![uri])
+    );
+
+    asks().await;
+    desk.does(click(chooser::CANCEL).into()).await;
+    assert_eq!(next(&mut responses).await.0, 1, "the owner said no");
+}
+
+#[tokio::test]
+async fn the_owner_allows_a_picture_and_picks_what_is_in_it() {
+    let mut desk = Desk::new(&["1200x800"]).await;
+    desk.start_portal().await;
+    let mut app = desk.app();
+    app.window("Drawing", (320, 240), GREEN);
+    let taken = |reply: Reply| {
+        assert_eq!(reply.0, 0);
+        let uri: String = read(&reply, "uri");
+        image::open(uri.strip_prefix("file://").unwrap())
+            .unwrap()
+            .to_rgba8()
+    };
+
+    let body = (path("request/1"), "org.example.Editor", "", Given::new());
+    let (reply, ()) = tokio::join!(
+        desk.call("Screenshot", "Screenshot", &body),
+        desk.does(click(access::ALLOW).into())
+    );
+    let picture = taken(reply.unwrap());
+    assert_eq!(picture.dimensions(), (1200, 800));
+
+    let wish: Given = HashMap::from([("interactive", Variant::from(true))]);
+    let body = (path("request/2"), "org.example.Editor", "", wish);
+    let picks = async {
+        let there = desk
+            .desktop
+            .call(|state| {
+                let mut windows = state.windows.wm.windows();
+                windows.find(|info| &*info.title == "Drawing").unwrap().id
+            })
+            .unwrap();
+        let mut steps = Vec::from(click(&share::source(&format!("window-{there}"))));
+        steps.extend(click(share::SHARE));
+        desk.does(steps).await;
+    };
+    let (reply, ()) = tokio::join!(desk.call("Screenshot", "Screenshot", &body), picks);
+    let picture = taken(reply.unwrap());
+    assert_eq!(picture.dimensions(), (320, 240));
+    assert_eq!(picture.get_pixel(160, 120).0, GREEN);
 }
