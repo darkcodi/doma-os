@@ -33,7 +33,8 @@ def generations() -> dict[int, tuple[bool, bool]]:
 
 
 def restart_and_connect() -> None:
-    machine.execute("systemctl --no-block reboot")
+    # The line to the machine can be gone before there is an answer.
+    machine.execute("systemctl --no-block reboot", check_return=False, check_output=False)
     machine.connected = False
     machine.connect()
 
