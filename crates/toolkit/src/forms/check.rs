@@ -77,12 +77,7 @@ pub fn check_box_with(
 
 /// A radio button with something else than words beside it.
 #[track_caller]
-pub fn radio_with(
-    id: impl Into<String>,
-    name: impl Into<String>,
-    beside: View,
-    on: bool,
-) -> View {
+pub fn radio_with(id: impl Into<String>, name: impl Into<String>, beside: View, on: bool) -> View {
     boxed(CheckKind::Radio, id, name, beside, on)
 }
 
@@ -141,7 +136,10 @@ pub fn radios(
     for choice in &mut choices {
         connect(choice, &ids);
     }
-    crate::column(choices).id(id).name(name).role(Kit::RadioGroup)
+    crate::column(choices)
+        .id(id)
+        .name(name)
+        .role(Kit::RadioGroup)
 }
 
 /// The same side by side.

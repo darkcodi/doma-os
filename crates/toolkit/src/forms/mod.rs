@@ -6,16 +6,25 @@
 mod check;
 mod dialog;
 mod drop_down;
+mod empty;
 mod form;
+mod pages;
 mod progress;
 mod slider;
+mod split;
 
-pub use check::{CheckBox, CheckKind, check_box, check_box_with, radio, radio_with, radios, radios_across, switch};
+pub use check::{
+    CheckBox, CheckKind, check_box, check_box_with, radio, radio_with, radios, radios_across,
+    switch,
+};
 pub use dialog::{Countdown, alert, buttons, countdown, dialog};
 pub use drop_down::{Choice, DropDown, drop_down};
+pub use empty::{empty, problem};
 pub use form::{Form, GroupBox, form, group, heading, line};
+pub use pages::{pages, tabs};
 pub use progress::{Progress, progress};
 pub use slider::{Slider, slider};
+pub use split::{Splitter, splitter, splitter_down};
 
 use crate::controls::RichText;
 

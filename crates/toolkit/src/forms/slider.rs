@@ -123,10 +123,7 @@ impl Slider {
 
     fn pull_to(&self, x: i32, cx: &mut InputCx) {
         let width = f64::from(cx.rect().width.max(1));
-        self.set(
-            self.from + (self.to - self.from) * f64::from(x) / width,
-            cx,
-        );
+        self.set(self.from + (self.to - self.from) * f64::from(x) / width, cx);
     }
 
     fn key_step(&self) -> f64 {
@@ -150,7 +147,10 @@ impl Control for Slider {
     fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
         // As wide as a button with a few words, if nobody says more.
         let look = cx.look;
-        Size::new(cx.px(look.size.settings.label), cx.px(look.size.slider.height))
+        Size::new(
+            cx.px(look.size.settings.label),
+            cx.px(look.size.slider.height),
+        )
     }
 
     fn draw(&self, cx: &mut DrawCx) {
@@ -175,7 +175,8 @@ impl Control for Slider {
         if state != State::Disabled {
             let inside = track.inset(line);
             let done = (f64::from(inside.width) * self.part()).round() as i32;
-            if let doma_look::Fill::Solid(color) = look.surface(Part::Slider, State::Selected).fill {
+            if let doma_look::Fill::Solid(color) = look.surface(Part::Slider, State::Selected).fill
+            {
                 cx.fill(Rect::new(inside.x, inside.y, done, inside.height), color);
             }
         }
