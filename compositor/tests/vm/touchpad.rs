@@ -1,0 +1,171 @@
+//! A touchpad that exists only in the virtual machine, to see what becomes of fingers on it.
+
+use std::{fs::File, io::Write, time::Duration};
+
+use rustix::ioctl::{IntegerSetter, NoArg, Setter, ioctl};
+
+/// What it says about itself. The kernel, udev and libinput have to take it for a real one.
+pub const NAME: &str = "Doma's touchpad of a test";
+/// 100 × 60 millimeters.
+const SIZE: (i32, i32) = (100 * DOTS, 60 * DOTS);
+/// Steps in a millimeter.
+pub const DOTS: i32 = 40;
+
+const KEY: u16 = 1;
+const ABS: u16 = 3;
+const LEFT: u16 = 0x110;
+const TOUCHED: u16 = 0x14a;
+/// How many fingers there are: one, two.
+const COUNT: [u16; 2] = [0x145, 0x14d];
+const X: u16 = 0;
+const Y: u16 = 1;
+const SLOT: u16 = 0x2f;
+const FINGER_X: u16 = 0x35;
+const FINGER_Y: u16 = 0x36;
+const FINGER: u16 = 0x39;
+
+#[repr(C)]
+struct Setup {
+    bus: u16,
+    vendor: u16,
+    product: u16,
+    version: u16,
+    name: [u8; 80],
+    effects: u32,
+}
+
+#[repr(C)]
+struct AxisSetup {
+    code: u16,
+    value: i32,
+    least: i32,
+    most: i32,
+    fuzz: i32,
+    flat: i32,
+    resolution: i32,
+}
+
+pub struct Touchpad {
+    device: File,
+    /// The number of each finger that is down.
+    fingers: Vec<i32>,
+    next: i32,
+}
+
+impl Touchpad {
+    pub fn plug_in() -> Touchpad {
+        let device = File::options()
+            .write(true)
+            .open("/dev/uinput")
+            .expect("the driver uinput");
+        // SAFETY for all of them: the numbers and the memory are what linux/uinput.h says.
+        for kind in [KEY, ABS] {
+            unsafe {
+                ioctl(
+                    &device,
+                    IntegerSetter::<0x4004_5564>::new_usize(kind.into()),
+                )
+            }
+            .expect("a kind");
+        }
+        for key in [LEFT, TOUCHED, COUNT[0], COUNT[1]] {
+            unsafe { ioctl(&device, IntegerSetter::<0x4004_5565>::new_usize(key.into())) }
+                .expect("a key");
+        }
+        // It moves the pointer, and all of it is one button.
+        for property in [0, 2] {
+            unsafe { ioctl(&device, IntegerSetter::<0x4004_556e>::new_usize(property)) }
+                .expect("a property");
+        }
+        let axes = [
+            (X, SIZE.0, DOTS),
+            (Y, SIZE.1, DOTS),
+            (SLOT, 4, 0),
+            (FINGER_X, SIZE.0, DOTS),
+            (FINGER_Y, SIZE.1, DOTS),
+            (FINGER, 65535, 0),
+        ];
+        for (code, most, resolution) in axes {
+            let axis = AxisSetup {
+                code,
+                value: 0,
+                least: 0,
+                most,
+                fuzz: 0,
+                flat: 0,
+                resolution,
+            };
+            unsafe { ioctl(&device, Setter::<0x401c_5504, _>::new(axis)) }.expect("an axis");
+        }
+        let mut name = [0; 80];
+        name[..NAME.len()].copy_from_slice(NAME.as_bytes());
+        let setup = Setup {
+            bus: 0x18,
+            vendor: 0,
+            product: 1,
+            version: 1,
+            name,
+            effects: 0,
+        };
+        unsafe { ioctl(&device, Setter::<0x405c_5503, _>::new(setup)) }.expect("a name");
+        unsafe { ioctl(&device, NoArg::<0x5501>::new()) }.expect("a touchpad");
+        Touchpad {
+            device,
+            fingers: Vec::new(),
+            next: 0,
+        }
+    }
+
+    /// From now on the fingers are here, in millimeters from the top left corner, and nowhere else.
+    pub fn touch(&mut self, fingers: &[(i32, i32)]) {
+        let mut events = Vec::new();
+        for slot in 0..fingers.len().max(self.fingers.len()) {
+            events.push((ABS, SLOT, slot as i32));
+            let Some((x, y)) = fingers.get(slot) else {
+                events.push((ABS, FINGER, -1));
+                continue;
+            };
+            if slot >= self.fingers.len() {
+                events.push((ABS, FINGER, self.next));
+                self.fingers.push(self.next);
+                self.next += 1;
+            }
+            events.push((ABS, FINGER_X, x * DOTS));
+            events.push((ABS, FINGER_Y, y * DOTS));
+        }
+        self.fingers.truncate(fingers.len());
+        if let Some((x, y)) = fingers.first() {
+            events.extend([(ABS, X, x * DOTS), (ABS, Y, y * DOTS)]);
+        }
+        events.push((KEY, TOUCHED, i32::from(!fingers.is_empty())));
+        for (index, key) in COUNT.into_iter().enumerate() {
+            events.push((KEY, key, i32::from(fingers.len() == index + 1)));
+        }
+        // All of it happened at once.
+        events.push((0, 0, 0));
+        for (kind, code, value) in events {
+            // The kernel fills in the time.
+            let mut event = [0_u8; 24];
+            event[16..18].copy_from_slice(&kind.to_ne_bytes());
+            event[18..20].copy_from_slice(&code.to_ne_bytes());
+            event[20..].copy_from_slice(&value.to_ne_bytes());
+            self.device.write_all(&event).expect("an event");
+        }
+        // Fingers are slow. What comes faster than this isn't taken for one.
+        std::thread::park_timeout(Duration::from_millis(12));
+    }
+
+    pub fn tap(&mut self) {
+        self.touch(&[(50, 25)]);
+        self.touch(&[(50, 25)]);
+        self.touch(&[]);
+    }
+
+    /// Two fingers push the paper up, by 20 millimeters.
+    pub fn push_up(&mut self) {
+        for step in 0..=20 {
+            self.touch(&[(40, 40 - step), (60, 40 - step)]);
+        }
+        self.touch(&[]);
+    }
+}

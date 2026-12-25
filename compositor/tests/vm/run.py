@@ -11,6 +11,7 @@ The Nix VM test does the same with its own driver.
 """
 
 import argparse
+import itertools
 import json
 import os
 import shutil
@@ -172,19 +173,30 @@ def main():
         if os.path.exists(name):
             shutil.copy(name, os.path.join(work, "etc", os.path.basename(name)))
 
+    ports = itertools.count(1)
+
+    def plug(device):
+        # A device in a port of its own can say that it remembers everything while the machine sleeps. The drivers of the
+        # shared folders and of the display would otherwise come back to a device that knows nothing any more.
+        number = next(ports)
+        keeps = ",x-pcie-pm-no-soft-reset=on" if device.startswith("virtio-") else ""
+        port = f"pcie-root-port,id=port{number},chassis={number},slot={number}"
+        return ["-device", port, "-device", f"{device},bus=port{number}{keeps}"]
+
     def share(tag, path, readonly=True):
         flags = ",readonly=on" if readonly else ""
-        return ["-virtfs", f"local,path={path},mount_tag={tag},security_model=none,multidevs=remap{flags}"]
+        folder = f"local,id={tag},path={path},security_model=none,multidevs=remap{flags}"
+        return ["-fsdev", folder, *plug(f"virtio-9p-pci,fsdev={tag},mount_tag={tag}")]
 
     monitor = os.path.join(folder, "monitor")
     command = ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-m", "1536", "-smp", "2", "-nodefaults", "-no-reboot"]
-    command += ["-display", "none", "-vga", "none", "-nic", "none", "-no-user-config"]
+    command += ["-machine", "q35", "-display", "none", "-vga", "none", "-nic", "none", "-no-user-config"]
     command += ["-kernel", f"/lib/modules/{kernel}/vmlinuz", "-initrd", first_disk(folder, kernel, bool(options.seatd))]
     command += ["-append", "console=ttyS0 quiet selinux=0 audit=0 panic=-1 vkms.create_default_dev=0"]
     command += ["-serial", "file:" + os.path.join(out, "console"), "-qmp", f"unix:{monitor},server=on,wait=off"]
     for card in range(options.cards):
-        command += ["-device", f"{options.device},id=card{card}"]
-    command += ["-device", "virtio-keyboard-pci", "-device", "virtio-mouse-pci"]
+        command += plug(f"{options.device},id=card{card}")
+    command += plug("virtio-keyboard-pci") + plug("virtio-mouse-pci")
     command += share("usr", "/usr") + share("work", work) + share("out", out, readonly=False)
     if options.seatd:
         command += share("nix", os.path.join(options.seatd, "nix"))

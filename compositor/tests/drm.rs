@@ -5,23 +5,52 @@
 //! display shows, seen from outside.
 
 mod common;
+#[path = "vm/touchpad.rs"]
+mod touchpad;
 
 use std::{
     path::Path,
     process::Command,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 use common::{app::Seen, *};
 use doma_compositor::{
+    input::devices::Settings,
     options::{Mode, Options, Renderer},
     seat::LEFT,
 };
 use doma_screens::protocol::Display;
+use touchpad::Touchpad;
 
 /// Only a machine that exists for this has this folder.
 const OUT: &str = "/out";
+
+/// Everything the compositor has written down, for what nobody can see from outside.
+static LOG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct Log;
+
+impl std::io::Write for Log {
+    fn write(&mut self, words: &[u8]) -> std::io::Result<usize> {
+        LOG.lock().unwrap().extend_from_slice(words);
+        std::io::stderr().write(words)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// How often it has written this.
+fn written(words: &str) -> usize {
+    let log = LOG.lock().unwrap();
+    String::from_utf8_lossy(&log).matches(words).count()
+}
 
 /// A session on the displays, or nothing if this isn't the place for it.
 fn session(change: impl FnOnce(&mut Options)) -> Option<Session> {
@@ -32,7 +61,7 @@ fn session(change: impl FnOnce(&mut Options)) -> Option<Session> {
     let _ = tracing_subscriber::fmt()
         .with_env_filter("info,smithay=warn")
         .with_ansi(false)
-        .with_test_writer()
+        .with_writer(|| Log)
         .try_init();
     Some(Session::with(&[], |options| {
         options.mode = Mode::Drm;
@@ -366,6 +395,54 @@ fn keys_and_the_mouse_reach_an_app() {
     });
 }
 
+/// Of all scrolling that has arrived, how far down it goes.
+fn scrolled(app: &app::App) -> f64 {
+    let all = std::cell::Cell::new(0.0);
+    app.count(|seen| {
+        if let Seen::Scroll(_, down) = seen {
+            all.set(all.get() + down);
+        }
+        false
+    });
+    all.get()
+}
+
+#[test]
+#[ignore = "takes over the displays"]
+fn a_touchpad_scrolls_like_paper_and_takes_taps_unless_somebody_wants_it_otherwise() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    let mut touchpad = Touchpad::plug_in();
+    wait(&session, "the touchpad is there", |_| {
+        written(&format!("{} is there", touchpad::NAME)) > 0
+    });
+    let (x, y, ..) = session.place("One");
+    session.call(move |state| state.input(motion(f64::from(x + 100), f64::from(y + 100))));
+
+    touchpad.tap();
+    app.until("the tap is a click", |app| {
+        app.saw(&Seen::Button(LEFT, true)) && app.saw(&Seen::Button(LEFT, false))
+    });
+    touchpad.push_up();
+    app.until("the paper moves up", |app| scrolled(app) > 20.0);
+
+    let settings = Settings {
+        tap: false,
+        touchpad_natural: false,
+        ..Settings::default()
+    };
+    session.call(move |state| state.set_devices(&settings));
+    session.rest();
+    app.take();
+    touchpad.tap();
+    touchpad.push_up();
+    app.until("the view moves up", |app| scrolled(app) < -20.0);
+    assert!(!app.saw(&Seen::Button(LEFT, true)), "a tap still clicks");
+}
+
 #[test]
 #[ignore = "takes over the displays"]
 fn a_layout_that_nobody_confirms_goes_back() {
@@ -449,6 +526,52 @@ fn another_console_and_back() {
         send(&[key("b", true), key("b", false)].join(","));
         app.roundtrip();
     }
+}
+
+/// The machine goes to sleep as deeply as it can without being switched off, and the kernel wakes it after a second.
+fn sleep() {
+    let write = |path: &str, words: &str| std::fs::write(path, words).expect(path);
+    write("/sys/module/suspend/parameters/pm_test_delay", "1");
+    write("/sys/power/pm_test", "core");
+    write("/sys/power/mem_sleep", "deep");
+    // Returns when the machine is awake again.
+    write("/sys/power/state", "mem");
+}
+
+#[test]
+#[ignore = "takes over the displays"]
+fn after_sleeping_everything_is_there_and_nothing_stays_busy() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let before = displays(&session);
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    session.put("One", 10, 10);
+    Photo::until(0, "the window shows", |photo| photo.pixel(100, 100) == RED);
+    for (night, color) in [(1, GREEN), (2, RED)] {
+        // Asleep in the middle of drawing, as when somebody closes the lid while a video plays.
+        app.paint("One", BLUE);
+        sleep();
+        wait(&session, "it knows that it has slept", |_| {
+            written("The computer is awake again") == night
+        });
+        assert_eq!(displays(&session), before);
+        app.paint("One", color);
+        Photo::until(0, "windows go on", |photo| photo.pixel(100, 100) == color);
+        app.take();
+        let deadline = Instant::now() + PATIENCE;
+        while !app.saw(&Seen::Key(keys::B, true)) {
+            assert!(Instant::now() < deadline, "the keyboard isn't back");
+            send(&[key("b", true), key("b", false)].join(","));
+            app.roundtrip();
+        }
+    }
+    session.rest();
+    session.quiet(Duration::from_millis(500));
+    let sleeps = session.sleeps();
+    session.quiet(Duration::from_secs(1));
+    assert_eq!(session.sleeps(), sleeps, "something keeps it awake");
 }
 
 #[test]
