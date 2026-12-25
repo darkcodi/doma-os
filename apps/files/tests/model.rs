@@ -1145,3 +1145,14 @@ fn an_encrypted_drive_asks_for_its_password() {
     assert!(!s.is_open("unlock"));
     assert_eq!(s.sent, [Ask::Mount("sdb1".into())]);
 }
+
+#[test]
+fn other_parts_of_doma_open_lists_and_show_files() {
+    let mut s = Stage::new(&["shopping 100%25.txt"]);
+    s.files.open_named("doma:files/cleared-away");
+    s.files.open_named("doma:files/show/~/shopping 100%25.txt");
+    s.settle();
+    let keys: Vec<&str> = s.files.windows().iter().map(|w| w.key.as_str()).collect();
+    assert_eq!(keys, ["cleared", "~"]);
+    assert_eq!(s.folder("~").chosen().len(), 1);
+}

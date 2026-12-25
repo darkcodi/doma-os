@@ -267,7 +267,18 @@ impl Files {
     // Folders and their windows.
 
     /// Opens what somebody has named: `~`, `~/Projects`, a path from the root, or an address of a file.
+    ///
+    /// Other parts of Doma also use `doma:files/trash`, `doma:files/cleared-away` and `doma:files/show/~/shopping.txt`.
     pub fn open_named(&mut self, name: &str) {
+        match name.strip_prefix("doma:files/") {
+            Some("trash") => return self.show_trash(),
+            Some("cleared-away") => return self.show_cleared(),
+            Some(place) => {
+                // As it is, without any escapes.
+                return self.show_named(place.strip_prefix("show/").unwrap_or(place));
+            }
+            None => {}
+        }
         let path = match name.strip_prefix("file://") {
             Some(address) => Some(unescape_address(address)).filter(|path| path.is_absolute()),
             None => self.home.long(name),
@@ -1183,6 +1194,8 @@ impl Files {
                 if self.rules.is_none() {
                     self.unknown = Some(sentence(&why));
                 }
+                // Whoever has no profile yet has chosen no picture either, and gets the one that comes with Doma.
+                self.wallpaper.get_or_insert(None);
             }
         }
         self.arrange_if(|_| true);
