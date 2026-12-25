@@ -12,20 +12,23 @@ use crate::page::{Cx, WINDOW};
 use crate::pages::devices::arrange::Towards;
 use crate::pages::devices::displays::{self, Choice, Details, Displays, Night, Picture};
 use crate::pages::devices::displays_page::{DisplaysPage, Msg};
-use crate::view::parts::warning;
+use crate::view::parts::{self, warning};
 
 /// The key of the window **New display layout**.
 pub const LAYOUT: &str = "displays.layout";
 
 /// What the settings below the picture of the desk take, with the last sentence on two lines.
 const BELOW: f32 = 232.0;
+/// What the choice between all computers and this one takes, if there are several.
+const SCOPE: f32 = 32.0;
 /// The picture is never smaller than this.
 const LEAST_PLANE: f32 = 120.0;
 
-pub(crate) fn view(page: &DisplaysPage, cx: &ViewCx) -> View {
+pub(crate) fn view(page: &DisplaysPage, desk: &Desk, cx: &ViewCx) -> View {
     let model = &page.model;
     let sizes = &cx.look().size.settings;
-    let plane = plane(cx);
+    let scope = parts::scope("night-light", &page.scope, desk);
+    let plane = plane(cx, if scope.is_some() { SCOPE } else { 0.0 });
     model.set_plane(f64::from(plane.0), f64::from(plane.1));
     let screens = match model.words() {
         Some((text, again)) => {
@@ -60,7 +63,7 @@ pub(crate) fn view(page: &DisplaysPage, cx: &ViewCx) -> View {
         Some(screens.height(plane.1).rigid()),
         trouble,
         model.details().map(box_of),
-        Some(night(model)),
+        Some(night(model, scope)),
         Some(
             paragraph(
                 "Drag a screen to where it stands on your desk. Displays belong to this computer.",
@@ -72,13 +75,13 @@ pub(crate) fn view(page: &DisplaysPage, cx: &ViewCx) -> View {
 }
 
 /// How large the picture of the desk is. It fills the page, and gives way where the rest needs the room.
-fn plane(cx: &ViewCx) -> (f32, f32) {
+fn plane(cx: &ViewCx, scope: f32) -> (f32, f32) {
     let sizes = &cx.look().size.settings;
     let window = cx.window_size();
     let beside = sizes.pages_margin + sizes.pages + 2.0 * sizes.padding[1] + 1.0;
     (
         (window.0 - beside).max(LEAST_PLANE),
-        (window.1 - BELOW).clamp(LEAST_PLANE, sizes.desk_plan),
+        (window.1 - BELOW - scope).clamp(LEAST_PLANE, sizes.desk_plan),
     )
 }
 
@@ -139,7 +142,7 @@ fn box_of(details: Details) -> View {
     group(id, details.title, [lines])
 }
 
-fn night(model: &Displays) -> View {
+fn night(model: &Displays, scope: Option<View>) -> View {
     let night = model.night();
     let choices = Night::ALL.map(|choice| {
         radio(choice.id(), choice.text(), night == Some(choice))
@@ -152,7 +155,7 @@ fn night(model: &Displays) -> View {
     group(
         "settings.night-light.box",
         "Night light",
-        [row([choices, spacer(), hours])],
+        [row([choices, spacer(), hours])].into_iter().chain(scope),
     )
 }
 
@@ -205,6 +208,9 @@ pub(crate) fn event(page: &mut DisplaysPage, event: &Event, desk: &Desk, cx: &mu
     if let Some(screen) = number(&event.id) {
         return on_screen(page, screen, &event.what, desk, cx);
     }
+    if let Some(reach) = parts::scope_choice(&event.id, &event.what) {
+        return page.choose_reach(reach, desk, cx);
+    }
     if let Some(night) = Night::ALL.iter().find(|night| night.id() == event.id) {
         if matches!(event.what, What::Change(_)) {
             page.act(desk, cx, |displays| displays.set_night(*night));
@@ -219,6 +225,7 @@ pub(crate) fn event(page: &mut DisplaysPage, event: &Event, desk: &Desk, cx: &mu
         (displays::TURN_OFF, What::Activate) => page.act(desk, cx, |page| page.turn(false)),
         (displays::SAVE, What::Activate) => page.act(desk, cx, Displays::save_again),
         (displays::AGAIN, What::Activate) => page.again(cx),
+        ("settings.same-as-others", What::Activate) => page.same_as_others(desk, cx),
         _ => {}
     }
 }

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use doma_profile::Change;
+use doma_profile::{Change, Computers};
 use doma_toolkit::{Event, MenuItem, Picture, View, ViewCx, WindowSpec};
 use serde_json::Value;
 
@@ -13,6 +13,7 @@ use super::system::System;
 use super::{Failure, Known, Ticket, view};
 use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Page, Watch};
+use crate::pages::scope::Scope;
 use crate::service::Fault;
 
 pub enum Msg {
@@ -27,6 +28,8 @@ pub enum Msg {
 
 pub struct DisplaysPage {
     pub model: Displays,
+    /// For night light. The displays themselves always belong to this computer.
+    pub scope: Scope,
     system: Arc<dyn System>,
     screens: Option<Arc<dyn Screens>>,
     starting: bool,
@@ -40,6 +43,7 @@ impl DisplaysPage {
     pub fn new(system: Arc<dyn System>) -> DisplaysPage {
         DisplaysPage {
             model: Displays::new(displays::Saved::default()),
+            scope: Scope::of_one("night-light"),
             system,
             screens: None,
             starting: false,
@@ -154,9 +158,8 @@ impl DisplaysPage {
 
     fn read(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         let Some(setup) = desk.setup() else { return };
-        let own = desk.is_own("night-light");
-        let reach = desk.reach(if own { Reach::Here } else { Reach::All });
-        self.model.profile(setup.night_light.clone(), reach);
+        self.model
+            .profile(setup.night_light.clone(), self.scope.computers(desk));
 
         let wallpaper = setup.appearance.wallpaper.as_ref();
         let file = wallpaper.map(|wallpaper| wallpaper.file.clone());
@@ -170,6 +173,34 @@ impl DisplaysPage {
                 Msg::Wallpaper(file, picture)
             });
         }
+    }
+
+    /// Which computers night light is set for.
+    pub fn choose_reach(&mut self, reach: Reach, desk: &Desk, cx: &mut Cx<Msg>) {
+        if reach != self.scope.reach(desk) {
+            match reach {
+                Reach::Here => self.scope.only_here(),
+                Reach::All => {
+                    let light = desk.setup().map(|setup| &setup.night_light);
+                    let light = serde_json::to_value(light).unwrap_or_default();
+                    self.scope.for_all(desk, cx, |key| {
+                        let value = light.get(key.strip_prefix("night-light.")?)?;
+                        Some(Change::Set {
+                            key: key.to_owned(),
+                            value: value.clone(),
+                            computers: Computers::All,
+                        })
+                    });
+                }
+            }
+        }
+        self.read(desk, cx);
+    }
+
+    /// Night light is as on the other computers again.
+    pub fn same_as_others(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.scope.same_as_others(desk, cx);
+        self.read(desk, cx);
     }
 
     /// What the pictures of the screens show.
@@ -240,8 +271,8 @@ impl Page for DisplaysPage {
             .then(|| format!("settings.displays.{place}"))
     }
 
-    fn view(&self, _: &Desk, cx: &ViewCx) -> View {
-        view::displays::view(self, cx)
+    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
+        view::displays::view(self, desk, cx)
     }
 
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -266,10 +297,13 @@ impl Page for DisplaysPage {
     }
 
     fn save(&self) -> Value {
-        serde_json::to_value(self.model.save()).unwrap_or_default()
+        let mut saved = serde_json::to_value(self.model.save()).unwrap_or_default();
+        saved["night-light-only-here"] = self.scope.save().into();
+        saved
     }
 
     fn restore(&mut self, saved: &Value) {
+        self.scope.restore(saved["night-light-only-here"] == true);
         if let Ok(saved) = serde_json::from_value(saved.clone()) {
             self.model = Displays::new(saved);
         }
