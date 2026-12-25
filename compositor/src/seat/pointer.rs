@@ -11,7 +11,7 @@ use smithay::{
     },
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
-    wayland::shell::wlr_layer::KeyboardInteractivity,
+    wayland::shell::wlr_layer::{KeyboardInteractivity, Layer},
 };
 
 use super::{Gesture, LEFT, RIGHT, drags::Holder};
@@ -403,11 +403,20 @@ impl State {
                     self.activate_window(*window);
                 }
                 Owner::Layer(root) => {
-                    let takes_keys = self.items().iter().any(|item| {
-                        matches!(item, Item::Layer { layer, .. } if layer.wl_surface() == root
-                            && layer.cached_state().keyboard_interactivity != KeyboardInteractivity::None)
+                    let layer = self.items().iter().find_map(|item| match item {
+                        Item::Layer { layer, .. } if layer.wl_surface() == root => {
+                            Some(layer.cached_state())
+                        }
+                        _ => None,
                     });
-                    if takes_keys {
+                    // The wallpaper is the desktop, so no window is active after a click on it.
+                    if layer.is_some_and(|layer| layer.layer == Layer::Background) {
+                        self.focused_layer = None;
+                        self.activate_desktop();
+                    }
+                    if layer.is_some_and(|layer| {
+                        layer.keyboard_interactivity != KeyboardInteractivity::None
+                    }) {
                         self.focus_layer(Some(root.clone()));
                     }
                 }
