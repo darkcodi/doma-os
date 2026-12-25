@@ -68,7 +68,11 @@ async fn a_parent_takes_its_kept_folders_along() {
     let folders = screen.folders().await;
     folders.keep("~/Sample/Projects").await.unwrap();
     assert!(is_kept(&screen, "Sample/Projects"));
-    assert!(!screen.path("persistent/home/amber/Sample/notes.txt").exists());
+    assert!(
+        !screen
+            .path("persistent/home/amber/Sample/notes.txt")
+            .exists()
+    );
     folders.keep("~/Sample").await.unwrap();
     assert!(is_kept(&screen, "Sample") && is_kept(&screen, "Sample/Projects"));
     assert_eq!(

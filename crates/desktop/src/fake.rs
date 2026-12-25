@@ -468,7 +468,7 @@ impl State {
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
-                | ToCompositor::OpenBeside { .. }
+            | ToCompositor::OpenBeside { .. }
             | ToCompositor::SetShortcuts { .. }
             | ToCompositor::LockScreen { .. }
             | ToCompositor::NightLight { .. }
