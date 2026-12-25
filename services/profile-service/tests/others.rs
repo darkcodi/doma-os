@@ -712,7 +712,7 @@ fn what_is_open_can_change_its_build_until_somebody_changes_its_file() {
     let back = open(&on_mine.snapshot, Some("0.9")).unwrap();
     assert_eq!(back.build, "0.9");
 
-    write(&theirs, &text.replace("Theirs", "Something else"));
+    write(&theirs, text.replace("Theirs", "Something else"));
     let error = open(&first.snapshot, Some("1.0")).unwrap_err();
     assert_eq!(error.code, "changed", "{error:?}");
 }
