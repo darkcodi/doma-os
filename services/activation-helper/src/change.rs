@@ -84,6 +84,8 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct Before {
+    /// Which start of the computer this was, as the kernel names it.
+    boot: String,
     /// The generation that started by default.
     default: Option<u64>,
     /// The system that was running.
@@ -130,6 +132,7 @@ impl<'a> Changer<'a> {
 
         let all = generations::all(self.places)?;
         let before = Before {
+            boot: this_boot(),
             default: generations::default(self.places),
             running: machine::resolved(&self.places.running),
             newest: all.last().map_or(0, |newest| newest.number),
@@ -282,6 +285,11 @@ impl<'a> Changer<'a> {
             return;
         };
         match serde_json::from_str::<Before>(&text) {
+            // The computer has been started since, so it runs one version and not a mix of two. Whichever that is, the
+            // owner has been using it, and must not be taken somewhere else now.
+            Ok(before) if before.boot != this_boot() => {
+                tracing::warn!("A change was interrupted before the last start.");
+            }
             Ok(before) => {
                 tracing::warn!("A change was interrupted. Going back to the version before.");
                 if let Err(error) = self.go_back(&before, true) {
@@ -543,6 +551,10 @@ impl Ended {
             (None, None) => "NixOS's program was stopped.".to_owned(),
         }
     }
+}
+
+fn this_boot() -> String {
+    machine::text(Path::new("/proc/sys/kernel/random/boot_id")).unwrap_or_default()
 }
 
 fn is_unit(text: &str) -> bool {

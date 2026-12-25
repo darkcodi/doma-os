@@ -251,6 +251,29 @@ async fn a_switch_that_is_killed_goes_back() {
 }
 
 #[tokio::test]
+async fn an_interrupted_switch_is_undone_only_until_the_next_start() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    let zero = fs::canonicalize(computer.path("profiles/system-1-link")).unwrap();
+    // As if a switch from version 1 to version 2 had been cut off.
+    let note = |boot: &str| {
+        let note = serde_json::json!({
+            "boot": boot, "default": 1, "running": zero, "newest": 2, "live": true,
+        });
+        computer.write("state/under-way.json", &note.to_string());
+    };
+    note("an earlier start");
+    proxy.tidy(7).await.unwrap();
+    assert_eq!(computer.running(), "first");
+    assert!(!computer.path("state/under-way.json").exists());
+
+    note(&fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap());
+    proxy.tidy(7).await.unwrap();
+    assert_eq!(computer.running(), "zero");
+    assert_eq!(computer.starts_with(), "zero");
+}
+
+#[tokio::test]
 async fn there_and_back() {
     let computer = Computer::started().await;
     let proxy = computer.proxy().await;
