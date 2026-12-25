@@ -1475,6 +1475,79 @@ mod several_computers {
     }
 
     #[test]
+    fn a_section_can_be_split_between_all_and_one() {
+        let folder = two(
+            "[account]\nfull-name = \"Amber\"\n[software]\napps = [\"foot\"]\n",
+            "[account]\nname = \"amber\"\n",
+            "[account]\nname = \"ada\"\nfull-name = \"Ada\"\n",
+        );
+        let account = |computer| {
+            let account = folder.setup(computer).account.expect("an account");
+            (account.name, account.full_name.unwrap_or_default())
+        };
+        assert_eq!(account(Some("desktop")), ("amber".into(), "Amber".into()));
+        assert_eq!(account(Some("thinkpad")), ("ada".into(), "Ada".into()));
+
+        // Nobody signs in as nobody, so the common part has no account. Everything else is there.
+        let common = folder.setup(None);
+        assert_eq!(common.account, None);
+        assert_eq!(common.software.apps, ["foot"]);
+        let profile = folder.load();
+        assert!(profile.file_entries(None).is_ok());
+        assert!(profile.to_single_file(None).is_ok());
+        let merged = profile.merged(None, Schema::current());
+        let merged = merged.unwrap_or_else(|p| panic!("{p}"));
+        assert_eq!(merged["account"]["full-name"], "Amber");
+    }
+
+    #[test]
+    fn the_full_name_can_be_set_for_all_at_once() {
+        let folder = two(
+            "",
+            "[account]\nname = \"amber\"\n",
+            "[account]\nname = \"ada\"\n",
+        );
+        let mut profile = folder.load();
+        let change = Change::Set {
+            key: "account.full-name".into(),
+            value: "Amber Li".into(),
+            computers: Computers::All,
+        };
+        profile.apply(&change).unwrap_or_else(|p| panic!("{p}"));
+        for computer in ["desktop", "thinkpad"] {
+            let setup = profile.setup(Some(computer));
+            let setup = setup.unwrap_or_else(|p| panic!("{p}"));
+            let account = setup.account.expect("an account");
+            assert_eq!(account.full_name.as_deref(), Some("Amber Li"));
+        }
+    }
+
+    #[test]
+    fn what_only_one_of_them_lacks_names_it() {
+        let folder = two(
+            "[account]\nfull-name = \"Amber\"\n",
+            "[account]\nname = \"amber\"\n",
+            "",
+        );
+        folder.write("hosts/nas/hardware.toml", "");
+        assert_eq!(
+            folder.problems(),
+            "doma.toml:5: [account] needs \"name\". It is missing on \"nas\" and \"thinkpad\"."
+        );
+        assert_eq!(folder.codes(), ["missing-key"]);
+
+        // A typo on one computer doesn't hide what is missing on another.
+        folder
+            .write("hosts/nas/doma.toml", "[account]\nnmae = \"amber\"\n")
+            .write("hosts/desktop/doma.toml", "");
+        assert_eq!(
+            folder.problems(),
+            "doma.toml:5: [account] needs \"name\". It is missing on \"desktop\" and \"thinkpad\".\n\
+             hosts/nas/doma.toml:2: unknown key \"nmae\" in [account]. Did you mean \"name\"?"
+        );
+    }
+
+    #[test]
     fn an_own_wallpaper_replaces_the_whole_record() {
         let folder = two(
             "[appearance]\nwallpaper = { file = \"a.jpg\", fit = \"tile\" }\n",

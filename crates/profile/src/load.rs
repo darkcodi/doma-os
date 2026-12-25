@@ -115,18 +115,33 @@ impl Profile {
         checker.report = reader.report;
         checker.incomplete = reader.incomplete;
         let shared = checker.layer(sources.iter().filter(|s| s.is_part_of(None)));
-        checker.missing(&schema.profile, &[&shared]);
         let computers: BTreeSet<&str> = sources
             .iter()
             .filter_map(|s| s.computer.as_deref())
             .collect();
-        for computer in computers {
+        if computers.is_empty() {
+            checker.require(&schema.profile, &[&shared]);
+        }
+        // What all have in common doesn't have to be complete, but every computer has to be.
+        let mut missing: Vec<(Problem, Vec<&str>)> = Vec::new();
+        for computer in &computers {
             let own = checker.layer(sources.iter().filter(|s| s.is_part_of(Some(computer))));
-            checker.missing(&schema.profile, &[&shared, &own]);
+            for p in checker.missing(&schema.profile, &[&shared, &own]) {
+                match missing.iter_mut().find(|(other, _)| *other == p) {
+                    Some((_, on)) => on.push(computer),
+                    None => missing.push((p, vec![computer])),
+                }
+            }
+        }
+        for (mut p, on) in missing {
+            if on.len() < computers.len() {
+                p.message += &format!(". It is missing on {}.", one_of_these(&on, "and"));
+            }
+            checker.report.add(p);
         }
         for source in sources.iter().filter(|s| s.hardware) {
             let hardware = checker.layer([source]);
-            checker.missing(&schema.hardware, &[&hardware]);
+            checker.require(&schema.hardware, &[&hardware]);
         }
         checker.report.finish(&reader.order)?;
         Ok(Profile {
@@ -150,14 +165,24 @@ impl Profile {
         names.into_iter().cloned().collect()
     }
 
-    /// Everything put together for one computer. `None`: only what they have in common.
+    /// Everything put together for one computer. `None`: only what they have in common. A section that needs something
+    /// each computer has for itself isn't in there, such as a full name without the login name.
     ///
     /// Paths of assets are relative to the root, shortcuts and folders are in their canonical form, and every switch
     /// under `services` is there. Lists whose order means nothing are sorted, so that it doesn't matter which file
     /// something is in. Works on the files in memory, so it also checks edits that aren't saved yet.
     pub fn setup(&self, computer: Option<&str>) -> Result<Setup, Problems> {
-        let merged = self.merged(computer, Schema::current())?;
+        let schema = Schema::current();
+        let mut merged = self.merged(computer, schema)?;
+        if self.is_common_part(computer) {
+            leave_out_unfinished(&schema.profile, &mut merged);
+        }
         serde_json::from_value(merged).map_err(|e| disagreement(&self.entry, &e))
+    }
+
+    /// Whether this is only a part of what each computer has.
+    fn is_common_part(&self, computer: Option<&str>) -> bool {
+        computer.is_none() && self.files.iter().any(|f| f.computer.is_some())
     }
 
     /// Everything put together for one computer, as data in the form of the given schema, with its defaults.
@@ -174,7 +199,7 @@ impl Profile {
         self.known(computer)?;
         let sources = self.sources(|f| !f.hardware && belongs_to(f, computer))?;
         let mut checker = Checker::new(&self.root, &self.entry, schema);
-        let [shared, own] = checker.layers(&sources);
+        let [shared, own] = checker.layers(&sources, self.is_common_part(computer));
         let order: Vec<String> = sources.iter().map(|s| s.path.clone()).collect();
         checker.report.finish(&order)?;
         Ok(merge(&schema.profile, &shared, &own))
@@ -195,7 +220,7 @@ impl Profile {
         };
         let mut checker = Checker::new(&self.root, &self.entry, schema);
         let layer = checker.layer([source]);
-        checker.missing(&schema.hardware, &[&layer]);
+        checker.require(&schema.hardware, &[&layer]);
         checker.report.finish(&[])?;
         let merged = merge(&schema.hardware, &layer, &Layer::new(schema));
         serde_json::from_value(merged).map_err(|e| disagreement(&source.path, &e))
@@ -209,7 +234,8 @@ impl Profile {
             return Vec::new();
         };
         // Whatever else is wrong in the profile, these files are there.
-        let [shared, own] = Checker::new(&self.root, &self.entry, schema).layers(&sources);
+        let [shared, own] = Checker::new(&self.root, &self.entry, schema)
+            .layers(&sources, self.is_common_part(computer));
         let merged = merge(&schema.profile, &shared, &own);
         let mut assets = BTreeSet::new();
         for entry in &schema.profile {
@@ -227,7 +253,7 @@ impl Profile {
         let schema = Schema::current();
         let sources = self.sources(|f| !f.hardware && belongs_to(f, computer))?;
         let mut checker = Checker::new(&self.root, &self.entry, schema);
-        let [shared, own] = checker.layers(&sources);
+        let [shared, own] = checker.layers(&sources, self.is_common_part(computer));
         let order: Vec<String> = sources.iter().map(|s| s.path.clone()).collect();
         checker.report.finish(&order)?;
         let Some(files) = schema.profile.iter().position(|e| e.key == "files") else {
@@ -1390,6 +1416,9 @@ struct Layer {
     found: Vec<Vec<Found>>,
     /// The identities in `found`, to look them up quickly.
     seen: Vec<HashMap<String, usize>>,
+    /// Settings that somebody tried to write: with a typo in the key, a wrong value or in the wrong file. They have a
+    /// problem already, so they aren't missing as well.
+    meant: HashSet<String>,
 }
 
 impl Layer {
@@ -1398,6 +1427,7 @@ impl Layer {
         Layer {
             found: (0..entries).map(|_| Vec::new()).collect(),
             seen: (0..entries).map(|_| HashMap::new()).collect(),
+            meant: HashSet::new(),
         }
     }
 }
@@ -1408,9 +1438,6 @@ struct Checker<'a> {
     schema: &'a Schema,
     report: Report,
     incomplete: bool,
-    /// Settings that somebody tried to write: with a typo in the key, a wrong value or in the wrong file. They have a
-    /// problem already, so they aren't missing as well.
-    meant: HashSet<String>,
 }
 
 impl<'a> Checker<'a> {
@@ -1421,7 +1448,6 @@ impl<'a> Checker<'a> {
             schema,
             report: Report::default(),
             incomplete: false,
-            meant: HashSet::new(),
         }
     }
 
@@ -1429,12 +1455,17 @@ impl<'a> Checker<'a> {
         self.report.may_guess().then_some(self.root)
     }
 
-    /// What all computers have in common, and what the files of a single one say.
-    fn layers(&mut self, sources: &[Source]) -> [Layer; 2] {
+    /// What all computers have in common, and what the files of a single one say. If it is only the common part, each
+    /// computer may have the rest in its own files.
+    fn layers(&mut self, sources: &[Source], common_part: bool) -> [Layer; 2] {
         let schema = self.schema;
         let shared = self.layer(sources.iter().filter(|s| s.computer.is_none()));
         let own = self.layer(sources.iter().filter(|s| s.computer.is_some()));
-        self.missing(&schema.profile, &[&shared, &own]);
+        for p in self.missing(&schema.profile, &[&shared, &own]) {
+            if !common_part || p.code == "missing-schema" {
+                self.report.add(p);
+            }
+        }
         [shared, own]
     }
 
@@ -1492,7 +1523,7 @@ impl<'a> Checker<'a> {
                         self.refuse("wrong-type", source, line, message);
                     }
                 },
-                Spot::Nowhere => self.unknown(source, entries, path, node, line),
+                Spot::Nowhere => self.unknown(source, entries, path, node, line, layer),
             }
             path.pop();
         }
@@ -1506,6 +1537,7 @@ impl<'a> Checker<'a> {
         path: &[String],
         node: Node<'_>,
         line: Option<usize>,
+        layer: &mut Layer,
     ) {
         let Some((key, section)) = path.split_last() else {
             return;
@@ -1548,7 +1580,7 @@ impl<'a> Checker<'a> {
         };
         let hint = if let Some(name) = closest(key, names.iter().copied()) {
             let whole: Vec<&str> = section.iter().map(String::as_str).chain([name]).collect();
-            self.meant.insert(whole.join("."));
+            layer.meant.insert(whole.join("."));
             if node.is_section() {
                 format!(". Did you mean {}?", written(name))
             } else {
@@ -1622,7 +1654,7 @@ impl<'a> Checker<'a> {
     ) {
         let key = entry.key.as_str();
         if entry.place == Place::Entry && source.path != self.entry {
-            return self.only_in_the_entry(source, key, node, line);
+            return self.only_in_the_entry(source, key, node, line, layer);
         }
         let name = Name::of(key);
         let found = |line, identity, value| Found {
@@ -1693,7 +1725,7 @@ impl<'a> Checker<'a> {
                     self.add(layer, index, key, found(line, String::new(), value), true);
                 }
                 None => {
-                    self.meant.insert(key.into());
+                    layer.meant.insert(key.into());
                 }
             },
         }
@@ -1706,6 +1738,7 @@ impl<'a> Checker<'a> {
         key: &str,
         node: Node<'_>,
         line: Option<usize>,
+        layer: &mut Layer,
     ) {
         let entry = shown(self.entry);
         // A part that is a profile of its own names its schema. That does no harm.
@@ -1721,7 +1754,7 @@ impl<'a> Checker<'a> {
             }
             return;
         }
-        self.meant.insert(key.into());
+        layer.meant.insert(key.into());
         let mut message = format!("\"{key}\" can only be in {entry}");
         if key == "build" {
             message += ", because all your computers use the same versions";
@@ -2011,13 +2044,22 @@ impl<'a> Checker<'a> {
     }
 
     /// Reports settings that have to be there. The layers count together.
-    fn missing(&mut self, entries: &[Entry], layers: &[&Layer]) {
+    fn require(&mut self, entries: &[Entry], layers: &[&Layer]) {
+        for p in self.missing(entries, layers) {
+            self.report.add(p);
+        }
+    }
+
+    /// The settings that have to be there and aren't in any of the layers.
+    fn missing(&self, entries: &[Entry], layers: &[&Layer]) -> Vec<Problem> {
+        let mut problems = Vec::new();
         if self.incomplete {
-            return;
+            return problems;
         }
         let first = |i: usize| layers.iter().find_map(|l| l.found[i].first());
+        let meant = |key: &str| layers.iter().any(|l| l.meant.contains(key));
         for (i, entry) in entries.iter().enumerate() {
-            if !entry.required || first(i).is_some() || self.meant.contains(&entry.key) {
+            if !entry.required || first(i).is_some() || meant(&entry.key) {
                 continue;
             }
             let missing = match entry.key.rsplit_once('.') {
@@ -2051,8 +2093,9 @@ impl<'a> Checker<'a> {
                     problem("missing-key", Some(&other.file), other.line, message)
                 }
             };
-            self.report.add(missing);
+            problems.push(missing);
         }
+        problems
     }
 }
 
@@ -2195,6 +2238,17 @@ fn fill_in_fields(kind: &Kind, value: &mut Json) {
             }
         }
         _ => {}
+    }
+}
+
+/// Takes out sections without the setting that they need.
+fn leave_out_unfinished(entries: &[Entry], merged: &mut Json) {
+    for entry in entries.iter().filter(|e| e.required) {
+        if let Some((section, _)) = entry.key.rsplit_once('.')
+            && at(merged, &entry.key).is_none()
+        {
+            take_out(merged, section);
+        }
     }
 }
 
