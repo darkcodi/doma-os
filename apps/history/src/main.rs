@@ -1,3 +1,3 @@
-//! Go back and forth between versions
+//! History, as a program.
 
 fn main() {}

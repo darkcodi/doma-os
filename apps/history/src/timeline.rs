@@ -288,6 +288,13 @@ impl Timeline {
         self.versions().iter().position(|version| version.id == id)
     }
 
+    /// The newest version with this title.
+    pub fn find(&self, name: &str) -> Option<usize> {
+        self.versions()
+            .iter()
+            .position(|version| title(&version.message) == name)
+    }
+
     /// Where the desktop is.
     fn here(&self) -> Option<usize> {
         self.versions().iter().position(|version| version.current)

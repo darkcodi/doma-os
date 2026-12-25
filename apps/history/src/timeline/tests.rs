@@ -61,7 +61,7 @@ fn it_shows_the_design() {
         [
             ("Today", "Warmer evenings", "desktop", "current"),
             ("Monday", "Firefox and printing", "desktop", "right away"),
-            ("Monday", "System update", "thinkpad", "right away"),
+            ("Monday", "System update", "thinkpad", "restart"),
             ("12 Dec", "Plain blue wallpaper", "desktop", "restart"),
             ("30 Nov", "Terminal shortcut", "desktop", "restart"),
             ("30 Nov", "Start fresh", "desktop", "restart"),
