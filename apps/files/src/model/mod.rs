@@ -882,8 +882,9 @@ impl Files {
             }
             News::Setup(result) => self.has_setup(result),
             News::ProfileChanged(keys) => {
+                // `profile` says that there is one now, or none any more.
                 let concerns = |key: &String| {
-                    ["keep", "files", "storage", "appearance"]
+                    ["profile", "keep", "files", "storage", "appearance"]
                         .iter()
                         .any(|part| key.split('.').next() == Some(part))
                 };
