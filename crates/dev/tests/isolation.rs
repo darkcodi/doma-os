@@ -183,6 +183,26 @@ fn the_shell_holds_the_worktree_and_nothing_else() {
     );
 }
 
+/// Snapshots are read-only, and a link must not let anybody out.
+#[test]
+fn a_task_leaves_nothing_whatever_is_in_its_home() {
+    let project = Project::new();
+    let task = project.start("locked", None);
+    let owner = project.folder.path().join("private");
+    fs::create_dir(&owner).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o500);
+    fs::set_permissions(&owner, mode).unwrap();
+    let script = format!(
+        "mkdir -p ~/a/b/c && touch ~/a/b/c/d && ln -s {} ~/a/link && chmod 0 ~/a/b/c && chmod 500 ~/a/b ~/a",
+        owner.display()
+    );
+    assert_eq!(in_shell(&project, &task, &script, false), 0);
+    project.engine.finish(&task, false).unwrap();
+    assert!(!task.worktree.parent().unwrap().exists());
+    let mode = std::os::unix::fs::MetadataExt::mode(&fs::metadata(&owner).unwrap());
+    assert_eq!(mode & 0o777, 0o500);
+}
+
 /// Programs such as `doma test` ask git which files are new. The answers follow the commits of the task.
 #[test]
 fn git_lists_the_files_inside_and_nothing_else() {

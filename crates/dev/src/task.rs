@@ -608,11 +608,11 @@ impl Engine {
                     .is_ok_and(|time| time < oldest);
                 if old && entry.file_name() != "by-identity" {
                     let path = entry.path();
-                    let _ = if path.is_dir() {
-                        fs::remove_dir_all(&path)
+                    if path.is_dir() {
+                        let _ = remove_folder(&path);
                     } else {
-                        fs::remove_file(&path)
-                    };
+                        let _ = fs::remove_file(&path);
+                    }
                 }
             }
         }

@@ -389,6 +389,8 @@ impl Engine {
             report,
             cancel,
         );
+        // Each profile that a case used is in there, together with the whole source. A failed case has them in its bundle.
+        let _ = crate::places::remove_folder(&folder.join("state/snapshots"));
         let outcome = outcome.and_then(|()| cancel.check());
         if let Err(error) = outcome {
             // Nothing is left of a run that somebody stopped.

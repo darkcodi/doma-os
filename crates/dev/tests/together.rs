@@ -230,6 +230,8 @@ fn what_a_case_left_behind_goes_along() {
     write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
     let result = project.check(&task, &[], &[]);
     let left = result.cases[0].bundle.as_ref().unwrap();
+    let state = Path::new(left).ancestors().nth(3).unwrap();
+    assert!(state.join("runs").is_dir() && !state.join("snapshots").exists());
     assert_eq!(fs::read_to_string(left).unwrap(), "input events\n");
     let failure = result.failure.unwrap();
     assert_eq!(failure.at.as_deref(), Some("tests/a.toml:3"));

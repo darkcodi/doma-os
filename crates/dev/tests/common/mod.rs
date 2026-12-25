@@ -98,7 +98,8 @@ fi
 
 /// Instead of `tests/run-case.sh`: a case that fails and leaves a picture and a bundle, like `doma test` does.
 pub const LEAVES_FILES: &str = r#"run=$DOMA_STATE/runs/run-1
-mkdir -p $run
+mkdir -p $run $DOMA_STATE/snapshots/one/source
+chmod -R a-w $DOMA_STATE/snapshots
 echo picture > $run/a.png
 echo input events > $run/files.persistence.doma
 echo '{"passed":false,"bundle":"'$run/files.persistence.doma'","cases":[{"case":"files.persistence","passed":false,"failure":{"at":"'$PWD'/tests/a.toml:3","step":1,"code":"timeout","message":"No","picture":"'$run/a.png'"}}]}'

@@ -207,6 +207,10 @@ impl Runner for ByCommand {
             let folder = case.folder?;
             Some(format!("{folder}/pictures/last.png"))
         });
+        // Every edit has a snapshot with the whole source in it, and nobody needs it any more. In the sandbox, because a
+        // link in the home folder could lead anywhere outside.
+        let clean = "cd \"$DOMA_STATE/snapshots\" 2> /dev/null && chmod -R u+w . && rm -rf ./*";
+        inside.run("sh", &["-c".into(), clean.into()], &mut |_| {})?;
         let mut found = case_outcome(inside.source, inside.map, case, status, &out, &err).found;
         if let Some(failure) = &mut found.failure {
             failure.picture = failure
@@ -722,7 +726,8 @@ impl Bench<'_> {
             reload,
         };
         let inside = Inside {
-            sandbox,
+            // Not where `doma test` in the shell of the task keeps its own.
+            sandbox: sandbox.set("DOMA_STATE", format!("{HOME}/.local/state/doma-watch")),
             map: &map,
             source: &self.task.worktree,
             room: &self.room,

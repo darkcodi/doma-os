@@ -263,8 +263,9 @@ fn the_last_picture_of_a_case_is_its_frame() {
     let task = project.start("picture", Some("files.persistence"));
     write(
         &task.worktree.join("tests/run-case.sh"),
-        r#"case=~/.local/state/doma/runs/run-1/files.persistence
-mkdir -p $case/pictures
+        r#"case=$DOMA_STATE/runs/run-1/files.persistence
+mkdir -p $case/pictures $DOMA_STATE/snapshots/one/source
+chmod -R a-w $DOMA_STATE/snapshots/one
 echo picture > $case/pictures/last.png
 echo '{"passed":true,"cases":[{"case":"files.persistence","passed":true,"folder":"'$case'"}]}'
 "#,
@@ -273,6 +274,9 @@ echo '{"passed":true,"cases":[{"case":"files.persistence","passed":true,"folder"
         let frame = events.until(1, State::Passed).frame.unwrap();
         assert_eq!((frame.number, frame.edit, frame.stale), (None, 1, false));
         let picture = frame.picture.unwrap();
+        // Each edit would leave the whole source behind.
+        let snapshots = picture.split("/runs/").next().unwrap().to_owned() + "/snapshots";
+        assert_eq!(fs::read_dir(snapshots).unwrap().count(), 0);
         assert_eq!(fs::read_to_string(&picture).unwrap(), "picture\n");
 
         write(&task.worktree.join("crates/schema/src/lib.rs"), "pub fn");

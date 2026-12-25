@@ -1,12 +1,13 @@
 //! Where Doma keeps tasks and runs, and how it writes them down.
 
 use crate::error::{Error, Result};
-use rustix::fs::{FlockOperation, flock};
+use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fs::{self, File, OpenOptions};
-use std::io::{ErrorKind, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::io::{self, ErrorKind, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// `~/.local/state/doma`, or `DOMA_STATE`.
@@ -62,11 +63,32 @@ pub(crate) fn make_folder(folder: &Path) -> Result<()> {
         .map_err(Error::writing(folder))
 }
 
+/// Also if it is read-only, as snapshots are.
 pub(crate) fn remove_folder(folder: &Path) -> Result<()> {
-    match fs::remove_dir_all(folder) {
+    let mut removed = fs::remove_dir_all(folder);
+    if (removed.as_ref()).is_err_and(|error| error.kind() == ErrorKind::PermissionDenied) {
+        unlock(folder).map_err(Error::writing(folder))?;
+        removed = fs::remove_dir_all(folder);
+    }
+    match removed {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(Error::writing(folder)(error)),
         _ => Ok(()),
     }
+}
+
+/// Lets the owner write to a folder and all folders in it. Tests may have left links in there, and none is followed.
+fn unlock(folder: &Path) -> io::Result<()> {
+    let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let open = open(folder, flags, Mode::empty())?;
+    let itself = PathBuf::from(format!("/proc/self/fd/{}", open.as_raw_fd()));
+    fs::set_permissions(&itself, fs::Permissions::from_mode(0o700))?;
+    for entry in fs::read_dir(&itself)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            unlock(&itself.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
 }
 
 /// `None` if there is no such file.
