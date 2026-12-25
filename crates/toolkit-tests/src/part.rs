@@ -19,6 +19,8 @@ enum Shows {
     Lock,
     /// A bar at the lower edge, with a popup above it.
     Low,
+    /// A bar that comes to the front with a third row, and goes back with the second button.
+    Rises,
     /// A bar that passes keys on, as a preview does.
     Keys,
 }
@@ -70,6 +72,7 @@ impl Desk {
                 Some("two") => Shows::Two,
                 Some("search") => Shows::Search,
                 Some("lock") => Shows::Lock,
+                Some("rises") => Shows::Rises,
                 Some("low") => Shows::Low,
                 Some("keys") => Shows::Keys,
                 _ => Shows::Bar,
@@ -86,11 +89,15 @@ impl App for Desk {
 
     fn windows(&self) -> Vec<WindowSpec> {
         match self.shows {
-            Shows::Bar | Shows::Second => {
+            Shows::Bar | Shows::Second | Shows::Rises => {
                 let second = self.shows == Shows::Second;
                 let bar = Bar {
                     display: second.then(|| "HEADLESS-2".into()),
                     name: "deskbar".into(),
+                    layer: match self.shows == Shows::Rises && self.rows > 2 {
+                        true => Layer::Overlay,
+                        false => Layer::Top,
+                    },
                     sides: [true, true, false, false],
                     margins: [Len::Px(4.0), Len::Px(6.0), Len::Auto, Len::Auto],
                     keeps_free: 60.0,
@@ -178,7 +185,7 @@ impl App for Desk {
                     .first_focus(),
             ])
             .surface(Part::Deskbar),
-            Shows::Bar | Shows::Second | Shows::Two => column([
+            Shows::Bar | Shows::Second | Shows::Rises | Shows::Two => column([
                 button("part.more", "More").with_menu(),
                 button("part.menu", "Menu").with_menu(),
             ])
@@ -203,6 +210,7 @@ impl App for Desk {
     fn event(&mut self, event: Event, cx: &mut Cx<()>) {
         match (event.id.as_str(), event.what) {
             ("part.more", What::Activate) => self.rows += 1,
+            ("part.menu", What::Activate) if self.shows == Shows::Rises => self.rows = 2,
             ("part.menu", What::Activate) => cx.open_menu("bar", "part.menu"),
             ("part.open", What::Activate) => self.open = true,
             ("part.keys", What::Custom(line)) => {

@@ -89,6 +89,15 @@ impl Shown {
     }
 }
 
+fn on_wayland(layer: Layer) -> WaylandLayer {
+    match layer {
+        Layer::Background => WaylandLayer::Background,
+        Layer::Bottom => WaylandLayer::Bottom,
+        Layer::Top => WaylandLayer::Top,
+        Layer::Overlay => WaylandLayer::Overlay,
+    }
+}
+
 impl Shell {
     pub(super) fn shown(&self, id: WinId) -> Option<usize> {
         self.shown.iter().position(|shown| shown.id == id)
@@ -357,12 +366,6 @@ impl Shell {
             self.fail("This desktop has no place for the parts of Doma's desktop.");
             return None;
         };
-        let layer = match bar.layer {
-            Layer::Background => WaylandLayer::Background,
-            Layer::Bottom => WaylandLayer::Bottom,
-            Layer::Top => WaylandLayer::Top,
-            Layer::Overlay => WaylandLayer::Overlay,
-        };
         let output = bar
             .display
             .as_deref()
@@ -370,7 +373,7 @@ impl Shell {
         Some(layers.create_layer_surface(
             &self.qh,
             surface.clone(),
-            layer,
+            on_wayland(bar.layer),
             Some(bar.name.clone()),
             output.as_ref(),
         ))
@@ -390,6 +393,7 @@ impl Shell {
             .zip(bar.sides)
             .filter(|(_, held)| *held)
             .fold(Anchor::empty(), |all, (side, _)| all | side);
+        layer.set_layer(on_wayland(bar.layer));
         layer.set_anchor(anchor);
         let display = self.host.display_of(win);
         let margin = |side: usize| {

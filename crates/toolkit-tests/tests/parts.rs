@@ -192,3 +192,47 @@ fn a_bar_waits_for_its_display() {
     stage.set_displays(&["1000x700", "600x400"]);
     stage.wait_for("the bar is back", || shows(&stage));
 }
+
+/// The Deskbar does this while somebody sees a window, so that the sign for it can't be covered.
+#[test]
+fn a_bar_can_come_in_front_of_a_window_that_fills_the_display() {
+    let stage = Stage::new("1000x700");
+    let bar = stage.start_part("rises", "bar");
+    let (left, top, ..) = stage.lit().expect("the bar shows");
+    let first = bar.node("part.more").bounds;
+    let menu = bar.node("part.menu").bounds;
+    let middle = f64::from(top) + menu.y - first.y + menu.height / 2.0;
+    // The row below the buttons looks the same wherever the pointer is.
+    let below = (f64::from(top) + menu.y - first.y + menu.height) as u32 + 2;
+    let row = move |stage: &Stage| {
+        let picture = stage.display();
+        let row = (below..below + 16).flat_map(|y| (left + 4..left + 160).map(move |x| (x, y)));
+        row.map(|(x, y)| picture.pixel(x, y)).collect::<Vec<_>>()
+    };
+    let shown = row(&stage);
+    let app = stage.start();
+    let fill = |on| {
+        stage.call(move |state| {
+            let window = state.windows.wm.windows().next().map(|info| info.id);
+            let window = window.expect("the window");
+            state.windows.wm.set_fullscreen(window, on, None);
+            state.windows_changed();
+        });
+        app.sync();
+    };
+    fill(true);
+    stage.wait_for("the window covers the bar", || row(&stage) != shown);
+    fill(false);
+    stage.wait_for("the bar is back", || row(&stage) == shown);
+
+    stage.click_at(f64::from(left) + 20.0, f64::from(top) + first.height / 2.0);
+    bar.sync();
+    fill(true);
+    stage.wait_for("the window fills the display", || {
+        stage.place("Sample") == Some((0, 0, 1000, 700))
+    });
+    assert!(row(&stage) == shown, "the bar is in front");
+    stage.click_at(f64::from(left) + 20.0, middle);
+    bar.sync();
+    stage.wait_for("the window covers it again", || row(&stage) != shown);
+}
