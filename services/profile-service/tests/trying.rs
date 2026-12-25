@@ -52,7 +52,7 @@ fn an_app_can_open_files_and_leaves_no_settings() {
     );
     write(
         at("home/.config/doma/flake.lock"),
-        r#"{"nodes":{"doma":{"original":{"type":"github","owner":"ada","repo":"doma"},"locked":{"type":"github","owner":"ada","repo":"doma","rev":"1111111111111111111111111111111111111111","narHash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},"root":{"inputs":{"doma":"doma"}}},"root":"root","version":7}"#,
+        r#"{"nodes":{"doma":{"original":{"type":"github","owner":"darkcodi","repo":"doma-os"},"locked":{"type":"github","owner":"darkcodi","repo":"doma-os","rev":"1111111111111111111111111111111111111111","narHash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},"root":{"inputs":{"doma":"doma"}}},"root":"root","version":7}"#,
         0o644,
     );
     write(at("home/Documents/letter.txt"), "Dear reader", 0o644);

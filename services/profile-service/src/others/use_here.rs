@@ -531,7 +531,7 @@ fn content(path: &Path) -> Result<Option<Vec<u8>>> {
 }
 
 /// Replaces a file of the repository in one step.
-fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     let folder = path.parent().unwrap_or(Path::new("/"));
     let mut file = tempfile::Builder::new()

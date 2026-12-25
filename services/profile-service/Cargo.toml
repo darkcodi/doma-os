@@ -26,6 +26,7 @@ doma-preview.workspace = true
 doma-profile.workspace = true
 doma-secrets.workspace = true
 doma-snapshot.workspace = true
+doma-updates.workspace = true
 futures-util = { version = "0.3", default-features = false }
 hex.workspace = true
 image.workspace = true

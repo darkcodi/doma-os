@@ -17,7 +17,7 @@ use std::time::Duration;
 
 const DEADLINE: Duration = Duration::from_secs(60);
 const HASH: &str = "0123456789abcdfghijklmnpqrsvwxyz";
-const LOCK: &str = r#"{"nodes":{"doma":{"original":{"type":"github","owner":"ada","repo":"doma"},"locked":{"type":"github","owner":"ada","repo":"doma","rev":"1111111111111111111111111111111111111111","narHash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},"root":{"inputs":{"doma":"doma"}}},"root":"root","version":7}"#;
+const LOCK: &str = r#"{"nodes":{"doma":{"original":{"type":"github","owner":"darkcodi","repo":"doma-os"},"locked":{"type":"github","owner":"darkcodi","repo":"doma-os","rev":"1111111111111111111111111111111111111111","narHash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},"root":{"inputs":{"doma":"doma"}}},"root":"root","version":7}"#;
 
 fn write(path: impl AsRef<Path>, text: &str, mode: u32) {
     let path = path.as_ref();

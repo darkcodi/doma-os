@@ -419,6 +419,7 @@ fn take_over(
     }
     writer.reload();
     drop(writer);
+    super::updates::settle(places);
     let mut result = serde_json::to_value(&used)?;
     result["snapshot"] = now.into();
     Ok(result)
@@ -675,23 +676,24 @@ pub fn encrypt_files(writer: &crate::service::Writer<'_>, loaded: &Loaded) -> Re
     secrets::encrypt_files(own.here(writer.service))
 }
 
-fn not_yet<T>() -> Result<T> {
-    Err(Failure::unavailable("This part of Doma isn't ready yet."))
-}
-
 /// Runs an app in a temporary session.
 pub async fn try_app(service: &Arc<Service>, app: &str) -> Result<String> {
     super::try_app::start(service, app).await
 }
-pub async fn updates(_: &Arc<Service>) -> Result<doma_bus::types::Updates> {
-    not_yet()
+
+/// What the last look for updates found.
+pub async fn updates(service: &Arc<Service>) -> Result<doma_bus::types::Updates> {
+    super::updates::known(service).await
 }
-pub async fn look_for_updates(_: &Arc<Service>) -> Result<String> {
-    not_yet()
+
+pub async fn look_for_updates(service: &Arc<Service>) -> Result<String> {
+    super::updates::look(service).await
 }
-pub async fn update(_: &Arc<Service>) -> Result<String> {
-    not_yet()
+
+pub async fn update(service: &Arc<Service>) -> Result<String> {
+    super::updates::take(service).await
 }
+
 pub async fn try_desktop(service: &Arc<Service>, snapshot: &str) -> Result<String> {
     previews::start(service, snapshot).await
 }

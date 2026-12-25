@@ -6,7 +6,7 @@ use common::{Activation, Computer, Prompt, git, in_time};
 use doma_bus::types::{JobState, Opened, ShareReview};
 use std::fs;
 
-const LOCK: &str = r#"{"nodes":{"doma":{"original":{"type":"github","owner":"ada","repo":"doma"},"locked":{"type":"github","owner":"ada","repo":"doma","rev":"1111111111111111111111111111111111111111","narHash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},"root":{"inputs":{"doma":"doma"}}},"root":"root","version":7}"#;
+const LOCK: &str = r#"{"nodes":{"doma":{"original":{"type":"github","owner":"darkcodi","repo":"doma-os"},"locked":{"type":"github","owner":"darkcodi","repo":"doma-os","rev":"1111111111111111111111111111111111111111","narHash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},"root":{"inputs":{"doma":"doma"}}},"root":"root","version":7}"#;
 
 const MIRA: &str = r#"schema = 1
 name = "Mira's studio"
