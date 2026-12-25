@@ -11,6 +11,7 @@
 //! | [`login::Login`] | logind | [`login::FakeLogin`] |
 //! | [`backlight::Backlight`] | The kernel and logind | [`backlight::FakeBacklight`] |
 //! | [`power::Power`] | UPower | [`power::FakePower`] |
+//! | [`drives::Drives`] | UDisks | [`drives::FakeDrives`] |
 //! | [`region::Region`] | timedated and localed | [`region::FakeRegion`] |
 //!
 //! They all work alike:
@@ -30,6 +31,7 @@
 pub mod backlight;
 pub mod bluetooth;
 mod client;
+pub mod drives;
 mod error;
 pub mod fake;
 mod files;
