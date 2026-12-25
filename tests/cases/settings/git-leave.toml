@@ -11,7 +11,7 @@ wait-ready = true
 [[step]]
 do = "wait"
 target = { id = "settings.git.private" }
-until = { value = "" }
+until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]

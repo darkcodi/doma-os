@@ -11,7 +11,7 @@ wait-ready = true
 [[step]]
 do = "wait"
 target = { id = "settings.service.printing" }
-until = { checked = false }
+until = { checked = false, disabled = false }
 timeout-ms = 20000
 
 [[step]]
