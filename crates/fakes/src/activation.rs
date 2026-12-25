@@ -279,6 +279,13 @@ impl Shared {
             tell.say(&checked.id, "Building", 100).await;
         }
         let needs_restart = self.needs_restart(&checked.setup, &wishes);
+        // Whoever compares the systems, as History does, finds the same there.
+        let differs = checked.system.join("kernel-params");
+        match needs_restart {
+            true => fs::write(&differs, format!("version={}", checked.id))
+                .map_err(|e| Error::Failed(format!("{}: {e}", differs.display())))?,
+            false => drop(fs::remove_file(&differs)),
+        }
         let mut systems = self.systems();
         systems.prepared.insert(
             checked.id.clone(),
