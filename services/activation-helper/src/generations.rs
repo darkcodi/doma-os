@@ -4,7 +4,8 @@
 //! the one that starts by default. This module only reads them; changes are in [`crate::change`].
 
 use crate::error::{Error, Result};
-use crate::machine::{resolved, text};
+use crate::files::MOST_LIST;
+use crate::machine::{resolved, text_up_to};
 use crate::places::Places;
 use doma_bus::types;
 use jiff::Timestamp;
@@ -97,10 +98,17 @@ pub fn running(places: &Places, all: &[Generation], link: &Path) -> Option<u64> 
 }
 
 /// The snapshot a system says it was built from.
+///
+/// The system has the whole list of the snapshot, with a line for each file. A Doma build that isn't a release brings
+/// thousands of them.
 pub fn snapshot_of(system: &Path) -> Option<String> {
-    let text = text(&system.join("doma/snapshot.json"))?;
-    let snapshot: serde_json::Value = serde_json::from_str(&text).ok()?;
-    snapshot["id"].as_str().map(str::to_owned)
+    #[derive(serde::Deserialize)]
+    struct List {
+        id: String,
+    }
+    let text = text_up_to(&system.join("doma/snapshot.json"), MOST_LIST as u64)?;
+    let list: List = serde_json::from_str(&text).ok()?;
+    Some(list.id)
 }
 
 /// The generations to remove, so that earlier versions stay for this many days.
@@ -318,5 +326,18 @@ mod tests {
         );
         uses(&places, 4, 'd', 'd');
         assert_eq!(removed(&places, 7), [0u64; 0]);
+    }
+
+    #[test]
+    fn a_system_with_thousands_of_files_says_where_it_comes_from() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir(folder.path().join("doma")).unwrap();
+        let files: std::collections::BTreeMap<String, &str> = (0..20_000)
+            .map(|number| (format!("doma-source/crates/x/src/file-{number}.rs"), HASH))
+            .collect();
+        let list = serde_json::json!({"files": files, "id": "sha256-a"}).to_string();
+        assert!(list.len() > 1024 * 1024);
+        fs::write(folder.path().join("doma/snapshot.json"), list).unwrap();
+        assert_eq!(snapshot_of(folder.path()).as_deref(), Some("sha256-a"));
     }
 }

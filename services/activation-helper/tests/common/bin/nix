@@ -14,9 +14,9 @@ case "$1 $2" in
     flake=${last#path:}
     flake=${flake%%#*}
     cat "$flake/flake.nix" >"$here/evaluated"
-    id=$(sed -n 's/^  "id": "\(sha256-[0-9a-f]*\)",*$/\1/p' "$flake/snapshot.json")
-    name=$(cat "$flake/setup.json" "$flake/hardware.json" "$flake/flake.lock" | sha256sum | cut -c1-32 | tr e f)
-    printf '%s' "$id" >"$here/store/$name-nixos-system-test.drv"
+    name=$(cat "$flake"/*.json "$flake/flake.lock" | sha256sum | cut -c1-32 | tr e f)
+    # What the system will say about itself: the whole list, as the Doma build puts it there.
+    cat "$flake/snapshot.json" >"$here/store/$name-nixos-system-test.drv"
     printf '"%s"' "$here/store/$name-nixos-system-test.drv"
     ;;
 "build --json")
@@ -32,7 +32,7 @@ case "$1 $2" in
     if [ ! -e "$system" ]; then
         cp -a "$here/next" "$system"
         mkdir -p "$system/doma"
-        printf '{"id":"%s"}' "$(cat "$plan")" >"$system/doma/snapshot.json"
+        cat "$plan" >"$system/doma/snapshot.json"
         [ ! -e "$here/says-nothing" ] || rm "$system/doma/snapshot.json"
     fi
     while [ $# -gt 0 ]; do

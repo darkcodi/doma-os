@@ -173,9 +173,18 @@ pub fn resolved(path: &Path) -> Option<PathBuf> {
 
 /// A small text file of a system, or `None` if there is none.
 pub fn text(path: &Path) -> Option<String> {
+    text_up_to(path, 1024 * 1024)
+}
+
+/// The same for a file of up to `most` bytes. Of a longer one, nothing is returned: half of it would be a lie.
+pub(crate) fn text_up_to(path: &Path, most: u64) -> Option<String> {
     let mut text = String::new();
     let file = std::fs::File::open(path).ok()?;
-    file.take(1024 * 1024).read_to_string(&mut text).ok()?;
+    file.take(most + 1).read_to_string(&mut text).ok()?;
+    if text.len() as u64 > most {
+        tracing::warn!("{} is longer than {most} bytes.", path.display());
+        return None;
+    }
     Some(text)
 }
 

@@ -15,7 +15,7 @@ use std::path::Path;
 /// Hardware settings are a page of text.
 const MOST_HARDWARE: usize = 1024 * 1024;
 /// The list of a snapshot's files, with a hash for each.
-const MOST_LIST: usize = 64 * 1024 * 1024;
+pub const MOST_LIST: usize = 64 * 1024 * 1024;
 
 /// Reads the hardware settings. The caller opened the file for reading, so it could read it itself.
 pub fn read_hardware(from: BorrowedFd<'_>) -> Result<Vec<u8>> {
