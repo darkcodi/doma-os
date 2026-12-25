@@ -18,19 +18,19 @@ HELPER = "doma-folder-helper.service"
 PATIENCE = timedelta(minutes=2)
 
 
-# --- The folder helper
+# --- Doma's helpers
 
 
-def ask(method: str, signature: str = "", *values: str) -> str:
+def ask(method: str, signature: str = "", *values: str, helper: str = "Folders") -> str:
     """The command line for a call by amber."""
     words = ["busctl", "--system", "--json=short", "--timeout=600", "call"]
-    words += ["os.doma.Folders", "/os/doma/Folders", "os.doma.Folders1", method]
+    words += [f"os.doma.{helper}", f"/os/doma/{helper}", f"os.doma.{helper}1", method]
     words += [signature, *values] if signature else []
     return "runuser -u amber -- " + shlex.join(words)
 
 
-def call(method: str, signature: str = "", *values: str) -> Any:
-    answer = machine.succeed(ask(method, signature, *values), timeout=PATIENCE)
+def call(method: str, signature: str = "", *values: str, helper: str = "Folders") -> Any:
+    answer = machine.succeed(ask(method, signature, *values, helper=helper), timeout=PATIENCE)
     data = json.loads(answer).get("data", []) if answer.strip() else []
     return data[0] if data else None
 
