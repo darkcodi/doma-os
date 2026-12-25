@@ -496,9 +496,11 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
         return;
     };
     while let Some(change) = changes.next().await {
+        // `profile` says that there is one now, or none any more, and then everything may be different.
+        let concerns = |key: &String| key == "profile" || key.starts_with("shortcut");
         let shortcuts = change
             .args()
-            .is_ok_and(|args| args.keys.iter().any(|key| key.starts_with("shortcut")));
+            .is_ok_and(|args| args.keys.iter().any(concerns));
         if news.send(News::ProfileChanged { shortcuts }).is_err() {
             return;
         }
