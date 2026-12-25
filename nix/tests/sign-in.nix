@@ -57,6 +57,8 @@
           wait_for_window("desktop")
           shows("welcome", id="welcome.start-fresh")
           photo("03-welcome")
+          # Older apps get an X server when they ask for one. Nothing in an ordinary session does.
+          machine.fail("pgrep -f Xwayland")
 
       with subtest("Start fresh makes a profile, and Files opens"):
           click("welcome", id="welcome.start-fresh")

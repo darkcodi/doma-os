@@ -138,6 +138,8 @@ in
     enable = true;
     alsa.enable = true;
     pulse.enable = true;
+    # It would listen for the bell of an X server, and so start one in every session.
+    extraConfig.pipewire."10-doma"."context.properties"."module.x11.bell" = false;
   };
   services.upower.enable = true;
   services.udisks2.enable = true;
