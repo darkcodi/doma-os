@@ -389,6 +389,40 @@ fn newer_build(
     }))
 }
 
+/// Whether a profile's lock file holds an official release, and nothing that somebody else has put in its place.
+///
+/// GitHub hands out the commits of every fork under the address of the original. So a lock file can name Doma's own
+/// repository and nixpkgs, and still bring a stranger's code. Only somebody who asks can tell, so this asks the network.
+/// Whoever shows a review does that before calling a build official.
+pub fn is_released(
+    build: &str,
+    lock: &[u8],
+    world: &dyn World,
+    watch: &dyn Watch,
+) -> Result<bool, Error> {
+    if !is_official_build(build) {
+        return Ok(false);
+    }
+    let lock = Lock::parse(lock)?;
+    let release = build_lock(&this_build(build, world, watch)?, world, watch)?;
+    let packages = match lock.unlike(&release).as_deref() {
+        Some([]) => return Ok(true),
+        // An update moves the package set along its channel, and nothing else.
+        Some([one]) if lock.packages().as_ref() == Some(one) => one.clone(),
+        _ => return Ok(false),
+    };
+    let own = release.packages();
+    let channel = own.as_ref().and_then(|own| lock::channel(&own.original));
+    let (Some(own), Some(channel), Some(revision)) = (own, channel, packages.revision()) else {
+        return Ok(false);
+    };
+    // NixOS only ever lists what it has built and tested itself.
+    let Some(listed) = world.earlier(&channel, revision)? else {
+        return Ok(false);
+    };
+    Ok(listed.revision == revision && packages.place() == own.place())
+}
+
 /// Downloads a build and takes over the versions that it was made with.
 fn build_lock(build: &Build, world: &dyn World, watch: &dyn Watch) -> Result<Lock, Error> {
     watch.say("Downloading Doma", None);

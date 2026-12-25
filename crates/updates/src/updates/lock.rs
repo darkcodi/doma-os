@@ -5,11 +5,14 @@
 
 use super::Error;
 use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
 
 /// The name of the only input of a profile.
 const BUILD: &str = "doma";
 /// What a Doma build calls its package set.
 const PACKAGES: &str = "nixpkgs";
+/// More than any lock file needs to say where an input is.
+const STEPS: usize = 200;
 
 fn odd(why: &str) -> Error {
     Error::Refused(format!(
@@ -52,6 +55,21 @@ impl Input {
     /// When the commit was made, in seconds since 1970.
     pub fn time(&self) -> i64 {
         self.locked["lastModified"].as_i64().unwrap_or(0)
+    }
+
+    /// Whether both hold the same files, wherever they come from. Nix compares what it downloads with this hash.
+    fn is_same_content(&self, other: &Input) -> bool {
+        let is_known = self.locked["narHash"].is_string() || self.locked["type"] == "path";
+        is_known
+            && ["narHash", "dir", "path"].map(|key| &self.locked[key])
+                == ["narHash", "dir", "path"].map(|key| &other.locked[key])
+    }
+
+    /// Where it comes from, apart from the version.
+    pub(super) fn place(&self) -> Map<String, Value> {
+        let mut place = self.locked.as_object().cloned().unwrap_or_default();
+        place.retain(|key, _| !["rev", "narHash", "lastModified"].contains(&key.as_str()));
+        place
     }
 
     pub fn is_at(&self, revision: &str) -> bool {
@@ -154,30 +172,73 @@ impl Lock {
         })
     }
 
-    /// Follows a path of input names from the root to a node.
-    fn follow(&self, path: &[&str], steps: usize) -> Option<&str> {
+    /// Follows a path of input names from the root to a node, in at most `steps`. A stranger's lock file can lead in circles.
+    fn follow(&self, path: &[&str], steps: &mut usize) -> Option<&str> {
         let mut at = self.root.as_str();
         for name in path {
-            at = match self.node(at)?.get("inputs")?.get(name)? {
-                Value::String(node) => node,
-                Value::Array(path) if steps > 0 => {
-                    let path: Option<Vec<&str>> = path.iter().map(Value::as_str).collect();
-                    self.follow(&path?, steps - 1)?
-                }
-                _ => return None,
-            };
+            at = self.step(at, name, steps)?;
         }
         Some(at)
     }
 
+    /// The node that is an input of another one. An input can say that it is the same as one elsewhere.
+    fn step(&self, node: &str, input: &str, steps: &mut usize) -> Option<&str> {
+        *steps = steps.checked_sub(1)?;
+        match self.node(node)?.get("inputs")?.get(input)? {
+            Value::String(node) => Some(node),
+            Value::Array(path) => {
+                let path: Option<Vec<&str>> = path.iter().map(Value::as_str).collect();
+                self.follow(&path?, steps)
+            }
+            _ => None,
+        }
+    }
+
     /// The Doma build.
     pub fn build(&self) -> Option<Input> {
-        self.input(self.follow(&[BUILD], 8)?)
+        self.input(self.follow(&[BUILD], &mut STEPS.clone())?)
     }
 
     /// The package set that the Doma build uses, and with it all apps.
     pub fn packages(&self) -> Option<Input> {
-        self.input(self.follow(&[BUILD, PACKAGES], 8)?)
+        self.input(self.follow(&[BUILD, PACKAGES], &mut STEPS.clone())?)
+    }
+
+    /// The inputs that have another content here than in `other`. `None` if the two aren't made of the same inputs.
+    pub(super) fn unlike(&self, other: &Lock) -> Option<Vec<Input>> {
+        let names = |lock: &Lock, node: &str| -> BTreeSet<String> {
+            let inputs = lock.node(node).and_then(|node| node.get("inputs"));
+            let inputs = inputs.and_then(Value::as_object);
+            inputs.into_iter().flat_map(Map::keys).cloned().collect()
+        };
+        let mut unlike = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut open = vec![(self.root.clone(), other.root.clone())];
+        while let Some((here, there)) = open.pop() {
+            let inputs = names(self, &here);
+            if inputs != names(other, &there) {
+                return None;
+            }
+            for name in &inputs {
+                let pair = (
+                    self.step(&here, name, &mut STEPS.clone())?.to_owned(),
+                    other.step(&there, name, &mut STEPS.clone())?.to_owned(),
+                );
+                // An input that was switched off leads back to the root.
+                match (pair.0 == self.root, pair.1 == other.root) {
+                    (true, true) => continue,
+                    (false, false) if seen.insert(pair.clone()) => {}
+                    (false, false) => continue,
+                    _ => return None,
+                }
+                let (own, theirs) = (self.input(&pair.0)?, other.input(&pair.1)?);
+                if !own.is_same_content(&theirs) {
+                    unlike.push(own);
+                }
+                open.push(pair);
+            }
+        }
+        Some(unlike)
     }
 
     /// Pins an input to something else. What it asks for stays.
@@ -382,5 +443,15 @@ mod tests {
         };
         assert!(input.is_at("a70507a5bf7d2cf17e49402ec3da4471a4d2867d"));
         assert!(!input.is_at("b70507a5bf7d2cf17e49402ec3da4471a4d2867d"));
+    }
+
+    #[test]
+    fn a_lock_that_leads_in_circles_ends() {
+        let long: Vec<&str> = std::iter::repeat_n("doma", 500).collect();
+        let lock = json!({
+            "nodes": {"root": {"inputs": {"doma": long}}},
+            "root": "root", "version": 7,
+        });
+        assert!(Lock::parse(lock.to_string().as_bytes()).is_err());
     }
 }

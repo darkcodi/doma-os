@@ -16,7 +16,7 @@ use doma_updates::catalog::{Catalog, FILE};
 use doma_updates::updates::trial::{Bench, link, note, try_out};
 use doma_updates::updates::world::{Pinned, Release};
 use doma_updates::updates::{
-    Error, Found, Inside, Lock, Now, Places, Quiet, Watch, World, is_due, look, settle,
+    Error, Found, Inside, Lock, Now, Places, Quiet, Watch, World, is_due, is_released, look, settle,
 };
 use jiff::Timestamp;
 use serde_json::{Value, json};
@@ -744,6 +744,49 @@ fn once_a_day_is_enough() {
     );
 }
 
+#[test]
+fn a_release_holds_nothing_from_a_stranger() {
+    let world = Recorded::new();
+    let ask = |lock: &[u8]| is_released("1.0", lock, &world, &Quiet).unwrap();
+    // A lock file whose input `node` is pinned to something else, as GitHub would serve it from a fork.
+    let with = |node: &str, revision: &str| {
+        let mut lock: Value = serde_json::from_slice(&lock()).unwrap();
+        lock["nodes"][node]["locked"]["rev"] = json!(revision);
+        lock["nodes"][node]["locked"]["narHash"] = json!(HASH.replace('8', "9"));
+        lock
+    };
+    let bytes = |lock: &Value| lock.to_string().into_bytes();
+    assert!(ask(&lock()));
+    assert_eq!(world.times("earlier"), 0, "it is all from the release");
+    assert!(
+        ask(&bytes(&with("nixpkgs", OLD))),
+        "NixOS has published this one"
+    );
+    for (node, revision) in [("doma", FORK), ("disko", FORK), ("nixpkgs", FORK)] {
+        assert!(!ask(&bytes(&with(node, revision))), "{node}");
+    }
+    // The same commit in somebody else's repository, and another part of the same files.
+    let mut elsewhere = with("nixpkgs", OLD);
+    elsewhere["nodes"]["nixpkgs"]["locked"]["owner"] = json!("mallory");
+    assert!(!ask(&bytes(&elsewhere)));
+    let mut inside: Value = serde_json::from_slice(&lock()).unwrap();
+    inside["nodes"]["doma"]["locked"]["dir"] = json!("tests/other");
+    assert!(!ask(&bytes(&inside)));
+    // One more input than the release has.
+    let mut more: Value = serde_json::from_slice(&lock()).unwrap();
+    more["nodes"]["extra"] = more["nodes"]["disko"].clone();
+    more["nodes"]["doma"]["inputs"]["extra"] = json!("extra");
+    assert!(!ask(&bytes(&more)));
+    // A release that was never made, a fork that says what it is, and no way to ask.
+    assert!(is_released("7.0", &lock(), &world, &Quiet).is_err());
+    let fork = "github:mallory/doma-os/main";
+    assert!(!is_released(fork, &lock(), &world, &Quiet).unwrap());
+    let mut silent = Recorded::new();
+    silent.silent = vec!["branches"];
+    let answer = is_released("1.0", &lock(), &silent, &Quiet);
+    assert!(matches!(answer, Err(Error::Offline(_))));
+}
+
 // Trying the new versions out, with a stand-in for Nix.
 
 /// A Nix that writes down what it is asked, and a store with a finished system in it.
@@ -772,6 +815,11 @@ impl Workshop {
             script(&system.join("sw/bin/firefox"), programs[0]);
             script(&system.join("sw/bin/nvim"), programs[1]);
         }
+        // Only the test with a real service manager has one.
+        let (systemd, units) = match std::env::var_os("DOMA_TEST_SYSTEMD") {
+            Some(systemd) => (systemd.into(), Units::User),
+            None => (at("bin"), Units::None),
+        };
         let store_text = store.display();
         script(
             &at("bin/nix"),
@@ -792,8 +840,8 @@ esac"#,
         let nix = Nix::new(NixPlaces {
             store,
             nix: at("bin"),
-            systemd: at("bin"),
-            units: Units::None,
+            systemd,
+            units,
             ..NixPlaces::default()
         });
         let machine = Machine {
