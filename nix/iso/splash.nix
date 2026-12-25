@@ -1,5 +1,5 @@
 # The picture behind the two choices.
-{ pkgs, size }:
+{ pkgs }:
 pkgs.runCommand "doma-splash.png"
   {
     nativeBuildInputs = [
@@ -9,7 +9,7 @@ pkgs.runCommand "doma-splash.png"
   }
   ''
     rsvg-convert --width 1920 ${../../crates/look/assets/wallpapers/default.svg} --output wallpaper.png
-    # Text lies on top of it, and the boot menu reads no picture with transparent parts.
-    magick wallpaper.png -resize ${size}^ -gravity center -extent ${size} -fill black -colorize 45% \
+    # The boot menu writes black text on top of it. It reads no picture with transparent parts.
+    magick wallpaper.png -resize 1920x1080^ -gravity center -extent 1920x1080 -fill white -colorize 60% \
       -alpha off -strip PNG24:$out
   ''

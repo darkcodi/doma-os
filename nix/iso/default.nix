@@ -114,20 +114,14 @@ in
       appendToMenuLabel = "";
       makeEfiBootable = true;
       makeUsbBootable = true;
-      makeBiosBootable = pkgs.stdenv.hostPlatform.isx86;
+      # The boot menu of an installed computer needs UEFI, so a computer without it couldn't start Doma afterwards.
+      makeBiosBootable = false;
       # The tools for disko are small. A lightweight image can partition a disk before it has downloaded anything.
       storeContents = disko ++ lib.optionals (!cfg.lightweight) needed;
       # Highest compression that still reads as fast as any other.
       squashfsCompression = lib.mkDefault "zstd -Xcompression-level 19";
       grubTheme = null;
-      efiSplashImage = import ./splash.nix {
-        inherit pkgs;
-        size = "1920x1080";
-      };
-      splashImage = import ./splash.nix {
-        inherit pkgs;
-        size = "640x480";
-      };
+      efiSplashImage = import ./splash.nix { inherit pkgs; };
     };
     image.baseName = lib.mkForce "doma";
 
