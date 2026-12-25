@@ -46,9 +46,9 @@ impl History {
         if let Some((title, enabled)) = &shown.visit {
             parts.push(parts::visit_bar("history", title, *enabled));
         }
-        parts.push(steps(&shown, cx));
+        parts.push(steps(&shown));
         parts.push(self.list(&shown, cx));
-        parts.push(about(&shown, cx));
+        parts.push(about(&shown));
         column(parts)
     }
 
@@ -82,7 +82,7 @@ impl History {
     }
 }
 
-fn steps(shown: &Shown, cx: &ViewCx) -> View {
+fn steps(shown: &Shown) -> View {
     let mut line = vec![
         button("history.back", "Back").enabled(shown.can_go_back),
         button("history.forward", "Forward").enabled(shown.can_go_forward),
@@ -93,12 +93,11 @@ fn steps(shown: &Shown, cx: &ViewCx) -> View {
             .grow(),
     ];
     if let Some(percent) = shown.percent.filter(|_| shown.going) {
-        line.push(parts::progress(
+        line.push(parts::how_far(
             "history.progress",
             "Going there",
             percent,
             110.0,
-            cx.look(),
         ));
     }
     if shown.can_stop {
@@ -195,7 +194,7 @@ impl Control for Rail {
 }
 
 /// What is known about the version that is picked, and the way there.
-fn about(shown: &Shown, cx: &ViewCx) -> View {
+fn about(shown: &Shown) -> View {
     let mut words = Vec::new();
     words.extend(shown.changed.iter().map(|text| paragraph(text.as_str())));
     if shown.more > 0 {
@@ -230,15 +229,12 @@ fn about(shown: &Shown, cx: &ViewCx) -> View {
         .align(Align::Baseline)
         .rigid(),
         scroll_if_needed(shown, column(words)),
-        parts::buttons_at_the_end(
-            vec![
-                button("history.show-diff", "Show diff").enabled(shown.can_show_diff),
-                button("history.go", "Go to this version")
-                    .enabled(shown.can_go)
-                    .on_return(),
-            ],
-            cx.look(),
-        ),
+        buttons([
+            button("history.show-diff", "Show diff").enabled(shown.can_show_diff),
+            button("history.go", "Go to this version")
+                .enabled(shown.can_go)
+                .on_return(),
+        ]),
     ])
     .gap(3.0)
     .paddings(12.0, 12.0, 11.0, 12.0)
@@ -269,7 +265,7 @@ impl App for History {
             Window::Alert => self
                 .timeline
                 .alert()
-                .map(|alert| parts::alert_window(alert, look)),
+                .map(|alert| WindowSpec::alert("alert", alert.title.as_str(), "main")),
         };
         self.timeline
             .windows()
@@ -281,13 +277,11 @@ impl App for History {
     fn view(&self, window: &str, cx: &ViewCx) -> View {
         match window {
             "diff" => match self.timeline.diff_shown(cx.now()) {
-                Some(diff) => {
-                    parts::diff_view("diff.lines", &diff.files, &diff.empty, &diff.footer, cx)
-                }
+                Some(diff) => parts::diff_window(&diff.diff, &diff.empty, &diff.footer),
                 None => View::new(),
             },
             "alert" => match self.timeline.alert() {
-                Some(alert) => parts::alert_view(alert, cx.look()),
+                Some(alert) => parts::alert_view(alert),
                 None => View::new(),
             },
             _ => self.main_view(cx),
@@ -340,7 +334,7 @@ impl App for History {
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         if let Msg::Heard(heard) = message {
             let before = self.timeline.picked_at();
-            let asks = self.timeline.hear(heard);
+            let asks = self.timeline.hear(*heard);
             desk::carry_out(asks, &self.link, cx);
             let after = self.timeline.picked_at();
             if let Some(at) = after.filter(|_| before != after) {

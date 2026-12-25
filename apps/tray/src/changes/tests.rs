@@ -144,6 +144,33 @@ fn times_are_true_at_rest_and_nothing_keeps_waking_up() {
     );
 }
 
+#[test]
+fn coming_back_after_a_while_looks_again() {
+    let (mut bench, mut changes) = open(World::new());
+    act(&mut bench, &mut changes, Action::Seen);
+    assert_eq!(
+        count_of(&bench, |call| *call == Call::Look),
+        1,
+        "it has looked just now"
+    );
+    bench.world.now = bench
+        .world
+        .now
+        .saturating_add(jiff::SignedDuration::from_mins(11));
+    bench.world.news();
+    act(&mut bench, &mut changes, Action::Seen);
+    assert_eq!(count_of(&bench, |call| *call == Call::Look), 2);
+    assert_eq!(
+        shown(&bench, &changes).new.text,
+        "2 versions, pushed yesterday"
+    );
+    assert_eq!(
+        changes.windows(),
+        [Window::Main],
+        "nobody asked to see them"
+    );
+}
+
 // Not committed.
 
 #[test]
@@ -335,7 +362,7 @@ fn several_changes_have_one_button() {
     let (bench, changes) = open(world);
     let waiting = shown(&bench, &changes).waiting;
     let buttons: Vec<usize> = waiting.iter().map(|row| row.buttons.len()).collect();
-    assert_eq!(buttons, [0, 1]);
+    assert_eq!(buttons, [1, 0], "where it shows, however long the list is");
     assert_eq!(waiting[1].name, "GIMP");
 }
 
@@ -362,13 +389,20 @@ fn a_failed_build_says_why_and_offers_retry_and_undo() {
     let labels: Vec<&str> = row.buttons.iter().map(|button| button.label).collect();
     assert_eq!(labels, ["Show details", "Undo", "Retry"]);
     act(&mut bench, &mut changes, row.buttons[0].action.clone());
-    assert_eq!(
-        shown(&bench, &changes).waiting[0].log.as_deref(),
-        Some("error: no space left")
+    let details = (
+        "Blender installed on desktop".to_owned(),
+        "error: no space left".to_owned(),
     );
+    assert_eq!(changes.details_shown(), Some(details));
+    assert_eq!(changes.windows(), [Window::Main, Window::Details]);
 
     act(&mut bench, &mut changes, Action::Build);
     assert_eq!(shown(&bench, &changes).waiting[0].state, "Built.");
+    assert_eq!(
+        changes.windows(),
+        [Window::Main],
+        "the old failure is no news any more"
+    );
 }
 
 #[test]
@@ -771,14 +805,16 @@ fn the_diff_shows_what_would_be_committed() {
     act(&mut bench, &mut changes, Action::ShowDiff);
     let diff = changes.diff_shown().expect("open");
     assert_eq!(diff.footer, "3 changes since “Warmer evenings”");
-    let paths: Vec<&str> = diff.files.iter().map(|file| file.path.as_str()).collect();
-    assert_eq!(paths, ["doma.toml", "hosts/desktop/doma.toml"]);
+    assert_eq!(
+        diff::names(&diff.diff),
+        ["doma.toml", "hosts/desktop/doma.toml"]
+    );
 
     let blender = shown(&bench, &changes).changes[0].id.clone();
     act(&mut bench, &mut changes, Action::Tick(blender));
     let diff = changes.diff_shown().expect("open");
     assert_eq!(
-        (diff.footer.as_str(), diff.files.len()),
+        (diff.footer.as_str(), diff::names(&diff.diff).len()),
         ("2 of 3 changes since “Warmer evenings”", 1)
     );
 
@@ -830,6 +866,25 @@ fn it_survives_a_service_that_vanishes() {
     let now = shown(&bench, &changes);
     assert_eq!(now.notice, None);
     assert!(now.can_commit);
+}
+
+#[test]
+fn a_helper_that_is_missing_isnt_the_service() {
+    let (mut bench, mut changes) = open(World::studio());
+    let missing = "The part of Doma that switches versions isn't running.";
+    let refused = Failure::new(crate::service::code_named("unavailable"), missing);
+    bench
+        .world
+        .refuse
+        .push((Call::Activate(String::new()), refused));
+    act(&mut bench, &mut changes, Action::Activate);
+    assert_eq!(
+        changes.alert().map(|alert| alert.text.as_str()),
+        Some(missing)
+    );
+    let shown = shown(&bench, &changes);
+    assert_eq!(shown.notice, None);
+    assert!(shown.new.enabled, "everything else still works");
 }
 
 #[test]

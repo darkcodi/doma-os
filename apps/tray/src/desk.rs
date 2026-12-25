@@ -7,7 +7,7 @@ use doma_toolkit::Cx;
 /// What comes back to an app.
 #[derive(Debug)]
 pub enum Msg {
-    Heard(Heard),
+    Heard(Box<Heard>),
     /// The time of an [`Ask::Tick`] has passed.
     Tick,
 }
@@ -16,7 +16,7 @@ pub enum Msg {
 pub fn connect(bus: Option<String>, cx: &mut Cx<Msg>) -> Link {
     let sender = cx.sender();
     Link::on(bus, move |signal| {
-        sender.send(Msg::Heard(Heard::Signal(signal)))
+        sender.send(Msg::Heard(Box::new(Heard::Signal(signal))))
     })
 }
 
@@ -26,7 +26,9 @@ pub fn carry_out(asks: Vec<Ask>, link: &Link, cx: &mut Cx<Msg>) {
         match ask {
             Ask::Call(ticket, call) => {
                 let link = link.clone();
-                cx.spawn(async move { Msg::Heard(Heard::Answer(ticket, link.ask(call).await)) });
+                cx.spawn(async move {
+                    Msg::Heard(Box::new(Heard::Answer(ticket, link.ask(call).await)))
+                });
             }
             Ask::Tick(after) => cx.after(after, Msg::Tick),
         }

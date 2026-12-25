@@ -1,140 +1,81 @@
-//! A unified diff, taken apart into lines to show.
+//! A unified diff, before it is shown.
 
-/// One file in a diff.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct File {
-    /// `doma.toml`
-    pub path: String,
-    pub change: Change,
-    pub lines: Vec<Line>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Change {
-    #[default]
-    Edited,
-    New,
-    Gone,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Line {
-    pub kind: Kind,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Same,
-    Added,
-    Removed,
-    /// Lines that are left out, or a file that isn't text.
-    Note,
-}
+use crate::words::{plain, short};
 
 /// Lines longer than this are cut. Nobody reads them, and laying them out would take long.
 const LONGEST: usize = 2000;
 
-impl File {
-    fn note(&mut self, text: &str) {
-        let line = Line {
-            kind: Kind::Note,
-            text: text.into(),
-        };
-        if self.lines.last() != Some(&line) {
-            self.lines.push(line);
-        }
-    }
-
-    /// What stands above the lines: `hosts/desktop/doma.toml   (new file)`
-    pub fn header(&self) -> String {
-        let is = match self.change {
-            Change::Edited => "",
-            Change::New => "   (new file)",
-            Change::Gone => "   (removed)",
-        };
-        format!("{}{is}", self.path)
-    }
-}
-
-/// Reads what `git diff` writes. Anything else gives no files.
-pub fn files(diff: &str) -> Vec<File> {
-    let mut files: Vec<File> = Vec::new();
+/// The same diff without what nobody can read: the lines of encrypted files, the numbers that only programs need, and
+/// names in Git's own spelling. Anything that isn't a diff gives nothing.
+pub fn readable(diff: &str) -> String {
+    let mut shown = String::new();
+    let mut add = |line: &str| {
+        shown += line;
+        shown.push('\n');
+    };
     // How many lines the present part still has on both sides. Only these numbers tell a removed line that begins with
     // `-- ` from the header of the next file.
-    let (mut old, mut new) = (0, 0);
-    let mut parts = 0;
+    let (mut old, mut new) = (0_usize, 0_usize);
+    let mut file = None;
     for line in diff.lines() {
-        if let Some(names) = line
-            .strip_prefix("diff --git ")
-            .filter(|_| (old, new) == (0, 0))
+        if (old, new) == (0, 0)
+            && let Some(names) = line.strip_prefix("diff --git ")
         {
-            files.push(File {
-                path: name_in(names),
-                ..File::default()
-            });
-            parts = 0;
+            let name = name_in(names);
+            let secret = is_secret(&name);
+            add(&format!(
+                "diff --git a/{name} b/{name}{}",
+                if secret { "   (encrypted)" } else { "" }
+            ));
+            file = Some(secret);
             continue;
         }
-        let Some(file) = files.last_mut() else {
+        let Some(secret) = file else {
             continue;
         };
         if (old, new) != (0, 0) {
-            let (kind, text) = match line.split_at_checked(1) {
-                Some(("+", text)) => (Kind::Added, text),
-                Some(("-", text)) => (Kind::Removed, text),
-                Some((" ", text)) => (Kind::Same, text),
-                // Git leaves the space out of an empty line if asked to.
-                None => (Kind::Same, ""),
-                // `\ No newline at end of file`
-                Some(_) => continue,
-            };
-            if kind != Kind::Added {
-                old = usize::saturating_sub(old, 1);
+            // `\ No newline at end of file` counts on neither side.
+            if !line.starts_with(['+', '\\']) {
+                old = old.saturating_sub(1);
             }
-            if kind != Kind::Removed {
-                new = usize::saturating_sub(new, 1);
+            if !line.starts_with(['-', '\\']) {
+                new = new.saturating_sub(1);
             }
-            file.lines.push(Line {
-                kind,
-                text: crate::words::short(&text.replace('\t', "    "), LONGEST),
-            });
-            continue;
-        }
-        if let Some(part) = line.strip_prefix("@@ -") {
+            if !secret {
+                add(&short(line, LONGEST));
+            }
+        } else if let Some(part) = line.strip_prefix("@@ -") {
             (old, new) = numbers(part);
-            if parts > 0 {
-                file.note("...");
+            if !secret {
+                add(line);
             }
-            parts += 1;
-        } else if line.starts_with("new file mode") {
-            file.change = Change::New;
-        } else if line.starts_with("deleted file mode") {
-            file.change = Change::Gone;
-        } else if let Some(name) = line
-            .strip_prefix("+++ ")
-            .or_else(|| line.strip_prefix("--- "))
+        } else if ["new file", "deleted file", "Binary files"]
+            .iter()
+            .any(|start| line.starts_with(start))
         {
-            if name != "/dev/null" {
-                file.path = strip_side(&unquoted(name.trim_end_matches('\t')));
-            }
-        } else if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
-            file.note("Not a text");
+            add(line);
         }
     }
-    for file in &mut files {
-        if file.path.starts_with("secrets/") && file.path.ends_with(".age") {
-            // It is encrypted, so its lines say nothing.
-            file.lines.clear();
-            file.note("Encrypted");
-        } else if file.lines.is_empty() {
-            file.note(match file.change {
-                Change::Edited => "The same content",
-                Change::New | Change::Gone => "Empty",
-            });
-        }
-    }
+    shown
+}
+
+/// The names of the files in it.
+pub fn names(diff: &str) -> Vec<&str> {
+    let files = diff
+        .lines()
+        .filter_map(|line| line.strip_prefix("diff --git "));
     files
+        .filter_map(|names| names.split_once(" b/").map(|(_, name)| name))
+        .collect()
+}
+
+/// `secrets/wifi.age`, or the same for a single computer. Its lines change completely each time and say nothing.
+fn is_secret(name: &str) -> bool {
+    let own = name
+        .strip_prefix("hosts/")
+        .and_then(|name| name.split_once('/'));
+    let name = own.map_or(name, |(_, name)| name);
+    name.starts_with("secrets/") && name.ends_with(".age")
 }
 
 /// `12,3 +14,5 @@` has 3 old and 5 new lines. A missing number is a 1.
@@ -148,18 +89,20 @@ fn numbers(part: &str) -> (usize, usize) {
 
 /// The name in `a/doma.toml b/doma.toml`. The sides have the same name, unless a file was renamed.
 fn name_in(names: &str) -> String {
+    let own = |name: &str| {
+        let name = name
+            .strip_prefix("a/")
+            .or_else(|| name.strip_prefix("b/"))
+            .unwrap_or(name);
+        plain(name)
+    };
     if names.ends_with('"') {
         let second = names.rfind(" \"").map_or(names, |at| &names[at + 1..]);
-        return strip_side(&unquoted(second));
+        return own(&unquoted(second));
     }
     let half = names.len() / 2;
     let second = names.get(half + 1..).filter(|name| name.starts_with("b/"));
-    strip_side(second.unwrap_or_else(|| names.rsplit(' ').next().unwrap_or(names)))
-}
-
-fn strip_side(name: &str) -> String {
-    let own = name.strip_prefix("a/").or_else(|| name.strip_prefix("b/"));
-    crate::words::plain(own.unwrap_or(name))
+    own(second.unwrap_or_else(|| names.rsplit(' ').next().unwrap_or(names)))
 }
 
 /// Git writes a name with unusual letters as `"b/gr\303\274n.toml"`.
@@ -207,15 +150,11 @@ diff --git a/doma.toml b/doma.toml
 index 1111111..2222222 100644
 --- a/doma.toml
 +++ b/doma.toml
-@@ -3,7 +3,7 @@ name = "Animation studio"
+@@ -3,3 +3,3 @@ name = "Animation studio"
  build = "1.0"
- 
- [appearance]
 -wallpaper = { file = "assets/default.jpg", fit = "fill" }
 +wallpaper = { file = "assets/harbor.jpg", fit = "fill" }
  
- [software]
- apps = [
 @@ -20 +20,2 @@ folders = [
 -old
 +new
@@ -224,66 +163,45 @@ index 1111111..2222222 100644
 "#;
 
     #[test]
-    fn a_diff_is_taken_apart() {
-        let files = files(STUDIO);
-        assert_eq!(files.len(), 2);
-        assert_eq!(files[0].header(), "assets/harbor.jpg   (new file)");
-        assert_eq!(
-            files[0].lines,
-            [Line {
-                kind: Kind::Note,
-                text: "Not a text".into()
-            }]
-        );
-        assert_eq!(files[1].header(), "doma.toml");
-        let kinds: Vec<Kind> = files[1].lines.iter().map(|line| line.kind).collect();
-        use Kind::*;
-        let first = [Same, Same, Same, Removed, Added, Same, Same, Same];
-        assert_eq!(kinds[..8], first);
-        assert_eq!(
-            kinds[8..],
-            [Note, Removed, Added, Added],
-            "dots between two parts"
-        );
-        assert_eq!(files[1].lines[0].text, "build = \"1.0\"");
+    fn a_diff_keeps_what_people_read() {
+        let shown = readable(STUDIO);
+        assert_eq!(names(&shown), ["assets/harbor.jpg", "doma.toml"]);
+        assert!(shown.contains("\n+newer\n"));
+        assert!(!shown.contains("index ") && !shown.contains("\n--- a/"));
     }
 
     #[test]
     fn lines_that_look_like_headers_are_still_lines() {
-        let diff = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n--- old\n-diff --git a/x b/x\n+++ new\n+@@ -1 +1 @@\n";
-        let files = files(diff);
-        assert_eq!(files.len(), 1);
-        let texts: Vec<&str> = files[0]
-            .lines
-            .iter()
-            .map(|line| line.text.as_str())
-            .collect();
-        assert_eq!(
-            texts,
-            ["-- old", "diff --git a/x b/x", "++ new", "@@ -1 +1 @@"]
-        );
+        let part = "@@ -1,2 +1,2 @@\n--- old\n-diff --git a/x b/x\n+++ new\n+@@ -1 +1 @@\n";
+        let diff = format!("diff --git a/a b/a\n--- a/a\n+++ b/a\n{part}");
+        assert_eq!(readable(&diff), format!("diff --git a/a b/a\n{part}"));
     }
 
     #[test]
     fn secrets_are_named_but_not_shown() {
-        let diff = "diff --git a/secrets/wifi.age b/secrets/wifi.age\nindex 1..2 100644\n--- a/secrets/wifi.age\n+++ b/secrets/wifi.age\n@@ -1 +1 @@\n-aaa\n+bbb\n";
-        let files = files(diff);
-        assert_eq!(files[0].path, "secrets/wifi.age");
-        assert_eq!(
-            files[0].lines,
-            [Line {
-                kind: Kind::Note,
-                text: "Encrypted".into()
-            }]
-        );
+        for name in [
+            "secrets/wifi.age",
+            "hosts/desktop/secrets/home/.aws/credentials.age",
+        ] {
+            let diff = format!(
+                "diff --git a/{name} b/{name}\nindex 1..2 100644\n--- a/{name}\n+++ b/{name}\n@@ -1 +1 @@\n-aaa\n+bbb\n"
+            );
+            assert_eq!(
+                readable(&diff),
+                format!("diff --git a/{name} b/{name}   (encrypted)\n")
+            );
+        }
+        assert!(!is_secret("home/secrets/notes.age") && !is_secret("secrets/keys.toml"));
     }
 
     #[test]
     fn unusual_names_are_readable() {
         let diff = "diff --git \"a/home/gr\\303\\274n \\\"x\\\".txt\" \"b/home/gr\\303\\274n \\\"x\\\".txt\"\nold mode 100644\nnew mode 100755\n";
-        assert_eq!(files(diff)[0].path, "home/grün \"x\".txt");
-        assert_eq!(files("diff --git a/a b.txt b/a b.txt\n")[0].path, "a b.txt");
-        assert_eq!(files("diff --git a/gone b/gone\ndeleted file mode 100644\n--- a/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n")[0].header(), "gone   (removed)");
+        assert_eq!(names(&readable(diff)), ["home/grün \"x\".txt"]);
+        assert_eq!(
+            names(&readable("diff --git a/a b.txt b/a b.txt\n")),
+            ["a b.txt"]
+        );
     }
 
     #[test]
@@ -296,8 +214,8 @@ index 1111111..2222222 100644
             "diff --git é",
             "diff --git a/a b/a\n@@ -x,y +z @@\n+a",
         ] {
-            files(text);
+            readable(text);
         }
-        assert!(files("hello\n+x").is_empty());
+        assert_eq!(readable("hello\n+x"), "");
     }
 }

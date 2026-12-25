@@ -98,7 +98,7 @@ pub struct Shown {
 /// Everything in the window **Diff**.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DiffShown {
-    pub files: Vec<diff::File>,
+    pub diff: String,
     pub empty: String,
     pub footer: String,
 }
@@ -126,7 +126,7 @@ struct Facts {
 #[derive(Debug)]
 struct Diff {
     version: String,
-    files: Option<Result<Vec<diff::File>, String>>,
+    text: Option<Result<String, String>>,
 }
 
 #[derive(Debug, Default)]
@@ -407,7 +407,7 @@ impl Timeline {
     fn open_diff(&mut self, version: String, asks: &mut Vec<Ask>) {
         self.diff = Some(Diff {
             version: version.clone(),
-            files: None,
+            text: None,
         });
         asks.push(self.service.call(Call::DiffOf(version)));
     }
@@ -485,8 +485,8 @@ impl Timeline {
             }
             (Call::DiffOf(id), result) => {
                 if let Some(diff) = self.diff.as_mut().filter(|diff| diff.version == id) {
-                    diff.files = match result {
-                        Ok(Reply::Text(text)) => Some(Ok(diff::files(&text))),
+                    diff.text = match result {
+                        Ok(Reply::Text(text)) => Some(Ok(diff::readable(&text))),
                         Ok(_) => None,
                         Err(failure) => Some(Err(failure.text)),
                     };
@@ -723,16 +723,16 @@ impl Timeline {
                 day_and_time(&version.time, now)
             )
         });
-        let (files, empty) = match &diff.files {
-            None => (Vec::new(), String::new()),
-            Some(Ok(files)) => (
-                files.clone(),
+        let (text, empty) = match &diff.text {
+            None => (String::new(), String::new()),
+            Some(Ok(text)) => (
+                text.clone(),
                 "This version changed nothing in your profile.".into(),
             ),
-            Some(Err(trouble)) => (Vec::new(), trouble.clone()),
+            Some(Err(trouble)) => (String::new(), trouble.clone()),
         };
         Some(DiffShown {
-            files,
+            diff: text,
             empty,
             footer: footer.unwrap_or_default(),
         })

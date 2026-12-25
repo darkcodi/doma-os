@@ -63,9 +63,7 @@ impl Prompt {
             return Err(Error::Denied("Nobody signed this question.".into()));
         };
         // Any program could ask here, and a question would look as if it came from Doma.
-        let service = bus
-            .get_name_owner(PROFILE.bus.try_into().map_err(zbus::Error::from)?)
-            .await;
+        let service = bus.get_name_owner(PROFILE.bus.try_into()?).await;
         if service
             .ok()
             .is_none_or(|owner| owner.as_str() != sender.as_str())

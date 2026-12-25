@@ -191,7 +191,7 @@ fn the_diff_has_a_window_of_its_own() {
     app.wait();
     assert_eq!(windows(&app), ["main", "diff"]);
     assert_eq!(
-        app.node("diff.lines.footer").name,
+        app.node("diff.footer").name,
         "“Firefox and printing”, Monday 18:40"
     );
     picture(&mut app, "history-diff");

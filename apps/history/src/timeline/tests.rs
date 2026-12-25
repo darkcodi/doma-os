@@ -345,7 +345,7 @@ fn the_diff_belongs_to_the_version_and_stays_open() {
     act(&mut bench, &mut app, Action::Select(3));
     let diff = app.0.diff_shown(&noon()).expect("open");
     assert_eq!(diff.footer, "“Firefox and printing”, Monday 18:40");
-    assert_eq!(diff.files[0].path, "doma.toml");
+    assert_eq!(doma_tray::diff::names(&diff.diff), ["doma.toml"]);
     act(&mut bench, &mut app, Action::Close(Window::Diff));
     assert_eq!(app.0.windows(), [Window::Main]);
 }

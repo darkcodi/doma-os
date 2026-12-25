@@ -16,6 +16,7 @@ fake = ["dep:tempfile"]
 
 [dependencies]
 doma-bus.workspace = true
+doma-look.workspace = true
 doma-profile.workspace = true
 doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false }
@@ -28,4 +29,5 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+doma-screens = { workspace = true, default-features = false }
 tempfile.workspace = true

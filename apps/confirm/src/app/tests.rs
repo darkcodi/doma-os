@@ -178,7 +178,7 @@ fn a_long_list_scrolls_and_leaves_the_buttons_in_sight() {
     );
     shows(&mut app);
     app.pass(LOOK_FIRST);
-    let (_, height) = app.size_of(&app.active_window().to_owned());
+    let (_, height) = app.size_of(app.active_window());
     assert!(height < 400.0, "{height}");
     assert_eq!(
         app.node("confirm.changes").children[0].name,

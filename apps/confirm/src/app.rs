@@ -94,36 +94,19 @@ impl Confirm {
     }
 
     fn question(&self, shown: &Shown, cx: &ViewCx) -> View {
-        let look = cx.look();
         let mut words = vec![paragraph(shown.text.as_str()).id("confirm.text").strong()];
         if !shown.changes.is_empty() {
-            let count = shown.changes.len();
-            let rows = List::new("confirm.changes", count)
-                .name("What would change")
-                .show(cx, |at| {
-                    let change = &shown.changes[at];
-                    let words = text(change.text.as_str()).grow();
-                    row([if change.sensitive {
-                        words.strong()
-                    } else {
-                        words
-                    }])
-                    .paddings(
-                        0.0,
-                        look.size.list.item_padding,
-                        0.0,
-                        look.size.list.item_padding,
-                    )
-                    .name(change.text.as_str())
-                    .profile_key(change.key.as_str())
-                });
-            let height = count.min(ROWS) as f32 * look.size.row + 2.0;
-            words.push(
-                rows.surface(Part::Sunk)
-                    .height(height)
-                    .margins(3.0, 1.0, 3.0, 1.0)
-                    .rigid(),
-            );
+            let items: Vec<parts::Item> = shown
+                .changes
+                .iter()
+                .map(|change| parts::Item {
+                    text: change.text.clone(),
+                    key: change.key.clone(),
+                    strong: change.sensitive,
+                })
+                .collect();
+            let list = parts::lines("confirm.changes", "What would change", &items, ROWS, cx);
+            words.push(list.margins(3.0, 1.0, 3.0, 1.0));
         }
         words.push(label("confirm.program", shown.program.as_str()).cut_middle());
         words.push(paragraph(shown.more).soft());
@@ -141,8 +124,7 @@ impl Confirm {
                 .on_escape()
                 .first_focus(),
         ];
-        parts::question("question", column(words).gap(7.0), buttons, look)
-            .min_height(look.size.alert.height - parts::frame(look))
+        dialog("question", [column(words).gap(7.0)], buttons)
     }
 }
 

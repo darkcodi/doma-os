@@ -6,13 +6,18 @@
 use crate::alert::{self, Alert, Choice};
 use crate::diff;
 use crate::service::{Ask, Call, Code, Failure, Heard, Reply, Service, Signal, needs_restart};
-use crate::words::{and, count, on_day, plain, since, slug, title};
+use crate::words::{and, count, plain, since, title};
 use doma_bus::types::{Answer, Incoming, Pending, PendingState, Status, Uncommitted, Version};
-use doma_profile::Activation;
 use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
+
+mod shown;
+
+pub use shown::{
+    Asked, DiffShown, Line, MergeShown, Row, Shown, Side, Tone, VisitBar, Waiting, WaitingButton,
+};
 
 /// What the owner does.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,7 +28,7 @@ pub enum Action {
     Activate,
     /// Takes the change with this key out of the profile.
     Undo(String),
-    /// Shows what a failed build said, or hides it again.
+    /// Shows what a failed build said, for the change with this key.
     Details(String),
     Restart,
     /// Ticks a change, or takes the tick away, by its ID.
@@ -51,136 +56,11 @@ pub enum Action {
 pub enum Window {
     Main,
     Diff,
+    /// The last lines of a failed build.
+    Details,
     /// The questions of **Get changes**.
     Merge,
     Alert,
-}
-
-/// The text next to it, and how it is meant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Tone {
-    #[default]
-    Plain,
-    /// Nothing to do here.
-    Soft,
-    Good,
-    Bad,
-}
-
-/// A line of text with a button at its end.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Line {
-    pub title: String,
-    pub text: String,
-    pub tone: Tone,
-    pub button: String,
-    pub enabled: bool,
-}
-
-/// Something that isn't active yet.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Waiting {
-    pub key: String,
-    /// The app it is about.
-    pub app: Option<String>,
-    pub name: String,
-    pub state: String,
-    pub tone: Tone,
-    /// 0 to 100. `None` without a bar.
-    pub percent: Option<u8>,
-    /// What went wrong.
-    pub error: Option<String>,
-    /// The last lines of the build, if the owner wants to see them.
-    pub log: Option<String>,
-    pub buttons: Vec<WaitingButton>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct WaitingButton {
-    pub id: String,
-    pub label: &'static str,
-    pub action: Action,
-    /// The next step, with a double border.
-    pub main: bool,
-}
-
-/// Something that isn't committed.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Row {
-    /// For [`Action::Tick`].
-    pub id: String,
-    /// `tray.change.app-blender`
-    pub control: String,
-    pub key: String,
-    pub text: String,
-    pub ticked: bool,
-}
-
-/// The version on a visit.
-#[derive(Debug, Clone, PartialEq)]
-pub struct VisitBar {
-    pub title: String,
-    pub enabled: bool,
-}
-
-/// Everything in the main window.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Shown {
-    pub visit: Option<VisitBar>,
-    /// Something the owner should know, above everything else, and whether asking again can help.
-    pub notice: Option<(String, bool)>,
-    pub new: Line,
-    pub waiting: Vec<Waiting>,
-    /// In place of an empty list.
-    pub waiting_empty: String,
-    pub changes: Vec<Row>,
-    pub changes_empty: String,
-    pub message: String,
-    pub hint: &'static str,
-    pub can_show_diff: bool,
-    pub can_commit: bool,
-    pub not_pushed: Line,
-}
-
-/// Everything in the window of **Get changes**.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct MergeShown {
-    /// `2 versions from thinkpad would change this on desktop:`
-    pub text: String,
-    pub changes: Vec<String>,
-    pub questions: Vec<Asked>,
-    pub note: String,
-    pub tone: Tone,
-    pub percent: Option<u8>,
-    pub can_take: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Asked {
-    pub id: String,
-    /// `Both computers changed night light`
-    pub title: String,
-    pub sides: Vec<Side>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Side {
-    /// `merge.mine`, and `merge.mine.2` for the second question.
-    pub control: String,
-    pub keep: &'static str,
-    pub text: String,
-    /// The computer it comes from.
-    pub from: String,
-    pub picked: bool,
-}
-
-/// Everything in the window **Diff**.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct DiffShown {
-    pub files: Vec<diff::File>,
-    /// In place of an empty list.
-    pub empty: String,
-    pub footer: String,
 }
 
 /// What survives a restart of the app.
@@ -206,7 +86,7 @@ struct Merge {
 
 #[derive(Debug, Default)]
 struct Diff {
-    files: Option<Vec<diff::File>>,
+    text: Option<String>,
     trouble: Option<String>,
     /// The last version, which the changes are compared with.
     base: Option<String>,
@@ -236,7 +116,8 @@ pub struct Changes {
     ticks: u32,
     left_out: BTreeSet<String>,
     message: String,
-    details: BTreeSet<String>,
+    /// The key of the change whose failed build is shown in full.
+    details: Option<String>,
     /// The repository that strangers can't read, or that the owner pushes to anyway.
     checked: Option<String>,
     /// Go on with **Get changes** once the visit is over.
@@ -247,6 +128,9 @@ pub struct Changes {
 }
 
 const REST_AFTER: Duration = Duration::from_secs(60);
+
+/// Minutes after which it is worth looking for new versions again.
+const LOOK_AGAIN: i64 = 10;
 
 impl Changes {
     /// Opens the window. Nothing has to be there yet.
@@ -289,6 +173,7 @@ impl Changes {
     pub fn windows(&self) -> Vec<Window> {
         let mut open = vec![Window::Main];
         open.extend(self.diff.is_some().then_some(Window::Diff));
+        open.extend(self.details.is_some().then_some(Window::Details));
         open.extend(self.merge.is_some().then_some(Window::Merge));
         open.extend(self.alert.is_some().then_some(Window::Alert));
         open
@@ -324,11 +209,7 @@ impl Changes {
                     asks.push(self.service.call(Call::Undo(id)));
                 }
             }
-            Action::Details(key) => {
-                if !self.details.remove(&key) {
-                    self.details.insert(key);
-                }
-            }
+            Action::Details(key) => self.details = Some(key),
             Action::Restart => alert::begin_restart(&mut self.service, &mut asks),
             Action::Tick(id) => {
                 if !self.left_out.remove(&id) {
@@ -370,7 +251,12 @@ impl Changes {
                 self.refresh(&mut asks);
                 asks.push(self.service.call(Call::Setup));
             }
-            Action::Seen => {}
+            Action::Seen => {
+                // Opening the window looks for new versions. Coming back to one that was left open is the same thing.
+                if self.address.as_ref().is_some_and(Option::is_some) && self.looked_long_ago(now) {
+                    self.look(&mut asks);
+                }
+            }
         }
         self.settle(now, &mut asks);
         asks
@@ -474,6 +360,14 @@ impl Changes {
         } else {
             self.looked.clone()
         }
+    }
+
+    fn looked_long_ago(&self, now: &ZonedDateTime) -> bool {
+        let looked = self
+            .looked()
+            .and_then(|time| time.parse::<jiff::Timestamp>().ok());
+        let minutes = looked.map(|looked| now.timestamp().duration_since(looked).as_mins());
+        minutes.is_none_or(|minutes| minutes.abs() >= LOOK_AGAIN)
     }
 
     fn picked(&self) -> Vec<String> {
@@ -734,6 +628,7 @@ impl Changes {
         match window {
             Window::Main => {}
             Window::Diff => self.diff = None,
+            Window::Details => self.details = None,
             Window::Alert => self.alert = None,
             Window::Merge => {
                 // If it is too late to stop it, the changes arrive all the same.
@@ -783,7 +678,7 @@ impl Changes {
                 if let Some(diff) = &mut self.diff {
                     match result {
                         Ok(Reply::Text(text)) => {
-                            diff.files = Some(diff::files(&text));
+                            diff.text = Some(diff::readable(&text));
                             diff.trouble = None;
                         }
                         Ok(_) => {}
@@ -903,13 +798,12 @@ impl Changes {
                 self.old = self.again;
                 let there: BTreeSet<&String> = status.uncommitted.iter().map(|c| &c.id).collect();
                 self.left_out.retain(|id| there.contains(id));
-                let failed: BTreeSet<&String> = status
-                    .pending
-                    .iter()
-                    .filter(|pending| pending.state == PendingState::Failed)
-                    .map(|pending| &pending.difference.key)
-                    .collect();
-                self.details.retain(|key| failed.contains(key));
+                // Once it is built again, its old failure is no news any more.
+                let failed = |key: &String| {
+                    let mut pending = status.pending.iter();
+                    pending.any(|p| p.state == PendingState::Failed && p.difference.key == *key)
+                };
+                self.details = self.details.take().filter(failed);
                 if !status.incoming.is_empty() {
                     self.look_trouble = None;
                 }
@@ -985,6 +879,10 @@ impl Changes {
                 }
                 let asked: BTreeSet<&String> = incoming.questions.iter().map(|q| &q.id).collect();
                 merge.picks.retain(|question, _| asked.contains(question));
+                if merge.incoming.is_none() {
+                    // It couldn't be read before, and now it can.
+                    merge.trouble = None;
+                }
                 merge.incoming = Some(*incoming);
             }
             Ok(_) => {}
@@ -1049,446 +947,6 @@ impl Changes {
             Ok(_) => {}
             Err(failure) => self.failed("Push", &failure, asks),
         }
-    }
-
-    // What stands in the windows.
-
-    pub fn shown(&self, now: &ZonedDateTime) -> Shown {
-        let ready = self.reachable();
-        let visiting = self.visiting();
-        Shown {
-            visit: visiting.map(|version| VisitBar {
-                title: title(&version.message),
-                enabled: ready && !self.travelling(),
-            }),
-            notice: self.notice(),
-            new: self.new_from(now),
-            waiting: self.waiting(),
-            waiting_empty: if self.status.is_some() {
-                "Everything is active".into()
-            } else {
-                String::new()
-            },
-            changes: self.rows(),
-            changes_empty: match &self.status {
-                Some(_) => "Nothing. Your profile is as you last committed it".into(),
-                None if self.trouble.is_some() => String::new(),
-                None => "Reading your profile".into(),
-            },
-            message: self.message.clone(),
-            hint: if self.uncommitted().is_empty() {
-                ""
-            } else {
-                "What did you change?"
-            },
-            can_show_diff: ready,
-            can_commit: self.can_commit(),
-            not_pushed: self.not_pushed(now),
-        }
-    }
-
-    fn rows(&self) -> Vec<Row> {
-        let mut names: BTreeMap<String, usize> = BTreeMap::new();
-        let row = |change: &Uncommitted| {
-            let name = control_name(&change.difference.key);
-            // Two computers can have the same setting changed, each in its own way.
-            let nth = names
-                .entry(name.clone())
-                .and_modify(|nth| *nth += 1)
-                .or_insert(1);
-            Row {
-                id: change.id.clone(),
-                control: match nth {
-                    1 => format!("tray.change.{name}"),
-                    nth => format!("tray.change.{name}.{nth}"),
-                },
-                key: change.difference.key.clone(),
-                text: change.difference.text.clone(),
-                ticked: !self.left_out.contains(&change.id),
-            }
-        };
-        self.uncommitted().iter().map(row).collect()
-    }
-
-    fn notice(&self) -> Option<(String, bool)> {
-        if let Some(trouble) = &self.trouble {
-            return Some((trouble.text.clone(), true));
-        }
-        let notice = self.status.as_ref()?.notice.clone()?;
-        Some((notice, false))
-    }
-
-    fn new_from(&self, now: &ZonedDateTime) -> Line {
-        let versions = self.incoming();
-        let (text, tone) = if versions > 0 {
-            let newest = self
-                .status
-                .as_ref()
-                .and_then(|status| status.newest.as_deref());
-            let pushed = newest.map(|time| format!(", pushed {}", on_day(time, now)));
-            (
-                format!(
-                    "{}{}",
-                    count(versions, "version"),
-                    pushed.unwrap_or_default()
-                ),
-                Tone::Plain,
-            )
-        } else if self.status.is_none() {
-            (String::new(), Tone::Soft)
-        } else if self.looking() {
-            ("Looking".into(), Tone::Soft)
-        } else if let Some(trouble) = &self.look_trouble {
-            (trouble.clone(), Tone::Bad)
-        } else if self.address == Some(None) {
-            ("Nothing. There is no repository yet".into(), Tone::Soft)
-        } else if let Some(looked) = self.looked() {
-            (
-                format!("Nothing. Checked {}", since(&looked, now, self.rest)),
-                Tone::Soft,
-            )
-        } else {
-            ("Nothing".into(), Tone::Soft)
-        };
-        let busy = self.show_when_found || self.merge.is_some() || self.travelling();
-        Line {
-            title: format!("New from {}", self.others()),
-            text,
-            tone,
-            button: "Get changes".into(),
-            enabled: self.reachable() && !busy,
-        }
-    }
-
-    fn not_pushed(&self, now: &ZonedDateTime) -> Line {
-        let unpushed = self
-            .status
-            .as_ref()
-            .map_or(&[][..], |status| &status.unpushed);
-        let (text, tone) = match (unpushed, &self.pushed) {
-            _ if self.status.is_none() => (String::new(), Tone::Soft),
-            ([], Some(pushed)) => (
-                format!("Nothing. Pushed {}", since(pushed, now, self.rest)),
-                Tone::Soft,
-            ),
-            ([], None) => ("Nothing".into(), Tone::Soft),
-            ([one], _) => (title(one), Tone::Plain),
-            (more, _) => (count(more.len(), "version"), Tone::Plain),
-        };
-        let pushing = self.pushing();
-        Line {
-            title: "Not pushed".into(),
-            text,
-            tone,
-            button: if pushing { "Pushing" } else { "Push" }.into(),
-            enabled: self.reachable() && !unpushed.is_empty() && !pushing && !self.old,
-        }
-    }
-
-    fn waiting(&self) -> Vec<Waiting> {
-        let pending = self.pending();
-        let ready = self.reachable();
-        let activating = self.activating();
-        let asked = self.service.busy(|call| *call == Call::Build);
-        let building = asked || pending.iter().any(|p| p.state == PendingState::Building);
-        let build = self.service.under_way("build");
-        // One click activates all that is built and builds all that waits. So the button is there once, at the last one.
-        let last = |state: PendingState| pending.iter().rposition(|p| p.state == state);
-        let (last_built, last_waiting) = (last(PendingState::Built), last(PendingState::Waiting));
-        let (last_restart, last_failed) =
-            (last(PendingState::NeedsRestart), last(PendingState::Failed));
-
-        let row = |(at, pending): (usize, &Pending)| {
-            let key = pending.difference.key.clone();
-            let app = key.strip_prefix("software.apps.").map(str::to_owned);
-            let mut row = Waiting {
-                name: match (&app, pending.difference.text.split_once(" installed")) {
-                    (Some(_), Some((name, _))) => name.into(),
-                    _ => pending.difference.text.clone(),
-                },
-                app,
-                key,
-                tone: Tone::Soft,
-                ..Waiting::default()
-            };
-            let here = |last: Option<usize>| ready && last == Some(at);
-            let button = |id: &str, label, action, main| WaitingButton {
-                id: id.into(),
-                label,
-                action,
-                main,
-            };
-            match pending.state {
-                PendingState::Failed if building => row.state = "Waiting".into(),
-                PendingState::Waiting | PendingState::Building if building => {
-                    row.state = "Building".into();
-                    row.percent = build.and_then(|job| job.percent);
-                    if pending.state == PendingState::Waiting && !asked {
-                        row.state = "Waiting".into();
-                        row.percent = None;
-                    }
-                }
-                PendingState::Waiting | PendingState::Building => {
-                    row.state = "Not built yet".into();
-                    if here(last_waiting) {
-                        row.buttons
-                            .push(button("tray.build", "Build", Action::Build, true));
-                    }
-                }
-                PendingState::Built if activating => {
-                    row.state = "Activating".into();
-                    let job = self.service.under_way("activate");
-                    row.percent = job.and_then(|job| job.percent);
-                }
-                PendingState::Built => {
-                    row.state = "Built.".into();
-                    row.tone = Tone::Good;
-                    if here(last_built) {
-                        row.buttons.push(button(
-                            "tray.activate",
-                            "Activate",
-                            Action::Activate,
-                            true,
-                        ));
-                    }
-                }
-                PendingState::Failed => {
-                    let error = pending
-                        .error
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|e| !e.is_empty());
-                    row.error = Some(error.unwrap_or("The build failed.").into());
-                    row.tone = Tone::Bad;
-                    let log = pending
-                        .log
-                        .as_deref()
-                        .map(str::trim_end)
-                        .filter(|log| !log.is_empty());
-                    let open = self.details.contains(&row.key);
-                    if let Some(log) = log {
-                        row.log = open.then(|| log.to_owned());
-                        let label = if open { "Hide details" } else { "Show details" };
-                        let id = format!("tray.details.{}", slug(&row.key));
-                        row.buttons.push(button(
-                            &id,
-                            label,
-                            Action::Details(row.key.clone()),
-                            false,
-                        ));
-                    }
-                    if ready && !self.old {
-                        let id = format!("tray.undo.{}", slug(&row.key));
-                        row.buttons
-                            .push(button(&id, "Undo", Action::Undo(row.key.clone()), false));
-                    }
-                    if here(last_failed) {
-                        row.buttons
-                            .push(button("tray.retry", "Retry", Action::Build, true));
-                    }
-                }
-                PendingState::NeedsRestart => {
-                    row.state = "Starts after a restart".into();
-                    if here(last_restart) {
-                        row.buttons.push(button(
-                            "tray.restart",
-                            "Restart…",
-                            Action::Restart,
-                            false,
-                        ));
-                    }
-                }
-                PendingState::NeedsSignIn => row.state = "Starts when you sign in again".into(),
-            }
-            row
-        };
-        pending.iter().enumerate().map(row).collect()
-    }
-
-    pub fn merge_shown(&self) -> Option<MergeShown> {
-        let merge = self.merge.as_ref()?;
-        let here = self
-            .status
-            .as_ref()
-            .and_then(|status| status.computer.as_deref());
-        let here = here.map_or("this computer".into(), plain);
-        let taking = self.taking();
-        let mut shown = MergeShown {
-            can_take: self.reachable() && !taking && merge.incoming.is_some(),
-            ..MergeShown::default()
-        };
-        if let Some(incoming) = &merge.incoming {
-            let mut from: Vec<String> = incoming
-                .versions
-                .iter()
-                .map(|v| plain(&v.computer))
-                .collect();
-            from.sort();
-            from.dedup();
-            let versions = format!(
-                "{} from {}",
-                count(incoming.versions.len(), "version"),
-                and(&from)
-            );
-            let one = incoming.versions.len() == 1;
-            shown.text = match incoming.differences.is_empty() {
-                true => format!(
-                    "{versions} {} nothing on {here}.",
-                    if one { "changes" } else { "change" }
-                ),
-                false => format!("{versions} would change this on {here}:"),
-            };
-            shown.changes = incoming
-                .differences
-                .iter()
-                .map(|d| d.text.clone())
-                .collect();
-            let questions = incoming.questions.iter().enumerate();
-            shown.questions = questions
-                .map(|(at, question)| asked(merge, at, question, &here))
-                .collect();
-            shown.note = your_own_stay(incoming);
-        } else if merge.trouble.is_none() {
-            shown.text = "Looking at what would change".into();
-        }
-        if let Some(trouble) = &merge.trouble {
-            shown.note = trouble.clone();
-            shown.tone = Tone::Bad;
-        } else {
-            shown.tone = Tone::Soft;
-        }
-        if taking {
-            let job = self
-                .service
-                .job_of(|call| matches!(call, Call::GetChanges(_)));
-            let doing = job
-                .map(|job| job.text.trim())
-                .filter(|text| !text.is_empty());
-            shown.note = doing.unwrap_or("Getting the changes").into();
-            shown.tone = Tone::Soft;
-            shown.percent = job.and_then(|job| job.percent);
-        }
-        Some(shown)
-    }
-
-    pub fn diff_shown(&self) -> Option<DiffShown> {
-        let diff = self.diff.as_ref()?;
-        let (all, picked) = (self.uncommitted().len(), self.picked().len());
-        let base = match self.visiting() {
-            Some(version) => Some(title(&version.message)),
-            None => diff.base.clone(),
-        };
-        let since = base.map(|base| format!("“{base}”"));
-        let footer = match (all, since) {
-            (0, Some(since)) => format!("Same as {since}"),
-            (0, None) => String::new(),
-            (all, since) => {
-                let changes = match picked {
-                    picked if picked == all || picked == 0 => count(all, "change"),
-                    picked => format!("{picked} of {}", count(all, "change")),
-                };
-                since.map_or(changes.clone(), |since| format!("{changes} since {since}"))
-            }
-        };
-        let empty = match (&diff.trouble, &diff.files) {
-            (Some(trouble), _) => trouble.clone(),
-            (None, Some(_)) => "Nothing to show. Everything is committed.".into(),
-            (None, None) => String::new(),
-        };
-        let files = match &diff.trouble {
-            Some(_) => Vec::new(),
-            None => diff.files.clone().unwrap_or_default(),
-        };
-        Some(DiffShown {
-            files,
-            empty,
-            footer,
-        })
-    }
-}
-
-/// The end of a change's control ID. The design calls them `app-blender` and `cut-Super-B`.
-fn control_name(key: &str) -> String {
-    const NAMES: &[(&str, &str)] = &[
-        ("software.apps.", "app-"),
-        ("shortcut.", "cut-"),
-        ("services.", "svc-"),
-        ("keep.folders.", "keep-"),
-        ("files.", "file-"),
-        ("appearance.", ""),
-        ("night-light.on", "nightlight"),
-        ("night-light.", "nightlight-"),
-    ];
-    let named = NAMES.iter().find_map(|(long, short)| {
-        let rest = key.strip_prefix(long)?;
-        Some(format!("{short}{}", slug(rest)))
-    });
-    named.unwrap_or_else(|| slug(key))
-}
-
-fn asked(merge: &Merge, at: usize, question: &doma_bus::types::Question, here: &str) -> Asked {
-    let picked = merge.picks.get(&question.id).map_or("here", String::as_str);
-    let there = plain(&question.from);
-    let side = |name: &str, keep: &'static str, text: &str, from: &str| Side {
-        control: match at {
-            0 => format!("merge.{name}"),
-            _ => format!("merge.{name}.{}", at + 1),
-        },
-        keep,
-        text: plain(text),
-        from: from.into(),
-        picked: picked == keep,
-    };
-    let mut sides = vec![
-        side("mine", "here", &question.here, here),
-        side("theirs", "there", &question.there, &there),
-    ];
-    // Two files fit next to each other. Two values of one setting don't.
-    let file = question.about.starts_with("~/")
-        && ![&question.here, &question.there].contains(&&"Removed".to_owned());
-    if file {
-        sides.push(side(
-            "both",
-            "both",
-            "Both",
-            "the other one gets a name of its own",
-        ));
-    }
-    let about = plain(&question.about);
-    let about = match file || question.about.starts_with("~/") {
-        true => about,
-        false => crate::words::inside(&about),
-    };
-    Asked {
-        id: question.id.clone(),
-        title: format!("Both computers changed {about}"),
-        sides,
-    }
-}
-
-/// `Your own changes stay. Thunderbird waits in Your changes until you activate it.`
-fn your_own_stay(incoming: &Incoming) -> String {
-    let build: Vec<String> = incoming
-        .differences
-        .iter()
-        .filter(|difference| difference.activation >= Activation::Rebuild)
-        .map(
-            |difference| match difference.text.split_once(" installed") {
-                Some((name, _)) if difference.key.starts_with("software.apps.") => name.into(),
-                _ => String::new(),
-            },
-        )
-        .collect();
-    let stay = "Your own changes stay.";
-    match &build[..] {
-        [] => stay.into(),
-        [app] if !app.is_empty() => {
-            format!("{stay} {app} waits in Your changes until you activate it.")
-        }
-        [a, b] if !a.is_empty() && !b.is_empty() => {
-            format!("{stay} {a} and {b} wait in Your changes until you activate them.")
-        }
-        _ => format!("{stay} What has to be built waits in Your changes until you activate it."),
     }
 }
 
