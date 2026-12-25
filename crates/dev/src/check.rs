@@ -794,7 +794,7 @@ impl Stages<'_> {
         };
         let (status, out, err) = self.run(program, args, Some(sandbox), &mut |_| false)?;
         Ok(match status {
-            Some(status) => case_outcome(map, case, status, &out, &err),
+            Some(status) => case_outcome(Path::new(SOURCE), map, case, status, &out, &err),
             None => CaseOutcome {
                 found: CaseResult {
                     case: case.into(),
@@ -825,8 +825,10 @@ struct Said {
     message: String,
 }
 
-/// Reads what the command for a case printed. Its exit code has the last word: 0 means that the case passed.
+/// Reads what the command for a case printed. Its exit code has the last word: 0 means that the case passed. `source` is
+/// where the command found the source.
 pub(crate) fn case_outcome(
+    source: &Path,
     map: &Map,
     case: &str,
     status: ExitStatus,
@@ -886,6 +888,11 @@ pub(crate) fn case_outcome(
         found.bundle.clone_from(&result.bundle);
         if let Some(failure) = &mut found.failure {
             failure.name = case.into();
+            for place in [&mut failure.at, &mut failure.source].into_iter().flatten() {
+                if let Ok(inside) = Path::new(place.as_str()).strip_prefix(source) {
+                    *place = inside.display().to_string();
+                }
+            }
             failure.at.get_or_insert_with(|| map.case_file(case));
         }
     }
@@ -1036,7 +1043,15 @@ mod tests {
     fn a_case_that_fails_says_why() {
         let read = |code: i32, out: &str, err: &str| {
             let status = ExitStatus::from_raw(code << 8);
-            case_outcome(&Map::default(), "files.open", status, out, err).found
+            case_outcome(
+                Path::new("/s"),
+                &Map::default(),
+                "files.open",
+                status,
+                out,
+                err,
+            )
+            .found
         };
         assert!(read(0, "{\"passed\":true}", "").passed);
         // The exit code has the last word.

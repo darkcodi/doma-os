@@ -102,6 +102,7 @@ pub trait Runner: Sync {
 pub struct Inside<'a> {
     sandbox: Sandbox,
     map: &'a Map,
+    source: &'a Path,
     room: &'a Path,
     cancel: &'a Cancel,
 }
@@ -206,7 +207,7 @@ impl Runner for ByCommand {
             let folder = case.folder?;
             Some(format!("{folder}/pictures/last.png"))
         });
-        let mut found = case_outcome(inside.map, case, status, &out, &err).found;
+        let mut found = case_outcome(inside.source, inside.map, case, status, &out, &err).found;
         if let Some(failure) = &mut found.failure {
             failure.picture = failure
                 .picture
@@ -723,6 +724,7 @@ impl Bench<'_> {
         let inside = Inside {
             sandbox,
             map: &map,
+            source: &self.task.worktree,
             room: &self.room,
             cancel: &order.cancel,
         };

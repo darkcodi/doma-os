@@ -231,7 +231,9 @@ fn what_a_case_left_behind_goes_along() {
     let result = project.check(&task, &[], &[]);
     let left = result.cases[0].bundle.as_ref().unwrap();
     assert_eq!(fs::read_to_string(left).unwrap(), "input events\n");
-    let picture = result.failure.unwrap().picture.unwrap();
+    let failure = result.failure.unwrap();
+    assert_eq!(failure.at.as_deref(), Some("tests/a.toml:3"));
+    let picture = failure.picture.unwrap();
     assert_eq!(fs::read_to_string(picture).unwrap(), "picture\n");
 
     let bundle = fs::File::open(result.bundle.unwrap()).unwrap();

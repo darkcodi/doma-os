@@ -101,7 +101,7 @@ pub const LEAVES_FILES: &str = r#"run=$DOMA_STATE/runs/run-1
 mkdir -p $run
 echo picture > $run/a.png
 echo input events > $run/files.persistence.doma
-echo '{"passed":false,"bundle":"'$run/files.persistence.doma'","cases":[{"case":"files.persistence","passed":false,"failure":{"step":1,"code":"timeout","message":"No","picture":"'$run/a.png'"}}]}'
+echo '{"passed":false,"bundle":"'$run/files.persistence.doma'","cases":[{"case":"files.persistence","passed":false,"failure":{"at":"'$PWD'/tests/a.toml:3","step":1,"code":"timeout","message":"No","picture":"'$run/a.png'"}}]}'
 exit 1
 "#;
 
