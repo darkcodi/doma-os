@@ -1,0 +1,361 @@
+# Doma's programs. All of them come from one Cargo workspace, and from one build of it.
+{
+  pkgs,
+  crane,
+  lib ? pkgs.lib,
+}:
+let
+  # The toolchain of rust-toolchain.toml. nixpkgs has several, and its default one is older.
+  wanted = (lib.importTOML ../rust-toolchain.toml).toolchain.channel;
+  rust = pkgs."rustPackages_${lib.replaceStrings [ "." ] [ "_" ] (lib.versions.majorMinor wanted)}";
+  craneLib = (crane.mkLib pkgs).overrideScope (
+    _: _: {
+      inherit (rust)
+        cargo
+        rustc
+        clippy
+        rustfmt
+        ;
+    }
+  );
+
+  files = lib.fileset;
+  # What the programs are made of. The rest of the repository isn't, so a better sentence in the docs compiles nothing.
+  code = files.unions [
+    ../Cargo.toml
+    ../Cargo.lock
+    ../apps
+    ../cli
+    ../compositor
+    ../crates
+    ../services
+  ];
+  # The tests also compare the code with the documentation and the example profile.
+  codeAndTests = files.unions [
+    code
+    ../README.md
+    ../docs
+    ../profiles
+    ../rust-toolchain.toml
+    ../tests
+  ];
+  source =
+    fileset:
+    files.toSource {
+      root = ../.;
+      inherit fileset;
+    };
+
+  manifest = lib.importTOML ../Cargo.toml;
+
+  common = {
+    pname = "doma";
+    inherit (manifest.workspace.package) version;
+    src = source code;
+    strictDeps = true;
+    cargoVendorDir = craneLib.vendorCargoDeps {
+      src = source code;
+      # Dependencies from Git. With a hash, they are downloaded when something is built. Without one, that would happen
+      # while a system is worked out, and then no version could be worked out without a network.
+      outputHashes = {
+        "git+https://github.com/Smithay/smithay?rev=907cdaa774f9d7d62a2767a4de98bd4c6780df12#907cdaa774f9d7d62a2767a4de98bd4c6780df12" =
+          "sha256-r05waY/EGFVaO0FqpAT/jG3G5wmS128uG9dH94JM+uo=";
+      };
+    };
+    nativeBuildInputs = [
+      pkgs.pkg-config
+      # For the bindings of PipeWire, which are made from its headers.
+      rust.rustPlatform.bindgenHook
+    ];
+    buildInputs = with pkgs; [
+      libdisplay-info
+      libgbm
+      libinput
+      libxkbcommon
+      pam
+      pipewire
+      pixman
+      seatd
+      udev
+      wayland
+    ];
+  };
+
+  # What the dependencies compile to. Editing Doma reuses it, a new dependency starts it over.
+  releaseDeps = craneLib.buildDepsOnly (
+    common
+    // {
+      pname = "doma-release";
+      doCheck = false;
+      buildPhaseCargoCommand = "cargoWithProfile build --locked";
+    }
+  );
+  devDeps = craneLib.buildDepsOnly (
+    common
+    // {
+      pname = "doma-dev";
+      env.CARGO_PROFILE = "dev";
+      buildPhaseCargoCommand = ''
+        cargoWithProfile check --locked --all-targets
+        cargoWithProfile build --locked
+      '';
+    }
+  );
+
+  # Every crate that is a program. New ones are found by themselves. `tests/stage.sh` takes the same ones.
+  crates = [
+    ../cli
+    ../compositor
+  ]
+  ++
+    lib.concatMap
+      (
+        folder:
+        map (name: folder + "/${name}") (
+          lib.attrNames (lib.filterAttrs (_: kind: kind == "directory") (builtins.readDir folder))
+        )
+      )
+      [
+        ../apps
+        ../services
+      ];
+  # Its programs, as `{ package, name }`.
+  programsOf =
+    crate:
+    let
+      manifest = lib.importTOML (crate + "/Cargo.toml");
+      package = manifest.package.name;
+      # Without a list, Cargo makes one program of `src/main.rs`.
+      bins = manifest.bin or [ { name = package; } ];
+      # An empty program would end at once, and the session would take that for a part that works.
+      isWritten =
+        bin:
+        !lib.elem "fn main() {}" (
+          lib.splitString "\n" (builtins.readFile (crate + "/${bin.path or "src/main.rs"}"))
+        );
+    in
+    map (bin: {
+      inherit package;
+      inherit (bin) name;
+    }) (lib.filter isWritten bins);
+  # greetd does the job of the login service.
+  programs = lib.filter (program: program.name != "doma-login-service") (
+    lib.concatMap programsOf crates
+  );
+  names = map (program: program.name) programs;
+
+  # Bus names that a program answers to. The session's own bus starts these programs when somebody asks for them:
+  # through systemd in a session, and directly on a virtual screen.
+  onDemand = {
+    "os.doma.Profile" = "doma-profile-service";
+    "os.doma.Confirm" = "doma-confirm";
+    "org.freedesktop.Notifications" = "doma-notifications";
+    "org.freedesktop.impl.portal.desktop.doma" = "doma-portal";
+  };
+  # Those that run as root are only ever started by systemd.
+  asRoot = {
+    "os.doma.Activation" = "doma-activation-helper";
+    "os.doma.Folders" = "doma-folder-helper";
+  };
+
+  # What is beside the programs. The same in every build, so changing one of these files compiles nothing.
+  share = pkgs.runCommand "doma-share" { } (
+    ''
+      mkdir -p $out/share/doma $out/share/dbus-1/{services,system-services,system.d}
+      cp -r ${../crates/look/assets} $out/share/doma/look
+      ln -s look/wallpapers $out/share/doma/wallpapers
+      cp ${../services/session-manager/session.toml} $out/share/doma/session.toml
+      cp ${../crates/profile/tests/data/schema.json} $out/share/doma/schema.json
+      cp ${pkgs.writeText "os.doma.conf" policy} $out/share/dbus-1/system.d/os.doma.conf
+    ''
+    + lib.optionalString (builtins.pathExists ../services/portal/data/doma.portal) ''
+      mkdir -p $out/share/xdg-desktop-portal/portals
+      cp ${../services/portal/data/doma.portal} $out/share/xdg-desktop-portal/portals/doma.portal
+      cp ${../services/portal/data/doma-portals.conf} $out/share/xdg-desktop-portal/doma-portals.conf
+    ''
+    + lib.optionalString (builtins.pathExists ./catalog/default.nix) ''
+      cp ${import ./catalog { inherit pkgs; }} $out/share/doma/catalog.json
+    ''
+    + lib.concatStrings (
+      lib.mapAttrsToList (bus: program: ''
+        cat > $out/share/dbus-1/system-services/${bus}.service <<EOF
+        [D-BUS Service]
+        Name=${bus}
+        Exec=/run/current-system/sw/bin/false
+        User=root
+        SystemdService=${program}.service
+        EOF
+      '') asRoot
+    )
+  );
+  policy = ''
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+     "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+    <busconfig>
+      <!-- Only root can be one of Doma's helpers. -->
+      <policy user="root">
+        ${lib.concatMapStringsSep "\n    " (bus: ''<allow own="${bus}"/>'') (lib.attrNames asRoot)}
+      </policy>
+      <!-- Anyone can ask. The helpers themselves refuse everyone but the owner of the computer. -->
+      <policy context="default">
+        ${lib.concatMapStringsSep "\n    " (bus: ''<allow send_destination="${bus}"/>'') (
+          lib.attrNames asRoot
+        )}
+      </policy>
+    </busconfig>
+  '';
+
+  # What the programs look for at run time by a name and not by a path.
+  opened = lib.makeLibraryPath [
+    pkgs.libglvnd
+    pkgs.libgbm
+    pkgs.wayland
+  ];
+
+  build =
+    {
+      deps,
+      profile,
+      pname ? "doma",
+      # Crates to build. All of them if there are none.
+      packages ? [ ],
+    }:
+    craneLib.buildPackage (
+      common
+      // {
+        inherit pname;
+        cargoArtifacts = deps;
+        env.CARGO_PROFILE = profile;
+        cargoExtraArgs = lib.concatStringsSep " --package " ([ "--locked" ] ++ packages);
+        # `checks` runs the tests, with everything they need around them.
+        doCheck = false;
+        # Stand-ins for tests and tools for developing are in the workspace, too. In a real system, somebody could mistake
+        # one of them for the real thing.
+        postInstall = ''
+          for program in "$out"/bin/*; do
+            case " ${toString names} " in
+              *" ''${program##*/} "*) ;;
+              *) rm "$program" ;;
+            esac
+          done
+        '';
+        postFixup = ''
+          if [ -e $out/bin/doma-compositor ]; then
+            patchelf --add-rpath ${opened} $out/bin/doma-compositor
+          fi
+        '';
+        meta = {
+          description = "The programs of Doma OS";
+          homepage = "https://github.com/darkcodi/doma";
+          license = lib.licenses.mit;
+          platforms = lib.platforms.linux;
+        };
+      }
+    );
+
+  # The programs together with what they need beside them. The session manager finds its own build by where it is, so it
+  # has to be one folder with real files in `bin`.
+  whole =
+    built:
+    pkgs.runCommand "doma-${common.version}"
+      {
+        inherit (built) version meta;
+        pname = "doma";
+        passthru.unwrapped = built;
+      }
+      (
+        ''
+          mkdir -p $out/share/dbus-1/services
+          cp -r ${built}/bin $out/bin
+          cp -r ${share}/share/* --no-preserve=mode $out/share/
+        ''
+        + lib.concatStrings (
+          lib.mapAttrsToList (bus: program: ''
+            if [ -e $out/bin/${program} ]; then
+              cat > $out/share/dbus-1/services/${bus}.service <<EOF
+            [D-BUS Service]
+            Name=${bus}
+            Exec=$out/bin/${program}
+            SystemdService=${program}.service
+            EOF
+            fi
+          '') onDemand
+        )
+      );
+
+  released = build {
+    deps = releaseDeps;
+    profile = "release";
+  };
+  quick = build {
+    deps = devDeps;
+    profile = "dev";
+  };
+in
+{
+  inherit
+    craneLib
+    rust
+    common
+    releaseDeps
+    devDeps
+    ;
+
+  # Doma as it is installed.
+  doma = whole released;
+  # The same without the slow optimizations, for tests in a virtual machine while something is being written.
+  doma-quick = whole quick;
+  # Only what the system itself needs: enough for tests about starting, signing in and kept folders.
+  doma-system = whole (build {
+    deps = devDeps;
+    profile = "dev";
+    pname = "doma-system";
+    packages = [
+      "doma-activation-helper"
+      "doma-folder-helper"
+      "doma-session-manager"
+    ];
+  });
+
+  # Each program alone.
+  programs = lib.genAttrs (lib.unique (map (program: program.package) programs)) (
+    pname:
+    build {
+      inherit pname;
+      packages = [ pname ];
+      deps = releaseDeps;
+      profile = "release";
+    }
+  );
+
+  checks = {
+    formatting = craneLib.cargoFmt {
+      inherit (common) pname version;
+      src = source code;
+    };
+    clippy = craneLib.cargoClippy (
+      common
+      // {
+        src = source codeAndTests;
+        cargoArtifacts = devDeps;
+        env.CARGO_PROFILE = "dev";
+        cargoClippyExtraArgs = "--workspace --all-targets -- --deny warnings";
+      }
+    );
+    tests = craneLib.cargoTest (
+      common
+      // {
+        src = source codeAndTests;
+        cargoArtifacts = devDeps;
+        env.CARGO_PROFILE = "dev";
+        cargoTestExtraArgs = "--workspace --no-fail-fast";
+        nativeBuildInputs = common.nativeBuildInputs ++ [
+          pkgs.dbus
+          pkgs.git
+          pkgs.openssh
+        ];
+      }
+    );
+  };
+}

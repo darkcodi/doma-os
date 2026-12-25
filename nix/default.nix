@@ -1,0 +1,139 @@
+# What this repository offers to Nix. `flake.nix` holds only the inputs.
+{ inputs }:
+let
+  inherit (inputs.nixpkgs) lib;
+
+  forEach = lib.genAttrs [
+    "x86_64-linux"
+    "aarch64-linux"
+  ];
+  pkgsFor = forEach (system: inputs.nixpkgs.legacyPackages.${system});
+  buildFor = forEach (
+    system:
+    import ./package.nix {
+      pkgs = pkgsFor.${system};
+      inherit (inputs) crane;
+    }
+  );
+
+  # Everything that makes a NixOS system a Doma system.
+  module = import ./modules {
+    inherit inputs;
+    doma = lib.mapAttrs (_: build: build.doma) buildFor;
+  };
+  # The platform is one of the settings.
+  nixosSystem =
+    modules:
+    lib.nixosSystem {
+      system = null;
+      modules = [ module ] ++ modules;
+    };
+
+  readFolder = import ./from-folder.nix { inherit lib; };
+  # What the profile service, the activation helper, the preview and the installer evaluate: the systems for a folder with
+  # a checked profile as JSON.
+  fromFolder =
+    folder:
+    let
+      read = readFolder folder;
+      # For something else than a computer that has been set up already.
+      other =
+        extra:
+        nixosSystem [
+          read.settings
+          extra
+          { nixpkgs.hostPlatform = lib.mkDefault read.platform; }
+        ];
+    in
+    {
+      nixosConfigurations = {
+        doma = nixosSystem [
+          read.settings
+          read.computer
+        ];
+        preview = other ./preview.nix;
+      }
+      // lib.optionalAttrs (builtins.pathExists ./iso/default.nix) { installer = other ./iso; };
+    };
+
+  # The example computer, for a machine that runs it.
+  exampleFor =
+    system: machine:
+    (nixosSystem [
+      ./example.nix
+      machine
+      { nixpkgs.hostPlatform = system; }
+    ]).config.system.build;
+
+  # The tests in `nix/tests`, for the example or for another computer.
+  vmTestsFor =
+    system: computer:
+    import ./vm-tests.nix {
+      inherit inputs module computer;
+      pkgs = pkgsFor.${system};
+      package = buildFor.${system}.doma-system;
+    };
+in
+{
+  lib = {
+    inherit fromFolder;
+    disk = import ./disk.nix { inherit lib; };
+
+    # The test `name` in `nix/tests`, with the setup in a folder instead of the example.
+    vmTest =
+      {
+        system,
+        folder,
+        name,
+      }:
+      (vmTestsFor system {
+        imports = [ (readFolder (/. + folder)).settings ];
+        doma.computer = "vm";
+      }).${"vm-${name}"};
+  };
+
+  nixosModules.default = module;
+
+  packages = forEach (
+    system:
+    let
+      build = buildFor.${system};
+    in
+    build.programs
+    // {
+      inherit (build) doma doma-quick doma-system;
+      default = build.doma;
+      deps-release = build.releaseDeps;
+      deps-dev = build.devDeps;
+
+      # A machine to look around in: `nix run .#vm`. The account is amber, and so is the password. Its disk is the file
+      # doma.qcow2 in the folder it is started from.
+      vm = (exampleFor system ./vm.nix).vm;
+      # A whole disk with a boot menu, for other virtual machines.
+      vm-image = (exampleFor system ./image.nix).diskoImages;
+    }
+  );
+
+  # What has to hold before a change to Doma is good. `nix flake check` runs all of it, here and in CI.
+  checks = forEach (
+    system:
+    buildFor.${system}.checks
+    // vmTestsFor system ./example.nix
+    // {
+      settings = import ./checks/settings.nix {
+        pkgs = pkgsFor.${system};
+        inherit nixosSystem fromFolder;
+      };
+    }
+  );
+
+  devShells = forEach (system: {
+    default = import ./shell.nix {
+      pkgs = pkgsFor.${system};
+      build = buildFor.${system};
+    };
+  });
+
+  # For `nix fmt`.
+  formatter = forEach (system: pkgsFor.${system}.nixfmt-tree);
+}
