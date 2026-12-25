@@ -1,0 +1,333 @@
+//! The sockets that apps connect to. The session manager binds them once and keeps them until the session ends, so apps never
+//! see them disappear while the desktop is replaced.
+
+use anyhow::{Context, Result, bail};
+use rustix::event::{PollFd, PollFlags};
+use rustix::fs::{FlockOperation, flock};
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+
+/// The name in `WAYLAND_DISPLAY` for third-party apps.
+pub const DISPLAY: &str = "wayland-doma-0";
+
+/// Connections that may wait while no compositor runs. The kernel's own limit is usually the same.
+const WAITING: i32 = 4096;
+
+/// One listening socket at a path.
+#[derive(Debug)]
+pub struct Listening {
+    path: PathBuf,
+    listener: UnixListener,
+    /// Device and inode of the file, to notice when somebody else has put another one there.
+    file: (u64, u64),
+}
+
+impl Listening {
+    fn bind(path: PathBuf) -> Result<Self> {
+        match std::fs::symlink_metadata(&path) {
+            // Left behind by a session that was cut off. The lock file says that nobody uses it.
+            Ok(old) if old.file_type().is_socket() => std::fs::remove_file(&path)
+                .with_context(|| format!("{} can't be removed.", path.display()))?,
+            Ok(_) => bail!(
+                "{} is in the way. It isn't a socket. Move it somewhere else.",
+                path.display()
+            ),
+            Err(_) => {}
+        }
+        let problem = || format!("The socket {} can't be opened.", path.display());
+        let listener = UnixListener::bind(&path).with_context(problem)?;
+        rustix::net::listen(&listener, WAITING).with_context(problem)?;
+        listener.set_nonblocking(true).with_context(problem)?;
+        let file = std::fs::symlink_metadata(&path).with_context(problem)?;
+        Ok(Listening {
+            file: (file.dev(), file.ino()),
+            path,
+            listener,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Whether apps can still reach it. A compositor could have removed the file or shut the socket down for everyone.
+    fn works(&self) -> bool {
+        let there = std::fs::symlink_metadata(&self.path)
+            .is_ok_and(|file| (file.dev(), file.ino()) == self.file);
+        let mut poll = [PollFd::new(&self.listener, PollFlags::IN)];
+        let now = rustix::event::Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        let open = rustix::event::poll(&mut poll, Some(&now)).is_ok()
+            && !poll[0]
+                .revents()
+                .intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL);
+        there && open
+    }
+
+    fn repair(&mut self) -> Result<()> {
+        if !self.works() {
+            tracing::warn!("{} was broken and is opened again", self.path.display());
+            *self = Listening::bind(self.path.clone())?;
+        }
+        Ok(())
+    }
+
+    fn remove(&self) {
+        if std::fs::symlink_metadata(&self.path)
+            .is_ok_and(|file| (file.dev(), file.ino()) == self.file)
+        {
+            // Nothing depends on it. The next session cleans up what is left.
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+impl AsFd for Listening {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.listener.as_fd()
+    }
+}
+
+/// All listening sockets of a session.
+#[derive(Debug)]
+pub struct Sockets {
+    /// `None` before anyone has signed in: there are no apps then.
+    pub app: Option<Listening>,
+    /// Where the compositor listens while the app proxy has `app`.
+    pub direct: Option<Listening>,
+    pub shell: Listening,
+    pub desktop: Listening,
+    /// For `doma screen`, on virtual screens only.
+    pub screen: Option<Listening>,
+    lock_path: PathBuf,
+    /// Held for as long as the session runs.
+    _lock: File,
+}
+
+/// Which sockets a session needs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Which {
+    pub app: bool,
+    pub screen: bool,
+}
+
+impl Sockets {
+    /// Opens the sockets in `runtime`, which is `$XDG_RUNTIME_DIR`.
+    pub fn open(runtime: &Path, which: Which) -> Result<Sockets> {
+        let folder = std::fs::metadata(runtime).with_context(|| {
+            format!(
+                "The folder for sockets, {}, isn't there. XDG_RUNTIME_DIR has to name it.",
+                runtime.display()
+            )
+        })?;
+        if !folder.is_dir() || folder.uid() != rustix::process::geteuid().as_raw() {
+            bail!(
+                "{} has to be a folder of your own. XDG_RUNTIME_DIR names the wrong one.",
+                runtime.display()
+            );
+        }
+        let lock_path = runtime.join(format!("{DISPLAY}.lock"));
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(&lock_path)
+            .with_context(|| format!("{} can't be opened.", lock_path.display()))?;
+        if flock(&lock, FlockOperation::NonBlockingLockExclusive).is_err() {
+            bail!(
+                "Another Doma session is running already. It uses {}.",
+                runtime.display()
+            );
+        }
+
+        let doma = runtime.join("doma");
+        make_private_folder(&doma)?;
+        let bind = |path: PathBuf| Listening::bind(path);
+        Ok(Sockets {
+            app: which.app.then(|| bind(runtime.join(DISPLAY))).transpose()?,
+            direct: None,
+            shell: bind(doma.join("wayland-shell"))?,
+            desktop: bind(doma.join("desktop.sock"))?,
+            screen: which
+                .screen
+                .then(|| bind(doma.join("screen.sock")))
+                .transpose()?,
+            lock_path,
+            _lock: lock,
+        })
+    }
+
+    /// Makes sure that everything works before another program gets it. `with_proxy`: the app proxy stands between.
+    pub fn prepare(&mut self, with_proxy: bool) -> Result<()> {
+        if with_proxy && self.direct.is_none() {
+            let path = self.shell.path().with_file_name("wayland-direct");
+            self.direct = Some(Listening::bind(path)?);
+        }
+        for socket in [
+            self.app.as_mut(),
+            self.direct.as_mut(),
+            Some(&mut self.shell),
+            Some(&mut self.desktop),
+            self.screen.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            socket.repair()?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Sockets {
+    fn drop(&mut self) {
+        for socket in [
+            self.app.as_ref(),
+            self.direct.as_ref(),
+            Some(&self.shell),
+            Some(&self.desktop),
+            self.screen.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            socket.remove();
+        }
+        let _ = std::fs::remove_file(&self.lock_path);
+    }
+}
+
+/// Creates a folder that only the owner can look into, or makes an existing one like that.
+pub fn make_private_folder(path: &Path) -> Result<()> {
+    let problem = || format!("The folder {} can't be created.", path.display());
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+        .with_context(problem)?;
+    let folder = std::fs::symlink_metadata(path).with_context(problem)?;
+    if !folder.is_dir() || folder.uid() != rustix::process::geteuid().as_raw() {
+        bail!("{} has to be a folder of your own.", path.display());
+    }
+    if folder.permissions().mode() & 0o077 != 0 {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+            .with_context(problem)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+
+    const ALL: Which = Which {
+        app: true,
+        screen: true,
+    };
+
+    #[test]
+    fn apps_can_connect_before_anyone_accepts() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut sockets = Sockets::open(folder.path(), ALL).unwrap();
+        sockets.prepare(true).unwrap();
+        for name in [
+            "wayland-doma-0",
+            "doma/wayland-shell",
+            "doma/wayland-direct",
+            "doma/desktop.sock",
+            "doma/screen.sock",
+        ] {
+            let mut app = UnixStream::connect(folder.path().join(name)).unwrap();
+            app.write_all(b"hello").unwrap();
+        }
+        let app = sockets.app.as_ref().unwrap();
+        let (mut accepted, _) = app.listener.accept().unwrap();
+        let mut text = [0; 5];
+        accepted.read_exact(&mut text).unwrap();
+        assert_eq!(&text, b"hello");
+        let mode = std::fs::metadata(folder.path().join("doma"))
+            .unwrap()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn there_is_one_session_per_folder_and_nothing_is_left_of_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let first = Sockets::open(folder.path(), ALL).unwrap();
+        let e = Sockets::open(folder.path(), ALL).unwrap_err().to_string();
+        assert!(e.contains("running already"), "{e}");
+        // The second one didn't take the sockets of the first away.
+        UnixStream::connect(folder.path().join(DISPLAY)).unwrap();
+        drop(first);
+        let left: Vec<_> = walkdir(folder.path());
+        assert_eq!(left, ["doma"]);
+        Sockets::open(folder.path(), ALL).unwrap();
+    }
+
+    fn walkdir(folder: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let entry = entry.unwrap();
+            if entry.path().is_dir() {
+                found.extend(walkdir(&entry.path()));
+            }
+            found.push(entry.file_name().into_string().unwrap());
+        }
+        found
+    }
+
+    #[test]
+    fn what_a_dead_session_left_is_cleared_away_but_a_file_isnt() {
+        let folder = tempfile::tempdir().unwrap();
+        drop(UnixListener::bind(folder.path().join(DISPLAY)).unwrap());
+        assert!(UnixStream::connect(folder.path().join(DISPLAY)).is_err());
+        drop(Sockets::open(folder.path(), ALL).unwrap());
+
+        std::fs::write(folder.path().join(DISPLAY), "mine").unwrap();
+        let e = Sockets::open(folder.path(), ALL).unwrap_err().to_string();
+        assert!(e.contains("in the way"), "{e}");
+        assert_eq!(
+            std::fs::read_to_string(folder.path().join(DISPLAY)).unwrap(),
+            "mine"
+        );
+    }
+
+    #[test]
+    fn a_socket_that_a_compositor_broke_is_repaired() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut sockets = Sockets::open(folder.path(), ALL).unwrap();
+        let works = || UnixStream::connect(folder.path().join(DISPLAY)).is_ok();
+        std::fs::remove_file(folder.path().join(DISPLAY)).unwrap();
+        assert!(!works());
+        sockets.prepare(false).unwrap();
+        assert!(works());
+
+        rustix::net::shutdown(sockets.app.as_ref().unwrap(), rustix::net::Shutdown::Both).unwrap();
+        assert!(!works());
+        sockets.prepare(false).unwrap();
+        assert!(works());
+
+        // One that works isn't touched, and neither is who waits there.
+        let before = sockets.app.as_ref().unwrap().file;
+        sockets.prepare(false).unwrap();
+        assert_eq!(sockets.app.as_ref().unwrap().file, before);
+    }
+
+    #[test]
+    fn a_missing_folder_is_explained() {
+        let folder = tempfile::tempdir().unwrap();
+        let e = Sockets::open(&folder.path().join("no"), ALL)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("XDG_RUNTIME_DIR"), "{e}");
+    }
+}

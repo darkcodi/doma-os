@@ -786,8 +786,10 @@ name = "doma-about"
 version = "0.1.0"
 dependencies = [
  "doma-bus",
+ "doma-desktop",
  "doma-profile",
  "doma-share",
+ "doma-toolkit",
  "futures-util",
  "image",
  "libc",
@@ -797,6 +799,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tracing",
  "zbus",
 ]
 
@@ -859,7 +862,6 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "doma-bus",
- "doma-dev",
  "doma-history",
  "doma-profile",
  "doma-profile-service",
@@ -905,6 +907,7 @@ dependencies = [
  "tracing-subscriber",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-wlr",
  "xcursor",
 ]
 

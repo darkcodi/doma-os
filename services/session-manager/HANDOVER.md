@@ -1,0 +1,146 @@
+# The handover
+
+How the session manager starts a compositor, hands it the session, and takes the session back. The same steps happen at sign-in, after a crash, and when the desktop is [replaced in place](../../docs/ARCHITECTURE.md#replacing-the-desktop-in-place).
+
+A session manager stays from sign-in to sign-out. So an older one starts newer compositors, and after a visit in History it is the other way round. **Both sides must therefore go on understanding this page as it was before.** Lines, fields and options may be added. Neither side may rely on the other knowing them, and both ignore what they don't know.
+
+The types are in `src/handover.rs`. They need nothing but serde:
+
+```toml
+doma-session-manager = { path = "../services/session-manager", default-features = false }
+```
+
+## 1. The start
+
+```text
+doma-compositor [options of this session, such as --backend headless --display 1440x900]
+                --wayland-fd 9 --shell-fd 10 --desktop-fd 11 --ready-fd 12
+                --state /home/ada/.local/state/doma/windows
+                --keyboard us,de --keyboard-variant intl,
+                [--screen-fd 13] [--screen-owner-fd 14] [--locked]
+```
+
+| Option | What it is |
+| --- | --- |
+| `--wayland-fd` | Listening socket for ordinary apps, without the private globals |
+| `--shell-fd` | Listening socket for the parts of the desktop, `doma/wayland-shell`, with the private globals |
+| `--desktop-fd` | Listening socket for JSON lines, `doma/desktop.sock` |
+| `--screen-fd` | Listening socket for `doma screen`, on virtual screens only |
+| `--screen-owner-fd` | The same for the owner of the screen alone, if whoever started the screen gave one |
+| `--ready-fd` | Takes one line, see section 2 |
+| `--state` | A folder of the compositor's own. It exists, and only the owner can read it |
+| `--keyboard`, `--keyboard-variant` | The layouts that the system was built with, or those of the greeter |
+| `--locked` | The session is locked. **No window may be shown, not even in the first frame** |
+
+They come from `session.toml` in the build that is started, so a build can rename its own options. Only `--locked` and `--screen-owner-fd` are added by the session manager and keep their names.
+
+**The listening sockets belong to the session manager.** Three things follow:
+
+- They exist before the compositor does, and after it has gone. Whoever connects in between waits in line.
+- They are bound, listening and non-blocking already. Accept from them and nothing else: no `shutdown`, no `unlink`, no change of flags. Closing the descriptor is fine.
+- A compositor that was given a descriptor never binds that path itself.
+
+The descriptors arrive without close-on-exec. **Set it on each of them first**, before starting any program.
+
+**When the app proxy runs**, it has the socket at `wayland-doma-0`. The compositor then gets another one as `--wayland-fd`, `doma/wayland-direct`. Nothing changes for the compositor, except that all third-party apps have the proxy's process ID. Doma's own apps connect to `doma/wayland-direct` themselves, so that they can still be told apart by their process.
+
+**The environment** is the one the session manager was started in. In particular, `WAYLAND_DISPLAY` is the outer desktop when Doma runs nested. What the compositor starts itself needs `WAYLAND_DISPLAY=wayland-doma-0` and no outer `DISPLAY`.
+
+## 2. Ready
+
+One JSON object and a line break on `--ready-fd`, as soon as the first frame can be drawn. Then the compositor can close it.
+
+| Line | Means |
+| --- | --- |
+| `{"x11":":1","pid":4711}` | Ready. `x11` is the display for older apps, if there is one. Other fields are welcome |
+| `{"failed":"No display is connected."}` | It gives up. One plain sentence that the owner gets to read |
+
+The compositor has 10 seconds from its start. If it exits first, takes longer or gives up, the start has failed. The other parts of the desktop start after this line.
+
+## 3. The conversation
+
+Right after starting the compositor, the session manager connects to `doma/desktop.sock` like any other program of Doma. It is the process that started the compositor, so `SO_PEERCRED` is `getppid()`. **Only that process may send the lines marked with a star.**
+
+| From the session manager | What to do |
+| --- | --- |
+| `{"type":"hello","version":1,"app":"session","build":"…"}` | |
+| `{"type":"watch","what":["lock","shortcuts"]}` | Send the present `lock` state at once, then every change |
+| `{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}` * | Replaces the list |
+| `{"type":"lock","request":3}` * | Cover every display at once, without waiting for a lock screen. Answer with a `lock` line, also if the session was covered already. `done` is welcome and not needed |
+| `{"type":"lock-screen","pid":4711}` * | This process is the lock screen. Let no other one lock or unlock |
+| `{"type":"token","request":5,"app":"blender"}` * | `done` with `{"token":"…"}` |
+| `{"type":"show-workspace","workspace":2}` | For a shortcut. Counted from 1 |
+
+For a shortcut that does something to a window, the session manager opens a second connection. It asks for the `windows`, answers with `{"type":"window","id":7,"do":"close"}` and is gone. So it needn't follow every change of a title.
+
+| To the session manager | When |
+| --- | --- |
+| `{"type":"lock","state":"covered"}` | On `watch`, on every change, and as the answer to `lock`. States: `open`, `covered`, `locked`, and `abandoned`, which is covered without a lock screen |
+| `{"type":"shortcut","id":"Super+B"}` | It was pressed. Never while the session is covered |
+| `{"type":"leave","how":"sign-out"}` | The session should end, for example because the outer window was closed. Same values as `Leave` on the bus |
+| `{"type":"done","request":5,"ok":true,"result":{"token":"…"}}` | |
+
+There is no `unlock`. Only a sign-in on the lock screen opens a session, and that is between the lock screen and the compositor.
+
+## 4. Locked
+
+The session manager remembers whether the session is locked, because it outlives every compositor. It must never believe that a covered session is open. So:
+
+- **After `--locked`, the first state must not be `open`.** The start only counts once both the ready line and a covered state have arrived. A compositor that says `open` first is killed at once.
+- **Write the `lock` line before the first covered frame, not after it.** If the compositor dies in between, the line has still arrived. The session manager reads everything a dead compositor left behind before it starts the next one.
+- **Write `open` as soon as the lock screen unlocks**, before the lock screen gets its next answer. Otherwise it could exit first, and would be taken for crashed.
+- **Answer `lock` within 5 seconds.** A compositor that doesn't is killed. The next one starts with `--locked`, so the session is covered either way.
+- After `lock`, the session manager ignores `open` until it has seen another state. An `open` that was already on its way doesn't count.
+
+| What happens | What follows |
+| --- | --- |
+| `Lock` on the bus, sleep, or `loginctl lock-session` | `lock` goes to the compositor, it covers, and the lock screen is started |
+| The compositor covers by itself, after a program locked | It says so, and the lock screen is started if it isn't running |
+| The lock screen crashes | The compositor stays covered (`abandoned`). The session manager starts the lock screen again, as often as it takes |
+| The compositor crashes | The next one starts with `--locked` |
+
+A build without a lock screen is never locked by the session manager, because nothing could open it again.
+
+## 5. The end
+
+**`SIGTERM` means: save, let go of the displays, exit with 0.** Don't unlock on the way out. The compositor has 10 seconds, and is killed after that. If the session manager dies, the compositor gets the same signal from the kernel.
+
+The next compositor starts only after the last one has exited. Until then it couldn't get the graphics card.
+
+## 6. Replacing
+
+`Replace` on the bus names a new build. The session manager then takes these steps:
+
+1. It checks that the build has a desktop that this session manager can start.
+2. Doma's own apps and parts get `SIGTERM`, save, and exit. Then the compositor does. The app proxy stays.
+3. The saved state is copied to `before/`, as this version left it.
+4. The new compositor starts, with the same sockets, and with `--locked` if the session is locked.
+5. Once it is ready, the parts and apps of the new build start and find their saved state.
+
+If the new compositor fails to start, or stops within 10 seconds of being ready, all of that happens in the other direction: the previous build starts again. Its compositor finds the state it left itself. Apps keep the newest state, because unsaved work may be in it.
+
+Going back needs the previous build to be on the disk still. The session manager doesn't see to that. The system's versions do, because the one before the current one always stays.
+
+If a compositor stops at another time, the same build starts again: at once, then after a second. The third time in a row is too much, if it never ran for 10 seconds in between. The previous build then comes back if there was one, and otherwise the session ends at the greeter. The last try goes without anything that it could trip over: the saved state is put aside, and the keyboard is `us`.
+
+## 7. Saved state
+
+| Where | Whose |
+| --- | --- |
+| `~/.local/state/doma/windows/` | The compositor's, given as `--state` |
+| `~/.local/state/doma/apps/<name>.json` | One of Doma's apps |
+| `~/.local/state/doma/before/<number>/` | Copies of both from the last three replacements |
+
+- Replace files in one step: write another one, `fsync`, rename.
+- Ignore what you can't read, and have a default for everything that is missing. History also goes back, so the file may come from a newer version.
+- Where a window was may be forgotten. Unsaved work may not. An app writes it in a form that older versions can read, and saves it while it runs, not just at the end.
+
+## The other parts
+
+- **Stop** on `SIGTERM`: save and exit with 0.
+- **If the compositor goes away**, save and exit with 0. The session manager starts the part again once there is a compositor.
+- **An app that the owner closes** exits with 0 too, and stays closed.
+- **`WAYLAND_DISPLAY`** is the right socket for that program. Programs that a part of Doma starts must not inherit it. Start them with `Open` on the bus, which gives them the ordinary environment.
+- **An app that runs already** gets `Activate` or `Open` of `org.freedesktop.Application`, at `os.doma.App.<app>`.
+
+The app proxy is started with `--listen-fd`, `--compositor` (the path of `doma/wayland-direct`) and `--ready-fd`, and writes `{}` and a line break once it accepts apps. It survives a replacement and connects to that path again by itself. The path always exists, so a connection waits in line until the new compositor takes it.

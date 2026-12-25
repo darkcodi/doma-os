@@ -1,0 +1,244 @@
+//! What the session needs from the profile: shortcuts, what to start at sign-in, and the keyboard.
+//!
+//! Only these are read, and anything else is ignored. So a session manager goes on working with the profile service of a
+//! version that knows more settings.
+
+use anyhow::{Context, Result};
+use std::path::Path;
+
+/// Something the owner wants to start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// An app by name.
+    Open(String),
+    /// A shell command.
+    Run(String),
+    /// Something Doma does itself, such as `lock` or `close-window`. Only for shortcuts.
+    Do(String),
+}
+
+/// Shortcuts that Doma has from the start. One of the owner's on the same keys comes first, and `nothing` turns one off.
+/// Settings lists the same ones.
+const BUILT_IN: &[(&str, &str)] = &[
+    ("Super+Q", "close-window"),
+    ("Super+1", "workspace-1"),
+    ("Super+2", "workspace-2"),
+    ("Super+3", "workspace-3"),
+    ("Super+4", "workspace-4"),
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Setup {
+    /// Keys as in the profile, such as `Super+B`.
+    pub shortcuts: Vec<(String, Action)>,
+    pub startup: Vec<Action>,
+}
+
+impl Default for Setup {
+    /// What there is without a profile.
+    fn default() -> Self {
+        Setup::new(Vec::new(), Vec::new())
+    }
+}
+
+impl Setup {
+    fn new(mut shortcuts: Vec<(String, Action)>, startup: Vec<Action>) -> Self {
+        for (keys, action) in BUILT_IN {
+            if !shortcuts.iter().any(|(own, _)| own == keys) {
+                shortcuts.push((keys.to_string(), Action::Do(action.to_string())));
+            }
+        }
+        Setup { shortcuts, startup }
+    }
+
+    /// Reads the JSON of `doma_profile::Setup`.
+    pub fn parse(json: &str) -> Result<Setup> {
+        let setup: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(json).context("The setup can't be read.")?;
+        let list = |key: &str| {
+            setup
+                .get(key)
+                .and_then(|value| value.as_array())
+                .into_iter()
+                .flatten()
+        };
+        let text = |value: &serde_json::Value, key: &str| -> Option<String> {
+            value.get(key)?.as_str().map(str::to_owned)
+        };
+        let action = |value: &serde_json::Value| match (text(value, "open"), text(value, "run")) {
+            (Some(app), None) => Some(Action::Open(app)),
+            (None, Some(command)) => Some(Action::Run(command)),
+            // Something that only a newer version knows.
+            _ => None,
+        };
+        let shortcut = |value: &serde_json::Value| {
+            let action = match text(value, "do") {
+                Some(what) if action(value).is_none() => Action::Do(what),
+                _ => action(value)?,
+            };
+            Some((text(value, "keys")?, action))
+        };
+        Ok(Setup::new(
+            list("shortcut").filter_map(shortcut).collect(),
+            list("startup").filter_map(action).collect(),
+        ))
+    }
+
+    /// The copy in the running system, for when nobody can read the profile itself.
+    pub fn recorded(system: &Path) -> Result<Setup> {
+        let path = system.join("doma/setup.json");
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("{} can't be read.", path.display()))?;
+        Setup::parse(&text)
+    }
+}
+
+/// Keyboard layouts the way the compositor takes them: a list, and a list of variants of the same length.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keyboard {
+    pub layouts: String,
+    pub variants: String,
+}
+
+impl Default for Keyboard {
+    fn default() -> Self {
+        Keyboard {
+            layouts: "us".into(),
+            variants: String::new(),
+        }
+    }
+}
+
+impl Keyboard {
+    /// The one that the running system was built with.
+    pub fn of_system(system: &Path) -> Keyboard {
+        Self::from_file(&system.join("doma/setup.json"), &["system", "keyboard"])
+    }
+
+    /// The one for signing in. The profile service writes it down for the greeter, which can't read a profile.
+    pub fn of_greeter(persistent: &Path) -> Keyboard {
+        Self::from_file(&persistent.join("doma/greeter/greeter.json"), &["keyboard"])
+    }
+
+    fn from_file(path: &Path, keys: &[&str]) -> Keyboard {
+        let read = || -> Option<Keyboard> {
+            let text = std::fs::read_to_string(path).ok()?;
+            let mut value = &serde_json::from_str::<serde_json::Value>(&text).ok()?;
+            for key in keys {
+                value = value.get(key)?;
+            }
+            Keyboard::parse(value.as_str()?)
+        };
+        read().unwrap_or_default()
+    }
+
+    /// Reads `us(intl),de`, the way the profile writes it. Anything unusual could keep the keyboard from working at all, so
+    /// that is `None`.
+    fn parse(text: &str) -> Option<Keyboard> {
+        let plain = |part: &str| {
+            part.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        };
+        let (mut layouts, mut variants) = (Vec::new(), Vec::new());
+        for one in text.split(',').map(str::trim) {
+            let (layout, variant) = match one.split_once('(') {
+                Some((layout, rest)) => (layout, rest.strip_suffix(')')?),
+                None => (one, ""),
+            };
+            if layout.is_empty() || !plain(layout) || !plain(variant) {
+                return None;
+            }
+            layouts.push(layout);
+            variants.push(variant);
+        }
+        let variants = if variants.iter().all(|variant| variant.is_empty()) {
+            String::new()
+        } else {
+            variants.join(",")
+        };
+        Some(Keyboard {
+            layouts: layouts.join(","),
+            variants,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_is_needed_is_read() {
+        let setup = Setup::parse(
+            r#"{"schema":7,"name":"Studio","new":{"a":1},
+                "shortcut":[{"keys":"Super+B","open":"blender"},{"keys":"Super+T","run":"echo hi","label":"x"},
+                            {"keys":"Super+L","do":"lock"},{"open":"no keys"},{"keys":"Super+N","beep":true}],
+                "startup":[{"open":"files"},{"run":"syncthing"},{},{"open":"a","run":"b"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            setup.shortcuts[..3],
+            [
+                ("Super+B".into(), Action::Open("blender".into())),
+                ("Super+T".into(), Action::Run("echo hi".into())),
+                ("Super+L".into(), Action::Do("lock".into())),
+            ]
+        );
+        assert_eq!(
+            setup.startup,
+            [
+                Action::Open("files".into()),
+                Action::Run("syncthing".into())
+            ]
+        );
+        assert_eq!(Setup::parse("{}").unwrap(), Setup::default());
+        assert!(Setup::parse("[]").is_err());
+    }
+
+    #[test]
+    fn the_owners_shortcuts_come_before_the_ones_doma_has() {
+        let does = |setup: &Setup, keys: &str| {
+            let found: Vec<_> = setup.shortcuts.iter().filter(|(k, _)| k == keys).collect();
+            assert_eq!(found.len(), 1, "{keys}");
+            found[0].1.clone()
+        };
+        let setup = Setup::parse(
+            r#"{"shortcut":[{"keys":"Super+Q","do":"nothing"},{"keys":"Super+1","open":"files"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(does(&setup, "Super+Q"), Action::Do("nothing".into()));
+        assert_eq!(does(&setup, "Super+1"), Action::Open("files".into()));
+        assert_eq!(does(&setup, "Super+2"), Action::Do("workspace-2".into()));
+        let without = Setup::default();
+        assert_eq!(does(&without, "Super+Q"), Action::Do("close-window".into()));
+    }
+
+    #[test]
+    fn keyboards() {
+        for (text, layouts, variants) in [
+            ("us", "us", ""),
+            ("us,de", "us,de", ""),
+            ("us(intl),de", "us,de", "intl,"),
+            ("de, ch(fr)", "de,ch", ",fr"),
+        ] {
+            let keyboard = Keyboard::parse(text).unwrap();
+            assert_eq!(
+                (&*keyboard.layouts, &*keyboard.variants),
+                (layouts, variants)
+            );
+        }
+        for wrong in ["", "us,", "us(intl", "../us", "us --locked", "(intl)"] {
+            assert_eq!(Keyboard::parse(wrong), None, "{wrong}");
+        }
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(Keyboard::of_system(folder.path()), Keyboard::default());
+        std::fs::create_dir_all(folder.path().join("doma/greeter")).unwrap();
+        let write = |name: &str, text: &str| {
+            std::fs::write(folder.path().join("doma").join(name), text).unwrap();
+        };
+        write("setup.json", r#"{"system":{"keyboard":"de(neo)"}}"#);
+        write("greeter/greeter.json", r#"{"keyboard":"fr"}"#);
+        assert_eq!(Keyboard::of_system(folder.path()).variants, "neo");
+        assert_eq!(Keyboard::of_greeter(folder.path()).layouts, "fr");
+    }
+}

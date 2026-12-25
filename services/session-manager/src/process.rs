@@ -1,0 +1,240 @@
+//! Child processes: starting them with the right descriptors, ending them, and noticing how they ended.
+
+use crate::machine::{Exit, Signal};
+use rustix::event::{PollFd, PollFlags};
+use rustix::io::{FdFlags, fcntl_setfd};
+use rustix::process::{Pid, PidfdFlags, WaitOptions, pidfd_open};
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::io;
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use tokio::io::Interest;
+use tokio::io::unix::AsyncFd;
+
+/// The environment of a program. Nothing comes from this process unless it is in here.
+pub type Environment = BTreeMap<OsString, OsString>;
+
+/// What to start.
+#[derive(Debug)]
+pub struct Program<'a> {
+    pub path: &'a Path,
+    pub arguments: &'a [OsString],
+    pub environment: &'a Environment,
+    pub folder: &'a Path,
+    /// Descriptors that the program inherits, at the same numbers.
+    pub descriptors: &'a [BorrowedFd<'a>],
+    /// It makes no sense without the session manager, and gets `SIGTERM` if that dies.
+    pub belongs_to_us: bool,
+}
+
+/// A program that was started.
+#[derive(Debug)]
+pub struct Started {
+    pub pid: u32,
+    /// Names this process, also when its number belongs to another one. For [`end_of`].
+    pub end: OwnedFd,
+}
+
+/// Starts a program. Wait for [`end_of`] it, and then [`collect`] it.
+///
+/// Call this on the main thread only. The kernel ties `belongs_to_us` to the thread that started the program.
+pub fn start(program: &Program) -> io::Result<Started> {
+    let mut command = Command::new(program.path);
+    command
+        .args(program.arguments)
+        .env_clear()
+        .envs(program.environment)
+        .current_dir(program.folder)
+        .stdin(Stdio::null())
+        // A group of its own, so that what it starts can be ended together with it.
+        .process_group(0);
+    let descriptors: Vec<RawFd> = program
+        .descriptors
+        .iter()
+        .map(|fd| fd.as_raw_fd())
+        .collect();
+    let belongs_to_us = program.belongs_to_us;
+    let us = rustix::process::getpid();
+    let prepare = move || {
+        for &fd in &descriptors {
+            // SAFETY: the descriptor is borrowed in `program`, which outlives the call to `spawn` below, and this process is
+            // a copy of ours from that moment.
+            let fd = unsafe { BorrowedFd::borrow_raw(fd) };
+            fcntl_setfd(fd, FdFlags::empty())?;
+        }
+        if belongs_to_us {
+            rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::TERM))?;
+            // The session manager may have died before that took effect.
+            if rustix::process::getppid() != Some(us) {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+        }
+        Ok(())
+    };
+    // SAFETY: between fork and exec, only system calls are allowed. `prepare` makes nothing else: `rustix` calls the kernel
+    // directly, the vector is only read, and an error without a message allocates nothing.
+    unsafe { command.pre_exec(prepare) };
+    let pid = command.spawn()?.id();
+    let known = to_pid(pid).ok_or(io::ErrorKind::NotFound)?;
+    // The number can't have been given away yet, because nobody has collected the process.
+    match pidfd_open(known, PidfdFlags::NONBLOCK) {
+        Ok(end) => Ok(Started { pid, end }),
+        Err(e) => {
+            // Without this nobody would notice its end. It is better not to have it.
+            signal(pid, Signal::Kill);
+            collect(pid);
+            Err(e.into())
+        }
+    }
+}
+
+/// Waits until a program has ended with all of its threads.
+///
+/// `SIGCHLD` isn't enough for this. It can come before the last thread is gone, when there is nothing to collect yet, and it
+/// doesn't come again.
+pub async fn end_of(end: OwnedFd) {
+    // SAFETY: the descriptor belongs to the `AsyncFd` from here on, and an `OwnedFd` always names the same one.
+    let end = unsafe { AsyncFd::register_with_interest(end, Interest::READABLE) };
+    match end {
+        Ok(end) => {
+            let _ = end.readable().await;
+        }
+        Err(e) => {
+            let (end, problem) = e.into_parts();
+            tracing::warn!("a thread has to wait for a program: {problem}");
+            let wait = move || rustix::event::poll(&mut [PollFd::new(&end, PollFlags::IN)], None);
+            let _ = tokio::task::spawn_blocking(wait).await;
+        }
+    }
+}
+
+/// Tells how a program ended, and lets the kernel forget it. Only after [`end_of`] it, or this waits.
+pub fn collect(pid: u32) -> Exit {
+    let status = loop {
+        match rustix::process::waitpid(to_pid(pid), WaitOptions::empty()) {
+            Ok(Some((_, status))) => break status,
+            Ok(None) => {}
+            Err(rustix::io::Errno::INTR) => {}
+            Err(_) => return Exit::NeverRan,
+        }
+    };
+    match (status.exit_status(), status.terminating_signal()) {
+        (Some(code), _) => Exit::Code(code),
+        (None, signal) => Exit::Signal(signal.unwrap_or_default()),
+    }
+}
+
+/// Sends a signal to one process. Not after [`collect`], or the number may belong to another one.
+pub fn signal(pid: u32, signal: Signal) {
+    if let Some(pid) = to_pid(pid) {
+        // It may just have ended, which is what the signal is for.
+        let _ = rustix::process::kill_process(pid, to_signal(signal));
+    }
+}
+
+/// Sends a signal to a program and everything it started that hasn't moved to a group of its own.
+pub fn signal_group(pid: u32, signal: Signal) {
+    if let Some(pid) = to_pid(pid) {
+        let _ = rustix::process::kill_process_group(pid, to_signal(signal));
+    }
+}
+
+fn to_pid(pid: u32) -> Option<Pid> {
+    // 0 and 1 would mean something else than one process.
+    i32::try_from(pid)
+        .ok()
+        .filter(|pid| *pid > 1)
+        .and_then(Pid::from_raw)
+}
+
+fn to_signal(signal: Signal) -> rustix::process::Signal {
+    match signal {
+        Signal::Terminate => rustix::process::Signal::TERM,
+        Signal::Kill => rustix::process::Signal::KILL,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn sh(script: &str) -> Started {
+        let environment = Environment::from([("PATH".into(), "/usr/bin:/bin".into())]);
+        start(&Program {
+            path: Path::new("/bin/sh"),
+            arguments: &["-c".into(), script.into()],
+            environment: &environment,
+            folder: Path::new("/"),
+            descriptors: &[],
+            belongs_to_us: false,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn every_end_is_noticed_and_told_apart() {
+        for (script, exit) in [
+            ("exit 0", Exit::Code(0)),
+            ("exit 7", Exit::Code(7)),
+            ("kill -TERM $$", Exit::Signal(15)),
+            ("kill -KILL $$", Exit::Signal(9)),
+        ] {
+            let started = sh(script);
+            tokio::time::timeout(Duration::from_secs(20), end_of(started.end))
+                .await
+                .unwrap();
+            assert_eq!(collect(started.pid), exit, "{script}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_group_ends_together() {
+        let (read, write) = std::io::pipe().unwrap();
+        let environment = Environment::from([("PATH".into(), "/usr/bin:/bin".into())]);
+        let fd = std::os::fd::AsFd::as_fd(&write);
+        let started = start(&Program {
+            path: Path::new("/bin/sh"),
+            arguments: &["-c".into(), "sleep 1000 & sleep 1000".into()],
+            environment: &environment,
+            folder: Path::new("/"),
+            descriptors: &[fd],
+            belongs_to_us: false,
+        })
+        .unwrap();
+        drop(write);
+        signal_group(started.pid, Signal::Terminate);
+        end_of(started.end).await;
+        assert_eq!(collect(started.pid), Exit::Signal(15));
+        // Both held the other end of this. It closes with the last of them.
+        let closed = tokio::task::spawn_blocking(move || {
+            std::io::Read::read_to_end(&mut { read }, &mut Vec::new())
+        });
+        let closed = tokio::time::timeout(Duration::from_secs(20), closed).await;
+        assert_eq!(closed.unwrap().unwrap().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_program_that_isnt_there_is_an_error() {
+        let e = start(&Program {
+            path: Path::new("/nothing/here"),
+            arguments: &[],
+            environment: &Environment::new(),
+            folder: Path::new("/"),
+            descriptors: &[],
+            belongs_to_us: true,
+        })
+        .unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn never_everybody() {
+        for not_one_process in [0, 1, u32::MAX, i32::MAX as u32 + 1] {
+            assert_eq!(to_pid(not_one_process), None);
+        }
+    }
+}

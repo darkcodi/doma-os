@@ -1,0 +1,1234 @@
+//! The real session manager with fake parts in real processes.
+
+#![cfg(feature = "manager")]
+
+mod stage;
+
+use futures_util::StreamExt;
+use serde_json::json;
+use stage::{Heard, PARTS, Stage};
+use std::time::Duration;
+
+/// Not a test: one of the fake parts. The tests start this program again, with only this function in it.
+#[test]
+#[ignore = "played by the tests in processes of their own"]
+fn fake_part() {
+    stage::fake::run();
+}
+
+/// Everything but the greeter, and no app proxy: what there is until M7.
+const EARLY: &[&str] = &["profile-service", "compositor", "lock", "deskbar", "files"];
+
+#[tokio::test]
+async fn signing_in_starts_everything_in_order() {
+    let mut stage = Stage::new().await;
+    stage.build("a", PARTS);
+    stage.setup(json!({}));
+    *stage.world.systemd.lock().unwrap() = vec!["LANG=C".into(), "XDG_CURRENT_DESKTOP=Old".into()];
+    stage.sign_in("a").await;
+
+    // logind first: if this were the real one, the test must not go on.
+    let delay = stage.wait("logind", "inhibit").await;
+    assert_eq!(delay.data[0], "sleep");
+    assert_eq!(delay.data[3], "delay");
+    let environment = stage.wait("systemd", "environment").await.data.to_string();
+    for assignment in [
+        "WAYLAND_DISPLAY=wayland-doma-0",
+        "XDG_CURRENT_DESKTOP=Doma",
+        "XDG_SESSION_TYPE=wayland",
+        "LANG=C",
+    ] {
+        assert!(environment.contains(assignment), "{environment}");
+    }
+
+    let compositor = stage.started("compositor").await;
+    let proxy = stage.started("app-proxy").await;
+    let deskbar = stage.started("deskbar").await;
+    let unit = stage.wait("systemd", "start").await;
+    assert_eq!(unit.data, "doma-session.target");
+
+    let run = stage.path("run");
+    let at = |name: &str| run.join(name).to_string_lossy().into_owned();
+    assert_eq!(deskbar.env("WAYLAND_DISPLAY"), at("doma/wayland-shell"));
+    assert_eq!(deskbar.env("XDG_CURRENT_DESKTOP"), "Doma");
+    assert_eq!(deskbar.env("DISPLAY"), ":7", "from the ready line");
+    assert_eq!(compositor.env("WAYLAND_DISPLAY"), "", "it has no outer one");
+    assert_eq!(deskbar.env("NOTIFY_SOCKET"), "");
+    assert_eq!(
+        proxy.option("--compositor"),
+        Some(&*at("doma/wayland-direct"))
+    );
+    let state = stage.path("home/.local/state/doma/windows");
+    assert_eq!(compositor.option("--state"), state.to_str());
+    assert!(!compositor.has("--locked") && !compositor.has("--screen-fd"));
+
+    // Each program has exactly the descriptors that it was promised.
+    let promised = |part: &Heard, options: &[&str]| {
+        let mut numbers: Vec<i64> = options
+            .iter()
+            .map(|option| part.option(option).unwrap().parse().unwrap())
+            .collect();
+        numbers.sort_unstable();
+        json!(numbers)
+    };
+    let sorted = |part: &Heard| {
+        let mut numbers: Vec<i64> = serde_json::from_value(part.data["fds"].clone()).unwrap();
+        numbers.sort_unstable();
+        json!(numbers)
+    };
+    assert_eq!(
+        sorted(&compositor),
+        promised(
+            &compositor,
+            &["--wayland-fd", "--shell-fd", "--desktop-fd", "--ready-fd"]
+        )
+    );
+    assert_eq!(
+        sorted(&proxy),
+        promised(&proxy, &["--listen-fd", "--ready-fd"])
+    );
+    assert_eq!(sorted(&deskbar), json!([]));
+
+    // The conversation begins as documented.
+    let hello = stage.wait("compositor", "hello").await;
+    assert_eq!(hello.data["line"]["app"], "session");
+    assert_eq!(hello.data["line"]["version"], 1);
+    let watch = stage.wait("compositor", "watch").await;
+    assert_eq!(watch.data["line"]["what"], json!(["lock", "shortcuts"]));
+
+    let parts = stage.parts().await;
+    assert_eq!(parts["deskbar"].state, "running");
+    assert_eq!(parts["deskbar"].pid, Some(deskbar.pid));
+    assert_eq!(parts["lock"].state, "stopped");
+    assert!(!parts.contains_key("files"), "nobody has opened it");
+    let build = stage.session().await.build().await.unwrap();
+    assert_eq!(build, stage.path("store/a").to_string_lossy());
+}
+
+#[tokio::test]
+async fn the_bus_gives_the_environment_to_what_it_starts() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.program(&stage.path("bin/activated"), "activated", "", "");
+    std::fs::write(
+        stage.path("services/org.example.Activated.service"),
+        format!(
+            "[D-BUS Service]\nName=org.example.Activated\nExec={}\n",
+            stage.path("bin/activated").display()
+        ),
+    )
+    .unwrap();
+    let bus = zbus::fdo::DBusProxy::new(&stage.bus).await.unwrap();
+    bus.reload_config().await.unwrap();
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    // It never takes its name, so nobody waits for the answer.
+    let call = bus.start_service_by_name("org.example.Activated".try_into().unwrap(), 0);
+    let activated = tokio::select! {
+        activated = stage.started("activated") => activated,
+        answer = call => panic!("{answer:?}"),
+    };
+    assert_eq!(activated.env("WAYLAND_DISPLAY"), "wayland-doma-0");
+    assert_eq!(activated.env("XDG_CURRENT_DESKTOP"), "Doma");
+}
+
+#[tokio::test]
+async fn a_service_that_the_bus_knows_is_started_by_the_bus() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.program(&stage.path("bin/service"), "profile-service", "bus", "");
+    std::fs::write(
+        stage.path("services/os.doma.Profile.service"),
+        format!(
+            "[D-BUS Service]\nName=os.doma.Profile\nExec={}\n",
+            stage.path("bin/service").display()
+        ),
+    )
+    .unwrap();
+    let bus = zbus::fdo::DBusProxy::new(&stage.bus).await.unwrap();
+    bus.reload_config().await.unwrap();
+    stage.sign_in("a").await;
+    let service = stage.started("profile-service").await;
+    assert_eq!(service.build, "bus", "there must not be a second one");
+    stage.started("deskbar").await;
+    assert_eq!(
+        stage.running("profile-service").await.pid,
+        Some(service.pid)
+    );
+
+    stage.order(&service, json!({"crash": true}));
+    let again = stage.started("profile-service").await;
+    assert_eq!(again.build, "bus");
+    assert_ne!(again.pid, service.pid);
+    assert_eq!(stage.running("profile-service").await.pid, Some(again.pid));
+
+    let manager = stage.pid();
+    kill(manager, rustix::process::Signal::TERM);
+    stage.wait("profile-service", "asked to stop").await;
+    assert!(stage.ended().await);
+}
+
+fn kill(pid: u32, signal: rustix::process::Signal) {
+    let pid = rustix::process::Pid::from_raw(pid as i32).unwrap();
+    rustix::process::kill_process(pid, signal).unwrap();
+}
+
+#[tokio::test]
+async fn an_app_waits_in_line_while_there_is_no_compositor() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["compositor=hang"]);
+    stage.sign_in("a").await;
+    let first = stage.started("compositor").await;
+    let mut early = stage.app().await;
+    assert_eq!(early.talk().await, "a/compositor");
+    stage.build("a", &["compositor"]);
+    stage.order(&first, json!({"crash": true}));
+    stage.wait("compositor", "gone").await;
+    // Nobody may be there yet. The socket is all the same.
+    let mut app = stage.app().await;
+    assert_eq!(app.talk().await, "a/compositor");
+    let second = stage.started("compositor").await;
+    assert_ne!(first.pid, second.pid);
+}
+
+#[tokio::test]
+async fn a_socket_that_a_compositor_ruined_works_again() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["compositor=break-socket"]);
+    stage.sign_in("a").await;
+    stage.started("compositor").await;
+    stage.build("a", &["compositor"]);
+    stage.wait("compositor", "gone").await;
+    // The first may be followed by a second one of its kind, if that was on its way already.
+    stage
+        .find("a good compositor", |h| {
+            h.who == "compositor" && h.what == "hello"
+        })
+        .await;
+    assert_eq!(stage.app().await.talk().await, "a/compositor");
+}
+
+#[tokio::test]
+async fn a_part_that_crashes_comes_back() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    let deskbar = stage.started("deskbar").await;
+    let session = stage.session().await;
+    let mut changes = session.receive_part_changed().await.unwrap();
+    stage.order(&deskbar, json!({"crash": true}));
+    let again = stage.started("deskbar").await;
+    // `PartChanged` tells the whole story, in order.
+    let mut states = Vec::new();
+    while states.last().map(String::as_str) != Some("running") || states.len() < 2 {
+        let change = changes.next().await.unwrap();
+        let part: doma_bus::types::Part =
+            serde_json::from_str(&change.args().unwrap().part).unwrap();
+        if part.name == "deskbar" {
+            states.push(part.state.clone());
+            if part.state == "running" {
+                assert_eq!(part.pid, Some(again.pid));
+                assert_eq!(part.restarts, 1);
+            }
+        }
+    }
+    assert_eq!(states, ["starting", "running"]);
+
+    session.restart("deskbar").await.unwrap();
+    let third = stage.started("deskbar").await;
+    assert_eq!(stage.parts().await["deskbar"].pid, Some(third.pid));
+    let e = session.restart("nothing").await.unwrap_err().to_string();
+    assert!(e.contains("os.doma.Error.NotFound"), "{e}");
+}
+
+#[tokio::test]
+async fn a_compositor_that_cant_run_ends_the_session_with_its_reason() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["compositor=fail", "deskbar"]);
+    stage.sign_in("a").await;
+    assert!(!stage.ended().await);
+    let log = stage.log();
+    assert!(log.contains("No display is connected."), "{log}");
+    let tries = stage.rest();
+    let tries = tries
+        .iter()
+        .filter(|h| h.who == "compositor" && h.what == "started");
+    assert_eq!(tries.count(), 3);
+    assert!(!stage.path("run/wayland-doma-0").exists());
+}
+
+// ---- Locked ----
+
+#[tokio::test]
+async fn a_locked_session_stays_locked_when_its_compositor_crashes() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage.started("deskbar").await;
+    let session = stage.session().await;
+    session.lock().await.unwrap();
+    assert!(session.locked().await.unwrap());
+    stage.wait("compositor", "lock").await;
+    let lock = stage.started("lock").await;
+    let trusted = stage.wait("compositor", "lock-screen").await;
+    assert_eq!(trusted.data["line"]["pid"], lock.pid);
+    assert_eq!(stage.wait("logind", "locked-hint").await.data, true);
+
+    stage.order(&compositor, json!({"crash": true}));
+    let second = stage.started("compositor").await;
+    assert!(second.has("--locked"));
+    // The lock screen crashes as well.
+    stage.order(&lock, json!({"crash": true}));
+    let lock = stage.started("lock").await;
+    assert!(session.locked().await.unwrap());
+
+    // Signed in: the compositor says so, and the lock screen goes.
+    stage.say(&second, json!({"type": "lock", "state": "open"}));
+    stage.wait("lock", "asked to stop").await;
+    let _ = lock;
+    assert_eq!(stage.wait("logind", "locked-hint").await.data, false);
+    assert!(!session.locked().await.unwrap());
+    stage.order(&second, json!({"crash": true}));
+    assert!(!stage.started("compositor").await.has("--locked"));
+}
+
+#[tokio::test]
+async fn the_last_line_of_a_dying_compositor_counts() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["compositor=die-covering", "lock"]);
+    stage.sign_in("a").await;
+    stage.started("compositor").await;
+    // logind asks this time, for example because the lid was closed.
+    loginctl_lock(&stage).await;
+    let second = stage.started("compositor").await;
+    assert!(second.has("--locked"));
+    assert!(stage.session().await.locked().await.unwrap());
+}
+
+async fn loginctl_lock(stage: &Stage) {
+    stage.session().await.parts().await.unwrap();
+    // Only once the session listens, which it does before the compositor starts.
+    stage
+        .bus
+        .emit_signal(
+            Option::<&str>::None,
+            "/org/freedesktop/login1/session/_31",
+            "org.freedesktop.login1.Session",
+            "Lock",
+            &(),
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_unlock_from_logind_opens_nothing() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("compositor").await;
+    let session = stage.session().await;
+    session.lock().await.unwrap();
+    stage
+        .bus
+        .emit_signal(
+            Option::<&str>::None,
+            "/org/freedesktop/login1/session/_31",
+            "org.freedesktop.login1.Session",
+            "Unlock",
+            &(),
+        )
+        .await
+        .unwrap();
+    // The bus keeps the order, so this answer comes after the signal.
+    session.parts().await.unwrap();
+    assert!(session.locked().await.unwrap());
+}
+
+#[tokio::test]
+async fn nothing_is_locked_without_a_lock_screen() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["compositor"]);
+    stage.sign_in("a").await;
+    stage.wait("compositor", "watch").await;
+    let session = stage.session().await;
+    let e = session.lock().await.unwrap_err().to_string();
+    assert!(e.contains("no lock screen"), "{e}");
+    assert!(!session.locked().await.unwrap());
+}
+
+// ---- Replacing ----
+
+const LATE: &[&str] = &[
+    "profile-service",
+    "app-proxy",
+    "compositor",
+    "lock",
+    "deskbar",
+    "files",
+];
+
+#[tokio::test]
+async fn a_new_desktop_takes_over_while_apps_stay_connected() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let b = stage.build("b", LATE);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let mut app = stage.app().await;
+    assert_eq!(app.talk().await, "a/app-proxy");
+    let session = stage.session().await;
+    let files = session.open("files", &[], "").await.unwrap();
+    assert_eq!(stage.started("files").await.pid, files);
+    session.lock().await.unwrap();
+    stage.started("lock").await;
+
+    session.replace(b.to_str().unwrap()).await.unwrap();
+    let compositor = stage
+        .find("the new compositor", |h| {
+            h.who == "compositor" && h.what == "started" && h.build == "b"
+        })
+        .await;
+    assert!(compositor.has("--locked"), "a locked session stays covered");
+    assert_eq!(compositor.data["saved"], "a\n", "it finds the saved state");
+    assert_eq!(app.talk().await, "a/app-proxy", "the same connection");
+    assert_eq!(stage.app().await.talk().await, "a/app-proxy");
+    for part in ["deskbar", "files", "lock", "profile-service"] {
+        stage
+            .find(part, |h| {
+                h.who == part && h.what == "started" && h.build == "b"
+            })
+            .await;
+    }
+    assert!(session.locked().await.unwrap());
+    assert_eq!(session.build().await.unwrap(), b.to_string_lossy());
+    let kept = stage.path("home/.local/state/doma/before/1/windows/trace");
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "a\n");
+}
+
+#[tokio::test]
+async fn a_new_desktop_that_doesnt_start_leaves_the_old_one() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let bad = stage.build(
+        "bad",
+        &[
+            "profile-service",
+            "app-proxy",
+            "compositor=fail",
+            "deskbar",
+            "files",
+        ],
+    );
+    let slow = stage.build("slow", &["app-proxy", "compositor=hang"]);
+    stage.describe(
+        "slow",
+        &[(
+            "role = \"compositor\"",
+            "role = \"compositor\"\nready-within = 0.5",
+        )],
+    );
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let mut app = stage.app().await;
+    let session = stage.session().await;
+    session.open("files", &[], "").await.unwrap();
+
+    for (build, why) in [
+        (bad, "No display is connected."),
+        (slow, "wasn't ready after 0.5 seconds"),
+    ] {
+        stage.rest();
+        let e = session.replace(build.to_str().unwrap()).await.unwrap_err();
+        let e = e.to_string();
+        assert!(e.contains("os.doma.Error.Failed") && e.contains(why), "{e}");
+        let compositor = stage
+            .find("the old compositor", |h| {
+                h.who == "compositor" && h.what == "started" && h.build == "a"
+            })
+            .await;
+        // Exactly what it left, and nothing that the other one may have added.
+        let saved = compositor.data["saved"].as_str().unwrap();
+        assert!(
+            !saved.is_empty() && saved.lines().all(|l| l == "a"),
+            "{saved}"
+        );
+        for part in ["deskbar", "files"] {
+            stage
+                .find(part, |h| {
+                    h.who == part && h.what == "started" && h.build == "a"
+                })
+                .await;
+        }
+        let notice = stage.wait("notifications", "notify").await;
+        assert!(
+            notice
+                .data
+                .as_str()
+                .unwrap()
+                .contains("previous desktop is back")
+        );
+        assert_eq!(app.talk().await, "a/app-proxy");
+        assert!(session.build().await.unwrap().ends_with("store/a"));
+    }
+}
+
+#[tokio::test]
+async fn a_new_desktop_that_uncovers_a_locked_session_is_thrown_out() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let b = stage.build("b", &["app-proxy", "compositor=uncover", "lock"]);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let session = stage.session().await;
+    session.lock().await.unwrap();
+    let e = session.replace(b.to_str().unwrap()).await.unwrap_err();
+    assert!(
+        e.to_string().contains("although the screen was locked"),
+        "{e}"
+    );
+    assert!(session.locked().await.unwrap());
+    let back = stage
+        .find("the old compositor", |h| {
+            h.who == "compositor" && h.what == "started" && h.build == "a" && h.has("--locked")
+        })
+        .await;
+    assert!(back.has("--locked"));
+}
+
+#[tokio::test]
+async fn builds_that_cant_take_over_are_refused_before_anything_stops() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    let b = stage.build("b", LATE);
+    let newer = stage.build("newer", LATE);
+    stage.describe("newer", &[("version = 1", "version = 2")]);
+    let empty = stage.build("empty", &["files"]);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let session = stage.session().await;
+    for (build, error, why) in [
+        (b.as_path(), "Refused", "next sign-in"),
+        (newer.as_path(), "Refused", "Sign in again"),
+        (empty.as_path(), "Refused", "doma-compositor is missing"),
+        (&stage.path("store/none"), "NotFound", "no Doma build"),
+        (&stage.path("home"), "Refused", "Nix store"),
+    ] {
+        let e = session.replace(build.to_str().unwrap()).await.unwrap_err();
+        let e = e.to_string();
+        assert!(
+            e.contains(&format!("os.doma.Error.{error}")) && e.contains(why),
+            "{e}"
+        );
+    }
+    assert!(!stage.has_heard(|h| h.what == "asked to stop"));
+}
+
+// ---- Leaving ----
+
+#[tokio::test]
+async fn signing_out_stops_everything_in_order_and_leaves_nothing() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.setup(json!({}));
+    *stage.world.systemd.lock().unwrap() = vec!["LANG=C".into(), "XDG_CURRENT_DESKTOP=Old".into()];
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let session = stage.session().await;
+    session.open("files", &[], "").await.unwrap();
+    stage.started("files").await;
+    session.leave("sign-out").await.unwrap();
+    assert!(stage.ended().await);
+
+    let rest = stage.rest();
+    let at = |who: &str| {
+        rest.iter()
+            .position(|h| h.who == who && h.what == "asked to stop")
+            .unwrap_or_else(|| panic!("{who} wasn't asked to stop"))
+    };
+    assert!(at("files") < at("compositor") && at("deskbar") < at("compositor"));
+    assert!(at("compositor") < at("profile-service"));
+    let stopped = rest.iter().find(|h| h.who == "systemd" && h.what == "stop");
+    assert_eq!(stopped.unwrap().data, "doma-session.target");
+    let mut systemd = stage.world.systemd.lock().unwrap().clone();
+    systemd.sort();
+    assert_eq!(systemd, ["LANG=C", "XDG_CURRENT_DESKTOP=Old"]);
+    let left: Vec<_> = std::fs::read_dir(stage.path("run"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["doma"]);
+    assert_eq!(
+        std::fs::read_dir(stage.path("run/doma")).unwrap().count(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn shutting_down_waits_for_apps_and_for_nobody_else_who_objects() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let session = stage.session().await;
+    *stage.world.inhibitors.lock().unwrap() = vec![(
+        "shutdown:sleep".into(),
+        "Doma Updates".into(),
+        "The system is being switched".into(),
+        "block".into(),
+        0,
+        1,
+    )];
+    let e = session.leave("shut-down").await.unwrap_err().to_string();
+    assert!(e.contains("os.doma.Error.Busy"), "{e}");
+    assert!(
+        e.contains("Doma Updates asks to wait: The system is being switched."),
+        "{e}"
+    );
+    assert!(session.leave("explode").await.is_err());
+    assert_eq!(stage.parts().await["deskbar"].state, "running");
+
+    // The owner has the last word.
+    session.leave("shut-down-anyway").await.unwrap();
+    let off = stage.wait("logind", "power-off").await;
+    assert_eq!(off.data, 16);
+    let order = stage.rest();
+    assert!(
+        order
+            .iter()
+            .any(|h| h.who == "compositor" && h.what == "gone")
+    );
+    // It stays until the computer ends it, so that the greeter doesn't appear in between.
+    assert!(
+        stage
+            .manager
+            .as_mut()
+            .unwrap()
+            .try_wait()
+            .unwrap()
+            .is_none()
+    );
+    kill(stage.pid(), rustix::process::Signal::TERM);
+    assert!(stage.ended().await);
+}
+
+#[tokio::test]
+async fn the_computer_sleeps_only_once_the_session_is_covered() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let session = stage.session().await;
+    session.leave("sleep").await.unwrap();
+    let order: Vec<_> = stage.rest();
+    let at = |who: &str, what: &str| {
+        order
+            .iter()
+            .position(|h| h.who == who && h.what == what)
+            .unwrap()
+    };
+    assert!(at("compositor", "lock") < at("logind", "suspend"));
+    assert!(session.locked().await.unwrap());
+
+    // Now logind says that it is about to happen, as it also does when the lid closes.
+    assert!(stage.delays("sleep"));
+    let sleeping = |start: bool| {
+        let bus = stage.bus.clone();
+        async move {
+            bus.emit_signal(
+                Option::<&str>::None,
+                "/org/freedesktop/login1",
+                "org.freedesktop.login1.Manager",
+                "PrepareForSleep",
+                &(start,),
+            )
+            .await
+            .unwrap();
+        }
+    };
+    sleeping(true).await;
+    stage.let_go("sleep").await;
+    sleeping(false).await;
+    stage
+        .find("the next delay", |h| {
+            h.who == "logind" && h.what == "inhibit" && h.data[0] == "sleep"
+        })
+        .await;
+    assert!(stage.delays("sleep") && stage.delays("shutdown"));
+}
+
+#[tokio::test]
+async fn when_the_computer_goes_down_apps_can_still_save() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    assert!(stage.delays("shutdown"));
+    stage
+        .bus
+        .emit_signal(
+            Option::<&str>::None,
+            "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager",
+            "PrepareForShutdown",
+            &(true,),
+        )
+        .await
+        .unwrap();
+    stage.wait("deskbar", "asked to stop").await;
+    stage.let_go("shutdown").await;
+    assert!(stage.has_heard(|h| h.who == "compositor" && h.what == "gone"));
+    assert!(stage.ended().await);
+}
+
+#[tokio::test]
+async fn if_the_session_manager_dies_nothing_is_left_behind() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    kill(stage.pid(), rustix::process::Signal::KILL);
+    for part in ["compositor", "deskbar", "app-proxy", "profile-service"] {
+        stage.wait(part, "asked to stop").await;
+        stage.wait(part, "gone").await;
+    }
+    // The next session finds old sockets, and starts all the same.
+    stage.manager.take().unwrap().wait().await.unwrap();
+    assert!(stage.path("run/wayland-doma-0").exists());
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    assert_eq!(stage.app().await.talk().await, "a/app-proxy");
+}
+
+// ---- The profile and apps ----
+
+fn install(stage: &Stage) {
+    stage.program(&stage.path("bin/blender-4"), "blender", "", "");
+    let folder = stage.path("share/applications");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("org.blender.Blender.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Blender\nExec=blender-4 --open %f\n",
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn startup_entries_and_shortcuts_come_from_the_profile() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let b = stage.build("b", LATE);
+    install(&stage);
+    stage.program(&stage.path("bin/tool"), "tool", "", "");
+    stage.setup(json!({
+        "startup": [{"open": "files"}, {"open": "blender"}, {"run": "tool one 'two three'"}, {"open": "gimp"}],
+        "shortcut": [{"keys": "Super+B", "open": "blender"}, {"keys": "Super+T", "run": "tool four"}],
+    }));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    let service = stage.started("profile-service").await;
+    stage.started("files").await;
+    let blender = stage.started("blender").await;
+    // An ordinary app, with the ordinary socket. It mustn't depend on the compositor behind the proxy.
+    assert_eq!(blender.env("WAYLAND_DISPLAY"), "wayland-doma-0");
+    assert_eq!(blender.data["args"], json!(["--open"]));
+    assert_eq!(blender.data["fds"], json!([]));
+    let scope = stage.wait("systemd", "scope").await;
+    assert!(
+        scope.data["name"]
+            .as_str()
+            .unwrap()
+            .starts_with("app-doma-")
+    );
+    let tool = stage.started("tool").await;
+    assert_eq!(tool.data["args"], json!(["one", "two three"]));
+    let notice = stage.wait("notifications", "notify").await;
+    assert!(
+        notice
+            .data
+            .as_str()
+            .unwrap()
+            .contains("\"gimp\" isn't installed")
+    );
+
+    let list = stage
+        .find("the shortcuts", |h| {
+            h.what == "set-shortcuts" && h.data["line"]["list"][0]["id"] == "Super+B"
+        })
+        .await;
+    let list = list.data["line"]["list"].as_array().unwrap();
+    assert_eq!(list[1], json!({"id": "Super+T", "keys": "Super+T"}));
+    // Below them the ones that Doma has from the start.
+    assert_eq!(list[2]["keys"], "Super+Q");
+    assert_eq!(list.len(), 7);
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+B"}));
+    let blender = stage.started("blender").await;
+    assert_eq!(blender.env("XDG_ACTIVATION_TOKEN"), "token-from-compositor");
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+T"}));
+    assert_eq!(stage.started("tool").await.data["args"], json!(["four"]));
+
+    // The owner changes one.
+    stage.setup(json!({"shortcut": [{"keys": "Super+X", "open": "files"}]}));
+    stage.order(&service, json!({"changed": ["shortcut.Super+B"]}));
+    let changed = stage
+        .find("the new shortcuts", |h| {
+            h.what == "set-shortcuts" && h.data["line"]["list"][0]["id"] == "Super+X"
+        })
+        .await;
+    let changed = changed.data["line"]["list"].to_string();
+    assert!(!changed.contains("Super+B"), "{changed}");
+
+    // Another desktop gets the shortcuts, but the startup entries have had their turn.
+    let session = stage.session().await;
+    session.replace(b.to_str().unwrap()).await.unwrap();
+    stage
+        .find("the shortcuts in the new desktop", |h| {
+            h.build == "b"
+                && h.what == "set-shortcuts"
+                && h.data["line"]["list"][0]["id"] == "Super+X"
+        })
+        .await;
+    assert!(!stage.has_heard(|h| h.who == "tool" && h.what == "started"));
+}
+
+#[tokio::test]
+async fn what_doma_does_itself_is_a_shortcut_away() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({"shortcut": [
+        {"keys": "Super+L", "do": "lock"}, {"keys": "Super+N", "do": "next-window"},
+        {"keys": "Super+H", "do": "hide-window"}, {"keys": "Super+3", "do": "nothing"},
+        {"keys": "Print", "do": "screenshot"},
+    ]}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage.started("deskbar").await;
+    stage
+        .find("the shortcuts", |h| {
+            h.what == "set-shortcuts" && h.data["line"]["list"][0]["id"] == "Super+L"
+        })
+        .await;
+    for (keys, id, does) in [
+        ("Super+Q", 7, "close"),
+        ("Super+H", 7, "hide"),
+        ("Super+N", 4, "activate"),
+    ] {
+        stage.say(&compositor, json!({"type": "shortcut", "id": keys}));
+        let line = stage.wait("compositor", "window").await.data["line"].clone();
+        assert_eq!(line, json!({"type": "window", "id": id, "do": does}));
+    }
+    // This one is turned off, so the next line is about the one after it.
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+3"}));
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+2"}));
+    let line = stage.wait("compositor", "show-workspace").await;
+    assert_eq!(line.data["line"]["workspace"], 2);
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Print"}));
+    let notice = stage.wait("notifications", "notify").await;
+    assert!(
+        notice
+            .data
+            .as_str()
+            .unwrap()
+            .contains("can't do \"screenshot\" yet")
+    );
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+L"}));
+    stage.started("lock").await;
+    assert!(stage.session().await.locked().await.unwrap());
+}
+
+#[tokio::test]
+async fn the_keyboard_is_the_one_the_system_was_built_with() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["compositor=fail", "greeter"]);
+    let keyboard = |of: &Heard| {
+        ["--keyboard", "--keyboard-variant"].map(|name| of.option(name).unwrap_or("").to_owned())
+    };
+    std::fs::write(
+        stage.path("system/doma/setup.json"),
+        r#"{"system":{"keyboard":"us(intl),de"}}"#,
+    )
+    .unwrap();
+    stage.sign_in("a").await;
+    // It fails each time. The last try is without anything that could be the reason.
+    for expected in [["us,de", "intl,"], ["us,de", "intl,"], ["us", ""]] {
+        assert_eq!(keyboard(&stage.started("compositor").await), expected);
+    }
+    assert!(!stage.ended().await);
+
+    let greeter = stage.path("persistent/doma/greeter");
+    std::fs::create_dir_all(&greeter).unwrap();
+    std::fs::write(
+        greeter.join("greeter.json"),
+        r#"{"version":1,"keyboard":"fr"}"#,
+    )
+    .unwrap();
+    let persistent = stage.path("persistent");
+    let persistent = persistent.to_str().unwrap();
+    stage
+        .start("a", &["--greeter", "--persistent", persistent])
+        .await;
+    assert_eq!(keyboard(&stage.started("compositor").await), ["fr", ""]);
+}
+
+#[tokio::test]
+async fn shortcuts_do_nothing_while_locked() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.program(&stage.path("bin/tool"), "tool", "", "");
+    stage.setup(json!({"shortcut": [{"keys": "Super+T", "run": "tool"}]}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage.started("deskbar").await;
+    stage
+        .find("the shortcuts", |h| {
+            h.what == "set-shortcuts" && h.data["line"]["list"][0]["id"] == "Super+T"
+        })
+        .await;
+    let session = stage.session().await;
+    session.lock().await.unwrap();
+    stage.started("lock").await;
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+T"}));
+    // Lines keep their order, so once this one has arrived, the shortcut has as well.
+    stage.say(&compositor, json!({"type": "lock", "state": "open"}));
+    stage.wait("lock", "asked to stop").await;
+    session.parts().await.unwrap();
+    assert!(!stage.has_heard(|h| h.who == "tool"));
+}
+
+#[tokio::test]
+async fn without_a_profile_the_welcome_window_opens() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["profile-service", "compositor", "welcome"]);
+    stage.sign_in("a").await;
+    let service = stage.started("profile-service").await;
+    stage.started("welcome").await;
+
+    // The welcome window has made one. Its shortcuts work without signing in again.
+    stage.setup(json!({"shortcut": [{"keys": "Super+E", "open": "files"}]}));
+    stage.order(&service, json!({"changed": ["name"]}));
+    stage
+        .find("the shortcuts of the new profile", |h| {
+            h.what == "set-shortcuts" && h.data["line"]["list"][0]["id"] == "Super+E"
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn without_a_profile_service_the_recorded_setup_counts_and_the_owner_hears_about_it() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["profile-service=crash", "compositor", "files"]);
+    std::fs::write(
+        stage.path("system/doma/setup.json"),
+        r#"{"startup":[{"open":"files"}]}"#,
+    )
+    .unwrap();
+    stage.sign_in("a").await;
+    stage.started("files").await;
+    let texts: Vec<_> = [
+        stage.wait("notifications", "notify").await,
+        stage.wait("notifications", "notify").await,
+    ]
+    .iter()
+    .map(|h| h.data.as_str().unwrap().to_owned())
+    .collect();
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("copy from when this version was built")),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("\"profile-service\" stopped working")),
+        "{texts:?}"
+    );
+}
+
+#[tokio::test]
+async fn opening_an_app_that_runs_hands_it_the_files() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    install(&stage);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let session = stage.session().await;
+    let pid = session.open("files", &["~/Projects"], "t").await.unwrap();
+    let files = stage.started("files").await;
+    assert_eq!(files.pid, pid);
+    let projects = stage.path("home/Projects");
+    assert_eq!(files.data["args"], json!([projects]));
+    assert_eq!(files.env("XDG_ACTIVATION_TOKEN"), "t");
+
+    assert_eq!(session.open("files", &["~/a b"], "t").await.unwrap(), pid);
+    let opened = stage.wait("files", "open").await;
+    let address = format!("file://{}/a%20b", stage.path("home").display());
+    assert_eq!(opened.data["files"], json!([address]));
+    assert_eq!(opened.data["token"], true);
+    assert_eq!(session.open("files", &[], "").await.unwrap(), pid);
+    stage.wait("files", "activate").await;
+
+    // Closed by the owner: it stays closed, until it is opened again.
+    stage.order(&files, json!({"exit": 0}));
+    stage.wait("files", "gone").await;
+    let again = session.open("files", &[], "").await.unwrap();
+    assert_ne!(again, pid);
+    assert_eq!(stage.started("files").await.pid, again);
+
+    let blender = session.open("blender", &["~/x.blend"], "").await.unwrap();
+    let blender_heard = stage.started("blender").await;
+    assert_eq!(blender_heard.pid, blender);
+    assert_eq!(
+        blender_heard.data["args"],
+        json!(["--open", stage.path("home/x.blend")])
+    );
+    let e = session.open("../../bin/sh", &[], "").await.unwrap_err();
+    assert!(e.to_string().contains("os.doma.Error.NotFound"), "{e}");
+
+    // Third-party apps are asked to end at sign-out, and don't hold it up.
+    session.leave("sign-out").await.unwrap();
+    stage.wait("blender", "asked to stop").await;
+    assert!(stage.ended().await);
+}
+
+// ---- Around it ----
+
+#[tokio::test]
+async fn at_rest_it_never_wakes_up() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.setup(json!({"shortcut": [{"keys": "Super+B", "open": "files"}]}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    stage.wait("systemd", "start").await;
+    stage
+        .find("the shortcuts", |h| {
+            h.what == "set-shortcuts" && h.data["line"]["list"][0]["id"] == "Super+B"
+        })
+        .await;
+    let pid = stage.pid();
+    let wakes = || {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+        let line = status
+            .lines()
+            .find(|line| line.starts_with("voluntary_ctxt_switches"))
+            .unwrap();
+        line.split_whitespace()
+            .last()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+    };
+    // Nothing is waited for here. Time has to pass to see whether something happens in it. The first of these windows may
+    // still catch the end of the start.
+    let mut last = wakes();
+    let mut quiet = 0;
+    for _ in 0..10 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let now = wakes();
+        quiet = if now == last { quiet + 1 } else { 0 };
+        last = now;
+        if quiet == 3 {
+            return;
+        }
+    }
+    panic!("it woke up again and again\n{}", stage.log());
+}
+
+#[tokio::test]
+async fn there_is_only_one_session() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let (content, text) = stage.run("a", &[]).await;
+    assert!(
+        !content && text.contains("Another Doma session is running"),
+        "{text}"
+    );
+    // It has done no harm.
+    assert_eq!(stage.app().await.talk().await, "a/compositor");
+    assert_eq!(stage.parts().await["deskbar"].state, "running");
+}
+
+#[tokio::test]
+async fn the_greeter_ends_its_session() {
+    let mut stage = Stage::new().await;
+    stage.build("a", PARTS);
+    let store = stage.path("store");
+    let store = store.to_str().unwrap();
+    stage.start("a", &["--greeter", "--store", store]).await;
+    let compositor = stage.started("compositor").await;
+    assert!(compositor.has("--greeter") && !compositor.has("--wayland-fd"));
+    let greeter = stage.started("greeter").await;
+    let shell = stage.path("run/doma/wayland-shell");
+    assert_eq!(greeter.env("WAYLAND_DISPLAY"), shell.to_string_lossy());
+    assert!(!stage.path("run/wayland-doma-0").exists());
+    let build = stage.build("b", PARTS);
+    let session = stage.session().await;
+    let e = session.replace(build.to_str().unwrap()).await.unwrap_err();
+    assert!(e.to_string().contains("next sign-in"), "{e}");
+    stage.order(&greeter, json!({"exit": 0}));
+    assert!(stage.ended().await);
+    assert!(stage.has_heard(|h| h.who == "compositor" && h.what == "asked to stop"));
+    assert!(!stage.has_heard(|h| h.who == "deskbar" || h.who == "profile-service"));
+}
+
+#[tokio::test]
+async fn in_a_window_it_leaves_the_desktop_around_it_alone() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["profile-service", "compositor=no-x11", "deskbar"]);
+    stage.setup(json!({}));
+    let mut command = stage.command_in_a_window("a");
+    stage.manager = Some(command.spawn().unwrap());
+    let compositor = stage.started("compositor").await;
+    assert_eq!(compositor.env("WAYLAND_DISPLAY"), "outer-0");
+    let deskbar = stage.started("deskbar").await;
+    // There are no older apps in here, and they mustn't end up in the desktop outside.
+    assert_eq!(deskbar.env("DISPLAY"), "");
+    let session = stage.session().await;
+    for how in ["shut-down", "restart", "sleep"] {
+        let e = session.leave(how).await.unwrap_err().to_string();
+        assert!(e.contains("doesn't have the computer to itself"), "{e}");
+    }
+    // The compositor's window is closed.
+    stage.say(&compositor, json!({"type": "leave", "how": "sign-out"}));
+    assert!(stage.ended().await);
+    assert!(!stage.has_heard(|h| h.who == "logind" || h.who == "systemd"));
+}
+
+#[tokio::test]
+async fn a_virtual_screen_has_everything_of_its_own() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    let screen = stage.path("a screen");
+    let mut command = stage.command_in_a_window("a");
+    command
+        .args(["--virtual", screen.to_str().unwrap()])
+        .args(["--display", "1440x900", "--", "--renderer", "pixman"])
+        .env("SSH_AUTH_SOCK", "/the/owners/keys")
+        .env("DOMA_PROFILE", "/the/owners/profile")
+        .env("DOMA_SEED", "7");
+    stage.manager = Some(command.spawn().unwrap());
+    let compositor = stage.started("compositor").await;
+    let arguments = compositor.data["args"].as_array().unwrap();
+    assert_eq!(
+        arguments[..4],
+        ["--display", "1440x900", "--renderer", "pixman"]
+    );
+    assert!(compositor.has("headless") && compositor.has("--screen-fd"));
+    let deskbar = stage.started("deskbar").await;
+    for part in [&compositor, &deskbar] {
+        for name in ["SSH_AUTH_SOCK", "DOMA_PROFILE", "XDG_SESSION_ID"] {
+            assert_eq!(part.env(name), "", "{name}");
+        }
+        assert_eq!(part.env("HOME"), screen.join("home").to_string_lossy());
+        assert_eq!(part.env("DOMA_SCREEN"), "a screen");
+        assert_eq!(part.env("DOMA_SEED"), "7");
+        let bus = part.env("DBUS_SESSION_BUS_ADDRESS");
+        assert!(bus.contains("a%20screen/bus.sock"), "{bus}");
+        assert_eq!(bus, part.env("DBUS_SYSTEM_BUS_ADDRESS"));
+    }
+    assert_eq!(compositor.env("WAYLAND_DISPLAY"), "");
+    assert!(screen.join("run/doma/screen.sock").exists());
+
+    let bus = zbus::connection::Builder::address(deskbar.env("DBUS_SESSION_BUS_ADDRESS"))
+        .build()
+        .await
+        .unwrap();
+    let session = doma_bus::SessionProxy::new(&bus).await.unwrap();
+    assert!(session.parts().await.unwrap().contains("deskbar"));
+    let outside = zbus::fdo::DBusProxy::new(&stage.bus).await.unwrap();
+    let taken = outside.name_has_owner("os.doma.Session".try_into().unwrap());
+    assert!(!taken.await.unwrap());
+    session.leave("sign-out").await.unwrap();
+    assert!(stage.ended().await);
+    assert!(!stage.has_heard(|h| h.who == "logind" || h.who == "systemd"));
+}
+
+#[tokio::test]
+async fn whoever_starts_a_virtual_screen_can_bring_its_sockets() {
+    use std::os::fd::AsRawFd;
+    let mut stage = Stage::new().await;
+    stage.build("a", &["compositor"]);
+    let sockets = ["screen", "owner"]
+        .map(|name| std::os::unix::net::UnixListener::bind(stage.path(name)).unwrap());
+    let numbers = sockets.each_ref().map(|s| s.as_raw_fd().to_string());
+    let inherited = |yes: bool| {
+        let flags = if yes {
+            rustix::io::FdFlags::empty()
+        } else {
+            rustix::io::FdFlags::CLOEXEC
+        };
+        for socket in &sockets {
+            rustix::io::fcntl_setfd(socket, flags).unwrap();
+        }
+    };
+    let screen = stage.path("screen-1");
+    let mut command = stage.command_in_a_window("a");
+    command.args(["--virtual", screen.to_str().unwrap()]).args([
+        "--screen-fd",
+        &numbers[0],
+        "--screen-owner-fd",
+        &numbers[1],
+    ]);
+    inherited(true);
+    let child = command.spawn();
+    inherited(false);
+    stage.manager = Some(child.unwrap());
+
+    // Also the second compositor gets them.
+    for _ in 0..2 {
+        let compositor = stage.started("compositor").await;
+        assert_eq!(compositor.option("--screen-fd"), Some(&*numbers[0]));
+        assert_eq!(compositor.option("--screen-owner-fd"), Some(&*numbers[1]));
+        let open = compositor.data["fds"].as_array().unwrap();
+        for number in &numbers {
+            assert!(open.contains(&json!(number.parse::<i64>().unwrap())));
+        }
+        stage.order(&compositor, json!({"crash": true}));
+    }
+    assert!(!screen.join("run/doma/screen.sock").exists());
+}
+
+#[tokio::test]
+async fn missing_surroundings_are_explained() {
+    let stage = Stage::new().await;
+    stage.build("a", &["compositor"]);
+    stage.build("empty", &[]);
+    for (build, arguments, says) in [
+        ("empty", &[][..], "doma-compositor is missing"),
+        ("none", &[], "There is no Doma build at"),
+        (
+            "a",
+            &["--ready-fd", "99"],
+            "--ready-fd 99 isn't an open descriptor",
+        ),
+        ("a", &["--virtual", "/proc/nothing"], "can't be created"),
+        (
+            "a",
+            &["--virtual", "/x", "--ready-fd", "9", "--screen-fd", "9"],
+            "a number of its own",
+        ),
+    ] {
+        let (content, text) = stage.run(build, arguments).await;
+        assert!(!content && text.contains(says), "{text}");
+    }
+}

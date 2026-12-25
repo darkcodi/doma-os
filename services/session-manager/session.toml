@@ -1,0 +1,130 @@
+# What a session consists of. A Doma build brings its own copy as share/doma/session.toml, and the session manager that is
+# running reads that of the build it is about to start. An older session manager must be able to read a newer file, so keys may
+# be added here, and `version` goes up only when an older one couldn't start the parts any more.
+#
+# In `arguments`, these stand for something only the session manager knows:
+#   {wayland-fd} {shell-fd} {desktop-fd} {screen-fd}   listening sockets, as descriptors
+#   {ready-fd}                                         where the ready line goes
+#   {wayland-direct}                                   the path at which the app proxy finds the compositor
+#   {state}                                            the compositor's folder for saved state
+#   {keyboard} {keyboard-variant}                      layouts such as `us,de`, and a variant for each such as `intl,`
+version = 1
+
+[[part]]
+name = "profile-service"
+program = "doma-profile-service"
+after = []
+ready = { bus = "os.doma.Profile" }
+
+[[part]]
+name = "app-proxy"
+role = "proxy"
+program = "doma-app-proxy"
+arguments = ["--listen-fd", "{wayland-fd}", "--compositor", "{wayland-direct}", "--ready-fd", "{ready-fd}"]
+after = []
+ready = "line"
+
+[[part]]
+name = "compositor"
+role = "compositor"
+program = "doma-compositor"
+arguments = [
+  "--wayland-fd", "{wayland-fd}",
+  "--shell-fd", "{shell-fd}",
+  "--desktop-fd", "{desktop-fd}",
+  "--ready-fd", "{ready-fd}",
+  "--state", "{state}",
+  "--keyboard", "{keyboard}",
+  "--keyboard-variant", "{keyboard-variant}",
+]
+# Added on a virtual screen.
+virtual-arguments = ["--backend", "headless", "--screen-fd", "{screen-fd}"]
+after = []
+ready = "line"
+
+[[part]]
+name = "lock"
+role = "lock"
+program = "doma-lock"
+socket = "shell"
+
+[[part]]
+name = "deskbar"
+program = "doma-deskbar"
+socket = "shell"
+
+[[part]]
+name = "search"
+program = "doma-search"
+socket = "shell"
+
+# The wallpaper and the icons on the desktop.
+[[part]]
+name = "desktop"
+program = "doma-files"
+arguments = ["--desktop"]
+socket = "shell"
+
+[[app]]
+name = "files"
+program = "doma-files"
+
+[[app]]
+name = "settings"
+program = "doma-settings"
+
+[[app]]
+name = "software"
+program = "doma-software"
+
+[[app]]
+name = "updates"
+program = "doma-updates"
+
+[[app]]
+name = "history"
+program = "doma-history"
+
+[[app]]
+name = "tray"
+program = "doma-tray"
+
+[[app]]
+name = "share"
+program = "doma-share"
+
+[[app]]
+name = "about"
+program = "doma-about"
+
+[[app]]
+name = "installer"
+program = "doma-installer"
+
+[[app]]
+name = "welcome"
+program = "doma-welcome"
+
+# Before anyone has signed in, the greeter's own user runs these two and nothing else.
+[[greeter]]
+name = "compositor"
+role = "compositor"
+program = "doma-compositor"
+arguments = [
+  "--greeter",
+  "--shell-fd", "{shell-fd}",
+  "--desktop-fd", "{desktop-fd}",
+  "--ready-fd", "{ready-fd}",
+  "--state", "{state}",
+  "--keyboard", "{keyboard}",
+  "--keyboard-variant", "{keyboard-variant}",
+]
+virtual-arguments = ["--backend", "headless", "--screen-fd", "{screen-fd}"]
+after = []
+ready = "line"
+
+[[greeter]]
+name = "greeter"
+role = "greeter"
+program = "doma-greeter"
+socket = "shell"
