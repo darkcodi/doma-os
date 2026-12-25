@@ -22,7 +22,7 @@ To see it, run `nix run .#vm`, or [a session without a monitor](../AGENTS.md#see
 
 On 25 December, commit 94da51f passed all of it, in 87 minutes on the owner's PC. A fresh clone of e4e4efa had passed before. Of the cases, 110 passed on that day's build, and `lock.keyboard-layout` failed once and then passed 22 times. Most likely, a shortcut that is pressed in the moment when the keyboard layout loads gets lost.
 
-Three more tests failed now and then during the night, and nobody has found out why: `x11_apps_stay_open_when_the_desktop_is_replaced` and `firefox_opens_a_page_and_takes_text` in the compositor, and `a_refusal_can_be_tried_again` in the installer.
+Two more tests failed now and then during the night, and nobody has found out why: `x11_apps_stay_open_when_the_desktop_is_replaced` and `firefox_opens_a_page_and_takes_text` in the compositor.
 
 ## The acceptance tests
 

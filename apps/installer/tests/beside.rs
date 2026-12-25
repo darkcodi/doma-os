@@ -112,7 +112,9 @@ fn a_refusal_can_be_tried_again() {
     let mut script = Script::default();
     script.refuse.insert("verify", VecDeque::from([trouble]));
     let mut window = Window::open(script);
+    // The check starts again when the hardware becomes known, and the refusal comes only once.
     window
+        .until("the hardware", |m| m.hardware.ready().is_some())
         .until("the drive", |m| m.drive.ready().is_some())
         .act(Act::Next)
         .act(Act::Next);
