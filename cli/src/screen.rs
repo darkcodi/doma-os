@@ -280,6 +280,16 @@ enum Command {
         /// A JSON list of steps. A hyphen reads it from the input
         file: PathBuf,
     },
+    /// Watch a screen live. Every new picture replaces the last one in a file, for a viewer that reloads it
+    ///
+    /// Prints one line for each picture, and one when somebody pauses the screen or takes it over. Ends with the screen,
+    /// or with Ctrl+C.
+    Watch {
+        screen: String,
+        /// Where the pictures go, one file for each display. The screen's own folder, unless given
+        #[arg(long, value_name = "FOLDER")]
+        out: Option<PathBuf>,
+    },
     /// Read colors, fonts and spacing again
     ReloadLook {
         screen: String,
@@ -430,6 +440,10 @@ pub fn client(name: &str) -> Result<Client> {
     if name.contains('/') {
         return Ok(Client::connect(Path::new(name))?);
     }
+    Ok(running(name)?.client()?)
+}
+
+pub fn running(name: &str) -> Result<LiveScreen> {
     let screen = open(name)?;
     if !screen.is_running() {
         return Err(Error::new(
@@ -440,7 +454,7 @@ pub fn client(name: &str) -> Result<Client> {
             ),
         ));
     }
-    Ok(screen.client()?)
+    Ok(screen)
 }
 
 /// One step, checked before anybody sees it.
@@ -673,6 +687,7 @@ pub fn run(args: Args) -> Result<Said> {
             Ok(json(&step(&screen, Action::Stats { for_ms })?.stats))
         }
         Command::Do { screen, file } => several(&screen, &file),
+        Command::Watch { screen, out } => crate::watch::watch(&screen, out.as_deref()),
         Command::ReloadLook { screen } => act(&screen, Action::ReloadLook),
         Command::TakeOver { screen } => owner(&screen, Action::TakeOver),
         Command::HandBack { screen } => owner(&screen, Action::HandBack),

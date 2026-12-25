@@ -12,6 +12,7 @@ mod profile;
 mod screen;
 mod testing;
 mod vm;
+mod watch;
 
 use clap::{Parser, Subcommand};
 use error::{Error, Result};

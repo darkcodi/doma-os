@@ -3,8 +3,12 @@
 mod common;
 
 use common::{Computer, examples};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::fs;
+use std::io::{BufRead, BufReader, IoSlice, Write};
+use std::os::fd::AsFd;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 
 #[test]
 fn the_example_from_the_docs() {
@@ -354,4 +358,88 @@ fn how_much_a_screen_costs() {
         stats["seconds"].as_f64().unwrap() >= 1.0 && stats["programs"].is_array(),
         "{stats}"
     );
+}
+
+/// One line of a compositor, with the memory of a display.
+fn tell(stream: &UnixStream, line: &Value, memory: Option<&fs::File>) {
+    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags};
+    let text = format!("{line}\n");
+    let descriptors: Vec<_> = memory.iter().map(|file| file.as_fd()).collect();
+    let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut along = SendAncillaryBuffer::new(&mut space);
+    if !descriptors.is_empty() {
+        assert!(along.push(SendAncillaryMessage::ScmRights(&descriptors)));
+    }
+    let parts = [IoSlice::new(text.as_bytes())];
+    let sent = rustix::net::sendmsg(stream, &parts, &mut along, SendFlags::empty()).unwrap();
+    assert_eq!(sent, text.len());
+}
+
+/// The stand-in for the compositor has no socket for watchers, so this test is one itself.
+#[test]
+fn a_screen_can_be_watched_live() {
+    let computer = Computer::with_screens();
+    computer.in_source("doma screen create one").ok();
+    let list = computer.doma(&["screen", "list"]).ok().json();
+    let sockets = Path::new(list[0]["wayland-display"].as_str().unwrap())
+        .parent()
+        .unwrap()
+        .join("doma");
+    fs::create_dir_all(&sockets).unwrap();
+    let nobody = computer.doma(&["screen", "watch", "one"]);
+    assert_eq!((nobody.exit, nobody.error().as_str()), (9, "unavailable"));
+    let unknown = computer.doma(&["screen", "watch", "two"]);
+    assert_eq!((unknown.exit, unknown.error().as_str()), (4, "not-found"));
+
+    let listener = UnixListener::bind(sockets.join("watch.sock")).unwrap();
+    let mut watch = computer
+        .clean(env!("CARGO_BIN_EXE_doma"))
+        .args(["screen", "watch", "one"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(watch.stdout.take().unwrap()).lines();
+    let mut next = || -> Value { serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap() };
+    let (stream, _) = listener.accept().unwrap();
+    let mut answers = BufReader::new(stream.try_clone().unwrap()).lines();
+    let mut memory = tempfile::tempfile().unwrap();
+    let color = |memory: &mut fs::File, color: [u8; 3]| {
+        use std::io::Seek;
+        memory.rewind().unwrap();
+        // The last byte of a pixel means nothing.
+        let pixel = [color[0], color[1], color[2], 0];
+        memory.write_all(&pixel.repeat(4 * 2)).unwrap();
+    };
+    color(&mut memory, [255, 0, 0]);
+    tell(&stream, &json!({"type": "welcome", "version": 1}), None);
+    let state = json!({"type": "state", "taken": false, "paused": true, "covered": false});
+    tell(&stream, &state, None);
+    let display = json!({"type": "display", "display": {"name": "HEADLESS-1", "scale": 1.0}, "width": 4, "height": 2});
+    tell(&stream, &display, Some(&memory));
+    tell(&stream, &json!({"type": "from-the-future"}), None);
+    let picture = |frame: u64| json!({"type": "picture", "display": "HEADLESS-1", "frame": frame});
+    tell(&stream, &picture(41), None);
+    assert_eq!(next(), state);
+    let shown = next();
+    assert_eq!(shown["frame"], 41);
+    let file = Path::new(shown["picture"].as_str().unwrap()).to_owned();
+    let seen = || doma_screens::Picture::load(&file).unwrap();
+    assert_eq!((seen().width, seen().height), (4, 2));
+    assert_eq!(seen().pixel(3, 1), [255, 0, 0, 255]);
+    // It asks for the next one only when it is done, and the same file has it.
+    let answer = answers.next().unwrap().unwrap();
+    let answer: Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(answer, json!({"type": "next", "display": "HEADLESS-1"}));
+    color(&mut memory, [0, 0, 255]);
+    tell(&stream, &picture(42), None);
+    let again = next();
+    assert_eq!(
+        (&again["frame"], &again["picture"]),
+        (&json!(42), &shown["picture"])
+    );
+    assert_eq!(seen().pixel(0, 0), [0, 0, 255, 255]);
+    // It ends with the screen.
+    answers.next().unwrap().unwrap();
+    drop((answers, stream));
+    assert!(watch.wait().unwrap().success());
 }
