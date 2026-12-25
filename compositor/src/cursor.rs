@@ -1,4 +1,4 @@
-//! The pointer's picture: from a theme, from the app under it, or the plain arrow that is built in.
+//! The pointer's picture: from a theme, from the app under it, or one of the plain ones that are built in.
 
 use std::{collections::HashMap, time::Duration};
 
@@ -84,7 +84,7 @@ impl Cursor {
         let images = self.loaded.entry((icon, size)).or_insert_with(|| {
             theme
                 .and_then(|theme| load(theme, icon, size))
-                .unwrap_or_else(|| vec![arrow(size)])
+                .unwrap_or_else(|| vec![drawn(icon, size)])
         });
         let (index, rest) = moment(images.iter().map(|image| image.delay), now);
         (images[index].clone(), rest)
@@ -151,8 +151,10 @@ fn load(theme: &xcursor::CursorTheme, icon: CursorIcon, size: u32) -> Option<Vec
     (!images.is_empty()).then_some(images)
 }
 
+type Corner = (f64, f64);
+
 /// The outline of the arrow for a cursor of 24 pixels, clockwise from the tip.
-const ARROW: [(f64, f64); 7] = [
+const ARROW: &[Corner] = &[
     (1.0, 1.0),
     (12.5, 12.5),
     (7.8, 12.5),
@@ -162,9 +164,96 @@ const ARROW: [(f64, f64); 7] = [
     (1.0, 17.5),
 ];
 
-/// A black arrow with a white edge. Not a design: it only makes sure that there is something to aim with.
-fn arrow(size: u32) -> Image {
+/// An arrow with two tips, for edges that can be dragged. Around the middle, so that it can be turned.
+const BOTH_WAYS: &[Corner] = &[
+    (-10.0, 0.0),
+    (-5.0, -5.0),
+    (-5.0, -1.5),
+    (5.0, -1.5),
+    (5.0, -5.0),
+    (10.0, 0.0),
+    (5.0, 5.0),
+    (5.0, 1.5),
+    (-5.0, 1.5),
+    (-5.0, 5.0),
+];
+
+/// Between letters.
+const TEXT: &[Corner] = &[
+    (-3.5, -8.5),
+    (-0.75, -7.5),
+    (0.75, -7.5),
+    (3.5, -8.5),
+    (3.5, -7.0),
+    (0.75, -6.0),
+    (0.75, 6.0),
+    (3.5, 7.0),
+    (3.5, 8.5),
+    (0.75, 7.5),
+    (-0.75, 7.5),
+    (-3.5, 8.5),
+    (-3.5, 7.0),
+    (-0.75, 6.0),
+    (-0.75, -6.0),
+    (-3.5, -7.0),
+];
+
+/// A hand whose finger points at a link.
+const HAND: &[Corner] = &[
+    (8.0, 2.5),
+    (9.5, 1.5),
+    (11.0, 2.5),
+    (11.0, 9.0),
+    (13.0, 8.6),
+    (14.5, 9.6),
+    (16.0, 9.4),
+    (17.3, 10.6),
+    (18.8, 10.6),
+    (20.0, 12.0),
+    (20.0, 16.5),
+    (18.0, 20.0),
+    (18.0, 22.0),
+    (9.5, 22.0),
+    (9.5, 20.5),
+    (5.0, 15.5),
+    (3.6, 12.6),
+    (4.6, 11.6),
+    (6.2, 12.2),
+    (8.0, 14.0),
+];
+
+/// The outline of a cursor and the point it points with, for a size of 24 pixels.
+fn outline(icon: CursorIcon) -> (Vec<Corner>, Corner) {
+    const MIDDLE: Corner = (12.0, 12.0);
+    let turned = |shape: &[Corner], degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let turn = |(x, y): &Corner| (12.0 + x * cos - y * sin, 12.0 + x * sin + y * cos);
+        (shape.iter().map(turn).collect(), MIDDLE)
+    };
+    match icon {
+        CursorIcon::EwResize | CursorIcon::EResize | CursorIcon::WResize | CursorIcon::ColResize => {
+            turned(BOTH_WAYS, 0.0)
+        }
+        CursorIcon::NsResize | CursorIcon::NResize | CursorIcon::SResize | CursorIcon::RowResize => {
+            turned(BOTH_WAYS, 90.0)
+        }
+        CursorIcon::NwseResize | CursorIcon::NwResize | CursorIcon::SeResize => {
+            turned(BOTH_WAYS, 45.0)
+        }
+        CursorIcon::NeswResize | CursorIcon::NeResize | CursorIcon::SwResize => {
+            turned(BOTH_WAYS, -45.0)
+        }
+        CursorIcon::Text => turned(TEXT, 0.0),
+        CursorIcon::VerticalText => turned(TEXT, 90.0),
+        CursorIcon::Pointer => (HAND.to_vec(), (9.5, 2.0)),
+        _ => (ARROW.to_vec(), (1.0, 1.0)),
+    }
+}
+
+/// Black with a white edge. What there is without a theme: enough to aim with, and to see what a drag would do.
+fn drawn(icon: CursorIcon, size: u32) -> Image {
     const FINE: u32 = 4;
+    let (outline, tip) = outline(icon);
     let size = size.clamp(8, 512);
     let unit = f64::from(size) / 24.0;
     let mut bytes = Vec::with_capacity((size * size * 4) as usize);
@@ -176,9 +265,9 @@ fn arrow(size: u32) -> Image {
                     (f64::from(x) + (f64::from(sub % FINE) + 0.5) / f64::from(FINE)) / unit,
                     (f64::from(y) + (f64::from(sub / FINE) + 0.5) / f64::from(FINE)) / unit,
                 );
-                if contains(point) {
+                if contains(&outline, point) {
                     inside += 1;
-                } else if near(point, 1.0) {
+                } else if near(&outline, point, 1.0) {
                     edge += 1;
                 }
             }
@@ -187,7 +276,7 @@ fn arrow(size: u32) -> Image {
             bytes.extend([white, white, white, part(inside + edge)]);
         }
     }
-    let tip = unit.round() as i32;
+    let hotspot = ((tip.0 * unit).round() as i32, (tip.1 * unit).round() as i32);
     Image {
         picture: MemoryRenderBuffer::from_slice(
             &bytes,
@@ -197,24 +286,24 @@ fn arrow(size: u32) -> Image {
             Transform::Normal,
             None,
         ),
-        hotspot: (tip, tip).into(),
+        hotspot: hotspot.into(),
         delay: Duration::ZERO,
     }
 }
 
-fn sides() -> impl Iterator<Item = ((f64, f64), (f64, f64))> {
-    (0..ARROW.len()).map(|index| (ARROW[index], ARROW[(index + 1) % ARROW.len()]))
+fn sides(outline: &[Corner]) -> impl Iterator<Item = (Corner, Corner)> {
+    (0..outline.len()).map(|index| (outline[index], outline[(index + 1) % outline.len()]))
 }
 
-fn contains((x, y): (f64, f64)) -> bool {
-    sides().fold(false, |inside, ((x1, y1), (x2, y2))| {
+fn contains(outline: &[Corner], (x, y): Corner) -> bool {
+    sides(outline).fold(false, |inside, ((x1, y1), (x2, y2))| {
         let crosses = (y1 > y) != (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1;
         inside ^ crosses
     })
 }
 
-fn near((x, y): (f64, f64), distance: f64) -> bool {
-    sides().any(|((x1, y1), (x2, y2))| {
+fn near(outline: &[Corner], (x, y): Corner, distance: f64) -> bool {
+    sides(outline).any(|((x1, y1), (x2, y2))| {
         let (dx, dy) = (x2 - x1, y2 - y1);
         let along = (((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
         let (ex, ey) = (x - (x1 + along * dx), y - (y1 + along * dy));
@@ -245,12 +334,30 @@ mod tests {
 
     #[test]
     fn the_arrow_points_at_its_hotspot() {
-        assert!(contains((1.5, 3.0)));
-        assert!(!contains((12.0, 3.0)));
-        assert!(near((0.5, 0.5), 1.0));
-        for size in [1, 24, 36, 48, 5000] {
-            let image = arrow(size);
-            assert!(image.hotspot.x >= 0 && image.hotspot.x < size.clamp(8, 512) as i32);
+        assert!(contains(ARROW, (1.5, 3.0)));
+        assert!(!contains(ARROW, (12.0, 3.0)));
+        assert!(near(ARROW, (0.5, 0.5), 1.0));
+        for icon in [CursorIcon::Default, CursorIcon::Text, CursorIcon::Pointer] {
+            for size in [1, 24, 36, 48, 5000] {
+                let at = drawn(icon, size).hotspot;
+                let inside = 0..size.clamp(8, 512) as i32;
+                assert!(inside.contains(&at.x) && inside.contains(&at.y));
+            }
+        }
+    }
+
+    #[test]
+    fn an_edge_has_an_arrow_in_its_direction() {
+        let covers = |icon, point| contains(&outline(icon).0, point);
+        assert!(covers(CursorIcon::EwResize, (3.0, 12.0)));
+        assert!(!covers(CursorIcon::EwResize, (12.0, 3.0)));
+        assert!(covers(CursorIcon::NsResize, (12.0, 21.0)));
+        assert!(covers(CursorIcon::NwseResize, (6.0, 6.0)));
+        assert!(covers(CursorIcon::NwseResize, (18.0, 18.0)));
+        assert!(!covers(CursorIcon::NwseResize, (18.0, 6.0)));
+        assert!(covers(CursorIcon::NeswResize, (18.0, 6.0)));
+        for (corners, tip) in [CursorIcon::Text, CursorIcon::Pointer].map(outline) {
+            assert!(contains(&corners, tip) || near(&corners, tip, 0.1));
         }
     }
 
