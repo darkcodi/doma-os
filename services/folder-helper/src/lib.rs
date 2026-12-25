@@ -48,5 +48,6 @@ pub mod path;
 pub mod people;
 pub mod place;
 pub mod roots;
+pub mod service;
 
 pub use helper::{Helper, Places};
