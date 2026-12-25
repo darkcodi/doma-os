@@ -3,6 +3,7 @@
 //! | Step | Method |
 //! | --- | --- |
 //! | Open a task in a worktree of its own | [`Engine::start`] |
+//! | Find the source, profile key and case of a control | [`Engine::inspect`] |
 //! | Run the case again after every edit | [`Engine::watch`] |
 //! | Test exactly the selected changes | [`Engine::check`] |
 //! | Commit exactly what passed | [`Engine::commit`] |
@@ -20,6 +21,7 @@ mod desk;
 mod engine;
 mod error;
 mod git;
+mod inspect;
 mod map;
 mod packages;
 mod places;
@@ -39,6 +41,7 @@ pub use combine::{Combined, Merged};
 pub use commit::Committed;
 pub use engine::{Engine, Programs, Progress, Report};
 pub use error::{Error, Result};
+pub use inspect::{Control, Inspected, NewCase};
 pub use map::{MAP, Map};
 pub use packages::{Package, Packages};
 pub use places::Places;
