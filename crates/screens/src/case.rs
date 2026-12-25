@@ -389,8 +389,11 @@ fn check_check(check: &Check) -> Result<(), String> {
                         .into(),
                 );
             }
-            for key in key.iter().chain(changed.iter().flatten()) {
+            if let Some(key) = key {
                 crate::profile::canonical_key(key).map_err(|e| e.to_string())?;
+            }
+            for name in changed.iter().flatten() {
+                crate::profile::changed_name(name).map_err(|e| e.to_string())?;
             }
             Ok(())
         }

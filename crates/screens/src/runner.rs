@@ -9,7 +9,7 @@ use crate::files::{copy_folder, hash_file, random_id, wait_until};
 use crate::fixture::{Fixture, below_home};
 use crate::matching::expectation;
 use crate::picture::{Against, Picture, Tolerance, against_reference};
-use crate::profile::canonical_key;
+use crate::profile::changed_name;
 use crate::programs::last_lines;
 use crate::protocol::{Action, Display, Failure, Node, Outcome};
 use crate::sandbox::SandboxMode;
@@ -683,7 +683,7 @@ impl Attempt<'_> {
                     .collect();
                 let wanted = expected
                     .iter()
-                    .map(|key| canonical_key(key))
+                    .map(|name| changed_name(name))
                     .collect::<Result<BTreeSet<_>>>()?;
                 if actual == wanted {
                     return Ok(());

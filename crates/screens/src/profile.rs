@@ -196,6 +196,18 @@ pub(crate) fn canonical_key(key: &str) -> Result<String> {
     }
 }
 
+/// What a list of changes names: a setting, or a file that has none, such as `assets/harbor.jpg`.
+pub(crate) fn changed_name(name: &str) -> Result<String> {
+    let path = Path::new(name);
+    let below = path
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)));
+    match canonical_key(name) {
+        Err(_) if below && name.contains('/') && !name.starts_with('~') => Ok(name.into()),
+        key => key,
+    }
+}
+
 /// A short unified diff of one file. Profiles are small, so the plain way of finding it is fast enough.
 fn unified(path: &str, old: Option<&[u8]>, new: Option<&[u8]>) -> String {
     let text = |bytes: Option<&[u8]>| match bytes {
@@ -385,6 +397,15 @@ mod tests {
         );
         assert!(canonical_key("a = 1\nb").is_err());
         assert!(canonical_key("").is_err());
+        for (name, is) in [
+            ("files.'~/a.b'.include", "files.\"~/a.b\".include"),
+            ("assets/harbor.jpg", "assets/harbor.jpg"),
+        ] {
+            assert_eq!(changed_name(name).unwrap(), is);
+        }
+        for wrong in ["../x", "/etc/passwd", "~/Sample", "a = 1", ""] {
+            assert!(changed_name(wrong).is_err(), "{wrong}");
+        }
         let profile = files(&[(
             "doma.toml",
             "[files]\n\"~/test.txt\" = { include = true }\n",
