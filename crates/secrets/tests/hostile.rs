@@ -416,3 +416,71 @@ fn being_locked_out_by_mistake_can_be_undone() {
     assert_eq!(desktop.password("bank").unwrap(), b"first");
     assert_eq!(desktop.secrets.computers().unwrap(), ["desktop", "laptop"]);
 }
+
+#[test]
+fn a_computer_that_forgot_whom_to_trust_trusts_nobody() {
+    let mut host = Host::default();
+    let (mut desktop, recovery) = Computer::first("desktop");
+    desktop
+        .secrets
+        .encrypt_password("bank", b"first", &For::All)
+        .unwrap();
+    desktop.push(&mut host);
+    let mut laptop = Computer::new("laptop");
+    desktop.let_in(&mut laptop, &mut host);
+
+    let memory = desktop.key().with_file_name("key.trusted");
+    let content = std::fs::read(&memory).unwrap();
+    for damaged in ["garbage = [", ""] {
+        std::fs::write(&memory, damaged).unwrap();
+        let error = desktop.secrets.access().unwrap_err().to_string();
+        assert!(error.contains("Move it away, and then let"), "{error}");
+    }
+
+    // Somebody else lets the desktop in, in a list of their own.
+    let printer = evil("printer");
+    plant(&printer, &desktop, "asking", "desktop");
+    printer.secrets.allow(&printer.request()).unwrap();
+    let hostile = printer.repository()[KEYS].clone();
+
+    // The owner does as told.
+    std::fs::remove_file(&memory).unwrap();
+    let good = desktop.repository();
+    desktop.put(KEYS, &hostile);
+    assert_eq!(desktop.secrets.access().unwrap(), Access::Removed);
+    assert!(desktop.secrets.computers().unwrap().is_empty());
+    assert!(desktop.secrets.refresh().is_err());
+    let notices = desktop.secrets.notices().unwrap();
+    assert!(notices[0].contains("key.trusted is missing"), "{notices:?}");
+    assert!(!can_open(
+        &printer,
+        &desktop.repository(),
+        "secrets/bank.age"
+    ));
+
+    // The way back with the recovery key. It has nothing to do with the attacker's list.
+    let error = desktop.secrets.recover("desktop", &recovery).unwrap_err();
+    assert!(error.to_string().contains("names another one"), "{error}");
+    desktop.set_repository(&good);
+    desktop.secrets.recover("desktop", &recovery).unwrap();
+    assert_eq!(desktop.secrets.computers().unwrap(), ["desktop", "laptop"]);
+    assert_eq!(desktop.password("bank").unwrap(), b"first");
+    assert!(desktop.secrets.notices().unwrap().is_empty());
+    assert_ne!(std::fs::read(&memory).unwrap(), b"");
+    assert!(content.starts_with(b"# The computers"));
+
+    // And the one through another computer.
+    std::fs::remove_file(&memory).unwrap();
+    let old_key = std::fs::read(desktop.key()).unwrap();
+    let code = desktop.secrets.ask("desktop").unwrap().code;
+    assert_ne!(std::fs::read(desktop.key()).unwrap(), old_key);
+    desktop.push(&mut host);
+    laptop.get_changes(&host);
+    let request = laptop.request();
+    assert_eq!((&request.code, request.reason), (&code, Reason::SameName));
+    laptop.secrets.allow(&request).unwrap();
+    laptop.push(&mut host);
+    desktop.get_changes(&host);
+    assert_eq!(desktop.password("bank").unwrap(), b"first");
+    assert_eq!(desktop.secrets.computers().unwrap(), ["desktop", "laptop"]);
+}

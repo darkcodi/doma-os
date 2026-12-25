@@ -57,8 +57,10 @@
 //! | When | Call |
 //! | --- | --- |
 //! | At every start, and after **Get changes** | [`Secrets::refresh`], then [`Secrets::open_file`] for each of [`Secrets::files`] |
-//! | A file that is included with encryption was saved | [`Secrets::encrypt_file`] |
+//! | A file that is included with encryption was saved | [`Secrets::encrypt_file`]. [`Error::Unseen`] is about this file only, so go on with the others |
 //! | Before a commit | [`Secrets::unfinished`] has to be empty |
+//! | For the status | [`Secrets::notices`], which also says what this computer can't open |
+//! | Next to each question about a computer, and on that computer | [`Asking::code`] and [`Secrets::code`] |
 //! | For the diff | [`Secrets::changed`] |
 //! | To put two sides together | [`merge_keys`], [`Secrets::merge`], then [`Secrets::refresh`] |
 //! | Before a build | [`Secrets::for_agenix`] |
@@ -74,13 +76,15 @@
 //! - Each private key also makes signatures. A computer that lets in another one signs its name and its keys.
 //! - Each computer remembers, outside the repository, whom it trusts. Another entry on the list only counts if
 //!   somebody from that circle has signed it, directly or through others. One click is therefore enough for all your
-//!   computers.
+//!   computers. If a computer is on the list and that memory is gone, it trusts nobody and has to be let in again.
+//! - Whenever the recovery key is typed in, it signs all of them, so that a computer that comes in with it knows them.
 //! - Everything else on the list gets nothing. It shows up in [`Secrets::asking`] with a [`Reason`], and the owner
 //!   decides. If the key of a known computer was swapped, Doma goes on encrypting for the right one.
 //! - The code on both screens is made from both public keys, so it notices a swapped key. It has twelve digits and takes a
 //!   while to compute. Otherwise somebody could try keys until one has the same code.
 //! - A key that was removed is never trusted again, even if the list from before comes back with all its signatures.
-//!   A removed computer that asks again gets a new key.
+//!   A removed computer that asks again gets a new key. If you bring back the old key on purpose, each computer that
+//!   knows about the removal asks for itself. Until then it leaves files alone that the key can open already.
 //!
 //! Some limits remain, and no code here can do away with them:
 //!
@@ -102,6 +106,8 @@
 //!
 //! Letting a computer in or removing one changes many files. The list goes first. Each encrypted file says in its header
 //! who can read it, so [`Secrets::unfinished`] can tell what is still missing, and [`Secrets::refresh`] does the rest.
+//! [`Secrets::recover`] does it the other way round, because only the recovery key could open the rest. If it is
+//! interrupted, this computer isn't let in yet, and the owner types the key once more.
 //!
 //! # Formats
 //!
@@ -138,6 +144,7 @@ use disk::Folder;
 use key::Own;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use trust::Memory;
 
 /// The secrets of one profile repository, as this computer sees them.
 ///
@@ -184,13 +191,14 @@ impl Secrets {
                 key.display()
             )));
         }
-        let me = key::load_or_make(key)?;
+        let memory = |name: &str| format!("{name}.trusted");
+        let me = key::load_or_make(key, |state, name| Memory::begin(state, &memory(name)))?;
         let (state, name) = key::split(key)?;
         Ok(Secrets {
             root: folder,
             state,
             key_path: key.to_owned(),
-            memory_name: format!("{name}.trusted"),
+            memory_name: memory(&name),
             me,
             my_code: OnceLock::new(),
         })

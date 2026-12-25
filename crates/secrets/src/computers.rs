@@ -30,7 +30,8 @@ pub enum Access {
     Asking { computer: String, code: String },
     /// It hasn't asked yet.
     NotAsked,
-    /// It could once, and was removed. It can ask again, and gets a new key for that.
+    /// It could once, and has to be let in again: because it was removed, or because the file is gone in which it
+    /// remembers whom to trust. It can ask again, and gets a new key for that.
     Removed,
 }
 
@@ -61,6 +62,10 @@ pub struct Renewed {
     pub locked: Vec<String>,
     /// Can't be opened by anybody.
     pub damaged: Vec<String>,
+    /// What a computer could read that was removed just now, whether this computer can read it or not. If it was lost
+    /// or stolen, these passwords have to be changed.
+    #[serde(default)]
+    pub could_read: Vec<String>,
 }
 
 /// The list as it is now, and what this computer believes of it.
@@ -86,8 +91,11 @@ impl Secrets {
     /// Reads the list again. Nothing is remembered between two calls, because the file can change at any time.
     pub(crate) fn book(&self) -> Result<Book> {
         let keys = Keys::load(&self.root)?;
-        let memory = Memory::load(&self.state, &self.memory_name)?;
-        let belief = trust::judge(&keys, &memory, &self.me.public);
+        let me = &self.me.public;
+        let belief = match Memory::load(&self.state, &self.memory_name)? {
+            None if keys.computers.values().any(|entry| entry.is(me)) => trust::forgotten(&keys),
+            memory => trust::judge(&keys, &memory.unwrap_or_default(), me),
+        };
         // For a computer that isn't one of the readers, the list says nothing about whom to trust.
         if belief.allowed {
             self.remember(belief.memory())?;
@@ -105,6 +113,12 @@ impl Secrets {
                     .into(),
             )
         })
+    }
+
+    /// The keys that were removed, as far as this computer remembers.
+    fn removed(&self) -> Result<BTreeSet<String>> {
+        let memory = Memory::load(&self.state, &self.memory_name)?;
+        Ok(memory.unwrap_or_default().removed)
     }
 
     fn remember(&self, mut memory: Memory) -> Result<()> {
@@ -143,7 +157,7 @@ impl Secrets {
         if book.keys.is_empty() {
             return Ok(Access::NotSetUp);
         }
-        if book.belief.is_removed(me) {
+        if book.belief.is_removed(me) || book.belief.forgotten {
             return Ok(Access::Removed);
         }
         Ok(match book.keys.asking.iter().find(|(_, e)| e.is(me)) {
@@ -169,7 +183,7 @@ impl Secrets {
         Ok(self.book()?.belief.computers.into_keys().collect())
     }
 
-    /// Things about `secrets/keys.toml` that the owner should know, in full sentences.
+    /// Things about the secrets that the owner should know, in full sentences.
     pub fn notices(&self) -> Result<Vec<String>> {
         let Book { keys, belief } = self.book()?;
         let mut notices = Vec::new();
@@ -183,6 +197,25 @@ impl Secrets {
                  Doma goes on using the right key."
                     .into(),
             );
+        }
+        if belief.forgotten {
+            notices.push(format!(
+                "{} is missing. It says which computers this one trusts, so Doma opens no secrets before you let this \
+                 computer in again: with your recovery key, or from another of your computers.",
+                self.state.path_of(&self.memory_name).display()
+            ));
+        }
+        let locked = self.locked_here(&belief)?;
+        if let Some((first, others)) = locked.split_first() {
+            let more = match others.len() {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            notices.push(format!(
+                "This computer can't open {}{more} yet. See whether another of your computers asks to allow it. Your \
+                 recovery key opens everything too.",
+                crate::describe(first)
+            ));
         }
         for name in belief.unreadable {
             notices.push(format!(
@@ -209,9 +242,16 @@ impl Secrets {
         keys.recovery = Some(entry);
         self.let_in(&mut keys, computer, &self.me.public, &recovery.0);
         keys.asking.retain(|_, entry| !entry.is(&self.me.public));
+        // Whoever was trusted in another repository doesn't matter in this one. But what this computer has signed there
+        // still counts, so whoever was removed has to stay out, for the computers to come as well.
+        keys.removed.extend(self.removed()?);
         keys.removed.remove(&self.me.public.fingerprint());
-        // Whoever was trusted in another repository doesn't matter in this one.
-        let belief = trust::judge(&keys, &Memory::default(), &self.me.public);
+        check_new(recovery, &keys.removed)?;
+        let memory = Memory {
+            removed: keys.removed.clone(),
+            ..Memory::default()
+        };
+        let belief = trust::judge(&keys, &memory, &self.me.public);
         self.change(keys, belief, &[&self.me])
     }
 
@@ -230,12 +270,13 @@ impl Secrets {
                 "This computer can already read your secrets.".into(),
             ));
         }
-        if belief.is_removed(&self.me.public) {
+        // The others know the old key, and wouldn't ask about it.
+        if belief.is_removed(&self.me.public) || belief.forgotten {
             self.renew_key()?;
         }
         // It will trust whoever lets it in, and only remembers whom not to trust.
         self.remember(Memory {
-            removed: Memory::load(&self.state, &self.memory_name)?.removed,
+            removed: self.removed()?,
             ..Memory::default()
         })?;
         let me = &self.me.public;
@@ -259,8 +300,12 @@ impl Secrets {
         Ok(())
     }
 
-    /// The code of this computer, which stays the same for as long as its key does.
-    fn code(&self) -> &str {
+    /// The code of this computer, which stays the same for as long as its key does. Takes a noticeable moment the first
+    /// time.
+    ///
+    /// Show it while this computer asks, and also once it is let in: another computer that has lost track of this one,
+    /// or sees another key under its name, asks the owner to compare the code again.
+    pub fn code(&self) -> &str {
         self.my_code.get_or_init(|| self.me.public.code())
     }
 
@@ -379,7 +424,7 @@ impl Secrets {
     /// Takes a computer off the list and encrypts everything again without it. A computer that isn't on the list is fine
     /// too.
     ///
-    /// Tell the owner what it could read, which is in `renewed`. If the computer was lost or stolen, those passwords
+    /// Tell the owner what it could read, which is in `could_read`. If the computer was lost or stolen, those passwords
     /// have to be changed. If another one asks under the same name, such as its replacement, it goes on asking.
     pub fn remove_computer(&self, computer: &str) -> Result<Renewed> {
         let Book {
@@ -388,20 +433,49 @@ impl Secrets {
         } = self.allowed("your secrets")?;
         let listed = keys.computers.remove(computer);
         let known = belief.computers.remove(computer);
-        for public in listed
+        let gone: BTreeSet<String> = listed
             .and_then(|entry| entry.public())
             .into_iter()
             .chain(known)
-        {
             // Unless the same key is there under another name as well.
-            if !belief.computers.values().any(|other| *other == public) {
-                keys.removed.insert(public.fingerprint());
-                belief.removed.insert(public.fingerprint());
-            }
-        }
+            .filter(|public| !belief.computers.values().any(|other| other == public))
+            .map(|public| public.fingerprint())
+            .collect();
+        // Before anything is encrypted again.
+        let could_read = self.read_by(&gone, computer)?;
+        keys.removed.extend(gone.iter().cloned());
+        belief.removed.extend(gone);
         belief.doubts.retain(|doubt| doubt.computer != computer);
         belief.allowed = self.name(&belief).is_some();
-        self.change(keys, belief, &[&self.me])
+        Ok(Renewed {
+            could_read,
+            ..self.change(keys, belief, &[&self.me])?
+        })
+    }
+
+    /// The secrets that somebody with one of these keys can read. If a file doesn't say who can, its place does.
+    fn read_by(&self, fingerprints: &BTreeSet<String>, computer: &str) -> Result<Vec<String>> {
+        let mut found = Vec::new();
+        if fingerprints.is_empty() {
+            return Ok(found);
+        }
+        for path in self.paths()? {
+            let (Some(place), Found::File(file)) = (Place::parse(&path), self.root.look(&path)?)
+            else {
+                continue;
+            };
+            let Ok(readers) = cipher::readers(BufReader::new(file)) else {
+                continue;
+            };
+            if if readers.is_empty() {
+                place.computer.is_none_or(|name| name == computer)
+            } else {
+                !readers.is_disjoint(fingerprints)
+            } {
+                found.push(path);
+            }
+        }
+        Ok(found)
     }
 
     /// Gives a computer another name. Its folder under `hosts/` is renamed by whoever edits the profile.
@@ -423,8 +497,15 @@ impl Secrets {
             // It has no key, so there is nothing to rename here.
             return Ok(());
         };
-        keys.computers.remove(from);
+        let old = keys.computers.remove(from).filter(|old| old.is(&public));
         self.let_in(&mut keys, to, &public, &self.me);
+        // Who has let it in stays known. The recovery key may have signed nothing but the old name.
+        if let (Some(old), Some(new)) = (old, keys.computers.get_mut(to)) {
+            new.proofs.extend(old.proofs);
+            new.formerly.extend(old.formerly);
+            new.formerly.insert(from.to_owned());
+            new.formerly.remove(to);
+        }
         belief.computers.insert(to.to_owned(), public);
         trust::vouch_for_all(&mut keys, &belief, &self.me);
         self.save(&keys, &belief)
@@ -434,8 +515,15 @@ impl Secrets {
     /// [`refresh`](Secrets::refresh) calls locked. If there is a computer with this name already, this one takes its
     /// place, as after a new installation.
     ///
+    /// Trusts the computers that were let in by the recovery key, or by one that was, even if this computer takes the
+    /// place of that one. If a computer was stolen, look at [`computers`](Secrets::computers) afterwards: it could have
+    /// let in another one.
+    ///
     /// The computers that the recovery key can't vouch for show up in [`asking`](Secrets::asking) afterwards. They
     /// keep what they can read already, and get nothing new before the owner allows them.
+    ///
+    /// The list comes last here. If the power fails before that, this computer hasn't been let in, and the owner types
+    /// the key once more. Nothing else could open the rest.
     pub fn recover(&mut self, computer: &str, recovery: &RecoveryKey) -> Result<Renewed> {
         check_computer(computer)?;
         let Book { mut keys, belief } = self.book()?;
@@ -457,6 +545,16 @@ impl Secrets {
         if belief.is_removed(&self.me.public) {
             self.renew_key()?;
         }
+        // The right words are proof enough that this is the owner's recovery key. Everything else follows from it.
+        let mut removed = belief.removed.clone();
+        removed.remove(&recovery.public.fingerprint());
+        keys.removed.remove(&recovery.public.fingerprint());
+        // Before the computer goes whose place this one takes. It may be the one that has let in the others.
+        let mut others = trust::follow(&keys, &recovery.public, &removed);
+        if belief.allowed {
+            others.extend(belief.computers.clone());
+        }
+
         let me = self.me.public.clone();
         let already = self.name(&belief);
         let name = already.as_deref().unwrap_or(computer);
@@ -465,19 +563,25 @@ impl Secrets {
         {
             keys.removed.insert(old.fingerprint());
         }
+        // One key, one name.
+        keys.computers
+            .retain(|other, entry| other == name || !entry.is(&me));
         self.let_in(&mut keys, name, &me, recovery);
         keys.asking.retain(|_, entry| !entry.is(&me));
+        trust::vouch_for(&mut keys, &others, recovery);
 
-        // The right words are proof enough that this is the owner's recovery key. Everything else follows from it.
         let mut memory = if belief.allowed {
             belief.memory()
         } else {
             Memory::default()
         };
-        memory.removed = belief.removed.union(&keys.removed).cloned().collect();
+        memory.removed = removed.union(&keys.removed).cloned().collect();
         memory.recovery = Some(Entry::new(&recovery.public));
         let belief = trust::judge(&keys, &memory, &me);
-        self.change(keys, belief, &[&self.me, recovery])
+        trust::vouch_for_all(&mut keys, &belief, &self.me);
+        let done = self.renew(&belief, &[&self.me, recovery])?;
+        self.save(&keys, &belief)?;
+        Ok(done)
     }
 
     /// Whether a key opens any secret there is.
@@ -499,6 +603,7 @@ impl Secrets {
             mut keys,
             mut belief,
         } = self.allowed("your secrets")?;
+        check_new(recovery, &belief.removed)?;
         let new = &recovery.0.public;
         for old in [
             belief.recovery.clone(),
@@ -513,6 +618,8 @@ impl Secrets {
         }
         belief.recovery = Some(new.clone());
         belief.recovery_replaced = true;
+        // Otherwise a computer that comes in with the new key would trust nobody but this one.
+        trust::vouch_for(&mut keys, &belief.computers, &recovery.0);
         self.change(keys, belief, &[&self.me])
     }
 
@@ -527,8 +634,33 @@ impl Secrets {
         self.finish(keys, belief, &[&self.me])
     }
 
+    /// The secrets that this computer should be able to open and can't, because the one that has encrypted them didn't
+    /// know or trust it. Another computer has to encrypt them again, or [`recover`](Secrets::recover) does it. Empty
+    /// while this computer isn't let in at all.
+    pub fn locked(&self) -> Result<Vec<String>> {
+        self.locked_here(&self.book()?.belief)
+    }
+
+    fn locked_here(&self, belief: &Belief) -> Result<Vec<String>> {
+        let Some(me) = self.name(belief) else {
+            return Ok(Vec::new());
+        };
+        let mut locked = Vec::new();
+        for path in self.paths()? {
+            if Place::parse(&path)
+                .is_some_and(|place| place.computer.is_none_or(|computer| computer == me))
+                && let Found::File(file) = self.root.look(&path)?
+                && let Err(Closed::ForOthers) = cipher::open(&[&self.me], BufReader::new(file))
+            {
+                locked.push(path);
+            }
+        }
+        Ok(locked)
+    }
+
     /// The secrets that [`refresh`](Secrets::refresh) would encrypt again. Commit only when this is empty: otherwise a
-    /// computer that should be able to read them can't, or one that shouldn't still can.
+    /// computer that should be able to read them can't, or one that shouldn't still can. For what this computer can't
+    /// open itself, see [`locked`](Secrets::locked).
     pub fn unfinished(&self) -> Result<Vec<String>> {
         let book = self.allowed("your secrets")?;
         let mine = self.me.public.fingerprint();
@@ -575,11 +707,15 @@ impl Secrets {
             keys.removed.remove(&right.fingerprint());
         }
         self.save(&keys, &belief)?;
+        self.renew(&belief, with)
+    }
 
+    /// Encrypts everything again that isn't for exactly the right computers.
+    fn renew(&self, belief: &Belief, with: &[&Own]) -> Result<Renewed> {
         let mut done = Renewed::default();
         self.sweep()?;
         for path in self.paths()? {
-            let (file, wanted) = match self.state(&path, &belief)? {
+            let (file, wanted) = match self.state(&path, belief)? {
                 State::Fine => continue,
                 State::Damaged => {
                     done.damaged.push(path);
@@ -612,12 +748,12 @@ impl Secrets {
             return Ok(State::Fine);
         };
         // Whoever can read this very content already may go on doing so while the owner thinks about it. Otherwise using
-        // the recovery key once would lock out the other computers.
+        // the recovery key once would lock out the other computers. And if a removal was taken back on one computer, the
+        // others would take the secrets away again each time they get the changes.
         for doubt in &belief.doubts {
             let here = place.computer.as_ref().is_none_or(|c| *c == doubt.computer);
             if here
                 && !doubt.asks
-                && !belief.is_removed(&doubt.public)
                 && readers.contains(&doubt.public.fingerprint())
                 && !wanted.contains(&doubt.public)
             {
@@ -699,6 +835,17 @@ impl Secrets {
         }
         Ok(paths)
     }
+}
+
+/// The other computers never trust a key again that was replaced, whoever signs it.
+fn check_new(recovery: &RecoveryKey, removed: &BTreeSet<String>) -> Result<()> {
+    if removed.contains(&recovery.0.public.fingerprint()) {
+        return Err(Error::Other(
+            "You have replaced this recovery key before, so your computers don't accept it any more. Make a new one."
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 impl Belief {

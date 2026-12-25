@@ -208,11 +208,17 @@ impl Public {
     }
 }
 
-/// Reads this computer's key, or makes one if there is none yet. The flag says whether it is new.
-pub(crate) fn load_or_make(path: &Path) -> Result<Own> {
+/// Reads this computer's key, or makes one if there is none yet. `first` is done before there is a new key.
+pub(crate) fn load_or_make(
+    path: &Path,
+    first: impl FnOnce(&Folder, &str) -> Result<()>,
+) -> Result<Own> {
     match load(path)? {
         Some(own) => Ok(own),
         None => {
+            make_folder(path)?;
+            let (folder, name) = split(path)?;
+            first(&folder, &name)?;
             let own = Own::generate();
             if write(path, &own, Over::Never)? {
                 Ok(own)
@@ -267,15 +273,19 @@ fn load(path: &Path) -> Result<Option<Own>> {
         })
 }
 
-/// Writes a private key that only the owner can read. Returns false if there is a file already and it may not go.
-pub(crate) fn write(path: &Path, own: &Own, over: Over) -> Result<bool> {
-    if let Some(folder) = path.parent() {
-        std::fs::DirBuilder::new()
+fn make_folder(path: &Path) -> Result<()> {
+    match path.parent() {
+        Some(folder) => std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(folder)
-            .map_err(|e| Error::io(folder, e))?;
+            .map_err(|e| Error::io(folder, e)),
+        None => Ok(()),
     }
+}
+
+/// Writes a private key that only the owner can read. Returns false if there is a file already and it may not go.
+pub(crate) fn write(path: &Path, own: &Own, over: Over) -> Result<bool> {
     let (folder, name) = split(path)?;
     let mut draft = folder.draft(&name, 0o600, 0o700)?;
     let text = Zeroizing::new(format!(

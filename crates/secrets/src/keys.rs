@@ -39,6 +39,9 @@ pub(crate) struct Entry {
     /// Signatures of those who let it in, over its name and both keys.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub proofs: BTreeSet<String>,
+    /// Names it had before. A signature is over a name, and the recovery key isn't there to sign the new one.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub formerly: BTreeSet<String>,
 }
 
 impl Default for Keys {
@@ -59,6 +62,7 @@ impl Entry {
             key: public.key.clone(),
             signer: public.signer.clone(),
             proofs: BTreeSet::new(),
+            formerly: BTreeSet::new(),
         }
     }
 
@@ -235,6 +239,7 @@ fn merge_entry(
     match (ours, theirs) {
         (Some(ours), Some(theirs)) if ours.same_key(theirs) => Some(Entry {
             proofs: ours.proofs.union(&theirs.proofs).cloned().collect(),
+            formerly: ours.formerly.union(&theirs.formerly).cloned().collect(),
             ..ours.clone()
         }),
         // Two keys for one name. The side that changed it wins, and ours if both did.

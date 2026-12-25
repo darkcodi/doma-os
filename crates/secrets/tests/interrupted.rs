@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use doma_secrets::{For, Opened, Replace, Secrets};
+use doma_secrets::{Access, For, Opened, RecoveryKey, Replace, Secrets};
 use rustix::process::{Resource, Rlimit, setrlimit};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
@@ -45,8 +45,9 @@ fn the_program_that_is_killed() {
         return;
     };
     let path = |name: &str| PathBuf::from(std::env::var_os(name).unwrap());
-    let secrets = Secrets::open(&path("DOMA_TEST_REPO"), &path("DOMA_TEST_KEY")).unwrap();
+    let mut secrets = Secrets::open(&path("DOMA_TEST_REPO"), &path("DOMA_TEST_KEY")).unwrap();
     let request = secrets.asking().unwrap();
+    let words = std::fs::read_to_string(path("DOMA_TEST_HOME").join("words"));
     let limit = |bytes| Rlimit {
         current: Some(bytes),
         maximum: Some(bytes),
@@ -57,6 +58,9 @@ fn the_program_that_is_killed() {
     let home = path("DOMA_TEST_HOME");
     let error = match step.as_str() {
         "allow" => secrets.allow(&request[0]).err(),
+        "recover" => secrets
+            .recover("new", &RecoveryKey::parse(&words.unwrap()).unwrap())
+            .err(),
         "remove" => secrets.remove_computer("old").err(),
         "encrypt" => secrets.encrypt_file(&home, "~/b-large", &For::All).err(),
         "open" => secrets.open_file(&home, "~/b-large", Replace::Always).err(),
@@ -74,8 +78,13 @@ fn content(name: &str) -> Vec<u8> {
 
 /// A desktop with three files, an old computer that can read them, and a new one that asks.
 fn world() -> (Host, Computer, Computer, Computer) {
+    let (host, desktop, old, new, _) = world_with_recovery();
+    (host, desktop, old, new)
+}
+
+fn world_with_recovery() -> (Host, Computer, Computer, Computer, RecoveryKey) {
     let mut host = Host::default();
-    let (mut desktop, _) = Computer::first("desktop");
+    let (mut desktop, recovery) = Computer::first("desktop");
     desktop.push(&mut host);
     let mut old = Computer::new("old");
     desktop.let_in(&mut old, &mut host);
@@ -92,7 +101,7 @@ fn world() -> (Host, Computer, Computer, Computer) {
     new.secrets.ask("new").unwrap();
     new.push(&mut host);
     desktop.get_changes(&host);
-    (host, desktop, old, new)
+    (host, desktop, old, new, recovery)
 }
 
 /// Which of the three files a computer can open, by its key alone. Fails if one is damaged.
@@ -137,6 +146,32 @@ fn letting_a_computer_in() {
     assert!(desktop.secrets.unfinished().unwrap().is_empty());
     assert!(desktop.secrets.refresh().unwrap().renewed.is_empty());
     assert_eq!(opens(&new, &desktop.repository()), [true; 3]);
+}
+
+#[test]
+fn using_the_recovery_key() {
+    let (_, desktop, old, mut new, recovery) = world_with_recovery();
+    new.write("~/words", recovery.words().as_bytes());
+    killed_while("recover", &new, 100_000);
+    let half = new.repository();
+    tidy(&half);
+    assert_eq!(opens(&new, &half), [true, false, false]);
+    for computer in [&desktop, &old] {
+        assert_eq!(opens(computer, &half), [true; 3]);
+    }
+
+    // It doesn't think that everything is in order: without the recovery key, nobody here could open the rest.
+    new.restart();
+    assert!(matches!(
+        new.secrets.access().unwrap(),
+        Access::Asking { .. }
+    ));
+    assert!(new.secrets.unfinished().is_err());
+    let renewed = new.secrets.recover("new", &recovery).unwrap();
+    assert_eq!(renewed.renewed.len(), 2);
+    assert!(renewed.locked.is_empty());
+    assert_eq!(opens(&new, &new.repository()), [true; 3]);
+    assert!(new.secrets.unfinished().unwrap().is_empty());
 }
 
 #[test]

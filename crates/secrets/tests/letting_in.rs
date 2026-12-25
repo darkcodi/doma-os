@@ -357,7 +357,16 @@ fn a_new_recovery_key_replaces_the_old_one() {
     ));
     third.secrets.recover("third", &new).unwrap();
     assert_eq!(third.password("wifi").unwrap(), b"x");
+    // The new key has signed everybody who was there when it was made.
+    assert!(third.secrets.asking().unwrap().is_empty());
+    assert_eq!(
+        third.secrets.computers().unwrap(),
+        ["desktop", "nas", "third"]
+    );
     third.push(&mut host);
+    let error = desktop.secrets.change_recovery_key(&old).unwrap_err();
+    assert!(error.to_string().contains("Make a new one"), "{error}");
+    assert_eq!(desktop.password("wifi").unwrap(), b"x");
 
     // The nas takes both in without a question.
     nas.get_changes(&host);
@@ -451,4 +460,61 @@ fn a_list_that_got_lost_isnt_a_fresh_start() {
     let renewed = desktop.secrets.set_up("desktop", &new).unwrap();
     assert_eq!(renewed.renewed, ["secrets/wifi.age"]);
     assert_eq!(desktop.password("wifi").unwrap(), b"x");
+}
+
+#[test]
+fn installed_again_with_the_recovery_key_it_still_knows_the_others() {
+    let mut host = Host::default();
+    let (mut desktop, recovery) = Computer::first("desktop");
+    desktop.push(&mut host);
+    let mut laptop = Computer::new("laptop");
+    desktop.let_in(&mut laptop, &mut host);
+
+    // Twice, because the first new installation has signed what the second one goes by.
+    for round in ["once", "twice"] {
+        let mut again = Computer::new("desktop");
+        again.get_changes(&host);
+        again.secrets.recover("desktop", &recovery).unwrap();
+        assert!(again.secrets.asking().unwrap().is_empty());
+        assert_eq!(again.secrets.computers().unwrap(), ["desktop", "laptop"]);
+        again
+            .secrets
+            .encrypt_password(round, b"x", &For::All)
+            .unwrap();
+        again.push(&mut host);
+        laptop.get_changes(&host);
+        assert_eq!(laptop.password(round).unwrap(), b"x");
+        assert!(laptop.secrets.notices().unwrap().is_empty());
+        assert!(laptop.secrets.asking().unwrap().is_empty());
+        assert_eq!(laptop.secrets.computers().unwrap(), ["desktop", "laptop"]);
+    }
+    desktop.get_changes(&host);
+    assert_eq!(desktop.secrets.access().unwrap(), Access::Removed);
+}
+
+#[test]
+fn the_recovery_key_still_vouches_after_a_rename() {
+    let mut host = Host::default();
+    let (mut desktop, recovery) = Computer::first("desktop");
+    desktop.push(&mut host);
+    let mut laptop = Computer::new("laptop");
+    desktop.let_in(&mut laptop, &mut host);
+    // Once by itself, and once by another computer.
+    desktop
+        .secrets
+        .rename_computer("desktop", "studio")
+        .unwrap();
+    desktop.push(&mut host);
+    laptop.get_changes(&host);
+    laptop.secrets.rename_computer("studio", "cellar").unwrap();
+    laptop.push(&mut host);
+
+    let mut third = Computer::new("third");
+    third.get_changes(&host);
+    third.secrets.recover("third", &recovery).unwrap();
+    assert!(third.secrets.asking().unwrap().is_empty());
+    assert_eq!(
+        third.secrets.computers().unwrap(),
+        ["cellar", "laptop", "third"]
+    );
 }

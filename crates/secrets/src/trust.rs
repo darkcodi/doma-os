@@ -17,7 +17,7 @@ use std::io::{Read, Write};
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub(crate) struct Memory {
     /// Fingerprints of keys that were removed. Never forgotten, so that a list from before can't bring them back.
-    #[serde(default)]
+    /// Always in the file. One that is empty was damaged, and doesn't mean that this computer knows nobody.
     pub removed: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery: Option<Entry>,
@@ -26,9 +26,19 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
-    pub fn load(folder: &Folder, name: &str) -> Result<Memory> {
+    /// Makes the file for a new key. From then on it is always there. If it is missing later, this computer has
+    /// forgotten something, which is not the same as never having known anybody.
+    pub fn begin(folder: &Folder, name: &str) -> Result<()> {
+        if matches!(folder.look(name)?, Found::Nothing) {
+            Memory::default().write(folder, name, Over::Never)?;
+        }
+        Ok(())
+    }
+
+    /// `None` if there is no such file.
+    pub fn load(folder: &Folder, name: &str) -> Result<Option<Memory>> {
         let file = match folder.look(name)? {
-            Found::Nothing => return Ok(Memory::default()),
+            Found::Nothing => return Ok(None),
             Found::File(file) => file,
             _ => {
                 return Err(Error::Other(format!(
@@ -41,19 +51,24 @@ impl Memory {
         file.take(1 << 20)
             .read_to_string(&mut text)
             .map_err(|e| Error::io(&folder.path_of(name), e))?;
-        // Not repaired in silence: without it, this computer would believe the next list it sees.
-        toml::from_str(&text).map_err(|_| {
+        // Not repaired in silence: without it, this computer doesn't know whom to believe.
+        toml::from_str(&text).map(Some).map_err(|_| {
             Error::Other(format!(
-                "{} is damaged. It says which computers this one trusts. Move it away, and Doma asks you again.",
+                "{} is damaged. It says which computers this one trusts. Move it away, and then let this computer in \
+                 again: with your recovery key, or from another of your computers.",
                 folder.path_of(name).display()
             ))
         })
     }
 
     pub fn save(&self, folder: &Folder, name: &str) -> Result<()> {
-        if Memory::load(folder, name).is_ok_and(|old| old == *self) {
+        if Memory::load(folder, name).is_ok_and(|old| old.as_ref() == Some(self)) {
             return Ok(());
         }
+        self.write(folder, name, Over::Anything)
+    }
+
+    fn write(&self, folder: &Folder, name: &str, over: Over) -> Result<()> {
         let text = toml::to_string(self)
             .map_err(|e| Error::Other(format!("{name} can't be written: {e}.")))?;
         let mut draft = folder.draft(name, 0o600, 0o700)?;
@@ -63,7 +78,7 @@ impl Memory {
                     .as_bytes(),
             )
             .map_err(|e| Error::io(&folder.path_of(name), e))?;
-        draft.place(Over::Anything)?;
+        draft.place(over)?;
         Ok(())
     }
 
@@ -100,14 +115,15 @@ impl Reason {
             ),
             Reason::KeyChanged => format!(
                 "The key of {computer} was exchanged, and none of your computers has agreed to it. Somebody else may \
-                 have changed your repository."
+                 have changed your repository. Allow it only if {computer} shows this code."
             ),
-            Reason::RemovedBefore => {
-                format!("{computer} was removed or turned away before, and is back on the list.")
-            }
+            Reason::RemovedBefore => format!(
+                "{computer} was removed or turned away before, and is back on the list. Allow it only if that was a \
+                 mistake."
+            ),
             Reason::NobodyVouches => format!(
                 "{computer} is on the list, but no computer that this one trusts has let it in. Allow it only if it \
-                 is yours."
+                 is yours and shows this code."
             ),
         }
     }
@@ -135,6 +151,8 @@ pub(crate) struct Belief {
     /// Entries that can't be read at all.
     pub unreadable: Vec<String>,
     pub removed: BTreeSet<String>,
+    /// This computer is on the list, but no longer knows whom it trusts. Then it believes nobody.
+    pub forgotten: bool,
 }
 
 impl Belief {
@@ -168,6 +186,18 @@ impl Candidate<'_> {
             .proofs
             .iter()
             .any(|proof| signer.vouched(self.role, self.name, &self.public, proof))
+    }
+
+    /// The key is a good one, but nothing is said about the name it has now.
+    fn vouched_before(&self, signer: &Public) -> bool {
+        let names = self.entry.formerly.iter();
+        self.role == Role::Computer
+            && names
+                .filter(|name| check_computer(name).is_ok())
+                .any(|name| {
+                    let mut proofs = self.entry.proofs.iter();
+                    proofs.any(|proof| signer.vouched(self.role, name, &self.public, proof))
+                })
     }
 }
 
@@ -203,6 +233,8 @@ fn candidates<'a>(keys: &'a Keys, unreadable: &mut Vec<String>) -> Vec<Candidate
 }
 
 /// Which candidates follow from these signers, directly or through one another. `known` are believed without a proof.
+///
+/// A key that was let in under an earlier name may sign, too. That is how it vouches for its own new name.
 fn reach(
     candidates: &[Candidate],
     mut signers: Vec<Public>,
@@ -211,21 +243,70 @@ fn reach(
 ) -> Vec<bool> {
     signers.retain(|signer| !removed.contains(&signer.fingerprint()));
     let mut believed = vec![false; candidates.len()];
+    let mut signs = vec![false; candidates.len()];
     loop {
         let mut grew = false;
         for (i, candidate) in candidates.iter().enumerate() {
             if believed[i] || removed.contains(&candidate.public.fingerprint()) {
                 continue;
             }
-            if known(candidate) || signers.iter().any(|s| candidate.vouched_by(s)) {
-                believed[i] = true;
+            let signed = signs[i];
+            believed[i] = known(candidate) || signers.iter().any(|s| candidate.vouched_by(s));
+            let good = believed[i] || signers.iter().any(|s| candidate.vouched_before(s));
+            if good && !signs[i] {
+                signs[i] = true;
                 signers.push(candidate.public.clone());
-                grew = true;
             }
+            grew |= believed[i] || signs[i] != signed;
         }
         if !grew {
             return believed;
         }
+    }
+}
+
+/// The computers on the list that follow from the recovery key alone.
+pub(crate) fn follow(
+    keys: &Keys,
+    recovery: &Public,
+    removed: &BTreeSet<String>,
+) -> BTreeMap<String, Public> {
+    let candidates = candidates(keys, &mut Vec::new());
+    let believed = reach(&candidates, vec![recovery.clone()], |_| false, removed);
+    candidates
+        .into_iter()
+        .zip(believed)
+        .filter(|(c, believed)| *believed && c.role == Role::Computer)
+        .map(|(c, _)| (c.name.to_owned(), c.public))
+        .collect()
+}
+
+/// Signs these computers where they are on the list with this very key.
+///
+/// The recovery key does this whenever it is there. Otherwise the chain from it to the others would hang on the one
+/// computer that it once let in, and end when that one is removed.
+pub(crate) fn vouch_for(
+    keys: &mut Keys,
+    computers: &BTreeMap<String, Public>,
+    by: &crate::key::Own,
+) {
+    for (name, public) in computers {
+        if let Some(entry) = keys.computers.get_mut(name).filter(|e| e.is(public)) {
+            entry.proofs.insert(by.vouch(Role::Computer, name, public));
+        }
+    }
+}
+
+/// What a computer believes that is on the list and has forgotten whom it trusts. Whoever has changed the list in the
+/// meantime could have signed its entry too, so nothing on it says whom to begin with.
+pub(crate) fn forgotten(keys: &Keys) -> Belief {
+    let mut unreadable = Vec::new();
+    candidates(keys, &mut unreadable);
+    Belief {
+        unreadable,
+        removed: keys.removed.clone(),
+        forgotten: true,
+        ..Belief::default()
     }
 }
 
@@ -597,12 +678,42 @@ mod tests {
     }
 
     #[test]
+    fn an_earlier_name_makes_no_new_one() {
+        let mut w = world();
+        // The recovery key has only signed "a". The entry says so, and nobody has signed the new name.
+        let mut a = w.keys.computers.remove("a").unwrap();
+        a.formerly.insert("a".into());
+        w.keys.computers.insert("studio".into(), a);
+        let from = &w.recovery.public;
+        let follow = |keys: &Keys, removed: &BTreeSet<String>| -> Vec<String> {
+            follow(keys, from, removed).into_keys().collect()
+        };
+        let nobody = BTreeSet::new();
+        assert_eq!(follow(&w.keys, &nobody), ["b"], "its signatures count");
+        let proof = w.a.vouch(Role::Computer, "studio", &w.a.public);
+        let entry = w.keys.computers.get_mut("studio").unwrap();
+        entry.proofs.insert(proof);
+        assert_eq!(follow(&w.keys, &nobody), ["b", "studio"]);
+        assert!(follow(&w.keys, &[w.a.public.fingerprint()].into()).is_empty());
+        // Another key can't use the name for itself.
+        let evil = Own::generate();
+        let entry = w.keys.computers.get_mut("studio").unwrap();
+        entry.key = evil.public.key.clone();
+        entry.signer = evil.public.signer.clone();
+        entry
+            .proofs
+            .insert(evil.vouch(Role::Computer, "studio", &evil.public));
+        assert!(follow(&w.keys, &nobody).is_empty());
+    }
+
+    #[test]
     fn entries_that_make_no_sense_dont_get_in_the_way() {
         let mut w = world();
         let junk = Entry {
             key: "age1pq1nonsense".into(),
             signer: "x".into(),
             proofs: ["y".into()].into(),
+            formerly: ["z\n".into()].into(),
         };
         let real = w.keys.computers["b"].clone();
         w.keys.computers.insert("junk".into(), junk.clone());

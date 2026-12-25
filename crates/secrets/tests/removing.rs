@@ -27,8 +27,8 @@ fn a_removed_computer_reads_nothing_new() {
     let before = host.files["secrets/bank.age"].clone();
 
     let renewed = desktop.secrets.remove_computer("laptop").unwrap();
-    // This is also what it could read, and what has to be changed if it was stolen.
     assert_eq!(renewed.renewed, ["secrets/bank.age"]);
+    assert_eq!(renewed.could_read, ["secrets/bank.age"]);
     desktop
         .secrets
         .encrypt_password("wifi", b"new", &For::All)
@@ -195,6 +195,8 @@ fn the_recovery_key_doesnt_lock_out_computers_it_cant_vouch_for() {
     new.secrets.recover("new", &recovery).unwrap();
     assert_eq!(new.request().computer, "laptop");
     assert_eq!(new.request().reason, Reason::NobodyVouches);
+    // The laptop doesn't ask, and still has a code to compare.
+    assert_eq!(new.request().code, laptop.secrets.code());
     assert!(new.secrets.unfinished().unwrap().is_empty());
     new.secrets
         .encrypt_password("later", b"x", &For::All)
@@ -205,11 +207,20 @@ fn the_recovery_key_doesnt_lock_out_computers_it_cant_vouch_for() {
     laptop.get_changes(&host);
     assert_eq!(laptop.password("bank").unwrap(), b"first");
     assert!(laptop.password("later").is_none());
+    assert_eq!(laptop.secrets.locked().unwrap(), ["secrets/later.age"]);
+    assert_eq!(
+        laptop.secrets.notices().unwrap(),
+        [
+            "This computer can't open later yet. See whether another of your computers asks to allow it. Your recovery \
+          key opens everything too."
+        ]
+    );
     let renewed = new.secrets.allow(&new.request()).unwrap();
     assert_eq!(renewed.renewed, ["secrets/later.age"]);
     new.push(&mut host);
     laptop.get_changes(&host);
     assert_eq!(laptop.password("later").unwrap(), b"x");
+    assert!(laptop.secrets.notices().unwrap().is_empty());
 }
 
 #[test]
@@ -278,4 +289,108 @@ fn a_computer_with_the_name_of_this_one_cant_push_it_out() {
         .unwrap();
     desktop.secrets.allow(&desktop.request()).unwrap();
     assert_eq!(desktop.secrets.computers().unwrap(), ["desktop", "studio"]);
+}
+
+#[test]
+fn everything_that_a_stolen_computer_could_read() {
+    let mut host = Host::default();
+    let (mut desktop, laptop, _) = two(&mut host);
+    for to in [&only("laptop"), &only("desktop")] {
+        desktop.secrets.encrypt_password("vpn", b"x", to).unwrap();
+    }
+    let renewed = desktop.secrets.remove_computer("laptop").unwrap();
+    // The desktop can't open the second one itself. The thief can.
+    let files = desktop.repository();
+    let vpn = "hosts/laptop/secrets/vpn.age";
+    assert!(laptop.secrets.decrypt(vpn, &files[vpn]).is_ok());
+    assert_eq!(renewed.could_read, ["secrets/bank.age", vpn]);
+    let again = desktop.secrets.remove_computer("laptop").unwrap();
+    assert!(again.could_read.is_empty());
+    desktop.push(&mut host);
+}
+
+#[test]
+fn a_new_list_doesnt_bring_back_a_removed_computer() {
+    let mut host = Host::default();
+    let (mut desktop, laptop, _) = two(&mut host);
+    let old = host.files[KEYS].clone();
+    desktop.secrets.remove_computer("laptop").unwrap();
+    desktop.push(&mut host);
+
+    // The list goes away, and the owner makes a new one.
+    host.files.remove(KEYS);
+    desktop.get_changes(&host);
+    assert_eq!(desktop.secrets.access().unwrap(), Access::NotSetUp);
+    let recovery = RecoveryKey::generate();
+    desktop.secrets.set_up("desktop", &recovery).unwrap();
+    desktop.push(&mut host);
+    let mut nas = Computer::new("nas");
+    desktop.let_in(&mut nas, &mut host);
+    nas.secrets.refresh().unwrap();
+
+    // Somebody puts the old entry into it. The desktop has really signed that one, long ago.
+    let table =
+        |bytes: &[u8]| -> toml::Table { std::str::from_utf8(bytes).unwrap().parse().unwrap() };
+    let entry = table(&old)["computers"]["laptop"].clone();
+    let mut keys = table(&host.files[KEYS]);
+    let computers = keys["computers"].as_table_mut().unwrap();
+    computers.insert("laptop".into(), entry);
+    keys.remove("removed").unwrap();
+    host.files
+        .insert(KEYS.into(), toml::to_string(&keys).unwrap().into_bytes());
+    for computer in [&mut desktop, &mut nas] {
+        computer.get_changes(&host);
+        assert_eq!(computer.secrets.computers().unwrap(), ["desktop", "nas"]);
+        assert_eq!(computer.request().reason, Reason::RemovedBefore);
+        computer.secrets.refresh().unwrap();
+        computer
+            .secrets
+            .encrypt_password("bank", computer.name.as_bytes(), &For::All)
+            .unwrap();
+        let file = &computer.repository()["secrets/bank.age"];
+        assert!(laptop.secrets.decrypt("secrets/bank.age", file).is_err());
+    }
+}
+
+#[test]
+fn a_removal_that_was_taken_back_on_one_computer_lasts() {
+    let mut host = Host::default();
+    let (mut desktop, mut laptop, _) = two(&mut host);
+    let mut third = Computer::new("third");
+    desktop.let_in(&mut third, &mut host);
+    let before = host.files.clone();
+    desktop.secrets.remove_computer("laptop").unwrap();
+    desktop.push(&mut host);
+    third.get_changes(&host);
+    third.secrets.refresh().unwrap();
+
+    // It was a mistake. The owner goes back to the version before and allows it again.
+    desktop.set_repository(&before);
+    let renewed = desktop.secrets.allow(&desktop.request()).unwrap();
+    assert!(renewed.renewed.is_empty(), "it still says so in the files");
+    desktop.push(&mut host);
+
+    // The third computer has seen the removal, so it asks. Meanwhile it takes nothing away.
+    third.get_changes(&host);
+    assert_eq!(third.request().reason, Reason::RemovedBefore);
+    assert!(third.secrets.refresh().unwrap().renewed.is_empty());
+    assert!(third.secrets.unfinished().unwrap().is_empty());
+    // But it gives it nothing new either. The desktop does that later, and then both leave it as it is.
+    third
+        .secrets
+        .encrypt_password("wifi", b"x", &For::All)
+        .unwrap();
+    third.push(&mut host);
+    laptop.get_changes(&host);
+    assert_eq!(laptop.password("bank").unwrap(), b"first");
+    assert!(laptop.password("wifi").is_none());
+    desktop.get_changes(&host);
+    let renewed = desktop.secrets.refresh().unwrap();
+    assert_eq!(renewed.renewed, ["secrets/wifi.age"]);
+    desktop.push(&mut host);
+    for computer in [&mut third, &mut laptop, &mut desktop] {
+        computer.get_changes(&host);
+        assert!(computer.secrets.refresh().unwrap().renewed.is_empty());
+        assert_eq!(computer.password("wifi").unwrap(), b"x");
+    }
 }
