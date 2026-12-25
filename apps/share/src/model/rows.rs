@@ -48,7 +48,17 @@ pub struct Caution {
     pub detail: String,
     #[serde(default)]
     pub left_out: bool,
+    /// Whether **Leave out** would change anything. Everything that was left out can be put back.
+    #[serde(default = "yes")]
+    pub can_be_left_out: bool,
 }
+
+fn yes() -> bool {
+    true
+}
+
+/// The setup itself. It is what is shared, so it can't stay behind.
+const SETUP: &str = "doma.toml";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Setting {
@@ -110,8 +120,9 @@ impl FileKind {
 }
 
 impl Caution {
-    /// The words for a warning. For what Doma's service may add later, its own sentence.
-    pub fn new(warning: &Warning, bytes: Option<u64>) -> Caution {
+    /// The words for a warning. For what Doma's service may add later, its own sentence. `extra` if it is about one of the
+    /// files for just this once, which are chosen in a list of their own.
+    pub fn new(warning: &Warning, bytes: Option<u64>, extra: bool) -> Caution {
         let path = warning.path.as_deref();
         let name = path.map(|p| plain(last(p)));
         let place = path.map(|p| plain(&folder_of(p)));
@@ -129,7 +140,20 @@ impl Caution {
             ),
             ("own-picture", Some(name), _) => (
                 format!("{name} is a picture of your own"),
-                "Wallpaper. Whoever gets this can see it and keep it.".into(),
+                "Wallpaper. Whoever gets this can see it.".into(),
+            ),
+            ("stays-behind", Some(name), _) if !name.is_empty() && name != "~" => {
+                (format!("{name} stays behind"), plain(&warning.text))
+            }
+            ("stays-behind", ..) => ("Some files stay behind".into(), plain(&warning.text)),
+            ("elsewhere", Some(name), _) => (format!("{name} is a link"), plain(&warning.text)),
+            ("name", Some(_), _) if path == Some(SETUP) => (
+                "Your setup has a name of yours in it".into(),
+                plain(&warning.text),
+            ),
+            ("name", Some(name), _) => (
+                format!("{name} has a name of yours in it"),
+                plain(&warning.text),
             ),
             ("unencrypted", ..) => (
                 "The other files aren’t encrypted".into(),
@@ -148,7 +172,15 @@ impl Caution {
             title,
             detail,
             left_out: false,
+            can_be_left_out: path.is_some_and(|path| path != SETUP)
+                && !extra
+                && !matches!(warning.kind.as_str(), "stays-behind" | "elsewhere"),
         }
+    }
+
+    /// It isn't about something that goes along, only about something that doesn't.
+    pub fn is_news(&self) -> bool {
+        self.kind == "stays-behind"
     }
 
     fn same_as(&self, other: &Caution) -> bool {
@@ -201,7 +233,7 @@ pub fn rows(
         cautions
             .iter()
             // The setup alone carries no file, so there is none to worry about.
-            .filter(|c| files || c.path.is_none())
+            .filter(|c| files || c.path.as_deref().is_none_or(|path| path == SETUP))
             .cloned()
             .map(Row::Warning),
     );

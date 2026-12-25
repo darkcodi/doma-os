@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ask::Entry;
-use crate::fake::{Fake, file};
+use crate::fake::{Fake, file, warning};
 use doma_bus::types::JobState;
 
 /// The app and a service that answers when the test says so.
@@ -701,4 +701,65 @@ fn words_of_others_cant_pretend_to_be_a_line_of_their_own() {
     let odd = |text: &str| text.contains(['\n', '\u{202e}']);
     assert!(!desktop.lines().iter().any(|l| odd(l)));
     assert!(!desktop.cautions().iter().any(|(title, _)| odd(title)));
+}
+
+/// Acceptance test 18: an included folder that is a Git repository, and a name of the owner's in the setup.
+#[test]
+fn only_what_can_stay_behind_can_be_left_out() {
+    let history = "This is the history of a Git repository, and history is never shared.";
+    let command = "The command \"/home/ana/bin/x\" contains \"ana\", the name of your account.";
+    let fake = Fake {
+        warnings: vec![
+            warning("stays-behind", "~/Projects/film/.git", history),
+            warning("name", "doma.toml", command),
+            warning("name", "~/Projects/ana", "Its name contains \"ana\"."),
+        ],
+        ..Fake::default()
+    };
+    let mut desktop = Desktop::slow(fake, None);
+    desktop.settle();
+    let shown = |desktop: &Desktop| -> Vec<(String, bool)> {
+        let rows = desktop.share.rows().iter();
+        rows.filter_map(|row| match row {
+            Row::Warning(c) if c.kind != "large" && c.kind != "looks-secret" => {
+                Some((c.title.clone(), c.can_be_left_out))
+            }
+            _ => None,
+        })
+        .collect()
+    };
+    let setup = ("Your setup has a name of yours in it".to_string(), false);
+    assert_eq!(
+        shown(&desktop),
+        [
+            (".git stays behind".into(), false),
+            setup.clone(),
+            ("ana has a name of yours in it".into(), true),
+        ]
+    );
+    // The setup alone is what goes into a chat, so this matters there most.
+    desktop.act(Act::Form(Form::SingleFile));
+    assert_eq!(shown(&desktop), [setup]);
+}
+
+/// The wallpaper was left out, and then another one was chosen in Settings. The service refuses to leave out what isn't
+/// there, and Share must not be stuck with that, also after a restart.
+#[test]
+fn choices_that_no_longer_fit_start_from_everything_again() {
+    let mut desktop = Desktop::new();
+    desktop.act(Act::LeaveOut(TRAILER.into()));
+    let saved = desktop.share.save();
+    let text = "assets/old.jpg isn't part of this share, so it can't stay behind.";
+    let refused = Failure::new(Code::Refused, text);
+    let fake = Fake {
+        refuse: vec![("Review", refused)],
+        ..Fake::default()
+    };
+    let mut desktop = Desktop::slow(fake, Some(saved));
+    desktop.settle();
+    assert_eq!(desktop.share.list_failure(), None);
+    assert_eq!(desktop.cautions()[0], ("trailer.mp4 is 48 MB", false));
+    assert!(matches!(desktop.share.foot(), Foot::Bad(_)), "it says so");
+    assert!(desktop.share.main_button().enabled);
+    assert_eq!(desktop.shares(), 0);
 }

@@ -35,6 +35,8 @@ pub struct AboutApp {
     beside: Beside,
     /// Previews whose frame the compositor knows about.
     framed: Vec<Which>,
+    /// The question for an address is open.
+    asking: bool,
     /// Decodes pictures of other people, in a process of its own. It is this program.
     pub decoder: PathBuf,
 }
@@ -83,6 +85,7 @@ impl AboutApp {
             link,
             beside: Beside::default(),
             framed: Vec::new(),
+            asking: false,
             decoder: std::env::current_exe().unwrap_or_default(),
         };
         app.carry(cx);
@@ -110,6 +113,12 @@ impl AboutApp {
             }
         }
         self.look_after_previews(cx);
+        // The keyboard would otherwise be where it was the last time, on a button.
+        let asking = self.about.dialog().is_some();
+        if asking && !self.asking {
+            cx.focus(windows::SOURCE, ids::ADDRESS);
+        }
+        self.asking = asking;
         if self.about.is_over() {
             cx.quit();
         }

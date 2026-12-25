@@ -1,6 +1,5 @@
 //! The windows of About Doma, as in the design.
 
-use crate::fold::fold;
 use crate::machine::Machine;
 use crate::model::{
     About, Build, Desktop, For, Icon as LineIcon, Key as Which, Kind as Asked, Line, Preview,
@@ -11,6 +10,7 @@ use crate::picture::Pixels;
 use crate::viewer::Viewer;
 use doma_bus::types::JobState;
 use doma_share::ask::Load;
+use doma_share::fold::fold;
 use doma_share::ui::{self, foot};
 use doma_share::view::app_icon;
 use doma_share::words::{address, plain, short_revision, size};
@@ -153,8 +153,8 @@ pub fn all_windows(about: &About) -> Vec<WindowSpec> {
         if desktop.preview.is_some() {
             let spec =
                 WindowSpec::framed(format!("{}{key}", windows::PREVIEW), &title, open.preview);
-            // Nothing in it is there after it is closed.
-            list.push(spec.min_size(640.0, 400.0).temporary(true));
+            // Not `temporary` as well: that would take the place of the frame with stripes, whose tab is hatched, too.
+            list.push(spec.min_size(640.0, 400.0));
         }
         if desktop.using.is_some() {
             let key = format!("{}{key}", windows::USE);

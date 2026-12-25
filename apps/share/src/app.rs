@@ -58,7 +58,7 @@ impl ShareApp {
     fn open(&self, row: usize) -> Option<Act> {
         match self.share.rows().get(row)? {
             Row::Folder { path, .. } => Some(Act::Unfold(path.clone())),
-            Row::Warning(caution) => {
+            Row::Warning(caution) if caution.can_be_left_out => {
                 let path = caution.path.clone()?;
                 Some(match caution.left_out {
                     true => Act::PutBack(path),

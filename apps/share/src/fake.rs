@@ -19,6 +19,8 @@ pub struct Fake {
     pub status: Status,
     pub files: Vec<SharedFile>,
     pub drives: Vec<Drive>,
+    /// Besides those that the files give rise to.
+    pub warnings: Vec<Warning>,
     pub folders: BTreeMap<String, Vec<Entry>>,
     pub opened: BTreeMap<String, Opened>,
     /// The files somebody made inside a preview.
@@ -47,7 +49,7 @@ pub fn difference(key: &str, text: &str, sensitive: bool) -> Difference {
     }
 }
 
-fn warning(kind: &str, path: &str, text: &str) -> Warning {
+pub fn warning(kind: &str, path: &str, text: &str) -> Warning {
     Warning {
         kind: kind.into(),
         path: Some(path.into()),
@@ -122,6 +124,7 @@ impl Default for Fake {
 
         Fake {
             setup,
+            warnings: Vec::new(),
             status: Status {
                 computer: Some("desktop".into()),
                 computers: vec!["desktop".into(), "thinkpad".into()],
@@ -263,7 +266,7 @@ impl Fake {
             _ => self.files.clone(),
         };
         files.retain(|f| !request.leave_out.contains(&f.path));
-        let mut warnings = Vec::new();
+        let mut warnings = self.warnings.clone();
         for file in &files {
             if request.form == "git" && file.size > 10_000_000 {
                 warnings.push(warning("large", &file.path, "It is over 10 MB."));

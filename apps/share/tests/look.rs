@@ -5,7 +5,7 @@
 use doma_bus::types::{Drive, JobState};
 use doma_share::app::{APP, ShareApp};
 use doma_share::ask::{Ask, Code, Failure, News};
-use doma_share::fake::{Fake, StandIn, file};
+use doma_share::fake::{Fake, StandIn, file, warning};
 use doma_share::link::{Back, Link};
 use doma_toolkit::Harness;
 
@@ -229,6 +229,33 @@ fn very_long_names_and_very_many_files_fit() {
     picture(&mut app, "share-long");
     let rows = app.node("share.list").children.len();
     assert!(rows < 60, "{rows} rows were made");
+}
+
+/// What the service says about a file can be long, and all of it shows.
+#[test]
+fn long_warnings_are_readable() {
+    let long = "The command \"/home/ana/Projects/film/bin/export --quality best --to /srv/film\" contains \"ana\", the name of your account.";
+    let history = "This is the history of a Git repository, and history is never shared.";
+    let fake = Fake {
+        warnings: vec![
+            warning("name", "doma.toml", long),
+            warning("stays-behind", "~/Projects/film/.git", history),
+            warning("own-picture", "assets/harbor.jpg", ""),
+        ],
+        ..Fake::default()
+    };
+    let (mut app, _) = open(fake);
+    picture(&mut app, "share-warnings");
+    let warning = app.node("share.warning.name.doma.toml");
+    // The icon, and the lines beside it.
+    let mut parts = warning
+        .children
+        .iter()
+        .flat_map(|part| std::iter::once(part).chain(&part.children));
+    let lines: Vec<&str> = parts.by_ref().map(|part| part.name.as_str()).collect();
+    assert!(lines.concat().contains(long), "{lines:?}");
+    assert!(!app.has("share.leave-out.git"), "it stays behind already");
+    assert!(app.has("share.leave-out.env"));
 }
 
 #[test]

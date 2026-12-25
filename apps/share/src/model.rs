@@ -15,7 +15,7 @@ pub use rows::*;
 use crate::ask::{Answer, Ask, Asked, Code, Desk, Failure, Load, News, Passphrase, Reply, Ticket};
 use crate::chooser::{self, Chooser, Step};
 use crate::words::{self, plain, size};
-use doma_bus::types::{Drive, Job, JobState, ShareRequest, ShareReview};
+use doma_bus::types::{Drive, Job, JobState, ShareRequest, ShareReview, SharedFile};
 use doma_profile::Setup;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -1040,6 +1040,14 @@ impl Share {
             }
             (Why::Setup, _) => {}
             (Why::Review, Ok(Answer::Review(review))) => self.reviewed(*review),
+            // What was left out may be gone from the profile by now, such as the wallpaper before this one. The list then
+            // starts from everything again. Nothing leaves without another look at it.
+            (Why::Review, Err(f)) if f.code == Code::Refused && !self.left.is_empty() => {
+                self.left.clear();
+                self.mark();
+                self.note =
+                    Some("What you left out isn’t the same any more. Check the list.".into());
+            }
             (Why::Review, reply) => {
                 self.review = Load::Failed(failure(reply));
                 self.shown = None;
@@ -1114,9 +1122,12 @@ impl Share {
         let before = self.shown.take();
         let new = review.warnings.iter().map(|warning| {
             let path = warning.path.as_deref();
-            let files = review.files.iter().chain(&review.extra);
-            let bytes = path.and_then(|p| files.into_iter().find(|f| f.path == p));
-            Caution::new(warning, bytes.map(|f| f.size))
+            let find = |files: &[SharedFile]| {
+                let file = files.iter().find(|f| Some(f.path.as_str()) == path);
+                file.map(|f| f.size)
+            };
+            let extra = find(&review.extra);
+            Caution::new(warning, find(&review.files).or(extra), extra.is_some())
         });
         self.cautions = merge_cautions(&self.cautions, new.collect(), &self.left);
         let checking = std::mem::take(&mut self.handing);

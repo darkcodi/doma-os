@@ -1,7 +1,10 @@
 //! The window of Share and its questions, as in the design.
 
 use crate::ask::Load;
-use crate::model::{Dialog, FileKind, Foot, Form, Handing, Mode, Outcome, Row, SettingIcon, Share};
+use crate::fold::fold;
+use crate::model::{
+    Caution, Dialog, FileKind, Foot, Form, Handing, Mode, Outcome, Row, SettingIcon, Share,
+};
 use crate::ui::{self, TallList, foot};
 use crate::words::{last, plain, size};
 use doma_toolkit::*;
@@ -48,6 +51,9 @@ pub mod ids {
 /// The rows of the list, in logical pixels.
 const LINE: f32 = 22.0;
 const CAUTION: f32 = 45.0;
+/// How wide the part at the left is, and the gap beside it.
+const LEFT: f32 = 224.0;
+const BETWEEN: f32 = 14.0;
 
 /// The icon for a file, by its name.
 pub fn file_icon(name: &str) -> &'static str {
@@ -174,7 +180,7 @@ pub fn main_view(share: &Share, at: Option<usize>, cx: &ViewCx) -> View {
         .margins(14.0, 0.0, 0.0, 0.0),
     ])
     .margins(-1.0, 0.0, 0.0, 0.0)
-    .width(224.0)
+    .width(LEFT)
     .rigid();
 
     let mut note = Vec::new();
@@ -199,7 +205,7 @@ pub fn main_view(share: &Share, at: Option<usize>, cx: &ViewCx) -> View {
     column([
         row([left, right])
             .align(Align::Stretch)
-            .gap(14.0)
+            .gap(BETWEEN)
             .paddings(12.0, 12.0, 0.0, 12.0)
             .grow(),
         bottom(share, look),
@@ -263,8 +269,10 @@ fn list(share: &Share, at: Option<usize>, cx: &ViewCx) -> View {
     if rows.is_empty() {
         return ui::empty("Your setup is as Doma came, and nothing else goes along.");
     }
+    let strong = cx.look().text(Type::Strong);
     let heights = rows.iter().map(|row| match row {
-        Row::Warning(_) | Row::Gone { .. } => CAUTION,
+        Row::Warning(caution) => CAUTION + strong.line * (detail(caution, cx).len() - 1) as f32,
+        Row::Gone { .. } => CAUTION,
         _ => LINE,
     });
     TallList {
@@ -273,10 +281,28 @@ fn list(share: &Share, at: Option<usize>, cx: &ViewCx) -> View {
         heights: heights.collect(),
         at,
     }
-    .show(cx, |n| line(&rows[n], rows, cx.look()))
+    .show(cx, |n| line(&rows[n], rows, cx))
 }
 
-fn line(row_: &Row, rows: &[Row], look: &Look) -> View {
+/// What a warning means, in lines. Doma's own words fit into one. The service's can be longer, and nothing of them may
+/// hide behind dots.
+fn detail(caution: &Caution, cx: &ViewCx) -> Vec<String> {
+    if matches!(
+        caution.kind.as_str(),
+        "large" | "looks-secret" | "own-picture"
+    ) {
+        return vec![caution.detail.clone()];
+    }
+    let sizes = &cx.look().size;
+    // Everything else in the window: its edges, what is at the left, the frame of the list, its scroll bar, and the row.
+    let around = 2.0 * 12.0 + LEFT + BETWEEN + 2.0 + sizes.scroll.width;
+    let button = if caution.can_be_left_out { 83.0 } else { 0.0 };
+    let room = cx.window_size().0 - around - 2.0 * 9.0 - sizes.icon_medium - 9.0 - button;
+    fold(&caution.detail, room, cx.look().text(Type::Body).size)
+}
+
+fn line(row_: &Row, rows: &[Row], cx: &ViewCx) -> View {
+    let look = cx.look();
     let small = look.size.icon_small;
     let item = |id: &str, icon_name: &str, name: &str, detail: View| {
         row([
@@ -303,14 +329,20 @@ fn line(row_: &Row, rows: &[Row], look: &Look) -> View {
                 false => ("Leave out", ""),
             };
             let mut parts = vec![
-                icon("warn", look.size.icon_medium),
-                column([
-                    text(caution.title.as_str()).strong(),
-                    text(caution.detail.as_str()).soft(),
-                ])
+                icon(
+                    if caution.is_news() { "info" } else { "warn" },
+                    look.size.icon_medium,
+                ),
+                column(
+                    std::iter::once(text(caution.title.as_str()).strong()).chain(
+                        detail(caution, cx)
+                            .into_iter()
+                            .map(|line| text(line).soft()),
+                    ),
+                )
                 .grow(),
             ];
-            if caution.path.is_some() {
+            if caution.can_be_left_out {
                 let id = format!("{}{}", ids::LEAVE_OUT, short_id(path, rows));
                 parts.push(button(id, words).compact());
             }
@@ -320,7 +352,8 @@ fn line(row_: &Row, rows: &[Row], look: &Look) -> View {
                 .id(format!("share.warning.{}.{path}", caution.kind))
                 .name(caution.title.as_str())
                 .value(left)
-                .surface(if caution.left_out {
+                .tooltip(format!("{}. {}", caution.title, caution.detail))
+                .surface(if caution.left_out || caution.is_news() {
                     Part::Row
                 } else {
                     Part::Warning

@@ -5,6 +5,7 @@
 use doma_about::app::{APP, AboutApp, Msg};
 use doma_about::screen::fake::FakeMachine;
 use doma_bus::types::{Opened, Pending, PendingState};
+use doma_desktop::ToCompositor;
 use doma_share::ask::{Ask, Code, Failure, News};
 use doma_share::fake::{Fake, MIRA, StandIn, difference, file, mira};
 use doma_share::link::Link;
@@ -128,6 +129,9 @@ fn the_question_for_an_address() {
     click(&mut app, "about.open-someones");
     picture(&mut app, "source-profile");
     assert!(app.node("source.try").disabled, "there is no address yet");
+    app.type_text("~/x");
+    let address = app.node("source.address").value;
+    assert_eq!(address.as_deref(), Some("~/x"), "it has the keyboard again");
     click(&mut app, "source.browse");
     picture(&mut app, "source-browse");
     app.press("Escape");
@@ -285,6 +289,21 @@ fn a_preview_from_start_to_end() {
     let (mut app, service) = opened(Fake::default());
     let mut machine = preview(&mut app, &service, &folder);
     picture(&mut app, "preview");
+    let frames: Vec<&str> = app
+        .told_desktop
+        .iter()
+        .filter_map(|line| match line {
+            ToCompositor::Frame { window, style, .. } if window.as_deref() == Some("preview-1") => {
+                Some(style.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(frames, ["preview"]);
+    assert!(
+        !app.windows()[0].temporary,
+        "the toolkit would ask for another frame"
+    );
     assert!(machine.hears().starts_with("size "));
     click(&mut app, "preview.screen");
     assert_eq!(app.node("preview.screen").value.as_deref(), Some("inside"));

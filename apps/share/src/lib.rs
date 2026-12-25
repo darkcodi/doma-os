@@ -9,6 +9,7 @@ pub mod ask;
 pub mod chooser;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+pub mod fold;
 pub mod link;
 pub mod model;
 pub mod service;
