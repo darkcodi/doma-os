@@ -1,0 +1,64 @@
+{
+  "appearance": {},
+  "build": "1.0",
+  "changes": {
+    "automatic": false
+  },
+  "files": {},
+  "git": {
+    "private": null,
+    "public": null
+  },
+  "keep": {
+    "folders": [
+      "~/Desktop",
+      "~/Documents",
+      "~/Downloads",
+      "~/Music",
+      "~/Pictures",
+      "~/Videos"
+    ]
+  },
+  "name": "Doma",
+  "network": {
+    "certificates": [],
+    "dns": [],
+    "open-ports": [],
+    "proxy": null
+  },
+  "night-light": {
+    "from": "20:00",
+    "on": false,
+    "to": "07:00",
+    "warmth": 3400
+  },
+  "nix": {
+    "caches": []
+  },
+  "schema": 1,
+  "services": {
+    "bluetooth": true,
+    "printing": true,
+    "remote-sign-in": false,
+    "tailscale": false
+  },
+  "shortcut": [],
+  "software": {
+    "apps": [
+      "firefox",
+      "foot"
+    ]
+  },
+  "startup": [],
+  "storage": {
+    "cleared-days": 7,
+    "versions-days": 7
+  },
+  "system": {
+    "kernel": "default",
+    "keyboard": "us",
+    "language": "en_US.UTF-8",
+    "time-zone": "UTC"
+  },
+  "wifi": []
+}

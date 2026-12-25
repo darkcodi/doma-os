@@ -1,0 +1,21 @@
+# The desktop on the image that `nix build .#image` makes. setup.json is the same after Doma has read it: see
+# docs/INSTALLER.md, "Making the first image".
+schema = 1
+name = "Doma"
+build = "1.0"
+
+[software]
+apps = ["firefox", "foot"]
+
+[services]
+printing = true
+
+[keep]
+folders = [
+  "~/Desktop",
+  "~/Documents",
+  "~/Downloads",
+  "~/Music",
+  "~/Pictures",
+  "~/Videos",
+]
