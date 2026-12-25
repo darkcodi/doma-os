@@ -22,7 +22,7 @@ target = { window = "deskbar", id = "deskbar.missed" }
 
 [[step]]
 do = "wait"
-target = { role = "menuitem", name = "Ben Okafor" }
+target = { role = "menu-item", name = "Ben Okafor" }
 timeout-ms = 10000
 
 [[step]]
