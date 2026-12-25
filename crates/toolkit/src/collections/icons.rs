@@ -91,13 +91,19 @@ impl Icons {
 /// An icon of the look with a name below it, for [`Icons`].
 #[track_caller]
 pub fn icon_cell(icon: impl Into<String>, name: &str, temporary: bool, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size.files;
     let picture = icon_as(Icon {
         name: icon.into(),
         size: cx.look().size.icon,
         temporary,
         dims: true,
     });
+    picture_cell(picture, name, temporary, cx)
+}
+
+/// Like [`icon_cell`], with any picture of the size `cx.look().size.icon`, such as a [`thumbnail`](crate::thumbnail).
+#[track_caller]
+pub fn picture_cell(picture: View, name: &str, temporary: bool, cx: &ViewCx) -> View {
+    let sizes = &cx.look().size.files;
     let label = text(name)
         .cut_middle()
         .surface(if temporary {
