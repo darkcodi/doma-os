@@ -212,25 +212,18 @@ pub fn list(old_roots: &OwnedFd, doma: &OwnedFd, clock: &dyn Clock) -> Result<Ve
 
     let (now, boot, uptime) = (clock.now(), clock.boot(), clock.uptime());
     let booted = now.checked_sub(uptime).unwrap_or(Timestamp::MIN);
-    let mut new: Vec<(Timestamp, &String)> = names
-        .iter()
-        .filter(|name| !ledger.roots.contains_key(*name))
-        .map(|name| (time_in(name).unwrap_or(booted), name))
-        .collect();
-    new.sort();
-    // One boot replaces one root. If several are new, the helper wasn't there for the others.
-    let newest = new.last().map(|n| n.1.clone());
-    let boot_is_known = ledger
-        .roots
-        .values()
-        .any(|e| e.boot.as_ref() == Some(&boot));
-    for (time, name) in new {
-        let this_boot = !boot_is_known && Some(name) == newest.as_ref();
+    for name in &names {
+        if ledger.roots.contains_key(name) {
+            continue;
+        }
+        // One boot replaces one root. If several are new, the helper wasn't there for the others, because the power went
+        // out too early. Nobody knows whether the clock was right by then, and at its word, a root that was in use a
+        // minute ago could be years old. So all of them count from this boot, which is a little too long at worst.
         ledger.roots.insert(
             name.clone(),
             Entry {
-                replaced: time,
-                boot: this_boot.then(|| boot.clone()),
+                replaced: time_in(name).unwrap_or(booted),
+                boot: Some(boot.clone()),
             },
         );
     }
@@ -363,6 +356,7 @@ mod tests {
         for name in [
             "2026-12-24T20:47:09Z",
             "2026-12-24T20-47-09Z",
+            "2026-12-24T20-47-09Z-2",
             "2026-12-24_20:47:09",
             "2026-12-24 20.47.09",
             "20261224T204709Z",
@@ -406,6 +400,22 @@ mod tests {
         assert!(roots[1].is_due(1) && !roots[1].is_due(2));
         // A clock in the future erases nothing that this boot has replaced.
         assert!(!f.list(&at("2099-01-01T00:00:00Z", "c", 3))[0].is_due(1));
+    }
+
+    #[test]
+    fn roots_that_nobody_has_seen_going_count_from_now() {
+        // The battery of the clock is empty. The first start replaces the root that was in use for a month and loses
+        // power before the helper runs, and the second one replaces an empty root.
+        let f = fixture(&["2020-01-01T00-00-09Z", "2020-01-01T00-00-09Z-2"]);
+        for root in f.list(&at("2020-01-01T00:01:00Z", "c", 0)) {
+            assert!(!root.is_due(1), "{}", root.name);
+        }
+        // Now the network has set the clock.
+        for root in f.list(&at("2026-12-24T14:00:00Z", "c", 2)) {
+            assert!(!root.is_due(1), "{}", root.name);
+            assert_eq!(root.replaced.to_string(), "2026-12-24T12:00:00Z");
+        }
+        assert!(f.list(&at("2026-12-25T12:00:00Z", "d", 0))[0].is_due(1));
     }
 
     #[test]
