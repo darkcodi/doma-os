@@ -2452,11 +2452,15 @@ pub(crate) mod text {
             }
             moving.extend_from_slice(along);
             for (at, item) in target.iter().enumerate() {
+                let along = moving.iter().find(|(old, _)| alike(old, item));
+                let along = along.map(|(_, along)| along);
                 if kept.iter().any(|(_, new)| *new == at) {
-                    self.write(&below(list, Step::Item(at)), item)?;
+                    let place = below(list, Step::Item(at));
+                    self.write(&place, item)?;
+                    // It was there twice, and the other one said something about it.
+                    self.add_comment(&place, along)?;
                 } else {
-                    let along = moving.iter().find(|(old, _)| alike(old, item));
-                    self.write_item(list, at, item, along.map(|(_, along)| along))?;
+                    self.write_item(list, at, item, along)?;
                 }
             }
             Ok(())
@@ -3644,6 +3648,15 @@ mod tests {
         assert_eq!(
             sync("", json!(["d"]), &note),
             "dns = [\n  \"d\", # new\n]\n"
+        );
+        // One that was there twice.
+        assert_eq!(
+            sync(
+                "dns = [\n  \"a\", # fast\n  \"b\",\n  \"a\",\n]\n",
+                json!(["b", "a"]),
+                &[]
+            ),
+            "dns = [\n  \"b\",\n  \"a\", # fast\n]\n"
         );
     }
 

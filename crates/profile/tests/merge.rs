@@ -217,6 +217,20 @@ mod both_sides {
     }
 
     #[test]
+    fn our_comment_stays_with_its_item_in_the_others_order() {
+        let base = "[network]\ndns = [\n  \"1.1.1.1\",\n  \"9.9.9.9\",\n]\n";
+        for noted in ["1.1.1.1", "9.9.9.9"] {
+            let line = format!("  \"{noted}\",");
+            let ours = base.replace(&line, &format!("{line} # fast"));
+            let theirs = "[network]\ndns = [\n  \"9.9.9.9\",\n  \"1.1.1.1\",\n]\n";
+            assert_eq!(
+                clean(base, &ours, theirs),
+                theirs.replace(&line, &format!("{line} # fast"))
+            );
+        }
+    }
+
+    #[test]
     fn our_line_ends_stay() {
         let crlf = |text: &str| text.replace('\n', "\r\n");
         let ours = with(&[(GIMP, "  \"gimp\",\n  \"blender\",\n")]);
@@ -412,6 +426,88 @@ mod what_cannot_be_merged {
         assert_eq!(problem.code, "syntax");
         assert!(problem.message.contains("other computer"), "{problem}");
         assert_eq!(problem.line, Some(14));
+    }
+}
+
+/// Which server is asked first, and what starts first, is a setting of its own.
+mod an_order_that_counts {
+    use super::*;
+
+    fn dns(servers: &[&str]) -> String {
+        let lines: String = servers.iter().map(|s| format!("  \"{s}\",\n")).collect();
+        format!("[network]\nproxy = \"http://a:1\"\ndns = [\n{lines}]\n")
+    }
+
+    #[track_caller]
+    fn servers(text: &str) -> Vec<String> {
+        let list = value(text)["network"]["dns"].clone();
+        serde_json::from_value(list).unwrap()
+    }
+
+    const HOME: &str = "192.168.1.2";
+
+    #[test]
+    fn arrives_from_the_other_side() {
+        let base = dns(&["1.1.1.1", "9.9.9.9"]);
+        // Right next to it, so that lines alone would be a conflict.
+        let ours = base.replace("a:1", "b:1");
+        let theirs = dns(&["9.9.9.9", "1.1.1.1"]);
+        assert_eq!(clean(&base, &ours, &theirs), theirs.replace("a:1", "b:1"));
+        assert_eq!(clean(&base, &theirs, &ours), theirs.replace("a:1", "b:1"));
+
+        let base = "x = 1\n\n[[startup]]\nopen = \"a\"\n\n[[startup]]\nopen = \"b\" # late\n";
+        let ours = base.replace("x = 1", "x = 2");
+        let theirs = "x = 1\n\n[[startup]]\nopen = \"b\" # late\n\n[[startup]]\nopen = \"a\"\n";
+        assert_eq!(clean(base, &ours, theirs), theirs.replace("x = 1", "x = 2"));
+    }
+
+    #[test]
+    fn a_new_server_stands_where_it_was_put() {
+        let base = dns(&["1.1.1.1", "9.9.9.9"]);
+        let ours = dns(&["1.1.1.1", "9.9.9.9", "8.8.8.8"]);
+        let theirs = dns(&[HOME, "1.1.1.1", "9.9.9.9"]);
+        for (ours, theirs) in [(&ours, &theirs), (&theirs, &ours)] {
+            assert_eq!(
+                servers(&clean(&base, ours, theirs)),
+                [HOME, "1.1.1.1", "9.9.9.9", "8.8.8.8"]
+            );
+        }
+        // One turns the list around, and the other adds to it.
+        let theirs = dns(&["9.9.9.9", "1.1.1.1"]);
+        for (ours, theirs) in [(&ours, &theirs), (&theirs, &ours)] {
+            assert_eq!(
+                servers(&clean(&base, ours, theirs)),
+                ["9.9.9.9", "8.8.8.8", "1.1.1.1"]
+            );
+        }
+    }
+
+    #[test]
+    fn two_different_orders_are_a_question() {
+        let base = dns(&["1.1.1.1", "8.8.8.8", "9.9.9.9"]);
+        let ours = dns(&["9.9.9.9", "1.1.1.1", "8.8.8.8"]);
+        let theirs = dns(&["8.8.8.8", "1.1.1.1", "9.9.9.9"]);
+        let (text, conflicts) = merge(&base, &ours, &theirs);
+        assert_eq!(text, ours);
+        let [conflict] = &conflicts[..] else {
+            panic!("{conflicts:?}")
+        };
+        assert_eq!(conflict.key, "network.dns");
+        assert_eq!(conflict.ours, json!(["9.9.9.9", "1.1.1.1", "8.8.8.8"]));
+        assert_eq!(take_theirs(&text, conflict).unwrap(), theirs);
+        // The same order on both sides is none.
+        assert_eq!(
+            clean(&base, &ours, &ours.replace("a:1", "b:1")),
+            ours.replace("a:1", "b:1")
+        );
+    }
+
+    #[test]
+    fn of_apps_says_nothing() {
+        let base = "[software]\napps = [\"a\", \"b\", \"c\"]\n";
+        let ours = "[software]\napps = [\"c\", \"a\", \"b\"]\n";
+        let theirs = "[software]\napps = [\"b\", \"a\", \"c\"]\n";
+        assert_eq!(clean(base, ours, theirs), ours);
     }
 }
 
@@ -644,5 +740,75 @@ mod generated {
             assert_eq!((again.as_str(), none.len()), (merged.as_str(), 0));
         }
         assert!(questions > 200, "only {questions} questions");
+    }
+    #[test]
+    fn an_order_arrives_or_asks() {
+        let list = |items: &[usize], proxy: usize, layout: usize| {
+            let items = items.iter().map(|i| format!("\"10.0.0.{i}\""));
+            let dns = if layout == 0 {
+                format!("[{}]", items.collect::<Vec<_>>().join(", "))
+            } else {
+                let lines: String = items.map(|i| format!("  {i}, # {i}\n")).collect();
+                format!("[\n{lines}]")
+            };
+            format!("[network]\nproxy = \"http://p{proxy}:1\"\ndns = {dns}\nopen-ports = [1]\n")
+        };
+        let only = |list: &[usize], other: &[usize]| -> Vec<usize> {
+            let both = list.iter().filter(|i| other.contains(i));
+            both.copied().collect()
+        };
+        let mut questions = 0;
+        for seed in 0..3000 {
+            let dice = &mut Dice(seed);
+            let base: Vec<usize> = (0..dice.roll(6)).collect();
+            let edited = |dice: &mut Dice| {
+                let mut list = base.clone();
+                for _ in 0..dice.roll(5) {
+                    let (from, to) = (dice.roll(8), dice.roll(list.len() + 1));
+                    match list.iter().position(|i| *i == from) {
+                        Some(at) if dice.roll(4) == 0 => {
+                            list.remove(at);
+                        }
+                        Some(at) => {
+                            list.remove(at);
+                            list.insert(to.min(list.len()), from);
+                        }
+                        None => list.insert(to, from),
+                    }
+                }
+                list
+            };
+            let (ours, theirs) = (edited(dice), edited(dice));
+            let layout = dice.roll(2);
+            let (our_text, their_text) = (
+                list(&ours, dice.roll(2), layout),
+                list(&theirs, 0, if dice.roll(3) == 0 { 0 } else { layout }),
+            );
+            let (text, conflicts) = merge(&list(&base, 0, layout), &our_text, &their_text);
+            let merged: Vec<usize> = value(&text)["network"]["dns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|s| s.as_str().unwrap()[7..].parse().unwrap())
+                .collect();
+            let show = format!("seed {seed}: {base:?} {ours:?} {theirs:?} -> {merged:?}\n{text}");
+            for i in 0..8 {
+                let [then, here, there] = [&base, &ours, &theirs].map(|list| list.contains(&i));
+                let wanted = if here == then { there } else { here };
+                assert_eq!(merged.contains(&i), wanted, "{i}, {show}");
+            }
+            // Those that all three have, before and after.
+            let all = only(&only(&only(&base, &ours), &theirs), &merged);
+            let [then, here, there] = [&base, &ours, &theirs].map(|list| only(list, &all));
+            let asks = here != then && there != then && here != there;
+            assert_eq!(conflicts.len(), usize::from(asks), "{conflicts:?}, {show}");
+            questions += conflicts.len();
+            let moved = if here == then { there } else { here };
+            assert_eq!(only(&merged, &all), moved, "{show}");
+            if ours == base {
+                assert_eq!(merged, theirs, "{show}");
+            }
+        }
+        assert!(questions > 50, "only {questions} questions");
     }
 }

@@ -292,7 +292,8 @@ impl Merge {
         });
     }
 
-    /// Items that both sides have stay where we have them. What is new from the other side comes last.
+    /// Items that both sides have stay where we have them. What is new from the other side comes last, or where the other
+    /// side has it if the order says something.
     fn list(&mut self, path: &[Step], entry: Option<&'static Entry>, sides: [Option<&Json>; 3]) {
         let plain = |list: Option<&Json>| -> Vec<Item> {
             let values = list.and_then(Json::as_array).into_iter().flatten();
@@ -315,7 +316,8 @@ impl Merge {
                     .zip(b)
                     .all(|(a, b)| a.id == b.id && same(&a.canonical, &b.canonical))
         };
-        let target: Vec<Json> = if equal(&base, &ours) && !self.any_order {
+        let in_order = entry.is_some_and(is_ordered);
+        let target: Vec<Json> = if equal(&base, &ours) && (in_order || !self.any_order) {
             // Only the other side touched it, so its order counts as well.
             if equal(&ours, &theirs) {
                 return;
@@ -365,6 +367,31 @@ impl Merge {
                         }
                     }
                 }
+            }
+            if let Some(entry) = entry.filter(|_| in_order) {
+                let id = |value: &Json| {
+                    let tidied = tidy(&entry.key, item_kind(entry), value);
+                    identity(entry, &tidied.unwrap_or_else(|_| value.clone()))
+                };
+                let there: Vec<(String, Json)> = target
+                    .iter()
+                    .map(|value| (id(value), value.clone()))
+                    .collect();
+                let ids = |items: &[Item]| -> Vec<String> {
+                    let ids = items.iter().map(|item| item.id.clone());
+                    ids.filter(|id| there.iter().any(|(other, _)| other == id))
+                        .collect()
+                };
+                let (order, clear) = put_in_order(&ids(&base), &ids(&ours), &ids(&theirs));
+                if !clear {
+                    self.ask(entry.key.clone(), sides);
+                }
+                changed |= order.iter().ne(there.iter().map(|(id, _)| id));
+                target = order
+                    .iter()
+                    .filter_map(|id| there.iter().find(|(other, _)| other == id))
+                    .map(|(_, value)| value.clone())
+                    .collect();
             }
             if !changed {
                 return;
@@ -426,6 +453,50 @@ impl Merge {
     }
 }
 
+/// Whether the order of a list says something, such as which server is asked first.
+fn is_ordered(entry: &Entry) -> bool {
+    matches!(entry.value, Kind::List { ordered: true, .. })
+}
+
+/// The order of two lists put together, and whether it is clear. If both sides have moved the same items, it is ours.
+///
+/// What only one side has stands behind the item that it follows there.
+fn put_in_order(base: &[String], ours: &[String], theirs: &[String]) -> (Vec<String>, bool) {
+    let shared = |list: &[String]| -> Vec<String> {
+        let all = [base, ours, theirs];
+        let items = list.iter().filter(|id| all.iter().all(|l| l.contains(id)));
+        items.cloned().collect()
+    };
+    let [then, here, there] = [base, ours, theirs].map(shared);
+    let only_they_moved = here == then && there != then;
+    let clear = here == then || there == then || here == there;
+    let (first, second) = if only_they_moved {
+        (theirs, ours)
+    } else {
+        (ours, theirs)
+    };
+    let mut order: Vec<String> = Vec::new();
+    for id in first {
+        if !order.contains(id) {
+            order.push(id.clone());
+        }
+    }
+    let mut at = 0;
+    for id in second {
+        if let Some(place) = order.iter().position(|other| other == id) {
+            at = place + 1;
+            continue;
+        }
+        // If both have something new in the same place, that of the first comes first.
+        while order.get(at).is_some_and(|other| !second.contains(other)) {
+            at += 1;
+        }
+        order.insert(at, id.clone());
+        at += 1;
+    }
+    (order, clear)
+}
+
 /// Makes a text that was put together line by line say what it should. `None` if it can't be read at all.
 fn corrected(file: &str, text: String, wanted: &Json) -> Option<Text> {
     let mut text = Text::new(text).ok()?;
@@ -433,24 +504,39 @@ fn corrected(file: &str, text: String, wanted: &Json) -> Option<Text> {
     let mut rest = Merge::new(file, true);
     rest.tables(&mut Vec::new(), [&now, &now, wanted]);
     rest.carry_out(&mut text).ok()?;
-    let says = |json: Json| in_any_order(without_empty(json));
+    let says = |json: Json| comparable(entries(file), "", without_empty(json));
     (says(text.value().ok()?) == says(wanted.clone())).then_some(text)
 }
 
-/// Lists that hold the same items look the same afterwards.
-fn in_any_order(json: Json) -> Json {
+/// Lists that hold the same items look the same afterwards, except where the order says something. `at` is the dotted key
+/// that the value belongs to.
+fn comparable(entries: &[Entry], at: &str, json: Json) -> Json {
     match json {
         Json::Object(fields) => {
             let mut fields: Vec<(String, Json)> = fields
                 .into_iter()
-                .map(|(key, value)| (key, in_any_order(value)))
+                .map(|(key, value)| {
+                    let inside = if at.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{at}.{key}")
+                    };
+                    let value = comparable(entries, &inside, value);
+                    (key, value)
+                })
                 .collect();
             fields.sort_by(|a, b| a.0.cmp(&b.0));
             fields.into_iter().collect()
         }
         Json::Array(items) => {
-            let mut items: Vec<Json> = items.into_iter().map(in_any_order).collect();
-            items.sort_by_key(Json::to_string);
+            let items = items.into_iter().map(|item| comparable(entries, at, item));
+            let mut items: Vec<Json> = items.collect();
+            if !entries
+                .iter()
+                .any(|entry| entry.key == at && is_ordered(entry))
+            {
+                items.sort_by_key(Json::to_string);
+            }
             items.into()
         }
         other => other,
