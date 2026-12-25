@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <use class="outline" href="#a" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="a">
+    <path d="M17 9.5L28.7 15.35L14.3 22.55L2.6 16.7Z" fill="#e9e5db"/>
+    <path d="M2.6 16.7L14.3 22.55L14.3 26.55L2.6 20.7Z" fill="#b9b4a8"/>
+    <path d="M14.3 22.55L28.7 15.35L28.7 19.35L14.3 26.55Z" fill="#87827a"/>
+  </g>
+  <path d="M2.6 16.7L14.3 22.55L28.7 15.35" fill="none" stroke="#fff" stroke-width=".8" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+  <g transform="matrix(.9 .45 -.9 .45 17 9.5)">
+    <rect x="1.5" y="1.5" width="10" height="3.6" fill="#bcd6b4"/>
+    <rect x="1.5" y="6.6" width="2.6" height="2" fill="#6f6a5e"/>
+    <rect x="1.5" y="9.6" width="2.6" height="2" fill="#6f6a5e"/>
+    <rect x="1.5" y="12.6" width="2.6" height="2" fill="#6f6a5e"/>
+    <rect x="5.1" y="6.6" width="2.6" height="2" fill="#6f6a5e"/>
+    <rect x="5.1" y="9.6" width="2.6" height="2" fill="#6f6a5e"/>
+    <rect x="5.1" y="12.6" width="2.6" height="2" fill="#6f6a5e"/>
+    <rect x="8.7" y="6.6" width="2.6" height="2" fill="#d2492f"/>
+    <rect x="8.7" y="9.6" width="2.6" height="2" fill="#6f6a5e"/>
+    <rect x="8.7" y="12.6" width="2.6" height="2" fill="#6f6a5e"/>
+  </g>
+</svg>

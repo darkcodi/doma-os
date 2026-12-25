@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <g class="shadow" opacity=".2">
+    <path d="M27.4 23.8L17.5 28.75L26.5 29.65L35.5 24.25Z" fill="#000"/>
+  </g>
+  <use class="outline" href="#a" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="a">
+    <path d="M16.6 1.4L27.4 6.8L17.5 11.75L6.7 6.35Z" fill="#dbe3e8"/>
+    <path d="M6.7 6.35L17.5 11.75L17.5 28.75L6.7 23.35Z" fill="#9fb0bc"/>
+    <path d="M17.5 11.75L27.4 6.8L27.4 23.8L17.5 28.75Z" fill="#6d7f8c"/>
+  </g>
+  <path d="M6.7 6.35L17.5 11.75L27.4 6.8" fill="none" stroke="#fff" stroke-width=".8" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+  <g transform="matrix(.9 .45 0 1 6.7 6.35)">
+    <rect x="1.2" y="1.3" width="9.6" height="6.2" fill="#b7c5cf" stroke="#52626d" stroke-width=".7"/>
+    <rect x="4" y="3.6" width="4" height="1.3" fill="#3d4a53"/>
+    <rect x="1.2" y="9.2" width="9.6" height="6.4" fill="#33404a"/>
+  </g>
+  <use class="outline" href="#b" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="b">
+    <path d="M7.78 17.29L16.42 21.61L11.92 23.86L3.28 19.54Z" fill="#4a5a65"/>
+    <path d="M3.28 19.54L11.92 23.86L11.92 29.06L3.28 24.74Z" fill="#b7c5cf"/>
+    <path d="M11.92 23.86L16.42 21.61L16.42 26.81L11.92 29.06Z" fill="#7d8f9c"/>
+  </g>
+  <path d="M7.42 18.79L14.62 22.39L14.62 18.99L11.02 17.19L10.48 16.12L7.42 14.59Z" fill="#f0be5c" stroke="#7a5418" stroke-width=".6"/>
+  <path d="M5.8 19.6L13 23.2L13 20.6L5.8 17Z" fill="#ffdf9a" stroke="#7a5418" stroke-width=".6"/>
+  <path d="M3.28 19.54L11.92 23.86L11.92 29.06L3.28 24.74Z" fill="#b7c5cf"/>
+  <g transform="matrix(.9 .45 0 1 3.28 19.54)">
+    <rect x="2.8" y="1.6" width="4" height="1.3" fill="#3d4a53"/>
+  </g>
+  <path d="M3.28 19.64L11.92 23.96" fill="none" stroke="#fff" stroke-width=".8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

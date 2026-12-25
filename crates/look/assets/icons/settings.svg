@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <g class="shadow" opacity=".2">
+    <path d="M29.3 20.65L17.6 26.5L26.6 27.4L37.4 21.1Z" fill="#000"/>
+  </g>
+  <use class="outline" href="#a" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="a">
+    <path d="M14 6L29.3 13.65L17.6 19.5L2.3 11.85Z" fill="#e9e5db"/>
+    <path d="M2.3 11.85L17.6 19.5L17.6 26.5L2.3 18.85Z" fill="#c3bdaf"/>
+    <path d="M17.6 19.5L29.3 13.65L29.3 20.65L17.6 26.5Z" fill="#8d8778"/>
+  </g>
+  <path d="M2.3 11.85L17.6 19.5L29.3 13.65" fill="none" stroke="#fff" stroke-width=".8" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+  <g transform="matrix(.9 .45 -.9 .45 14 6)">
+    <rect x="3.5" y="1.6" width="1.1" height="9.8" fill="#6f6a5e"/>
+    <rect x="7.8" y="1.6" width="1.1" height="9.8" fill="#6f6a5e"/>
+    <rect x="12.1" y="1.6" width="1.1" height="9.8" fill="#6f6a5e"/>
+  </g>
+  <use class="outline" href="#b" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="b">
+    <path d="M10.04 8.12L12.56 9.38L10.76 10.28L8.24 9.02Z" fill="#ff9d84"/>
+    <path d="M8.24 9.02L10.76 10.28L10.76 12.48L8.24 11.22Z" fill="#d2492f"/>
+    <path d="M10.76 10.28L12.56 9.38L12.56 11.58L10.76 12.48Z" fill="#8f2c19"/>
+  </g>
+  <use class="outline" href="#c" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="c">
+    <path d="M17.87 8.07L20.39 9.34L18.59 10.23L16.07 8.98Z" fill="#ffe28a"/>
+    <path d="M16.07 8.98L18.59 10.23L18.59 12.43L16.07 11.18Z" fill="#f0b429"/>
+    <path d="M18.59 10.23L20.39 9.34L20.39 11.54L18.59 12.43Z" fill="#a97a10"/>
+  </g>
+  <use class="outline" href="#d" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="d">
+    <path d="M19.22 11.27L21.74 12.53L19.94 13.43L17.42 12.17Z" fill="#9cc4e6"/>
+    <path d="M17.42 12.17L19.94 13.43L19.94 15.63L17.42 14.37Z" fill="#3f79b0"/>
+    <path d="M19.94 13.43L21.74 12.53L21.74 14.73L19.94 15.63Z" fill="#265075"/>
+  </g>
+  <g transform="matrix(.9 .45 0 1 2.3 11.85)">
+    <rect x="2" y="3" width="8" height="1.2" fill="#8d8778"/>
+    <rect x="13" y="2.6" width="2" height="2" fill="#58b052"/>
+  </g>
+</svg>

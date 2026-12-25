@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <g class="shadow" opacity=".2">
+    <path d="M23.8 23.9L17.5 27.05L24.7 27.95L30.1 24.35Z" fill="#000"/>
+  </g>
+  <use class="outline" href="#a" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="a">
+    <path d="M9.2 15V10a6.3 6.3 0 0 1 12.6 0v8h-3v-8a3.3 3.3 0 0 0-6.6 0v5z" fill="#b9c2c8"/>
+  </g>
+  <use class="outline" href="#b" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="b">
+    <path d="M13 8.5L24.25 14.13L17.95 17.27L6.7 11.65Z" fill="#ffe28a"/>
+    <path d="M6.7 11.65L17.95 17.27L17.95 27.27L6.7 21.65Z" fill="#f2b930"/>
+    <path d="M17.95 17.27L24.25 14.13L24.25 24.13L17.95 27.27Z" fill="#ab7d12"/>
+  </g>
+  <path d="M6.7 11.65L17.95 17.27L24.25 14.13" fill="none" stroke="#fff" stroke-width=".8" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+  <g transform="matrix(.9 .45 0 1 6.7 11.65)">
+    <circle cx="6.2" cy="4" r="1.5" fill="#4a3608"/>
+    <path d="M6.2 4v3.4" stroke="#4a3608" stroke-width="1.4"/>
+  </g>
+</svg>

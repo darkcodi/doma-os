@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <g class="shadow" opacity=".2">
+    <path d="M27.05 23.63L15.8 29.25L25.7 30.15L35.6 24.3Z" fill="#000"/>
+  </g>
+  <use class="outline" href="#a" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="a">
+    <path d="M15.8 8.5L27.05 14.13L15.8 19.75L4.55 14.13Z" fill="#f6f3ea"/>
+    <path d="M4.55 14.13L15.8 19.75L15.8 29.25L4.55 23.63Z" fill="#ece8dc"/>
+    <path d="M15.8 19.75L27.05 14.13L27.05 23.63L15.8 29.25Z" fill="#b3ad9d"/>
+  </g>
+  <g transform="matrix(.9 .45 0 1 4.55 14.13)">
+    <rect x="4.4" y="3.4" width="3.9" height="6.1" fill="#2f5c8f"/>
+  </g>
+  <use class="outline" href="#b" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="b">
+    <path d="M15.8 3.22L29.21 9.93L15.8 16.63L2.39 9.93Z" fill="#ffdc5e"/>
+    <path d="M2.39 9.93L15.8 16.63L15.8 20.83L2.39 14.13Z" fill="#ffc81f"/>
+    <path d="M15.8 16.63L29.21 9.93L29.21 14.13L15.8 20.83Z" fill="#c58f06"/>
+  </g>
+  <path d="M2.39 9.93L15.8 16.63L29.21 9.93" fill="none" stroke="#fff" stroke-width=".8" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>
+  <use class="outline" href="#c" stroke="#2b2620" stroke-width="2.1" stroke-linejoin="round"/>
+  <g id="c">
+    <path d="M21.56 4.66L24.26 6.01L21.56 7.36L18.86 6.01Z" fill="#ffe58c"/>
+    <path d="M18.86 6.01L21.56 7.36L21.56 10.96L18.86 9.61Z" fill="#ffc81f"/>
+    <path d="M21.56 7.36L24.26 6.01L24.26 9.61L21.56 10.96Z" fill="#c58f06"/>
+  </g>
+</svg>
