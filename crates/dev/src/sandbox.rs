@@ -21,6 +21,8 @@ const SYSTEM: &[&str] = &[
     "/etc",
     "/nix/store",
     "/run/current-system",
+    // Graphics drivers on NixOS. Without them, no virtual screen starts there.
+    "/run/opengl-driver",
 ];
 
 /// Where things are inside. The same for every task, so finished dependencies fit all of them.
@@ -28,6 +30,7 @@ pub(crate) const SOURCE: &str = "/doma/source";
 pub(crate) const TARGET: &str = "/doma/target";
 pub(crate) const HOME: &str = "/home/doma";
 pub(crate) const PROGRAMS: &str = "/doma/bin";
+pub(crate) const COMPILERS: &str = "/doma/compilers";
 pub(crate) const TOOLCHAIN: &str = "/doma/toolchain";
 pub(crate) const SLOTS: &str = "/doma/slots";
 pub(crate) const CARGO: &str = "/doma/cargo";

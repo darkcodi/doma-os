@@ -255,3 +255,51 @@ fn compilers_of_a_check_count() {
         assert!(result.passed && result.ms.queue > 0, "{result:?}");
     });
 }
+
+/// A build script starts its C compiler by itself, without Cargo.
+#[test]
+fn compilers_of_build_scripts_count() {
+    let project = Project::new();
+    project.engine.slots().set_limit(1).unwrap();
+    let task = project.start("c", None);
+    write(
+        &task.worktree.join("crates/alone/build.rs"),
+        r#"use std::path::Path;
+fn main() {
+    std::fs::write("/doma/target/ready", "").unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !Path::new("/doma/target/go").exists() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let out = std::env::var("OUT_DIR").unwrap();
+    std::fs::write(format!("{out}/a.c"), "int one(void) { return 1; }").unwrap();
+    let mut cc = std::process::Command::new("cc");
+    cc.args(["-c", "a.c", "-o", "a.o"]).current_dir(&out);
+    assert!(cc.status().unwrap().success());
+    assert!(Path::new(&out).join("a.o").is_file());
+}
+"#,
+    );
+    let slots = project.folder.path().join("state/slots");
+    let target = project.folder.path().join("state/tasks/c/check/target");
+    std::thread::scope(|scope| {
+        let check = scope.spawn(|| project.check(&task, &["crates/alone/build.rs"], &[]));
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        let until = |ready: &dyn Fn() -> bool| {
+            while !ready() {
+                assert!(std::time::Instant::now() < deadline && !check.is_finished());
+                std::thread::yield_now();
+            }
+        };
+        until(&|| target.join("ready").exists());
+        let holder = Holder::new(&slots, &[], true);
+        holder.wait();
+        fs::write(target.join("go"), "").unwrap();
+        until(&|| is_waited_for(&slots.join("slot-1")));
+        holder.end();
+        // The linker for the tests has no slot of its own to wait for: its compiler holds the only one.
+        let result = check.join().unwrap();
+        assert!(result.passed, "{result:?}");
+    });
+}

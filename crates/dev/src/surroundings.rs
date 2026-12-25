@@ -3,8 +3,8 @@
 use crate::engine::Programs;
 use crate::error::{Error, Result};
 use crate::process::{Cancel, Deadline, Stream, run, which};
-use crate::sandbox::{CARGO, HOME, PROGRAMS, SLOTS, SOURCE, Sandbox, TARGET, TOOLCHAIN};
-use crate::slots::Slots;
+use crate::sandbox::{CARGO, COMPILERS, HOME, PROGRAMS, SLOTS, SOURCE, Sandbox, TARGET, TOOLCHAIN};
+use crate::slots::{self, Slots};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -288,7 +288,7 @@ impl Surroundings {
         slots: &Slots,
         urgent: bool,
     ) -> Result<Sandbox> {
-        let sandbox = self
+        let mut sandbox = self
             .inside(programs, room)
             .read(&programs.slot, format!("{PROGRAMS}/doma-slot"))
             .read(slots.folder(), SLOTS)
@@ -301,7 +301,14 @@ impl Surroundings {
             .set("CARGO_BUILD_JOBS", slots.usable(urgent)?.to_string())
             .set("DOMA_SLOTS", SLOTS)
             .set("DOMA_SLOTS_URGENT", if urgent { "1" } else { "0" })
-            .set("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1");
+            .set("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1")
+            .set("PATH", format!("{COMPILERS}:{}", self.path));
+        // Only those that are there, because build scripts look which ones they can use.
+        for name in slots::COMPILERS {
+            if which(Path::new(name), &self.path).is_some() {
+                sandbox = sandbox.read(&slots.stand_in(), format!("{COMPILERS}/{name}"));
+            }
+        }
         Ok(sandbox)
     }
 

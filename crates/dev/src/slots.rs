@@ -5,7 +5,8 @@
 //! is next.
 //!
 //! `doma-slot COMMAND…` waits for a slot and turns into the command. Cargo starts every compiler through it, and a
-//! linker belongs to its compiler. A VM takes several slots: `doma-slot --slots 4 -- qemu …`.
+//! linker belongs to its compiler. Build scripts start C compilers by themselves, and find [`STAND_IN`] under the name
+//! of each. A VM takes several slots: `doma-slot --slots 4 -- qemu …`.
 //!
 //! Reruns that somebody is waiting for go before checks in the background. A few slots are kept for them, and a check
 //! that finds one waiting gives its slot back.
@@ -18,6 +19,7 @@ use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -31,6 +33,17 @@ const LINE: &str = "line";
 const URGENT_LINE: &str = "urgent-line";
 /// Held while collecting several slots, so that two of them never wait for each other.
 const SEVERAL: &str = "several";
+
+/// Compilers that build scripts start, often through make or CMake.
+pub(crate) const COMPILERS: &[&str] = &["cc", "c++", "gcc", "g++", "clang", "clang++"];
+/// In front of each of them in `PATH`. A linker that `rustc` starts also comes through here, and has a slot already.
+const STAND_IN: &str = r#"#!/bin/sh
+# Waits for a slot, and then turns into the program of the same name that comes later in PATH.
+case "$PATH" in
+*/doma/compilers:*) PATH="${PATH%%/doma/compilers:*}${PATH#*/doma/compilers:}" ;;
+esac
+exec /doma/bin/doma-slot "${0##*/}" "$@"
+"#;
 
 /// How many slots there are on this computer.
 #[derive(Debug, Clone)]
@@ -47,6 +60,19 @@ impl Slots {
         make_folder(folder)?;
         for name in [URGENT, LINE, URGENT_LINE, SEVERAL] {
             create(&folder.join(name))?;
+        }
+        let stand_in = slots.stand_in();
+        // One that is running must not change under the shell that reads it.
+        if fs::read(&stand_in).ok().as_deref() != Some(STAND_IN.as_bytes()) {
+            let write = || -> io::Result<()> {
+                let mut file = tempfile::NamedTempFile::new_in(folder)?;
+                file.write_all(STAND_IN.as_bytes())?;
+                file.as_file()
+                    .set_permissions(fs::Permissions::from_mode(0o755))?;
+                file.persist(&stand_in)?;
+                Ok(())
+            };
+            write().map_err(Error::writing(&stand_in))?;
         }
         if limit(folder).is_err() {
             slots.set_limit(std::thread::available_parallelism().map_or(1, usize::from))?;
@@ -83,6 +109,11 @@ impl Slots {
 
     pub(crate) fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// The script that belongs at [`crate::sandbox::COMPILERS`], under the name of each compiler.
+    pub(crate) fn stand_in(&self) -> PathBuf {
+        self.folder.join("compiler")
     }
 }
 
