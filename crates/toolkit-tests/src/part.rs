@@ -11,6 +11,8 @@ pub const PART: AppInfo = AppInfo {
 #[derive(PartialEq)]
 enum Shows {
     Bar,
+    /// On the second display, which may not be there yet.
+    Second,
     Search,
     Lock,
 }
@@ -25,6 +27,7 @@ impl Desk {
     pub fn new(start: Start, _: &mut Cx<()>) -> Desk {
         Desk {
             shows: match start.args.first().map(String::as_str) {
+                Some("second") => Shows::Second,
                 Some("search") => Shows::Search,
                 Some("lock") => Shows::Lock,
                 _ => Shows::Bar,
@@ -40,8 +43,10 @@ impl App for Desk {
 
     fn windows(&self) -> Vec<WindowSpec> {
         match self.shows {
-            Shows::Bar => {
+            Shows::Bar | Shows::Second => {
+                let second = self.shows == Shows::Second;
                 let bar = Bar {
+                    display: second.then(|| "HEADLESS-2".into()),
                     name: "deskbar".into(),
                     sides: [true, true, false, false],
                     margins: [Len::Px(4.0), Len::Px(6.0), Len::Auto, Len::Auto],
@@ -74,7 +79,7 @@ impl App for Desk {
     fn view(&self, _: &str, cx: &ViewCx) -> View {
         let typed = || label("part.typed", self.typed.as_str());
         match self.shows {
-            Shows::Bar => column([
+            Shows::Bar | Shows::Second => column([
                 button("part.more", "More").with_menu(),
                 button("part.menu", "Menu").with_menu(),
             ])

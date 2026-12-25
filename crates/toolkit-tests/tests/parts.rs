@@ -114,3 +114,23 @@ fn a_second_lock_screen_ends_with_an_error() {
     assert!(first.ended());
     assert!(!stage.is_covered());
 }
+
+#[test]
+fn a_bar_waits_for_its_display() {
+    let stage = Stage::new("1000x700");
+    let bar = stage.start_part("second", "bar");
+    assert_eq!(stage.lit(), None, "it doesn't take another display");
+    stage.set_displays(&["1000x700", "600x400"]);
+    let shows = |stage: &Stage| {
+        let picture = stage.picture_of_display("HEADLESS-2");
+        // One pixel inside of its corner.
+        picture.pixel(600 - 6 - 164 + 40, 4 + 5) != Some([0, 0, 0, 255])
+    };
+    stage.wait_for("the bar is on its display", || shows(&stage));
+    assert_eq!(stage.lit(), None);
+    // Unplugged and plugged in again.
+    stage.set_displays(&["1000x700"]);
+    bar.sync();
+    stage.set_displays(&["1000x700", "600x400"]);
+    stage.wait_for("the bar is back", || shows(&stage));
+}

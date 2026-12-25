@@ -288,12 +288,42 @@ impl Stage {
     }
 
     pub fn display(&self) -> Picture {
-        self.call(|state| {
-            let view = state
-                .view_of_display("HEADLESS-1", false)
-                .expect("the display");
+        self.picture_of_display("HEADLESS-1")
+    }
+
+    pub fn picture_of_display(&self, name: &str) -> Picture {
+        let name = name.to_string();
+        self.call(move |state| {
+            let view = state.view_of_display(&name, false).expect("the display");
             state.picture(&view).expect("a picture")
         })
+    }
+
+    /// Plugs displays in and out, side by side.
+    pub fn set_displays(&self, displays: &[&str]) {
+        let mut x = 0;
+        let displays: Vec<_> = displays
+            .iter()
+            .enumerate()
+            .map(|(at, display)| {
+                let mut display = parse_display(display).expect("a display");
+                display.name = format!("HEADLESS-{}", at + 1);
+                display.x = x;
+                x += 1000;
+                display
+            })
+            .collect();
+        self.call(move |state| state.set_displays(displays))
+            .expect("the displays are changed");
+    }
+
+    /// The same for something that has to be looked at.
+    pub fn wait_for(&self, what: &str, is_it: impl Fn() -> bool) {
+        let end = Instant::now() + PATIENCE;
+        while !is_it() {
+            assert!(Instant::now() < end, "waited in vain until {what}");
+            std::thread::park_timeout(Duration::from_millis(5));
+        }
     }
 
     pub fn frames(&self) -> u64 {
