@@ -902,8 +902,12 @@ impl Changes {
 
     fn has_taken(&mut self, result: Result<Reply, Failure>, asks: &mut Vec<Ask>) {
         let failure = match result {
-            Ok(_) => {
+            Ok(reply) => {
                 self.merge = None;
+                self.alert = notes(&reply).map(|notes| {
+                    Alert::new("computers", "Get changes", "You have the changes.", notes)
+                        .main("OK", Choice::Nothing)
+                });
                 self.changed_here(asks);
                 return;
             }
@@ -957,10 +961,36 @@ impl Changes {
     }
 }
 
+/// What the owner should know about changes that have just come: what another computer stopped keeping, what the next restart
+/// clears away, and files that can't be written here yet.
+fn notes(reply: &Reply) -> Option<String> {
+    let Reply::Finished(Some(result)) = reply else {
+        return None;
+    };
+    let notes = result.get("notes")?.as_array()?.iter();
+    let notes: Vec<&str> = notes.filter_map(|note| note.as_str()).collect();
+    (!notes.is_empty()).then(|| notes.join("\n"))
+}
+
 #[cfg(any(test, feature = "fake"))]
 impl crate::fake::Model for Changes {
     fn hear(&mut self, heard: Heard, now: &ZonedDateTime) -> Vec<Ask> {
         Changes::hear(self, heard, now)
+    }
+}
+
+#[cfg(test)]
+mod notes_tests {
+    use super::*;
+
+    #[test]
+    fn what_came_along_with_changes_is_said() {
+        let result =
+            |notes| Reply::Finished(Some(serde_json::json!({"version": "1", "notes": notes})));
+        let none: [&str; 0] = [];
+        assert_eq!(notes(&result(none.to_vec())), None);
+        assert_eq!(notes(&Reply::Nothing), None);
+        assert_eq!(notes(&result(vec!["A.", "B."])).as_deref(), Some("A.\nB."));
     }
 }
 
