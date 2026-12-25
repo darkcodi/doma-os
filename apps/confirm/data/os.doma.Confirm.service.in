@@ -1,6 +1,0 @@
-# The session bus starts the prompt when the first question comes. `@bin@` is the package's bin folder.
-# Not for virtual screens: there, `doma-fake confirm` answers, or turns into the real prompt if the fixture says "ask".
-[D-BUS Service]
-Name=os.doma.Confirm
-Exec=@bin@/doma-confirm
-SystemdService=doma-confirm.service

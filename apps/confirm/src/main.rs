@@ -1,3 +1,7 @@
-//! Asks for a click when another program wants to change the system
+//! The confirmation prompt, as a program. The bus starts it.
 
-fn main() {}
+use doma_confirm::app::{APP, Confirm};
+
+fn main() -> std::process::ExitCode {
+    doma_toolkit::run(APP, Confirm::new)
+}

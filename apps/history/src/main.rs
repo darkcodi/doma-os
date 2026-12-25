@@ -1,3 +1,7 @@
 //! History, as a program.
 
-fn main() {}
+use doma_history_app::app::{APP, History};
+
+fn main() -> std::process::ExitCode {
+    doma_toolkit::run(APP, History::new)
+}
