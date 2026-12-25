@@ -84,6 +84,15 @@ struct Counted<'a> {
     preparing: bool,
 }
 
+impl Counted<'_> {
+    /// From here on, clearing away waits for this request. Only for callers who may ask: anyone else could keep the
+    /// space from ever being freed.
+    fn prepares(&mut self) {
+        self.preparing = true;
+        self.work.send_modify(|work| work.preparing += 1);
+    }
+}
+
 impl Drop for Counted<'_> {
     fn drop(&mut self) {
         self.work.send_modify(|work| {
@@ -117,14 +126,11 @@ impl Helper {
         })
     }
 
-    fn count(&self, preparing: bool) -> Counted<'_> {
-        self.work.send_modify(|work| {
-            work.requests += 1;
-            work.preparing += usize::from(preparing);
-        });
+    fn count(&self) -> Counted<'_> {
+        self.work.send_modify(|work| work.requests += 1);
         Counted {
             work: &self.work,
-            preparing,
+            preparing: false,
         }
     }
 
@@ -543,8 +549,9 @@ impl Interface {
         snapshot: zbus::OwnedFd,
         hardware: zbus::OwnedFd,
     ) -> std::result::Result<String, doma_bus::Error> {
-        let _counted = self.helper.count(true);
+        let mut counted = self.helper.count();
         self.check(&header, connection).await?;
+        counted.prepares();
         let Some(caller) = header.sender().map(|sender| sender.to_owned()) else {
             return Err(Error::denied("The caller has no name.").into());
         };
@@ -597,7 +604,7 @@ impl Interface {
         prepared: String,
         when: String,
     ) -> std::result::Result<(), doma_bus::Error> {
-        let _counted = self.helper.count(false);
+        let _counted = self.helper.count();
         self.check(&header, connection).await?;
         Ok(self.helper.switch(&prepared, &when).await?)
     }
@@ -607,7 +614,7 @@ impl Interface {
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> std::result::Result<String, doma_bus::Error> {
-        let _counted = self.helper.count(false);
+        let _counted = self.helper.count();
         self.check(&header, connection).await?;
         Ok(to_text(&generations::list(&self.helper.places)?)?)
     }
@@ -619,7 +626,7 @@ impl Interface {
         generation: u64,
         when: String,
     ) -> std::result::Result<(), doma_bus::Error> {
-        let _counted = self.helper.count(false);
+        let _counted = self.helper.count();
         self.check(&header, connection).await?;
         Ok(self.helper.go_to(generation, &when).await?)
     }
@@ -630,7 +637,7 @@ impl Interface {
         #[zbus(connection)] connection: &zbus::Connection,
         days: u32,
     ) -> std::result::Result<u32, doma_bus::Error> {
-        let _counted = self.helper.count(false);
+        let _counted = self.helper.count();
         self.check(&header, connection).await?;
         Ok(self.helper.tidy(days).await?)
     }
@@ -668,7 +675,8 @@ mod tests {
         let other = Arc::clone(&helper);
         let request = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(10)).await;
-            let _counted = other.count(true);
+            let mut counted = other.count();
+            counted.prepares();
             tokio::time::sleep(Duration::from_secs(3600)).await;
         });
         helper.idle(long).await;

@@ -42,7 +42,12 @@ case "$1 $2" in
     echo '@nix {"action":"result","fields":[2,2,0,0],"id":3,"type":105}' >&2
     printf '[{"drvPath":"%s","outputs":{"out":"%s"}}]' "$plan" "$system"
     ;;
-"store gc" | "store add") ;;
+"store gc")
+    # Reading from the first pipe waits for the test, and the second one tells it that this got to its end.
+    [ ! -e "$here/hold-gc" ] || cat "$here/hold-gc"
+    [ ! -e "$here/gc-ended" ] || echo yes >"$here/gc-ended"
+    ;;
+"store add") ;;
 *)
     echo "error: the fake doesn't know $1 $2" >&2
     exit 1

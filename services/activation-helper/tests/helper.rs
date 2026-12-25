@@ -368,6 +368,33 @@ async fn tidying_keeps_the_way_back() {
 }
 
 #[tokio::test]
+async fn strangers_cant_keep_the_space_from_being_freed() {
+    let computer = Computer::started().await;
+    for name in ["Three", "Four"] {
+        computer.new_version(name).await;
+    }
+    computer.reboot();
+    let snapshot = computer.snapshot();
+    let (hold, ended) = (computer.pipe("hold-gc"), computer.pipe("gc-ended"));
+    assert_eq!(computer.proxy().await.tidy(0).await.unwrap(), 2);
+    // Opens once Nix is at work.
+    let open = move || File::options().write(true).open(hold).unwrap();
+    let hold = in_time(tokio::task::spawn_blocking(open)).await.unwrap();
+
+    let stranger = rustix::process::getuid().as_raw() + 1;
+    computer.write("system.json", &format!(r#"{{"uid":{stranger}}}"#));
+    for _ in 0..3 {
+        assert_eq!(error(computer.prepare(&snapshot).await).0, "Denied");
+    }
+    drop(hold);
+    let ended = tokio::task::spawn_blocking(|| fs::read_to_string(ended).unwrap());
+    assert_eq!(in_time(ended).await.unwrap(), "yes\n");
+    let calls = computer.calls();
+    let begun = calls.iter().filter(|call| *call == "nix store gc").count();
+    assert_eq!(begun, 1);
+}
+
+#[tokio::test]
 async fn progress_goes_to_the_caller_only() {
     let computer = Computer::started().await;
     let snapshot = computer.snapshot();
@@ -428,13 +455,7 @@ async fn strangers_get_nothing() {
 #[tokio::test]
 async fn work_ends_when_the_caller_is_gone() {
     let mut computer = Computer::new().await;
-    let hold = computer.path("hold");
-    rustix::fs::mkfifoat(
-        rustix::fs::CWD,
-        &hold,
-        rustix::fs::Mode::from_raw_mode(0o600),
-    )
-    .unwrap();
+    let hold = computer.pipe("hold");
     computer.start(600).await;
     let snapshot = computer.snapshot();
     let other = computer.other_caller().await;

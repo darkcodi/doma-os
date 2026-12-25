@@ -175,6 +175,34 @@ impl Computer {
         prepare(&self.connection, snapshot).await
     }
 
+    /// Makes and activates another version.
+    pub async fn new_version(&self, name: &str) {
+        self.rename_profile(name);
+        let prepared = self.prepare(&self.snapshot()).await.unwrap();
+        self.proxy()
+            .await
+            .switch(&prepared.id, "now")
+            .await
+            .unwrap();
+    }
+
+    /// Starts the computer again, with whatever starts by default.
+    pub fn reboot(&self) {
+        let system = fs::canonicalize(self.path("profiles/system")).unwrap();
+        for link in ["run/current-system", "run/booted-system"] {
+            fs::remove_file(self.path(link)).unwrap();
+            symlink(&system, self.path(link)).unwrap();
+        }
+    }
+
+    /// A pipe that a stand-in waits at.
+    pub fn pipe(&self, name: &str) -> PathBuf {
+        let place = self.path(name);
+        let mode = rustix::fs::Mode::from_raw_mode(0o600);
+        rustix::fs::mkfifoat(rustix::fs::CWD, &place, mode).unwrap();
+        place
+    }
+
     /// What was called so far, without the calls for the list of versions.
     pub fn calls(&self) -> Vec<String> {
         self.read("calls").lines().map(str::to_owned).collect()
