@@ -830,6 +830,8 @@ fn a_profile_with_large_files() {
     let film = vec![b'f'; 2 << 20];
     image::put(&old.profile(), "home/Documents/film", &film);
     image::put(&old.profile(), "hosts/thinkpad/home/Documents/own", &film);
+    let own = "of this computer";
+    image::put(&old.profile(), "hosts/thinkpad/home/notes.txt", own);
     let shared = old.folder.path().join("shared");
     image::shared(&shared);
     for files in [Files::Take, Files::LeaveOut] {
@@ -855,7 +857,10 @@ fn a_profile_with_large_files() {
             let about = file.unwrap().metadata().unwrap();
             assert!(about.len() < 1 << 20);
         }
-        new.installer.install(confirmed, &Job::quiet()).unwrap();
+        let installed = new.installer.install(confirmed, &Job::quiet()).unwrap();
+        // The file of this computer counts, and the one for all of them isn't missing.
+        assert_eq!(read(new.cleared("notes.txt")), own);
+        assert_eq!(installed.skipped, Vec::<String>::new());
         // Complete, with its files and its history.
         assert!(fs::read(new.kept(".config/doma/home/Documents/film")).unwrap() == film);
         let options = Options::default();
