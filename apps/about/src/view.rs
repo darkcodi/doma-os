@@ -32,6 +32,9 @@ pub mod ids {
     pub const COMPUTER: &str = "source.computer.";
     pub const CANCEL: &str = "source.cancel";
     pub const GO: &str = "source.try";
+    /// The windows that a profile can be dropped on.
+    pub const ABOUT_WINDOW: &str = "about.window";
+    pub const SOURCE_WINDOW: &str = "source.window";
 
     pub const LINES: &str = "review.list";
     pub const THEIRS: &str = "review.build.theirs";
@@ -345,6 +348,9 @@ pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
         row([side, body]).align(Align::Stretch),
         icon("doma", 64.0).at(16.0, sizes.icon_top),
     ])
+    .id(ids::ABOUT_WINDOW)
+    .name("About Doma")
+    .accepts(&[FILES])
 }
 
 // Doma build, Open a profile
@@ -413,12 +419,16 @@ pub fn source_view(dialog: &SourceDialog, cx: &ViewCx) -> View {
         [column(parts)],
         [
             button(ids::CANCEL, "Cancel").on_escape(),
-            button(ids::GO, if build { "Build it" } else { "Open" })
+            // The review comes next, and nothing starts before that.
+            button(ids::GO, if build { "Build it" } else { "Try" })
                 .on_return()
                 .enabled(dialog.can_go()),
         ],
         look,
     )
+    .id(ids::SOURCE_WINDOW)
+    .name(title)
+    .when(!build, |view| view.accepts(&[FILES]))
 }
 
 /// A question in a window that is at least this high, with its frame.

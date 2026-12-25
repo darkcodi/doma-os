@@ -192,6 +192,12 @@ impl AboutApp {
                 return Some(Act::Address(text.clone()));
             }
             What::Submit if id == ids::ADDRESS => return Some(Act::Go),
+            // One window is about one profile, so the first one counts.
+            What::Drop(dropped) if matches!(id, ids::ABOUT_WINDOW | ids::SOURCE_WINDOW) => {
+                let path = dropped.files().into_iter().next()?;
+                let path = path.to_str()?;
+                return Some(Act::Drop(doma_share::service::shorten(path)));
+            }
             What::Close => {
                 return Some(if window == windows::SOURCE {
                     Act::CloseSource
