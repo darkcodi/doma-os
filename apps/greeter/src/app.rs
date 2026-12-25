@@ -71,8 +71,8 @@ impl Start {
         Start {
             people,
             computer: computer(None, &system),
-            version: match &system.build {
-                Some(build) => format!("Doma {build}"),
+            version: match system.release() {
+                Some(release) => format!("Doma {release}"),
                 None => "Doma".into(),
             },
             layouts: Layouts::new(known.keyboard.as_deref().unwrap_or_default()),

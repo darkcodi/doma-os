@@ -82,7 +82,7 @@ impl Account {
 pub struct System {
     pub owner: Option<String>,
     pub computer: Option<String>,
-    /// Which Doma this is, such as `1.0`.
+    /// Which Doma this is, as in the profile: `1.0`, or the address or folder of another one.
     pub build: Option<String>,
 }
 
@@ -97,6 +97,13 @@ impl System {
 
     pub fn here() -> System {
         System::read(Path::new("/etc/doma/system.json"))
+    }
+
+    /// The number of the release, such as `1.0`. A build of somebody else has none, and where it comes from is nothing for a
+    /// screen that everybody can read. **About Doma** says it.
+    pub fn release(&self) -> Option<&str> {
+        let build = self.build.as_deref()?;
+        doma_profile::is_official_build(build).then_some(build)
     }
 }
 
@@ -175,6 +182,30 @@ mod tests {
         assert_eq!(name().as_deref(), Some("desktop"));
         std::fs::write(folder.path().join("local.toml"), "computer = ").unwrap();
         assert_eq!(name().as_deref(), Some("nixos"));
+    }
+
+    #[test]
+    fn only_a_release_has_a_number_to_show() {
+        let release = |build: &str| {
+            let build = Some(build.to_owned());
+            let system = System {
+                build,
+                ..System::default()
+            };
+            system.release().map(str::to_owned)
+        };
+        assert_eq!(release("1.0").as_deref(), Some("1.0"));
+        for other in [
+            "https://codeberg.org/mira/doma#branch",
+            "git@codeberg.org:mira/doma.git",
+            "/home/ana/src/doma",
+            "~/src/doma",
+            "a folder on this computer",
+            "",
+        ] {
+            assert_eq!(release(other), None, "{other}");
+        }
+        assert_eq!(System::default().release(), None);
     }
 
     #[test]
