@@ -663,22 +663,26 @@ impl<W: World> App for FilesApp<W> {
             What::Close => self.files.close(window),
             What::Resized { width, height } => self.files.resized(window, (width, height)),
             What::Select(selection) => self.select(window, &selection),
-            What::Open(row) => match self.files.folder(window) {
-                Some(_) if id != LIST && id != desk::ICONS => return,
-                Some(folder) => {
-                    let name = self.names(window, folder).get(row).cloned();
-                    let chosen = self.selection(window, folder);
-                    match name {
-                        // With several selected, `Return` opens them all.
-                        Some(_) if chosen.len() > 1 && chosen.contains(row) => {
-                            self.files.click(window, "files.open");
+            What::Open(row) => {
+                // What is typed next is the name of something in there.
+                self.typed.clear();
+                match self.files.folder(window) {
+                    Some(_) if id != LIST && id != desk::ICONS => return,
+                    Some(folder) => {
+                        let name = self.names(window, folder).get(row).cloned();
+                        let chosen = self.selection(window, folder);
+                        match name {
+                            // With several selected, `Return` opens them all.
+                            Some(_) if chosen.len() > 1 && chosen.contains(row) => {
+                                self.files.click(window, "files.open");
+                            }
+                            Some(name) => self.files.open(window, &name),
+                            None => {}
                         }
-                        Some(name) => self.files.open(window, &name),
-                        None => {}
                     }
+                    None => self.files.open_row(window, row),
                 }
-                None => self.files.open_row(window, row),
-            },
+            }
             What::PickUp => {
                 if let Some(carried) = self.carried(window) {
                     cx.carry(carried);
