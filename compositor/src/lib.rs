@@ -48,10 +48,9 @@
 //! **2. `doma screen`:** [`screen`]. Serve `screen.sock`. Act with `state.input(…)`, look with `state.picture(…)`,
 //! `state.under(…)` and `state.windows.wm.windows()`, and wait for a [`Notice`](notice::Notice) instead of asking again.
 //!
-//! **3. The parts of the desktop:** [`desktop`]. Announce layers and the lock with the filter
-//! [`clients::is_part`]. Layers that are mapped are drawn and get input without another line. Lock with `state.cover()` and
-//! `state.set_cover_surface(…)`. Serve `desktop.sock`, set shortcuts with `state.seat.shortcuts.set(…)`, and save windows on
-//! [`Notice::Stopping`](notice::Notice::Stopping).
+//! **3. The parts of the desktop:** [`desktop`] is written. Layers, the lock, `desktop.sock` and the windows that are saved for the
+//! next compositor are in there. Only the lock screen opens a covered session, and only through `desktop/lock.rs`. A line that
+//! Doma's programs send is a variant in [`doma_desktop::ToCompositor`] and an arm in `desktop/lines.rs`.
 //!
 //! **4. More protocols for apps:** [`thirdparty`]. Announce a global in `start` and implement its handler for `State`. That is
 //! all Smithay needs, because [`protocols`] dispatches for every protocol there is.
