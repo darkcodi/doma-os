@@ -1,0 +1,5 @@
+# Starts Doma's notifications when somebody sends one. @bin@ is the folder with Doma's programs.
+[D-BUS Service]
+Name=org.freedesktop.Notifications
+Exec=@bin@/doma-notifications
+SystemdService=doma-notifications.service

@@ -1,0 +1,344 @@
+//! Notifications over a real bus, as apps send them.
+
+#[path = "../../deskbar/tests/common/mod.rs"]
+mod common;
+
+use common::{Bus, soon};
+use doma_bus::NotificationsProxy;
+use doma_bus::types::Missed;
+use doma_notifications::desk::{self, Act, Picture};
+use doma_notifications::model::Saved;
+use doma_notifications::service::{Apps, StartError};
+use futures_util::StreamExt;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{mpsc, watch};
+use zbus::message::Type;
+use zbus::{Connection, MatchRule, MessageStream, Variant};
+
+const NAME: &str = "org.freedesktop.Notifications";
+const PATH: &str = "/org/freedesktop/Notifications";
+
+struct Desk {
+    pictures: mpsc::UnboundedReceiver<Picture>,
+    acts: mpsc::UnboundedSender<(Act, String)>,
+    task: tokio::task::JoinHandle<Result<(), StartError>>,
+}
+
+impl Desk {
+    async fn start(bus: &Bus, idle: Duration, saved: Saved) -> Desk {
+        let (tell, pictures) = mpsc::unbounded_channel();
+        let (acts, done) = mpsc::unbounded_channel();
+        let connection = bus.connect().await;
+        let watcher = bus.connect().await;
+        let apps = Arc::new(Apps::default());
+        let task = tokio::spawn(desk::run(
+            connection,
+            apps,
+            saved,
+            idle,
+            done,
+            move |picture| {
+                let _ = tell.send(picture);
+            },
+        ));
+        soon(until_owned(&watcher)).await;
+        Desk {
+            pictures,
+            acts,
+            task,
+        }
+    }
+
+    #[track_caller]
+    fn until(&mut self, like: impl Fn(&Picture) -> bool) -> impl Future<Output = Picture> {
+        soon(async move {
+            loop {
+                let picture = self.pictures.recv().await.expect("it has ended");
+                if like(&picture) {
+                    return picture;
+                }
+            }
+        })
+    }
+
+    fn act(&self, act: Act, token: &str) {
+        self.acts.send((act, token.into())).unwrap();
+    }
+}
+
+async fn until_owned(connection: &Connection) {
+    let bus = zbus::fdo::DBusProxy::new(connection).await.unwrap();
+    let mut changes = bus.receive_name_owner_changed().await.unwrap();
+    let name = zbus::names::BusName::try_from(NAME).unwrap();
+    while !bus.name_has_owner(name.clone()).await.unwrap() {
+        changes.next().await;
+    }
+}
+
+/// An app that sends notifications and listens.
+struct App {
+    connection: Connection,
+    signals: MessageStream,
+}
+
+impl App {
+    async fn start(bus: &Bus) -> App {
+        let connection = bus.connect().await;
+        let rule = MatchRule::builder()
+            .msg_type(Type::Signal)
+            .interface(NAME)
+            .build()
+            .unwrap();
+        let signals = MessageStream::for_match_rule(rule, &connection, None)
+            .await
+            .unwrap();
+        App {
+            connection,
+            signals,
+        }
+    }
+
+    async fn notify(
+        &self,
+        title: &str,
+        actions: &[&str],
+        hints: &[(&str, Variant<'_>)],
+        ms: i32,
+    ) -> u32 {
+        let hints: HashMap<&str, &Variant<'_>> = hints.iter().map(|(k, v)| (*k, v)).collect();
+        let body = (
+            "Example",
+            0u32,
+            "",
+            title,
+            "<b>Text</b>",
+            actions,
+            hints,
+            ms,
+        );
+        let reply =
+            soon(
+                self.connection
+                    .call_method(Some(NAME), PATH, Some(NAME), "Notify", &body),
+            )
+            .await
+            .unwrap();
+        reply.body().deserialize().unwrap()
+    }
+
+    /// The next signal: its name and what is in it.
+    async fn hears(&mut self) -> (String, String) {
+        let message = soon(self.signals.next()).await.unwrap().unwrap();
+        let name = message.header().member().unwrap().to_string();
+        let body = message.body();
+        let words = match body.deserialize::<(u32, u32)>() {
+            Ok((id, reason)) => format!("{id} {reason}"),
+            Err(_) => {
+                let (id, text): (u32, &str) = body.deserialize().unwrap();
+                format!("{id} {text}")
+            }
+        };
+        (name, words)
+    }
+}
+
+fn heard(name: &str, words: &str) -> (String, String) {
+    (name.into(), words.into())
+}
+
+async fn list(deskbar: &NotificationsProxy<'_>) -> Vec<Missed> {
+    serde_json::from_str(&soon(deskbar.missed()).await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn an_app_hears_what_the_owner_does() {
+    let bus = Bus::start();
+    let mut desk = Desk::start(&bus, desk::IDLE, Saved::default()).await;
+    let mut app = App::start(&bus).await;
+    let mut other = App::start(&bus).await;
+    let image = Variant::new((1i32, 1i32, 4i32, true, 8i32, 4i32, vec![1u8, 2, 3, 255]));
+    let id = app
+        .notify(
+            "Hello",
+            &["default", "Open", "reply", "Reply"],
+            &[("image-data", image)],
+            -1,
+        )
+        .await;
+    let picture = desk.until(|p| !p.shown.is_empty()).await;
+    let notice = &picture.shown[0];
+    assert_eq!(
+        (notice.id, notice.title.as_str(), notice.app.as_str()),
+        (id, "Hello", "Example")
+    );
+    assert!(notice.text[0].bold);
+    assert_eq!(notice.buttons.len(), 1);
+    assert!(matches!(
+        notice.picture,
+        doma_deskbar::model::tray::Picture::Pixels(_)
+    ));
+
+    desk.act(Act::Button(id, "reply".into()), "token-1");
+    assert_eq!(
+        app.hears().await,
+        heard("ActivationToken", &format!("{id} token-1"))
+    );
+    assert_eq!(
+        app.hears().await,
+        heard("ActionInvoked", &format!("{id} reply"))
+    );
+    assert_eq!(
+        app.hears().await,
+        heard("NotificationClosed", &format!("{id} 2"))
+    );
+    desk.until(|p| p.shown.is_empty()).await;
+
+    // The other app hears only about its own.
+    let id = other.notify("Mine", &[], &[], -1).await;
+    desk.until(|p| !p.shown.is_empty()).await;
+    desk.act(Act::Close(id), "");
+    assert_eq!(
+        other.hears().await,
+        heard("NotificationClosed", &format!("{id} 2"))
+    );
+}
+
+#[tokio::test]
+async fn what_was_missed_can_still_be_answered() {
+    let bus = Bus::start();
+    let mut desk = Desk::start(&bus, desk::IDLE, Saved::default()).await;
+    let mut app = App::start(&bus).await;
+    let watching = bus.connect().await;
+    let deskbar = NotificationsProxy::new(&watching).await.unwrap();
+    let mut changes = deskbar.receive_missed_changed().await.unwrap();
+    assert!(list(&deskbar).await.is_empty());
+
+    // This one is told that its time is over.
+    let short = app.notify("Short", &["default", "Open"], &[], 50).await;
+    soon(changes.next()).await.unwrap();
+    assert_eq!(
+        app.hears().await,
+        heard("NotificationClosed", &format!("{short} 1"))
+    );
+    let all = list(&deskbar).await;
+    assert_eq!(
+        (all[0].title.as_str(), all[0].new, all[0].opens),
+        ("Short", true, false)
+    );
+    assert_eq!(all[0].text, "Text");
+    assert!(
+        all[0].time.parse::<jiff::Timestamp>().is_ok(),
+        "{}",
+        all[0].time
+    );
+
+    deskbar.seen().await.unwrap();
+    soon(changes.next()).await.unwrap();
+    assert!(!list(&deskbar).await[0].new);
+    deskbar.forget(&[short]).await.unwrap();
+    soon(changes.next()).await.unwrap();
+    assert!(list(&deskbar).await.is_empty());
+    assert!(deskbar.answer(short, "").await.is_err());
+    assert!(!desk.task.is_finished());
+    desk.until(|p| p.shown.is_empty()).await;
+}
+
+#[tokio::test]
+async fn a_button_of_an_app_that_quit_is_gone() {
+    let bus = Bus::start();
+    let mut desk = Desk::start(&bus, desk::IDLE, Saved::default()).await;
+    let app = App::start(&bus).await;
+    app.notify("Bye", &["again", "Again"], &[], -1).await;
+    desk.until(|p| p.shown.first().is_some_and(|n| !n.buttons.is_empty()))
+        .await;
+    drop(app);
+    desk.until(|p| p.shown.first().is_some_and(|n| n.buttons.is_empty()))
+        .await;
+}
+
+#[tokio::test]
+async fn it_ends_when_nobody_needs_it_and_goes_on_later() {
+    let bus = Bus::start();
+    let mut desk = Desk::start(&bus, Duration::from_millis(300), Saved::default()).await;
+    let app = App::start(&bus).await;
+    app.notify("Kept", &["default", "Open"], &[], 10).await;
+    let picture = desk.until(|p| p.shown.is_empty()).await;
+    soon(&mut desk.task).await.unwrap().unwrap();
+
+    let _desk = Desk::start(&bus, desk::IDLE, picture.saved).await;
+    let connection = bus.connect().await;
+    let deskbar = NotificationsProxy::new(&connection).await.unwrap();
+    assert_eq!(list(&deskbar).await[0].title, "Kept");
+}
+
+#[tokio::test]
+async fn while_something_shows_it_does_not_end() {
+    let bus = Bus::start();
+    let mut desk = Desk::start(&bus, Duration::from_millis(50), Saved::default()).await;
+    let app = App::start(&bus).await;
+    let id = app.notify("Stay", &[], &[], 400).await;
+    desk.until(|p| !p.shown.is_empty()).await;
+    // Longer than it takes to be idle, and still there.
+    let gone = desk.until(|p| p.shown.is_empty());
+    let begin = tokio::time::Instant::now();
+    gone.await;
+    assert!(begin.elapsed() >= Duration::from_millis(300));
+    assert_eq!(id, 1);
+}
+
+#[tokio::test]
+async fn while_the_session_is_locked_nothing_shows() {
+    struct Session(watch::Receiver<bool>);
+    #[zbus::interface(name = "os.doma.Session1")]
+    impl Session {
+        #[zbus(property)]
+        fn locked(&self) -> bool {
+            *self.0.borrow()
+        }
+    }
+    let bus = Bus::start();
+    let session = bus.connect().await;
+    let (lock, locked) = watch::channel(true);
+    session
+        .object_server()
+        .at("/os/doma/Session", Session(locked))
+        .await
+        .unwrap();
+    session.request_name("os.doma.Session").await.unwrap();
+
+    let mut desk = Desk::start(&bus, desk::IDLE, Saved::default()).await;
+    let app = App::start(&bus).await;
+    app.notify("Secret", &[], &[], -1).await;
+    let picture = desk.until(|_| true).await;
+    assert!(picture.shown.is_empty(), "locked from the beginning");
+
+    lock.send(false).unwrap();
+    let interface = session
+        .object_server()
+        .interface::<_, Session>("/os/doma/Session")
+        .await
+        .unwrap();
+    let emitter = interface.signal_emitter();
+    interface.get().await.locked_changed(emitter).await.unwrap();
+    // The news travels on another way than the next notification.
+    soon(async {
+        loop {
+            app.notify("Open", &[], &[], -1).await;
+            if !desk.until(|_| true).await.shown.is_empty() {
+                break;
+            }
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_second_one_gives_way() {
+    let bus = Bus::start();
+    let _first = Desk::start(&bus, desk::IDLE, Saved::default()).await;
+    let second = Desk::start(&bus, desk::IDLE, Saved::default()).await;
+    let result = soon(second.task).await.unwrap();
+    assert!(matches!(result, Err(StartError::Taken)), "{result:?}");
+}

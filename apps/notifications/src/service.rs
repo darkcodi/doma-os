@@ -1,0 +1,533 @@
+//! The notifications on the bus: the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) for
+//! apps, and `os.doma.Notifications1` for the Deskbar.
+//!
+//! Every call is passed on as a [`Call`], so that all state is in one place. The caller waits for the answer, and nobody else
+//! does.
+
+use crate::model::{Asked, Effect, Urgency};
+use crate::picture;
+use doma_bus::{Error, NOTIFICATIONS, SessionProxy};
+use doma_deskbar::installed::Places;
+use doma_deskbar::model::apps::{Catalog, Icon};
+use doma_deskbar::model::tray::Picture;
+use futures_util::StreamExt;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+use zbus::fdo::{DBusProxy, RequestNameFlags};
+use zbus::message::{Header, Type};
+use zbus::{Connection, MatchRule, MessageStream, OwnedVariant, Variant};
+
+const PATH: &str = "/org/freedesktop/Notifications";
+const INTERFACE: &str = "org.freedesktop.Notifications";
+/// How long an app may take to open.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Somebody wants something.
+#[derive(Debug)]
+pub enum Call {
+    /// Answered with the number of the notification.
+    Notify(Box<Asked>, oneshot::Sender<u32>),
+    Close(u32),
+    /// Answered with a list of `types::Missed` as JSON.
+    Missed(oneshot::Sender<String>),
+    Seen,
+    /// Answered with whether it was still there.
+    Answer(u32, String, oneshot::Sender<bool>),
+    Forget(Vec<u32>),
+    /// An app has left the bus.
+    Left(String),
+    /// The session was locked or opened.
+    Locked(bool),
+}
+
+type Calls = mpsc::UnboundedSender<Call>;
+
+/// Which apps there are and where their pictures are.
+#[derive(Debug, Default)]
+pub struct Apps {
+    pub places: Places,
+    pub catalog: Catalog,
+}
+
+impl Apps {
+    /// Reads the disk.
+    pub fn read(places: Places) -> Apps {
+        Apps {
+            catalog: places.read(),
+            places,
+        }
+    }
+
+    /// The picture of an app by its short name or the ID of its desktop file.
+    pub fn picture(&self, entry: Option<&str>) -> Picture {
+        let app = entry.and_then(|entry| self.catalog.find(entry));
+        Picture::Icon(app.map_or_else(|| Icon::look("app"), |app| app.icon))
+    }
+}
+
+/// Everything that the hints of a call say.
+struct Hints(HashMap<String, OwnedVariant>);
+
+impl Hints {
+    fn yes(&self, name: &str) -> bool {
+        match self.0.get(name).map(|value| &**value) {
+            Some(Variant::Bool(yes)) => *yes,
+            // Some libraries send a number.
+            Some(Variant::U8(n)) => *n != 0,
+            Some(Variant::I32(n)) => *n != 0,
+            _ => false,
+        }
+    }
+
+    fn text(&self, name: &str) -> Option<String> {
+        match self.0.get(name).map(|value| &**value) {
+            Some(Variant::Str(text)) if !text.is_empty() => Some(text.to_string()),
+            _ => None,
+        }
+    }
+
+    fn urgency(&self) -> Urgency {
+        match self.0.get("urgency").map(|value| &**value) {
+            Some(Variant::U8(n)) => Urgency::from_byte(*n),
+            Some(Variant::I32(n)) => Urgency::from_byte(u8::try_from(*n).unwrap_or(1)),
+            Some(Variant::U32(n)) => Urgency::from_byte(u8::try_from(*n).unwrap_or(1)),
+            _ => Urgency::Normal,
+        }
+    }
+
+    fn pixels(&mut self, names: &[&str]) -> Option<Picture> {
+        let value = names.iter().find_map(|name| self.0.remove(*name))?;
+        let Variant::Structure(data) = Variant::from(value) else {
+            return None;
+        };
+        let data: picture::ImageData = data.try_into().ok()?;
+        picture::read(data).map(|pixels| Picture::Pixels(Arc::new(pixels)))
+    }
+}
+
+/// A picture by name, by path or by `file://` address.
+fn by_name(name: &str, places: &Places) -> Option<Picture> {
+    let name = match name.strip_prefix("file://") {
+        // Everything that isn't plain is written as `%20`.
+        Some(path) => decode(path)?,
+        None => name.to_owned(),
+    };
+    if !name.starts_with('/') && doma_look_has(&name) {
+        return Some(Picture::Icon(Icon::look(&name)));
+    }
+    places
+        .icon(&name, None::<&Path>)
+        .map(|file| Picture::Icon(Icon::File(file)))
+}
+
+fn doma_look_has(name: &str) -> bool {
+    doma_look::icon_names().any(|icon| icon == name)
+}
+
+fn decode(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        if first != b'%' {
+            bytes.push(first);
+            rest = after;
+            continue;
+        }
+        let (code, after) = after.split_at_checked(2)?;
+        bytes.push(u8::from_str_radix(std::str::from_utf8(code).ok()?, 16).ok()?);
+        rest = after;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+struct Standard {
+    calls: Calls,
+    apps: Arc<Apps>,
+}
+
+fn gone() -> zbus::fdo::Error {
+    zbus::fdo::Error::Failed("Doma's notifications are about to end.".into())
+}
+
+#[zbus::interface(name = "org.freedesktop.Notifications")]
+impl Standard {
+    #[allow(clippy::too_many_arguments)]
+    async fn notify(
+        &self,
+        app_name: String,
+        replaces_id: u32,
+        app_icon: String,
+        summary: String,
+        body: String,
+        actions: Vec<String>,
+        hints: HashMap<String, OwnedVariant>,
+        expire_timeout: i32,
+        #[zbus(header)] header: Header<'_>,
+    ) -> zbus::fdo::Result<u32> {
+        let mut hints = Hints(hints);
+        let entry = hints.text("desktop-entry");
+        let known = entry
+            .as_deref()
+            .and_then(|entry| self.apps.catalog.find(entry))
+            // Many old apps say only their name.
+            .or_else(|| self.apps.catalog.find(&app_name));
+        let picture = hints
+            .pixels(&["image-data", "image_data"])
+            .or_else(|| {
+                let path = hints
+                    .text("image-path")
+                    .or_else(|| hints.text("image_path"));
+                by_name(&path?, &self.apps.places)
+            })
+            .or_else(|| by_name(&app_icon, &self.apps.places))
+            .or_else(|| known.as_ref().map(|app| Picture::Icon(app.icon.clone())))
+            .or_else(|| hints.pixels(&["icon_data"]));
+        let asked = Asked {
+            sender: header.sender().map(|s| s.to_string()).unwrap_or_default(),
+            app: known.as_ref().map_or(app_name, |app| app.name.clone()),
+            entry: known.map(|app| app.id).or(entry),
+            replaces: replaces_id,
+            title: summary,
+            text: body,
+            actions: actions
+                .chunks_exact(2)
+                .map(|pair| (pair[0].clone(), pair[1].clone()))
+                .collect(),
+            urgency: hints.urgency(),
+            transient: hints.yes("transient"),
+            resident: hints.yes("resident"),
+            picture,
+            timeout: expire_timeout,
+        };
+        let (answer, number) = oneshot::channel();
+        self.calls
+            .send(Call::Notify(Box::new(asked), answer))
+            .map_err(|_| gone())?;
+        number.await.map_err(|_| gone())
+    }
+
+    fn close_notification(&self, id: u32) -> zbus::fdo::Result<()> {
+        self.calls.send(Call::Close(id)).map_err(|_| gone())
+    }
+
+    fn get_capabilities(&self) -> Vec<&'static str> {
+        vec![
+            "actions",
+            "body",
+            "body-markup",
+            "icon-static",
+            "persistence",
+        ]
+    }
+
+    fn get_server_information(&self) -> (&'static str, &'static str, &'static str, &'static str) {
+        ("Doma", "Doma OS", env!("CARGO_PKG_VERSION"), "1.3")
+    }
+
+    // For the description of the interface. They are sent to one app alone, see `Service::perform`.
+    #[zbus(signal)]
+    async fn notification_closed(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        id: u32,
+        reason: u32,
+    ) -> zbus::Result<()>;
+    #[zbus(signal)]
+    async fn action_invoked(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        id: u32,
+        action_key: &str,
+    ) -> zbus::Result<()>;
+    #[zbus(signal)]
+    async fn activation_token(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        id: u32,
+        activation_token: &str,
+    ) -> zbus::Result<()>;
+}
+
+struct ForDeskbar {
+    calls: Calls,
+}
+
+fn ending() -> Error {
+    Error::Unavailable("Doma's notifications are about to end.".into())
+}
+
+#[zbus::interface(name = "os.doma.Notifications1")]
+impl ForDeskbar {
+    async fn missed(&self) -> Result<String, Error> {
+        let (answer, list) = oneshot::channel();
+        self.calls
+            .send(Call::Missed(answer))
+            .map_err(|_| ending())?;
+        list.await.map_err(|_| ending())
+    }
+
+    fn seen(&self) -> Result<(), Error> {
+        self.calls.send(Call::Seen).map_err(|_| ending())
+    }
+
+    async fn answer(&self, id: u32, action: String) -> Result<(), Error> {
+        let (answer, there) = oneshot::channel();
+        self.calls
+            .send(Call::Answer(id, action, answer))
+            .map_err(|_| ending())?;
+        match there.await.map_err(|_| ending())? {
+            true => Ok(()),
+            false => Err(Error::NotFound(
+                "The app has taken this notification back.".into(),
+            )),
+        }
+    }
+
+    fn forget(&self, ids: Vec<u32>) -> Result<(), Error> {
+        self.calls.send(Call::Forget(ids)).map_err(|_| ending())
+    }
+
+    #[zbus(signal)]
+    pub async fn missed_changed(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+    ) -> zbus::Result<()>;
+}
+
+/// The connection of the notifications to the bus.
+#[derive(Debug)]
+pub struct Service {
+    connection: Connection,
+    calls: Calls,
+    /// One for each app that may still get an answer.
+    watched: HashMap<String, JoinHandle<()>>,
+    lock: JoinHandle<()>,
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        self.lock.abort();
+        self.watched.values().for_each(JoinHandle::abort);
+    }
+}
+
+/// Another program shows the notifications already.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("Another program shows the notifications of this session already.")]
+    Taken,
+    #[error("The session bus can't be used: {0}")]
+    Bus(#[from] zbus::Error),
+}
+
+impl Service {
+    /// Takes the name on the bus. From then on, `calls` gets everything that anybody wants.
+    pub async fn start(
+        connection: Connection,
+        apps: Arc<Apps>,
+        calls: Calls,
+    ) -> Result<Service, StartError> {
+        let standard = Standard {
+            calls: calls.clone(),
+            apps,
+        };
+        let for_deskbar = ForDeskbar {
+            calls: calls.clone(),
+        };
+        let objects = connection.object_server();
+        objects.at(PATH, standard).await?;
+        objects.at(NOTIFICATIONS.path, for_deskbar).await?;
+        // Before the name, so that nothing shows on a locked screen.
+        let lock = follow_lock(&connection, calls.clone()).await;
+        let service = Service {
+            connection,
+            calls,
+            watched: HashMap::new(),
+            lock,
+        };
+        service.claim().await?;
+        Ok(service)
+    }
+
+    /// Takes the name, or takes it back after [`release`](Service::release).
+    pub async fn claim(&self) -> Result<(), StartError> {
+        let flags = RequestNameFlags::DO_NOT_QUEUE.into();
+        match self
+            .connection
+            .request_name_with_flags(INTERFACE, flags)
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(zbus::Error::NameTaken) => Err(StartError::Taken),
+            Err(e) => Err(StartError::Bus(e)),
+        }
+    }
+
+    /// Gives the name back, to end. Calls that were on their way still arrive. Later ones start the program again.
+    pub async fn release(&self) {
+        if let Err(e) = self.connection.release_name(INTERFACE).await {
+            tracing::warn!("the name on the bus can't be given back: {e}");
+        }
+    }
+
+    /// Tells everybody what follows from a click or from time. Opening an app can take a while, and nobody waits for it.
+    pub async fn perform(&self, effects: Vec<Effect>, token: &str) {
+        for effect in effects {
+            let result = match &effect {
+                Effect::Closed { sender, id, reason } => {
+                    self.tell(sender, "NotificationClosed", &(*id, *reason as u32))
+                        .await
+                }
+                Effect::Chosen { sender, id, key } => {
+                    let token = match token {
+                        "" => Ok(()),
+                        token => self.tell(sender, "ActivationToken", &(*id, token)).await,
+                    };
+                    match token {
+                        Ok(()) => {
+                            self.tell(sender, "ActionInvoked", &(*id, key.as_str()))
+                                .await
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
+                Effect::Open(app) => {
+                    let (connection, app, token) =
+                        (self.connection.clone(), app.clone(), token.to_owned());
+                    tokio::spawn(async move {
+                        if let Err(e) = open(&connection, &app, &token).await {
+                            tracing::warn!("{app} can't be opened: {e}");
+                        }
+                    });
+                    Ok(())
+                }
+                Effect::Missed => {
+                    let objects = self.connection.object_server();
+                    match objects.interface::<_, ForDeskbar>(NOTIFICATIONS.path).await {
+                        Ok(interface) => {
+                            ForDeskbar::missed_changed(interface.signal_emitter()).await
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
+            };
+            if let Err(e) = result {
+                tracing::warn!("nobody was told about {effect:?}: {e}");
+            }
+        }
+    }
+
+    /// Only the app that a notification came from hears about it.
+    async fn tell<B>(&self, sender: &str, signal: &str, body: &B) -> zbus::Result<()>
+    where
+        B: serde::Serialize + zbus::DynamicType + Sync,
+    {
+        self.connection
+            .emit_signal(Some(sender), PATH, INTERFACE, signal, body)
+            .await
+    }
+
+    /// Says when one of these leaves the bus, and forgets about all others.
+    pub async fn watch(&mut self, senders: Vec<String>) {
+        self.watched.retain(|sender, task| {
+            let stays = senders.contains(sender);
+            if !stays {
+                task.abort();
+            }
+            stays
+        });
+        for sender in senders {
+            if !self.watched.contains_key(&sender) {
+                let work =
+                    wait_for_end(self.connection.clone(), sender.clone(), self.calls.clone());
+                self.watched.insert(sender, tokio::spawn(work));
+            }
+        }
+    }
+}
+
+async fn open(connection: &Connection, app: &str, token: &str) -> Result<(), String> {
+    let work = async {
+        let session = SessionProxy::new(connection).await?;
+        session.open(app, &[], token).await
+    };
+    match tokio::time::timeout(PATIENCE, work).await {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("the session manager doesn't answer".into()),
+    }
+}
+
+async fn wait_for_end(connection: Connection, sender: String, calls: Calls) {
+    let work = async {
+        let rule = MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender("org.freedesktop.DBus")
+            .interface("org.freedesktop.DBus")
+            .member("NameOwnerChanged")
+            .arg(0, sender.as_str())
+            .build()?;
+        let mut changes = MessageStream::for_match_rule(rule, &connection, None).await?;
+        let bus = DBusProxy::new(&connection).await?;
+        // It may have gone before anybody listened, as `notify-send` always does.
+        let name = zbus::names::BusName::try_from(sender.as_str())?;
+        if !bus.name_has_owner(name).await? {
+            return Ok(());
+        }
+        // The only change there can be for a unique name is its end.
+        changes.next().await;
+        zbus::Result::Ok(())
+    };
+    if let Err(e) = work.await {
+        tracing::debug!("{sender} can't be watched: {e}");
+    }
+    let _ = calls.send(Call::Left(sender));
+}
+
+/// Passes on whether the session is locked, first of all how it is now.
+async fn follow_lock(connection: &Connection, calls: Calls) -> JoinHandle<()> {
+    let session = async {
+        let session = SessionProxy::new(connection).await?;
+        let changes = session.receive_locked_changed().await;
+        let locked = tokio::time::timeout(Duration::from_secs(2), session.locked()).await;
+        zbus::Result::Ok((changes, matches!(locked, Ok(Ok(true)))))
+    };
+    match session.await {
+        Ok((mut changes, locked)) => {
+            let _ = calls.send(Call::Locked(locked));
+            tokio::spawn(async move {
+                while let Some(change) = changes.next().await {
+                    if let Ok(locked) = change.get().await
+                        && calls.send(Call::Locked(locked)).is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+        }
+        Err(e) => {
+            tracing::warn!("nobody says whether the session is locked: {e}");
+            tokio::spawn(async {})
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_of_files_are_read() {
+        assert_eq!(decode("/a%20b/%C3%A4.png").as_deref(), Some("/a b/ä.png"));
+        for bad in ["%", "%2", "%zz", "%ff"] {
+            assert_eq!(decode(bad), None);
+        }
+        let places = Places::default();
+        assert_eq!(by_name("file:///no/such/file.png", &places), None);
+        assert_eq!(by_name("", &places), None);
+        assert_eq!(
+            by_name("warn", &places),
+            Some(Picture::Icon(Icon::look("warn")))
+        );
+    }
+}
