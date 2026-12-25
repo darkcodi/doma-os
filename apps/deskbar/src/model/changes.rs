@@ -47,11 +47,21 @@ pub struct Known {
     pub gone: bool,
     /// The build that is running.
     pub build: Option<Job>,
+    /// The job that puts another version in place, by its ID.
+    pub switching: Option<String>,
 }
 
 impl Known {
     /// A job moved on.
     pub fn job(&mut self, job: Job) {
+        if job.kind == "visit" {
+            match job.state {
+                JobState::Running | JobState::Waiting => self.switching = Some(job.id),
+                _ if self.switching.as_ref() == Some(&job.id) => self.switching = None,
+                _ => {}
+            }
+            return;
+        }
         if job.kind != "build" {
             return;
         }
@@ -127,6 +137,10 @@ impl Known {
                 return line(format!("{} wasn't built", name(one, apps)), Tone::Bad, None);
             }
             _ => return line("The build failed".into(), Tone::Bad, None),
+        }
+        // The files are those of the new version already, and the system isn't yet. What waits now won't in a moment.
+        if self.switching.is_some() {
+            return None;
         }
         match in_state(PendingState::Built).as_slice() {
             [] => {}
@@ -355,5 +369,29 @@ mod tests {
             line(&known),
             Some(("Your profile can't be read.".into(), Tone::Bad))
         );
+    }
+
+    #[test]
+    fn while_another_version_is_put_in_place_nothing_seems_to_wait() {
+        let mut known = known(Status {
+            pending: vec![pending(
+                "software.apps.blender",
+                "Blender removed",
+                PendingState::Built,
+            )],
+            ..Status::default()
+        });
+        let visit = |id: &str, state| Job {
+            kind: "visit".into(),
+            ..job(id, state, None)
+        };
+        assert!(line(&known).is_some());
+        known.job(visit("1", JobState::Running));
+        assert_eq!(line(&known), None);
+        // The end of an earlier one says nothing about this one.
+        known.job(visit("0", JobState::Done));
+        assert_eq!(line(&known), None);
+        known.job(visit("1", JobState::Failed));
+        assert!(line(&known).is_some());
     }
 }
