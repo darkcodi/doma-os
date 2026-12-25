@@ -103,9 +103,15 @@ fn by_content(path: &str, head: &[u8]) -> Option<&'static str> {
     if head.contains(&0) || !is_config(path) {
         return None;
     }
+    // In somebody's notes, "Second pass: done" and "Password reset" are no passwords.
+    let prose = last_name(path).ends_with(".txt");
     let password = text.lines().any(|line| {
         !is_comment(line)
-            && (signs_in_by_address(line) || line.split([',', '{']).any(sets_a_password))
+            && (signs_in_by_address(line)
+                || (!prose && says_a_password(line))
+                || line
+                    .split([',', '{'])
+                    .any(|part| sets_a_password(part, prose)))
     });
     password.then_some(PASSWORD)
 }
@@ -188,11 +194,12 @@ fn is_comment(line: &str) -> bool {
 }
 
 /// `password = "hunter2"`, `"api_key": "…"`, `PrivateKey = …`, but not `password = ${PASSWORD}`.
-fn sets_a_password(line: &str) -> bool {
+fn sets_a_password(line: &str, prose: bool) -> bool {
     let Some((name, value)) = line.split_once(['=', ':']) else {
         return false;
     };
-    let name: String = name
+    let name = name.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+    let letters: String = name
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_lowercase())
@@ -213,8 +220,51 @@ fn sets_a_password(line: &str) -> bool {
         "presharedkey",
     ]
     .iter()
-    .any(|end| name.ends_with(end));
-    names_one && is_filled_in(value)
+    .any(|end| letters.ends_with(end));
+    if names_one {
+        return is_filled_in(value);
+    }
+    // These are too short to look for in the middle of a word, such as `bypass`. They have other meanings, too, so the
+    // value has to look the part.
+    let value = without_quotes(value);
+    let one_word = !value.contains(char::is_whitespace) && is_filled_in(value);
+    match last_word(name).as_str() {
+        "token" => one_word && value.len() >= 16 && !is_a_path(value),
+        "pass" | "pwd" => {
+            // `"pass": 97` counts tests.
+            let counts = value.bytes().all(|c| c.is_ascii_digit());
+            !prose && one_word && !counts && !is_a_path(value)
+        }
+        _ => false,
+    }
+}
+
+/// `password hunter2`, as msmtp and others write it.
+fn says_a_password(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    let (Some(name), Some(value), None) = (words.next(), words.next(), words.next()) else {
+        return false;
+    };
+    ["password", "passwd", "passphrase", "pass"].contains(&name.to_ascii_lowercase().as_str())
+        && !value.starts_with(['=', ':', '-'])
+        && is_filled_in(value)
+}
+
+/// `TOKEN` of `export GITHUB_TOKEN`, and `Pass` of `dbPass`, in small letters.
+fn last_word(name: &str) -> String {
+    let word = name
+        .rsplit(|c: char| !c.is_ascii_alphanumeric())
+        .next()
+        .unwrap_or_default();
+    let lower_before = |at: usize| word[..at].ends_with(|c: char| c.is_ascii_lowercase());
+    let start = word
+        .char_indices()
+        .rfind(|(at, c)| c.is_ascii_uppercase() && lower_before(*at));
+    word[start.map_or(0, |(at, _)| at)..].to_ascii_lowercase()
+}
+
+fn is_a_path(value: &str) -> bool {
+    value.starts_with(['/', '~']) || value.starts_with("./")
 }
 
 /// `postgres://amber:hunter2@example.org`
@@ -230,22 +280,62 @@ fn signs_in_by_address(line: &str) -> bool {
     })
 }
 
-/// Whether there is a real value, and not a gap to fill or a place to look it up.
-fn is_filled_in(value: &str) -> bool {
-    let value = value
+/// A value without its quotes, and without the comment or separator behind it.
+fn without_quotes(value: &str) -> &str {
+    for quote in ['"', '\''] {
+        if let Some(rest) = value.trim_start().strip_prefix(quote)
+            && let Some((inside, _)) = rest.split_once(quote)
+        {
+            return inside.trim();
+        }
+    }
+    let end = [" #", " ;", " //"]
+        .iter()
+        .filter_map(|start| value.find(start));
+    value[..end.min().unwrap_or(value.len())]
         .trim()
         .trim_end_matches([',', ';', '}'])
         .trim_matches(['"', '\'', ' '])
-        .to_ascii_lowercase();
-    let stands_for_one = value.starts_with(['$', '<', '{', '[', '%', '@'])
-        || value.starts_with("your")
+}
+
+/// Whether there is a real value, and not a gap to fill or a place to look it up.
+fn is_filled_in(value: &str) -> bool {
+    let value = without_quotes(value);
+    let small = value.to_ascii_lowercase();
+    let stands_for_one = is_a_variable(value)
+        || value.starts_with(['{', '['])
+        || value.starts_with('<') && value.ends_with('>')
+        || small.starts_with("your") && !value.contains(|c: char| c.is_ascii_digit())
         || value.chars().all(|c| matches!(c, '*' | 'x' | '.' | '-'))
         || [
             "null", "none", "nil", "true", "false", "yes", "no", "~", "changeme", "password",
             "secret", "ask", "prompt",
         ]
-        .contains(&value.as_str());
+        .contains(&small.as_str());
     !stands_for_one
+}
+
+/// `$PASSWORD`, `${password}`, `$(pass show mail)`, `$1`, `%PASSWORD%`, `%(password)s` or `@password@`. A password can
+/// start with the same characters: `$ecret99` is one.
+fn is_a_variable(value: &str) -> bool {
+    if let Some(rest) = value.strip_prefix('$') {
+        let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        let (name, more) = rest.split_at(end.unwrap_or(rest.len()));
+        let has = |is: fn(&u8) -> bool| name.as_bytes().iter().any(is);
+        let mixed = has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase);
+        return match name {
+            "" => more.is_empty() || more.starts_with(['{', '(']),
+            _ => !mixed && (more.is_empty() || more.starts_with(['/', '.', '[', '-'])),
+        };
+    }
+    let between = |sign: char| {
+        value.len() > 2
+            && value.starts_with(sign)
+            && value.ends_with(sign)
+            && !value.contains(char::is_whitespace)
+    };
+    // `@{password}` ends at the bracket, because lines are cut there.
+    between('%') || between('@') || value.starts_with("%(") || ["%s", "@"].contains(&value)
 }
 
 /// What files and folders with well-known names hold. Names compare without regard to case.
@@ -296,6 +386,9 @@ fn by_name(path: &str, head: &[u8]) -> Option<&'static str> {
         | ".npmrc"
         | ".pypirc"
         | ".vault-token"
+        | ".authinfo"
+        | ".s3cfg"
+        | "rclone.conf"
         | "credentials"
         | "credentials.json"
         | "credentials.toml"

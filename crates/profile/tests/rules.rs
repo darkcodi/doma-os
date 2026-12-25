@@ -557,6 +557,8 @@ mod files_that_hold_keys {
             "~/.config/google-chrome/Default/Cookies",
             "~/.config/google-chrome/Default/Login Data",
             "~/infra/terraform.tfstate",
+            "~/.config/rclone/rclone.conf",
+            "~/.authinfo",
             "~/.SSH/ID_RSA",
         ] {
             assert!(suspicious(path, b"").ends_with('.'), "a full sentence");
@@ -692,6 +694,24 @@ mod files_that_hold_keys {
                 "url = postgres://amber:hunter2@db.example.org/film\n",
             ),
             ("~/notes.txt", "Router\nPassword: hunter2\n"),
+            (
+                "~/.bashrc",
+                "alias ll='ls -l'\nexport GITHUB_TOKEN=hunter2hunter2hunter2\n",
+            ),
+            ("~/app.toml", "token = \"hunter2hunter2hunter2\"\n"),
+            ("~/app.json", "{\"botToken\": \"hunter2hunter2hunter2\"}"),
+            ("~/nas.conf", "[nas]\ntype = sftp\npass = hunter2\n"),
+            ("~/app.ini", "DB_PASS=hunter2\n"),
+            ("~/app.yaml", "smtpPass: hunter2\nport: 25\n"),
+            ("~/.msmtprc", "account a\npassword hunter2\n"),
+            ("~/.mbsyncrc", "IMAPAccount a\nPass hunter2\n"),
+            ("~/app.ini", "password = $hunter2\n"),
+            ("~/app.ini", "password = @hunter2\n"),
+            ("~/app.ini", "password = %hunter2\n"),
+            ("~/app.toml", "password = \"hunter2\"  # change me\n"),
+            ("~/app.toml", "password = \"yourhunter2\"\n"),
+            // What a login program compares with is worth guessing, too.
+            ("~/app.toml", "password = \"$6$salt$hunter2\"\n"),
         ] {
             let why = suspicious(path, text.as_bytes());
             assert!(!why.contains("hunter2"), "never repeats it: {why}");
@@ -720,6 +740,33 @@ mod files_that_hold_keys {
                 "from sklearn import x  # sk-learn, hf_hub, npm_config\n",
             ),
             ("~/notes.txt", "The password is on the fridge.\n"),
+            (
+                "~/.bashrc",
+                "export GITHUB_TOKEN=$(pass show github)\ntoken=$1\npass=\"$pass\"\nPWD=/home/amber/film\n",
+            ),
+            (
+                "~/app.yaml",
+                "token: ${{ secrets.GITHUB_TOKEN }}\ntoken: /run/secrets/a-long-name\npass: $DB_PASS1\n",
+            ),
+            (
+                "~/app.toml",
+                "password = \"\"  # fill this in\npassword = # or this\ntoken = \"$HOME/.token\"\n",
+            ),
+            (
+                "~/app.ini",
+                "password = @password@\npassword = %PASSWORD%\npassword = %(password)s\npassword = @{password}\n",
+            ),
+            // Words that only end the same way, and other things with the same name.
+            (
+                "~/app.toml",
+                "bypass = \"never\"\ncompass = \"north\"\npad_token = \"<|end_of_the_text|>\"\nmax_token = 4096\n",
+            ),
+            ("~/report.json", "{\"pass\": 97, \"fail\": 3}"),
+            (
+                "~/notes.txt",
+                "Second pass: done\nPassword reset\nToken: what stands for something\n",
+            ),
+            ("~/.msmtprc", "account a\npasswordeval \"pass show mail\"\n"),
         ] {
             harmless(path, text.as_bytes());
         }
