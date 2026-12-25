@@ -4,7 +4,7 @@ Doma has to feel instant, and cost next to nothing while you aren't doing anythi
 
 ## Budgets
 
-These hold on both of the [first computers](DECISIONS.md#the-first-computers) with a release build: a fast PC with a very large display, and a laptop from 2016. The numbers are [proposed](DECISIONS.md#filled-in-by-these-docs) until there is something to measure.
+These hold on both of the [first computers](DECISIONS.md#the-first-computers) with a release build: a fast PC with a very large display, and a laptop from 2016. The numbers are [proposed](DECISIONS.md#filled-in-by-these-docs). [Status](STATUS.md) has what was measured so far.
 
 | What | Budget |
 | --- | --- |
