@@ -38,6 +38,7 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"lock-screen","pid":4711}"#,
         r#"{"type":"night-light","warmth":3400}"#,
         r#"{"type":"night-light"}"#,
+        r#"{"type":"set-keyboard","layouts":"us,de","variants":"intl,"}"#,
     ]
     .map(str::to_owned)
     .into();
@@ -301,6 +302,7 @@ fn some_lines_are_only_for_the_session_manager() {
             "lock-screen",
             "token",
             "night-light",
+            "set-keyboard",
         ];
         assert_eq!(read.is_for_session(), starred.contains(&&*kind), "{line}");
     }

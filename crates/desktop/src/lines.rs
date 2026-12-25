@@ -96,6 +96,9 @@ pub enum ToCompositor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warmth: Option<u32>,
     },
+    /// Other keyboard layouts from now on, written as in the options `--keyboard` and `--keyboard-variant`: `us,de` and
+    /// `intl,`. If one of them doesn't exist, all stays as it was. Only from the session manager.
+    SetKeyboard { layouts: String, variants: String },
 
     /// A line from a newer program.
     #[serde(other, skip_serializing)]
@@ -126,6 +129,7 @@ impl ToCompositor {
             | ToCompositor::SetShortcuts { .. }
             | ToCompositor::LockScreen { .. }
             | ToCompositor::NightLight { .. }
+            | ToCompositor::SetKeyboard { .. }
             | ToCompositor::Unknown => None,
         }
     }
@@ -141,6 +145,7 @@ impl ToCompositor {
                 | ToCompositor::Lock { .. }
                 | ToCompositor::LockScreen { .. }
                 | ToCompositor::NightLight { .. }
+                | ToCompositor::SetKeyboard { .. }
         )
     }
 }

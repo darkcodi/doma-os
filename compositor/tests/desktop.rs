@@ -968,6 +968,12 @@ mod lines {
             let request = desk.client.ask(question);
             assert_eq!(desk.answer(request).unwrap_err().code, code::DENIED);
         }
+        desk.client.send(&ToCompositor::SetKeyboard {
+            layouts: "de".into(),
+            variants: String::new(),
+        });
+        desk.sync();
+        assert_eq!(layouts(&session), ["English (US)"]);
         desk.client.send(&ToCompositor::SetShortcuts {
             list: vec![Shortcut {
                 id: "b".into(),
@@ -1459,6 +1465,79 @@ mod lines {
         desk.sync();
         lock.roundtrip();
         assert_eq!(group(&lock), Some(1));
+    }
+
+    /// The names of the keyboard layouts that are set, in order.
+    fn layouts(session: &Session) -> Vec<String> {
+        session.call(|state| {
+            let keyboard = state.seat.keyboard().clone();
+            keyboard.with_xkb_state(state, |context| {
+                let xkb = context.xkb().lock().unwrap();
+                let names = xkb.layouts().map(|layout| xkb.layout_name(layout));
+                names.map(str::to_owned).collect()
+            })
+        })
+    }
+
+    #[test]
+    fn the_session_manager_sets_other_keyboard_layouts() {
+        let session = start(&["400x300"]);
+        let mut desk = Desk::of(&session, "session");
+        let mut set = |new: &str, variants: &str| {
+            desk.client.send(&ToCompositor::SetKeyboard {
+                layouts: new.into(),
+                variants: variants.into(),
+            });
+            desk.sync();
+            layouts(&session)
+        };
+        let both = ["English (US)", "German (no dead keys)"];
+        assert_eq!(set("us,de", ",nodeadkeys"), both);
+        // One that doesn't exist takes none of the others away.
+        assert_eq!(set("us,klingon-from-nowhere", ","), both);
+        assert_eq!(set("de", ""), ["German"]);
+    }
+
+    #[test]
+    fn the_session_manager_sets_what_the_profile_has_for_displays() {
+        let session = start(&["800x600", "400x300"]);
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Displays]);
+        let mut wanted = desk.until("it knows them", |line| match line {
+            ToProgram::Displays { list, .. } => Some(list.clone()),
+            _ => None,
+        });
+        // The second one is to the left now, and at the office there is another one.
+        wanted[0].x = 400;
+        wanted[1].x = 0;
+        wanted.push(doma_desktop::Display {
+            name: "Office".into(),
+            x: 1200,
+            ..wanted[0].clone()
+        });
+        let mut set = |displays: Vec<doma_desktop::Display>| {
+            let request = desk
+                .client
+                .ask(|request| ToCompositor::SetDisplays { request, displays });
+            desk.answer(request).unwrap();
+            assert_eq!(session.call(|state| state.displays_on_trial()), None);
+            let place = |it: doma_screens::protocol::Display| (it.name, it.x);
+            let now = session.call(|state| state.displays.described());
+            now.into_iter().map(place).collect::<Vec<_>>()
+        };
+        let place = |name: &str, x: i32| (name.to_owned(), x);
+        assert_eq!(
+            set(wanted.clone()),
+            [place("HEADLESS-1", 400), place("HEADLESS-2", 0)]
+        );
+        wanted[1].on = false;
+        assert_eq!(set(wanted), [place("HEADLESS-1", 400)]);
+
+        for warmth in [Some(3400), None] {
+            desk.client.send(&ToCompositor::NightLight { warmth });
+            desk.sync();
+            assert_eq!(session.call(|state| state.displays.warmth), warmth);
+        }
     }
 
     #[test]

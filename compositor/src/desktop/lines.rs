@@ -25,7 +25,7 @@ use smithay::{
 };
 
 use crate::{
-    options::Listen,
+    options::{Keyboard, Listen},
     run::StartError,
     sockets::{Socket, SocketError},
     state::State,
@@ -399,6 +399,17 @@ impl State {
             ToCompositor::NightLight { warmth } => {
                 if !self.set_warmth(warmth) {
                     tracing::debug!("Not every display can show the night light.");
+                }
+            }
+            ToCompositor::SetKeyboard { layouts, variants } => {
+                // The rest as at the start, where the session manager also says no more than these two.
+                let keyboard = Keyboard {
+                    layout: layouts,
+                    variant: variants,
+                    ..Keyboard::default()
+                };
+                if let Err(error) = self.set_keyboard(&keyboard) {
+                    tracing::warn!("{error}");
                 }
             }
             ToCompositor::Frame {

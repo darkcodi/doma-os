@@ -471,6 +471,7 @@ impl State {
             | ToCompositor::SetShortcuts { .. }
             | ToCompositor::LockScreen { .. }
             | ToCompositor::NightLight { .. }
+            | ToCompositor::SetKeyboard { .. }
             | ToCompositor::Unknown => {}
         }
     }
