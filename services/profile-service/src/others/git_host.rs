@@ -253,7 +253,7 @@ fn reach(here: Here, address: &str) -> Result<()> {
         !address.contains("://") && !address.starts_with('/') || address.starts_with("ssh://");
     if is_ssh && !key.exists() {
         return Err(Failure::not_found(
-            "This computer has no SSH key for your Git host yet. Make one on the page Git, and add it to your account there.",
+            "Your Git host doesn't know this computer yet. Copy the key below, and add it to your account there.",
         ));
     }
     let quoted = key
@@ -315,13 +315,58 @@ fn reach(here: Here, address: &str) -> Result<()> {
             Failure::refused(
                 "The Git host identifies itself with another key than before. Somebody may be pretending to be it.",
             )
+        } else if says(&[
+            "Could not resolve host",
+            "Network is unreachable",
+            "No route to host",
+            "Connection refused",
+            "Connection reset",
+            "Connection closed",
+            "timed out",
+            "Failed to connect",
+            "Couldn't connect to server",
+            "Could not connect to server",
+        ]) {
+            // The same words as when Doma looks for new versions.
+            doma_history::Error::Unreachable {
+                host: host_of(address).to_owned(),
+            }
+            .into()
         } else {
             Failure::new(
                 "not-reachable",
-                format!("The Git host can't be reached: {}", last_line(&done.said)),
+                format!("The Git host can't be reached: {}", reason(&done.said)),
             )
         },
     )
+}
+
+/// `codeberg.org` in `git@codeberg.org:amber/profile.git` and in `https://codeberg.org/amber/profile.git`.
+fn host_of(address: &str) -> &str {
+    let (rest, ends): (&str, &[char]) = match address.split_once("://") {
+        Some((_, rest)) => (rest, &['/', ':']),
+        None => (address, &[':']),
+    };
+    // The name before the host may come with a password.
+    let whole = rest.split('/').next().unwrap_or(rest);
+    let rest = match whole.rsplit_once('@') {
+        Some((_, host)) => host,
+        None => rest,
+    };
+    rest.split(ends).next().unwrap_or(rest)
+}
+
+/// What git said about the reason. Its last lines are always the same advice about access rights.
+fn reason(said: &str) -> &str {
+    let advice = [
+        "Could not read from remote repository",
+        "Please make sure you have the correct access rights",
+        "and the repository exists.",
+    ];
+    let mut lines = said.lines().map(str::trim).filter(|line| {
+        !line.is_empty() && !advice.iter().any(|advice| line.contains(advice))
+    });
+    lines.next_back().unwrap_or("it didn't say why")
 }
 
 struct Done {

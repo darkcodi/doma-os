@@ -1066,6 +1066,29 @@ fn a_repository_can_be_reached_or_the_reason_why_not() {
 }
 
 #[test]
+fn a_host_that_isnt_there_is_named_and_not_blamed_on_access_rights() {
+    let me = mine();
+    // Without a key, nobody can be asked over SSH.
+    let first = git_host::check(me.here(), "ssh://git@127.0.0.1:1/amber/profile.git").unwrap();
+    let says = first.error.unwrap();
+    assert!(says.contains("Copy the key"), "{says}");
+    git_host::key(me.here()).unwrap();
+    for (address, host) in [
+        ("ssh://git@127.0.0.1:1/amber/profile.git", "127.0.0.1"),
+        ("git@nowhere.invalid:amber/profile.git", "nowhere.invalid"),
+        ("https://127.0.0.1:1/amber/profile.git", "127.0.0.1"),
+    ] {
+        let found = git_host::check(me.here(), address).unwrap();
+        assert!(!found.reachable);
+        assert_eq!(
+            found.error.unwrap(),
+            format!("{host} can't be reached. Check your network connection."),
+            "{address}"
+        );
+    }
+}
+
+#[test]
 fn an_earlier_version_comes_back_beside_the_present_one() {
     let me = mine();
     let options = doma_history::Options {
