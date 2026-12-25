@@ -1,3 +1,7 @@
-//! Security fixes and tested new versions
+//! Security fixes and tested new versions.
 
-fn main() {}
+use doma_updates_app::{APP, UpdatesApp};
+
+fn main() -> std::process::ExitCode {
+    doma_toolkit::run(APP, UpdatesApp::new)
+}

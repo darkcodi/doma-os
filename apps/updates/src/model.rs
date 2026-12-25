@@ -266,6 +266,11 @@ impl Model {
             .position(|update| update.name == *selected)
     }
 
+    /// Where an update is in the list. For tests, which look for rows that are out of sight.
+    pub fn row_of(&self, name: &str) -> Option<usize> {
+        self.shown().iter().position(|update| update.name == name)
+    }
+
     /// The question that comes first during a visit: the message of the version, if it is open.
     pub fn question(&self) -> Option<&str> {
         self.work.visiting().filter(|_| self.keep_first)
