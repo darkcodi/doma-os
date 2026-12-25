@@ -187,6 +187,9 @@ pub struct Model {
     keep: Option<Vec<String>>,
     index: bool,
     windows: Vec<Window>,
+    /// The window that was active last. It is still the one in front while Search or the Deskbar has the keyboard.
+    last_active: Option<u64>,
+    /// The one in front when Search opened.
     front: Option<u64>,
     commands: Vec<Command>,
     hits: Vec<Hit>,
@@ -223,6 +226,7 @@ impl Model {
             keep: None,
             index: true,
             windows: Vec::new(),
+            last_active: None,
             front: None,
             commands: Vec::new(),
             hits: Vec::new(),
@@ -402,7 +406,7 @@ impl Model {
         }
         self.open = true;
         self.set_text("");
-        self.front = self.windows.iter().find(|w| w.active).map(|w| w.id);
+        self.front = self.last_active;
         effects.push(Effect::Opened);
         if let Some(window) = self.front {
             self.request += 1;
@@ -475,8 +479,10 @@ impl Model {
     }
 
     fn windows_changed(&mut self) {
-        let front = self.front;
-        if front.is_some_and(|front| self.windows.iter().all(|w| w.id != front)) {
+        let is_there = |id: &u64| self.windows.iter().any(|w| w.id == *id);
+        let active = self.windows.iter().find(|w| w.active).map(|w| w.id);
+        self.last_active = active.or(self.last_active.filter(is_there));
+        if self.front.is_some() && !self.front.as_ref().is_some_and(is_there) {
             self.front = None;
             self.commands.clear();
         }

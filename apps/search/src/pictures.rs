@@ -96,7 +96,7 @@ mod tests {
         for (name, broken) in [("b.svg", "<svg"), ("b.png", "nonsense"), ("c.svg", "")] {
             let path = folder.path().join(name);
             std::fs::write(&path, broken).unwrap();
-            assert_eq!(read(&path).is_none(), true, "{name}");
+            assert!(read(&path).is_none(), "{name}");
         }
         assert!(read(folder.path()).is_none());
         assert!(read(&folder.path().join("missing.svg")).is_none());

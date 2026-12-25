@@ -132,6 +132,25 @@ fn the_menus_of_the_app_in_front_are_searched() {
 }
 
 #[test]
+fn the_app_in_front_stays_that_while_search_has_the_keyboard() {
+    let mut desktop = Desktop::new();
+    let mut home = crate::fake::windows()[1].clone();
+    home.active = true;
+    desktop.tell(Input::WindowChanged(home.clone()));
+    desktop.press("Super");
+    home.active = false;
+    desktop.tell(Input::WindowChanged(home));
+    // Closed and opened again, before the compositor has said that Home is active again.
+    desktop.press("Super");
+    desktop.search_for("new f");
+    assert_eq!(desktop.rows(), ["New folder | Files, File | Command"]);
+
+    desktop.tell(Input::WindowClosed(2));
+    desktop.search_for("new f");
+    assert_eq!(desktop.rows(), [] as [&str; 0]);
+}
+
+#[test]
 fn other_words_and_slips_lead_there_too() {
     let mut desktop = Desktop::new();
     let mut first = |typed: &str| {

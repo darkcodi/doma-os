@@ -76,9 +76,12 @@ impl Profile {
     async fn changed(emitter: &SignalEmitter<'_>, keys: Vec<String>) -> zbus::Result<()>;
 }
 
+/// The app and its files.
+type Opened = (String, Vec<String>);
+
 #[derive(Clone, Default)]
 struct Session {
-    opened: Arc<Mutex<Vec<(String, Vec<String>)>>>,
+    opened: Arc<Mutex<Vec<Opened>>>,
 }
 
 #[zbus::interface(name = "os.doma.Session1")]
