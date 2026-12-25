@@ -15,7 +15,14 @@ let
   inherit (pkgs) lib;
   sources = lib.importJSON ./sources.json;
   # What apps with a window say about themselves, by their names in nixpkgs.
-  appstream = pkgs.fetchFromGitHub { inherit (sources.appstream) owner repo rev hash; };
+  appstream = pkgs.fetchFromGitHub {
+    inherit (sources.appstream)
+      owner
+      repo
+      rev
+      hash
+      ;
+  };
   sections = [
     "nixos-unstable"
     "nixos-unstable-unfree"

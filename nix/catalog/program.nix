@@ -5,7 +5,8 @@ let
   root = ../..;
   files = lib.fileset;
   manifests = folder: files.fileFilter (file: file.name == "Cargo.toml") folder;
-  folders = parent: map (name: "${parent}/${name}") (lib.attrNames (builtins.readDir (root + "/${parent}")));
+  folders =
+    parent: map (name: "${parent}/${name}") (lib.attrNames (builtins.readDir (root + "/${parent}")));
   members = lib.filter (folder: builtins.pathExists (root + "/${folder}/Cargo.toml")) (
     [
       "cli"
@@ -35,7 +36,9 @@ let
         "src/lib.rs"
         "src/main.rs"
       ]
-      ++ places "bin" (name: if name == manifest.package.name then "src/main.rs" else "src/bin/${name}.rs")
+      ++ places "bin" (
+        name: if name == manifest.package.name then "src/main.rs" else "src/bin/${name}.rs"
+      )
       ++ places "example" (name: "examples/${name}.rs")
       ++ places "test" (name: "tests/${name}.rs")
       ++ places "bench" (name: "benches/${name}.rs")

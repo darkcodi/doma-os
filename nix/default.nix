@@ -49,6 +49,42 @@ let
           ]
           ++ modules
         );
+      # A drive to start from (nix/iso). A lightweight one leaves out the apps, which come with the installation.
+      image =
+        lightweight:
+        other {
+          imports = [ ./iso ];
+          doma.setup = lib.mkIf lightweight (
+            lib.mkForce (lib.recursiveUpdate read.settings.doma.setup { software.apps = [ ]; })
+          );
+          doma.image = {
+            inherit lightweight;
+            targetFor =
+              hardware:
+              (nixosSystem (
+                [
+                  read.settings
+                  {
+                    doma.owner = lib.mkIf (!read.settings.doma.setup ? account) "visitor";
+                    doma.computer = "doma";
+                    doma.hardware = {
+                      inherit (read) platform;
+                      kernel-modules = [ ];
+                      initrd-modules = [ ];
+                      graphics = [ ];
+                      display = [ ];
+                    }
+                    // hardware;
+                  }
+                ]
+                ++ modules
+              )).config;
+            disko = {
+              source = inputs.disko;
+              program = inputs.disko.packages.${read.platform}.disko;
+            };
+          };
+        };
     in
     {
       nixosConfigurations = {
@@ -61,7 +97,10 @@ let
         );
         preview = other ./preview.nix;
       }
-      // lib.optionalAttrs (builtins.pathExists ./iso/default.nix) { installer = other ./iso; };
+      // lib.mapAttrs (_: image) {
+        installer = false;
+        installer-lightweight = true;
+      };
     };
 
   # The example computer, for a machine that runs it.
@@ -133,6 +172,14 @@ in
         pkgs = pkgsFor.${system};
         inherit nixosSystem fromFolder;
       };
+      nix-formatting = pkgsFor.${system}.runCommand "doma-nix-formatting" { } ''
+        find ${
+          lib.fileset.toSource {
+            root = ../.;
+            fileset = lib.fileset.fileFilter (file: file.hasExt "nix") ../.;
+          }
+        } -name '*.nix' -exec ${lib.getExe pkgsFor.${system}.nixfmt} --check {} + && touch $out
+      '';
       preview = import ./checks/preview.nix {
         pkgs = pkgsFor.${system};
         inherit nixosSystem;
