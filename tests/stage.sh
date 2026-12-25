@@ -7,8 +7,8 @@
 #
 # It compiles in the dev profile and copies the programs, so a session can run from STAGE while the next build is under way.
 # On top of the real package, it has doma-fake, and the bus of a virtual screen finds that in place of the helpers that run
-# as root. DOMA_CATALOG can name an app catalog, which otherwise only Nix makes
-# (nix/catalog). The folder app-pictures beside it comes along.
+# as root. Its app catalog is a small one, made from the recorded package list in crates/updates/tests. DOMA_CATALOG can name
+# the whole one, which only Nix makes (nix/catalog). The folder app-pictures beside it comes along.
 #
 # Programs that nobody has written yet are named and left out. If one doesn't compile, the one from the last stage stays, so
 # that a session still starts, and this ends with 1.
@@ -131,7 +131,15 @@ if [ -n "${DOMA_CATALOG:-}" ]; then
   pictures=$(dirname "$DOMA_CATALOG")/app-pictures
   [ ! -d "$pictures" ] || cp --reflink=auto --no-preserve=mode -r "$pictures" "$new/share/doma/app-pictures"
 else
-  missing+=("the app catalog, which Nix makes (name one in DOMA_CATALOG)")
+  recorded=crates/updates/tests/data
+  # It says which well-known apps aren't in the recorded list. That matters only if it fails.
+  cargo run --quiet --target-dir "$target" --package doma-updates --features make --bin doma-catalog -- make \
+    --packages $recorded/packages-new.json --appstream $recorded/appstream.xml \
+    --revision 0000000000000000000000000000000000000000 --time 1766000000 --out "$new/share/doma/catalog.bin" >"$new/messages" 2>&1 || {
+    cat "$new/messages" >&2
+    missing+=("the app catalog. See above")
+  }
+  rm "$new/messages"
 fi
 
 # What the session's bus starts when somebody asks for it: the same names as `onDemand` in nix/package.nix, then those of the
