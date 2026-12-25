@@ -26,9 +26,6 @@ in
   # The name in the boot menu, as in "Doma OS (Generation 12)". The ID stays, because NixOS' own programs look for it.
   system.nixos.distroName = "Doma OS";
 
-  # Previous versions are never the way to a password.
-  boot.initrd.systemd.emergencyAccess = lib.mkDefault false;
-
   # systemd calls a start good before any desktop is up. So `boot-complete.target`, which decides that, also waits for the
   # greeter. It is only started for a version that hasn't proved itself yet: one that was good before is never checked
   # again, and can't restart the computer forever.
@@ -68,10 +65,22 @@ in
     description = "Starts the computer again after a version that shows no greeter";
     serviceConfig.Type = "oneshot";
     script = ''
-      # `indeterminate` is a version that is still being tried. Any other one stays: it was good before, or there is
-      # nothing left to go back to.
+      # `indeterminate` is a version that still has tries left. `dirty` is one that is on its last try or has none any
+      # more, and then starting again only helps if the menu has another version to go to. Any other version stays: it was
+      # good before.
       state=$(${bless} status) || state=unknown
+      again=
       if [ "$state" = indeterminate ]; then
+        again=yes
+      elif [ "$state" = dirty ]; then
+        for entry in ${config.boot.loader.efi.efiSysMountPoint}/loader/entries/*.conf; do
+          case $entry in
+            *+0.conf | *+0-*.conf) ;;
+            *) again=yes ;;
+          esac
+        done
+      fi
+      if [ -n "$again" ]; then
         echo "The greeter didn't start with this version. Trying again, or going back to the version before."
         systemctl --no-block reboot
       else
@@ -80,9 +89,4 @@ in
     '';
   };
 
-  systemd.tmpfiles.settings.doma."/run/doma-greeter".d = {
-    user = "greeter";
-    group = "greeter";
-    mode = "0755";
-  };
 }
