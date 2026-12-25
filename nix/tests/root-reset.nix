@@ -29,16 +29,27 @@
 
     def after_changes(done: list[str]) -> list[int]:
         """The numbers of the commands that come right after a change of the disk, counted from 1, and that of the last."""
-        changing = ("btrfs ", "mkdir ", "mv ")
+        changing = ("btrfs ", "fallocate ", "mkdir ", "mv ")
         # Bash gives the commands of `trap … EXIT` the name of the one before.
-        changes = [i for i, c in enumerate(done) if c.startswith(changing) and "$top/" in c and c != done[i - 1]]
+        changes = [
+            i
+            for i, c in enumerate(done)
+            if c.startswith(changing) and ("$top/" in c or "$reserve" in c) and c != done[i - 1]
+        ]
         return sorted({*(i + 2 for i in changes), len(done)})
+
+
+    def forget_the_reserve() -> None:
+        """The next reset sets room aside again, so that it goes through all of its steps."""
+        machine.succeed("rm /persistent/doma/reserve && sync")
 
 
     def cut_reset(number: int, late: bool) -> None:
         """Cuts the power now, and once more at this command of the next start."""
         global cuts
         cuts += 1
+        if machine.booted:
+            forget_the_reserve()
         machine.crash()
         kernel_parameters(f"doma.cut={number},{cuts}" + (",late" if late else ""))
         machine.start()
@@ -62,6 +73,7 @@
     [found] = look("/home/amber/Sample")
     assert found
     sample = found
+    forget_the_reserve()
     restart()
     everything_is_there("after a restart")
     done = commands()
@@ -98,18 +110,34 @@
             everything_is_there(what)
             print(f"complete: {what}")
 
-    with subtest("It fails five times in a row"):
-        for number in points[-5:]:
+    with subtest("It fails again and again"):
+        row = after_changes(repair)[:-1]
+        for number in row:
             cut_reset(number, late=True)
         machine.start()
-        started(empty_roots=5)
-        everything_is_there("after five cuts in a row")
+        started(empty_roots=len(row))
+        everything_is_there(f"after {len(row)} cuts in a row")
+
+    with subtest("When no new root can be made, the computer starts with the one from before"):
+        on_disk = "device=$(findmnt -no SOURCE --nofsroot /persistent) && mkdir -p /run/top && mount -t btrfs -o subvolid=5 $device /run/top"
+        # Something is in the way that isn't a leftover of the reset, so it stays.
+        machine.succeed(f"{on_disk} && mkdir /run/top/root.new && touch /run/top/root.new/file && umount /run/top")
+        machine.shutdown()
+        machine.start()
+        folders_shown()
+        assert machine.succeed("cat /witness /home/amber/witness") == f"{witness}\n{witness}\n", "this is another root"
+        assert old_roots() == previous
+        everything_is_there("with the root from before")
+        machine.succeed(f"{on_disk} && rm -r /run/top/root.new && umount /run/top")
+        restart()
+        everything_is_there("after a start with the root from before")
 
     with subtest("Days count from now for roots that nobody has seen going, whatever the clock said then"):
         # The battery of the clock is empty, and the power fails before the folder helper has seen the previous roots.
         clock("2020-01-01T00:00:00")
         stopped = os.environ["QEMU_KERNEL_PARAMS"]
         cuts += 1
+        forget_the_reserve()
         machine.crash()
         kernel_parameters(stopped, f"doma.cut={points[-1]},{cuts},late")
         machine.start()
