@@ -369,7 +369,10 @@ impl Shell {
         self.answer_desktop();
         self.by_person = false;
         self.set_alarm();
-        if self.exit.is_some() {
+        // Whoever types the secret before the desktop has said that it is locked still gets in: the unlocking follows
+        // once it has.
+        let unlocks = self.exit == Some(0) && self.lock.is_some() && !self.host.wants_lock();
+        if self.exit.is_some() && !unlocks {
             self.stop.stop();
             self.stop.wakeup();
         }

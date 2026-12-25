@@ -505,7 +505,16 @@ impl Program<'_> {
     pub fn stop(mut self) -> bool {
         let pid = rustix::process::Pid::from_child(&self.child);
         rustix::process::kill_process(pid, rustix::process::Signal::TERM).expect("it runs");
-        self.wait()
+        let ended = self.wait();
+        self.is_noticed();
+        ended
+    }
+
+    /// Until the desktop knows that it is gone. Or the next one of the same name would be taken for this one.
+    fn is_noticed(&self) {
+        if let Some(desktop) = &self.stage.asks {
+            desktop.wait_for(self.app, "its end", |program| program.gone.then_some(()));
+        }
     }
 
     fn wait(&mut self) -> bool {
@@ -523,6 +532,7 @@ impl Program<'_> {
     pub fn crash(mut self) {
         self.child.kill().expect("it runs");
         let _ = self.child.wait();
+        self.is_noticed();
     }
 
     /// Waits until it ends by itself.

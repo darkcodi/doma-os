@@ -170,7 +170,7 @@ fn bytes(size: Size) -> usize {
 fn give_back(part: &mut [u8]) {
     let whole = part.len() / PAGE * PAGE;
     let start = part.as_mut_ptr();
-    if whole == 0 || start.addr() % PAGE != 0 {
+    if whole == 0 || !start.addr().is_multiple_of(PAGE) {
         return;
     }
     // SAFETY: These are whole pages of our own picture, borrowed for writing, so nobody here reads them meanwhile. They
