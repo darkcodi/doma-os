@@ -548,15 +548,13 @@ fn a_tab_activates_moves_and_stacks_windows() {
         app.saw(&Seen::Leave("Right".into(), "HEADLESS-1".into()))
     });
 
-    // With Super, one tab comes out again.
+    // The tab of the window behind comes out again.
     let tab = session.call(move |state| state.windows.wm.info(right).unwrap().tab);
-    session.input(key_down(keys::SUPER));
     session.inputs([
         motion(f64::from(tab.x + 10), f64::from(tab.y + 10)),
         press(LEFT),
         motion(300.0, 400.0),
         release(LEFT),
-        key_up(keys::SUPER),
     ]);
     let stacks =
         session.call(move |state| [left, right].map(|id| state.windows.wm.info(id).unwrap().stack));

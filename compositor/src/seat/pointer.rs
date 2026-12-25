@@ -113,6 +113,7 @@ impl State {
                         at: at - shown.content.loc.to_f64(),
                         logo: self.seat.keyboard.modifier_state().logo,
                         shift: self.seat.keyboard.modifier_state().shift,
+                        behind: window != shown.id,
                     },
                 };
             }

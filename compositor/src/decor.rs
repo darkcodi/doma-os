@@ -134,6 +134,8 @@ pub struct Spot {
     /// `Super` is held.
     pub logo: bool,
     pub shift: bool,
+    /// Another window of its stack is in front of it.
+    pub behind: bool,
 }
 
 /// What the pointer does there.
@@ -196,8 +198,8 @@ impl Answer {
 
 /// What a frame does in any design. A button on a tab comes first, and everything it isn't pressed on can go here:
 ///
-/// - Pressing a tab brings its window to the front. Dragging it moves the whole stack, with `Super` only this window, and with
-///   `Shift` only the tabs, along the top of the window.
+/// - Pressing a tab brings its window to the front. Dragging it moves the whole stack. The tab of a window that wasn't in front
+///   comes out of its stack, as any does with `Super`. With `Shift`, only the tabs move, along the top of the window.
 /// - Dragging an edge or a corner resizes. The pointer shows it beforehand.
 pub fn habits(spot: Spot, event: Pointer) -> Answer {
     const LEFT: u32 = crate::seat::LEFT;
@@ -206,7 +208,7 @@ pub fn habits(spot: Spot, event: Pointer) -> Answer {
         (Pointer::Press { button: LEFT, .. }, Part::Tab) => {
             let drag = if spot.shift {
                 Act::Slide(window)
-            } else if spot.logo {
+            } else if spot.logo || spot.behind {
                 Act::MoveTab(window)
             } else {
                 Act::Move(window)
@@ -310,16 +312,21 @@ mod tests {
     }
 
     fn press(part: Part, logo: bool) -> Vec<Act> {
-        press_holding(part, logo, false)
+        press_as(part, logo, false, false)
     }
 
     fn press_holding(part: Part, logo: bool, shift: bool) -> Vec<Act> {
+        press_as(part, logo, shift, false)
+    }
+
+    fn press_as(part: Part, logo: bool, shift: bool, behind: bool) -> Vec<Act> {
         let spot = Spot {
             window: WindowId(1),
             part,
             at: Point::default(),
             logo,
             shift,
+            behind,
         };
         let button = crate::seat::LEFT;
         habits(spot, Pointer::Press { button, count: 1 }).acts
@@ -331,6 +338,11 @@ mod tests {
         assert_eq!(
             press(Part::Tab, false),
             [Act::Activate(one), Act::Move(one)]
+        );
+        assert_eq!(
+            press_as(Part::Tab, false, false, true),
+            [Act::Activate(one), Act::MoveTab(one)],
+            "a tab that was behind comes out"
         );
         assert_eq!(
             press(Part::Tab, true),
