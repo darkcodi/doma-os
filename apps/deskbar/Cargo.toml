@@ -12,10 +12,15 @@ workspace = true
 
 [dependencies]
 doma-bus.workspace = true
+doma-desktop.workspace = true
 doma-look.workspace = true
+doma-platform.workspace = true
 doma-profile.workspace = true
+# Without the parts that run screens.
+doma-screens = { path = "../../crates/screens", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff.workspace = true
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

@@ -69,10 +69,7 @@ impl Places {
                     continue;
                 };
                 // The first one counts, even if all it says is that the app is hidden.
-                if !found.contains_key(&id) {
-                    let app = self.app(&id, &path);
-                    found.insert(id, app);
-                }
+                found.entry(id).or_insert_with_key(|id| self.app(id, &path));
             }
         }
         Catalog::new(found.into_values().flatten().collect())

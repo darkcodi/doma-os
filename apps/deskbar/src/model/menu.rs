@@ -33,8 +33,8 @@ pub enum Kind {
     Heading,
     /// Words that can't be chosen.
     Note,
-    /// From 0 to 100.
-    Slider(u8),
+    /// The volume, from 0 to 100, and whether it is silent for now.
+    Slider(u8, bool),
     Month(Month),
     /// A missed notification: title, text, and when.
     Message {
@@ -287,19 +287,11 @@ impl Deskbar {
         let Some(sound) = self.system().sound else {
             return vec![Entry::note("Sound isn't running.")];
         };
-        let mut slider = Entry::only(Kind::Slider(sound.volume), "Volume");
+        let mut slider = Entry::only(Kind::Slider(sound.volume, sound.muted), "Volume");
         slider.id = "tray.volume.level".into();
         slider.enabled = true;
-        let mut entries = vec![
-            slider,
-            Entry::separator(),
-            Entry::new(
-                "tray.volume.mute",
-                "Silent",
-                Act::Wish(Wish::Muted(!sound.muted)),
-            )
-            .kind(Kind::Check(sound.muted)),
-        ];
+        // Moving it is also the way out of silence.
+        let mut entries = vec![slider];
         if !sound.outputs.is_empty() {
             entries.push(Entry::separator());
         }

@@ -511,7 +511,7 @@ impl Deskbar {
                     format!("{name} is still connected")
                 }
             }
-            Order::System(Wish::Volume(_) | Wish::Muted(_)) => "The volume didn't change".into(),
+            Order::System(Wish::Volume(_)) => "The volume didn't change".into(),
             Order::System(Wish::Output(_)) => "The sound still comes from the same place".into(),
             Order::AnswerMissed(_) => "The notification couldn't be opened".into(),
             Order::Window(..)

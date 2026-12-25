@@ -119,7 +119,7 @@ fn lines(entries: &[Entry]) -> Vec<String> {
         .map(|entry| match &entry.kind {
             Kind::Separator => "-".into(),
             Kind::Check(true) | Kind::Radio(true) => format!("[x] {}", entry.text),
-            Kind::Slider(value) => format!("{} {value}", entry.text),
+            Kind::Slider(value, _) => format!("{} {value}", entry.text),
             Kind::Note | Kind::Heading => format!("({})", entry.text),
             _ if entry.enabled => entry.text.clone(),
             _ => format!("{} (off)", entry.text),
@@ -416,18 +416,11 @@ fn the_sound_menu_is_that_of_the_mock() {
     let mut bar = bar();
     assert_eq!(
         lines(&bar.menu(&Menu::Volume)),
-        [
-            "Volume 62",
-            "-",
-            "Silent",
-            "-",
-            "[x] Studio speaker",
-            "Built-in sound"
-        ]
+        ["Volume 62", "-", "[x] Studio speaker", "Built-in sound"]
     );
     let (_, order) = one(bar.choose(&Menu::Volume, "tray.volume.output.Built-in sound"));
     assert_eq!(order, Order::System(Wish::Output("2".into())));
-    assert_eq!(lines(&bar.menu(&Menu::Volume))[5], "[x] Built-in sound");
+    assert_eq!(lines(&bar.menu(&Menu::Volume))[3], "[x] Built-in sound");
 }
 
 #[test]

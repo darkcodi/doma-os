@@ -66,7 +66,7 @@ pub struct Device {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Sound {
-    /// 0 to 100.
+    /// 100 is as loud as it gets without distortion. More is possible.
     pub volume: u8,
     pub muted: bool,
     pub outputs: Vec<Output>,
@@ -218,7 +218,6 @@ pub enum Wish {
     Bluetooth(bool),
     Device { id: String, connect: bool },
     Volume(u8),
-    Muted(bool),
     Output(String),
     Night(Night),
 }
@@ -270,11 +269,6 @@ impl Wish {
                 if let Some(sound) = &mut system.sound {
                     sound.volume = *volume;
                     sound.muted = false;
-                }
-            }
-            Wish::Muted(muted) => {
-                if let Some(sound) = &mut system.sound {
-                    sound.muted = *muted;
                 }
             }
             Wish::Output(id) => {
