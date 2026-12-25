@@ -1,0 +1,25 @@
+//! Read, check, merge and edit profiles. No D-Bus, no Git, no Nix: only files and rules.
+
+mod change;
+mod edit;
+mod files;
+mod folders;
+mod load;
+mod merge;
+mod model;
+mod problem;
+mod words;
+
+pub use change::*;
+pub use edit::*;
+pub use files::*;
+pub use folders::*;
+pub use load::*;
+pub use merge::*;
+pub use model::{
+    Account, Appearance, Cache, Changes, Disk, Display, FileRule, Fit, Git, Hardware, Keep, Kernel,
+    Network, NightLight, Nix, SCHEMA, Setup, Shortcut, Software, Startup, Storage as Retention,
+    System, Wallpaper, Wifi,
+};
+pub use problem::*;
+pub use words::*;
