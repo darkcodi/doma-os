@@ -12,6 +12,8 @@ pub struct Places {
     pub udev: PathBuf,
     /// The content of the drive that Doma was started from.
     pub drive: PathBuf,
+    /// The root of the live system, for what its desktop gets.
+    pub live: PathBuf,
     /// The installer's own folder. In memory, for root only.
     pub work: PathBuf,
     /// Where the new disk is mounted. Everybody has to be able to pass through the folders above it, or `nixos-install`
@@ -51,6 +53,7 @@ impl Default for Places {
             dev: "/dev".into(),
             udev: "/run/udev/data".into(),
             drive: "/iso".into(),
+            live: "/".into(),
             work: "/run/doma-installer".into(),
             // Not /mnt, where the owner may have mounted something in the live session.
             target: "/run/doma-target".into(),
@@ -73,6 +76,7 @@ impl Places {
             dev: folder.join("dev"),
             udev: folder.join("udev"),
             drive: folder.join("iso"),
+            live: folder.join("live"),
             work: folder.join("work"),
             target: folder.join("target"),
             programs: Some(folder.join("bin")),

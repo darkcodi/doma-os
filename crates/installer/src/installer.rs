@@ -17,6 +17,7 @@ use crate::plan::{Ids, Plan};
 use crate::programs::Call;
 use crate::secret::Secret;
 use crate::system::{self, Supply};
+use crate::try_apps;
 use doma_history::{Pushed, Repository};
 use doma_profile::Profile;
 use doma_secrets::{RecoveryKey, Secrets};
@@ -382,14 +383,17 @@ impl Installer {
         let trial = desktop::prepare(places, &base, which, None, &hardware, old.as_deref(), job)?;
         let passwords = trial_passwords(places, &trial, which)?;
         let (snapshot, machine) = (&trial.snapshot, &trial.machine);
-        system::build(
-            places,
-            snapshot,
-            machine,
-            passwords.as_deref(),
-            &supply,
-            job,
-        )?;
+        let passwords = passwords.as_deref();
+        let system = system::build(places, snapshot, machine, passwords, &supply, job)?;
+        // Nobody has to do without an installation because of this.
+        if let Supply::Downloaded(room) = &supply
+            && let Err(error) = try_apps::show(places, room, &system, job)
+        {
+            if error.is_cancelled() {
+                return Err(error);
+            }
+            eprintln!("The live desktop doesn't have the downloaded apps: {error}");
+        }
         lock(&self.state).verified = Some(Verified {
             wanted: wanted.clone(),
             supply,

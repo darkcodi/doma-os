@@ -57,6 +57,7 @@ pub mod plan;
 mod programs;
 mod secret;
 mod system;
+mod try_apps;
 mod udev;
 pub mod usb;
 mod words;

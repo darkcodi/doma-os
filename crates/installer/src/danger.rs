@@ -478,6 +478,19 @@ fn open_room(places: &Places, device: &str, folder: &Path, job: &Job) -> Result<
     mount()
 }
 
+/// Shows the store in the free space of the drive to everybody, and lets nobody write there.
+pub(crate) fn show_room(places: &Places, room: &Path, at_place: &Path, job: &Job) -> Result<()> {
+    if disks::is_mounted(places, at_place) {
+        return Ok(());
+    }
+    Call::new("mount")
+        .args(["--bind", "-o", "ro"])
+        .arg(room.join("store/nix/store"))
+        .arg(at_place)
+        .run(places, job, "open the downloaded apps")
+        .map(drop)
+}
+
 /// Where the image on a drive ends, or `None` if there is no image. Takes the largest of everything that claims a place:
 /// the file system of the image, and both kinds of partition table.
 fn image_end(device: &File) -> std::io::Result<Option<u64>> {

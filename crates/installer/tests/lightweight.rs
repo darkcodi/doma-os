@@ -240,6 +240,18 @@ fn what_is_missing_goes_to_the_free_space_of_the_drive() {
         "{calls}"
     );
 
+    // The live desktop shows the same apps. They stay where they are.
+    assert!(
+        calls.contains("room/store/nix/store") && calls.contains("unshare --mount sh -c"),
+        "{calls}"
+    );
+    let apps = it.computer.places.live.join("nix/var/nix/profiles/default");
+    assert!(
+        fs::read_link(&apps)
+            .unwrap()
+            .ends_with("00000000000000000000000000000000-nixos-system-doma/sw")
+    );
+
     // Nothing is asked for twice, also after a restart of the installer.
     let asked = server.asked.lock().unwrap().len();
     let again = Installer::new(it.computer.places.clone()).unwrap();

@@ -393,6 +393,7 @@ case "$2" in delete) rm -rf "$last";; create) mkdir "$last";; esac
 "#,
     ),
     ("losetup", r#"case "$1" in --find) echo /dev/loop7;; esac"#),
+    ("unshare", ""),
     ("blkid", r#"[ -e "$root/room/.made" ] && echo doma-room"#),
     (
         "mkfs.ext4",

@@ -797,7 +797,15 @@ fn drive(model: &Model) -> Vec<View> {
         }
     }
     if far {
-        parts.push(paragraph("The download goes to the free space of your drive, not to a disk of this computer.").soft());
+        let place =
+            "The download goes to the free space of your drive, not to a disk of this computer.";
+        let words = match model.source {
+            Source::Drive => {
+                format!("{place} This desktop then has the apps, so you can try them.")
+            }
+            Source::Repository => place.into(),
+        };
+        parts.push(paragraph(words).soft());
     }
     if model.offer().is_some_and(|offer| offer.locked_secrets) {
         let waiting = model.secrets.is_waiting();
