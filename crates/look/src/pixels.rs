@@ -158,7 +158,13 @@ mod tests {
             pixels: (0..width * height).map(u32::to_le_bytes).collect(),
         };
         assert!(own_kib(&picture.pixels) >= 43_000);
-        let kept = picture.clone().on_disk();
+        // The source is on a disk everywhere. /var/tmp is missing where Nix runs the tests.
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let moved = picture.pixels.clone().in_folder(folder);
+        let kept = Picture {
+            pixels: moved.map_err(|(_, error)| error).unwrap(),
+            ..picture.clone()
+        };
         assert!(kept == picture);
         assert_eq!(own_kib(&kept.pixels), 0);
         // A second one that shows it shares it.
