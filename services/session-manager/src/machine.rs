@@ -127,8 +127,6 @@ pub enum Request {
         app: String,
         files: Vec<String>,
         token: String,
-        /// The app was asked and didn't answer. If it still runs, that is the answer.
-        again: bool,
     },
     Lock,
     Leave {
@@ -618,12 +616,7 @@ impl Machine {
                     self.answer(ticket, Err(refusal));
                 }
             }
-            Request::Open {
-                app,
-                files,
-                token,
-                again,
-            } => self.open(app, files, token, again, ticket),
+            Request::Open { app, files, token } => self.open(app, files, token, ticket),
             Request::Lock => match self.may_lock() {
                 Ok(()) => self.cover(Some(Waiter::Caller(ticket)), now),
                 Err(refusal) => self.answer(ticket, Err(refusal)),
@@ -712,14 +705,7 @@ impl Machine {
         Ok(())
     }
 
-    fn open(
-        &mut self,
-        app: String,
-        files: Vec<String>,
-        token: String,
-        again: bool,
-        ticket: Ticket,
-    ) {
+    fn open(&mut self, app: String, files: Vec<String>, token: String, ticket: Ticket) {
         let own = self
             .slots
             .iter_mut()
@@ -738,18 +724,13 @@ impl Machine {
             && !slot.bounce
             && matches!(self.phase, Phase::Running | Phase::Up(_))
         {
-            if again {
-                let text = format!("\"{app}\" is running, but doesn't answer.");
-                self.answer(ticket, Err(Refusal::new(Code::Unavailable, text)));
-            } else {
-                self.effects.push(Effect::Show {
-                    app,
-                    pid,
-                    files,
-                    token,
-                    ticket,
-                });
-            }
+            self.effects.push(Effect::Show {
+                app,
+                pid,
+                files,
+                token,
+                ticket,
+            });
             return;
         }
         if slot.part.role != Role::App {

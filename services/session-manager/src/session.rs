@@ -697,7 +697,6 @@ impl Session {
             app,
             files: Vec::new(),
             token,
-            again: false,
         };
         self.ask(request, nobody);
     }
@@ -1591,24 +1590,36 @@ impl Session {
             .iter()
             .map(|file| apps::to_address(&places.expand(file)))
             .collect();
+        let end = process::watch(pid);
         self.beside(async move {
             let call = show(bus, app.clone(), addresses, token.clone());
-            match within(APP_ANSWERS_WITHIN, call).await {
-                Ok(()) => News::Answered(ticket, Ok(Answer::Pid(pid))),
-                Err(e) => {
-                    tracing::info!("\"{app}\" doesn't answer: {e}");
-                    // Maybe it has just been closed. Then it starts again.
-                    News::Event(Event::Ask {
-                        ticket,
-                        request: Request::Open {
-                            app,
-                            files,
-                            token,
-                            again: true,
-                        },
-                    })
+            let mut ended = std::pin::pin!(async {
+                if let Some(end) = end {
+                    process::end_of(end).await;
                 }
+            });
+            let has_ended = tokio::select! {
+                biased;
+                answer = tokio::time::timeout(APP_ANSWERS_WITHIN, call) => match answer {
+                    Ok(Ok(())) => return News::Answered(ticket, Ok(Answer::Pid(pid))),
+                    // It may be ending at this moment.
+                    Ok(Err(e)) => {
+                        tracing::info!("\"{app}\" doesn't answer: {e}");
+                        tokio::time::timeout(PATIENCE, ended).await.is_ok()
+                    }
+                    Err(_) => false,
+                },
+                () = &mut ended => true,
+            };
+            if !has_ended {
+                let text = format!("\"{app}\" is running, but doesn't answer.");
+                return News::Answered(ticket, Err(Refusal::new(Code::Unavailable, text)));
             }
+            // It was closed just before, so it starts again.
+            News::Event(Event::Ask {
+                ticket,
+                request: Request::Open { app, files, token },
+            })
         });
     }
 

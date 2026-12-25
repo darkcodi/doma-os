@@ -98,6 +98,11 @@ pub fn start(program: &Program) -> io::Result<Started> {
     }
 }
 
+/// For [`end_of`] a program that was started before. `None` if it has ended and was collected.
+pub fn watch(pid: u32) -> Option<OwnedFd> {
+    pidfd_open(to_pid(pid)?, PidfdFlags::NONBLOCK).ok()
+}
+
 /// Waits until a program has ended with all of its threads.
 ///
 /// `SIGCHLD` isn't enough for this. It can come before the last thread is gone, when there is nothing to collect yet, and it

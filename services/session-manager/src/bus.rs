@@ -80,12 +80,7 @@ impl Session {
     }
 
     async fn open(&self, app: String, files: Vec<String>, token: String) -> Result<u32, Error> {
-        let request = Request::Open {
-            app,
-            files,
-            token,
-            again: false,
-        };
+        let request = Request::Open { app, files, token };
         match self.ask(request).await? {
             Answer::Pid(pid) => Ok(pid),
             Answer::Done => Ok(0),

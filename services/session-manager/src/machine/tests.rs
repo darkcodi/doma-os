@@ -273,7 +273,6 @@ impl World {
             app: app.into(),
             files: Vec::new(),
             token: String::new(),
-            again: false,
         })
     }
 
@@ -1151,7 +1150,6 @@ fn an_app_that_runs_is_shown_and_others_are_launched() {
         app: "files".into(),
         files: vec!["~/Projects".into()],
         token: "t".into(),
-        again: false,
     });
     let pid = world.instance("files") as u32 + 1000;
     assert!(world.log.contains(&Effect::Show {
@@ -1167,16 +1165,8 @@ fn an_app_that_runs_is_shown_and_others_are_launched() {
         app: "files".into(),
         files: vec!["~/Projects".into()],
         token: "t".into(),
-        again: true,
     });
     assert!(world.done(ticket));
-    let ticket = world.ask(Request::Open {
-        app: "files".into(),
-        files: Vec::new(),
-        token: String::new(),
-        again: true,
-    });
-    assert_eq!(world.refusal(ticket).code, Code::Unavailable);
 
     let ticket = world.open("firefox");
     assert!(world.log.contains(&Effect::Launch {

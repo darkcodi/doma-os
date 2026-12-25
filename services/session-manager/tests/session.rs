@@ -227,7 +227,8 @@ async fn a_part_that_crashes_comes_back() {
         let change = changes.next().await.unwrap();
         let part: doma_bus::types::Part =
             serde_json::from_str(&change.args().unwrap().part).unwrap();
-        if part.name == "deskbar" {
+        // That the first one runs may arrive only now.
+        if part.name == "deskbar" && part.pid != Some(deskbar.pid) {
             states.push(part.state.clone());
             if part.state == "running" {
                 assert_eq!(part.pid, Some(again.pid));
@@ -986,8 +987,11 @@ async fn opening_an_app_that_runs_hands_it_the_files() {
     // Closed by the owner: it stays closed, until it is opened again.
     stage.order(&files, json!({"exit": 0}));
     stage.wait("files", "gone").await;
+    let asked = std::time::Instant::now();
     let again = session.open("files", &[], "").await.unwrap();
     assert_ne!(again, pid);
+    // Its end says enough. Nobody waits for an answer that can't come.
+    assert!(asked.elapsed() < Duration::from_secs(5));
     assert_eq!(stage.started("files").await.pid, again);
 
     let blender = session.open("blender", &["~/x.blend"], "").await.unwrap();
