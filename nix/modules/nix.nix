@@ -18,11 +18,19 @@
     channel.enable = false;
   };
 
+  # A priority only counts among neighbors, and next to the desktop are only a few slices. So all of Nix has one of its own.
+  # The activation helper puts what it starts in there as well.
+  systemd.slices.builds = {
+    description = "Builds";
+    sliceConfig = {
+      CPUWeight = "idle";
+      IOWeight = 1;
+    };
+  };
   systemd.services.nix-daemon.serviceConfig = {
+    Slice = "builds.slice";
     # Beyond this, builds are slowed down before the desktop has to give anything away. Percent of the memory there is.
     MemoryHigh = "50%";
-    CPUWeight = "idle";
-    IOWeight = 1;
     # When memory runs out in spite of that, a build ends and not an app.
     OOMScoreAdjust = 500;
   };
