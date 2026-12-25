@@ -311,7 +311,13 @@ fn a_forged_tree_is_refused() {
     let amber = place.profile("amber");
     place.repository("amber");
     let blob = git_with(&amber, &["hash-object", "-w", "--stdin"], b"evil");
-    let link = git_with(&amber, &["hash-object", "-w", "--stdin"], b"/tmp");
+    let outside = place.path("outside");
+    std::fs::create_dir(&outside).unwrap();
+    let link = git_with(
+        &amber,
+        &["hash-object", "-w", "--stdin"],
+        outside.to_str().unwrap().as_bytes(),
+    );
     let id = |hex_id: &str| hex::decode(hex_id).unwrap();
     let entry = |mode: &str, name: &str, object: &str| {
         [format!("{mode} {name}\0").as_bytes(), &id(object)].concat()
@@ -352,7 +358,7 @@ fn a_forged_tree_is_refused() {
         );
         nothing_left(&place);
     }
-    assert!(!Path::new("/tmp/x").exists());
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
 }
 
 /// A few kilobytes that describe ten billion files.
