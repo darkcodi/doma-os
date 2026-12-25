@@ -10,4 +10,19 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[lib]
+name = "doma_portal"
+
 [dependencies]
+doma-bus.workspace = true
+doma-files = { path = "../../apps/files" }
+doma-profile.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+jiff.workspace = true
+tempfile.workspace = true

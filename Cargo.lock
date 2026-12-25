@@ -840,6 +840,7 @@ dependencies = [
 name = "doma-cli"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "clap",
  "doma-bus",
  "doma-dev",
@@ -866,6 +867,7 @@ dependencies = [
  "bitflags",
  "calloop",
  "clap",
+ "doma-desktop",
  "doma-screens",
  "image",
  "pixman",
@@ -894,6 +896,7 @@ dependencies = [
  "futures-util",
  "serde_json",
  "tokio",
+ "tracing",
  "zbus",
 ]
 
@@ -1051,6 +1054,7 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-profile",
+ "doma-screens",
  "doma-toolkit",
  "doma-tray",
  "jiff",
@@ -1338,10 +1342,13 @@ dependencies = [
  "base64 0.23.1",
  "doma-bus",
  "doma-desktop",
+ "doma-look",
  "doma-platform",
  "doma-profile",
  "doma-secrets",
+ "doma-toolkit",
  "futures-util",
+ "image",
  "jiff",
  "rustix",
  "serde",

@@ -1,0 +1,171 @@
+//! One process per window.
+//!
+//! `doma-portal dialog` reads one [`Request`] as a line of JSON, shows it, and writes one [`Answer`] as a line of JSON.
+//! Whoever asked can end the process at any time, which closes the window.
+
+use super::{Answer, Request};
+use std::io::{BufRead, Read, Write};
+use std::process::Stdio;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::process::Command;
+use tokio::sync::Semaphore;
+
+/// The first argument that makes this program show a window.
+pub const DIALOG: &str = "dialog";
+/// Windows at the same time. An app that asks again and again fills no screen with them.
+const AT_ONCE: usize = 8;
+/// No question and no answer is longer.
+const LONGEST: u64 = 16 * 1024 * 1024;
+
+static OPEN: Semaphore = Semaphore::const_new(AT_ONCE);
+
+/// Shows a window and waits for the owner. **Drop the future to close the window**, for example when the app takes its
+/// question back.
+///
+/// A window that crashed counts as an error and never as an answer. The text is for the log.
+pub async fn ask(request: &Request) -> Result<Answer, String> {
+    let program = std::env::current_exe()
+        .map_err(|error| format!("This program can't find itself: {error}"))?;
+    let mut command = Command::new(program);
+    command.arg(DIALOG);
+    ask_with(command, request).await
+}
+
+async fn ask_with(mut command: Command, request: &Request) -> Result<Answer, String> {
+    let _place = OPEN
+        .try_acquire()
+        .map_err(|_| "There are too many open questions already".to_string())?;
+    let mut line = serde_json::to_vec(request).map_err(|error| error.to_string())?;
+    line.push(b'\n');
+    let mut window = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| format!("The window didn't start: {error}"))?;
+    let (Some(mut to), Some(from)) = (window.stdin.take(), window.stdout.take()) else {
+        return Err("The window has no way to answer".into());
+    };
+    // A window that ends before it has read everything says so with its missing answer.
+    let _ = to.write_all(&line).await;
+    drop(to);
+    let mut answer = Vec::new();
+    from.take(LONGEST)
+        .read_to_end(&mut answer)
+        .await
+        .map_err(|error| error.to_string())?;
+    let ended = window.wait().await.map_err(|error| error.to_string())?;
+    let answer = answer
+        .split(|byte| *byte == b'\n')
+        .next()
+        .unwrap_or_default();
+    serde_json::from_slice(answer)
+        .map_err(|_| format!("The window ended without an answer ({ended})"))
+}
+
+/// In the window's own process: what to ask.
+pub fn read_request(from: impl Read) -> Result<Request, String> {
+    let mut line = String::new();
+    std::io::BufReader::new(from.take(LONGEST))
+        .read_line(&mut line)
+        .map_err(|error| error.to_string())?;
+    serde_json::from_str(&line)
+        .map_err(|error| format!("That isn't a question for the owner: {error}"))
+}
+
+/// In the window's own process: what the owner decided.
+pub fn write_answer(mut to: impl Write, answer: &Answer) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(answer)?;
+    line.push(b'\n');
+    to.write_all(&line)?;
+    to.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Asking, ShareRequest};
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn request() -> Request {
+        Request::Share(ShareRequest {
+            asking: Asking::default(),
+            screens: true,
+            windows: false,
+            multiple: false,
+            remember: false,
+        })
+    }
+
+    fn shell(script: &str) -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command
+    }
+
+    #[tokio::test]
+    async fn an_answer_comes_back() {
+        // Repeats the question first, so this also shows that it arrived.
+        let script = r#"read q; case "$q" in *'"dialog":"share"'*) echo '{"answer":"no"}';; esac"#;
+        assert_eq!(ask_with(shell(script), &request()).await, Ok(Answer::No));
+    }
+
+    #[tokio::test]
+    async fn a_window_that_crashes_is_an_error_and_no_answer() {
+        for script in [
+            "exit 3",
+            "echo nonsense",
+            "kill -9 $$",
+            "head -c 40000000 /dev/zero",
+        ] {
+            let answer = ask_with(shell(script), &request()).await;
+            assert!(answer.is_err(), "{script}: {answer:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn taking_the_question_back_ends_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let script = format!(
+            "echo $$ > {0}.new; mv {0}.new {0}; exec sleep 600",
+            file.display()
+        );
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let asking = tokio::spawn(async move { ask_with(shell(&script), &request()).await });
+        let pid = loop {
+            if let Ok(pid) = std::fs::read_to_string(&file) {
+                break pid.trim().to_string();
+            }
+            assert!(Instant::now() < deadline);
+            tokio::task::yield_now().await;
+        };
+        asking.abort();
+        let _ = asking.await;
+        // Gone, or dead and only waiting to be collected.
+        loop {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            if stat.is_empty() || stat.contains(") Z ") {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{stat}");
+            tokio::task::yield_now().await;
+        }
+    }
+
+    #[test]
+    fn questions_and_answers_survive_the_way_through_json() {
+        let mut bytes = serde_json::to_vec(&request()).unwrap();
+        bytes.push(b'\n');
+        assert_eq!(read_request(bytes.as_slice()), Ok(request()));
+        assert!(read_request(&b"{}\n"[..]).is_err());
+        let answer = Answer::Files {
+            files: vec!["/a b/\u{e9}".into()],
+            filter: Some(1),
+            choices: vec![],
+        };
+        let mut line = Vec::new();
+        write_answer(&mut line, &answer).unwrap();
+        assert_eq!(serde_json::from_slice::<Answer>(&line).unwrap(), answer);
+    }
+}
