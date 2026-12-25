@@ -151,9 +151,12 @@ impl Displays {
     /// Whether something has changed that no picture shows yet.
     pub(crate) fn are_behind(&self) -> bool {
         use crate::frame::Phase;
-        self.entries
-            .iter()
-            .any(|entry| matches!(entry.pace.phase(), Phase::Queued | Phase::Waiting { again: true }))
+        self.entries.iter().any(|entry| {
+            matches!(
+                entry.pace.phase(),
+                Phase::Queued | Phase::Waiting { again: true }
+            )
+        })
     }
 
     pub(crate) fn any_queued(&self) -> bool {
