@@ -25,7 +25,7 @@ use doma_profile::Hardware;
 use doma_snapshot::DOMA_SOURCE;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The whole program. Nothing is ever put into it.
 pub const FLAKE_NIX: &str = include_str!("flake.nix");
@@ -38,6 +38,8 @@ const INPUT: &str = "doma";
 const LOCK: &str = "flake.lock";
 /// Names in the folder that are the generator's own.
 const OWN: [&str; 3] = ["flake.nix", LOCK, "hardware.json"];
+/// Where a lock file says that the frozen source of a Doma build is. Nobody looks there: it is in the store by then.
+const FROZEN: &str = "/doma-source";
 
 /// The computer a system is for. Approved together with the snapshot, and not part of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -186,12 +188,12 @@ fn lock(snapshot: &Path, source: Option<&Path>) -> Result<Vec<u8>> {
             let hash = nar::hash(source)?;
             lock.build_mut()?.insert(
                 "locked".into(),
-                json!({"lastModified": 1, "narHash": hash, "path": "/doma-source", "type": "path"}),
+                json!({"lastModified": 1, "narHash": hash, "path": FROZEN, "type": "path"}),
             );
             lock
         }
     };
-    lock.finish()
+    lock.finish(source.is_some())
 }
 
 /// A lock file in the format of Nix: a graph of inputs, each a node with a name.
@@ -290,15 +292,21 @@ impl Lock {
         }
     }
 
-    fn finish(mut self) -> Result<Vec<u8>> {
+    /// `frozen` says that the Doma build comes from the snapshot, and that its node was written here.
+    fn finish(mut self, frozen: bool) -> Result<Vec<u8>> {
         let build = self.build()?.to_owned();
         self.build_mut()?
             .insert("original".into(), json!({"id": INPUT, "type": "indirect"}));
         self.nodes
-            .insert(self.root.clone(), json!({"inputs": {INPUT: build}}));
+            .insert(self.root.clone(), json!({"inputs": {INPUT: &build}}));
         for (name, node) in &self.nodes {
             if *name == self.root {
                 continue;
+            }
+            if !(frozen && *name == build) && is_on_this_computer(node) {
+                return Err(odd_lock(&format!(
+                    "takes {name:?} from a folder or file on this computer. Use an address on the web"
+                )));
             }
             // Nix refuses this as well. But it means that the content could still change after the review, and that is
             // worth its own sentence.
@@ -319,13 +327,46 @@ impl Lock {
     }
 }
 
+/// Whether an input is anything else than an address on the web, or a folder inside the input that names it.
+///
+/// Nix copies a folder first and compares its hash afterwards. So a lock file from someone else that names `~/.ssh`, with
+/// any hash at all, would put a copy of the keys into the store, where every program on the computer can read it. The
+/// helper asks Nix as a user who can't read them, but a program in a session is the owner.
+fn is_on_this_computer(node: &Value) -> bool {
+    let locked = &node["locked"];
+    let text = |key: &str| locked[key].as_str().unwrap_or_default();
+    match text("type") {
+        "github" | "gitlab" | "sourcehut" => false,
+        kind @ ("git" | "tarball" | "file") => {
+            let scheme = text("url")
+                .split_once("://")
+                .map_or("", |(scheme, _)| scheme);
+            let scheme = scheme.rsplit('+').next().unwrap_or_default();
+            !(matches!(scheme, "https" | "http") || (scheme == "ssh" && kind == "git"))
+        }
+        "path" => {
+            let mut depth = 0i32;
+            let inside = Path::new(text("path")).components().all(|part| {
+                depth += match part {
+                    Component::Normal(_) => 1,
+                    Component::CurDir => 0,
+                    Component::ParentDir => -1,
+                    Component::RootDir | Component::Prefix(_) => return false,
+                };
+                depth >= 0
+            });
+            !(inside && node["parent"].is_array())
+        }
+        _ => true,
+    }
+}
+
 /// By a hash of its content, by a commit, or as a part of the input that names it.
 fn is_pinned(node: &Value) -> bool {
     let locked = &node["locked"];
     let text = |key: &str| locked[key].as_str().unwrap_or_default();
     let commit = text("rev");
-    let part =
-        node["parent"].is_array() && text("type") == "path" && !text("path").starts_with('/');
+    let part = node["parent"].is_array() && text("type") == "path";
     text("narHash").starts_with("sha256-")
         || (commit.len() >= 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()))
         || part
@@ -559,6 +600,69 @@ mod tests {
             folder.set("flake.lock", Some(&lock));
             let error = folder.lock().unwrap_err();
             assert_eq!(error.kind, crate::error::Kind::Refused, "{place}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_lock_file_names_nothing_on_this_computer() {
+        let private = "/home/anna/.ssh";
+        // Each with a hash or a commit, so that nothing else is wrong with it.
+        let pinned = |mut locked: Value| {
+            locked["narHash"] = json!(HASH);
+            locked["rev"] = json!("1".repeat(40));
+            json!({"locked": locked, "original": {"id": "x", "type": "indirect"}})
+        };
+        let mut above = pinned(json!({"type": "path", "path": "nix/../../../x"}));
+        above["parent"] = json!([]);
+        let bad = [
+            pinned(json!({"type": "path", "path": private})),
+            pinned(json!({"type": "path", "path": "/doma-source"})),
+            pinned(json!({"type": "path", "path": "x"})),
+            above,
+            pinned(json!({"type": "git", "url": format!("file://{private}")})),
+            pinned(json!({"type": "git", "url": format!("git+file://{private}")})),
+            pinned(json!({"type": "git", "url": private})),
+            pinned(json!({"type": "file", "url": format!("file://{private}/id_ed25519")})),
+            pinned(json!({"type": "tarball", "url": format!("file://{private}/x.tar")})),
+            pinned(json!({"type": "indirect", "id": "nixpkgs"})),
+            pinned(json!({"path": private})),
+        ];
+        let mut inside = pinned(json!({"type": "path", "path": "./nix/part"}));
+        inside["parent"] = json!([]);
+        let good = [
+            inside,
+            pinned(json!({"type": "git", "url": "https://example.org/x"})),
+            pinned(json!({"type": "git", "url": "ssh://git@example.org/x"})),
+            pinned(json!({"type": "tarball", "url": "https://example.org/x.tar.gz"})),
+        ];
+        // The lock file of somebody's Doma build, and that of a profile.
+        for with_source in [true, false] {
+            let folder = Try::new();
+            let name = if with_source {
+                fs::create_dir(folder.snapshot().join(DOMA_SOURCE)).unwrap();
+                folder.set("flake.lock", None);
+                "doma-source/flake.lock"
+            } else {
+                "flake.lock"
+            };
+            let with = |node: &Value| {
+                let mut lock = if with_source {
+                    build_lock()
+                } else {
+                    profile_lock()
+                };
+                lock["nodes"]["nixpkgs"] = node.clone();
+                folder.set(name, Some(&lock));
+                folder.lock()
+            };
+            for node in &bad {
+                let error = with(node).unwrap_err();
+                assert_eq!(error.kind, crate::error::Kind::Refused);
+                assert!(error.text.contains("on this computer"), "{node}: {error}");
+            }
+            for node in &good {
+                assert!(with(node).is_ok(), "{node}");
+            }
         }
     }
 
