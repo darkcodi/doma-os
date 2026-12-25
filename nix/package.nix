@@ -34,6 +34,7 @@ let
   codeAndTests = files.unions [
     code
     ../README.md
+    ../design
     ../docs
     ../flake.lock
     ../profiles
@@ -102,6 +103,69 @@ let
       '';
     }
   );
+
+  # What tests start by its name.
+  testTools = with pkgs; [
+    acl
+    btrfs-progs
+    bubblewrap
+    cargo-nextest
+    (lib.getBin dbus)
+    git
+    jq
+    openssh
+    (lib.getBin pipewire)
+    python3Minimal
+    util-linux
+  ];
+  # Nix builds in a folder with next to nothing around it, but Doma's sandboxes and scripts are made for a computer with a
+  # `/usr` and time zones. So the tests get a sandbox of their own with both, inside the one of Nix.
+  usr = pkgs.buildEnv {
+    name = "usr-for-tests";
+    paths =
+      testTools
+      ++ (with pkgs; [
+        bash
+        coreutils
+        findutils
+        gawk
+        gnugrep
+        gnused
+        gnutar
+      ]);
+    pathsToLink = [ "/bin" ];
+    # One link, because a folder full of links is no database of time zones for Doma's programs.
+    postBuild = ''
+      mkdir -p $out/share
+      ln -s ${pkgs.tzdata.out}/share/zoneinfo $out/share/zoneinfo
+    '';
+  };
+  # What `dbus-run-session` starts. The one of nixpkgs has nothing in it but a hint to this place.
+  bus = pkgs.writeText "session.conf" ''
+    <busconfig>
+      <type>session</type>
+      <listen>unix:tmpdir=/tmp</listen>
+      <auth>EXTERNAL</auth>
+      <standard_session_servicedirs/>
+      <policy context="default">
+        <allow send_destination="*" eavesdrop="true"/>
+        <allow eavesdrop="true"/>
+        <allow own="*"/>
+      </policy>
+    </busconfig>
+  '';
+  ordinary = lib.concatStringsSep " " [
+    "bwrap --dev-bind /dev /dev --proc /proc --dir /run/user --bind /tmp /tmp --bind /build /build"
+    "--setenv USER nixbld --setenv LD_LIBRARY_PATH ${lib.getLib pkgs.pam}/lib"
+    "--ro-bind /nix /nix --ro-bind /build/etc /etc --ro-bind /bin /bin --ro-bind ${usr} /usr --remount-ro /"
+  ];
+  # Nix refuses to set the setuid bit, also in a file that is only there to be copied. `cargo test` runs these.
+  needSetuid = [
+    "copies_everything_with_all_that_belongs_to_it"
+    "nothing_about_a_file_changes"
+    "a_copy_replaces_nothing_and_keeps_time_and_permission_to_run"
+    "links_and_programs_stay_what_they_are"
+  ];
 
   # Every crate that is a program. New ones are found by themselves. `tests/stage.sh` takes the same ones.
   crates = [
@@ -317,6 +381,7 @@ in
     common
     releaseDeps
     devDeps
+    testTools
     ;
 
   # Doma as it is installed.
@@ -376,18 +441,26 @@ in
         cargoClippyExtraArgs = "--workspace --all-targets -- --deny warnings";
       }
     );
-    tests = craneLib.cargoTest (
+    tests = craneLib.mkCargoDerivation (
       common
       // {
+        pname = "doma-tests";
         src = source codeAndTests;
         cargoArtifacts = devDeps;
         env.CARGO_PROFILE = "dev";
-        cargoTestExtraArgs = "--workspace --no-fail-fast";
-        nativeBuildInputs = common.nativeBuildInputs ++ [
-          pkgs.dbus
-          pkgs.git
-          pkgs.openssh
-        ];
+        nativeBuildInputs = common.nativeBuildInputs ++ testTools;
+        buildPhaseCargoCommand = ''
+          cargoWithProfile test --locked --workspace --no-run
+          cp -r /etc /build/etc
+          chmod -R u+w /build/etc
+          # Whoever builds has no shell, and the SSH server of a test lets nobody in without one.
+          sed 's#/noshell$#/bin/sh#' /etc/passwd > /build/etc/passwd
+          install -D ${bus} /build/etc/dbus-1/session.conf
+          ${ordinary} cargo test --profile dev --locked --workspace --no-fail-fast -- \
+            ${lib.concatMapStringsSep " " (name: "--skip ${name}") needSetuid}
+        '';
+        doInstallCargoArtifacts = false;
+        installPhaseCommand = "touch $out";
       }
     );
   };

@@ -14,16 +14,9 @@ pkgs.mkShell {
       rustfmt
     ])
     ++ (with pkgs; [
-      cargo-nextest
       rust-analyzer
 
-      # Tests start programs of their own, and so do the scripts beside them.
-      btrfs-progs
-      bubblewrap
-      dbus
-      git
-      jq
-      openssh
+      # Only some tests start these. What all of them need is below.
       qemu_kvm
       weston
       xwayland-satellite
@@ -33,15 +26,17 @@ pkgs.mkShell {
 
       # This folder.
       nixfmt
-    ]);
+    ])
+    ++ build.testTools;
 
   env = {
     # rust-analyzer and links into the standard library.
     RUST_SRC_PATH = "${build.rust.rustPlatform.rustLibSrc}";
-    # What the compositor opens by its name at run time.
+    # What the compositor opens by its name at run time, and the password checker of the lock screen.
     LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
       pkgs.libglvnd
       pkgs.libgbm
+      pkgs.pam
       pkgs.wayland
     ];
   };
