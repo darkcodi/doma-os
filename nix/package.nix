@@ -35,6 +35,7 @@ let
     code
     ../README.md
     ../docs
+    ../flake.lock
     ../profiles
     ../rust-toolchain.toml
     ../tests
@@ -241,10 +242,21 @@ let
           if [ -e $out/bin/doma-compositor ]; then
             patchelf --add-rpath ${opened} $out/bin/doma-compositor
           fi
+          # Linked by its exact name, which the linker of nixpkgs doesn't note down.
+          if [ -e $out/bin/doma-check-password ]; then
+            patchelf --add-rpath ${lib.getLib pkgs.pam}/lib $out/bin/doma-check-password
+          fi
+          # A library that is missing would only be noticed when somebody starts the program.
+          for program in $out/bin/*; do
+            if ${lib.getExe' pkgs.glibc.bin "ldd"} "$program" | grep "not found"; then
+              echo "$program doesn't find these libraries." >&2
+              exit 1
+            fi
+          done
         '';
         meta = {
           description = "The programs of Doma OS";
-          homepage = "https://github.com/darkcodi/doma";
+          homepage = "https://github.com/darkcodi/doma-os";
           license = lib.licenses.mit;
           platforms = lib.platforms.linux;
         };
