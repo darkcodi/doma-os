@@ -22,6 +22,8 @@ pub const APP: AppInfo = AppInfo {
 /// The address other programs open this app with: `doma:sources?open=https://…`.
 const ADDRESS: &str = "doma:sources";
 
+// There is one at a time, and it is moved twice.
+#[allow(clippy::large_enum_variant)]
 pub enum Msg {
     Back(Back),
     Machine(Machine),
