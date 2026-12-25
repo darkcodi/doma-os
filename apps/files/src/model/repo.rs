@@ -503,6 +503,17 @@ impl Files {
         }
     }
 
+    /// A double-click on a row of a list that has no folder behind it.
+    pub fn open_row(&mut self, key: &str, row: usize) {
+        self.select(key, [OsString::from(row.to_string())]);
+        if matches!(
+            self.window(key).map(|window| &window.what),
+            Some(Show::Earlier(_))
+        ) {
+            self.click(key, "earlier.restore");
+        }
+    }
+
     pub(super) fn has_brought_back(&mut self, path: &str, result: Result<String, String>) {
         let keys: Vec<String> = self
             .windows

@@ -40,7 +40,7 @@ pub struct Service {
 }
 
 impl Service {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let setup = serde_json::json!({"schema": 1, "name": "Test", "build": "1.0"});
         Service {
             setup: serde_json::from_value(setup).unwrap(),
@@ -154,7 +154,7 @@ impl Service {
         }
     }
 
-    fn answer(&mut self, ask: Ask) -> Vec<News> {
+    pub fn answer(&mut self, ask: Ask) -> Vec<News> {
         let refused = self.refuses.clone();
         let or = |why: Option<String>| why.map_or(Ok(()), Err);
         match ask {

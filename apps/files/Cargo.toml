@@ -17,6 +17,7 @@ name = "doma_files"
 doma-bus.workspace = true
 doma-platform.workspace = true
 doma-profile.workspace = true
+doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff.workspace = true
 rustix.workspace = true

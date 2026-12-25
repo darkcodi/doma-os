@@ -547,6 +547,11 @@ impl Files {
             }
             "files.open" => self.open_chosen(key),
             "files.open-above" => self.open_above(key),
+            "files.try-again" => {
+                if let Some(path) = self.folder(key).map(|folder| folder.path.clone()) {
+                    self.read_again(&path);
+                }
+            }
             "files.home" => {
                 let home = self.home.path().to_owned();
                 self.open_folder(&home);
@@ -1103,6 +1108,21 @@ impl Files {
         }
         self.arrange_if(|_| true);
         self.watch_anew();
+    }
+
+    /// Whether something survives a reboot, and whether it is in the repository.
+    pub fn state(&self, path: &Path) -> (Lasting, Repo) {
+        self.state_of(path)
+    }
+
+    /// The kind of something that is in an open folder, and whether it is temporary.
+    pub fn kind_of(&self, path: &Path) -> (crate::kinds::Kind, bool) {
+        let entry = self
+            .folders()
+            .filter(|(_, folder)| Some(&*folder.path) == path.parent())
+            .find_map(|(_, folder)| folder.entry(path.file_name()?));
+        let kind = entry.map_or(crate::kinds::Kind::Other, |entry| entry.kind);
+        (kind, self.state_of(path).0.is_temporary())
     }
 
     fn state_of(&self, path: &Path) -> (Lasting, Repo) {
