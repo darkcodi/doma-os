@@ -1,0 +1,45 @@
+# docs/ARCHITECTURE.md, "Third-party apps": sharing the screen.
+schema = 1
+title = "An app sees the one window that the owner picks"
+fixture = "studio"
+
+# The service gives its dialogs the socket for the parts of the desktop. Only that one tells what there is to share.
+
+[[step]]
+do = "run"
+command = ["files", "~/Projects"]
+wait-ready = true
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''printf '%s\n' '{"dialog":"share","asking":{"id":"org.mozilla.firefox","name":"Firefox"},"screens":true,"windows":true,"multiple":false,"remember":false}' | WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/doma/wayland-shell doma-portal dialog > ~/answer.new && mv ~/answer.new ~/answer''']
+
+[[step]]
+do = "wait"
+target = { role = "list-item", name = "Projects", window = "portal" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { id = "share-screen.share" }
+until = { disabled = true }
+
+[[step]]
+do = "click"
+target = { role = "list-item", name = "Projects", window = "portal" }
+
+[[step]]
+do = "wait"
+target = { id = "share-screen.share" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "share-screen.share" }
+
+[[expect]]
+do = "file"
+path = "~/answer"
+contains = "window-"
+timeout-ms = 10000

@@ -1,0 +1,48 @@
+# docs/ARCHITECTURE.md, "Third-party apps": an app asks, and the owner decides.
+schema = 1
+title = "Return says no to what an app wants, also right after somebody said yes"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''printf '%s\n' '{"dialog":"access","asking":{"id":"org.mozilla.firefox","name":"Firefox"},"title":"Turn On Camera?","subtitle":"Firefox wants to use your camera.","body":"","allow":"Turn On","deny":"Not now","icon":"camera","choices":[]}' | doma-portal dialog > ~/answer.new && mv ~/answer.new ~/answer''']
+
+[[step]]
+do = "wait"
+target = { id = "access.allow" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Shift+Tab"
+
+[[step]]
+do = "press"
+keys = "Space"
+
+[[step]]
+do = "file"
+path = "~/answer"
+contains = "allowed"
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''printf '%s\n' '{"dialog":"access","asking":{"id":"org.mozilla.firefox","name":"Firefox"},"title":"Turn On Camera?","subtitle":"Firefox wants to use your camera.","body":"","allow":"Turn On","deny":"Not now","icon":"camera","choices":[]}' | doma-portal dialog > ~/answer.new && mv ~/answer.new ~/answer''']
+
+[[step]]
+do = "wait"
+target = { id = "access.allow" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "file"
+path = "~/answer"
+contains = '"no"'
+timeout-ms = 10000
