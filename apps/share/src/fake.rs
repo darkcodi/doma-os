@@ -211,6 +211,7 @@ pub fn mira() -> Opened {
         files: vec![file("~/bin/record", 2_000), file("~/setlist.ods", 18_000)],
         missing: Vec::new(),
         wallpaper: Some("/snapshots/sha256-9d1c/assets/meadow.jpg".into()),
+        gone: Vec::new(),
     }
 }
 
