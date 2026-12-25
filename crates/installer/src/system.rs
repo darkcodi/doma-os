@@ -130,6 +130,11 @@ pub(crate) fn build(
             "prepare the Doma build",
         )?;
     }
+    let mut trusted: Vec<String> = Vec::new();
+    if supply.store().is_some() {
+        let key = sign_live(places, job)?;
+        trusted = vec!["--option".into(), "extra-trusted-public-keys".into(), key];
+    }
     let failed = |error: Error| {
         if error.is_cancelled() {
             return error;
@@ -163,6 +168,7 @@ pub(crate) fn build(
         ])
         .args(["--option", "flake-registry", ""])
         .args(supply.build())
+        .args(trusted)
         .arg(format!("{}#{SYSTEM}", address(flake.folder())?))
         .follow(places, job, "build the system", |line| {
             if let Some(text) = progress(line) {
@@ -187,6 +193,35 @@ pub(crate) fn build(
         return Err(odd());
     }
     Ok(format!("/nix/store/{name}"))
+}
+
+/// Signs what the live system has, with a key that nobody else ever gets, and returns the public part.
+///
+/// Nix copies sources from there into the store on the drive, and takes nothing without a signature. Switching that check off
+/// would switch it off for the network, too.
+fn sign_live(places: &Places, job: &Job) -> Result<String> {
+    let (secret, public) = (
+        places.work.join("live-key"),
+        places.work.join("live-key.pub"),
+    );
+    if !public.exists() {
+        let _ = std::fs::remove_file(&secret);
+        let doing = "prepare the drive's packages";
+        Call::new("nix-store")
+            .args(["--generate-binary-cache-key", "doma-live"])
+            .arg(&secret)
+            .arg(&public)
+            .run(places, job, doing)?;
+        let signed = nix(&["store", "sign", "--all", "--key-file"])
+            .arg(&secret)
+            .run(places, job, doing);
+        if let Err(error) = signed {
+            let _ = std::fs::remove_file(&public);
+            return Err(error);
+        }
+    }
+    let key = std::fs::read_to_string(&public).map_err(at(&public))?;
+    Ok(key.trim().to_owned())
 }
 
 /// The time that [`Flake::write`] gives to everything.

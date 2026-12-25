@@ -418,6 +418,10 @@ esac
 "#,
     ),
     (
+        "nix-store",
+        r#"echo "$2:secret" > "$3"; echo "$2:public" > "$4""#,
+    ),
+    (
         "nixos-install",
         r#"
 echo "copying path '/nix/store/00000000000000000000000000000000-firefox-162' from 'auto'..." >&2
