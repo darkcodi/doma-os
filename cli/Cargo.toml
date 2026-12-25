@@ -19,8 +19,9 @@ doma-profile.workspace = true
 doma-screens.workspace = true
 doma-snapshot.workspace = true
 futures-util = { version = "0.3", default-features = false }
+jiff.workspace = true
 notify.workspace = true
-rustix.workspace = true
+rustix = { workspace = true, features = ["process", "rand"] }
 serde.workspace = true
 serde_json.workspace = true
 strsim.workspace = true

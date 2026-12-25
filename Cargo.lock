@@ -859,12 +859,12 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "doma-bus",
- "doma-dev",
  "doma-history",
  "doma-profile",
  "doma-screens",
  "doma-snapshot",
  "futures-util",
+ "jiff",
  "notify",
  "rustix 1.1.7",
  "serde",
@@ -1111,6 +1111,8 @@ name = "doma-installer-app"
 version = "0.1.0"
 dependencies = [
  "doma-profile",
+ "doma-toolkit",
+ "kurbo",
  "serde",
  "serde_json",
  "zeroize",
@@ -1387,11 +1389,13 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-profile",
+ "doma-toolkit",
  "futures-util",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "tracing",
  "zbus",
  "zeroize",
 ]
@@ -1467,6 +1471,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-toolkit-tests"
+version = "0.1.0"
+dependencies = [
+ "doma-compositor",
+ "doma-desktop",
+ "doma-screens",
+ "doma-toolkit",
+ "image",
+ "rustix 1.1.7",
+ "serde_json",
+ "smithay",
+ "tempfile",
+]
+
+[[package]]
 name = "doma-tray"
 version = "0.1.0"
 dependencies = [
@@ -1531,6 +1550,7 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-lock",
+ "doma-look",
  "doma-profile",
  "doma-toolkit",
  "futures-util",

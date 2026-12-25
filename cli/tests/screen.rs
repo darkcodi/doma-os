@@ -316,3 +316,42 @@ fn agents_get_the_same_over_mcp() {
     assert_eq!(answers[8]["error"]["code"], -32601);
     assert_eq!(answers[9]["error"]["code"], -32700);
 }
+
+/// Somebody adds an example to a page and forgets that it is a promise.
+#[test]
+fn every_example_in_the_docs_has_a_test() {
+    let mut found = Vec::new();
+    for page in fs::read_dir(common::source().join("docs")).unwrap() {
+        let page = page.unwrap().file_name().into_string().unwrap();
+        let lines = examples(&page).len();
+        if lines > 0 {
+            found.push((page, lines));
+        }
+    }
+    found.sort();
+    let known = [
+        ("DEVELOPMENT.md", 4),
+        ("PERFORMANCE.md", 1),
+        ("PROFILES.md", 3),
+        ("TESTING.md", 16),
+    ];
+    let known: Vec<_> = known.map(|(page, lines)| (page.to_owned(), lines)).into();
+    assert_eq!(
+        found, known,
+        "run the new lines in a test, then count them here"
+    );
+}
+
+#[test]
+fn how_much_a_screen_costs() {
+    let computer = Computer::with_screens();
+    computer
+        .in_source("doma screen create files-test --fixture temporary-home")
+        .ok();
+    let line = examples("PERFORMANCE.md").remove(0);
+    let stats = computer.shell(&line.replace("10s", "1s")).ok().json();
+    assert!(
+        stats["seconds"].as_f64().unwrap() >= 1.0 && stats["programs"].is_array(),
+        "{stats}"
+    );
+}

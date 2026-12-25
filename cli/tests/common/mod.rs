@@ -203,7 +203,11 @@ impl Computer {
     /// A command line as a person types it. The shell turns `~` into the home folder and does the quotes.
     pub fn shell(&self, line: &str) -> Answer {
         let bin = Path::new(env!("CARGO_BIN_EXE_doma")).parent().unwrap();
-        let path = std::env::var("PATH").unwrap_or_default();
+        let own = self.more.iter().rfind(|(name, _)| name == "PATH");
+        let path = own.map(|(_, path)| path.clone());
+        let path = path
+            .or_else(|| std::env::var("PATH").ok())
+            .unwrap_or_default();
         let mut command = self.clean("sh");
         command
             .env("PATH", format!("{}:{path}", bin.display()))

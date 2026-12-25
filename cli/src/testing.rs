@@ -33,9 +33,12 @@ pub struct Test {
     /// A new file in that folder that Git doesn't track yet
     #[arg(long, value_name = "FILE", requires = "source")]
     include: Vec<PathBuf>,
-    /// On a virtual screen, as always so far
-    #[arg(long)]
+    /// On a virtual screen. This is what happens unless you say --vm
+    #[arg(long, conflicts_with = "vm")]
     screen: bool,
+    /// In a clean virtual machine, for anything about starting and keeping files
+    #[arg(long)]
+    vm: bool,
     /// One of the computers in the profile. Otherwise only what they have in common counts
     #[arg(long, value_name = "COMPUTER", requires = "profile")]
     host: Option<String>,
@@ -133,6 +136,21 @@ fn cancelled() -> Error {
 }
 
 pub fn test(args: &Test) -> Result<Said> {
+    if args.vm {
+        if args.watch {
+            return Err(Error::new(
+                "unsupported",
+                "A VM takes too long for every edit. Use --screen with --watch, and --vm at the end.",
+            ));
+        }
+        return crate::vm::test(crate::vm::Wanted {
+            profile: args.profile.as_deref(),
+            source: args.source.as_deref(),
+            new_files: &args.include,
+            host: args.host.as_deref(),
+            cases: &args.case,
+        });
+    }
     if args.watch {
         return watch(args);
     }
@@ -291,11 +309,20 @@ fn once(
     Ok(result?)
 }
 
-fn runs() -> Result<PathBuf> {
+pub fn runs() -> Result<PathBuf> {
     Ok(paths::state()?.join("runs"))
 }
 
-fn from(profile: &str) -> Result<Source> {
+/// `run-20261224T140500Z-3f2a`, as every other run is called.
+pub fn new_run() -> Result<String> {
+    let mut random = [0u8; 2];
+    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
+        .map_err(|e| Error::failed(format!("There are no random numbers: {e}.")))?;
+    let now = jiff::Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
+    Ok(format!("run-{now}-{:02x}{:02x}", random[0], random[1]))
+}
+
+pub fn from(profile: &str) -> Result<Source> {
     Ok(parse_source(&paths::source(profile)?)?)
 }
 
@@ -311,7 +338,7 @@ impl From<doma_snapshot::Error> for Error {
     }
 }
 
-fn freeze(
+pub fn freeze(
     source: &Source,
     computer: Computer<'_>,
     doma: Option<&Path>,

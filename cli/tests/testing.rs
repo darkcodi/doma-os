@@ -306,3 +306,81 @@ fn every_edit_is_tested_again() {
     assert!(watch.0.wait().unwrap().success());
     assert_eq!(computer.doma(&["screen", "list"]).ok().json(), json!([]));
 }
+
+#[test]
+fn a_vm_boots_what_was_frozen() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut computer = with_source();
+    computer.write("home/doma/nix/tests/reboot.nix", "{ vm, ... }: { }\n");
+    computer.write("home/doma/nix/tests/desktop.nix", "{ vm, ... }: { }\n");
+    computer.write("home/doma/nix/tests/lib/default.nix", "{ }\n");
+    // Stands for Nix: notes what it was asked for and looks at the source it got.
+    computer.write(
+        "nix",
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{0}/asked'\ncase \"$*\" in *desktop*) echo 'machine: the greeter never came' >&2; exit 1;; esac\necho 'machine: started' >&2\n",
+            computer.dir.path().display()
+        ),
+    );
+    let nix = computer.path("nix");
+    fs::set_permissions(&nix, fs::Permissions::from_mode(0o755)).unwrap();
+    computer
+        .more
+        .push(("DOMA_NIX".into(), nix.to_str().unwrap().into()));
+
+    let line = examples("TESTING.md")
+        .into_iter()
+        .find(|line| line.contains("--case reboot"))
+        .unwrap();
+    let result = computer.shell(&format!("cd doma && {line}")).ok().json();
+    assert_eq!(
+        (&result["passed"], &result["cases"][0]["case"]),
+        (&json!(true), &json!("reboot"))
+    );
+    let snapshot = result["snapshot"].as_str().unwrap();
+    let asked = computer.read("asked");
+    // The profile of the caller, and the source as it was frozen with it.
+    let frozen = computer
+        .path("home/.local/state/doma/snapshots")
+        .join(snapshot);
+    assert!(
+        asked.contains(&format!("folder = \"{}\"", frozen.display())),
+        "{asked}"
+    );
+    assert!(
+        asked.contains(&format!("path:{}/doma-source", frozen.display())),
+        "{asked}"
+    );
+    assert!(frozen.join("doma-source/nix/tests/reboot.nix").is_file());
+
+    // Nobody asks the network in a test. The line itself is fine.
+    let line = examples("TESTING.md")
+        .into_iter()
+        .find(|line| line.contains("https://"))
+        .unwrap();
+    assert!(
+        computer
+            .shell(&format!("{line} --help"))
+            .ok()
+            .out
+            .contains("--vm")
+    );
+
+    let failed = computer.shell("cd doma && doma test --source . --vm --case desktop");
+    assert_eq!(failed.exit, 1);
+    let failure = &failed.json()["cases"][0]["failure"];
+    assert!(
+        failure["message"]
+            .as_str()
+            .unwrap()
+            .contains("the greeter never came")
+    );
+    assert!(
+        computer
+            .read("asked")
+            .contains("#checks.x86_64-linux.vm-desktop")
+            || cfg!(not(target_arch = "x86_64"))
+    );
+    let unknown = computer.shell("cd doma && doma test --vm --case nothing");
+    assert_eq!((unknown.exit, unknown.error().as_str()), (4, "not-found"));
+}

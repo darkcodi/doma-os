@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Bus, Computer, STUDIO};
+use common::{Bus, Computer, STUDIO, examples};
 use serde_json::json;
 use std::fs;
 
@@ -315,20 +315,20 @@ fn include_and_exclude_as_in_the_docs() {
     computer.write("home/.aws/credentials", "aws_secret_access_key = x\n");
     computer.write("home/Projects/film/contract.pdf", "%PDF");
     computer.write("home/Projects/film/.env", "PASSWORD=hunter2\n");
-    let plain = computer.shell("doma include ~/test.txt --json").ok().json();
+    let lines = examples("PROFILES.md");
+    let [test, credentials, contract] = lines.as_slice() else {
+        panic!("{lines:?}")
+    };
+    let plain = computer.shell(&format!("{test} --json")).ok().json();
     assert_eq!(plain["warnings"], json!([]));
-    computer
-        .shell("doma include --encrypted ~/.aws/credentials")
-        .ok();
+    computer.shell(credentials).ok();
     let film = computer
         .shell("doma include ~/Projects/film --json")
         .ok()
         .json();
     assert_eq!(film["warnings"][0]["kind"], "looks-secret");
     assert_eq!(film["warnings"][0]["path"], "~/Projects/film/.env");
-    computer
-        .shell("doma exclude ~/Projects/film/contract.pdf")
-        .ok();
+    computer.shell(contract).ok();
     let files = computer.profile();
     let files = files.split_once("[files]\n").unwrap().1;
     for line in [
