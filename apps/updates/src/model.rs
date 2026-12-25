@@ -1,6 +1,7 @@
 //! What Updates knows and decides. It draws nothing, waits for nothing and asks nobody directly.
 
-use doma_bus::types::{JobState, Update, Updates};
+use doma_bus::types::{Job, JobState, Update, Updates};
+use doma_software::parts::shorten;
 use doma_software::service::{Ask, Kind, Reply, State, Told, Trouble};
 use doma_software::words::number;
 use doma_software::work::{Going, News, Work, over};
@@ -58,7 +59,19 @@ struct Saved {
     selected: Option<String>,
     /// The new versions on their way into the system. The service lists only what is newer than those.
     taken: Vec<Update>,
+    reason: Option<Reason>,
 }
+
+/// Why the new versions don't work together. Only the job of a look says it, so it is kept with the time of that look.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+struct Reason {
+    checked: Option<String>,
+    text: String,
+}
+
+/// More than a sentence or two is the output of a build, and nobody reads that in here.
+const REASON: usize = 220;
 
 #[derive(Default)]
 pub struct Model {
@@ -71,6 +84,9 @@ pub struct Model {
     asking_again: bool,
     checking: bool,
     checked_now: bool,
+    /// What the last look said about versions that don't work together, until its list is there.
+    heard: Option<String>,
+    reason: Option<Reason>,
     /// The new versions are being written into the profile.
     taking: bool,
     taken: Vec<Update>,
@@ -87,6 +103,7 @@ impl Model {
         Model {
             selected: saved.selected,
             taken: saved.taken,
+            reason: saved.reason,
             ..Model::default()
         }
     }
@@ -95,6 +112,7 @@ impl Model {
         let saved = Saved {
             selected: self.selected.clone(),
             taken: self.taken.clone(),
+            reason: self.reason.clone(),
         };
         serde_json::to_value(saved).unwrap_or_default()
     }
@@ -129,6 +147,7 @@ impl Model {
             Some(News::Kept) => self.take(),
             Some(News::Job(job)) => match job.kind.as_str() {
                 "look-for-updates" if over(&job) => {
+                    self.heard = reason(&job);
                     // Its end can be told twice, by itself and in the late answer.
                     if std::mem::take(&mut self.checking) {
                         self.checked_now = job.state == JobState::Done;
@@ -160,6 +179,11 @@ impl Model {
                 self.asking = false;
                 match reply {
                     Ok(Reply::Updates(updates)) => {
+                        // If something happened since it was asked, this can still be the list from before the look.
+                        if let Some(text) = self.heard.take_if(|_| !self.asking_again) {
+                            let checked = updates.checked.clone();
+                            self.reason = Some(Reason { checked, text });
+                        }
                         self.updates = Some(updates);
                         self.unknown = None;
                     }
@@ -349,9 +373,11 @@ impl Model {
         };
         let some_tested = list.iter().any(|update| update.tested);
         let untested = (going.is_none() && !list.is_empty() && !some_tested && !self.checking)
-            .then(|| {
-                "These didn't pass their test on this computer yet. Doma offers them once they do."
-                    .into()
+            .then(|| match self.reason() {
+                Some(why) => format!("These don't work together yet. {why} Doma offers them once they do."),
+                None => {
+                    "These didn't pass their test on this computer yet. Doma offers them once they do.".into()
+                }
             });
         let selected = self.selected().and_then(|row| list[row].text.clone());
         let mut trouble = self.work.trouble(LOCK).map(String::from);
@@ -386,6 +412,13 @@ impl Model {
             can_main,
             can_undo: main == Main::Retry && can_main,
         }
+    }
+
+    /// Why what is listed now isn't offered, if this window was there when somebody looked.
+    fn reason(&self) -> Option<&str> {
+        let checked = &self.updates.as_ref()?.checked;
+        let reason = self.reason.as_ref()?;
+        (reason.checked == *checked).then_some(&reason.text)
     }
 
     /// `2 security fixes and 8 new versions`.
@@ -444,6 +477,17 @@ impl Model {
         }
         text.trim_start().into()
     }
+}
+
+/// What the job of a look says about new versions that don't work together, as one or two sentences.
+fn reason(job: &Job) -> Option<String> {
+    let text = job.result.as_ref()?.get("trouble")?.as_str()?;
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut text = shorten(&words.join(" "), REASON);
+    if !text.ends_with(['.', '!', '?', '\u{2026}']) {
+        text.push('.');
+    }
+    (!words.is_empty()).then_some(text)
 }
 
 /// Other changes that were built together with the update take effect with it.

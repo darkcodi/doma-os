@@ -173,7 +173,48 @@ fn a_version_that_nobody_has_tested_isnt_offered() {
             .expect("a reason")
             .starts_with("These didn't pass their test")
     );
-    // Only the app that is on another computer wasn't tested here.
+}
+
+#[test]
+fn versions_that_dont_work_together_say_why() {
+    let mut doma = FakeDoma::new();
+    for update in &mut doma.updates.list {
+        update.tested = false;
+    }
+    let mut world = World::new(doma);
+    world.app.check();
+    world.settle();
+    let why = "The new Krita doesn't start: it ended at once, with a crash";
+    let job = world.doma.jobs.get_mut("job-1").expect("the look");
+    job.result = Some(serde_json::json!({"updates": 10, "trouble": why}));
+    world.doma.finish("job-1", JobState::Done, None);
+    world.settle();
+    let note = format!("These don't work together yet. {why}. Doma offers them once they do.");
+    assert_eq!(world.window().note, Some(note.clone()));
+
+    // The window can be closed meanwhile.
+    let mut again = World {
+        app: Model::start(Some(world.app.save())),
+        doma: world.doma,
+        mail: VecDeque::from([Told::Ready]),
+    };
+    again.settle();
+    assert_eq!(again.window().note, Some(note));
+
+    // A later look by somebody else found other versions, and this says nothing about those.
+    again.doma.updates.checked = Some("2026-12-25T09:00:00+01:00".into());
+    again.mail.push_back(Told::Ready);
+    again.settle();
+    let note = again.window().note.expect("a reason");
+    assert!(note.starts_with("These didn't pass their test"), "{note}");
+}
+
+#[test]
+fn a_version_for_another_computer_only_doesnt_hold_up_the_rest() {
+    let mut doma = FakeDoma::new();
+    for update in &mut doma.updates.list[..3] {
+        update.tested = false;
+    }
     for update in &mut doma.updates.list[3..] {
         update.tested = true;
     }
