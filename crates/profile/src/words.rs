@@ -1,0 +1,1071 @@
+//! Differences between setups, in plain words.
+//!
+//! The tray, History and every review show these sentences. A review can be about a stranger's profile, so whatever
+//! comes out of one is made visible first: a name or command can't hide a part of itself or pretend to be another line.
+
+use crate::{
+    Activation, Difference, FileRule, Fit, FolderState, Kernel, Problems, Profile, Schema, Setup,
+    Shortcut, Wallpaper, check_folder, file_rule, folder_state, setting_for,
+};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+/// Turns the name of an app in nixpkgs into the one people know. [`app_title`] does, and so can Software's catalog.
+pub type Titles<'a> = &'a dyn Fn(&str) -> String;
+
+/// What changes on one computer between two setups. Sensitive settings come first, in the order of docs/SECURITY.md.
+///
+/// Everything else follows in a fixed order: apps, services, shortcuts, looks, the system, folders and files, and what
+/// only matters to its owner. The same two setups always give the same list.
+pub fn differences(old: &Setup, new: &Setup) -> Vec<Difference> {
+    differences_with(old, new, &app_title)
+}
+
+/// Like [`differences`], with app titles from somewhere else.
+pub fn differences_with(old: &Setup, new: &Setup, titles: Titles) -> Vec<Difference> {
+    let mut said = compare(old, new, titles);
+    said.sort_by_key(|s| s.rank);
+    said.into_iter()
+        .map(|s| s.difference(Vec::new(), false))
+        .collect()
+}
+
+/// What a profile says for each of its computers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Setups {
+    /// What they have in common. A new computer starts with this.
+    pub common: Setup,
+    pub computers: BTreeMap<String, Setup>,
+}
+
+impl Setups {
+    pub fn of(profile: &Profile) -> Result<Setups, Problems> {
+        let computers = profile.computers().into_iter();
+        Ok(Setups {
+            common: profile.setup(None)?,
+            computers: computers
+                .map(|name| profile.setup(Some(&name)).map(|setup| (name, setup)))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+/// What changes on all computers of a profile, such as "Blender installed on desktop".
+///
+/// A sentence names computers only if the difference isn't the same on all of them. With a single computer, none is ever
+/// named. An edit that changes nothing on any computer isn't in the list: a comment, or a shared setting that every
+/// computer has its own value for.
+pub fn differences_everywhere(old: &Setups, new: &Setups, titles: Titles) -> Vec<Difference> {
+    let several = old.computers.len().max(new.computers.len()) > 1;
+    let added: Vec<&String> = missing_in(&new.computers, &old.computers);
+    let removed: Vec<&String> = missing_in(&old.computers, &new.computers);
+    // A computer with a new name is still the same computer. With several of them, only an equal setup proves it.
+    let renamed = match (added.as_slice(), removed.as_slice()) {
+        ([now], [before]) => {
+            let setup = with_folder_of(&old.computers[*before], before, now);
+            let sure = !several || setup == new.computers[*now];
+            sure.then_some((*before, *now, setup))
+        }
+        _ => None,
+    };
+
+    let mut said: Vec<(Said, Vec<String>)> = Vec::new();
+    let mut computer = |name: &str, what: String| {
+        let said_so = Said::new(format!("computers.{name}"), rank::COMPUTERS, what);
+        said.push((said_so, Vec::new()));
+    };
+    if let Some((before, now, _)) = &renamed {
+        let what = format!("{} is now called {}", plain(before), plain(now));
+        computer(now, what);
+    } else if several {
+        for name in &added {
+            computer(name, format!("New computer: {}", plain(name)));
+        }
+        for name in &removed {
+            computer(name, format!("{} removed from your computers", plain(name)));
+        }
+    }
+
+    let everywhere = said.len();
+    if new.computers.is_empty() {
+        let there = old.computers.values().next().unwrap_or(&old.common);
+        let there = if several { &old.common } else { there };
+        said.extend(
+            compare(there, &new.common, titles)
+                .into_iter()
+                .map(|s| (s, Vec::new())),
+        );
+    }
+    for (name, setup) in &new.computers {
+        let before = match &renamed {
+            Some((_, now, setup)) if *now == name => setup,
+            _ => old.computers.get(name).unwrap_or(&old.common),
+        };
+        for item in compare(before, setup, titles) {
+            match said[everywhere..]
+                .iter_mut()
+                .find(|(other, _)| *other == item)
+            {
+                Some((_, computers)) => computers.push(name.clone()),
+                None => said.push((item, vec![name.clone()])),
+            }
+        }
+    }
+
+    said.sort_by_key(|(s, _)| s.rank);
+    said.into_iter()
+        .map(|(s, computers)| {
+            if computers.len() == new.computers.len() {
+                s.difference(Vec::new(), false)
+            } else {
+                s.difference(computers, several)
+            }
+        })
+        .collect()
+}
+
+/// The setup of a computer after its folder got another name. Its own pictures and certificates are in there.
+fn with_folder_of(setup: &Setup, before: &str, now: &str) -> Setup {
+    let mut setup = setup.clone();
+    let (from, to) = (format!("hosts/{before}/"), format!("hosts/{now}/"));
+    let wallpaper = setup.appearance.wallpaper.iter_mut().map(|w| &mut w.file);
+    for file in wallpaper.chain(&mut setup.network.certificates) {
+        if let Some(rest) = file.strip_prefix(&from) {
+            *file = format!("{to}{rest}");
+        }
+    }
+    setup
+}
+
+fn missing_in<'a>(
+    these: &'a BTreeMap<String, Setup>,
+    those: &BTreeMap<String, Setup>,
+) -> Vec<&'a String> {
+    these
+        .keys()
+        .filter(|name| !those.contains_key(*name))
+        .collect()
+}
+
+/// The title of an app by its name in nixpkgs. Knows the well-known ones and makes the best of the others.
+pub fn app_title(app: &str) -> String {
+    if let Ok(at) = APPS.binary_search_by_key(&app, |(name, _)| name) {
+        return APPS[at].1.into();
+    }
+    // `kdePackages.kate` is Kate. The set it comes from says nothing to anyone.
+    capital(app.rsplit('.').next().unwrap_or(app))
+}
+
+/// Sorted by name, for the binary search.
+const APPS: &[(&str, &str)] = &[
+    ("ardour", "Ardour"),
+    ("audacity", "Audacity"),
+    ("bitwarden-desktop", "Bitwarden"),
+    ("blender", "Blender"),
+    ("brave", "Brave"),
+    ("calibre", "calibre"),
+    ("chromium", "Chromium"),
+    ("cudatext", "CudaText"),
+    ("darktable", "darktable"),
+    ("digikam", "digiKam"),
+    ("discord", "Discord"),
+    ("element-desktop", "Element"),
+    ("ffmpeg", "FFmpeg"),
+    ("filezilla", "FileZilla"),
+    ("firefox", "Firefox"),
+    ("firefox-esr", "Firefox ESR"),
+    ("freecad", "FreeCAD"),
+    ("ghostty", "Ghostty"),
+    ("gimp", "GIMP"),
+    ("git", "Git"),
+    ("godot", "Godot"),
+    ("godot_4", "Godot"),
+    ("google-chrome", "Google Chrome"),
+    ("handbrake", "HandBrake"),
+    ("imagemagick", "ImageMagick"),
+    ("inkscape", "Inkscape"),
+    ("intellij-idea", "IntelliJ IDEA"),
+    ("intellij-idea-oss", "IntelliJ IDEA"),
+    ("kdePackages.kdenlive", "Kdenlive"),
+    ("keepassxc", "KeePassXC"),
+    ("kicad", "KiCad"),
+    ("krita", "Krita"),
+    ("libreoffice", "LibreOffice"),
+    ("libreoffice-stable", "LibreOffice"),
+    ("lmms", "LMMS"),
+    ("mpv", "mpv"),
+    ("musescore", "MuseScore"),
+    ("neovim", "Neovim"),
+    ("nodejs", "Node.js"),
+    ("obs-studio", "OBS Studio"),
+    ("obsidian", "Obsidian"),
+    ("onlyoffice-desktopeditors", "ONLYOFFICE"),
+    ("openscad", "OpenSCAD"),
+    ("prusa-slicer", "PrusaSlicer"),
+    ("qbittorrent", "qBittorrent"),
+    ("rawtherapee", "RawTherapee"),
+    ("scribus", "Scribus"),
+    ("signal-desktop", "Signal"),
+    ("slack", "Slack"),
+    ("spotify", "Spotify"),
+    ("steam", "Steam"),
+    ("sublime4", "Sublime Text"),
+    ("synfigstudio", "Synfig Studio"),
+    ("telegram-desktop", "Telegram"),
+    ("thunderbird", "Thunderbird"),
+    ("tor-browser", "Tor Browser"),
+    ("ungoogled-chromium", "ungoogled-chromium"),
+    ("vim", "Vim"),
+    ("vlc", "VLC"),
+    ("vscode", "Visual Studio Code"),
+    ("vscodium", "VSCodium"),
+    ("wireshark", "Wireshark"),
+    ("xournalpp", "Xournal++"),
+    ("zed-editor", "Zed"),
+    ("zoom-us", "Zoom"),
+    ("zotero", "Zotero"),
+];
+
+/// Doma's own programs, which a shortcut names without them being in `software.apps`.
+const OWN: &[(&str, &str)] = &[
+    ("about", "About Doma"),
+    ("files", "Files"),
+    ("history", "History"),
+    ("search", "Search"),
+    ("settings", "Settings"),
+    ("share", "Share"),
+    ("software", "Software"),
+    ("updates", "Updates"),
+];
+
+fn capital(name: &str) -> String {
+    let name = plain(name);
+    let mut letters = name.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => name,
+    }
+}
+
+/// Where a difference stands in the list. The sensitive ones follow docs/SECURITY.md, "Sensitive settings".
+mod rank {
+    pub const BUILD: u8 = 0;
+    pub const CACHE: u8 = 1;
+    pub const REMOTE: u8 = 2;
+    pub const COMMAND: u8 = 3;
+    pub const NETWORK: u8 = 4;
+    pub const USER: u8 = 5;
+    /// From here on, nothing is sensitive.
+    pub const APP: u8 = 10;
+    pub const SERVICE: u8 = 11;
+    pub const SHORTCUT: u8 = 12;
+    pub const STARTUP: u8 = 13;
+    pub const LOOK: u8 = 14;
+    pub const SYSTEM: u8 = 15;
+    pub const FOLDER: u8 = 16;
+    pub const FILE: u8 = 17;
+    pub const WIFI: u8 = 18;
+    pub const COMPUTERS: u8 = 19;
+    pub const OWNER: u8 = 20;
+}
+
+/// One difference before it is known which computers it is for.
+#[derive(Debug, Clone, PartialEq)]
+struct Said {
+    key: String,
+    /// "Blender installed", or "Wallpaper" with its value behind.
+    what: String,
+    /// What stands between `what` and the value, and the value.
+    value: Option<(&'static str, String)>,
+    rank: u8,
+}
+
+impl Said {
+    fn new(key: impl Into<String>, rank: u8, what: impl Into<String>) -> Said {
+        Said {
+            key: key.into(),
+            what: what.into(),
+            value: None,
+            rank,
+        }
+    }
+
+    /// "Wallpaper" + ": " + "harbor.jpg"
+    fn then(mut self, link: &'static str, value: impl Into<String>) -> Said {
+        self.value = Some((link, value.into()));
+        self
+    }
+
+    /// "Blender installed on desktop", "Wallpaper on thinkpad: harbor-small.jpg"
+    fn difference(self, computers: Vec<String>, name_them: bool) -> Difference {
+        let mut text = self.what;
+        let named = name_them && !computers.is_empty();
+        if named {
+            let names: Vec<String> = computers.iter().map(|name| plain(name)).collect();
+            text = format!("{text} on {}", and(&names));
+        }
+        if let Some((link, value)) = self.value {
+            // "Printing on", but not "Printing on thinkpad on".
+            let link = if named && link == " " { ": " } else { link };
+            text = format!("{text}{link}{value}");
+        }
+        Difference {
+            // What isn't a setting, such as the list of computers, needs no build.
+            activation: setting_for(&self.key).map_or(Activation::Live, |s| s.activation),
+            key: self.key,
+            text,
+            sensitive: self.rank < rank::APP,
+            computers,
+        }
+    }
+}
+
+fn on_or_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
+}
+
+fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
+    let mut said = Vec::new();
+    let out = &mut said;
+    build(old, new, out);
+    apps(old, new, titles, out);
+    services(old, new, out);
+    shortcuts(old, new, titles, out);
+    startup(old, new, titles, out);
+    looks(old, new, out);
+    system(old, new, out);
+    network(old, new, out);
+    folders(old, new, out);
+    files(old, new, out);
+    wifi(old, new, out);
+    owner(old, new, out);
+    said
+}
+
+/// Whether a Doma build is an official release, such as `1.0`. Anything else names the place of somebody's code.
+pub fn is_official_build(build: &str) -> bool {
+    let mut parts = build.split('.');
+    parts.clone().count() >= 2
+        && parts.all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
+}
+
+fn build(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    if old.build == new.build {
+        return;
+    }
+    let shown = address(&new.build);
+    out.push(if is_official_build(&new.build) {
+        Said::new("build", rank::SYSTEM, "Doma").then(" ", shown)
+    } else {
+        Said::new("build", rank::BUILD, "Doma from")
+            .then(" ", format!("{shown}, not an official release"))
+    });
+}
+
+fn apps(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
+    let (added, removed) = changed(&old.software.apps, &new.software.apps);
+    for (list, what) in [(added, "installed"), (removed, "removed")] {
+        for app in list {
+            // A catalog can hold other people's words, too.
+            let what = format!("{} {what}", plain(&titles(app)));
+            out.push(Said::new(format!("software.apps.{app}"), rank::APP, what));
+        }
+    }
+}
+
+fn services(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let names: BTreeSet<&String> = old.services.keys().chain(new.services.keys()).collect();
+    for name in names {
+        let key = format!("services.{name}");
+        // A setup from an older build doesn't name the switches that came later. They had their default.
+        let default = Schema::current()
+            .profile
+            .iter()
+            .find(|entry| entry.key == key)
+            .and_then(|entry| entry.default.as_ref()?.as_bool());
+        let switch = |setup: &Setup| setup.services.get(name).copied().or(default);
+        let now = switch(new);
+        if switch(old) == now {
+            continue;
+        }
+        // Nobody here can say what a switch from another build does. It could let someone in.
+        let lets_someone_in =
+            now == Some(true) && setting_for(&key).is_none_or(|setting| setting.sensitive);
+        let rank = if lets_someone_in {
+            rank::REMOTE
+        } else {
+            rank::SERVICE
+        };
+        let title = match name.as_str() {
+            "remote-sign-in" => "Remote sign-in".into(),
+            _ => capital(&name.replace('-', " ")),
+        };
+        out.push(match now {
+            Some(on) => Said::new(key, rank, title).then(" ", on_or_off(on)),
+            None => Said::new(key, rank, title).then(": ", "back to the default"),
+        });
+    }
+}
+
+/// `Ctrl+Super+B` as people read it: `Ctrl + Super + B`.
+fn keys(keys: &str) -> String {
+    let keys = plain(keys);
+    let (others, plus) = match keys.strip_suffix('+') {
+        Some(others) => (others, Some("+")),
+        None => (keys.as_str(), None),
+    };
+    let names = others.split('+').map(str::trim);
+    let names = names.filter(|name| !name.is_empty()).chain(plus);
+    names.collect::<Vec<_>>().join(" + ")
+}
+
+fn opens(name: &str, titles: Titles) -> String {
+    match OWN.iter().find(|(own, _)| *own == name) {
+        Some((_, title)) => (*title).into(),
+        None => plain(&titles(name)),
+    }
+}
+
+fn shortcuts(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
+    // The keys are the identity. A checked profile has them once. If not, the last one counts.
+    fn by_keys(setup: &Setup) -> BTreeMap<&str, &Shortcut> {
+        let shortcuts = setup.shortcuts.iter();
+        shortcuts.map(|s| (s.keys.as_str(), s)).collect()
+    }
+    let (old, new) = (by_keys(old), by_keys(new));
+    for (pressed, shortcut) in &new {
+        if old.get(pressed) == Some(shortcut) {
+            continue;
+        }
+        let key = format!("shortcut.{pressed}");
+        let pressed = keys(pressed);
+        // A checked profile has only one of the three. If not, a command mustn't hide behind another one.
+        let opens = shortcut.open.as_ref().map(|app| opens(app, titles));
+        out.push(match (&shortcut.run, opens, &shortcut.action) {
+            (Some(command), Some(app), _) => {
+                Said::new(key, rank::COMMAND, format!("{pressed} opens {app} and"))
+                    .then(" runs ", plain(command))
+            }
+            (Some(command), None, _) => {
+                Said::new(key, rank::COMMAND, pressed).then(" runs ", plain(command))
+            }
+            (None, Some(app), _) => {
+                Said::new(key, rank::SHORTCUT, format!("{pressed} opens {app}"))
+            }
+            (None, None, Some(action)) if action != "nothing" => {
+                Said::new(key, rank::SHORTCUT, pressed).then(": ", plain(action).replace('-', " "))
+            }
+            (None, None, _) => Said::new(key, rank::SHORTCUT, format!("{pressed} does nothing")),
+        });
+    }
+    for pressed in old.keys().filter(|pressed| !new.contains_key(*pressed)) {
+        let what = format!("{} removed", keys(pressed));
+        out.push(Said::new(
+            format!("shortcut.{pressed}"),
+            rank::SHORTCUT,
+            what,
+        ));
+    }
+}
+
+fn startup(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
+    // One entry could name both, so each half counts for itself.
+    let runs = |setup: &Setup| -> Vec<String> {
+        let entries = setup.startup.iter();
+        entries.filter_map(|s| s.run.clone()).collect()
+    };
+    let opened = |setup: &Setup| -> Vec<String> {
+        let entries = setup.startup.iter();
+        entries.filter_map(|s| s.open.clone()).collect()
+    };
+
+    let (before, now) = (runs(old), runs(new));
+    let (added, removed) = changed(&before, &now);
+    for (list, what, rank) in [
+        (added, "Runs at sign-in", rank::COMMAND),
+        (removed, "No longer runs at sign-in", rank::STARTUP),
+    ] {
+        for command in list {
+            let key = format!("startup.run.{command}");
+            out.push(Said::new(key, rank, what).then(": ", plain(command)));
+        }
+    }
+
+    let (before, now) = (opened(old), opened(new));
+    let (added, removed) = changed(&before, &now);
+    for (list, what) in [(added, "opens"), (removed, "no longer opens")] {
+        for app in list {
+            let key = format!("startup.open.{app}");
+            let what = format!("{} {what} at sign-in", opens(app, titles));
+            out.push(Said::new(key, rank::STARTUP, what));
+        }
+    }
+}
+
+fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (before, now) = (&old.appearance.wallpaper, &new.appearance.wallpaper);
+    if before != now {
+        let value = match now {
+            None => "Doma's own".into(),
+            Some(now) => wallpaper(before.as_ref(), now),
+        };
+        let said = Said::new("appearance.wallpaper", rank::LOOK, "Wallpaper");
+        out.push(said.then(": ", value));
+    }
+
+    let (before, now) = (&old.night_light, &new.night_light);
+    let mut night = |key: &str, link: &'static str, value: String| {
+        let key = format!("night-light.{key}");
+        out.push(Said::new(key, rank::LOOK, "Night light").then(link, value));
+    };
+    if before.on != now.on {
+        night("on", " ", on_or_off(now.on).into());
+    }
+    if before.warmth != now.warmth {
+        night("warmth", ": ", format!("{} K", now.warmth));
+    }
+    // Two setting_for, so two sentences. One for both would leave out the other's change.
+    if before.from != now.from {
+        night("from", " from ", plain(&now.from));
+    }
+    if before.to != now.to {
+        night("to", " until ", plain(&now.to));
+    }
+}
+
+/// `harbor.jpg`, `harbor.jpg, tiled` or just `tiled`: whatever is new about it.
+fn wallpaper(before: Option<&Wallpaper>, now: &Wallpaper) -> String {
+    let fit = match now.fit {
+        Fit::Fill => "filling the screen",
+        Fit::Fit => "fitted to the screen",
+        Fit::Stretch => "stretched",
+        Fit::Center => "centered",
+        Fit::Tile => "tiled",
+    };
+    let same_fit = before.map_or(Fit::default(), |b| b.fit) == now.fit;
+    let same_file = before.is_some_and(|b| b.file == now.file);
+    // Two pictures with one name are told apart by their folder.
+    let same_name = before.is_some_and(|b| last(&b.file) == last(&now.file));
+    let file = plain(if same_name {
+        &now.file
+    } else {
+        last(&now.file)
+    });
+    match (same_file, same_fit) {
+        (true, _) => fit.into(),
+        (false, true) => file,
+        (false, false) => format!("{file}, {fit}"),
+    }
+}
+
+fn system(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (before, now) = (&old.system, &new.system);
+    let mut add = |key: &str, what: &str, value: String| {
+        out.push(Said::new(key, rank::SYSTEM, what).then(": ", value));
+    };
+    if before.kernel != now.kernel {
+        let value = match now.kernel {
+            Kernel::Default => "default",
+            Kernel::Latest => "latest",
+        };
+        add("system.kernel", "Kernel", value.into());
+    }
+    if before.language != now.language {
+        add("system.language", "Language", language(&now.language));
+    }
+    if before.keyboard != now.keyboard {
+        add("system.keyboard", "Keyboard layout", plain(&now.keyboard));
+    }
+    if before.time_zone != now.time_zone {
+        let zone = plain(&now.time_zone).replace('_', " ");
+        add("system.time-zone", "Time zone", zone);
+    }
+}
+
+/// `de_AT.UTF-8` is German (AT). A language that isn't listed keeps its code.
+fn language(locale: &str) -> String {
+    const LANGUAGES: &[(&str, &str)] = &[
+        ("ar", "Arabic"),
+        ("bg", "Bulgarian"),
+        ("ca", "Catalan"),
+        ("cs", "Czech"),
+        ("da", "Danish"),
+        ("de", "German"),
+        ("el", "Greek"),
+        ("en", "English"),
+        ("es", "Spanish"),
+        ("et", "Estonian"),
+        ("fa", "Persian"),
+        ("fi", "Finnish"),
+        ("fr", "French"),
+        ("he", "Hebrew"),
+        ("hi", "Hindi"),
+        ("hr", "Croatian"),
+        ("hu", "Hungarian"),
+        ("id", "Indonesian"),
+        ("it", "Italian"),
+        ("ja", "Japanese"),
+        ("ko", "Korean"),
+        ("lt", "Lithuanian"),
+        ("lv", "Latvian"),
+        ("nb", "Norwegian"),
+        ("nl", "Dutch"),
+        ("pl", "Polish"),
+        ("pt", "Portuguese"),
+        ("ro", "Romanian"),
+        ("ru", "Russian"),
+        ("sk", "Slovak"),
+        ("sl", "Slovenian"),
+        ("sr", "Serbian"),
+        ("sv", "Swedish"),
+        ("th", "Thai"),
+        ("tr", "Turkish"),
+        ("uk", "Ukrainian"),
+        ("vi", "Vietnamese"),
+        ("zh", "Chinese"),
+    ];
+    let place = locale.split(['.', '@']).next().unwrap_or_default();
+    let (code, region) = place.split_once('_').unwrap_or((place, ""));
+    match LANGUAGES.iter().find(|(known, _)| *known == code) {
+        Some((_, name)) if region.is_empty() => (*name).into(),
+        Some((_, name)) => format!("{name} ({})", plain(region)),
+        None => plain(locale),
+    }
+}
+
+fn network(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    for cache in &new.nix.caches {
+        if old.nix.caches.contains(cache) {
+            continue;
+        }
+        let what = if old.nix.caches.iter().any(|c| c.url == cache.url) {
+            "New signing key for the package cache"
+        } else {
+            "Trusts the package cache"
+        };
+        let signer = cache.key.split(':').next().unwrap_or_default();
+        let value = format!("{}, signed by {}", address(&cache.url), plain(signer));
+        let key = format!("nix.caches.{}", cache.url);
+        out.push(Said::new(key, rank::CACHE, what).then(": ", value));
+    }
+    for cache in &old.nix.caches {
+        if !new.nix.caches.iter().any(|c| c.url == cache.url) {
+            let key = format!("nix.caches.{}", cache.url);
+            let said = Said::new(key, rank::SYSTEM, "No longer trusts the package cache");
+            out.push(said.then(": ", address(&cache.url)));
+        }
+    }
+
+    let (before, now) = (&old.network, &new.network);
+    let ports = |ports: &[u16]| ports.iter().copied().collect::<BTreeSet<u16>>();
+    let (before_ports, now_ports) = (ports(&before.open_ports), ports(&now.open_ports));
+    for port in now_ports.difference(&before_ports) {
+        let key = format!("network.open-ports.{port}");
+        let what = format!("Network port {port} opened");
+        out.push(Said::new(key, rank::REMOTE, what));
+    }
+    for port in before_ports.difference(&now_ports) {
+        let key = format!("network.open-ports.{port}");
+        let what = format!("Network port {port} closed");
+        out.push(Said::new(key, rank::SYSTEM, what));
+    }
+
+    if before.dns != now.dns {
+        // The order counts, so this is one setting and not a list of additions.
+        let servers: Vec<String> = now.dns.iter().map(|server| plain(server)).collect();
+        let value = if servers.is_empty() {
+            "whatever the network offers".into()
+        } else {
+            servers.join(", ")
+        };
+        out.push(Said::new("network.dns", rank::NETWORK, "DNS servers").then(": ", value));
+    }
+    if before.proxy != now.proxy {
+        let value = now.proxy.as_deref().map_or("none".into(), address);
+        out.push(Said::new("network.proxy", rank::NETWORK, "Proxy").then(": ", value));
+    }
+    let (added, removed) = changed(&before.certificates, &now.certificates);
+    for (list, what) in [
+        (added, "Trusts the certificate"),
+        (removed, "No longer trusts the certificate"),
+    ] {
+        for file in list {
+            let key = format!("network.certificates.{file}");
+            out.push(Said::new(key, rank::NETWORK, what).then(": ", plain(file)));
+        }
+    }
+}
+
+fn folders(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    // `~/Sample/` and `~/Sample` are the same rule.
+    let rules = |setup: &Setup| -> Vec<String> {
+        let folders = setup.keep.folders.iter();
+        let canonical = |folder: &String| check_folder(folder).unwrap_or_else(|_| folder.clone());
+        folders.map(canonical).collect()
+    };
+    let (before, now) = (rules(old), rules(new));
+    let (added, removed) = changed(&before, &now);
+    for folder in added {
+        let what = format!("{} is kept", place(folder));
+        out.push(Said::new(
+            format!("keep.folders.{folder}"),
+            rank::FOLDER,
+            what,
+        ));
+    }
+    for folder in removed {
+        let what = match folder_state(&now, folder) {
+            FolderState::Inherited { from } => {
+                format!("{} is kept with {}", place(folder), above(&from))
+            }
+            _ => format!("{} is no longer kept", place(folder)),
+        };
+        out.push(Said::new(
+            format!("keep.folders.{folder}"),
+            rank::FOLDER,
+            what,
+        ));
+    }
+}
+
+/// A path in the home folder, or the whole of it.
+fn place(path: &str) -> String {
+    if path == "~/" {
+        "Your whole home folder".into()
+    } else {
+        plain(path)
+    }
+}
+
+/// The folder that something is kept or included with. Files calls it by its name: "Kept with Projects".
+fn above(path: &str) -> String {
+    if path == "~/" {
+        "your home folder".into()
+    } else {
+        plain(last(path))
+    }
+}
+
+/// Where the content of a file goes, whichever entry says so.
+#[derive(Clone, Copy, PartialEq)]
+enum Repo {
+    Out,
+    Readable,
+    Encrypted,
+}
+
+fn in_repo(rule: Option<FileRule>) -> Repo {
+    match rule {
+        Some(rule) if rule.include && rule.encrypted => Repo::Encrypted,
+        Some(rule) if rule.include => Repo::Readable,
+        _ => Repo::Out,
+    }
+}
+
+fn files(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let paths: BTreeSet<&String> = old.files.keys().chain(new.files.keys()).collect();
+    for path in paths {
+        let own = new.files.get(path);
+        if old.files.get(path) == own {
+            continue;
+        }
+        let rule = |setup: &Setup| match setup.files.get(path) {
+            Some(rule) => Some((path.clone(), *rule)),
+            None => file_rule(&setup.files, path),
+        };
+        let before = in_repo(rule(old).map(|(_, rule)| rule));
+        let now = rule(new);
+        // An entry that went away leaves the file to the folder above it, if that one is listed.
+        let with = match &now {
+            Some((entry, _)) if entry != path => format!(" with {}", above(entry)),
+            _ => String::new(),
+        };
+        let shown = place(path);
+        let key = format!("files.{path}");
+        out.push(match in_repo(now.map(|(_, rule)| rule)) {
+            Repo::Encrypted => Said::new(key, rank::FILE, format!("{shown} is in the repo{with}"))
+                .then(", ", "encrypted"),
+            // From now on, others can read it. That is more than "is in the repo".
+            Repo::Readable if before == Repo::Encrypted => {
+                let what = format!("{shown} is no longer encrypted in the repo");
+                Said::new(key, rank::FILE, what)
+            }
+            Repo::Readable => Said::new(key, rank::FILE, format!("{shown} is in the repo{with}")),
+            Repo::Out if own.is_some() => {
+                Said::new(key, rank::FILE, format!("{shown} is left out of the repo"))
+            }
+            Repo::Out => Said::new(key, rank::FILE, format!("{shown} is no longer in the repo")),
+        });
+    }
+}
+
+fn wifi(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    fn by_name(setup: &Setup) -> BTreeMap<&str, Option<&str>> {
+        let networks = setup.wifi.iter();
+        networks
+            .map(|w| (w.name.as_str(), w.password.as_deref()))
+            .collect()
+    }
+    let (old, new) = (by_name(old), by_name(new));
+    let names: BTreeSet<&str> = old.keys().chain(new.keys()).copied().collect();
+    for name in names {
+        let shown = plain(name);
+        let what = match (old.get(name), new.get(name)) {
+            (before, now) if before == now => continue,
+            (None, _) => format!("Wi-Fi network {shown} added"),
+            (_, None) => format!("Wi-Fi network {shown} removed"),
+            (Some(None), _) => format!("The Wi-Fi password for {shown} is in the repo, encrypted"),
+            (_, Some(None)) => format!("The Wi-Fi password for {shown} is no longer in the repo"),
+            _ => format!("The Wi-Fi password for {shown} changed"),
+        };
+        out.push(Said::new(format!("wifi.{name}"), rank::WIFI, what));
+    }
+}
+
+/// What never leaves the owner's computers, and what only they care about.
+fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let account = |setup: &Setup| match setup.account.clone() {
+        Some(account) => (Some(account.name), account.full_name),
+        None => (None, None),
+    };
+    let ((before_name, before_full), (name, full)) = (account(old), account(new));
+    if before_name != name {
+        let value = name
+            .as_deref()
+            .map_or("chosen on each computer".into(), plain);
+        out.push(Said::new("account.name", rank::USER, "Account name").then(": ", value));
+    }
+    if before_full != full {
+        let value = full.as_deref().map_or("none".into(), plain);
+        out.push(Said::new("account.full-name", rank::OWNER, "Your name").then(": ", value));
+    }
+
+    if old.schema != new.schema {
+        let said = Said::new("schema", rank::OWNER, "Format of the profile");
+        out.push(said.then(": ", new.schema.to_string()));
+    }
+    if old.name != new.name {
+        let said = Said::new("name", rank::OWNER, "Name of the profile");
+        out.push(said.then(": ", plain(&new.name)));
+    }
+    let (before, now) = (&old.storage, &new.storage);
+    if before.versions_days != now.versions_days {
+        let what = format!("Earlier versions stay for {}", days(now.versions_days));
+        out.push(Said::new("storage.versions-days", rank::OWNER, what));
+    }
+    if before.cleared_days != now.cleared_days {
+        let what = format!("Cleared files stay for {}", days(now.cleared_days));
+        out.push(Said::new("storage.cleared-days", rank::OWNER, what));
+    }
+    for (key, what, before, now) in [
+        (
+            "git.private",
+            "Private repository",
+            &old.git.private,
+            &new.git.private,
+        ),
+        (
+            "git.public",
+            "Public repository",
+            &old.git.public,
+            &new.git.public,
+        ),
+    ] {
+        if before != now {
+            let value = now.as_deref().map_or("none".into(), address);
+            out.push(Said::new(key, rank::OWNER, what).then(": ", value));
+        }
+    }
+    if old.changes.automatic != new.changes.automatic {
+        let said = Said::new(
+            "changes.automatic",
+            rank::OWNER,
+            "Get changes without a click",
+        );
+        out.push(said.then(": ", on_or_off(new.changes.automatic)));
+    }
+}
+
+/// What is in one list and not in the other: added and removed. The order and repetitions don't count.
+fn changed<'a>(old: &'a [String], new: &'a [String]) -> (Vec<&'a String>, Vec<&'a String>) {
+    fn only<'a>(these: &'a [String], those: &[String]) -> Vec<&'a String> {
+        let mut seen: HashSet<&String> = those.iter().collect();
+        these.iter().filter(|item| seen.insert(item)).collect()
+    }
+    (only(new, old), only(old, new))
+}
+
+fn last(path: &str) -> &str {
+    path.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+}
+
+fn days(days: u32) -> String {
+    if days == 1 {
+        "1 day".into()
+    } else {
+        format!("{days} days")
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`
+fn and(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// An address without the sign-in it may contain. `https://doma.org@evil.example` leads to `evil.example`, and that is
+/// what has to stand out. `git@example.org:doma.git` stays as it is, since everyone's SSH address starts like that.
+fn address(address: &str) -> String {
+    let shown = plain(address);
+    let Some((scheme, rest)) = shown.split_once("://") else {
+        return shown;
+    };
+    let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
+    match rest[..end].rfind('@') {
+        Some(at) if &rest[..at] != "git" => format!("{scheme}://…@{}", &rest[at + 1..]),
+        _ => shown,
+    }
+}
+
+/// Text from a profile, with nothing invisible in it. Line breaks could fake another entry in a review, and characters
+/// that change the writing direction could make a command look like a different one.
+pub(crate) fn plain(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\n' => shown.push_str("\\n"),
+            '\r' => shown.push_str("\\r"),
+            '\t' => shown.push_str("\\t"),
+            c if c.is_control() || is_invisible(c) => {
+                shown.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
+            }
+            c => shown.push(c),
+        }
+    }
+    shown
+}
+
+fn is_invisible(c: char) -> bool {
+    matches!(u32::from(c),
+        0xad | 0x34f | 0x61c | 0x115f..=0x1160 | 0x17b4..=0x17b5 | 0x180b..=0x180f | 0x200b..=0x200f | 0x2028..=0x202e
+        | 0x2060..=0x206f | 0x2800 | 0x3164 | 0xfeff | 0xffa0 | 0xfff0..=0xfffb | 0xe0000..=0xe0fff)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_catalog_is_sorted() {
+        assert!(
+            APPS.is_sorted_by(|a, b| a.0 < b.0),
+            "the binary search needs this"
+        );
+    }
+
+    #[test]
+    fn titles() {
+        for (app, title) in [
+            ("blender", "Blender"),
+            ("obs-studio", "OBS Studio"),
+            ("kdePackages.kdenlive", "Kdenlive"),
+            ("kdePackages.kate", "Kate"),
+            ("image-roll", "Image-roll"),
+            ("éditeur", "Éditeur"),
+            ("", ""),
+            ("a\nb", "A\\nb"),
+        ] {
+            assert_eq!(app_title(app), title, "{app:?}");
+        }
+    }
+
+    #[test]
+    fn keys_are_spaced() {
+        for (pressed, shown) in [
+            ("Super+B", "Super + B"),
+            ("Ctrl+Alt+Shift+Super+F1", "Ctrl + Alt + Shift + Super + F1"),
+            ("Ctrl++", "Ctrl + +"),
+            ("+", "+"),
+            ("F5", "F5"),
+        ] {
+            assert_eq!(keys(pressed), shown);
+        }
+    }
+
+    #[test]
+    fn addresses_show_where_they_lead() {
+        for (given, shown) in [
+            ("1.0", "1.0"),
+            ("https://example.org/amber", "https://example.org/amber"),
+            (
+                "https://amber:hunter2@example.org/x",
+                "https://…@example.org/x",
+            ),
+            ("https://doma.org@evil.example", "https://…@evil.example"),
+            (
+                "https://evil.example/@doma.org",
+                "https://evil.example/@doma.org",
+            ),
+            ("https://a@b@evil.example/", "https://…@evil.example/"),
+            (
+                "git@example.org:amber/doma.git",
+                "git@example.org:amber/doma.git",
+            ),
+            (
+                "ssh://git@example.org/doma.git",
+                "ssh://git@example.org/doma.git",
+            ),
+        ] {
+            assert_eq!(address(given), shown);
+        }
+    }
+
+    #[test]
+    fn languages() {
+        for (locale, shown) in [
+            ("en_US.UTF-8", "English (US)"),
+            ("de_AT.UTF-8@euro", "German (AT)"),
+            ("uk", "Ukrainian"),
+            ("tlh_XX.UTF-8", "tlh_XX.UTF-8"),
+        ] {
+            assert_eq!(language(locale), shown);
+        }
+    }
+
+    #[test]
+    fn only_numbers_are_releases() {
+        for release in ["1.0", "1.12.3", "26.11"] {
+            assert!(is_official_build(release), "{release}");
+        }
+        for fork in [
+            "",
+            "1",
+            ".",
+            "1.",
+            "1.0-amber",
+            "1.0 ",
+            "https://example.org/doma",
+            "./doma",
+            "1.0/../x",
+            "１.０",
+        ] {
+            assert!(!is_official_build(fork), "{fork}");
+        }
+    }
+
+    #[test]
+    fn nothing_invisible_is_left() {
+        assert_eq!(plain("Grüße, 你好 🎬"), "Grüße, 你好 🎬");
+        assert_eq!(plain("a\nb\tc\u{1b}[2J"), "a\\nb\\tc\\u{1b}[2J");
+        assert_eq!(
+            plain("a\u{202e}b\u{200b}c\u{2028}d"),
+            "a\\u{202e}b\\u{200b}c\\u{2028}d"
+        );
+        assert_eq!(plain("\u{e0041}"), "\\u{e0041}");
+    }
+}
