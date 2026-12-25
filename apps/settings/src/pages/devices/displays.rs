@@ -3,6 +3,8 @@
 //! Every new layout is on trial first. The compositor shows it at once, counts down and goes back by itself, even if Settings
 //! has crashed by then. The page only says so, and writes the layout to the profile after the owner has seen it and said yes.
 
+use std::cell::Cell;
+
 use doma_profile::{Change, Computers, Display, NightLight};
 use serde::{Deserialize, Serialize};
 
@@ -211,8 +213,8 @@ struct Trial {
 pub struct Displays {
     known: Known<Seen>,
     picked: Option<String>,
-    /// How much room there is on the page for the picture of the desk.
-    plane: (f64, f64),
+    /// How large the picture of the desk is on the page. Only the view knows, and only while it is made.
+    plane: Cell<(f64, f64)>,
     drag: Option<Drag>,
     /// The layout that was asked for and that the compositor hasn't shown yet.
     wanted: Option<(Ticket, Vec<Display>)>,
@@ -230,7 +232,7 @@ impl Displays {
         Displays {
             known: Known::NotYet,
             picked: saved.selected,
-            plane: (464.0, 205.0),
+            plane: Cell::new((464.0, 205.0)),
             drag: None,
             wanted: None,
             trial: None,
@@ -269,8 +271,8 @@ impl Displays {
     }
 
     /// The view says how large the picture of the desk is.
-    pub fn set_plane(&mut self, width: f64, height: f64) {
-        self.plane = (width, height);
+    pub fn set_plane(&self, width: f64, height: f64) {
+        self.plane.set((width, height));
     }
 
     pub fn select(&mut self, screen: usize) {
@@ -287,7 +289,7 @@ impl Displays {
             return;
         }
         let rects = pictured(&now);
-        let fit = Fit::new(&rects, self.plane.0, self.plane.1);
+        let fit = Fit::new(&rects, self.plane.get().0, self.plane.get().1);
         let (left, top, ..) = fit.on_page(&rects[screen]);
         self.drag = Some(Drag {
             screen,
@@ -595,7 +597,7 @@ impl Displays {
         let drag = self.drag.as_ref().filter(|drag| drag.moved);
         let fit = match drag {
             Some(drag) => drag.fit,
-            None => Fit::new(&rects, self.plane.0, self.plane.1),
+            None => Fit::new(&rects, self.plane.get().0, self.plane.get().1),
         };
         let selected = self.selected();
         let mut pictures = Vec::with_capacity(now.len());
@@ -752,8 +754,8 @@ impl Displays {
             at.min(room - f64::from(length) - EDGE).max(EDGE)
         };
         (
-            inside(drag.from.0 + drag.by.0, width, self.plane.0),
-            inside(drag.from.1 + drag.by.1, height, self.plane.1),
+            inside(drag.from.0 + drag.by.0, width, self.plane.get().0),
+            inside(drag.from.1 + drag.by.1, height, self.plane.get().1),
         )
     }
 

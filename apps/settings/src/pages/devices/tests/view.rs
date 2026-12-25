@@ -419,3 +419,30 @@ fn night_light_is_chosen() {
         service.file("doma.toml").contains("warmth = 2700")
     });
 }
+
+#[test]
+fn the_screens_stay_in_the_middle_of_windows_of_every_size() {
+    let mut settings = Settings::open("displays");
+    settings.until("the screens", "settings.displays.screen.2", |_| true);
+    for (width, height) in [(560.0, 420.0), (630.0, 476.0), (1200.0, 800.0)] {
+        settings.app.resize("main", width, height);
+        settings.app.wait();
+        let bounds = |id: &str| settings.app.node(id).bounds;
+        let plane = bounds("settings.displays.plane");
+        let (first, second) = (
+            bounds("settings.displays.screen.1"),
+            bounds("settings.displays.screen.2"),
+        );
+        let left = first.x - plane.x;
+        let right = plane.x + plane.width - (second.x + second.width);
+        assert!(
+            (left - right).abs() <= 3.0,
+            "{left} and {right}, {width} wide"
+        );
+        let night = bounds("settings.night-light.box");
+        assert!(night.y + night.height < f64::from(height), "{height} high");
+    }
+    settings.picture("displays-6-large");
+    settings.app.resize("main", 560.0, 420.0);
+    settings.picture("displays-7-small");
+}

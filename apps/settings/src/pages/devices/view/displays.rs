@@ -17,9 +17,16 @@ use crate::view::parts::warning;
 /// The key of the window **New display layout**.
 pub const LAYOUT: &str = "displays.layout";
 
+/// What the settings below the picture of the desk take, with the last sentence on two lines.
+const BELOW: f32 = 232.0;
+/// The picture is never smaller than this.
+const LEAST_PLANE: f32 = 120.0;
+
 pub(crate) fn view(page: &DisplaysPage, cx: &ViewCx) -> View {
     let model = &page.model;
     let sizes = &cx.look().size.settings;
+    let plane = plane(cx);
+    model.set_plane(f64::from(plane.0), f64::from(plane.1));
     let screens = match model.words() {
         Some((text, again)) => {
             let again = again.then_some(displays::AGAIN);
@@ -50,7 +57,7 @@ pub(crate) fn view(page: &DisplaysPage, cx: &ViewCx) -> View {
         row(line).gap(sizes.gap)
     });
     let content = [
-        Some(screens.height(sizes.desk_plan).rigid()),
+        Some(screens.height(plane.1).rigid()),
         trouble,
         model.details().map(box_of),
         Some(night(model)),
@@ -62,6 +69,17 @@ pub(crate) fn view(page: &DisplaysPage, cx: &ViewCx) -> View {
         ),
     ];
     column(content.into_iter().flatten())
+}
+
+/// How large the picture of the desk is. It fills the page, and gives way where the rest needs the room.
+fn plane(cx: &ViewCx) -> (f32, f32) {
+    let sizes = &cx.look().size.settings;
+    let window = cx.window_size();
+    let beside = sizes.pages_margin + sizes.pages + 2.0 * sizes.padding[1] + 1.0;
+    (
+        (window.0 - beside).max(LEAST_PLANE),
+        (window.1 - BELOW).clamp(LEAST_PLANE, sizes.desk_plan),
+    )
 }
 
 fn screen(page: &DisplaysPage, screen: &Picture, cx: &ViewCx) -> View {
