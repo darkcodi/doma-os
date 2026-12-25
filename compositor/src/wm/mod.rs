@@ -700,7 +700,7 @@ impl Wm {
             },
             None => Spot {
                 display: to.name.clone(),
-                offset: content.origin().minus(from.area().origin()),
+                offset: content.origin().minus(from.area().origin()).limited(),
                 size: content.size(),
                 area: from.size(),
             },
