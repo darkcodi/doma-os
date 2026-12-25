@@ -1,0 +1,75 @@
+# docs/INSTALLER.md, step 1: a failed check leaves the computer as it was.
+schema = 1
+title = "A computer with Secure Boot is told what to change, and nothing goes on"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["installer", "secure-boot"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "installer.notice.show" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "type"
+text = "Ana Lindqvist"
+target = { id = "installer.account.full-name" }
+
+[[step]]
+do = "type"
+text = "ship ahoy"
+target = { id = "installer.account.password" }
+
+[[step]]
+do = "type"
+text = "ship ahoy"
+target = { id = "installer.account.repeat" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.hardware.secure-boot" }
+until = { value = "stops" }
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { id = "installer.next" }
+until = { disabled = true }
+
+[[expect]]
+do = "check"
+target = { id = "installer.status" }
+until = { value = "untouched" }

@@ -1,0 +1,147 @@
+# docs/SHARING.md, "Moving to a new computer": the files are opened first, because the profile is among them.
+schema = 1
+title = "The new laptop takes the place of an old computer, with its files and its setup"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["installer", "moving"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "installer.files.passphrase" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "lighthouse keeper paints blue"
+target = { id = "installer.files.passphrase" }
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "installer.files.state" }
+until = { value = "ready" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "click"
+target = { id = "installer.computer.known.desktop" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "check"
+target = { id = "installer.account.login" }
+until = { value = "ana" }
+
+[[step]]
+do = "type"
+text = "ship ahoy"
+target = { id = "installer.account.password" }
+
+[[step]]
+do = "type"
+text = "ship ahoy"
+target = { id = "installer.account.repeat" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "click"
+target = { id = "installer.disk.1" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "type"
+text = "correct horse battery staple"
+target = { id = "installer.confirm.passphrase" }
+
+[[step]]
+do = "type"
+text = "correct horse battery staple"
+target = { id = "installer.confirm.repeat" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.confirm.install" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.confirm.install" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.question.yes" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.question.yes" }
+
+[[expect]]
+do = "wait"
+target = { id = "installer.code" }
+until = { value = "4821 0937 5566" }
+timeout-ms = 60000

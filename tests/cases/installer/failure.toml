@@ -1,0 +1,145 @@
+# docs/ARCHITECTURE.md, "When something fails": the window says what became of the disk.
+schema = 1
+title = "An installation that breaks off says that the disk is erased, and offers another one"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["installer", "broken"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "type"
+text = "Ana Lindqvist"
+target = { id = "installer.account.full-name" }
+
+[[step]]
+do = "type"
+text = "ship ahoy"
+target = { id = "installer.account.password" }
+
+[[step]]
+do = "type"
+text = "ship ahoy"
+target = { id = "installer.account.repeat" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "click"
+target = { id = "installer.disk.1" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "click"
+target = { id = "installer.confirm.encrypt" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.confirm.install" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.confirm.install" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.question.yes" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.question.yes" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.progress" }
+until = { value = "failed" }
+timeout-ms = 60000
+
+[[step]]
+do = "check"
+target = { id = "installer.status" }
+until = { value = "changed" }
+
+[[step]]
+do = "click"
+target = { id = "installer.details.show" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.details" }
+timeout-ms = 5000
+
+[[step]]
+do = "click"
+target = { id = "installer.other-disk" }
+
+[[expect]]
+do = "wait"
+target = { id = "installer.disk.list" }
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { id = "installer.next" }
+until = { disabled = true }
