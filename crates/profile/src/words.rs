@@ -4,8 +4,8 @@
 //! comes out of one is made visible first: a name or command can't hide a part of itself or pretend to be another line.
 
 use crate::{
-    Activation, Difference, FileRule, Fit, FolderState, Kernel, Problems, Profile, Schema, Setup,
-    Shortcut, Wallpaper, check_folder, file_rule, folder_state, setting_for,
+    Activation, Difference, FileRule, Fit, FolderState, Format, Kernel, Problems, Profile, Schema,
+    Setup, Shortcut, Wallpaper, check_folder, file_rule, folder_state, setting_for,
 };
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -341,11 +341,10 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     said
 }
 
-/// Whether a Doma build is an official release, such as `1.0`. Anything else names the place of somebody's code.
+/// Whether a Doma build is an official release, such as `1.0` or `1.1-rc1`. Anything else names the place of somebody's
+/// code. The schema says what a release looks like, so that the two never disagree.
 pub fn is_official_build(build: &str) -> bool {
-    let mut parts = build.split('.');
-    parts.clone().count() >= 2
-        && parts.all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
+    Format::Build.check(build).is_ok() && !build.contains([':', '/'])
 }
 
 fn build(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
@@ -1047,8 +1046,8 @@ mod tests {
     }
 
     #[test]
-    fn only_numbers_are_releases() {
-        for release in ["1.0", "1.12.3", "26.11"] {
+    fn what_the_schema_takes_for_a_release_is_one() {
+        for release in ["1.0", "1.12.3", "26.11", "1.0-rc1", "1.1-beta.2"] {
             assert!(is_official_build(release), "{release}");
         }
         for fork in [
@@ -1056,9 +1055,12 @@ mod tests {
             "1",
             ".",
             "1.",
-            "1.0-amber",
+            "1.0-",
+            "1.2.3.4",
+            "a folder on this computer",
             "1.0 ",
             "https://example.org/doma",
+            "ssh://git@example.org/1.0",
             "./doma",
             "1.0/../x",
             "１.０",

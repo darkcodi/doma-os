@@ -1353,6 +1353,20 @@ mod sensitive_settings {
     }
 
     #[test]
+    fn a_release_is_no_strangers_code() {
+        let build = |build: &str| {
+            toml(&format!(
+                "schema = 1\nname = \"Animation studio\"\nbuild = \"{build}\""
+            ))
+        };
+        let candidate = only(&setup(), &build("1.1-rc1"));
+        assert_eq!(candidate.text, "Doma 1.1-rc1");
+        assert!(!candidate.sensitive);
+        let fork = only(&setup(), &build("ssh://git@example.org/doma#1.1"));
+        assert!(fork.sensitive);
+    }
+
+    #[test]
     fn letting_others_in_is_sensitive_and_shutting_them_out_is_not() {
         let on = with("[services]\nremote-sign-in = true");
         let off = with("[services]\nremote-sign-in = false");
