@@ -45,8 +45,9 @@
 //! `state.elements(renderer, &View::of(output))` returns, and call `state.tick(…)` when it is on the screen. Turn events into
 //! [`Input`](seat::Input) and give them to `state.input(…)`. [`backend::headless`] is the example.
 //!
-//! **2. `doma screen`:** [`screen`]. Serve `screen.sock`. Act with `state.input(…)`, look with `state.picture(…)`,
-//! `state.under(…)` and `state.windows.wm.windows()`, and wait for a [`Notice`](notice::Notice) instead of asking again.
+//! **2. `doma screen`:** [`screen`] is written. It acts with `state.input(…)`, looks with `state.picture(…)`, `state.under(…)`
+//! and `state.windows.wm`, and runs at the end of every turn. Whatever a program has to say about itself comes in over
+//! [`desktop`]. The talking on `screen.sock` is done by [`doma_screens::Server`].
 //!
 //! **3. The parts of the desktop:** [`desktop`] is written. Layers, the lock, `desktop.sock` and the windows that are saved for the
 //! next compositor are in there. Only the lock screen opens a covered session, and only through `desktop/lock.rs`. A line that

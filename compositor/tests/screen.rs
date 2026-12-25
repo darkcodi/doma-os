@@ -1254,8 +1254,8 @@ struct Watcher {
 }
 
 impl Watcher {
-    fn connect(screen: &Screen) -> Watcher {
-        let stream = UnixStream::connect(screen.path("doma/watch.sock")).expect("watch.sock");
+    fn connect(socket: &Path) -> Watcher {
+        let stream = UnixStream::connect(socket).expect("watch.sock");
         stream.set_nonblocking(true).unwrap();
         Watcher {
             stream,
@@ -1327,7 +1327,7 @@ fn somebody_watches_live() {
     let mut agent = screen.agent();
     let window = windows(&mut agent).remove(0).bounds;
     let spot = (window.x + 50.0, window.y + 50.0);
-    let mut watcher = Watcher::connect(&screen);
+    let mut watcher = Watcher::connect(&screen.path("doma/watch.sock"));
     assert_eq!(watcher.until("welcome")["version"], 1);
     let display = watcher.until("display");
     assert_eq!(
@@ -1354,6 +1354,52 @@ fn somebody_watches_live() {
 
     screen.owner().ok(json!({"do": "take-over"}));
     assert_eq!(watcher.until("state")["taken"], true);
+}
+
+/// As `doma screen create` makes it: in a sandbox, without a session manager.
+#[test]
+fn a_screen_of_the_doma_command() {
+    use doma_screens::{Compositor, Create, Fixture, SandboxMode, Screens};
+    // Paths of sockets have to be short.
+    let folder = tempfile::Builder::new()
+        .prefix("dc-")
+        .rand_bytes(4)
+        .tempdir()
+        .unwrap();
+    let screens = Screens::at(folder.path().join("r"), folder.path().join("s"));
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+    let compositor = Compositor {
+        command: vec![env!("CARGO_BIN_EXE_doma-compositor").into()],
+        owner_socket: true,
+        session: false,
+    };
+    let fixture = Fixture::named(&fixtures, "temporary-home").unwrap();
+    let mut wanted = Create::new("files-test", fixture, compositor);
+    let app = std::env::current_exe().unwrap();
+    wanted.programs.push(app.parent().unwrap().to_owned());
+    wanted.sandbox = SandboxMode::Required;
+    wanted.environment.insert(ON_A_SCREEN.into(), "1".into());
+    let screen = screens.create(&wanted).unwrap();
+
+    let mut agent = screen.client().unwrap();
+    agent.ok(json!({"do": "run", "command": [app, "--exact", "an_app_like_files", "--nocapture"], "wait-ready": true}));
+    agent.click(json!({"id": "files.new"}));
+    assert_eq!(agent.value("files.count"), "1");
+    agent.ok(json!({"do": "capture", "out": folder.path().join("screen.png")}));
+    screen.owner().unwrap().ok(json!({"do": "take-over"}));
+    assert_eq!(
+        agent.fails(json!({"do": "press", "keys": "Return"})).code,
+        "refused"
+    );
+    let mut watcher = Watcher::connect(
+        &screen
+            .info
+            .wayland_display
+            .with_file_name("doma/watch.sock"),
+    );
+    assert_eq!(watcher.until("state")["taken"], true);
+    watcher.until("picture");
+    screens.destroy("files-test").unwrap();
 }
 
 /// Somebody could be sitting in front of a session in a window or on a display.

@@ -89,6 +89,13 @@ impl Arguments {
             number.map(take).transpose()
         };
         let or_off = |socket: Option<OwnedFd>| socket.map_or(Listen::Off, Listen::Given);
+        // A virtual screen has a runtime folder of its own. Without a session manager, nobody else makes these two there, and
+        // Doma's apps need them.
+        let alone = self.backend == Mode::Headless && self.screen_fd.is_some();
+        let or_own = |socket: Option<OwnedFd>| match socket {
+            None if alone => Listen::Free,
+            socket => or_off(socket),
+        };
         let wayland = match (given(self.wayland_fd)?, self.wayland) {
             (Some(socket), _) => Listen::Given(socket),
             (None, Some(name)) => Listen::At(name),
@@ -104,8 +111,8 @@ impl Arguments {
             renderer: self.renderer,
             displays,
             wayland,
-            shell: or_off(given(self.shell_fd)?),
-            desktop: or_off(given(self.desktop_fd)?),
+            shell: or_own(given(self.shell_fd)?),
+            desktop: or_own(given(self.desktop_fd)?),
             screen: or_off(given(self.screen_fd)?),
             screen_owner: or_off(given(self.screen_owner_fd)?),
             // Beside the others, at doma/watch.sock. Without them it isn't opened.
