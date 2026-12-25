@@ -557,3 +557,15 @@ fn a_session_that_ends_before_it_is_ready_says_why() {
     assert!(error.contains(words), "{error}");
     place.is_empty();
 }
+
+#[test]
+fn a_session_without_room_for_its_sockets_is_refused() {
+    let place = Place::new();
+    let deep = place.folder.path().join("x".repeat(60));
+    let screens = doma_screens::Screens::at(place.folder.path().join("r"), deep);
+    let mut create = place.create("session", "temporary-home");
+    create.compositor.session = true;
+    let error = screens.create(&create).unwrap_err().to_string();
+    assert!(error.contains("a socket can have 107"), "{error}");
+    place.is_empty();
+}

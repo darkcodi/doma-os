@@ -255,6 +255,8 @@ impl Screens {
         let mut places = Places::of(self, &wanted.name);
         if wanted.compositor.session {
             places.for_a_session();
+            // The longest name that a session gives to one of its sockets.
+            fits(&places.run.join("doma/wayland-direct"))?;
         }
         self.claim(&places)?;
         // From here on, everything there is goes away again unless we get to the end.
@@ -819,7 +821,8 @@ fn check_name(name: &str) -> Result<()> {
     )))
 }
 
-fn listen(path: &Path) -> Result<UnixListener> {
+/// A socket with a path that is too long can't be made, and few programs say why.
+fn fits(path: &Path) -> Result<()> {
     let length = path.as_os_str().len();
     if length > LONGEST_SOCKET {
         return Err(Error::refused(format!(
@@ -827,6 +830,11 @@ fn listen(path: &Path) -> Result<UnixListener> {
             path.display()
         )));
     }
+    Ok(())
+}
+
+fn listen(path: &Path) -> Result<UnixListener> {
+    fits(path)?;
     let socket = UnixListener::bind(path).map_err(Error::writing(path))?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(Error::writing(path))?;
     Ok(socket)
