@@ -23,6 +23,13 @@ const SEEN_AS: &str = "/run/doma-evaluate";
 const CACHE: &str = "doma-evaluate";
 
 /// How to run Nix.
+///
+/// A program in a session, such as the profile service, uses the user's own service manager:
+///
+/// ```
+/// use doma_activation_helper::{nix::Nix, places::{Places, Units}};
+/// let nix = Nix::new(Places { units: Units::User, ..Places::default() });
+/// ```
 #[derive(Debug, Clone)]
 pub struct Nix {
     pub places: Places,

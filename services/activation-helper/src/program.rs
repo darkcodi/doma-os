@@ -135,9 +135,8 @@ impl Job {
             if places.units == Units::User {
                 command.arg("--user");
             }
-            if piped {
-                command.arg("--pipe");
-            }
+            // Only someone who reads along needs to know how the unit ended.
+            command.arg(if piped { "--pipe" } else { "--quiet" });
             command.arg(format!("--unit={unit}"));
             for limit in &self.limits {
                 command.arg(format!("--property={limit}"));
@@ -332,7 +331,8 @@ mod tests {
                 "true"
             ]
         );
-        assert!(!command_line(&job("true"), &places, false).contains(&"--pipe".to_owned()));
+        let detached = command_line(&job("true"), &places, false);
+        assert!(!detached.contains(&"--pipe".to_owned()));
     }
 
     #[tokio::test]
