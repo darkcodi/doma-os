@@ -75,14 +75,15 @@ pub enum Act {
     Up,
     Back,
     Forward,
-    /// Rows of [`Chooser::rows`].
+    /// These rows are selected now.
     Select(Vec<usize>),
     Open(usize),
     Name(String),
     /// A filter by its place, or all files.
     Filter(Option<usize>),
     Hidden(bool),
-    Sort(Sort),
+    /// By this, and whether the other way round.
+    Sort(Sort, bool),
     Choice {
         id: String,
         value: String,
@@ -109,13 +110,15 @@ pub enum Sort {
     Name,
 }
 
-/// A line of the list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Line {
-    /// Its place in the folder.
-    Item(usize),
-    /// The edge between what stays and what goes. `true` if everything in the folder goes.
-    Ledge(bool),
+/// How many files stand on which ground, from the top of the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Zones {
+    /// They survive a reboot, or nobody knows.
+    pub kept: usize,
+    /// They go. `None` if nothing in this folder does, and then there is no edge.
+    pub temporary: Option<usize>,
+    /// The profile has a say here, so the ground means something.
+    pub known: bool,
 }
 
 /// One file or folder as it is shown, in the same words as in Files.
@@ -174,7 +177,9 @@ pub struct Chooser {
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
     entries: Vec<Entry>,
-    lines: Vec<Line>,
+    /// Places in `entries`, in the order they are shown.
+    order: Vec<usize>,
+    zones: Zones,
     reading: Reading,
     rules: Option<Rules>,
     in_folder: InFolder,
@@ -276,7 +281,8 @@ impl Chooser {
             back: vec![],
             forward: vec![],
             entries: vec![],
-            lines: vec![],
+            order: vec![],
+            zones: Zones::default(),
             reading: Reading::Waiting,
             rules: None,
             places: vec![],
@@ -357,7 +363,10 @@ impl Chooser {
                     let folder = self.folder.join(&entry.name);
                     self.go(folder, out);
                 } else {
-                    self.select(&[row]);
+                    // Return opens everything that is selected, not only the row where the keyboard is.
+                    if !self.selected_rows().contains(&row) {
+                        self.select(&[row]);
+                    }
                     self.accept(out);
                 }
             }
@@ -373,11 +382,10 @@ impl Chooser {
             Act::Hidden(hidden) => {
                 self.hidden = hidden;
                 self.arrange();
-                self.count(out);
+                self.count_inside(out);
             }
-            Act::Sort(sort) => {
-                self.backwards = self.sort == sort && !self.backwards;
-                self.sort = sort;
+            Act::Sort(sort, backwards) => {
+                (self.sort, self.backwards) = (sort, backwards);
                 self.arrange();
             }
             Act::Choice { id, value } => self.choices.set(&id, &value),
@@ -527,7 +535,7 @@ impl Chooser {
                     self.selected = BTreeSet::from([name]);
                 }
                 self.arrange();
-                self.count(out);
+                self.count_inside(out);
                 if std::mem::take(&mut self.again) {
                     let folder = self.folder.clone();
                     self.contents = Some(self.ask(out, Ask::Read(folder)));
@@ -549,7 +557,7 @@ impl Chooser {
                     return;
                 }
                 self.entries.clear();
-                self.lines.clear();
+                self.order.clear();
                 self.selected.clear();
                 self.reading = Reading::Failed;
                 self.notice = Some(format!("{name} can't be opened: {}.", why.words()));
@@ -581,7 +589,8 @@ impl Chooser {
         self.folder = folder.clone();
         self.entries.clear();
         self.selected.clear();
-        self.lines.clear();
+        self.order.clear();
+        self.zones = Zones::default();
         self.again = false;
         self.notice = None;
         self.reading = Reading::Waiting;
@@ -603,7 +612,7 @@ impl Chooser {
         ticket
     }
 
-    fn count(&mut self, out: &mut Vec<Do>) {
+    fn count_inside(&mut self, out: &mut Vec<Do>) {
         if let Some(ticket) = self.counts.take() {
             out.push(Do::Stop(ticket));
         }
@@ -665,29 +674,24 @@ impl Chooser {
         let (goes, stays): (Vec<usize>, Vec<usize>) = order
             .into_iter()
             .partition(|at| states[*at].0.is_temporary());
-        self.lines = stays.iter().map(|at| Line::Item(*at)).collect();
-        if self.in_folder.most().is_temporary() || !goes.is_empty() {
-            self.lines.push(Line::Ledge(
-                stays.is_empty() && !self.home.is_home(&self.folder),
-            ));
-            self.lines.extend(goes.into_iter().map(Line::Item));
-        }
+        let edge = self.in_folder.most().is_temporary() || !goes.is_empty();
+        self.zones = Zones {
+            kept: stays.len(),
+            temporary: edge.then_some(goes.len()),
+            known: !matches!(self.in_folder.most(), Lasting::Unknown | Lasting::Elsewhere),
+        };
+        self.order = stays;
+        self.order.extend(goes);
         let shown: BTreeSet<OsString> = self.shown().map(|entry| entry.name.clone()).collect();
         self.selected.retain(|name| shown.contains(name));
     }
 
     fn shown(&self) -> impl Iterator<Item = &Entry> {
-        self.lines.iter().filter_map(|line| match line {
-            Line::Item(at) => self.entries.get(*at),
-            Line::Ledge(_) => None,
-        })
+        self.order.iter().filter_map(|at| self.entries.get(*at))
     }
 
     fn entry(&self, row: usize) -> Option<&Entry> {
-        match self.lines.get(row)? {
-            Line::Item(at) => self.entries.get(*at),
-            Line::Ledge(_) => None,
-        }
+        self.entries.get(*self.order.get(row)?)
     }
 
     fn select(&mut self, rows: &[usize]) {
@@ -950,28 +954,27 @@ impl Chooser {
             .iter()
             .position(|place| place.path == self.folder)
     }
-    pub fn lines(&self) -> &[Line] {
-        &self.lines
+    /// How many files are shown.
+    pub fn count(&self) -> usize {
+        self.order.len()
     }
-    /// The first line with a selection, to scroll to.
-    pub fn selected_lines(&self) -> Vec<usize> {
-        let is = |line: &Line| matches!(line, Line::Item(at) if self.selected.contains(&self.entries[*at].name));
-        self.lines
-            .iter()
-            .enumerate()
-            .filter(|(_, line)| is(line))
+    pub fn zones(&self) -> Zones {
+        self.zones
+    }
+    pub fn selected_rows(&self) -> Vec<usize> {
+        let shown = self.shown().enumerate();
+        shown
+            .filter(|(_, entry)| self.selected.contains(&entry.name))
             .map(|(at, _)| at)
             .collect()
     }
-    /// The line of a file, for tests that look for it by name.
-    pub fn line_of(&self, name: &str) -> Option<usize> {
-        self.lines.iter().position(
-            |line| matches!(line, Line::Item(at) if shown(&self.entries[*at].name) == name),
-        )
+    /// The row of a file, for tests that look for it by name.
+    pub fn row_of(&self, name: &str) -> Option<usize> {
+        self.shown().position(|entry| shown(&entry.name) == name)
     }
 
-    pub fn row(&self, line: usize, now: &Now) -> Option<Row> {
-        let entry = self.entry(line)?;
+    pub fn row(&self, row: usize, now: &Now) -> Option<Row> {
+        let entry = self.entry(row)?;
         let (lasting, repo) = self.in_folder.of(entry.name.to_str());
         let name = shown(&entry.name);
         Some(Row {

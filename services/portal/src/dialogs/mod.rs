@@ -24,6 +24,7 @@ pub mod memory;
 pub mod share;
 pub mod text;
 pub mod uri;
+pub mod view;
 
 pub use ask::{DIALOG, ask, read_request, write_answer};
 pub use filter::{Filter, Pattern};

@@ -16,10 +16,7 @@ const REST: Duration = Duration::from_secs(30);
 
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
-        Some(dialogs::DIALOG) => {
-            eprintln!("doma-portal: the windows for questions aren't part of this version yet.");
-            return ExitCode::FAILURE;
-        }
+        Some(dialogs::DIALOG) => return dialogs::view::run(),
         Some(other) => {
             eprintln!(
                 "\"{other}\" means nothing here. The session bus starts doma-portal without anything, and doma-portal {} \

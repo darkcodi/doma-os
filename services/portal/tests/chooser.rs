@@ -155,19 +155,20 @@ impl Bench {
         let ticket = self.done(ticket);
         self.hear(News::Found(ticket, Ok(found)))
     }
+    /// What is shown, with `--` where the edge above the temporary files is.
     fn names(&self) -> Vec<String> {
         let now = Now::is("2026-12-24T14:05:00+01:00[Europe/Berlin]").unwrap();
-        (0..self.chooser.lines().len())
-            .map(|line| match self.chooser.lines()[line] {
-                Line::Ledge(whole) => format!("--{}", if whole { "all" } else { "" }),
-                Line::Item(_) => self.chooser.row(line, &now).unwrap().name,
-            })
-            .collect()
+        let row = |row| self.chooser.row(row, &now).unwrap().name;
+        let mut names: Vec<String> = (0..self.chooser.count()).map(row).collect();
+        if self.chooser.zones().temporary.is_some() {
+            names.insert(self.chooser.zones().kept, "--".into());
+        }
+        names
     }
     fn pick(&mut self, names: &[&str]) -> &mut Bench {
         let rows = names
             .iter()
-            .map(|name| self.chooser.line_of(name).expect("it is shown"))
+            .map(|name| self.chooser.row_of(name).expect("it is shown"))
             .collect();
         self.act(Act::Select(rows))
     }
@@ -224,7 +225,7 @@ fn folders_look_as_they_do_in_files() {
     let row = |name: &str| {
         bench
             .chooser
-            .row(bench.chooser.line_of(name).unwrap(), &now)
+            .row(bench.chooser.row_of(name).unwrap(), &now)
             .unwrap()
     };
     assert_eq!(
@@ -261,7 +262,7 @@ fn inside_a_folder_everything_has_its_state() {
     let mut bench = Bench::new(open());
     bench.contents(HOME_FILES).rules();
     bench
-        .act(Act::Open(bench.chooser.line_of("Projects").unwrap()))
+        .act(Act::Open(bench.chooser.row_of("Projects").unwrap()))
         .contents(&["film", "logo.png"]);
     assert_eq!(bench.names(), ["film", "logo.png"]);
     bench.pick(&["logo.png"]);
@@ -272,7 +273,7 @@ fn inside_a_folder_everything_has_its_state() {
     bench
         .act(Act::Go("/home/ana/Scratch".into()))
         .contents(&["frame.png"]);
-    assert_eq!(bench.names(), ["--all", "frame.png"]);
+    assert_eq!(bench.names(), ["--", "frame.png"]);
     // Outside the home folder, the profile has no say.
     bench.act(Act::Go("/usr".into())).contents(&["share"]);
     assert_eq!(bench.names(), ["share"]);
@@ -298,7 +299,7 @@ fn opening_a_file_ends_the_dialog() {
         "a folder is something to look into"
     );
     bench.contents(&["logo.png", "budget.ods"]);
-    bench.act(Act::Open(bench.chooser.line_of("logo.png").unwrap()));
+    bench.act(Act::Open(bench.chooser.row_of("logo.png").unwrap()));
     assert_eq!(bench.files(), ["/home/ana/Projects/logo.png"]);
     assert_eq!(
         bench.answer.as_ref().unwrap().1,
@@ -597,7 +598,7 @@ fn what_changes_on_the_disk_shows_and_the_selection_stays() {
     );
     bench.contents(&["b.txt", "c.txt"]);
     assert_eq!(bench.names(), ["b.txt", "c.txt"]);
-    assert_eq!(bench.chooser.selected_lines(), [0]);
+    assert_eq!(bench.chooser.selected_rows(), [0]);
     bench.contents(&["c.txt"]);
     assert!(!bench.chooser.can_accept(), "the selected file is gone");
     assert!(
@@ -618,8 +619,8 @@ fn back_and_up_select_where_one_came_from() {
         .act(Act::Up);
     bench.contents(HOME_FILES);
     assert_eq!(
-        bench.chooser.selected_lines(),
-        [bench.chooser.line_of("Projects").unwrap()]
+        bench.chooser.selected_rows(),
+        [bench.chooser.row_of("Projects").unwrap()]
     );
     bench
         .act(Act::Back)
@@ -712,11 +713,8 @@ fn ten_thousand_files_are_quick() {
     bench.hear(News::Contents(ticket, Ok(entries)));
     // Far from a limit on purpose: this catches work that grows with the square, not a slow computer.
     assert!(start.elapsed() < std::time::Duration::from_secs(5));
-    assert_eq!(
-        bench.chooser.lines().len(),
-        10_001,
-        "and the edge above the temporary ones"
-    );
+    assert_eq!(bench.chooser.count(), 10_000);
+    assert_eq!(bench.chooser.zones().temporary, Some(10_000));
 }
 
 #[test]

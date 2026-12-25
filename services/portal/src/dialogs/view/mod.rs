@@ -1,0 +1,265 @@
+//! Draws the dialogs with Doma's toolkit.
+//!
+//! One process shows one window, and ends with the answer.
+
+mod files;
+mod small;
+
+use super::folder::Disk;
+use super::memory::Memory;
+use super::share::{self, Kind, Source};
+use super::{Answer, Request, access, ids};
+use crate::dialogs::access::Access;
+use crate::dialogs::share::Share;
+use doma_desktop::{ToCompositor, ToProgram, Topic};
+use doma_files::home::Home;
+use doma_toolkit::*;
+use files::Files;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+
+pub const APP: AppInfo = AppInfo {
+    id: "portal",
+    name: "Dialog",
+};
+
+/// The only window, and the question over it.
+const MAIN: &str = "dialog";
+const ASK: &str = "question";
+
+/// Finds everything that can be shared right now. It may take a while.
+pub type Look = Arc<dyn Fn() -> Vec<Source> + Send + Sync>;
+
+/// What a dialog works with.
+pub struct Around {
+    pub home: Home,
+    pub disk: Arc<dyn Disk>,
+    /// Where to remember the folder that an app used last.
+    pub memory: Option<PathBuf>,
+    pub sources: Look,
+}
+
+/// Where the answer ends up.
+#[derive(Clone, Default)]
+pub struct Decision(Arc<Mutex<Option<Answer>>>);
+
+impl Decision {
+    fn set(&self, answer: Answer) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
+    }
+    /// What the owner decided. A window that went away without a decision means no.
+    pub fn take(&self) -> Answer {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .unwrap_or(Answer::No)
+    }
+}
+
+pub enum Msg {
+    Files(super::chooser::News),
+    /// The owner has had time to read the question.
+    Ready,
+    /// All of these can be shared.
+    There(Vec<Source>),
+}
+
+enum Shows {
+    Files(Box<Files>),
+    Access(Access),
+    Share(Share, Looking),
+}
+
+/// Asks what can be shared, one time after the other.
+struct Looking {
+    look: Look,
+    running: bool,
+    /// Something changed in the meantime.
+    once_more: bool,
+}
+
+pub struct Dialog {
+    what: Shows,
+    decision: Decision,
+    decided: bool,
+}
+
+impl Dialog {
+    pub fn new(request: Request, around: &Around, decision: Decision, cx: &mut Cx<Msg>) -> Dialog {
+        let what = match request {
+            Request::Files(request) => Shows::Files(Box::new(Files::new(request, around, cx))),
+            Request::Access(request) => {
+                cx.after(access::PAUSE, Msg::Ready);
+                Shows::Access(Access::new(request))
+            }
+            Request::Share(request) => {
+                cx.after(share::SHARE_PAUSE, Msg::Ready);
+                cx.desktop(ToCompositor::Watch {
+                    what: vec![Topic::Displays, Topic::Windows],
+                });
+                let mut looking = Looking {
+                    look: around.sources.clone(),
+                    running: false,
+                    once_more: false,
+                };
+                looking.again(cx);
+                Shows::Share(Share::new(request), looking)
+            }
+        };
+        Dialog {
+            what,
+            decision,
+            decided: false,
+        }
+    }
+
+    fn decide(&mut self, answer: Answer, cx: &mut Cx<Msg>) {
+        if !self.decided {
+            self.decided = true;
+            self.decision.set(answer);
+            cx.quit();
+        }
+    }
+}
+
+impl App for Dialog {
+    type Msg = Msg;
+
+    fn windows(&self) -> Vec<WindowSpec> {
+        if self.decided {
+            return Vec::new();
+        }
+        match &self.what {
+            Shows::Files(files) => files.windows(),
+            Shows::Access(access) => vec![small::window(&access.title)],
+            Shows::Share(share, _) => {
+                vec![WindowSpec::new(MAIN, share.title(), 420.0, 330.0).min_size(340.0, 240.0)]
+            }
+        }
+    }
+
+    fn view(&self, window: &str, cx: &ViewCx) -> View {
+        match &self.what {
+            Shows::Files(files) => files.view(window, cx),
+            Shows::Access(access) => small::access(access),
+            Shows::Share(share, _) => small::share(share, cx),
+        }
+    }
+
+    fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        let answer = match &mut self.what {
+            Shows::Files(files) => files.event(event, cx),
+            Shows::Access(access) => {
+                small::access_act(access, &event).and_then(|act| access.act(act))
+            }
+            Shows::Share(share, _) => {
+                small::share_act(share, &event).and_then(|act| share.act(act))
+            }
+        };
+        if let Some(answer) = answer {
+            self.decide(answer, cx);
+        }
+    }
+
+    fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
+        let answer = match (&mut self.what, message) {
+            (Shows::Files(files), Msg::Files(news)) => files.hear(news, cx),
+            (Shows::Access(access), Msg::Ready) => access.act(access::Act::Ready),
+            (Shows::Share(share, _), Msg::Ready) => share.act(share::Act::Ready),
+            (Shows::Share(share, looking), Msg::There(sources)) => {
+                looking.running = false;
+                share.there_is(sources);
+                if std::mem::take(&mut looking.once_more) {
+                    looking.again(cx);
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some(answer) = answer {
+            self.decide(answer, cx);
+        }
+    }
+
+    /// Something opened, closed or got another name. What of it can be shared, [`Look`] says.
+    fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Msg>) {
+        let news = matches!(
+            line,
+            ToProgram::Displays { .. }
+                | ToProgram::Windows { .. }
+                | ToProgram::WindowChanged { .. }
+                | ToProgram::WindowClosed { .. }
+        );
+        if let (Shows::Share(_, looking), true) = (&mut self.what, news) {
+            looking.again(cx);
+        }
+    }
+
+    fn row_of(&self, _: &str, list: &str, name: &str) -> Option<usize> {
+        match &self.what {
+            Shows::Files(files) => files.row_of(list, name),
+            Shows::Share(share, _) if list == ids::share::LIST => share
+                .sources()
+                .iter()
+                .position(|source| source.name == name),
+            _ => None,
+        }
+    }
+}
+
+impl Looking {
+    fn again(&mut self, cx: &mut Cx<Msg>) {
+        if self.running {
+            self.once_more = true;
+            return;
+        }
+        self.running = true;
+        let look = self.look.clone();
+        cx.work(move || {
+            // A panic in there must not leave the list waiting forever.
+            let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| look()));
+            Msg::There(found.unwrap_or_default())
+        });
+    }
+}
+
+/// From the compositor, with the names that the service uses later.
+fn sources() -> Vec<Source> {
+    let found = crate::screen::Screen::connect().and_then(|mut screen| screen.sources());
+    let mut sources = found.unwrap_or_else(|why| {
+        eprintln!("doma-portal: nothing can be shared: {why}");
+        Vec::new()
+    });
+    sources.retain(|source| source.kind == Kind::Screen || source.detail != APP.id);
+    sources
+}
+
+/// `doma-portal dialog`: asks what is on `stdin`, and writes the answer to `stdout`.
+pub fn run() -> std::process::ExitCode {
+    let request = match super::read_request(std::io::stdin()) {
+        Ok(request) => request,
+        Err(why) => {
+            eprintln!("doma-portal: {why}");
+            return std::process::ExitCode::from(2);
+        }
+    };
+    let Some(home) = std::env::var_os("HOME").map(Home::new) else {
+        eprintln!("doma-portal: there is no home folder");
+        return std::process::ExitCode::from(2);
+    };
+    let decision = Decision::default();
+    let own = decision.clone();
+    let code = doma_toolkit::run(APP, move |_, cx| {
+        let around = Around {
+            disk: Arc::new(super::folder::RealDisk::new(home.clone())),
+            home: home.clone(),
+            memory: Memory::place(),
+            sources: Arc::new(sources),
+        };
+        Dialog::new(request.clone(), &around, own.clone(), cx)
+    });
+    // If nobody reads the answer any more, there is nobody to tell.
+    let _ = super::write_answer(std::io::stdout(), &decision.take());
+    code
+}
