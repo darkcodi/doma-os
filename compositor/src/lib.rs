@@ -84,6 +84,9 @@
 //! assert_eq!(session.picture("HEADLESS-1").pixel(60, 70), Some(RED));
 //! ```
 //!
+//! `tests/anything.rs` does things at random and compares what was drawn bit by bit with a picture that is drawn from nothing.
+//! `DOMA_ROUNDS=500` makes it go on for a while, and its ignored test says what everyday things cost.
+//!
 //! Never test on the owner's desktop or displays. The nested mode is tested inside a headless compositor of our own, and real
 //! displays in a virtual machine: `tests/vm/run.py` runs `tests/drm.rs` there.
 
