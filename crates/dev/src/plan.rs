@@ -6,7 +6,7 @@
 //! 4. The full suite, if something changed that isn't on the map
 
 use crate::error::{Error, Result, did_you_mean, listed};
-use crate::map::{MAP, Map, case_in};
+use crate::map::{EVERY, MAP, Map, case_in};
 use crate::packages::{Packages, changed_locks};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -389,6 +389,7 @@ fn check_names(change: &Change) -> Result<()> {
         .map
         .uses
         .keys()
+        .filter(|name| *name != EVERY)
         .chain(change.map.entries.iter().flat_map(|e| &e.cases));
     for name in cases {
         if !change.cases.iter().any(|case| case_in(&case.name, name)) {
@@ -582,6 +583,7 @@ mod tests {
     fn a_map_with_gaps_is_refused() {
         for (text, says) in [
             ("schema = 1\n[uses]\nfiles = [\"cc\"]", "package cc"),
+            ("schema = 1\n[uses]\n\"*\" = [\"cc\"]", "package cc"),
             ("schema = 1\n[uses]\nfile = [\"c\"]", "case file"),
         ] {
             let error = plan_with(&["docs/x"], &Map::read(text).unwrap(), &[])

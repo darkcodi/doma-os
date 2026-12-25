@@ -10,8 +10,10 @@
 //! command = ["cargo", "run", "--quiet", "--package", "doma-cli", "--", "test", "--source", ".", "--screen", "--case", "{case}"]
 //!
 //! # Which programs the cases of a folder use. They run again when one of these packages is affected.
+//! # `*` is for what every case uses. A folder without a line of its own runs after every change of code.
 //! [uses]
-//! files = ["doma-files", "doma-compositor", "doma-profile-service"]
+//! "*" = ["doma-compositor", "doma-profile-service"]
+//! files = ["doma-files"]
 //!
 //! [[map]]
 //! files = ["crates/toolkit/look/**"]
@@ -40,6 +42,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAP: &str = "tests/map.toml";
 const SCHEMA: u32 = 1;
+/// Stands for every case in `[uses]`.
+pub(crate) const EVERY: &str = "*";
 
 #[derive(Debug, Clone, Default)]
 pub struct Map {
@@ -176,14 +180,13 @@ impl Map {
 
     /// Packages that a case uses. `None` if the map doesn't say.
     pub(crate) fn used_by_case(&self, case: &str) -> Option<BTreeSet<&str>> {
-        let entries = self.uses.iter().filter(|(name, _)| case_in(case, name));
-        let mut found = None;
-        for (_, packages) in entries {
-            found
-                .get_or_insert_with(BTreeSet::new)
-                .extend(packages.iter().map(String::as_str));
+        let own = self.uses.iter().filter(|(name, _)| case_in(case, name));
+        let own: Vec<_> = own.map(|(_, packages)| packages).collect();
+        if own.is_empty() {
+            return None;
         }
-        found
+        let packages = own.into_iter().chain(self.uses.get(EVERY)).flatten();
+        Some(packages.map(String::as_str).collect())
     }
 }
 
@@ -224,6 +227,16 @@ mod tests {
                 "{error}"
             );
         }
+    }
+
+    #[test]
+    fn what_every_case_uses_is_said_once() {
+        let map = Map::read("schema = 1\n[uses]\n\"*\" = [\"base\"]\nfiles = [\"files\"]\n");
+        let map = map.unwrap();
+        let expected = BTreeSet::from(["base", "files"]);
+        assert_eq!(map.used_by_case("files.open"), Some(expected));
+        // Nobody has looked yet what this one uses besides.
+        assert_eq!(map.used_by_case("history.open"), None);
     }
 
     #[test]
