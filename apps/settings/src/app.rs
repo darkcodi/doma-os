@@ -201,6 +201,11 @@ impl App for Settings {
         self.act(cx, |frame, cx| frame.message(message, cx));
     }
 
+    /// Search found a place in Settings while the window is open already.
+    fn called(&mut self, addresses: Vec<String>, cx: &mut Cx<Msg>) {
+        self.act(cx, |frame, cx| frame.open(&addresses, cx));
+    }
+
     fn menu(&self, _window: &str, id: &str) -> Vec<MenuItem> {
         self.frame.current_page().menu(id, self.frame.desk())
     }

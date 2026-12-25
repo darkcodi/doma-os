@@ -14,6 +14,17 @@ target = { id = "settings.wallpaper.default" }
 until = { checked = true }
 timeout-ms = 20000
 
+# One for all computers first, so that there is something to come back to.
+[[step]]
+do = "click"
+target = { id = "settings.wallpaper.harbor" }
+
+[[step]]
+do = "file"
+path = "~/.config/doma/doma.toml"
+contains = "harbor.jpg"
+timeout-ms = 20000
+
 [[step]]
 do = "click"
 target = { id = "settings.scope.wall" }
@@ -48,7 +59,7 @@ timeout-ms = 10000
 [[step]]
 do = "file"
 path = "~/.config/doma/doma.toml"
-contains = "default.jpg"
+contains = "harbor.jpg"
 timeout-ms = 10000
 
 [[step]]
@@ -57,7 +68,7 @@ target = { id = "settings.same-as-others" }
 
 [[step]]
 do = "wait"
-target = { id = "settings.wallpaper.default" }
+target = { id = "settings.wallpaper.harbor" }
 until = { checked = true }
 timeout-ms = 20000
 
@@ -70,5 +81,5 @@ timeout-ms = 20000
 [[expect]]
 do = "profile"
 key = "appearance.wallpaper.file"
-is = "assets/default.jpg"
+is = "assets/harbor.jpg"
 timeout-ms = 10000

@@ -1,0 +1,29 @@
+# docs/DESIGN.md, "Search": a result leads to the right place in Settings, also when its window is open already.
+schema = 1
+title = "A second start turns the open window to the right place"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/appearance"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.wallpaper.default" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/services/ssh"]
+
+[[expect]]
+do = "wait"
+target = { id = "settings.service.ssh" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { id = "settings.wallpaper.default" }
+until = { gone = true }
