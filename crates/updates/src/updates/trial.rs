@@ -13,6 +13,7 @@ use crate::Catalog;
 use doma_activation_helper::flake::{Flake, Machine};
 use doma_activation_helper::nix::Nix;
 use doma_activation_helper::places::Units;
+use doma_profile::Profile;
 use doma_snapshot::{Computer, Options, Snapshot, Source, resolve_with};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
@@ -141,15 +142,25 @@ async fn freeze(
     let (profile, machine) = (bench.profile.to_owned(), bench.machine.clone());
     let store = bench.state.join("snapshots");
     let ssh_key = bench.ssh_key.map(Path::to_owned);
+    let local = local_build(bench.state);
     let work = tokio::task::spawn_blocking(move || {
         lay_out(&profile, &copy)?;
         proposal.write(&copy)?;
+        let computers = Profile::load(&copy, None)
+            .map(|profile| profile.computers())
+            .map_err(|error| Error::Failed(error.to_string()))?;
+        let name = &machine.computer;
         let source = Source::Folder {
             path: copy,
             entry: None,
         };
         let options = Options {
-            computer: Computer::Named(&machine.computer),
+            // One that isn't in the profile yet gets what all of them have in common.
+            computer: match computers.is_empty() || computers.contains(name) {
+                true => Computer::Named(name),
+                false => Computer::Common,
+            },
+            build: local.as_deref(),
             ssh_key: ssh_key.as_deref(),
             ..Options::default()
         };
@@ -162,6 +173,16 @@ async fn freeze(
     });
     work.await
         .map_err(|error| Error::Failed(error.to_string()))?
+}
+
+/// The folder of a Doma build on this computer, if it uses one instead of the build that the profile names. Only this
+/// computer knows about it, so it is in Doma's state.
+fn local_build(state: &Path) -> Option<String> {
+    let local: toml::Table = std::fs::read_to_string(state.join("local.toml"))
+        .ok()?
+        .parse()
+        .ok()?;
+    Some(local.get("build")?.as_str()?.to_owned())
 }
 
 /// Copies a profile without what no system is made from: Git's own files, and those of the home folder.

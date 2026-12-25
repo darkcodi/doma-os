@@ -897,6 +897,40 @@ fn the_whole_system_is_built_and_started_before_anything_is_offered() {
     assert!(all.contains("Animation studio") && !all.contains("Dear diary"));
 }
 
+#[test]
+fn a_doma_from_this_computer_is_tried_out_as_it_is() {
+    let workshop = Workshop::new(["exit 0"; 2], ["exit 0"; 2]);
+    let source = workshop.owner.folder.path().join("doma");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("flake.lock"), own_lock(OLD, OLD_TIME)).unwrap();
+    fs::write(source.join("flake.nix"), "{ }").unwrap();
+    let state = workshop.owner.places().state;
+    fs::create_dir_all(&state).unwrap();
+    let local = format!("computer = \"desktop\"\nbuild = \"{}\"\n", source.display());
+    fs::write(state.join("local.toml"), local).unwrap();
+    let (_, tried) = workshop.try_out();
+    let snapshot = state.join("snapshots").join(tried.unwrap().snapshot);
+    assert!(snapshot.join("doma-source/flake.nix").is_file());
+}
+
+#[test]
+fn a_computer_that_the_profile_does_not_know_yet() {
+    let workshop = Workshop::new(["exit 0"; 2], ["exit 0"; 2]);
+    let other = workshop.owner.profile().join("hosts/thinkpad");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(
+        other.join("doma.toml"),
+        "[software]\napps = [\n  \"blender\",\n]\n",
+    )
+    .unwrap();
+    let (_, tried) = workshop.try_out();
+    assert_eq!(
+        tried.unwrap().apps,
+        ["firefox", "neovim"],
+        "what all have in common"
+    );
+}
+
 fn walkdir_text(folder: &Path) -> String {
     let mut text = String::new();
     for entry in fs::read_dir(folder).unwrap() {
