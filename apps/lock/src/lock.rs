@@ -1,7 +1,6 @@
 //! The lock screen: a [`Card`] in front of a session that is out of sight.
 
 use crate::card::{Attempt, Card, Do as Next, Edit};
-use crate::layouts::Layouts;
 use crate::person::Person;
 use crate::secret::Secret;
 use crate::talk::Say;
@@ -24,17 +23,15 @@ pub struct Lock {
     pub person: Person,
     /// What this computer is called, if anybody knows.
     pub computer: Option<String>,
-    pub layouts: Layouts,
     asleep: bool,
 }
 
 impl Lock {
-    pub fn new(person: Person, computer: Option<String>, layouts: Layouts) -> Lock {
+    pub fn new(person: Person, computer: Option<String>) -> Lock {
         Lock {
             card: Card::default(),
             person,
             computer,
-            layouts,
             asleep: false,
         }
     }
@@ -103,11 +100,7 @@ mod tests {
     use crate::card::wrong;
 
     fn lock() -> Lock {
-        Lock::new(
-            Person::new("ana", Some("Ana")),
-            Some("desktop".into()),
-            Layouts::default(),
-        )
+        Lock::new(Person::new("ana", Some("Ana")), Some("desktop".into()))
     }
 
     fn begun(lock: &mut Lock, password: &str) -> Attempt {

@@ -19,7 +19,7 @@ use doma_toolkit::{
     App, AppInfo, Bar, BarKeyboard, Cx, Event, Extent, Layer, Sender, Value, View, ViewCx, What,
     WindowSpec, button, drop_down, label, row,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -48,7 +48,6 @@ pub struct Start {
     pub computer: Option<String>,
     /// `Doma 1.0`
     pub version: String,
-    pub layouts: Layouts,
     pub wallpaper: Wallpaper,
     pub service: Greetd,
     /// Whether to listen to logind for sleep.
@@ -75,7 +74,6 @@ impl Start {
                 Some(release) => format!("Doma {release}"),
                 None => "Doma".into(),
             },
-            layouts: Layouts::new(known.keyboard.as_deref().unwrap_or_default()),
             wallpaper: known.picture(&folder),
             service: Greetd::here(),
             hears_sleep: true,
@@ -107,8 +105,8 @@ pub struct GreeterScreen {
     wallpaper: Wallpaper,
     walls: RefCell<Walls>,
     sender: Sender<Msg>,
-    /// The keyboard layout in use, as the last view saw it.
-    layout: Cell<u32>,
+    /// The keyboard layouts, as the last view saw them.
+    layouts: RefCell<Layouts>,
     /// The displays that are on, the one to sign in at first.
     displays: Vec<String>,
     ready: Option<PathBuf>,
@@ -117,14 +115,14 @@ pub struct GreeterScreen {
 impl GreeterScreen {
     pub fn start(start: Start, cx: &mut Cx<Msg>) -> GreeterScreen {
         let mut screen = GreeterScreen {
-            greeter: Greeter::new(start.people, start.computer, start.version, start.layouts),
+            greeter: Greeter::new(start.people, start.computer, start.version),
             service: Arc::new(start.service),
             clock: Clock::at(cx.now()),
             minute: 0,
             wallpaper: start.wallpaper,
             walls: RefCell::default(),
             sender: cx.sender(),
-            layout: Cell::new(0),
+            layouts: RefCell::default(),
             displays: Vec::new(),
             ready: start.ready,
         };
@@ -264,8 +262,9 @@ impl App for GreeterScreen {
             caps_lock: cx.caps_lock(),
         };
         let leave = |id: &str, words: &str| button(id, words).disabled(!greeter.can_leave());
-        self.layout.set(cx.keyboard_layout());
-        let layout = layout_button(WORDS, &greeter.layouts.using(self.layout.get()));
+        let layouts = Layouts::of(cx);
+        self.layouts.replace(layouts.clone());
+        let layout = layout_button(WORDS, &layouts);
         Cover {
             words: WORDS,
             wallpaper,
@@ -291,7 +290,7 @@ impl App for GreeterScreen {
             ("greeter.restart", What::Activate) => self.greeter.leave(Leave::Restart),
             ("greeter.shut-down", What::Activate) => self.greeter.leave(Leave::ShutDown),
             ("greeter.keyboard", What::Activate) => {
-                let layout = self.greeter.layouts.using(self.layout.get()).next();
+                let layout = self.layouts.borrow().next();
                 cx.desktop(ToCompositor::SetLayout { layout });
                 cx.focus(event.window, "greeter.password");
                 vec![]

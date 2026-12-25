@@ -149,9 +149,8 @@ pub fn who(id: String, name: &str, computer: Option<&str>) -> View {
 /// A button with the keyboard layout in use, where there is more than one. It goes on to the next one, because nothing can open
 /// a menu over a lock screen.
 pub fn layout_button(words: Words, layouts: &Layouts) -> Option<View> {
-    layouts
-        .several()
-        .then(|| button(words.id("keyboard"), layouts.current_name()))
+    let name = layouts.choice()?;
+    Some(button(words.id("keyboard"), name))
 }
 
 /// A window as the compositor draws them, for a screen where it draws none.

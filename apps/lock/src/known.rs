@@ -24,8 +24,6 @@ pub struct Known {
     /// The name of a file in the same folder.
     pub wallpaper: Option<String>,
     pub fit: Fit,
-    /// As the setting `system.keyboard`, such as `us,de`.
-    pub keyboard: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -161,7 +159,6 @@ ana:x:1000:100:Ana Lindqvist:/home/ana:/bin/sh
         .unwrap();
         std::fs::write(folder.path().join("wallpaper.png"), "").unwrap();
         let known = Known::read(folder.path());
-        assert_eq!(known.keyboard.as_deref(), Some("us,de"));
         assert_eq!(
             known.wallpaper(folder.path()),
             Some(folder.path().join("wallpaper.png"))

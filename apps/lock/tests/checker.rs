@@ -2,7 +2,6 @@
 
 use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
 use doma_lock::checker::{Check, Program};
-use doma_lock::layouts::Layouts;
 use doma_lock::lock::{Do, Lock};
 use doma_lock::person::Person;
 use doma_lock::secret::Secret;
@@ -28,7 +27,7 @@ impl Screen {
         let (tell, heard) = channel();
         let person = Person::new("ana", Some("Ana"));
         Screen {
-            lock: Lock::new(person, None, Layouts::default()),
+            lock: Lock::new(person, None),
             check: None,
             argument,
             heard,

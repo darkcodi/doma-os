@@ -1,7 +1,6 @@
 //! Everything between the first key and the session that starts.
 
 use doma_lock::card::{Attempt, Card, Do as Next, Edit, Note, wrong};
-use doma_lock::layouts::Layouts;
 use doma_lock::person::Person;
 use doma_lock::secret::Secret;
 use doma_lock::talk::Say;
@@ -57,17 +56,11 @@ pub struct Greeter {
     pub computer: Option<String>,
     /// `Doma 1.0`
     pub version: String,
-    pub layouts: Layouts,
     stage: Stage,
 }
 
 impl Greeter {
-    pub fn new(
-        people: Vec<Person>,
-        computer: Option<String>,
-        version: String,
-        layouts: Layouts,
-    ) -> Greeter {
+    pub fn new(people: Vec<Person>, computer: Option<String>, version: String) -> Greeter {
         Greeter {
             card: Card::default(),
             people,
@@ -75,7 +68,6 @@ impl Greeter {
             account: String::new(),
             computer,
             version,
-            layouts,
             stage: Stage::SigningIn,
         }
     }
@@ -292,12 +284,7 @@ mod tests {
 
     fn greeter(names: &[&str]) -> Greeter {
         let people = names.iter().map(|name| Person::new(name, None)).collect();
-        Greeter::new(
-            people,
-            Some("desktop".into()),
-            "Doma 1.0".into(),
-            Layouts::default(),
-        )
+        Greeter::new(people, Some("desktop".into()), "Doma 1.0".into())
     }
 
     fn begun(greeter: &mut Greeter, password: &str) -> (Attempt, String) {

@@ -3,7 +3,6 @@
 use doma_lock::app::{INFO, LockScreen, Msg, Start};
 use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
 use doma_lock::checker::Program;
-use doma_lock::layouts::Layouts;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
 use doma_lock::wallpaper::Wallpaper;
@@ -22,7 +21,7 @@ struct Screen {
 }
 
 impl Screen {
-    fn with(keyboard: &'static str, checker: Result<Program, String>) -> Screen {
+    fn with(keyboard: &[&str], checker: Result<Program, String>) -> Screen {
         let sender = Rc::new(RefCell::new(None));
         let give = sender.clone();
         let app = Harness::new(INFO, move |_, cx| {
@@ -30,7 +29,6 @@ impl Screen {
             let start = Start {
                 person: Person::new("ana", Some("Ana")),
                 computer: Some("desktop".into()),
-                layouts: Layouts::new(keyboard),
                 wallpaper: Wallpaper::default(),
                 checker: checker.clone(),
                 hears_sleep: false,
@@ -40,11 +38,12 @@ impl Screen {
         let mut screen = Screen { app, sender };
         screen.app.set_displays(&["HEADLESS-1"]);
         screen.app.resize(WINDOW, 1440.0, 900.0);
+        screen.app.set_keyboard_layouts(keyboard);
         screen
     }
 
     fn new() -> Screen {
-        Screen::with("us", Ok(fake()))
+        Screen::with(&["English (US)"], Ok(fake()))
     }
 
     fn enter(&mut self, password: &str) {
@@ -137,7 +136,7 @@ fn a_password_is_nowhere_to_be_read() {
 /// The clipboard belongs to the session, and whoever stands here may not.
 #[test]
 fn the_clipboard_stays_out_of_reach() {
-    let mut screen = Screen::with("us", Ok(fake()));
+    let mut screen = Screen::new();
     screen.app.clipboard().push_str("code");
     for keys in ["Ctrl+V", "Shift+Insert", "Menu", "Ctrl+C", "Ctrl+A"] {
         screen.app.press(keys);
@@ -180,7 +179,7 @@ fn a_checker_that_never_answers_doesnt_keep_the_owner_out() {
 
 #[test]
 fn a_missing_checker_says_so() {
-    let mut screen = Screen::with("us", Err("There is no checker.".into()));
+    let mut screen = Screen::with(&["German"], Err("There is no checker.".into()));
     screen.enter("amber");
     assert_eq!(screen.message(), "There is no checker.");
     assert!(!screen.is_open());
@@ -243,7 +242,7 @@ fn every_display_is_covered() {
 
 #[test]
 fn caps_lock_and_the_layout_show_as_soon_as_they_change() {
-    let mut screen = Screen::with("us,de", Ok(fake()));
+    let mut screen = Screen::with(&["English (US)", "German"], Ok(fake()));
     assert!(!screen.app.has("lock.caps-lock"));
     screen.app.set_keyboard(true, 1);
     assert_eq!(screen.app.node("lock.caps-lock").name, "Caps Lock is on");
@@ -258,7 +257,7 @@ fn the_layout_button_goes_on_to_the_next_one() {
         !Screen::new().app.has("lock.keyboard"),
         "with one there is no choice"
     );
-    let mut screen = Screen::with("us,de", Ok(fake()));
+    let mut screen = Screen::with(&["English (US)", "German"], Ok(fake()));
     let told = |screen: &Screen| serde_json::to_string(&screen.app.told_desktop).unwrap();
     assert_eq!(screen.app.node("lock.keyboard").name, "English (US)");
     screen.app.click("lock.keyboard");
@@ -277,7 +276,7 @@ fn pictures() {
     let Some(folder) = std::env::var_os("DOMA_PICTURES").map(PathBuf::from) else {
         return;
     };
-    let mut screen = Screen::with("us,de", Ok(fake()));
+    let mut screen = Screen::with(&["English (US)", "German"], Ok(fake()));
     let drawn =
         |app: &mut Harness<LockScreen>| app.picture_of(WINDOW).pixels[0] != [0x46, 0x70, 0x8f, 255];
     screen.app.wait_until("the wallpaper", drawn);

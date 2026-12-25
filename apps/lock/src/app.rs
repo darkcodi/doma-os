@@ -17,7 +17,7 @@ use doma_look::LookPlace;
 use doma_toolkit::{
     App, AppInfo, Cx, Event, Kind, Picture, Sender, View, ViewCx, What, WindowSpec,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::sync::Arc;
 
 pub const INFO: AppInfo = AppInfo {
@@ -37,7 +37,6 @@ const WORDS: Words = Words {
 pub struct Start {
     pub person: Person,
     pub computer: Option<String>,
-    pub layouts: Layouts,
     pub wallpaper: Wallpaper,
     /// `doma-check-password`, or why there is none.
     pub checker: Result<Program, String>,
@@ -54,7 +53,6 @@ impl Start {
         Start {
             person: Person { name, ..me },
             computer: computer(state_folder().as_deref(), &System::here()),
-            layouts: Layouts::new(known.keyboard.as_deref().unwrap_or_default()),
             wallpaper: known.picture(&folder),
             checker: Program::here(),
             hears_sleep: true,
@@ -143,8 +141,8 @@ pub struct LockScreen {
     checker: Result<Program, String>,
     check: Option<Check>,
     sender: Sender<Msg>,
-    /// The keyboard layout in use, as the last view saw it.
-    layout: Cell<u32>,
+    /// As the last view saw them.
+    layouts: RefCell<Layouts>,
     /// The window that has the keyboard, or had it last. There is one for each display.
     active: Option<String>,
     open: bool,
@@ -153,7 +151,7 @@ pub struct LockScreen {
 impl LockScreen {
     pub fn start(start: Start, cx: &mut Cx<Msg>) -> LockScreen {
         let mut screen = LockScreen {
-            lock: Lock::new(start.person, start.computer, start.layouts),
+            lock: Lock::new(start.person, start.computer),
             clock: Clock::at(cx.now()),
             minute: 0,
             wallpaper: start.wallpaper,
@@ -161,7 +159,7 @@ impl LockScreen {
             checker: start.checker,
             check: None,
             sender: cx.sender(),
-            layout: Cell::new(0),
+            layouts: RefCell::default(),
             active: None,
             open: false,
         };
@@ -235,7 +233,8 @@ impl App for LockScreen {
         // Until a display has got the keyboard, any of them could.
         let has_keyboard = self.active.as_deref().is_none_or(|active| active == window);
         let card = &self.lock.card;
-        self.layout.set(cx.keyboard_layout());
+        let layouts = Layouts::of(cx);
+        self.layouts.replace(layouts.clone());
         let size = pixels(cx);
         let wallpaper = self.walls.borrow_mut().get(size, || {
             let sender = self.sender.clone();
@@ -258,7 +257,7 @@ impl App for LockScreen {
             clock: self.clock.clone(),
             window: has_keyboard.then(|| card.view(cx)),
             remark: "Your windows are still open".into(),
-            corner: layout_button(WORDS, &self.lock.layouts.using(self.layout.get()))
+            corner: layout_button(WORDS, &layouts)
                 .into_iter()
                 .filter(|_| has_keyboard)
                 .collect(),
@@ -278,7 +277,7 @@ impl App for LockScreen {
                 self.follow(next, cx);
             }
             ("lock.keyboard", What::Activate) => {
-                let layout = self.lock.layouts.using(self.layout.get()).next();
+                let layout = self.layouts.borrow().next();
                 cx.desktop(ToCompositor::SetLayout { layout });
                 cx.focus(event.window, "lock.password");
             }

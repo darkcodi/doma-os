@@ -6,7 +6,6 @@ use doma_greeter::app::{GreeterScreen, INFO, Msg, Start};
 use doma_greeter::greetd::Greetd;
 use doma_greeter::greeter::STARTING;
 use doma_lock::card::{CHECKING, WRONG};
-use doma_lock::layouts::Layouts;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
 use doma_lock::wallpaper::Wallpaper;
@@ -14,6 +13,9 @@ use doma_toolkit::{Harness, Kind, Sender};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+
+const ONE: &[&str] = &["English (US)"];
+const TWO: &[&str] = &["English (US)", "German"];
 
 struct Screen {
     app: Harness<GreeterScreen>,
@@ -23,7 +25,7 @@ struct Screen {
 }
 
 impl Screen {
-    fn with(people: &'static [&'static str], keyboard: &'static str) -> Screen {
+    fn with(people: &'static [&'static str], keyboard: &[&str]) -> Screen {
         let folder = tempfile::tempdir().unwrap();
         let socket = folder.path().join("greetd.sock");
         let ready = folder.path().join("ready");
@@ -39,7 +41,6 @@ impl Screen {
                     .collect(),
                 computer: Some("desktop".into()),
                 version: "Doma 1.0".into(),
-                layouts: Layouts::new(keyboard),
                 wallpaper: Wallpaper::default(),
                 service: Greetd::new(Some(socket.clone())),
                 hears_sleep: false,
@@ -54,11 +55,12 @@ impl Screen {
             folder,
         };
         screen.app.resize("greeter", 1440.0, 900.0);
+        screen.app.set_keyboard_layouts(keyboard);
         screen
     }
 
     fn new() -> Screen {
-        Screen::with(&["Ana"], "us")
+        Screen::with(&["Ana"], ONE)
     }
 
     fn enter(&mut self, password: &str) {
@@ -139,7 +141,7 @@ fn the_boot_hears_that_the_greeter_shows() {
 
 #[test]
 fn several_people_are_a_choice() {
-    let mut screen = Screen::with(&["Ana", "Bo"], "us");
+    let mut screen = Screen::with(&["Ana", "Bo"], ONE);
     let who = |screen: &Screen| screen.app.node("greeter.who").value;
     assert_eq!(who(&screen).as_deref(), Some("Ana"));
     screen.app.type_text("half");
@@ -159,7 +161,7 @@ fn several_people_are_a_choice() {
 
 #[test]
 fn a_computer_that_knows_nobody_asks_for_the_name() {
-    let mut screen = Screen::with(&[], "us");
+    let mut screen = Screen::with(&[], ONE);
     assert!(screen.app.node("greeter.account").focused);
     screen.app.type_text("ana");
     assert_eq!(
@@ -212,7 +214,7 @@ fn every_display_is_covered_and_one_has_the_field() {
 
 #[test]
 fn the_layout_button_goes_on_to_the_next_one() {
-    let mut screen = Screen::with(&["Ana"], "us,de");
+    let mut screen = Screen::with(&["Ana"], TWO);
     screen.app.click("greeter.keyboard");
     let told = serde_json::to_string(&screen.app.told_desktop).unwrap();
     assert!(
@@ -270,13 +272,13 @@ fn pictures() {
     screen.until("The sign-in service doesn't answer. Try again, or restart the computer.");
     save(&mut screen, "gone");
 
-    let mut screen = Screen::with(&["Ana", "Bo"], "us,de");
+    let mut screen = Screen::with(&["Ana", "Bo"], TWO);
     screen.app.click("greeter.who");
     save(&mut screen, "several");
-    let mut screen = Screen::with(&[], "us");
+    let mut screen = Screen::with(&[], ONE);
     save(&mut screen, "nobody");
     let long = "Annegret Wilhelmine Theodora von Hohenstein-Rabenau";
-    let mut screen = Screen::with(Box::leak(Box::new([long])), "us");
+    let mut screen = Screen::with(Box::leak(Box::new([long])), ONE);
     screen.app.type_text(&"x".repeat(100));
     save(&mut screen, "long");
     screen.app.resize("greeter", 1280.0, 720.0);

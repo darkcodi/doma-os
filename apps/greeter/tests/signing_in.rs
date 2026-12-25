@@ -5,7 +5,6 @@ mod common;
 use doma_greeter::greetd::Greetd;
 use doma_greeter::greeter::{Do, Greeter, STARTING, session};
 use doma_lock::card::{Attempt, TOO_LONG, WRONG, WRONG_ANSWER};
-use doma_lock::layouts::Layouts;
 use doma_lock::person::Person;
 use doma_lock::secret::Secret;
 use doma_lock::talk::Say;
@@ -39,12 +38,7 @@ impl Screen {
         let asked = common::serve(&socket).unwrap();
         let (tell, heard) = channel();
         Screen {
-            greeter: Greeter::new(
-                vec![Person::new(account, None)],
-                None,
-                "Doma 1.0".into(),
-                Layouts::default(),
-            ),
+            greeter: Greeter::new(vec![Person::new(account, None)], None, "Doma 1.0".into()),
             service: Arc::new(Greetd::new(Some(socket))),
             asked,
             heard,
