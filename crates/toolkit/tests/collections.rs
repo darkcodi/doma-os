@@ -369,6 +369,30 @@ fn something_temporary_is_dragged_to_what_stays() {
 }
 
 #[test]
+fn an_icon_and_a_name_hang_on_the_pointer() {
+    let mut app = shelf();
+    assert!(app.carried().is_none());
+    app.take_hold("shelf.item.Renders");
+    let carried = app.carried().unwrap();
+    assert_eq!(
+        (carried.icon.as_str(), carried.words.as_str()),
+        ("folder", "Renders")
+    );
+    let picture = app.carried_picture().unwrap();
+    assert_eq!(picture.height, 16);
+    assert!((60..110).contains(&picture.width), "{}", picture.width);
+    // Nothing behind it, and what is there shows a little through.
+    assert_eq!(picture.pixels[0], [0; 4]);
+    let most = picture.pixels.iter().map(|pixel| pixel[3]).max();
+    assert_eq!(most, Some(217));
+    if let Ok(folder) = std::env::var("PICTURES") {
+        write_png(&picture, format!("{folder}/carried.png")).unwrap();
+    }
+    app.release_button(MouseButton::Left);
+    assert!(app.carried().is_none());
+}
+
+#[test]
 fn several_things_are_dropped_into_a_folder_but_not_into_themselves() {
     let mut app = shelf();
     app.click("shelf.item.Desktop");

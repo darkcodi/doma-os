@@ -73,7 +73,8 @@ impl Shelf {
         shelf
     }
 
-    /// A shelf with very many things on it.
+    /// A shelf with very many things on it, for tests.
+    #[allow(dead_code)]
     pub fn huge(count: usize) -> Shelf {
         let items = (0..count)
             .map(|at| item(&format!("Item {at:06}"), at < count / 2, at as u64))
