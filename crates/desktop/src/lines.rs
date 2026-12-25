@@ -2,7 +2,7 @@
 
 use doma_profile::Display;
 use doma_screens::protocol::{Node, Window};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 /// Lines from a program to the compositor.
@@ -54,6 +54,7 @@ pub enum ToCompositor {
     /// Shows a layout for a while. The compositor counts down and goes back by itself, also when the asker is gone.
     TryDisplays {
         request: u64,
+        #[serde(deserialize_with = "displays")]
         displays: Vec<Display>,
         seconds: u32,
     },
@@ -80,6 +81,7 @@ pub enum ToCompositor {
     /// Applies a layout that was confirmed before. Only from the session manager.
     SetDisplays {
         request: u64,
+        #[serde(deserialize_with = "displays")]
         displays: Vec<Display>,
     },
     /// Asks for an `XDG_ACTIVATION_TOKEN` for an app that is about to start. Answered with [`Token`]. Only from the session
@@ -242,6 +244,7 @@ pub enum ToProgram {
     },
     /// The displays, and again when a trial begins and when it ends. Whoever shows the seconds counts them itself.
     Displays {
+        #[serde(deserialize_with = "displays")]
         list: Vec<Display>,
         /// A layout is on trial.
         #[serde(default)]
@@ -291,6 +294,39 @@ impl ToProgram {
             | ToProgram::Unknown => None,
         }
     }
+}
+
+/// Reads displays and leaves out what only a newer build knows about them. The profile's own way to read a [`Display`] refuses
+/// that, because there it is a mistake that a person has made. Here it would cost the whole line.
+fn displays<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Display>, D::Error> {
+    /// The fields of [`Display`], with the same defaults. It doesn't compile if one is missing.
+    #[derive(Deserialize)]
+    #[serde(remote = "Display", rename_all = "kebab-case")]
+    struct Known {
+        name: String,
+        #[serde(default = "on")]
+        on: bool,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        refresh: u32,
+        #[serde(default = "full_size")]
+        scale: f64,
+        #[serde(default)]
+        rotation: u16,
+    }
+    fn on() -> bool {
+        true
+    }
+    fn full_size() -> f64 {
+        1.0
+    }
+    #[derive(Deserialize)]
+    struct Each(#[serde(with = "Known")] Display);
+
+    let list = Vec::<Each>::deserialize(from)?;
+    Ok(list.into_iter().map(|Each(display)| display).collect())
 }
 
 /// The answer to every question, in both directions. Made with [`Done::new`], read with [`Done::into_result`].

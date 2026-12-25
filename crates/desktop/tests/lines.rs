@@ -184,6 +184,49 @@ fn lines_of_a_newer_program_break_nothing() {
     assert!(state.is_covered());
 }
 
+/// The profile refuses a word it doesn't know, because a person may have mistyped it. Here it only is from a newer build.
+#[test]
+fn a_display_may_say_more_than_this_build_knows() {
+    let newer = DISPLAY.replace(r#""on":true"#, r#""on":true,"hdr":true"#);
+    let known: Display = serde_json::from_str(DISPLAY).unwrap();
+    let read = |line: String| serde_json::from_str::<ToCompositor>(&line).unwrap();
+    assert_eq!(
+        read(format!(
+            r#"{{"type":"set-displays","request":2,"displays":[{newer}]}}"#
+        )),
+        ToCompositor::SetDisplays {
+            request: 2,
+            displays: vec![known.clone()]
+        }
+    );
+    assert_eq!(
+        read(format!(
+            r#"{{"type":"try-displays","request":3,"displays":[{newer}],"seconds":15}}"#
+        )),
+        ToCompositor::TryDisplays {
+            request: 3,
+            displays: vec![known.clone()],
+            seconds: 15
+        }
+    );
+    let line = format!(r#"{{"type":"displays","list":[{newer}]}}"#);
+    let ToProgram::Displays { list, .. } = serde_json::from_str(&line).unwrap() else {
+        panic!("not a list of displays");
+    };
+    assert_eq!(list, [known]);
+    // What may be left out in the profile may be left out here.
+    let short = r#"{"name":"A","x":0,"y":0,"width":800,"height":600,"refresh":60000}"#;
+    assert_eq!(
+        read(format!(
+            r#"{{"type":"set-displays","request":2,"displays":[{short}]}}"#
+        )),
+        ToCompositor::SetDisplays {
+            request: 2,
+            displays: vec![serde_json::from_str(short).unwrap()]
+        }
+    );
+}
+
 /// Nobody can send a line that has no meaning.
 #[test]
 fn unknown_lines_are_never_written() {
