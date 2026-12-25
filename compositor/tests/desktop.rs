@@ -1205,6 +1205,36 @@ mod lines {
         assert_eq!(bar.window("One").bounds.x, 300.0);
     }
 
+    /// The session manager does so for every shortcut that acts on a window.
+    #[test]
+    fn somebody_who_begins_to_watch_during_a_drag_takes_no_news_from_the_others() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        for title in ["One", "Two"] {
+            app.window(title, (300, 200), RED);
+        }
+        session.put("One", 100, 100);
+        session.put("Two", 450, 350);
+        let mut bar = Desk::of(&session, "deskbar");
+        bar.watch(&[Topic::Windows]);
+        session.click(150.0, 150.0);
+        session.inputs([key_down(keys::SUPER), motion(150.0, 150.0), press(LEFT)]);
+        session.input(motion(200.0, 150.0));
+        app.close("Two");
+        app.window("Three", (100, 100), GREEN);
+        let mut other = Desk::of(&session, "session");
+        other.watch(&[Topic::Windows]);
+        session.input(motion(250.0, 150.0));
+        session.inputs([release(LEFT), key_up(keys::SUPER)]);
+        for desk in [&mut bar, &mut other] {
+            desk.sync();
+            let mut titles: Vec<_> = desk.windows().into_iter().map(|it| it.title).collect();
+            titles.sort();
+            assert_eq!(titles, ["One", "Three"]);
+            assert_eq!(desk.window("One").bounds.x, 200.0);
+        }
+    }
+
     #[test]
     fn the_deskbar_shows_hides_stacks_and_closes_windows() {
         let session = start(&["800x600"]);

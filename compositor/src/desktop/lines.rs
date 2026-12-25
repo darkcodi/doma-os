@@ -475,8 +475,9 @@ impl State {
 
     /// Sends the present state of these, and every change from now on.
     fn watch(&mut self, id: ProgramId, what: Vec<Topic>) {
-        // The others first, so that nobody misses a difference.
-        self.tell_news();
+        // The others first, also during a drag. What is sent below counts as known to everybody, so they would never hear of a
+        // difference that they haven't been told by then.
+        self.tell_differences();
         for topic in what {
             let line = match topic {
                 Topic::Windows => {
@@ -510,14 +511,16 @@ impl State {
 
     /// Tells those who watch windows and workspaces what is different. Part of the end of every turn.
     pub(super) fn tell_news(&mut self) {
-        if !self.desktop.lines.news {
-            return;
-        }
         // Where a window is matters once it is let go. Until then, every step of it would wake up the Deskbar and Search.
-        if self.windows.wm.dragging().is_some() {
+        if self.windows.wm.dragging().is_none() {
+            self.tell_differences();
+        }
+    }
+
+    fn tell_differences(&mut self) {
+        if !std::mem::take(&mut self.desktop.lines.news) {
             return;
         }
-        self.desktop.lines.news = false;
         if self.desktop.lines.is_watched(Topic::Windows) {
             let now = self.describe_windows();
             let lines = &mut self.desktop.lines;
