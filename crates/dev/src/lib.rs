@@ -9,7 +9,10 @@
 mod changes;
 mod error;
 mod git;
+mod map;
+mod packages;
 mod places;
+mod plan;
 mod process;
 mod result;
 mod sandbox;
@@ -17,7 +20,10 @@ mod slots;
 
 pub use changes::Selection;
 pub use error::{Error, Result};
+pub use map::{MAP, Map};
+pub use packages::{Package, Packages};
 pub use places::Places;
+pub use plan::Plan;
 pub use process::Cancel;
 pub use result::{CaseResult, Failure, RunResult, Tests, Times};
 pub use slots::{Slots, slot_program};
