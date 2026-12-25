@@ -125,7 +125,7 @@ impl Viewer {
         match out {
             Out::Press(code) => self.say(Say::Press(code)),
             Out::Release(code) => self.say(Say::Release(code)),
-            // The view asks the compositor for less from now on.
+            // The control has asked the compositor for less already.
             Out::LetGo => {}
         }
     }
@@ -205,6 +205,12 @@ fn tell(cx: &mut InputCx, did: Did) {
     }
 }
 
+fn enter(cx: &mut InputCx) {
+    cx.state::<Keys>().enter();
+    cx.all_keys(true);
+    tell(cx, Did::Enter);
+}
+
 impl Control for Desktop {
     fn draw(&self, cx: &mut DrawCx) {
         let room = cx.rect();
@@ -220,11 +226,11 @@ impl Control for Desktop {
         let room = cx.rect().size();
         match input {
             Input::Focus => {
-                cx.all_keys(true);
-                tell(cx, Did::Enter);
+                enter(cx);
                 true
             }
             Input::Blur | Input::Lost => {
+                cx.state::<Keys>().leave();
                 cx.all_keys(false);
                 tell(cx, Did::Leave);
                 true
@@ -236,8 +242,7 @@ impl Control for Desktop {
             Input::Press { button, at, .. } => {
                 if !self.inside {
                     cx.focus();
-                    cx.all_keys(true);
-                    tell(cx, Did::Enter);
+                    enter(cx);
                 }
                 tell(cx, self.point(*at, room));
                 tell(cx, Did::Button(button_code(*button), true));
@@ -254,16 +259,20 @@ impl Control for Desktop {
                 tell(cx, Did::Wheel(steps(*dx), steps(*dy)));
                 true
             }
+            // The system inside repeats keys by itself, and has a keyboard layout of its own.
             Input::Key(press) if self.inside => {
-                // The way out, which every desktop inside has to share.
-                if press.key == Key::Modifier && press.mods.ctrl && press.mods.alt {
+                if let Some(code) = press.code.filter(|_| !press.repeat) {
+                    cx.state::<Keys>().key(code, true);
+                    tell(cx, Did::Key(code, true));
+                }
+                true
+            }
+            Input::KeyUp(code) if self.inside => {
+                // The way out, which every desktop inside has to share. The app comes to the same conclusion.
+                if cx.state::<Keys>().key(*code, false).contains(&Out::LetGo) {
                     cx.all_keys(false);
-                    tell(cx, Did::Leave);
-                    return true;
                 }
-                for (code, down) in strokes(press) {
-                    tell(cx, Did::Key(code, down));
-                }
+                tell(cx, Did::Key(*code, false));
                 true
             }
             _ => false,
@@ -285,68 +294,6 @@ fn button_code(button: MouseButton) -> u32 {
         MouseButton::Right => 0x111,
         MouseButton::Middle => 0x112,
     }
-}
-
-/// A key as the strokes that make it, for a keyboard with the usual American layout inside. The toolkit tells which key was
-/// pressed and what was held, but not when it was let go.
-fn strokes(press: &KeyPress) -> Vec<(u32, bool)> {
-    let Some(code) = key_code(press) else {
-        return Vec::new();
-    };
-    let held = [
-        (press.mods.ctrl, 29),
-        (press.mods.alt, 56),
-        (press.mods.shift, 42),
-        (press.mods.logo, 125),
-    ];
-    let held: Vec<u32> = held
-        .into_iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, c)| c)
-        .collect();
-    let mut strokes: Vec<(u32, bool)> = held.iter().map(|c| (*c, true)).collect();
-    strokes.push((code, true));
-    strokes.push((code, false));
-    strokes.extend(held.iter().rev().map(|c| (*c, false)));
-    strokes
-}
-
-fn key_code(press: &KeyPress) -> Option<u32> {
-    const ROWS: [(&str, u32); 4] = [
-        ("1234567890-=", 2),
-        ("qwertyuiop[]", 16),
-        ("asdfghjkl;'`", 30),
-        ("\\zxcvbnm,./", 43),
-    ];
-    let letter = |c: char| {
-        ROWS.iter()
-            .find_map(|(row, first)| Some(first + row.find(c)? as u32))
-    };
-    Some(match press.key {
-        Key::Char(' ') => 57,
-        Key::Char(c) => return letter(press.latin.unwrap_or(c)).or_else(|| letter(c)),
-        Key::Escape => 1,
-        Key::Backspace => 14,
-        Key::Tab => 15,
-        Key::Return => 28,
-        Key::Home => 102,
-        Key::Up => 103,
-        Key::PageUp => 104,
-        Key::Left => 105,
-        Key::Right => 106,
-        Key::End => 107,
-        Key::Down => 108,
-        Key::PageDown => 109,
-        Key::Insert => 110,
-        Key::Delete => 111,
-        Key::Menu => 127,
-        Key::F(n @ 1..=10) => 58 + n as u32,
-        Key::F(11) => 87,
-        Key::F(12) => 88,
-        // `Super` alone opens Search inside.
-        Key::Modifier if press.mods.logo => 125,
-        _ => return None,
-    })
 }
 
 #[cfg(test)]
@@ -387,33 +334,5 @@ mod tests {
             small.point(Point::new(-50, 900), room),
             Did::Pointer(0, 199)
         );
-    }
-
-    #[test]
-    fn keys_become_strokes() {
-        let ctrl_c = KeyPress::new(Key::Char('c'), Mods::CTRL);
-        assert_eq!(
-            strokes(&ctrl_c),
-            [(29, true), (46, true), (46, false), (29, false)]
-        );
-        let codes = [
-            ('q', 16),
-            ('p', 25),
-            ('a', 30),
-            ('m', 50),
-            ('/', 53),
-            ('1', 2),
-            ('0', 11),
-            ('\\', 43),
-        ];
-        for (letter, code) in codes {
-            assert_eq!(
-                key_code(&KeyPress::new(Key::Char(letter), Mods::NONE)),
-                Some(code),
-                "{letter}"
-            );
-        }
-        assert_eq!(key_code(&KeyPress::new(Key::F(1), Mods::NONE)), Some(59));
-        assert_eq!(key_code(&KeyPress::new(Key::F(10), Mods::NONE)), Some(68));
     }
 }

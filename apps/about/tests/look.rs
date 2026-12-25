@@ -9,7 +9,7 @@ use doma_desktop::ToCompositor;
 use doma_share::ask::{Ask, Code, Failure, News};
 use doma_share::fake::{Fake, MIRA, StandIn, difference, file, mira};
 use doma_share::link::Link;
-use doma_toolkit::Harness;
+use doma_toolkit::{Harness, Input, Key, KeyPress, Mods};
 use serde_json::{Value, json};
 use std::os::unix::net::UnixListener;
 
@@ -309,9 +309,35 @@ fn a_preview_from_start_to_end() {
     assert_eq!(app.node("preview.screen").value.as_deref(), Some("inside"));
     picture(&mut app, "preview-inside");
     while machine.hears() != "button 0 up" {}
-    app.press("Super+E");
-    app.wait();
+    // Keys go in as they are on the keyboard, whatever is written on them, and stay down until they are let go.
+    let key = |app: &mut App, code: u32, down: bool| {
+        let press = KeyPress {
+            code: Some(code),
+            ..KeyPress::new(Key::Modifier, Mods::NONE)
+        };
+        app.write(&match down {
+            true => Input::Key(press),
+            false => Input::KeyUp(code),
+        });
+        app.wait();
+    };
+    key(&mut app, 125, true);
     assert_eq!(machine.hears(), "press 0xdb", "Super goes in, too");
+    key(&mut app, 125, false);
+    assert_eq!(machine.hears(), "release 0xdb");
+    assert!(app.wants_all_keys());
+    // The way out, as the bar says.
+    for (code, down) in [(29, true), (56, true), (56, false)] {
+        key(&mut app, code, down);
+    }
+    assert!(!app.wants_all_keys());
+    assert_eq!(app.node("preview.screen").value.as_deref(), Some("outside"));
+    let heard = [(); 4].map(|()| machine.hears());
+    assert_eq!(
+        heard,
+        ["press 0x1d", "press 0x38", "release 0x38", "release 0x1d"],
+        "and nothing stays down inside"
+    );
 
     service.with(|f| f.inside = vec![file("~/notes.txt", 100)]);
     click(&mut app, "preview.save-as");
