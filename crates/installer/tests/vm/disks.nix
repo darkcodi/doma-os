@@ -63,6 +63,8 @@ pkgs.testers.runNixOSTest {
         memorySize = 2048;
         cores = 2;
         writableStore = true;
+        # It has to know after a restart what it built before.
+        writableStoreUseTmpfs = false;
         emptyDiskImages = [
           {
             size = 45056;
@@ -82,6 +84,7 @@ pkgs.testers.runNixOSTest {
         pkgs.dosfstools
         pkgs.e2fsprogs
         pkgs.libisoburn
+        pkgs.lvm2.bin
         pkgs.parted
       ];
       system.extraDependencies = [
@@ -165,5 +168,20 @@ pkgs.testers.runNixOSTest {
     with subtest("Without encryption"):
         check(run("install open").splitlines()[-1], False)
         machine.succeed("test ! -e /run/doma-installer/passphrase")
+
+    with subtest("Over an old Linux whose storage pool this system has opened by itself"):
+        machine.succeed(f"wipefs -a {target}* && parted -s {target} mklabel gpt mkpart old 1MiB 9GiB && udevadm settle")
+        machine.succeed(f"pvcreate -ff -y {target}1 && vgcreate fedora {target}1 && lvcreate -y -L 2G -n root fedora")
+        machine.succeed("mkfs.ext4 -q /dev/fedora/root && sync")
+        machine.shutdown()
+        machine.start()
+        machine.wait_for_unit("multi-user.target")
+        target = disk("doma-test-target")
+        machine.wait_until_succeeds("test -e /dev/mapper/fedora-root")
+        # Not while somebody looks at their old files.
+        machine.succeed("mkdir -p /check && mount /dev/mapper/fedora-root /check")
+        machine.fail("${program} install encrypted")
+        machine.succeed("umount /check && test -e /dev/mapper/fedora-root")
+        check(run("install encrypted").splitlines()[-1], True)
   '';
 }
