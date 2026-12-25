@@ -592,7 +592,8 @@ impl Wifi {
             }
             _ => {}
         }
-        let selected = self.selected().map(|network| network.id.as_str());
+        let selected = self.selected().filter(|_| self.hidden.is_none());
+        let selected = selected.map(|network| network.id.as_str());
         let ids = self.ids();
         let rows = self.order.iter().filter_map(|id| {
             let network = self.network(id)?;
