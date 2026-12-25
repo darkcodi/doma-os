@@ -338,7 +338,13 @@ impl Watcher {
         while let Some(folder) = open.pop() {
             match self.add(&folder) {
                 Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                // A link, for example. Whether it changes shows in the folder it is in.
+                Err(e)
+                    if e.kind() == io::ErrorKind::NotFound
+                        || e.kind() == io::ErrorKind::NotADirectory =>
+                {
+                    continue;
+                }
                 Err(e) => return Err(e),
             }
             for entry in fs::read_dir(&folder)?.flatten() {
