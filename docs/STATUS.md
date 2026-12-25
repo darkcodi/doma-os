@@ -70,6 +70,7 @@ To see it, run `nix run .#vm`, or [a session without a monitor](../AGENTS.md#see
 | M6: A desktop from a link | Works. Test 18 is done for everything but images |
 | M7: Real hardware | Only what a VM can show. No real graphics card, sleep, dock, radio or battery was tried |
 | M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
+| M9: Loose ends | Not started. It gathers what is missing below |
 
 The first measurements, with a release build on a virtual screen of 5120 × 2160: all of Doma's programs together keep 11 MiB after sign-in and 24 MiB with four windows, and the compositor 4.5 MiB. The [budgets](PERFORMANCE.md#budgets) are 200 and 50.
 
@@ -80,7 +81,9 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **Final images.** With quick compression, an offline one had 2.8 GB. The release build with full compression was never made.
 - **Other people's apps come at their versions.** The review says that Doma can't tell whether that version of nixpkgs is an official one.
 - **Previews:** the clipboard, sound, USB and graphics card weren't tried, and no app can be installed in one.
-- **Sharing a window doesn't end by itself after a while,** though [Security](SECURITY.md#showing-an-agent-one-live-window) promises it.
+- **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
+- **Reading the controls of third-party apps,** and screen readers for Doma's own.
+- **Locking by itself.** Displays never switch off, and the session never locks, when nobody is there.
 - **Dragging** between an X11 app and a Wayland app does nothing. Files takes only files, not text or pictures from other apps.
 - **Middle-click paste** doesn't work in Doma's own fields, and Settings can't change the hours of the night light.
 - **After Doma's desktop was replaced,** the middle-click selection comes back only once its app has the keyboard again.
@@ -101,8 +104,8 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 
 ## What the owner has to decide
 
-- When does sharing a window end by itself? A limit would also cut calls short.
-- Should displays switch off, and the session lock, when nobody is there? They never do now, and the docs don't mention it.
+- After how long does an agent stop seeing a window that you share with it?
+- After how long do displays switch off, and when does the session lock? [M9](ROADMAP.md#m9-loose-ends) proposes 10 and 15 minutes.
 - Are these words right: "Doma couldn't check whether this is an official release"? Such builds come first in a review and aren't blocked.
 - Icons for devices, kinds of files and some apps go beyond the approved design. Are they right?
 - [What these docs filled in](DECISIONS.md#filled-in-by-these-docs) still needs a look.

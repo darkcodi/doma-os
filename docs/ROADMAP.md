@@ -8,7 +8,8 @@ What gets built, in what order, and how we know each step is done. The milestone
 2. **Then comes the core idea.** Doma stands or falls with a click in a window that becomes the right line in a profile. That needs only a virtual screen, so Files is built before the greeter. A greeter needs a system to sign in to, and there isn't one yet.
 3. **The way of working is next.** The test harness grows with the first window. Once two agents can work side by side without colliding, everything after that can be split up.
 4. **What runs in a VM comes before what needs real hardware.** Agents can build and test it without a person at the keyboard. Sharing belongs here: it runs in VMs from start to finish.
-5. **Installation comes last.** It needs everything else: a reviewed export, hardware support and secrets.
+5. **Installation comes after all of that.** It needs everything else: a reviewed export, hardware support and secrets.
+6. **Loose ends come last.** M9 gathers what the other milestones left open, so that nothing gets lost.
 
 ```mermaid
 flowchart LR
@@ -21,6 +22,7 @@ flowchart LR
     M5 --> M7["M7<br/>Real hardware"]
     M6 --> M8["M8<br/>New laptop,<br/>same desktop"]
     M7 --> M8
+    M8 --> M9["M9<br/>Loose ends"]
 ```
 
 M6 and M7 can be built in either order. Only previews on the graphics card and the repeat of test 18 need both. When there isn't time for both, M6 goes first, because opening a desktop from a link is the headline feature.
@@ -38,6 +40,7 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | [M6: A desktop from a link](#m6-a-desktop-from-a-link) | Opening, trying, saving, using and sharing profiles | Let other people try it in a VM |
 | [M7: Real hardware](#m7-real-hardware) | Support for the owner's PC and laptop, lock screen, updates and secrets | Use Doma every day |
 | [M8: New laptop, same desktop](#m8-new-laptop-same-desktop) | Installer, bootable images and a complete move | Give Doma to anyone, or move to a new computer |
+| [M9: Loose ends](#m9-loose-ends) | An official release, and everything the other milestones left open | Rely on Doma, without a list of exceptions |
 
 ## What gets built after what
 
@@ -46,8 +49,8 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | 1 | Design, as clickable mocks | M0: approved by the owner | |
 | 2 | Profile library and service, `doma profile` | M1: read, check and edit one file | M2: inherited folders, several files, several computers, snapshots. M6: bundles and links |
 | 3 | Compositor | M1: headless, with window tabs and menus | M3: nested in a window. M4: on a display, in a VM. M7: real graphics cards, several displays, sleep, workspaces, stacked tabs |
-| 4 | Toolkit | M1: window, text, list and menu, with state that can be saved | M4: text fields. M5: forms and a diff view. M7: drag and drop |
-| 5 | `doma screen` | M1 | M3: one sandbox per task |
+| 4 | Toolkit | M1: window, text, list and menu, with state that can be saved | M4: text fields. M5: forms and a diff view. M7: drag and drop. M9: middle-click paste, screen readers |
+| 5 | `doma screen` | M1 | M3: one sandbox per task. M9: one live window, and the controls of third-party apps |
 | 6 | Files | M1: one window with **Keep after reboot** | M2: inherited state. M4: moves real files, and lists what was cleared away. M6: **Include in repo**. M7: **Encrypted**, everyday file work |
 | 7 | `doma dev`, `doma test` and `doma replay` | M2: on a virtual screen | M3: a check of the combined tree. M4: in a VM. M6: from a link |
 | 8 | NixOS modules and VM image | M4 | M5: apps and services |
@@ -56,15 +59,15 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | 11 | Folder helper | M4 | |
 | 12 | Deskbar and tray | M5 | M7: network, sound, battery, **Get changes** |
 | 13 | Search | M5: apps, open windows and settings | M7: files, sums, and commands in menus |
-| 14 | Settings | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth, computers |
+| 14 | Settings | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth, computers. M9: hours of the night light, locking after a while |
 | 15 | Activation helper, confirmation prompt | M5 | M7: updates |
 | 16 | Software | M5: Try, Install, Remove | M7: asks which computers should have an app |
 | 17 | History | M5: settings, apps and services | M7: versions of the desktop itself |
-| 18 | Sources, preview VM, Share | M6 | M7: previews use the graphics card. M8: bootable images, and other files for a complete move |
-| 19 | Lock screen, notifications | M7 | |
+| 18 | Sources, preview VM, Share | M6 | M7: previews use the graphics card. M8: bootable images, and other files for a complete move. M9: installing apps in a preview |
+| 19 | Lock screen, notifications | M7 | M9: locks after a while |
 | 20 | App proxy | M7 | |
 | 21 | Updates, secrets | M7 | |
-| 22 | Installer and images | M8 | |
+| 22 | Installer and images | M8 | M9: images of an official release |
 
 ## The milestones
 
@@ -178,9 +181,8 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 8. Updates: security fixes and tested new versions.
 9. App proxy: the desktop is [replaced in place](ARCHITECTURE.md#replacing-the-desktop-in-place), also from History, and every window stays open.
 10. [Secrets](SECURITY.md#secrets): **Encrypted** files and passwords, letting in a new computer with **Allow**, and the recovery key.
-11. Showing an agent [one live window](SECURITY.md#showing-an-agent-one-live-window), read-only.
-12. All of it again on the ThinkPad T460s, plus battery, lid and docking.
-13. One profile for both: asking which computers an app is for, **Only on this computer**, and [**Get changes**](ARCHITECTURE.md#getting-changes-from-your-other-computers).
+11. All of it again on the ThinkPad T460s, plus battery, lid and docking.
+12. One profile for both: asking which computers an app is for, **Only on this computer**, and [**Get changes**](ARCHITECTURE.md#getting-changes-from-your-other-computers).
 
 **Done when** tests 4, 17, 21, 23, 29 and 30 pass, 18 passes again with real secrets, and the checks for graphics, sleep, hotplug, lock and the [performance budgets](PERFORMANCE.md#budgets) pass on both computers.
 
@@ -195,6 +197,33 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 5. **Write to USB**
 
 **Done when** tests 8, 9, 20 and 28 pass, and 18 passes for images too.
+
+### M9: Loose ends
+
+**Goal:** nothing is missing that these docs promise, and Doma has shown that it works outside of virtual machines and stand-ins. What needs the owner's two computers belongs to [M7](#m7-real-hardware).
+
+New features:
+
+1. Showing an agent [one live window](SECURITY.md#showing-an-agent-one-live-window), read-only. That takes a broker between the desktop and the agent's sandbox. The time limit and the separate consent for the names and values of controls belong there too.
+2. Reading the controls of third-party apps, so that an agent can press a button in Firefox by its name. The other way round, screen readers can read Doma's own controls.
+3. Displays switch off and the session locks when nobody is there, but not while a video plays. Proposed: after 10 and 15 minutes. Settings changes both or turns them off.
+4. Installing apps inside a preview.
+
+Smaller gaps:
+
+5. Settings changes the hours of the night light.
+6. Middle-click paste in Doma's own text fields.
+7. Dragging between X11 and Wayland apps, and dropping text and pictures from other apps onto Files.
+
+Proof outside of virtual machines and stand-ins:
+
+8. The check runs on GitHub.
+9. An official release with a tag, so that a review can tell it from a fork, and its images with full compression.
+10. Pushing, sharing and **Get changes** with a real Git host, and updates from the real internet.
+11. A build for ARM processors (`aarch64-linux`).
+12. The [acceptance tests](STATUS.md#the-acceptance-tests) that pass only in part.
+
+**Done when** every acceptance test passes in full, an agent sees the one window it was given until the time is up and nothing else, and a second computer opens a profile from a real Git host and reviews its build as an official release.
 
 ## Later
 

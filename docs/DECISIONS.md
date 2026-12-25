@@ -214,6 +214,6 @@ These details needed a first value before anyone could write code. Nobody has re
 | --- | --- | --- |
 | [Crane](https://github.com/ipetkov/crane) | Building Doma's programs, and reusing compiled dependencies in CI | On trial |
 | [greetd](https://git.sr.ht/~kennylevinsen/greetd) | The login service beneath Doma's greeter | On trial |
-| [AT-SPI](https://gnome.pages.gitlab.gnome.org/gtk/atspi2/index.html) | Reading the controls of third-party apps | M7 |
+| [AT-SPI](https://gnome.pages.gitlab.gnome.org/gtk/atspi2/index.html) | Reading the controls of third-party apps | M9 |
 | [oo7](https://github.com/linux-credentials/oo7) | Storing the passwords of third-party apps | On trial |
 | [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) | Installing over the network | After M8 |
