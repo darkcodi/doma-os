@@ -7,20 +7,17 @@
 
 use doma_screens::protocol::Display;
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            Bind, Offscreen, Renderer, TextureFilter,
-            damage::OutputDamageTracker,
-            pixman::{PixmanError, PixmanRenderer},
-        },
+    backend::renderer::{
+        Bind, Renderer, TextureFilter,
+        damage::OutputDamageTracker,
+        pixman::{PixmanError, PixmanRenderer},
     },
     output::{Output, PhysicalProperties, Subpixel},
     reexports::pixman,
     utils::{Buffer, Size},
 };
 
-use super::{Backend, BackendError, Drawing};
+use super::{Backend, BackendError, Drawing, memory::SharedPicture};
 use crate::{
     displays::configure,
     options::Options,
@@ -33,7 +30,7 @@ type Image = pixman::Image<'static, 'static>;
 
 struct Screen {
     output: Output,
-    image: Image,
+    picture: SharedPicture,
     size: Size<i32, Buffer>,
     tracker: OutputDamageTracker,
     /// It holds the picture before this one.
@@ -75,12 +72,10 @@ impl Headless {
         Ok(headless)
     }
 
-    fn image(
-        renderer: &mut PixmanRenderer,
-        size: Size<i32, Buffer>,
-    ) -> Result<Image, BackendError> {
-        renderer
-            .create_buffer(Fourcc::Xrgb8888, size)
+    /// A display's picture is no more the compositor's own memory than a window's is an app's.
+    fn sheet(size: Size<i32, Buffer>) -> Result<SharedPicture, BackendError> {
+        SharedPicture::new("doma-display", (size.w, size.h))
+            .map(|(picture, _)| picture)
             .map_err(|error| {
                 BackendError::Draw(format!(
                     "There is no memory for a display of {} × {} pixels: {error}",
@@ -99,7 +94,7 @@ impl Headless {
             .ok_or_else(|| PictureError::NoDisplay(name.into()))?;
         let framebuffer = self
             .renderer
-            .bind(&mut screen.image)
+            .bind(&mut screen.picture.image)
             .map_err(|error| PictureError::Draw(error.to_string()))?;
         picture::copy(&mut self.renderer, &framebuffer, screen.size)
     }
@@ -125,7 +120,7 @@ impl Backend for Headless {
         let failed = |error: String| BackendError::Draw(error);
         let mut framebuffer = self
             .renderer
-            .bind(&mut screen.image)
+            .bind(&mut screen.picture.image)
             .map_err(|error| failed(error.to_string()))?;
         // There is only one picture, so it always holds the last one.
         let age = usize::from(std::mem::replace(&mut screen.drawn, false));
@@ -161,16 +156,16 @@ impl Backend for Headless {
         displays: Vec<Display>,
     ) -> Result<(), BackendError> {
         // First everything that can fail.
-        let mut images = Vec::with_capacity(displays.len());
+        let mut pictures = Vec::with_capacity(displays.len());
         for display in &displays {
             let size = buffer_size(display);
             let fits = self
                 .screens
                 .iter()
                 .any(|screen| screen.output.name() == display.name && screen.size == size);
-            images.push(match fits {
+            pictures.push(match fits {
                 true => None,
-                false => Some(Self::image(&mut self.renderer, size)?),
+                false => Some(Self::sheet(size)?),
             });
         }
 
@@ -183,16 +178,16 @@ impl Backend for Headless {
             })
             .map(|screen| screen.output)
             .collect();
-        for (display, image) in displays.iter().zip(images) {
+        for (display, picture) in displays.iter().zip(pictures) {
             let known = self
                 .screens
                 .iter_mut()
                 .find(|screen| screen.output.name() == display.name);
-            match (known, image) {
-                (Some(screen), image) => {
+            match (known, picture) {
+                (Some(screen), picture) => {
                     let before = crate::displays::describe(&screen.output);
-                    if let Some(image) = image {
-                        screen.image = image;
+                    if let Some(picture) = picture {
+                        screen.picture = picture;
                         screen.size = buffer_size(display);
                         screen.drawn = false;
                     }
@@ -201,7 +196,7 @@ impl Backend for Headless {
                         state.display_changed(&screen.output);
                     }
                 }
-                (None, Some(image)) => {
+                (None, Some(picture)) => {
                     let output = Output::new(
                         display.name.clone(),
                         PhysicalProperties {
@@ -219,7 +214,7 @@ impl Backend for Headless {
                     self.screens.push(Screen {
                         tracker: OutputDamageTracker::from_output(&output),
                         output: output.clone(),
-                        image,
+                        picture,
                         size: buffer_size(display),
                         drawn: false,
                     });

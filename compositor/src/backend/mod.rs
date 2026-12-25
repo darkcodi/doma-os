@@ -17,6 +17,7 @@
 
 pub mod drm;
 pub mod headless;
+mod memory;
 pub mod nested;
 pub mod trial;
 

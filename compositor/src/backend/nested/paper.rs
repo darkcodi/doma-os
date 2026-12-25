@@ -10,10 +10,7 @@ use std::{
     sync::{Arc, atomic::Ordering},
 };
 
-use rustix::{
-    fs::{MemfdFlags, OFlags, SealFlags},
-    mm::{MapFlags, ProtFlags},
-};
+use rustix::fs::OFlags;
 use smithay::{
     backend::{
         allocator::{
@@ -32,7 +29,6 @@ use smithay::{
         },
     },
     output::Output,
-    reexports::pixman,
     utils::{DeviceFd, Physical, Rectangle},
 };
 use wayland_client::protocol::{wl_buffer::WlBuffer, wl_shm};
@@ -40,7 +36,7 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1
 
 use super::outer::{Busy, Outer};
 use crate::{
-    backend::BackendError,
+    backend::{BackendError, memory::SharedPicture},
     options::Renderer as Wanted,
     scene::{Element, View},
     state::State,
@@ -169,9 +165,7 @@ pub enum Paper {
 
 /// One sheet in shared memory.
 pub struct Sheet {
-    // Before the memory it is in.
-    image: pixman::Image<'static, 'static>,
-    _memory: Memory,
+    picture: SharedPicture,
     buffer: WlBuffer,
     busy: Busy,
     /// When it was drawn, as the pictures are counted.
@@ -185,20 +179,6 @@ impl Drop for Sheet {
 }
 
 /// Memory that both sides see.
-struct Memory {
-    start: *mut std::ffi::c_void,
-    length: usize,
-}
-
-impl Drop for Memory {
-    fn drop(&mut self) {
-        // SAFETY: it was mapped with this length, and the only one who uses it is gone.
-        if let Err(error) = unsafe { rustix::mm::munmap(self.start, self.length) } {
-            tracing::debug!("Memory wasn't given back: {error}");
-        }
-    }
-}
-
 /// A new picture for the outer desktop.
 pub struct Drawn {
     pub states: RenderElementStates,
@@ -273,7 +253,7 @@ impl Paper {
                     .map_or(0, |drawn| (*count - drawn + 1) as usize);
                 let elements = state.elements(renderer, &View::of(output));
                 let mut target = renderer
-                    .bind(&mut sheet.image)
+                    .bind(&mut sheet.picture.image)
                     .map_err(|error| failed("There is nothing to draw on", error))?;
                 let (states, damage) =
                     paint(state, renderer, &mut target, tracker, age, &elements)?;
@@ -378,60 +358,24 @@ impl Sheet {
                 error,
             )
         };
-        let stride = width as usize * 4;
-        let length = stride * height as usize;
-        let file = rustix::fs::memfd_create(
-            "doma-window",
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-        )
-        .map_err(no_memory)?;
-        rustix::fs::ftruncate(&file, length as u64).map_err(no_memory)?;
-        // So the other side knows that its memory can't vanish.
-        rustix::fs::fcntl_add_seals(&file, SealFlags::SHRINK | SealFlags::SEAL)
-            .map_err(no_memory)?;
-        // SAFETY: a new mapping, and nobody else in this program knows it.
-        let start = unsafe {
-            rustix::mm::mmap(
-                std::ptr::null_mut(),
-                length,
-                ProtFlags::READ | ProtFlags::WRITE,
-                MapFlags::SHARED,
-                &file,
-                0,
-            )
-        }
-        .map_err(no_memory)?;
-        let memory = Memory { start, length };
-        // SAFETY: the memory is as large as the picture and lives longer, see the order of the fields.
-        let image = unsafe {
-            pixman::Image::from_raw_mut(
-                pixman::FormatCode::X8R8G8B8,
-                width as usize,
-                height as usize,
-                start.cast(),
-                stride,
-                false,
-            )
-        }
-        .map_err(|_| no_memory(rustix::io::Errno::INVAL))?;
+        let (picture, file) =
+            SharedPicture::new("doma-window", (width, height)).map_err(no_memory)?;
+        let (stride, length) = (width * 4, width * 4 * height);
         let busy = Busy::default();
         let handle = outer.handle();
-        let pool = outer
-            .shm
-            .create_pool(file.as_fd(), length as i32, handle, ());
+        let pool = outer.shm.create_pool(file.as_fd(), length, handle, ());
         let buffer = pool.create_buffer(
             0,
             width,
             height,
-            stride as i32,
+            stride,
             wl_shm::Format::Xrgb8888,
             handle,
             Arc::clone(&busy),
         );
         pool.destroy();
         Ok(Sheet {
-            image,
-            _memory: memory,
+            picture,
             buffer,
             busy,
             drawn: None,
