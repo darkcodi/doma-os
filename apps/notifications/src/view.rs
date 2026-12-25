@@ -115,8 +115,10 @@ pub fn notice(
         );
     }
     let body = column(lines).paddings(6.0, 10.0, 10.0, TEXT_LEFT).grow();
-    let measured = View::of("", Role::None, height).pinned(0.0, 0.0, 0.0, 0.0);
-    row([strip, body, measured])
+    // Below everything else, so that it takes no clicks, and as large as the box with its border.
+    let border = -look.size.window.border;
+    let measured = View::of("", Role::None, height).pinned(border, border, border, border);
+    row([measured, strip, body])
         .align(Align::Stretch)
         .min_height(size + ICON_TOP * 2.0)
         .surface(Part::FrameFront)
