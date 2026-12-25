@@ -1,0 +1,147 @@
+# Working on Doma
+
+For coding agents and people. This page says where each part of Doma is, how to build it and how to test it. What Doma is and does is in the [docs](docs/README.md), and if the code and the docs disagree, the docs win.
+
+## Before you change something
+
+- **Read the page about your part**, and use the words of the [glossary](docs/GLOSSARY.md). [Decisions](docs/DECISIONS.md) says what is settled. Something new needs the owner's agreement first.
+- **What is on screen comes from [the approved design](design/README.md)** and from [Design](docs/DESIGN.md), down to the [words](docs/DESIGN.md#words-on-screen). Colors, sizes and fonts are in `crates/look/assets/look.toml` and nowhere else.
+- **Never test on the desktop you work in.** The tests and `tests/run-screen.sh` make a home folder, a message bus and sockets of their own. Don't start a program of Doma by hand without them.
+- **A change comes with the cheapest test that would have caught the problem.** [Testing](docs/TESTING.md#pick-the-cheapest-test-that-can-catch-the-defect) helps to pick it. Tests wait for events with a deadline and never sleep.
+- **At rest, nothing wakes up.** No polling, no timer that repeats, no frame without a change. See [Performance](docs/PERFORMANCE.md).
+
+## Tools
+
+`nix develop` has all of them in the right versions, and with direnv, entering the folder is enough.
+
+Without Nix you need the toolchain in `rust-toolchain.toml`, which rustup gets by itself, and the development files of pixman, xkbcommon, libinput, libudev, libseat, libdisplay-info, gbm and PipeWire. Tests also start `git`, `ssh-keygen`, `sshd`, `dbus-daemon`, `dbus-run-session`, `bwrap` (bubblewrap) and `jq`.
+
+## The same five commands for every part
+
+Take the package from the tables below. Avoid `--workspace` while you work, because it compiles everything.
+
+```sh
+cargo check -p doma-files                             # Does it compile?
+cargo test -p doma-files                              # All of its tests
+cargo test -p doma-files --test model                 # One file in its tests/ folder
+cargo clippy -p doma-files --all-targets              # No warnings
+cargo fmt -p doma-files
+```
+
+## Libraries
+
+| Folder | Package | What it does | Its tests |
+| --- | --- | --- | --- |
+| `crates/profile` | `doma-profile` | Reads, checks, merges and edits profiles. Files and rules only | Every rule of [Profiles](docs/PROFILES.md), without a desktop. `schema.rs` is the list of settings |
+| `crates/snapshot` | `doma-snapshot` | Turns a source into a snapshot, and a profile into a share | Hostile sources and archives, with real Git repositories |
+| `crates/history` | `doma-history` | Commit, visit, return, push and get changes | Real repositories, and a stop at every step. Takes about two minutes |
+| `crates/secrets` | `doma-secrets` | Encrypts for the owner's computers and the recovery key | One test needs the program `age`, named in `DOMA_AGE`, and is ignored without it |
+| `crates/bus` | `doma-bus` | The D-Bus interfaces and what travels over them | None of its own. The services test it |
+| `crates/desktop` | `doma-desktop` | The lines on `desktop.sock`, between the compositor and Doma's programs | Every line there and back, and a stand-in for the compositor |
+| `crates/screens` | `doma-screens` | Virtual screens, cases, fixtures and replays | Against `doma-fake-screen`, which stands in for the compositor |
+| `crates/look` | `doma-look` | Colors, sizes, fonts, icons and wallpapers as data | Draws every icon |
+| `crates/toolkit` | `doma-toolkit` | Controls, layout, text and windows for every app | Without a display. `crates/toolkit-tests` (`doma-toolkit-tests`) tries it in the real compositor |
+| `crates/platform` | `doma-platform` | Wi-Fi, Bluetooth, sound, power, drives, sign-out | One contract for the stand-in and for a mock of the real service |
+| `crates/updates` | `doma-updates` | The app catalog and newer versions | Recorded package lists of nixpkgs. Add `--features make` to test how the catalog is made, too |
+| `crates/preview` | `doma-preview` | Boots somebody's desktop in a virtual machine | With a stand-in for QEMU |
+| `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
+| `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
+| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests `tests/run-screen.sh` | On a bus of its own |
+
+## Services
+
+| Folder | Package | What it does | Its tests |
+| --- | --- | --- | --- |
+| `services/profile-service` | `doma-profile-service` | The only program that writes a profile | The real program on a bus of its own |
+| `services/session-manager` | `doma-session-manager` | Starts the parts of a session and keeps them running. [HANDOVER.md](services/session-manager/HANDOVER.md) is its contract with the compositor | The real program with made-up parts |
+| `services/activation-helper` | `doma-activation-helper` | Root. Prepares and switches systems | Stand-ins for Nix, systemd and NixOS |
+| `services/folder-helper` | `doma-folder-helper` | Root. Keeps folders across reboots | Real mounts in a user namespace, and a stop at every step. Takes about three minutes |
+| `services/app-proxy` | `doma-app-proxy` | Keeps third-party apps connected while the compositor is replaced | A scripted compositor and app |
+| `services/portal` | `doma-portal` | What third-party apps ask of a desktop: file dialogs, settings, sharing a window | The real portal on a bus of its own, with the compositor in memory |
+| `services/login-service` | | Empty, because greetd does its job. Not in the package | |
+
+The helpers that run as root treat every request as hostile. A change there needs a test with a caller that lies.
+
+## Compositor and command line
+
+| Folder | Package | What it does | Its tests |
+| --- | --- | --- | --- |
+| `compositor` | `doma-compositor` | Windows, input and displays | Headless, with small Wayland apps. `rest` counts wakeups, `pictures` compares pixels |
+| `cli` | `doma-cli` | The command `doma` | The real command with a real profile service, and `doma-fake-screen` for `doma screen` |
+
+## Apps
+
+What an app decides is in its library and is tested without a window. How it looks and answers is tested with the toolkit's harness, also without a display.
+
+| Folder | Package | What it is |
+| --- | --- | --- |
+| `apps/files` | `doma-files` | Folders and **Keep after reboot**. With `--desktop`, the wallpaper and the icons on it |
+| `apps/settings` | `doma-settings` | Settings. A page about devices uses `crates/platform` |
+| `apps/software`, `apps/updates` | `doma-software`, `doma-updates-app` | Apps to install, and newer versions |
+| `apps/tray` | `doma-tray` | Your changes: activate, commit, push, get |
+| `apps/history` | `doma-history-app` | Going back and forth between versions |
+| `apps/share`, `apps/about` | `doma-share`, `doma-about` | Handing over a setup; the Doma build and profile that are running |
+| `apps/deskbar`, `apps/search`, `apps/notifications` | `doma-deskbar`, `doma-search`, `doma-notifications` | Parts of the desktop that are always there |
+| `apps/confirm` | `doma-confirm` | Asks when a program from outside Doma wants a change |
+| `apps/greeter`, `apps/lock` | `doma-greeter`, `doma-lock` | Signing in and unlocking. They share the card with the password |
+| `apps/welcome` | `doma-welcome` | The first sign-in |
+| `apps/installer` | `doma-installer-app` | The window around `crates/installer` |
+
+Three packages end in `-app`, because a library already has the name. Their programs are called `doma-updates`, `doma-history` and `doma-installer`.
+
+## See it run
+
+Two scripts put a whole desktop together and start it, without a monitor and without Nix:
+
+```sh
+tests/stage.sh target /tmp/doma-build                 # Compiles, and makes a folder like the real package
+tests/stage.sh target /tmp/doma-build doma-fake doma-session-manager doma-compositor doma-profile-service doma-files
+tests/run-screen.sh /tmp/doma-build -- busctl --user list      # One command in a session of its own
+tests/run-screen.sh /tmp/doma-build                   # Until Ctrl+C. Prints its bus, sockets, home folder and log
+```
+
+- `stage.sh` names the programs that nobody has written yet, and those that don't compile.
+- `run-screen.sh` starts with a fixture from `tests/fixtures`, and nothing is left when it ends. `--keep` leaves its files and log.
+- In there, `doma-fake` stands in for the activation helper, the folder helper and the prompt. It writes what it was asked to `~/.local/state/doma/fake-calls.jsonl`. A `fake.toml` beside that lets the next build fail or take longer, see `crates/fakes/src/wishes.rs`.
+
+With `doma screen` you also see what is on the screen and act on it, and `doma test` runs a case. [Testing](docs/TESTING.md#virtual-screens) describes both.
+
+```sh
+/tmp/doma-build/bin/doma screen create look --build /tmp/doma-build --fixture temporary-home
+/tmp/doma-build/bin/doma screen destroy look
+cargo run -p doma-cli -- test --source . --screen --case files.persistence
+```
+
+## Which tests a change needs
+
+Test the package you changed, then the packages that use it: `cargo tree --workspace -i doma-profile --depth 1` lists them. What Cargo can't see is in [tests/map.toml](tests/map.toml): the look, messages between programs, the schema, session.toml, the scripts and the cases.
+
+| Changed | Also do |
+| --- | --- |
+| A setting in `crates/profile/src/schema.rs` | `DOMA_WRITE_SCHEMA=1 cargo test -p doma-profile schema`, and the module in `nix/modules` that uses it |
+| A method in `crates/bus` | Add, never rename or remove: an older program may be running. The same for the lines in `crates/desktop` and `crates/screens/src/protocol.rs` |
+| A new program | It is in the package by itself. `services/session-manager/session.toml` says when it starts. For a name on the bus, add it to `onDemand` in `nix/package.nix` and to `tests/stage.sh` |
+| A new crate | Put it into one of the folders above and add it here |
+
+## The system, in virtual machines
+
+These need Nix and KVM, and take minutes. Run one at a time.
+
+```sh
+nix flake check                                       # Everything: format, clippy, tests, modules and VMs
+nix build .#checks.x86_64-linux.settings              # The NixOS modules, without a VM
+nix build .#checks.x86_64-linux.vm-kept               # One VM test: nix/tests/kept.nix
+nix run .#vm                                          # A Doma computer to look around in
+```
+
+| Folder | What is there |
+| --- | --- |
+| `nix/package.nix` | The programs and what is beside them |
+| `nix/modules` | What a profile becomes on NixOS |
+| `nix/checks`, `nix/tests` | What `nix flake check` runs. Each file in `nix/tests` is a VM test named `vm-<file>` |
+
+## Before you commit
+
+1. The tests of your package and of those that use it pass, and clippy has no warnings.
+2. One commit for each piece of work. The message says what changed, as in *Refuse import cycles*.
+3. If you changed what a page of the docs says, change that page too.
