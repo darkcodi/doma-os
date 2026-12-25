@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Activation, Computer, Prompt, git, in_time};
-use doma_bus::types::{JobState, Opened, ShareReview};
+use doma_bus::types::{JobState, Opened, PendingState, ShareReview};
 use std::fs;
 
 const LOCK: &str = r#"{"nodes":{"doma":{"original":{"type":"github","owner":"darkcodi","repo":"doma-os"},"locked":{"type":"github","owner":"darkcodi","repo":"doma-os","rev":"1111111111111111111111111111111111111111","narHash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},"root":{"inputs":{"doma":"doma"}}},"root":"root","version":7}"#;
@@ -106,6 +106,8 @@ async fn a_new_computer_joins_the_others() {
         &work,
         &["clone", "--quiet", "--bare", ".", host.to_str().unwrap()],
     );
+    let inside = r#"{"computer":"desktop","hardware":{"platform":"x86_64-linux","firmware":true}}"#;
+    fs::write(computer.outside("system/doma/hardware.json"), inside).unwrap();
 
     computer.start().await;
     let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
@@ -125,6 +127,11 @@ async fn a_new_computer_joins_the_others() {
     assert_eq!(computer.read("notes.txt"), "mine");
     let head = computer.git(&["rev-parse", "HEAD"]);
     assert_eq!(head, git(&work, &["rev-parse", "HEAD"]), "with its history");
+    assert_eq!(
+        computer.read(".config/doma/hosts/desktop/hardware.toml"),
+        "platform = \"x86_64-linux\"\nfirmware = true\n",
+        "it is one of the computers now"
+    );
 }
 
 #[tokio::test]
@@ -151,10 +158,40 @@ async fn a_review_is_shared_once_and_as_it_was() {
     assert_eq!(done.result.unwrap()["path"], target.to_str().unwrap());
     assert_eq!(prompt.asked().len(), 1);
     let opened = open(&computer, target.to_str().unwrap()).await;
-    assert_eq!(opened.snapshot, review.snapshot);
+    assert_eq!(common::id(&opened.snapshot), review.snapshot);
     assert_eq!(
         common::error(service.share(&review.id).await).0,
         "NotFound",
         "once"
     );
+}
+
+#[tokio::test]
+async fn a_setup_that_cant_be_built_says_so_in_the_tray() {
+    let computer = Computer::with(common::PROFILE).await;
+    let helper = Activation::default();
+    let _helper = helper.on(&computer).await;
+    let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
+    let service = computer.proxy().await;
+    let opened = open(&computer, &mira(&computer)).await;
+    let why = "Blender can't be built.\n\nerror: builder failed";
+    *helper.fails.lock().unwrap() = Some(why.into());
+    let mut listener = computer.listen().await;
+    let job = in_time(service.use_here(&opened.snapshot, &[]))
+        .await
+        .unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(end.state, JobState::Failed);
+    assert_eq!(end.error.as_deref(), Some("Blender can't be built."));
+    let pending = computer.status().await.pending;
+    assert!(!pending.is_empty());
+    for pending in &pending {
+        assert_eq!(pending.state, PendingState::Failed, "{pending:?}");
+        assert_eq!(pending.error, end.error);
+        assert_eq!(pending.log.as_deref(), Some("error: builder failed"));
+    }
+    // Retry.
+    *helper.fails.lock().unwrap() = None;
+    let job = in_time(service.build()).await.unwrap();
+    assert_eq!(listener.end_of(&job).await.state, JobState::Done);
 }

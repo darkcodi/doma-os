@@ -181,6 +181,12 @@ async fn read(
             false => Some(computer.as_str()),
         };
         let build = match &build {
+            // As [`sources`] calls it, for whoever puts a desktop together with the build that runs here.
+            Some(build) if build == LOCAL => Some(local_build(here.places).ok_or_else(|| {
+                Failure::not_found(
+                    "Nothing says any more which folder your Doma was built from. Choose it again in About Doma.",
+                )
+            })?),
             Some(build) if build.starts_with("~/") => {
                 Some(here.places.at_home(build).display().to_string())
             }
@@ -220,7 +226,7 @@ fn running(service: &Arc<Service>) -> Result<Sources> {
     let (build, revision) = match manifest.map(|manifest| manifest.build) {
         Some(Build::Release { version }) => (Some(version), None),
         Some(Build::Repository { url, commit }) => (named.or(Some(url)), Some(commit)),
-        Some(Build::Folder) => (Some("A folder on this computer".into()), None),
+        Some(Build::Folder) => (Some(LOCAL.into()), None),
         None => (named, None),
     };
     let build = match build {
@@ -377,17 +383,18 @@ fn add_this_computer(places: &places::Places) -> Result<()> {
     let path = places.profile.join(&file);
     let known = std::fs::read_to_string(&path).ok();
     let known = known.and_then(|text| toml::from_str::<Hardware>(&text).ok());
-    let same = known.is_some_and(|known| {
+    let hardware = Hardware {
         // How its displays stand is a wish of the owner, and no system records it.
-        let displays = hardware.displays.clone();
-        Hardware { displays, ..known } == hardware
-    });
-    if same {
+        displays: match &known {
+            Some(known) => known.displays.clone(),
+            None => hardware.displays,
+        },
+        ..hardware
+    };
+    if known.as_ref() == Some(&hardware) {
         return Ok(());
     }
-    let text =
-        toml::to_string(&hardware).map_err(|error| Failure::failed(format!("{file}: {error}")))?;
-    places::write_whole(&path, text.as_bytes())
+    crate::own::write_hardware(&path, &hardware)
 }
 
 fn take_over(
@@ -451,6 +458,9 @@ fn take_over(
     result["snapshot"] = now.into();
     Ok(result)
 }
+
+/// How [`sources`] calls a Doma build that was made from a folder on this computer.
+const LOCAL: &str = "A folder on this computer";
 
 /// A Doma build in a folder on this computer, which no profile can name.
 pub fn local_build(places: &crate::places::Places) -> Option<String> {
