@@ -136,18 +136,20 @@ fn folders_are_named_as_the_shell_gives_them() {
                "included": false, "encrypted": false, "until-reboot": false})
     );
     let inherited = computer.shell("doma profile stop-keeping ~/Sample/Projects --json");
-    assert_eq!(
-        (inherited.exit, inherited.error().as_str()),
-        (3, "kept-with-parent")
-    );
+    assert_eq!((inherited.exit, inherited.error().as_str()), (3, "refused"));
     computer.shell("doma profile stop-keeping ~/Sample").ok();
     assert_eq!(computer.profile(), STUDIO);
     let outside = computer.shell("doma profile folder /etc --json");
     assert_eq!((outside.exit, outside.error().as_str()), (7, "bad-folder"));
-    // Moving files takes Doma's own programs.
-    let keep = computer.shell("doma profile keep ~/Sample --json");
-    assert_eq!((keep.exit, keep.error().as_str()), (9, "unavailable"));
-    assert_eq!(computer.profile(), STUDIO);
+    // Without the helper that moves files, the rule is all there is to it.
+    let keep = computer
+        .shell("doma profile keep ~/Sample --json")
+        .ok()
+        .json();
+    assert_eq!(keep["state"], "done");
+    assert_eq!(state("doma profile folder ~/Sample"), "persistent\n");
+    let missing = computer.shell("doma profile keep ~/Nowhere --json");
+    assert_eq!((missing.exit, missing.error().as_str()), (4, "not-found"));
 }
 
 #[test]
@@ -206,7 +208,7 @@ fn several_computers() {
         "thinkpat",
         "--json",
     ]);
-    assert_eq!(unknown.exit, 7);
+    assert_eq!(unknown.exit, 3);
     assert!(unknown.out.contains("Did you mean"), "{}", unknown.out);
 }
 
@@ -281,7 +283,7 @@ fn mistakes_have_exit_codes() {
     for (line, exit, code) in [
         ("profile get system.kernl", 4, "not-found"),
         ("profile get shortcut.Super+B", 4, "not-found"),
-        ("profile set system.kernl latest", 7, "unknown-key"),
+        ("profile set system.kernl latest", 3, "refused"),
         ("profile set services.printing maybe", 7, ""),
         ("profile add system.kernel latest", 3, "unsupported"),
         ("profile visit 0123456789", 4, "not-found"),
@@ -289,7 +291,7 @@ fn mistakes_have_exit_codes() {
         ("profile push", 4, "no-repository"),
         ("profile activate 12", 4, "not-found"),
         ("profile build", 9, "unavailable"),
-        ("profile open .", 9, "unavailable"),
+        ("profile open .", 7, "invalid-profile"),
         ("include nowhere.txt", 4, "not-found"),
     ] {
         let answer = computer.shell(&format!("doma {line} --json"));
@@ -377,7 +379,7 @@ fn versions_and_back() {
         .doma(&["profile", "add", "software.apps", "blender"])
         .ok();
     computer
-        .doma(&["profile", "set", "services.printing", "true"])
+        .doma(&["profile", "set", "night-light.warmth", "3000"])
         .ok();
     let status = computer.doma(&["profile", "status", "--json"]).ok().json();
     let changes = status["uncommitted"].as_array().unwrap();
@@ -389,7 +391,7 @@ fn versions_and_back() {
     let id = blender["id"].as_str().unwrap();
     let diff = computer.doma(&["profile", "diff", id]).ok().out;
     assert!(
-        diff.contains("+  \"blender\",") && !diff.contains("printing"),
+        diff.contains("+  \"blender\",") && !diff.contains("warmth"),
         "{diff}"
     );
     let version = computer
@@ -403,11 +405,7 @@ fn versions_and_back() {
             .git(&["show", "HEAD:doma.toml"])
             .contains("blender")
     );
-    assert!(
-        !computer
-            .git(&["show", "HEAD:doma.toml"])
-            .contains("printing")
-    );
+    assert!(!computer.git(&["show", "HEAD:doma.toml"]).contains("warmth"));
     computer.doma(&["profile", "commit"]).ok();
     let versions = computer
         .doma(&["profile", "versions", "--json"])
@@ -430,13 +428,29 @@ fn versions_and_back() {
         .json();
     assert_eq!(visit["differences"].as_array().unwrap().len(), 1, "{visit}");
     computer.doma(&["profile", "visit", &version[..10]]).ok();
-    assert!(!computer.profile().contains("printing"));
-    let refused = computer.doma(&["profile", "set", "services.printing", "true", "--json"]);
-    assert_eq!((refused.exit, refused.error().as_str()), (6, "on-a-visit"));
+    assert!(!computer.profile().contains("warmth"));
+    let refused = computer.doma(&["profile", "set", "night-light.warmth", "3000", "--json"]);
+    assert_eq!((refused.exit, refused.error().as_str()), (3, "refused"));
     computer.doma(&["profile", "end-visit"]).ok();
-    assert!(computer.profile().contains("printing = true"));
+    assert!(computer.profile().contains("warmth = 3000"));
     let clean = computer.doma(&["profile", "diff"]).ok();
     assert_eq!(clean.out, "");
+}
+
+#[test]
+fn included_files_are_committed_as_they_are_in_the_home_folder() {
+    let computer = Computer::with_profile();
+    computer.write("home/Projects/film/notes.txt", "Rain\n");
+    computer.write("home/Projects/film/.git/config", "[core]\n");
+    computer.shell("doma include ~/Projects/film").ok();
+    computer.doma(&["profile", "commit", "-m", "Notes"]).ok();
+    let files = computer.git(&["ls-files"]);
+    assert!(files.contains("home/Projects/film/notes.txt"), "{files}");
+    assert!(!files.contains("config"), "{files}");
+    // An edit with any program is a change like any other.
+    computer.write("home/Projects/film/notes.txt", "Rain and wind\n");
+    let diff = computer.doma(&["profile", "diff"]).ok().out;
+    assert!(diff.contains("+Rain and wind"), "{diff}");
 }
 
 #[test]
@@ -486,6 +500,9 @@ fn a_push_reaches_the_repository() {
         .ok()
         .json();
     assert_eq!(incoming["versions"].as_array().unwrap().len(), 1);
+    computer.doma(&["profile", "get-changes"]).ok();
+    assert_eq!(computer.read("home/.config/doma/note.txt"), "x");
+    computer.doma(&["profile", "push"]).ok();
 }
 
 #[test]
@@ -503,8 +520,12 @@ fn another_profile_is_only_read_and_never_becomes_a_repository() {
             .contains("isn't a repository of its own")
     );
     assert_eq!(example(&["versions", "--json"]).error(), "no-repository");
-    assert!(!computer.path("home/example/.git").exists());
     example(&["set", "services.printing", "true"]).ok();
+    assert_eq!(
+        example(&["commit", "-m", "x", "--json"]).error(),
+        "no-repository"
+    );
+    assert!(!computer.path("home/example/.git").exists());
     assert!(
         computer
             .read("home/example/doma.toml")
@@ -528,9 +549,13 @@ fn a_new_profile() {
         computer.read("home/.local/state/doma/local.toml"),
         "computer = \"thinkpad\"\n"
     );
-    computer.doma(&["profile", "commit", "-m", "Start"]).ok();
+    let versions = computer
+        .doma(&["profile", "versions", "--json"])
+        .ok()
+        .json();
+    assert_eq!(versions.as_array().unwrap().len(), 1);
     let twice = computer.doma(&["profile", "create", "Another", "--computer", "thinkpad"]);
-    assert_eq!(twice.exit, 7);
+    assert_eq!(twice.exit, 3, "{}", twice.err);
 }
 
 #[test]

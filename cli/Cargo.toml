@@ -14,8 +14,8 @@ workspace = true
 base64 = "0.22"
 clap.workspace = true
 doma-bus.workspace = true
-doma-history.workspace = true
 doma-profile.workspace = true
+doma-profile-service = { path = "../services/profile-service" }
 doma-screens.workspace = true
 doma-snapshot.workspace = true
 futures-util = { version = "0.3", default-features = false }
@@ -28,10 +28,9 @@ strsim.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 toml.workspace = true
-zbus.workspace = true
+zbus = { workspace = true, features = ["p2p"] }
 
 [dev-dependencies]
-doma-profile-service = { path = "../services/profile-service" }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 

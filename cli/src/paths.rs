@@ -52,6 +52,14 @@ pub fn in_home(path: &str) -> Result<String> {
     }
 }
 
+/// The same for the same path, in every run of this command. For the names of folders.
+pub fn number_of(path: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::hash::DefaultHasher::new();
+    path.hash(&mut hash);
+    hash.finish()
+}
+
 /// Where a path that starts with `~/` is.
 pub fn on_disk(path: &str) -> Result<PathBuf> {
     Ok(match path.strip_prefix("~/") {

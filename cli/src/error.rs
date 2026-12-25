@@ -119,21 +119,6 @@ impl From<Problems> for Error {
     }
 }
 
-impl From<doma_history::Error> for Error {
-    fn from(error: doma_history::Error) -> Error {
-        use doma_history::Error as E;
-        let code = match &error {
-            E::Visiting => "on-a-visit",
-            E::KeepsChanging(_) => "keeps-changing",
-            E::NoRemote => "no-repository",
-            E::Unreachable { .. } => "not-reachable",
-            E::NotLetIn { .. } => "not-allowed",
-            other => other.code(),
-        };
-        Error::new(code, error.to_string())
-    }
-}
-
 /// `os.doma.Error.NeedsChanges` is `needs-changes`.
 pub fn from_bus(error: &zbus::Error) -> Error {
     match error {

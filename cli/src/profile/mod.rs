@@ -1,8 +1,8 @@
 //! `doma profile`: shows, checks and changes a profile, as the desktop does (docs/PROFILES.md).
 //!
-//! The profile service does the work if there is one. Otherwise [`here`] does what can be done with the files alone.
+//! The profile service does the work if there is one. Otherwise this program is one itself: see [`alone`].
 
-pub mod here;
+mod alone;
 mod keys;
 pub mod service;
 pub mod words;
@@ -11,13 +11,13 @@ use crate::error::{Error, Result};
 use crate::output::{Said, note};
 use crate::paths;
 use clap::{Subcommand, ValueEnum};
-use doma_bus::types::{Answer, Applied, Folder, Job, ShareRequest, Status};
+use doma_bus::types::{Answer, Applied, Folder, Job, JobState, ShareRequest, Status};
 use doma_profile::{Change, Computers, FolderState, Profile};
-use here::Here;
 use serde_json::json;
 use service::{Service, Start};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
@@ -263,52 +263,88 @@ enum ImageMode {
     Lightweight,
 }
 
-/// Who does the work.
-pub enum Way {
-    Service(Service),
-    Here(Here),
-}
-
-/// Asks whoever it is the same question.
-macro_rules! ask {
-    ($way:expr, $question:ident($($with:expr),*)) => {
-        match &$way {
-            Way::Service(service) => service.$question($($with),*).await,
-            Way::Here(here) => here.$question($($with),*),
-        }
-    };
+/// Whose profile it is about, and who does the work.
+pub struct Way {
+    folder: PathBuf,
+    service: Service,
+    /// This program is the service.
+    own: Option<Arc<doma_profile_service::Service>>,
 }
 
 impl Way {
     pub async fn find(place: &Place) -> Result<Way> {
-        let usual = paths::profile()?;
+        Way::to(place, false).await
+    }
+
+    /// `new`: there may be no profile yet.
+    async fn to(place: &Place, new: bool) -> Result<Way> {
+        let own = paths::profile()?;
         // Outside of a virtual screen, the service knows nothing of a folder in this program's environment. It must
         // never get a change that was meant for another profile.
-        let own = paths::home()?.join(".config/doma");
-        let elsewhere = usual != own && std::env::var_os("DOMA_SCREEN").is_none();
-        let folder = match &place.profile {
-            Some(named) => Some(named.clone()).filter(|named| !same(named, &usual)),
-            None => None,
-        };
+        let usual =
+            own == paths::home()?.join(".config/doma") || std::env::var_os("DOMA_SCREEN").is_some();
+        let folder = place.profile.clone().filter(|named| !same(named, &own));
         if folder.is_none()
-            && !elsewhere
+            && usual
             && let Some(service) = Service::find().await?
         {
-            return Ok(Way::Service(service));
+            return Ok(Way {
+                folder: own,
+                service,
+                own: None,
+            });
         }
-        Ok(Way::Here(Here::at(folder.unwrap_or(usual))?))
+        let is_own = folder.is_none();
+        let folder = folder.unwrap_or(own);
+        if !new && !alone::has_profile(&folder) {
+            return Err(Error::not_found(format!(
+                "There is no profile in {}. Name its folder with --profile, or start one with \"doma profile create\".",
+                folder.display()
+            )));
+        }
+        let (own, line) = alone::serve(folder.clone(), is_own).await?;
+        Ok(Way {
+            service: Service::at(&line, false).await?,
+            own: Some(own),
+            folder,
+        })
+    }
+
+    /// A profile inside another repository, such as an example, belongs to that. It must not become one of its own just
+    /// because somebody looks.
+    fn versions(&self) -> Result<&Service> {
+        if self.own.is_some() && !self.folder.join(".git").exists() {
+            return Err(Error::new("no-repository", self.no_versions()));
+        }
+        Ok(&self.service)
+    }
+
+    fn no_versions(&self) -> String {
+        let folder = self.folder.display();
+        format!("{folder} isn't a repository of its own, so it has no versions.")
+    }
+
+    async fn status(&self) -> Result<Status> {
+        if let Some(own) = &self.own
+            && self.versions().is_err()
+        {
+            let loaded = own.loaded()?;
+            return Ok(Status {
+                computer: loaded.known().map(String::from),
+                computers: loaded.profile.computers(),
+                notice: Some(self.no_versions()),
+                ..Status::default()
+            });
+        }
+        self.service.status().await
     }
 
     pub async fn apply(&self, changes: &[Change]) -> Result<Applied> {
-        ask!(self, apply(changes))
-    }
-
-    pub async fn status(&self) -> Result<Status> {
-        ask!(self, status())
+        self.service.apply(changes).await
     }
 
     pub async fn folder(&self, path: &str) -> Result<Folder> {
-        ask!(self, folder(path))
+        self.service.folder(path).await
     }
 
     /// The name of this computer in the profile.
@@ -322,36 +358,18 @@ impl Way {
     }
 
     async fn run(&self, start: Start<'_>, wait: Wait) -> Result<Said> {
-        let job = match self {
-            Way::Service(service) => service.run(start, !wait.no_wait).await?,
-            Way::Here(here) => match start {
-                Start::Push => here.push()?,
-                Start::Look => here.look()?,
-                Start::Visit(version) => here.visit(Some(version))?,
-                Start::EndVisit => here.visit(None)?,
-                _ => return Err(needs_doma()),
-            },
+        let service = match start {
+            Start::Push | Start::Look | Start::GetChanges(_) => self.versions()?,
+            Start::Visit(_) | Start::EndVisit => self.versions()?,
+            _ => &self.service,
         };
-        if wait.no_wait {
+        let job = service.run(start, !wait.no_wait).await?;
+        if wait.no_wait || job.state != JobState::Done {
             return Ok(Said::new(&json!({"job": job.id}), job.id));
         }
         let text = said(&job);
         Ok(Said::new(&job, text))
     }
-
-    fn service(&self) -> Result<&Service> {
-        match self {
-            Way::Service(service) => Ok(service),
-            Way::Here(_) => Err(needs_doma()),
-        }
-    }
-}
-
-fn needs_doma() -> Error {
-    Error::new(
-        "unavailable",
-        "This needs Doma's profile service, and it isn't running here. Reading and changing a profile, committing and pushing work without it.",
-    )
 }
 
 fn same(a: &Path, b: &Path) -> bool {
@@ -402,7 +420,9 @@ async fn work(args: Args) -> Result<Said> {
     if let Command::Check { path, entry } = args.command {
         return check(path.or(place.profile), entry);
     }
-    let way = Way::find(&place).await?;
+    let is_new = matches!(args.command, Command::Create { .. });
+    let way = Way::to(&place, is_new).await?;
+    let service = &way.service;
     let change = |applied: Applied| {
         let text = words::applied(&applied);
         Said::new(&applied, text)
@@ -410,12 +430,12 @@ async fn work(args: Args) -> Result<Said> {
     Ok(match args.command {
         Command::Check { .. } => return Err(Error::failed("Nothing was checked.")),
         Command::Show { computer } => {
-            let setup = setup(&way, &place, computer.as_deref()).await?;
+            let setup = setup(&way, computer.as_deref()).await?;
             let text = toml::to_string_pretty(&setup).map_err(|e| Error::failed(e.to_string()))?;
             Said::new(&setup, text)
         }
         Command::Get { key, computer } => {
-            let setup = setup(&way, &place, computer.as_deref()).await?;
+            let setup = setup(&way, computer.as_deref()).await?;
             let value = keys::value(&setup, &key)?;
             let text = words::value(&value);
             Said::new(&value, text)
@@ -468,7 +488,7 @@ async fn work(args: Args) -> Result<Said> {
         }
         Command::StopKeeping { folder } => {
             let path = paths::in_home(&folder)?;
-            ask!(way, stop_keeping(&path))?;
+            service.stop_keeping(&path).await?;
             let folder = way.folder(&path).await?;
             let text = match folder.until_reboot {
                 true => format!("{path} stays until the next reboot."),
@@ -482,9 +502,8 @@ async fn work(args: Args) -> Result<Said> {
                 None => own_name()?,
             };
             doma_profile::check_computer_name(&computer)?;
-            ask!(way, create(&name, &computer))?;
-            let folder = place.profile.map_or_else(paths::profile, Ok)?;
-            let path = paths::absolute(&folder)?;
+            service.create(&name, &computer).await?;
+            let path = paths::absolute(&way.folder)?;
             let text = format!("{name} is in {}.", path.display());
             Said::new(&json!({"path": path, "computer": computer}), text)
         }
@@ -494,17 +513,20 @@ async fn work(args: Args) -> Result<Said> {
             Said::new(&status, text)
         }
         Command::Diff { id } => {
-            let diff = ask!(way, diff(&id))?;
+            let diff = way.versions()?.diff(&id).await?;
             Said::new(&json!({"diff": diff}), diff)
         }
         Command::Commit { message, id } => {
-            let version = ask!(way, commit(message.as_deref().unwrap_or_default(), &id))?;
+            let version = way
+                .versions()?
+                .commit(message.as_deref().unwrap_or_default(), &id)
+                .await?;
             Said::new(&json!({"version": version}), version)
         }
         Command::Push(wait) => way.run(Start::Push, wait).await?,
         Command::Look(wait) => way.run(Start::Look, wait).await?,
         Command::Incoming => {
-            let incoming = ask!(way, incoming())?;
+            let incoming = way.versions()?.incoming().await?;
             let text = words::incoming(&incoming);
             Said::new(&incoming, text)
         }
@@ -528,19 +550,19 @@ async fn work(args: Args) -> Result<Said> {
             way.run(Start::Activate(&snapshot), wait).await?
         }
         Command::Versions { limit } => {
-            let versions = ask!(way, versions(limit))?;
+            let versions = way.versions()?.versions(limit).await?;
             let text = words::versions(&versions);
             Said::new(&versions, text)
         }
         Command::Compare { version } => {
-            let visit = ask!(way, compare(&version))?;
+            let visit = way.versions()?.compare(&version).await?;
             let text = words::visit(&visit);
             Said::new(&visit, text)
         }
         Command::Visit { version, wait } => way.run(Start::Visit(&version), wait).await?,
         Command::EndVisit(wait) => way.run(Start::EndVisit, wait).await?,
         Command::KeepVersion => {
-            let version = ask!(way, keep_version())?;
+            let version = way.versions()?.keep_version().await?;
             Said::new(&json!({"version": version}), version)
         }
         Command::Open {
@@ -551,7 +573,7 @@ async fn work(args: Args) -> Result<Said> {
             let source = paths::source(&source)?;
             let build = build.map(|build| paths::build(&build)).transpose()?;
             let computer = computer.unwrap_or_default();
-            let opened = way.service()?.open(&source, &computer, build.as_deref());
+            let opened = service.open(&source, &computer, build.as_deref());
             let opened = opened.await?;
             let text = words::opened(&opened);
             Said::new(&opened, text)
@@ -575,7 +597,7 @@ async fn work(args: Args) -> Result<Said> {
             let path = paths::absolute(&folder)?;
             let snapshot = whole_id(&snapshot)?;
             let target = path.to_string_lossy();
-            way.service()?.save_as(&snapshot, &target).await?;
+            service.save_as(&snapshot, &target).await?;
             let text = format!("Saved in {target}.");
             Said::new(&json!({"path": path}), text)
         }
@@ -590,7 +612,6 @@ async fn work(args: Args) -> Result<Said> {
             yes,
             wait,
         } => {
-            let service = way.service()?;
             let target = match to {
                 // The address of a repository can be a path as well, and Git knows what to do with that.
                 Some(to) if form == Form::Git => Some(paths::source(&to)?),
@@ -636,15 +657,11 @@ fn name_of(value: impl ValueEnum) -> String {
         .unwrap_or_default()
 }
 
-async fn setup(way: &Way, place: &Place, computer: Option<&str>) -> Result<doma_profile::Setup> {
-    match (way, computer) {
-        (Way::Service(service), None) => service.setup().await,
-        (Way::Here(here), computer) => here.setup(computer),
+async fn setup(way: &Way, computer: Option<&str>) -> Result<doma_profile::Setup> {
+    match computer {
+        None => way.service.setup().await,
         // The service knows only the setup of its own computer. The files have all of them.
-        (_, computer) => {
-            let folder = place.profile.clone().map_or_else(paths::profile, Ok)?;
-            Here::at(folder)?.setup(computer)
-        }
+        computer => Ok(Profile::load(&way.folder, None)?.setup(computer)?),
     }
 }
 

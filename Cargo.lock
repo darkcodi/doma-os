@@ -834,6 +834,7 @@ dependencies = [
 name = "doma-about"
 version = "0.1.0"
 dependencies = [
+ "doma-about",
  "doma-bus",
  "doma-desktop",
  "doma-profile",
@@ -911,7 +912,6 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "doma-bus",
- "doma-dev",
  "doma-profile",
  "doma-profile-service",
  "doma-screens",
@@ -939,8 +939,10 @@ dependencies = [
  "calloop",
  "clap",
  "doma-desktop",
+ "doma-look",
  "doma-profile",
  "doma-screens",
+ "doma-toolkit",
  "drm-ffi",
  "image",
  "pixman",
@@ -1273,6 +1275,7 @@ dependencies = [
  "doma-compositor",
  "doma-files",
  "doma-profile",
+ "futures-util",
  "image",
  "jiff",
  "pipewire",
@@ -1470,6 +1473,7 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-profile",
+ "doma-share",
  "doma-toolkit",
  "futures-util",
  "serde",

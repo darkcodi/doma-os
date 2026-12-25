@@ -16,6 +16,8 @@ use std::os::fd::AsFd;
 
 pub struct Service {
     proxy: ProfileProxy<'static>,
+    /// Others are on the same bus, and the service can end while this command goes on.
+    on_a_bus: bool,
 }
 
 fn read<T: DeserializeOwned>(answer: zbus::Result<String>) -> Result<T> {
@@ -51,10 +53,14 @@ impl Service {
         if !there {
             return Ok(None);
         }
-        let proxy = ProfileProxy::new(&connection)
-            .await
-            .map_err(|e| from_bus(&e))?;
-        Ok(Some(Service { proxy }))
+        Ok(Some(Service::at(&connection, true).await?))
+    }
+
+    /// The service at the other end of a line.
+    pub async fn at(connection: &zbus::Connection, on_a_bus: bool) -> Result<Service> {
+        let proxy = ProfileProxy::new(connection).await;
+        let proxy = proxy.map_err(|e| from_bus(&e))?;
+        Ok(Service { proxy, on_a_bus })
     }
 
     pub async fn setup(&self) -> Result<Setup> {
@@ -145,15 +151,17 @@ impl Service {
             .receive_job_changed()
             .await
             .map_err(|e| from_bus(&e))?;
-        let mut owners = self
-            .proxy
-            .inner()
-            .receive_owner_changed()
-            .await
-            .map_err(|e| from_bus(&e))?;
+        let mut owners = match self.on_a_bus {
+            true => {
+                let owners = self.proxy.inner().receive_owner_changed().await;
+                Some(owners.map_err(|e| from_bus(&e))?)
+            }
+            false => None,
+        };
         let id = self.start(start).await.map_err(|e| from_bus(&e))?;
         let mut job: Job = read(self.proxy.job(&id).await)?;
-        if !wait {
+        // A job in this very program would end with it.
+        if !wait && self.on_a_bus {
             return Ok(job);
         }
         let mut said = String::new();
@@ -176,7 +184,12 @@ impl Service {
                         job = news;
                     }
                 }
-                owner = owners.next() => {
+                owner = async {
+                    match &mut owners {
+                        Some(owners) => owners.next().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
                     // It ended in the middle of the job. A new one knows nothing about it.
                     if !matches!(owner, Some(Some(_))) {
                         return Err(gone());
