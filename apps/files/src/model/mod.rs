@@ -102,6 +102,10 @@ pub struct Files {
     /// Empty folders that can't go before the next reboot. Nobody has to see them.
     leftovers: BTreeSet<PathBuf>,
     works: BTreeMap<u64, Work>,
+    /// Copies that were made while nobody could say what others may read.
+    unchecked: Vec<(PathBuf, PathBuf)>,
+    /// Copies that are about to be closed to others, by the name of the change.
+    closing: Vec<(String, Vec<PathBuf>)>,
     clip: Option<Clip>,
     looks: saved::Looks,
     drives: Vec<Drive>,
@@ -142,6 +146,8 @@ impl Files {
             relocations: Vec::new(),
             leftovers: BTreeSet::new(),
             works: BTreeMap::new(),
+            unchecked: Vec::new(),
+            closing: Vec::new(),
             clip: None,
             looks: saved::Looks::default(),
             drives: Vec::new(),
@@ -941,7 +947,10 @@ impl Files {
             News::StoppedKeeping { folder, result } => self.has_stopped_keeping(&folder, result),
             News::Applied { about, result } => {
                 self.ask(Ask::Setup);
-                if let Err(why) = result {
+                let copies = self.take_closing(&about);
+                if let (Err(why), Some(copies)) = (&result, copies) {
+                    self.copies_stayed_open(copies, why);
+                } else if let Err(why) = result {
                     self.sorry(
                         &about.clone(),
                         format!("Nothing changed for {about}."),
@@ -1203,6 +1212,8 @@ impl Files {
                 self.rules = Some(Rules::of(&setup));
                 self.unknown = None;
                 self.rules_changed();
+                let unchecked = std::mem::take(&mut self.unchecked);
+                self.copies_stay_closed(unchecked);
             }
             Err(why) => {
                 // What was true a moment ago is still the best guess. Only without one, nobody knows.

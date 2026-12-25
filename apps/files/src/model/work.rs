@@ -568,7 +568,10 @@ impl Files {
             self.leftovers.insert(place);
         }
         match work.kind {
-            WorkKind::Copy => {}
+            WorkKind::Copy => {
+                let new = |(_, to): &&(PathBuf, PathBuf)| !done.merged.contains(to);
+                self.copies_stay_closed(done.landed.iter().filter(new).cloned().collect());
+            }
             WorkKind::Trash => {
                 for (from, _) in &done.landed {
                     self.close_folders_in(from);

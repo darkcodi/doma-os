@@ -417,6 +417,7 @@ impl Inner {
 fn outcome(done: Done, held: bool) -> Outcome {
     Outcome {
         landed: done.landed,
+        merged: done.merged,
         notes: done.left.into_iter().chain(done.stayed).collect(),
         leftovers: done.mounts,
         held,

@@ -139,7 +139,7 @@ impl Files {
         }
     }
 
-    fn set_files(&mut self, paths: &[PathBuf], include: bool, encrypted: Option<bool>) {
+    pub(super) fn set_files(&mut self, paths: &[PathBuf], include: bool, encrypted: Option<bool>) {
         let changes: Vec<Change> = paths
             .iter()
             .filter_map(|path| self.home.short(path))
@@ -360,6 +360,94 @@ impl Files {
         }
     }
 
+    /// What others couldn't read, they can't read in a copy either. So a copy takes along what says that a file is encrypted
+    /// or stays out, wherever its new place alone would put it into the repository for everybody.
+    pub(super) fn copies_stay_closed(&mut self, copies: Vec<(PathBuf, PathBuf)>) {
+        let Some(rules) = &self.rules else {
+            // Looked at again as soon as somebody knows.
+            self.unchecked.extend(copies);
+            return;
+        };
+        let mut new = rules.clone();
+        let mut changes = Vec::new();
+        let mut closed = Vec::new();
+        for (from, to) in &copies {
+            let (Some(old), Some(place)) = (self.home.short(from), self.home.short(to)) else {
+                continue;
+            };
+            let around = rules.repo(&place);
+            if !around.is_in() {
+                continue;
+            }
+            // What was never in the repository goes along with its new folder, like everything in there.
+            let itself = Some(old.clone()).filter(|old| rules.repo(old) != Repo::No);
+            let inside = rules.entries_at(&old).into_iter().map(|(entry, _)| entry);
+            for path in itself.into_iter().chain(inside) {
+                let Some(rest) = path.trim_end_matches('/').strip_prefix(&*old) else {
+                    continue;
+                };
+                let target = format!("{place}{rest}");
+                let wanted = around.more_closed(rules.repo(&path));
+                if new.repo(&target).is_as_closed(wanted) {
+                    continue;
+                }
+                let rule = doma_profile::FileRule {
+                    include: wanted.is_in(),
+                    encrypted: wanted == Repo::Encrypted,
+                };
+                new.files.insert(target.clone(), rule);
+                closed.extend(self.home.long(&target));
+                changes.push(Change::SetFile {
+                    path: target,
+                    include: Some(rule.include),
+                    encrypted: rule.include.then_some(rule.encrypted),
+                    computers: Computers::All,
+                });
+            }
+        }
+        if changes.is_empty() {
+            return;
+        }
+        let names: Vec<String> = closed.iter().map(|path| name_of(path)).collect();
+        self.closing.push((words::those(&names), closed.clone()));
+        self.apply(&closed, changes);
+    }
+
+    pub(super) fn take_closing(&mut self, about: &str) -> Option<Vec<PathBuf>> {
+        let at = self.closing.iter().position(|(name, _)| name == about)?;
+        Some(self.closing.remove(at).1)
+    }
+
+    /// The profile couldn't be changed, so others can read a copy of something that they can't.
+    pub(super) fn copies_stayed_open(&mut self, copies: Vec<PathBuf>, why: &str) {
+        let names: Vec<String> = copies.iter().map(|path| name_of(path)).collect();
+        let (goes, it) = if copies.len() == 1 {
+            ("goes", "it")
+        } else {
+            ("go", "them")
+        };
+        self.alert(
+            None,
+            Alert {
+                title: "In your repo".into(),
+                icon: "warn",
+                text: format!("{} {goes} along when you share.", words::names(&names)),
+                more: format!(
+                    "Others can't read what you copied, but they can read the copy, like everything around it. {}",
+                    sentence(why)
+                ),
+                buttons: vec![
+                    AlertButton::plain("Leave it", Then::Nothing),
+                    AlertButton::plain(
+                        &format!("Take {it} out"),
+                        Then::SetFiles(copies.clone(), false),
+                    ),
+                    AlertButton::main(&format!("Encrypt {it}"), Then::SetFiles(copies, true)),
+                ],
+            },
+        );
+    }
+
     /// A file that others couldn't read got into a folder that they can.
     fn warn_of_reading(&mut self, path: &Path, before: Repo) {
         let name = name_of(path);
@@ -383,15 +471,11 @@ impl Files {
                 ),
                 buttons: vec![
                     AlertButton::plain("Leave it", Then::Nothing),
-                    AlertButton::plain("Take it out", Then::SetFile(path.to_owned(), false)),
-                    AlertButton::main("Encrypt it", Then::SetFile(path.to_owned(), true)),
+                    AlertButton::plain("Take it out", Then::SetFiles(vec![path.to_owned()], false)),
+                    AlertButton::main("Encrypt it", Then::SetFiles(vec![path.to_owned()], true)),
                 ],
             },
         );
-    }
-
-    pub(super) fn set_file(&mut self, path: &Path, include: bool) {
-        self.set_files(&[path.to_owned()], include, include.then_some(true));
     }
 
     /// Something left the home folder or went into the Trash, so its entries would name a file that is gone.

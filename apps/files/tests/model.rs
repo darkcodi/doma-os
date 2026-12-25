@@ -948,6 +948,110 @@ fn an_encrypted_file_that_becomes_readable_is_pointed_out() {
     assert_eq!(s.service.rule("~/Projects/pin.txt"), Some((true, true)));
 }
 
+#[test]
+fn a_copy_is_no_more_open_than_what_it_was_made_from() {
+    let mut s = Stage::with(HOME, |service| {
+        service.keeps(&["~/Projects"]);
+        service.includes("~/recovery-codes.txt", true);
+        service.includes("~/Projects", false);
+        service.includes("~/Projects/contract.pdf", true);
+        service.leaves_out("~/Projects/film/raw");
+        service.includes("~/Projects/film/raw/best.txt", false);
+    });
+    for name in ["raw/walk.txt", "raw/best.txt"] {
+        fs::create_dir_all(s.path("~/Projects/film/raw")).unwrap();
+        s.write(&format!("~/Projects/film/{name}"), "x");
+    }
+    s.open("~");
+    s.open("~/Projects");
+    // Beside the original, whose own entry says that it is encrypted.
+    s.choose("~/Projects", "contract.pdf", "files.duplicate");
+    assert_eq!(
+        s.service.rule("~/Projects/contract copy.pdf"),
+        Some((true, true))
+    );
+    // From a place that isn't in the repository otherwise.
+    s.select("~", &["recovery-codes.txt", "shopping.txt"]);
+    s.click("~", "files.copy");
+    s.click("~/Projects", "files.paste");
+    assert_eq!(
+        s.service.rule("~/Projects/recovery-codes.txt"),
+        Some((true, true))
+    );
+    assert_eq!(
+        s.line("~/Projects", "shopping.txt"),
+        "shopping.txt | Kept with Projects | In repo | 1 KB"
+    );
+    // Everything in a folder, with what stays out of it.
+    s.choose("~/Projects", "film", "files.duplicate");
+    let rule = |s: &Stage, path: &str| s.service.rule(&format!("~/Projects/film copy{path}"));
+    assert_eq!(rule(&s, ""), None);
+    assert_eq!(rule(&s, "/raw"), Some((false, false)));
+    assert_eq!(rule(&s, "/raw/best.txt"), Some((true, false)));
+    // Where nothing is in the repository, a copy has nothing to hide.
+    let entries = s.service.setup.files.len();
+    s.select("~/Projects", &["contract.pdf", "film"]);
+    s.click("~/Projects", "files.copy");
+    s.click("~", "files.paste");
+    assert!(s.exists("~/film/raw/best.txt"));
+    assert_eq!(s.service.setup.files.len(), entries);
+    assert_eq!(s.message(), None);
+}
+
+#[test]
+fn a_copy_into_a_folder_that_is_there_leaves_the_files_of_that_folder_alone() {
+    let paths = &["film/pin.txt", "film/new.txt", "Projects/film/pin.txt"];
+    let mut s = Stage::with(paths, |service| {
+        service.includes("~/film/pin.txt", true);
+        service.includes("~/film/new.txt", true);
+        service.includes("~/Projects", false);
+    });
+    s.open("~");
+    s.open("~/Projects");
+    s.select("~", &["film"]);
+    s.click("~", "files.copy");
+    s.click("~/Projects", "files.paste");
+    let key = s.last().key.clone();
+    s.click(&key, "question.merge");
+    let key = s.last().key.clone();
+    s.click(&key, "question.skip");
+    assert_eq!(
+        s.service.rule("~/Projects/film/new.txt"),
+        Some((true, true))
+    );
+    assert_eq!(s.service.rule("~/Projects/film/pin.txt"), None);
+}
+
+#[test]
+fn a_copy_that_couldnt_be_closed_to_others_is_pointed_out() {
+    let mut s = home();
+    s.open("~");
+    s.open("~/Projects");
+    s.select("~", &["recovery-codes.txt"]);
+    s.click("~", "files.copy");
+    s.service.refuses = Some("the disk is full".into());
+    s.click("~/Projects", "files.paste");
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "recovery-codes.txt goes along when you share.");
+    assert!(more.ends_with("The disk is full."), "{more}");
+    s.service.refuses = None;
+    let key = s.last().key.clone();
+    s.click(&key, "alert.encrypt-it");
+    let path = "~/Projects/recovery-codes.txt";
+    assert_eq!(s.service.rule(path), Some((true, true)));
+
+    // Copied before anybody knew what is in the repository.
+    s.service.refuses = Some("the profile can't be read".into());
+    let mut s = s.restart();
+    s.open("~/Projects");
+    s.choose("~/Projects", "contract.pdf", "files.duplicate");
+    let path = "~/Projects/contract copy.pdf";
+    assert!(s.exists(path) && s.service.rule(path).is_none());
+    s.service.refuses = None;
+    s.hears(News::Service(true));
+    assert_eq!(s.service.rule(path), Some((true, true)));
+}
+
 /// The system can't rename a folder that is mounted, so Files copies it, has the copy kept, and only then removes the
 /// original.
 #[test]

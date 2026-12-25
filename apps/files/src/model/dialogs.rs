@@ -12,7 +12,7 @@ pub(super) enum Then {
     Include(Vec<PathBuf>),
     MoveInto(Vec<PathBuf>, PathBuf),
     /// Into the repository, encrypted, or out of it.
-    SetFile(PathBuf, bool),
+    SetFiles(Vec<PathBuf>, bool),
     Software(Option<String>),
     /// Exactly these, and nothing that came in since the question.
     Erase(Vec<Trashed>),
@@ -163,7 +163,9 @@ impl Files {
             Then::StopKeeping(folder) => self.cancel_keeping(&folder),
             Then::Include(paths) => self.ask_to_include(parent.as_deref(), paths, None),
             Then::MoveInto(paths, into) => self.move_into(paths, into),
-            Then::SetFile(path, include) => self.set_file(&path, include),
+            Then::SetFiles(paths, include) => {
+                self.set_files(&paths, include, include.then_some(true));
+            }
             Then::Software(app) => self.ask(Ask::Software(app)),
             Then::Erase(items) => self.erase(items),
             Then::EraseCleared(ids) => self.ask(Ask::EraseCleared(ids)),

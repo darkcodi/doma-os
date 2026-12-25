@@ -72,6 +72,28 @@ impl Repo {
     pub fn is_in(self) -> bool {
         matches!(self, Repo::Included | Repo::Encrypted)
     }
+
+    /// 0 if everybody can read it who gets the repository, 1 if only the owner's computers can, and 2 if it isn't in there.
+    fn closed(self) -> u8 {
+        match self {
+            Repo::Included => 0,
+            Repo::Encrypted => 1,
+            Repo::No | Repo::LeftOut => 2,
+        }
+    }
+
+    pub fn is_as_closed(self, other: Repo) -> bool {
+        self.closed() == other.closed()
+    }
+
+    /// The one of the two that fewer people can read.
+    pub fn more_closed(self, other: Repo) -> Repo {
+        if other.closed() > self.closed() {
+            other
+        } else {
+            self
+        }
+    }
 }
 
 /// The rules of one profile.

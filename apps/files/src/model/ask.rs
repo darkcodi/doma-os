@@ -335,6 +335,8 @@ pub enum News {
 pub struct Outcome {
     /// From where, to where.
     pub landed: Vec<(PathBuf, PathBuf)>,
+    /// Folders in `landed` that were there before, and only got something new in them.
+    pub merged: Vec<PathBuf>,
     /// What didn't work and nobody has been asked about, and what else there is to know.
     pub notes: Vec<(PathBuf, String)>,
     /// Empty folders that go with the next reboot.

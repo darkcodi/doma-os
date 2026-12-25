@@ -113,6 +113,8 @@ pub trait Talk {
 pub struct Done {
     /// From where, to where.
     pub landed: Vec<(PathBuf, PathBuf)>,
+    /// Folders in `landed` that were there before, and only got something new in them.
+    pub merged: Vec<PathBuf>,
     /// What wasn't done although nobody was asked, and what else there is to know. Ends of sentences, as in [`Trouble`].
     pub left: Vec<(PathBuf, String)>,
     /// What the owner has skipped because it didn't work.
@@ -373,6 +375,7 @@ impl Work<'_> {
         }
         if self.order.what == What::Copy {
             self.done.landed.push((from.to_owned(), to.to_owned()));
+            self.done.merged.push(to.to_owned());
         } else if fs::remove_dir(from).is_ok() {
             // Only now is the whole folder there. If something stayed behind, its rules have to stay with it.
             self.done.landed.push((from.to_owned(), to.to_owned()));
