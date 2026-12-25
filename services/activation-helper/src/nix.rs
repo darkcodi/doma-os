@@ -10,7 +10,7 @@
 use crate::error::{Error, Result};
 use crate::flake::{self, Flake, SYSTEM};
 use crate::places::{Places, Units};
-use crate::program::{Finished, Job, plain};
+use crate::program::{Finished, Job, plain, set_slice};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
@@ -21,6 +21,15 @@ use std::path::{Path, PathBuf};
 const SEEN_AS: &str = "/run/doma-evaluate";
 /// Its folder for downloads. Cleared at every boot, like everything outside of persistent storage.
 const CACHE: &str = "doma-evaluate";
+
+/// The slice for everything that Nix does. It stands beside the ones of the system and of the people.
+///
+/// A weight only counts among neighbors. A unit in `system.slice` that is as lazy as can be still gets half of a
+/// processor, because `system.slice` as a whole weighs as much as `user.slice`, where the desktop is. So the slice itself
+/// has to be lazy. Nix's own service, which does the building, belongs here as well: `nix/modules/nix.nix`.
+pub const SLICE: &str = "builds.slice";
+/// As good as nothing while anyone else wants the processor or the disk.
+const LAZY: [&str; 2] = ["CPUWeight=idle", "IOWeight=1"];
 
 /// How to run Nix.
 ///
@@ -108,7 +117,7 @@ impl Nix {
             environment,
             limits,
         };
-        let finished = job.run(&self.places, |_| {}).await?;
+        let finished = self.run(job, |_| {}).await?;
         if finished.out_of_memory {
             return Err(Error::build(format!(
                 "Working out this version took more than {} of memory, so it was stopped. The running system is \
@@ -145,7 +154,7 @@ impl Nix {
             environment: self.environment(),
             limits: self.limits(),
         };
-        let finished = job.run(&self.places, |_| {}).await?;
+        let finished = self.run(job, |_| {}).await?;
         match finished.success {
             true => Ok(()),
             false => Err(Error::build(format!(
@@ -180,7 +189,7 @@ impl Nix {
             limits: self.limits(),
         };
         let mut watch = Watch::default();
-        let finished = job.run(&self.places, |line| {
+        let finished = self.run(job, |line| {
             if let Some(now) = watch.line(line) {
                 progress(now);
             }
@@ -216,7 +225,7 @@ impl Nix {
             environment: self.environment(),
             limits: self.limits(),
         };
-        let finished = job.run(&self.places, |_| {}).await?;
+        let finished = self.run(job, |_| {}).await?;
         match finished.success {
             true => Ok(()),
             false => Err(Error::failed(format!(
@@ -226,18 +235,25 @@ impl Nix {
         }
     }
 
+    async fn run(&self, job: Job, line: impl FnMut(&str)) -> Result<Finished> {
+        // Doma's NixOS modules can say the same about the slice. But this library also runs where they don't, such as on
+        // a computer that Doma is developed on. Without it, Nix still works, only less politely.
+        if let Err(error) = set_slice(&self.places, SLICE, &LAZY).await {
+            tracing::warn!("{error}");
+        }
+        job.run(&self.places, line).await
+    }
+
     /// Settings of the unit that every run of Nix gets.
     fn limits(&self) -> Vec<String> {
-        let mut limits: Vec<String> = [
-            // As good as nothing while anyone else wants the processor or the disk.
-            "CPUWeight=idle",
-            "IOWeight=1",
-            "Nice=19",
-            "MemorySwapMax=0",
-        ]
-        .map(String::from)
-        .into();
-        limits.push(format!("MemoryMax={}", self.memory));
+        // Lazy among what else Nix does, too: whoever waits for a build shouldn't wait for something else.
+        let mut limits: Vec<String> = LAZY.map(String::from).into();
+        limits.extend([
+            format!("Slice={SLICE}"),
+            "Nice=19".into(),
+            "MemorySwapMax=0".into(),
+            format!("MemoryMax={}", self.memory),
+        ]);
         limits
     }
 
@@ -592,6 +608,7 @@ mod tests {
         ]
         .concat();
         for needed in [
+            "Slice=builds.slice",
             "MemoryMax=2G",
             "CPUWeight=idle",
             "IOWeight=1",

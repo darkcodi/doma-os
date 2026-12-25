@@ -158,6 +158,41 @@ impl Job {
     }
 }
 
+/// Sets properties of a slice until the next start of the computer. Without a service manager, there is nothing to do.
+pub async fn set_slice(places: &Places, slice: &str, properties: &[&str]) -> Result<()> {
+    let Some(mut command) = slice_command(places, slice, properties) else {
+        return Ok(());
+    };
+    let output = command
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await
+        .map_err(|error| Error::io(Path::new(command.as_std().get_program()), error))?;
+    match output.status.success() {
+        true => Ok(()),
+        false => Err(Error::failed(format!(
+            "{slice} couldn't be set up: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))),
+    }
+}
+
+fn slice_command(places: &Places, slice: &str, properties: &[&str]) -> Option<Command> {
+    if places.units == Units::None {
+        return None;
+    }
+    let mut command = Command::new(places.systemd.join("systemctl"));
+    if places.units == Units::User {
+        command.arg("--user");
+    }
+    command
+        .args(["set-property", "--runtime", slice])
+        .args(properties);
+    clear_environment(&mut command, places.units);
+    Some(command)
+}
+
 /// Nothing of this program's surroundings gets through, except for the way to the user's own service manager.
 fn clear_environment(command: &mut Command, units: Units) {
     command.env_clear();
@@ -333,6 +368,33 @@ mod tests {
         );
         let detached = command_line(&job("true"), &places, false);
         assert!(!detached.contains(&"--pipe".to_owned()));
+    }
+
+    #[test]
+    fn a_slice_is_set_up_where_the_units_are() {
+        let line = |units| {
+            let places = Places {
+                units,
+                ..inside(Path::new("/x"))
+            };
+            let command = slice_command(&places, "builds.slice", &["CPUWeight=idle"])?;
+            let words = command.as_std().get_args();
+            Some(
+                words
+                    .map(|word| word.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let own = [
+            "set-property",
+            "--runtime",
+            "builds.slice",
+            "CPUWeight=idle",
+        ];
+        assert_eq!(line(Units::System).unwrap(), own);
+        assert_eq!(line(Units::User).unwrap()[0], "--user");
+        assert_eq!(line(Units::User).unwrap()[1..], own);
+        assert!(line(Units::None).is_none());
     }
 
     #[tokio::test]
