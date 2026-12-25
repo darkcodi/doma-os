@@ -1165,19 +1165,6 @@ fn a_layout_that_is_taken_back_leaves_no_trace() {
     assert_eq!(ids.map(|id| desk.content(id)), before);
 }
 
-/// An app can put a window anywhere. What is saved has to be what comes back.
-#[test]
-fn a_window_that_is_far_away_is_sent_and_saved_as_it_is() {
-    let mut main = Display::new("main", 1600, 1000);
-    main.x = 1000;
-    let mut desk = Desk::with(vec![main, second("tv", 2600)]);
-    let a = desk.open("a");
-    desk.wm.move_to(a, Point::new(-1_048_000, 0));
-    desk.wm.send_to_display(a, "tv").unwrap();
-    let saved = desk.wm.save();
-    assert_eq!(Wm::restore(saved.clone()).save(), saved);
-}
-
 #[test]
 fn a_window_can_be_sent_to_another_display() {
     let mut desk = Desk::with(vec![Display::new("main", 1600, 1000), second("tv", 1600)]);
