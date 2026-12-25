@@ -29,6 +29,9 @@ pub struct Sandbox {
     program: PathBuf,
 }
 
+/// What is installed on this computer. It is the owner's business, and a menu would show something else on each computer. A
+/// fixture can put apps into `~/.local/share/applications`.
+const APP_LISTS: &[&str] = &["/usr/share/applications", "/usr/local/share/applications"];
 /// Parts of the system that programs need to run, read-only.
 const SYSTEM: &[&str] = &[
     "/usr",
@@ -143,6 +146,11 @@ impl Sandbox {
             match fs::read_link(path) {
                 Ok(target) => add(&[s("--symlink"), target.as_os_str(), s(path)]),
                 Err(_) => add(&[s("--ro-bind-try"), s(path), s(path)]),
+            }
+        }
+        for path in APP_LISTS {
+            if Path::new(path).is_dir() {
+                add(&[s("--tmpfs"), s(path)]);
             }
         }
         for name in SETTINGS {
