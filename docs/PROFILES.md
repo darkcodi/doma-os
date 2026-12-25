@@ -236,9 +236,9 @@ A snapshot is a frozen copy of everything that decides the result. Its ID covers
 - the Doma source
 - the [locked Nix inputs](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-flake.html)
 
-Branches are pinned to a commit and downloaded files to a hash of their content. If any part changes, the ID changes. What you preview and what you activate have the same ID.
+Branches are pinned to a commit and downloaded files to a hash of their content. If any part changes, the ID changes. What you activate is the desktop you previewed, with your own account, language, keyboard, time zone and lists of files in it. Doma compares the rest and refuses anything else.
 
-Included files aren't part of a snapshot. They travel next to it, because they don't change the system. A snapshot is always for one computer: what all have in common and what is different on this one, already put together. The hardware settings stay outside. A system generation is a snapshot plus the hardware settings of the computer it runs on, and you approve both together.
+Included files aren't part of a snapshot. They travel next to it, because they don't change the system. So a profile you open has a name with two parts: the ID, and a hash that stands for where it came from and which files came along. **Try**, **Save Profile As…** and **Use on This Machine** take exactly the files you looked at, or tell you what has changed since. A snapshot is always for one computer: what all have in common and what is different on this one, already put together. The hardware settings stay outside. A system generation is a snapshot plus the hardware settings of the computer it runs on, and you approve both together.
 
 ## How Doma edits a profile
 
