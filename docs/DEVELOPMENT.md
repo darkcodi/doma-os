@@ -2,7 +2,7 @@
 
 How a change to Doma gets from a failing case to a verified commit. People and coding agents use the same loop, and the owner keeps working while agents run.
 
-These commands are a [proposal](DECISIONS.md#filled-in-by-these-docs): a thin Rust command over Git, Cargo and Nix that works the same on your computer and in CI.
+The command is a thin Rust program over Git, Cargo and Nix, made to work the same on your computer and in CI. Its names and options are a [proposal](DECISIONS.md#filled-in-by-these-docs).
 
 ## What you need
 
@@ -85,7 +85,7 @@ Releases are checked on a clean Nix build, and on both of the [first computers](
 
 Profile logic, apps and system adapters live in [separate crates](ARCHITECTURE.md#where-the-code-goes). Folder inheritance, for example, is tested in the profile crate without a compositor. Files is then tested for the interaction itself.
 
-`AGENTS.md`, at the root of the repository, maps each component to its commands and tests. It is written in [milestone 0](ROADMAP.md#m0-design-and-foundations), when there are commands to list.
+`AGENTS.md`, at the root of the repository, maps each component to its commands and tests.
 
 ## Measuring the loop
 
