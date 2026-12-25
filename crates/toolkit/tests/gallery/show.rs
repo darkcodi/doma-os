@@ -368,7 +368,7 @@ impl App for Gallery {
         windows.extend([
             WindowSpec::new("shelf", "Lists, icons and a tree", 640.0, 700.0),
             WindowSpec::framed("history", "History", size),
-            WindowSpec::new("controls", "Gallery", 640.0, 560.0),
+            WindowSpec::new("controls", "Gallery", 660.0, 560.0),
         ]);
         windows
     }
