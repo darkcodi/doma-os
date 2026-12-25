@@ -1,0 +1,71 @@
+# Performance
+
+Doma has to feel instant, and cost next to nothing while you aren't doing anything. That is a requirement with numbers. A change that breaks one of them is a bug.
+
+## Budgets
+
+These hold on both of the [first computers](DECISIONS.md#the-first-computers) with a release build: a fast PC with a very large display, and a laptop from 2016. The numbers are [proposed](DECISIONS.md#filled-in-by-these-docs) until there is something to measure.
+
+| What | Budget |
+| --- | --- |
+| Nothing changes on screen | No frame is drawn, and no part of Doma wakes up by itself. The whole desktop uses less than 0.1% of one CPU core |
+| Something small changes, such as the clock or a progress bar | Less than 1% of one core. The cost follows the size of the change, not the size of the screen |
+| Scrolling, dragging, resizing | Every frame is ready in time: within 8.3 ms on the PC at 120 Hz, and within 16.7 ms on the laptop at 60 Hz. Doma uses at most half of that |
+| A key or a click | Shows in the next frame, or the one after |
+| Opening one of Doma's apps again | 100 ms until its window has content |
+| Memory the compositor keeps for itself | 50 MiB with one display |
+| Memory one of Doma's apps keeps for itself | 20 MiB at rest |
+| All of Doma's own programs after sign-in | 200 MiB |
+| The whole system after sign-in, with no window open | 500 MiB on the laptop, including the kernel, drivers and services |
+| Working out a change with Nix | Up to 1 GiB for a few seconds, then it is free again |
+| Over days | Memory, threads and open files don't grow |
+
+Memory that a program keeps for itself leaves out what it shares with others, such as libraries and fonts. It also leaves out the pictures of its windows. At 1920 × 1080, one full-screen picture takes 8 MiB. At 5120 × 2160, the size of the PC's display, it takes 42 MiB. A window usually needs two. The whole system is measured as total memory minus available memory, five minutes after sign-in.
+
+The numbers are within reach. With an idle calendar open, [Olo](https://olo-desktop.com/#measured) draws no frames and uses no CPU. By our own measurement, its file manager and its Deskbar keep about 17 MiB each for themselves. [Aizome](https://github.com/bitemyapp/sekka/blob/main/desktop/aizome/docs/performance.md), another desktop built on Smithay, stays within 4 ms in nearly all of its everyday interactions.
+
+For the whole system, a [comparison from October 2026](https://computingforgeeks.com/desktop-environment-ram-usage/) measured Ubuntu at 745 MiB with LXQt, the lightest desktop in it, and at 888 MiB with Xfce. Without any desktop, Ubuntu already took 427 MiB. A plain NixOS server [starts at 288 MB](https://lowendspirit.com/discussion/11543/shrinking-nixos-ram-footprint-and-resource-requirements-to-the-bare-minimum).
+
+## Rules that keep it that way
+
+1. **Nothing changed, nothing done.** Every part sleeps until an event wakes it. Nothing looks for changes on a timer.
+2. **Draw only what changed.** A blinking cursor redraws the cursor, not the window.
+3. **A window never waits.** Anything slow runs beside the interface and shows how far it has got.
+4. **Work is done once.** Icons, text layouts and thumbnails are kept for as long as what they were made from stays the same.
+5. **Memory goes back.** A window that has been out of sight for a while returns its pictures. A closed app is gone. Services that are rarely needed start on demand.
+
+## The expensive neighbor
+
+Doma has one cost that Olo doesn't: Nix. At rest it costs next to nothing, because its service starts on demand. But when you install an app or update the system, Nix first works out what to build. In [one measurement](https://discourse.nixos.org/t/nix-eats-more-than-1-5-gib-ram-during-updates/79052/5), that took 4.6 seconds and over 800 MiB for a system with GNOME, four times the budget for all of Doma's own programs. So Nix is kept at a distance:
+
+- **Most clicks never reach it.** Settings that need no build are [read from the profile](ARCHITECTURE.md#what-goes-through-a-build).
+- **It runs in the background,** with the lowest priority and a memory limit. The desktop keeps its budgets while a build runs.
+- **Changes share a build.** Install three apps in a row, and they are built together.
+- **Nothing is worked out twice.** Doma remembers which system a snapshot leads to, so [History](DESIGN.md#history) reaches a version that is still on the disk without asking Nix. The activation helper makes its own check while the build runs, so **Activate** doesn't have to wait for it.
+- **The memory is back within seconds.** Nix normally [holds on to it](https://github.com/NixOS/nix/issues/5200) until every download and build has finished. Doma works out a change in a program of its own, which ends before the building starts.
+
+## How it is measured
+
+- **Counts decide in CI.** Frames, wakeups and memory on a virtual screen hardly vary between runs. A change that raises them fails its check.
+- **Times decide on real hardware.** Frame times, input delay, start-up time and power depend on the computer. They are measured on both of the first ones before every release.
+- **Before and after.** A change that is meant to make something faster has both numbers in its commit message, for the same case.
+
+This shows what each program on a virtual screen costs:
+
+```sh
+doma screen stats files-test --for 10s
+```
+
+[Acceptance tests](TESTING.md#acceptance-tests) 24 to 26 cover rest, load and long use. Raising a budget is a decision that a person makes.
+
+## Not known yet
+
+These get a budget with their first measurement.
+
+| What | Measured from |
+| --- | --- |
+| From sign-in to a usable desktop | M4 |
+| From **Install** to **Activate** | M5 |
+| From **Try** to a running preview, and the memory it needs | M6 |
+| Battery life, at rest and while playing a video | M7 |
+| The size of a bootable image | M8 |

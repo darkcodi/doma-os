@@ -1,0 +1,217 @@
+# Decisions
+
+What is still open, what is settled, and what these docs filled in.
+
+## Open
+
+Nothing right now. New questions go here, with a recommendation and the milestone that needs an answer.
+
+## Settled
+
+### The product
+
+| Decision | More |
+| --- | --- |
+| **No code for Doma is written before the owner has approved a design.** Several clickable mocks come first | [Design](DESIGN.md#first-the-design-gets-chosen) |
+| **The owner has the last word.** Doma starts with safe settings, and then does what its owner decides | [Vision](VISION.md#what-we-hold-to) |
+| Doma OS is one system with a desktop environment of its own, on NixOS. Other desktops, apps tied to them and other distributions aren't supported or tested, and Doma can't be added to an existing NixOS installation | [Vision](VISION.md#what-doma-leaves-out) |
+| Sharing is about a setup that works, not about looks. A shared profile is always the whole portable setup | [Sharing](SHARING.md) |
+| Opening a desktop from a link comes before daily use on real hardware | [Roadmap](ROADMAP.md#why-this-order) |
+| Doma has to be fast and light: next to no CPU at rest, every frame on time and little memory. Budgets are tested like everything else | [Performance](PERFORMANCE.md) |
+| One person per computer, for now | [Vision](VISION.md#who-it-is-for) |
+| Doma is released under the MIT License | [LICENSE](../LICENSE) |
+
+### The desktop
+
+| Decision | More |
+| --- | --- |
+| The spirit of BeOS and Haiku, with modern touches. One look, no dark mode, and no custom themes, docks or panels | [Design](DESIGN.md#the-look) |
+| Doma has its own compositor, session manager, greeter, lock screen, Deskbar, tray, notifications and core apps, in Rust | [Architecture](ARCHITECTURE.md#the-pieces) |
+| The desktop is written on Smithay, with a toolkit of its own. That gives full control over the design, and makes the road to the first window longer | [Architecture](ARCHITECTURE.md#the-toolkit) |
+| The toolkit stands on existing Rust libraries, if the trial in M0 confirms them | [Below](#what-the-toolkit-is-built-from) |
+| Tapping `Super` opens Search | [Design](DESIGN.md#search) |
+| Workspaces and stacked tabs, as in Haiku. Every window gets Doma's tab | [Design](DESIGN.md#windows) |
+| Third-party apps run through Wayland and XWayland, with [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) for X11 apps | [Architecture](ARCHITECTURE.md#third-party-apps) |
+| The desktop is replaced in place while windows stay open, the way Olo does it | [Architecture](ARCHITECTURE.md#replacing-the-desktop-in-place) |
+
+### The system
+
+| Decision | More |
+| --- | --- |
+| Doma is built on the current stable NixOS release, 26.11 today, with inputs pinned in `flake.lock` | [Architecture](ARCHITECTURE.md#what-nixos-does) |
+| A profile is TOML and holds no code. One Rust service checks and edits it for the GUI and the command line, and Doma generates the Nix code that reads it | [Below](#no-code-in-a-profile) |
+| Everything you set up is in the profile. Only what has to be installed goes through a build. Small settings, such as the wallpaper, shortcuts and kept folders, are read straight from the file | [Below](#small-settings-skip-the-build) |
+| One profile can hold several computers. They have everything in common by default, and each can have its own apps, settings and overrides. Whoever wants to keep computers apart gives each a repository of its own | [Profiles](PROFILES.md#several-computers) |
+| Installing an app asks which of the owner's computers should have it | [Design](DESIGN.md#software) |
+| Changes from another computer arrive when the owner chooses **Get changes**. If both changed the same setting, Doma asks | [Architecture](ARCHITECTURE.md#getting-changes-from-your-other-computers) |
+| The root filesystem is reset at every boot. Only chosen folders survive. The previous roots stay for 7 days, and Settings can change that | [Below](#how-the-root-is-reset) |
+| A new profile keeps personal folders and app data, through entries you can see and remove | [Profiles](PROFILES.md#what-a-new-profile-keeps) |
+| With History, you go back and forth between versions while the desktop is running. Going back never deletes anything | [Design](DESIGN.md#history) |
+| Earlier versions stay on the disk for 7 days, and Settings can change that | [Design](DESIGN.md#settings) |
+| Going to an earlier version never asks for a password | [Security](SECURITY.md#no-passwords-after-sign-in) |
+| When a new version fails to boot several times, Doma goes back by itself | [Architecture](ARCHITECTURE.md#when-something-fails) |
+| Software offers every package in nixpkgs, by its name there, with well-known apps first | [Design](DESIGN.md#software) |
+
+### Sharing and trust
+
+| Decision | More |
+| --- | --- |
+| **Trying is trusting.** Whoever chooses **Try** trusts the author. People are responsible for whom they trust, so there is no separate trust step, and any Doma build may run on any computer | [Security](SECURITY.md#rules) |
+| A desktop you try can reach everything, except files that aren't in the repository or are encrypted there | [Security](SECURITY.md#what-each-step-can-reach) |
+| Two switches decide about a file: `include` puts it into the repository, and `encrypted` makes it readable for the owner's own computers only. Nothing is included until the owner says so, and encrypted files stay behind in a share | [Profiles](PROFILES.md#files-in-your-repository) |
+| A new computer can read the secrets once another one allows it, or with the recovery key | [Security](SECURITY.md#secrets) |
+| Doma doesn't sync files in the background, for now | [Vision](VISION.md#what-doma-leaves-out) |
+| Doma warns about files over 10 MB on their way to a Git host, and blocks nothing. Every host has its own limits | [Sharing](SHARING.md#5-share) |
+| Everything can move to another computer, files and keys included | [Sharing](SHARING.md#moving-to-a-new-computer) |
+| Your profile repository is private. Shared versions go to a second, public repository | [Below](#where-published-profiles-live) |
+| Links are pinned. Following someone else's updates is opt-in | [Sharing](SHARING.md#links) |
+| One resolver makes the snapshot that is previewed, tested, activated and installed | [Architecture](ARCHITECTURE.md#one-resolver-one-snapshot) |
+| Secrets are encrypted with age and agenix, with a recovery key stored away from the devices | [Security](SECURITY.md#secrets) |
+| Doma signs in to your Git host with an SSH key it creates on each computer. Settings can change the key | [Design](DESIGN.md#settings) |
+| Agents have no access to the live desktop by default. You can show one a single window. Letting them control the desktop is deferred | [Security](SECURITY.md#showing-an-agent-one-live-window) |
+
+### Computers and installation
+
+| Decision | More |
+| --- | --- |
+| The owner's desktop PC comes first, then a Lenovo ThinkPad T460s | [Below](#the-first-computers) |
+| Disks are encrypted by default. Secure Boot has to be off, and dual boot isn't supported | [Installer](INSTALLER.md#installing) |
+| disko lays out disks | [Installer](INSTALLER.md#installing) |
+| The offline image carries the tools to build the last parts | [Below](#building-on-the-spot-offline) |
+| The lightweight image keeps its download in the free space of the USB drive | [Installer](INSTALLER.md#building-the-images) |
+| A shared image may contain unfree software, after a warning that passing it on means redistributing it | [Installer](INSTALLER.md#making-an-image) |
+| Any Linux with Nix can be used to develop Doma. It is a workbench, not a supported platform | [Development](DEVELOPMENT.md#what-you-need) |
+| The first thing built is a Files window on a virtual screen, together with its tests | [Roadmap](ROADMAP.md#m1-one-window) |
+
+## Reasons and details
+
+### What the toolkit is built from
+
+Doma draws its interface with a toolkit of its own. The parts that are the same in every toolkit, such as line breaking or the Wayland protocol, come from existing libraries.
+
+| Part | Library | Why |
+| --- | --- | --- |
+| Talking to the compositor | [smithay-client-toolkit](https://github.com/Smithay/client-toolkit) | From the makers of Smithay |
+| Layout | [Taffy](https://github.com/DioxusLabs/taffy) | Flexbox and grid, already used by Zed, Slint and Bevy |
+| Text | [Parley](https://github.com/linebender/parley) | Font fallback, shaping and line layout |
+| Drawing | [Vello CPU](https://github.com/linebender/vello) | Needs no graphics card, so it works in every VM, and an app doesn't have to load a graphics driver. A renderer for graphics cards can follow when measurements ask for it |
+| Describing controls | [AccessKit](https://github.com/AccessKit/accesskit) | Has a field for IDs that tests can look up, and connects to screen readers |
+
+*Checked on 24 December 2026. All five had a release in the second half of the year and can be used in an MIT project.*
+
+**The trial in M0:** under Nix, start a headless compositor without a graphics card and open one window with a line of text and a button. Find the button by its ID and click it. Capture the window twice and compare the pictures. Then compare its memory, start-up time and time per frame with the [budgets](PERFORMANCE.md#budgets), also at 5120 × 2160, the size of the first computer's display. If a library gets in the way, replace that one.
+
+### Small settings skip the build
+
+Everything you set up is in the profile. It takes effect in one of two ways:
+
+| | Through a [build](ARCHITECTURE.md#what-goes-through-a-build) | Straight from the file |
+| --- | --- | --- |
+| Which settings | Apps, services, drivers, the kernel, your account and stored passwords | Wallpaper, shortcuts, night light, display layout, kept folders, files in the repository, and how long earlier versions stay |
+| Why | Something has to be installed or set up | Doma only has to know the value |
+| When it shows | Once the build is done and you activate it | At once |
+
+Nix could have handled the small settings too. That would have been less code, because [Impermanence](https://github.com/nix-community/impermanence) can mount kept folders. Two things spoke against it:
+
+- **Every small change would start a build.** Nix reuses whatever stays the same, but it has to read the whole configuration again each time. One user [measured about 12 seconds](https://discourse.nixos.org/t/nixos-rebuild-switch-takes-10-seconds/46462) for a small change.
+- **An older system wouldn't know about folders you kept later.** Boot one after a bad update, and such a folder would look empty.
+
+**The catch:** a system from the boot menu shows today's wallpaper, not the one from back then. [History](DESIGN.md#history) does bring the old one back. And the program that mounts kept folders, the [folder helper](ARCHITECTURE.md#the-pieces), is Doma's own. It runs as root and works from a list the user can edit, so it must check every path.
+
+### How the root is reset
+
+Each boot starts with a new, empty Btrfs subvolume. [Impermanence](https://github.com/nix-community/impermanence#system-setup) also describes a root in memory, but there a large download can fill the memory, and a crash loses everything that wasn't kept yet.
+
+The previous roots stay for a while, 7 days unless you change it, so a folder you forgot to keep can be restored. Keeping a large folder is also quick, because Btrfs can [share the data](https://btrfs.readthedocs.io/en/latest/Reflink.html) between two subvolumes instead of copying it.
+
+**The catch:** temporary files stay on the disk for those days. Doma has to say so, and offer to erase them now.
+
+**Get this right:** count the days from the boot that replaced a root. The script in Impermanence's documentation counts from when the root was created. After a week without a reboot, it would erase the previous root at once.
+
+### No code in a profile
+
+NixOS configurations are usually flakes, and a flake is a program. If a shared profile brought its own `flake.nix`, opening it would mean running its author's code.
+
+So a profile holds TOML, assets and a `flake.lock`. Doma generates the small flake that reads them, with Doma itself as one of its inputs. Nix can build a flake with a [lock file from elsewhere](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-build.html) (`--reference-lock-file`), so the profile still pins every version, including Doma's.
+
+**The catch:** a profile can't add a NixOS module. Whoever needs one runs their own Doma build.
+
+### Where published profiles live
+
+Your profile repository is private and gets every commit. It also holds all your computers, your encrypted secrets and the whole history, so nobody else should see it.
+
+When you share through Git, Doma puts your setup and the files you included without encryption into a second, public repository, with one commit per shared version. **Copy Link** points to that commit. Any Git host will do, and Doma doesn't have to run a service.
+
+### The first computers
+
+| | Hardware | What it tests |
+| --- | --- | --- |
+| 1. The owner's desktop PC | AMD Ryzen 7 7700X, Radeon RX 9070 series, two displays, one of them at 5120 × 2160 and up to 120 Hz | A very large display, several displays, a strong graphics card |
+| 2. Lenovo ThinkPad T460s | A laptop from 2016 with a dual-core Intel processor and Intel graphics | Little power, battery, sleep, docking. If Doma is fast here, it is fast |
+
+Both start with UEFI, and both have graphics with open drivers. [Some T460s models](https://psref.lenovo.com/syspool/Sys/PDF/ThinkPad/ThinkPad_T460s/ThinkPad_T460s_Spec.PDF) also have an NVIDIA chip, which Doma leaves unused. NVIDIA support can wait. The PC has a single drive and dual boot isn't supported, so installing Doma there needs a second drive or replaces what is on it.
+
+### Building on the spot, offline
+
+Disk IDs and drivers are known only once the installer runs, so a few small parts of the system have to be built on the destination. Without a network, the tools to build them must be on the drive. The [installer test of nixpkgs](https://github.com/NixOS/nixpkgs/blob/master/nixos/tests/installer.nix) has the same problem and keeps a list of extra packages for it.
+
+Doma keeps machine-specific settings in as few parts as possible and puts the tools for those parts on the image. Acceptance test 8 shows whether the list is complete.
+
+## Filled in by these docs
+
+These details needed a first value before anyone could write code. Nobody has reviewed them yet, so change them freely.
+
+| Detail | Where |
+| --- | --- |
+| Who Doma is for, what it holds to and what it leaves out | [Vision](VISION.md#who-it-is-for) |
+| The scenes every mock shows | [Design](DESIGN.md#first-the-design-gets-chosen) |
+| The warning when strangers can read your private repository | [Design](DESIGN.md#settings) |
+| The words on screen, **Stop keeping**, what an app can see during **Try**, and how a visit in **History** works | [Design](DESIGN.md#words-on-screen) |
+| **Cleared away**, where Files lists temporary files from earlier boots | [Design](DESIGN.md#files) |
+| That the version before the current one always stays on the disk | [Design](DESIGN.md#history) |
+| The key names in `doma.toml`, and the place and files of a profile repository | [Profiles](PROFILES.md#an-example) |
+| The values for scope, storage and activation | [Profiles](PROFILES.md#three-questions-about-every-setting) |
+| Which folders can be kept, which ones a new profile keeps, and the rules for folders inside them | [Profiles](PROFILES.md#folders-to-keep) |
+| The rules for included files, where they are stored, and which names a share contains | [Profiles](PROFILES.md#files-in-your-repository) |
+| **Earlier versions** in Files, and that History leaves files alone | [Design](DESIGN.md#files) |
+| The short code for letting in a computer, and that Doma decrypts files itself | [Security](SECURITY.md#secrets) |
+| Signing in once per computer to services such as Tailscale | [Security](SECURITY.md#secrets) |
+| How a profile is split into several files | [Profiles](PROFILES.md#imports-and-assets) |
+| That a snapshot is for one computer, and leaves out its hardware settings | [Profiles](PROFILES.md#snapshots) |
+| A folder for every computer in the profile, and the rules for putting files together | [Profiles](PROFILES.md#several-computers) |
+| That all computers are ticked at first when you install an app, and **Only on this computer** in Settings | [Design](DESIGN.md#software) |
+| When Doma looks for changes from other computers, the steps for getting them, and doing so without a click | [Architecture](ARCHITECTURE.md#getting-changes-from-your-other-computers) |
+| That you share the setup of one computer, without the names of any | [Sharing](SHARING.md#5-share) |
+| Encrypting secrets again when a computer leaves the profile | [Security](SECURITY.md#secrets) |
+| How Doma edits a profile, and what happens when its format changes | [Profiles](PROFILES.md#how-doma-edits-a-profile) |
+| Which programs run as root, which NixOS services Doma builds on, how the pieces talk to each other, and Home Manager as a NixOS module | [Architecture](ARCHITECTURE.md#the-pieces) |
+| What the toolkit has to get right from the start | [Architecture](ARCHITECTURE.md#the-toolkit) |
+| What Doma provides for third-party apps, and that other panels and launchers can't plug in | [Architecture](ARCHITECTURE.md#third-party-apps) |
+| How a preview is built, that it gets a copy of your files, and that a file of yours is never replaced | [Architecture](ARCHITECTURE.md#trying-another-desktop) |
+| How History moves the profile and the system, and what stays as it is | [Architecture](ARCHITECTURE.md#going-back-and-forth) |
+| The app proxy, and the rules for replacing the desktop in place | [Architecture](ARCHITECTURE.md#replacing-the-desktop-in-place) |
+| How a folder moves into persistent storage without losing a file, and what happens when a rule goes away | [Architecture](ARCHITECTURE.md#what-survives-a-reboot) |
+| That Nix gets the checked profile as JSON | [Architecture](ARCHITECTURE.md#what-nixos-does) |
+| What must hold when something fails | [Architecture](ARCHITECTURE.md#when-something-fails) |
+| The layout of the code | [Architecture](ARCHITECTURE.md#where-the-code-goes) |
+| That installing, updating and `sudo` need no password either | [Security](SECURITY.md#no-passwords-after-sign-in) |
+| Which settings a review lists first, and decoding other people's images separately | [Security](SECURITY.md#sensitive-settings) |
+| Warning about files that usually hold keys, and about a wallpaper from your own pictures | [Sharing](SHARING.md#5-share) |
+| Adding other files to a single bundle or image, and encrypting them | [Sharing](SHARING.md#5-share) |
+| That a profile is checked against the schema of the build it was made with | [Sharing](SHARING.md#1-open) |
+| What **Use on This Machine** does to your own repository and kept folders | [Sharing](SHARING.md#4-use-on-this-machine) |
+| The `doma` commands and their options | [Development](DEVELOPMENT.md#the-commands) |
+| How third-party apps are tested, and how cases and fixtures are stored | [Testing](TESTING.md#what-gets-tested) |
+| The numbers in the performance budgets | [Performance](PERFORMANCE.md#budgets) |
+| Acceptance tests 14 to 30 | [Testing](TESTING.md#proposed-additions) |
+| What follows the design in milestone 0, and the order from milestone 4 on | [Roadmap](ROADMAP.md#the-milestones) |
+
+## To evaluate
+
+| Candidate | For | When |
+| --- | --- | --- |
+| [Crane](https://github.com/ipetkov/crane) | Reusing compiled dependencies in CI | M3 |
+| [greetd](https://git.sr.ht/~kennylevinsen/greetd) | The login service beneath Doma's greeter | M4 |
+| [AT-SPI](https://gnome.pages.gitlab.gnome.org/gtk/atspi2/index.html) | Reading the controls of third-party apps | M7 |
+| [oo7](https://github.com/linux-credentials/oo7) | Storing the passwords of third-party apps | M7 |
+| [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) | Installing over the network | After M8 |

@@ -1,0 +1,97 @@
+# Development
+
+How a change to Doma gets from a failing case to a verified commit. People and coding agents use the same loop, and the owner keeps working while agents run.
+
+None of these commands exist yet. They are a [proposal](DECISIONS.md#filled-in-by-these-docs), built mostly in [milestones 1 to 3](ROADMAP.md#m1-one-window): a thin Rust command over Git, Cargo and Nix that works the same on your computer and in CI.
+
+## What you need
+
+A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The distribution doesn't matter, because Doma never runs on it directly. It runs headless, in a window or in a VM. This is only a workbench: outside development, Doma's desktop runs on Doma OS and nowhere else.
+
+## The commands
+
+| Command | What it does | Described in |
+| --- | --- | --- |
+| `doma dev` | Takes one change from a failing case to a commit | This page |
+| `doma profile` | Shows, checks and changes a profile, as the GUI does | [Profiles](PROFILES.md#how-doma-edits-a-profile) |
+| `doma include`, `doma exclude` | Puts files into the repository, encrypted if you like, or takes them out | [Profiles](PROFILES.md#files-in-your-repository) |
+| `doma test` | Boots a profile and a Doma build together and runs a case | [Testing](TESTING.md#boot-the-exact-change) |
+| `doma screen` | Opens a virtual screen, reads it and acts on it | [Testing](TESTING.md#virtual-screens) |
+| `doma replay` | Runs a recorded failure again | [Testing](TESTING.md#when-a-test-fails) |
+
+## From a failing case to a commit
+
+Run everything after `start` inside the task shell it opens.
+
+```sh
+doma dev start files-inheritance --case files.persistence
+doma dev inspect --id files.persistence --json
+doma dev watch --background
+# Edit the Files persistence logic and its regression test in the task worktree.
+RUN_ID=$(doma dev check --explain --print-run-id) &&
+    doma dev commit --run "$RUN_ID" -m "Show inherited persistence in Files"
+```
+
+**`start`** opens the task in a [pinned development environment](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-develop.html), checks the prerequisites and runs the case once as a baseline. It records the base commit, task scope, diff, known failures and next command, so another agent can pick up where this one stopped.
+
+**`inspect`** goes from a control in the running app to its Rust source, its profile key and the closest case you can run. It can also record what you do on a test screen, with made-up data, as a new regression case. Source locations exist only in development builds.
+
+**`watch`** restores the fixture and reruns the selected case after every edit.
+
+- Colors, fonts and spacing reload directly. Otherwise only the affected Rust programs are rebuilt and restarted.
+- Newer edits cancel older work, and late results are thrown away.
+- Every frame is matched to the build and the run that asked for it. If compilation fails, the previous frame is marked stale.
+
+**`check`** freezes the selected changes, explains which tests it will run and why, and runs them. [Testing](TESTING.md#what-a-check-runs) describes how it picks the tests. Selected are your edits to files Git already tracks, plus every new file you add with `--include`. `--exclude` leaves an edit out. `check` lists everything it left out. With `--print-run-id`, diagnostics go to stderr and stdout carries only the ID of a passing run.
+
+**`commit`** takes that run ID and commits exactly what passed.
+
+## Commit what was tested
+
+1. `check` builds a [Git tree](https://git-scm.com/docs/git-write-tree) from the task base and the selected changes, using a temporary index.
+2. It tests that tree in isolation.
+3. `commit` checks that nothing has changed since. If something has, the check runs again.
+4. It commits the tree that passed to the task branch, locally.
+
+An earlier result counts only if the tree, base, target, toolchain, locks, features, fixture and test plan are all identical.
+
+The Git work happens outside the sandbox, so an agent never touches Git's own files. Unrelated edits stay as they are, and so does the index of the owner's worktree. In the task's worktree, the index is updated for the committed files only. Without that, Git would show the new commit as a change waiting to be undone. Publishing a branch and activating a build on the host are always separate steps.
+
+## One session per task
+
+Tasks share nothing that one could break for another:
+
+| Each task has its own | So that |
+| --- | --- |
+| Branch and [Git worktree](https://git-scm.com/docs/git-worktree) | Edits don't mix |
+| [Cargo target directory](https://doc.rust-lang.org/cargo/reference/build-cache.html) | Builds don't wait for each other |
+| Headless compositor, with its own monitors, scale, rotation and hotplug | Windows and focus stay apart |
+| Home folder, browser profile and clipboard | Tests start clean and leave nothing behind |
+| Wayland socket, D-Bus session and virtual input | Clicks land in the right place |
+
+The agent and its test processes share one sandbox, with [no way to reach the host's session](SECURITY.md#agents-and-tests). The compositor is the same program that runs on real hardware, or nested inside a desktop such as Olo.
+
+**Sharing the machine.** One limit covers all compilers, linkers and VMs across every task. Interactive reruns go before background checks. Finished dependencies are shared between trusted tasks, writable caches never are.
+
+**Staying in charge.** You can watch any screen live, pause it or take it over. Taking over drops the agent's queued input and refuses new input until you hand the screen back. When a task times out, its processes stop and its temporary state is discarded.
+
+## Merging
+
+Two changes can pass on their own and fail together. Before merging, the combined tree is tested against the latest main branch, above all when several agents changed a shared interface.
+
+Releases are checked on a clean Nix build, and on both of the [first computers](DECISIONS.md#the-first-computers) for graphics, sleep, hotplug and the lock screen.
+
+## Keeping the code testable
+
+Profile logic, apps and system adapters live in [separate crates](ARCHITECTURE.md#where-the-code-goes). Folder inheritance, for example, is tested in the profile crate without a compositor. Files is then tested for the interaction itself.
+
+`AGENTS.md`, at the root of the repository, maps each component to its commands and tests. It is written in [milestone 0](ROADMAP.md#m0-design-and-foundations), when there are commands to list.
+
+## Measuring the loop
+
+Three edits stand for everyday work: a color, the logic of Files, and the shared profile schema. Each is measured with one agent and with two.
+
+- **Measure** the median and 95th percentile of the time from saving a file to the first correct frame, to the first failure and to a verified commit.
+- **Separate** time spent queueing, [compiling and linking](https://doc.rust-lang.org/cargo/reference/timings.html), starting up and testing.
+- **Report** cold and warm results apart, with retries and cache hits.
+- **Fix** the largest measured delay first.

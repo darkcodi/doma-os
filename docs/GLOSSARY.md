@@ -1,0 +1,92 @@
+# Glossary
+
+## Four words that get mixed up
+
+| Word | What it is | When you get a new one |
+| --- | --- | --- |
+| **Profile** | The TOML and assets that describe a desktop | You don't. It changes as you change settings |
+| **Revision** | A Git commit, of a profile or of Doma itself | When you commit |
+| **Snapshot** | A frozen copy of everything that decides the result, with an ID | When Doma previews, tests, activates or exports |
+| **Generation** | A built system the computer can boot. It records the snapshot it came from | When you activate a change that needs a build |
+
+On screen, Doma calls a commit and the system built from it a **version**. Versions are what [History](DESIGN.md#history) lists.
+
+## All the others
+
+**Activation.** Making a change take effect: immediately, by live reload, after a rebuild or after a reboot.
+
+**App proxy.** Keeps third-party apps connected while the compositor is replaced.
+
+**Asset.** A file a profile needs besides its TOML, such as a wallpaper.
+
+**Baseline.** The result of a case before you change anything.
+
+**Budget.** The most that something may cost in time, CPU or memory. Checked like a test.
+
+**Build.** What Nix does with a profile: it puts together a complete system that the computer can boot. A **Doma build** is something else, a version of Doma itself.
+
+**Build ID.** Identifies the programs built from one snapshot for one target.
+
+**Bundle.** Everything you share, in a single file. A **replay bundle** is different: it holds a failed test run.
+
+**Case.** A named test scenario: a fixture, steps and what has to be true at the end. Chosen with `--case`.
+
+**Compositor.** The program that draws all windows and passes input to them. On Wayland it is also the window manager.
+
+**Desktop environment.** Everything between the system and your apps: compositor, Deskbar, tray, greeter, lock screen, settings and core apps. Doma OS has one, its own.
+
+**Doma build.** A version of Doma itself: an official release, a fork or a local source folder.
+
+**Export.** What leaves your computer when you share: your setup and the files you included.
+
+**Entry point.** The TOML file Doma reads first. `doma.toml`, unless you name another.
+
+**Fixture.** The prepared state a test starts from, such as a temporary home with a folder named Sample.
+
+**Hardware settings.** The disks, displays and drivers of one computer. Never shared.
+
+**Host.** One of your computers, as your profile sees it. Its folder under `hosts/` has the computer's name, such as `thinkpad`.
+
+**Included file.** A file from your home folder that is in your repository, encrypted or not.
+
+**Inherited.** Said of a folder that is kept because a folder above it is.
+
+**Kept, or persistent.** Survives a reboot. Doma says "kept" on screen, and tests check for `persistent`.
+
+**Link.** An address that opens one published revision and no other.
+
+**Local prerequisite.** Something a shared profile needs and can't bring along, such as a sign-in.
+
+**Lock file.** `flake.lock`, which records the exact version of every input.
+
+**Mock.** A clickable picture of a design. It contains none of Doma's code.
+
+**Preview.** The other desktop that runs while you try it, in a window of its own.
+
+**Profile repository.** The Git repository that holds your profile. It is meant for you alone.
+
+**Publish.** Put your setup and your included files into your second, public repository, where other people can open them.
+
+**Recovery key.** Opens your secrets when none of your other computers can let a new one in. You store it away from your devices.
+
+**Resolver.** The code that turns a source into a snapshot.
+
+**Run ID.** Identifies one test run.
+
+**Source.** Where a profile or a Doma build comes from: a file, folder, bundle, repository or link.
+
+**Secret.** An encrypted file or password in your repository. Only your own computers can read it.
+
+**Setup.** The part of a profile that you can share: apps, services, shortcuts and settings.
+
+**Stack.** Several windows whose tabs form a group.
+
+**Temporary.** Gone after the next reboot.
+
+**Toolkit.** The code that draws windows, text and controls for every part of Doma's desktop.
+
+**Try.** Use without keeping: an app in a temporary session, or a whole desktop in a preview.
+
+**Virtual screen.** A complete Doma session without a monitor, for tests and agents.
+
+**Visit.** Looking at another version from History. Nothing is deleted, and you can return.

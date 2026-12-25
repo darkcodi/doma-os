@@ -1,0 +1,130 @@
+# Security
+
+Doma opens other people's desktops, puts your configuration in Git and gives coding agents a screen. This page says what could go wrong with each and what prevents it.
+
+## Rules
+
+1. **You have the last word.** It is your computer. Doma starts with safe settings and says what a choice means. Then it does what you decide.
+2. **Opening a link runs nothing.** Doma reads the profile and shows it to you. That is all.
+3. **Trying is trusting.** A desktop you try can reach almost everything that you can, so only try something from someone you trust. Doma doesn't ask for any other sign of trust.
+4. **Your files stay yours.** Nothing from your home folder goes along when you share, unless you put it there. A desktop you try can read only files you included in your repository without encryption.
+5. **A shared profile is data.** Doma checks it against the schema and applies it through its own modules. Nix code can only come from a Doma build. A profile can name a command for a shortcut to run, and the review shows it.
+6. **What you reviewed is what gets activated.** Activation takes a snapshot ID, never a branch name.
+7. **Agents have no access to your session** unless you grant it.
+
+## What each step can reach
+
+| Step | What runs | What it can reach |
+| --- | --- | --- |
+| **Open** | Nothing. A Doma build is downloaded, but not built | Nothing |
+| **Try** | The author's desktop, in a virtual machine | The internet, your network, the graphics card, sound, microphone, camera, USB devices, the clipboard, and a copy of the files you [included without encryption](PROFILES.md#files-in-your-repository) |
+| **Use on This Machine** | The author's setup, as your own system | Everything. From then on, it is your system |
+
+The virtual machine is there so that two systems can run at once, and so that yours stays as it is. It isn't there to hold back someone you don't trust.
+
+Every Doma build can go through all three steps: an official release, a friend's fork or a folder on your disk.
+
+## What could go wrong
+
+The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
+
+| Threat | What stops it | Test |
+| --- | --- | --- |
+| Opening a link runs its author's code | Rule 2 | 5, 19 |
+| A desktop you try reads something it shouldn't | It gets a copy of the files you included without encryption, and no others | 27 |
+| Something personal goes along by accident when you share | No file is included until you say so. The review shows all that goes along, and warns about files that usually hold keys | 18 |
+| A profile changes between trying and using it | Rule 6 | 7 |
+| An import reads files outside the profile, such as SSH keys | Paths that leave the source root are refused before anything changes | 7 |
+| A harmless-looking profile opens a back door | The review puts [sensitive settings](#sensitive-settings) first | 19 |
+| An agent reads or disturbs your session | Each agent has a separate compositor, home, clipboard and bus | 1 |
+| A shared window shows more than you meant | One window, read-only, never a sign-in prompt or the lock screen | 4 |
+| The lock screen crashes, or an update replaces it, and the session shows | The compositor keeps the session covered, and a new compositor starts locked | 21, 23 |
+| Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off | |
+| Strangers can read your private repository | Doma checks before the first push, and warns you. Secrets in it are encrypted | 30 |
+| A stranger's computer asks for your secrets | You compare a short code on both screens before you choose **Allow** | 30 |
+
+Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you. The review shows every name that goes along, and a folder of your own is only named if you included it without encryption.
+
+## Sensitive settings
+
+A profile without a line of code can still do harm. When you choose **Use on This Machine**, the review lists these first: ([Proposed](DECISIONS.md#filled-in-by-these-docs))
+
+- A Doma build that isn't an official release, because its code runs with full rights
+- Trusting another package cache or signing key
+- Allowing remote sign-in, or opening a network port
+- Running a command from a shortcut or at sign-in
+- Changing DNS, proxies or trusted certificates
+- Adding users or changing their rights
+
+Opening isn't trusting yet. Images from a profile are therefore decoded in a process that can't reach your files. (Proposed, too)
+
+## No passwords after sign-in
+
+You type your password to sign in and to unlock the screen. After that, Doma doesn't ask for it again: not when you go back in History, and not for installing, updating or `sudo` either. There is one person per computer, and the computer is theirs. ([Proposed](DECISIONS.md#filled-in-by-these-docs) for everything but History)
+
+Doma's own apps still wait for your click before they change the system. If another program asks Doma for a change, a prompt says which program it is and what it wants. That keeps you informed. It isn't a barrier, because `sudo` runs at once.
+
+**The catch:** a harmful program that runs as you can change the system, and not just your files. A password prompt wouldn't protect those files either, and on a computer with one person they matter most.
+
+## Secrets
+
+Some files and passwords are needed on all your computers and are nobody else's business. [Include them encrypted](PROFILES.md#files-in-your-repository). They are then in your private repository, and only your own computers can read them.
+
+**Each computer has a key of its own.** Every installation creates a new one, so a new computer can't read your secrets at first. There are two ways to let it in:
+
+- **From another of your computers.** It shows the name of the new one and a short code. Compare the code on both screens and choose **Allow**. Your secrets are then encrypted for the new computer too.
+- **With the recovery key,** if you have no other computer left. It opens all your secrets, so store it away from your devices.
+
+When you remove a computer from your profile, Doma encrypts the secrets again without it. If it was lost or stolen, change those passwords as well, because it could already read them.
+
+**Shares never contain secrets,** not even encrypted ones. Whoever gets an encrypted file can keep it and go on trying for years. The other person sees what is missing instead, such as a sign-in to Tailscale.
+
+**Some things are better left out of the repository:**
+
+- **Sign-ins**, such as those of a browser. They change all the time and belong to one computer. They survive reboots there, and leave it only if you [take everything along](SHARING.md#moving-to-a-new-computer).
+- **SSH keys**, if you can use a separate one on each computer. When a laptop is stolen, you then block only that one. Doma does this for your Git host. You can still include one key, encrypted, and use it everywhere.
+- **Services you sign in to**, such as Tailscale. The profile installs and sets it up, and you sign in once on each computer. Tailscale has keys that could do this for you, but they [expire after 90 days at most](https://tailscale.com/kb/1085/auth-keys). One from your repository would usually be too old when you need it.
+
+**How it works.** Everything is encrypted with [age](https://age-encryption.org/). Passwords for services are decrypted by [agenix](https://github.com/ryantm/agenix) when a system is activated. The `agenix` command itself isn't used, because it reads its list of keys from a Nix file. Encrypted files from your home folder are decrypted by Doma, and only you can read them there. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
+
+agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-warnings/) that Doma has to pass on:
+
+- **Only store secrets you can change.** Whoever copies an encrypted file today can keep it and try again in the future.
+- **An encrypted file isn't signed.** Someone who can write to your repository can replace one without knowing the old value. The diff therefore names every secret that changed.
+
+## Programs with full rights
+
+Three programs run as root: one switches to an approved system, one mounts kept folders and one handles sign-in. [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved.
+
+The app proxy runs as you. It passes on everything that third-party apps show and receive, so it talks to nothing but those apps and the compositor.
+
+## Agents and tests
+
+Each agent task runs in a sandbox together with its test processes. It gets its own home folder, compositor, message bus, clipboard, browser profile and input devices. It can't reach the host's input devices, session sockets or credentials, and Git metadata is managed from outside.
+
+Every agent is authorized for its own session only. When you take over a screen, queued input is dropped and new input is refused until you hand the screen back.
+
+Test runs stay private by default. Logs, code and screenshots are reviewed before a [replay bundle](TESTING.md#when-a-test-fails) leaves the computer. Source locations appear only in development builds.
+
+## Showing an agent one live window
+
+By default an agent has no access to your live desktop. You can share a single window with it, under these conditions:
+
+- A separate broker shares one window that you pick, read-only, through [ScreenCast and PipeWire](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).
+- The names and values of its controls need separate consent, and are filtered.
+- The lock screen and anything that asks you to authenticate can't be shared.
+- An indicator is visible the whole time.
+- Sharing ends when you revoke it, on a timeout, and when the window closes or the screen locks.
+- Nothing from a live window is saved in test results.
+
+Letting an agent control the live desktop is deferred.
+
+## What Doma can't protect you from
+
+- **Someone you shouldn't have trusted.** A desktop you try can read every file you included without encryption, and send it anywhere. After **Use on This Machine**, it has your rights.
+- **Your own choices.** Include your SSH keys without encryption, and they are in everything you share. Every desktop you try can read them, too.
+- **Bad packages upstream.** Pinned versions make a build repeatable. They don't make it trustworthy.
+
+## Reporting a problem
+
+There is no release to protect yet. If you see a hole in this design, open an issue. A private address for reports has to be on this page before the first release.

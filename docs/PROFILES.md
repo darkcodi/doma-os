@@ -1,0 +1,260 @@
+# Profiles
+
+A profile is the description of a desktop: which apps are installed, which services run, which shortcuts exist, which folders survive a reboot. Doma writes it as you click. It is plain [TOML](https://toml.io/) in a Git repository, so you can also read it, compare it and edit it by hand. Yours is in `~/.config/doma`, which is always kept.
+
+The key names, the location, the file layout and the values in the tables below are [proposed](DECISIONS.md#filled-in-by-these-docs).
+
+## An example
+
+You install Blender, give it a shortcut and pick a wallpaper. This is the commit *Set up my animation studio*:
+
+```diff
+ # doma.toml
+ schema = 1
+ name = "Animation studio"
+ build = "1.0"
+
+ [appearance]
+-wallpaper = { file = "assets/default.jpg", fit = "fill" }
++wallpaper = { file = "assets/harbor.jpg", fit = "fill" }
+
+ [software]
+ apps = [
+   "firefox",
++  "blender",
+ ]
+
+ [services]
+ printing = true
+
+ [keep]
+ folders = [
+   "~/Documents",
+   "~/Projects",
+ ]
++
++[[shortcut]]
++keys = "Super+B"
++open = "blender"
+```
+
+Three clicks, three small changes. The commit also adds the image file `assets/harbor.jpg`.
+
+- **`build`** names the Doma build the profile was made with: a release, or the address of a fork.
+- **`apps`** lists packages by their name in nixpkgs. Blender's version isn't here. It follows from the locked package set, which only an update changes.
+- **`services`** are switches that the Doma build offers.
+
+## What is in the repository
+
+```text
+doma.toml                       what all your computers have in common
+flake.lock                      exact versions of every input, including the Doma build
+*.toml                          optional parts, imported by doma.toml
+assets/                         the wallpaper and other files the profile needs
+home/                           files you included from your home folder
+secrets/                        encrypted files and passwords. Never shared
+hosts/thinkpad/doma.toml        what is different on the computer named thinkpad
+hosts/thinkpad/hardware.toml    its disks, displays and drivers. Never shared
+hosts/thinkpad/...              its own assets/, home/ and secrets/, if it has any
+```
+
+There is no Nix code in here. Doma generates the small flake that reads a profile, so it [never comes from someone else](DECISIONS.md#no-code-in-a-profile).
+
+A single `doma.toml` without a lock file uses the versions that its Doma build was released with.
+
+## Several computers
+
+One profile can hold all your computers. What they have in common is in `doma.toml`. What is different on one of them is in its own folder:
+
+```toml
+# hosts/desktop/doma.toml
+[software]
+apps = [
+  "blender",
+]
+```
+
+```toml
+# hosts/thinkpad/doma.toml
+[appearance]
+wallpaper = { file = "assets/harbor-small.jpg", fit = "fill" }
+```
+
+Here, Blender is only on the desktop, because the laptop is too slow for it. The laptop has a smaller wallpaper for its smaller screen. Everything else is the same on both.
+
+- **Lists add up.** The desktop has the shared apps and Blender. Shortcuts, folders to keep and [files](#files-in-your-repository) work the same way.
+- **Everything else is replaced.** The laptop shows its own wallpaper instead of the shared one. A shortcut on the same keys counts as the same setting, so the computer's own one wins.
+- **Nothing is subtracted.** If one computer shouldn't have an app, the app isn't in `doma.toml` but in the files of the computers that do have it. Doma moves such entries for you.
+- **The folder has the computer's name,** which is also its hostname. You choose it when you install Doma, and can change it in Settings.
+- **All computers use the same versions,** because there is one `flake.lock`.
+
+Each computer builds its own system, so a change for the laptop rebuilds nothing on the desktop. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the folders and these rules)
+
+**Sharing a profile is a choice.** You can also give each computer a profile and a repository of its own. That keeps them apart: neither can change the other's setup or read its secrets. A profile with a single computer has everything in `doma.toml`, and Doma never asks where a setting belongs.
+
+## What comes from where
+
+On a new computer, the profile brings back your setup. Other things have other sources, unless you [take everything along](SHARING.md#moving-to-a-new-computer).
+
+| What you need | Where it comes from |
+| --- | --- |
+| Apps, versions, services, desktop settings and folders to keep | The selected profile, its assets and locked inputs |
+| Disk layout, device settings and machine identity | Local setup on the new computer |
+| Files you included | The profile repository |
+| Encrypted files and passwords | The profile repository, once [another computer or the recovery key](SECURITY.md#secrets) opens them |
+| Sign-ins, such as those of a browser or Tailscale | A fresh sign-in |
+| All other files and app data | Your backups |
+
+## Three questions about every setting
+
+Each setting declares three things. The rest of Doma relies on them: exports read the scope, the profile service reads the storage and activation.
+
+| Question | Declared as | Values |
+| --- | --- | --- |
+| Who may receive it? | Scope | `system` goes along when you share. `private` is for all your computers and `host` for one of them, so neither is ever shared |
+| Where is it written? | Storage | `profile` (a `doma.toml`), `host` (the other files of one computer), encrypted `secret`, or `local` state outside Git |
+| When does it take effect? | Activation | `immediate`, `live`, `rebuild` or `reboot` |
+
+A setting that declares no scope can't be exported.
+
+| Setting | Scope | Storage | Activation |
+| --- | --- | --- | --- |
+| Keyboard shortcuts, night light, wallpaper | `system` | `profile` | `live` |
+| Apps, services | `system` | `profile` | `rebuild` |
+| Kernel | `system` | `profile` | `reboot` |
+| Folders to keep | `system` | `profile` | `live` |
+| Display layout | `host` | `host` | `live`, with a countdown |
+| How long earlier versions and cleared files stay | `private` | `profile` | `live` |
+| Volume, brightness | `host` | `local` | `immediate` |
+| Wi-Fi passwords and other credentials you want on every computer | `private` | `secret` | `rebuild` |
+| Signed-in sessions, paired devices, your password | `private` | `local` | `immediate` |
+| Included files | `system` | `profile`, in `home/` | `live` |
+| Encrypted files | `private` | `secret` | `live` |
+| The SSH key for your Git host | `private` | `local` | `immediate` |
+| Your account name | `private` | `profile` | `rebuild` |
+
+A clean root would forget your password at every boot. Its hash is therefore kept in persistent storage, and never in the profile.
+
+## Folders to keep
+
+An entry under `[keep]` makes a folder survive reboots, along with everything in it. A folder without its own rule is `inherited` when a folder above it has one, and `temporary` otherwise.
+
+| Rules in the profile | Folder | State |
+| --- | --- | --- |
+| None | `~/Sample` | `temporary` |
+| `~/Sample` | `~/Sample` | `persistent` |
+| `~/Sample` | `~/Sample/Projects` | `inherited` |
+| `~/Sample/Projects` | `~/Sample` | `temporary` |
+| `~/Sample/Projects` | `~/Sample/Projects` | `persistent` |
+| Both of them | `~/Sample/Projects` | `persistent` |
+| `~/Samp` | `~/Sample` | `temporary`. A rule matches whole folder names |
+
+- Keeping a folder that is already inherited adds nothing to the profile.
+- Keeping a parent of a kept folder leaves the first rule alone. The files that were already kept stay where they are.
+- There is no rule for "temporary", so a folder inside a kept folder is always kept.
+- A path starts with `~/`, contains no `..` and doesn't pass through a symbolic link.
+- Going to an older version in [History](DESIGN.md#history) never removes an entry. Neither does [getting changes](ARCHITECTURE.md#getting-changes-from-your-other-computers) from another computer.
+
+### What a new profile keeps
+
+A new profile starts with a set of these entries, so that nobody loses work to a clean start:
+
+- **Personal folders:** Desktop, Documents, Downloads, Music, Pictures and Videos
+- **App settings, data and sign-ins:** `~/.config`, `~/.local/share`, `~/.local/state`, `~/.ssh` and `~/.gnupg`
+
+They are ordinary entries that you can see and remove. Everything else is temporary.
+
+Some apps store their data somewhere else. Keep that folder like any other. To make sure you don't find out too late, Doma lists the temporary folders with new files in them before every restart. ([Proposed](DECISIONS.md#filled-in-by-these-docs), like the exact list)
+
+## Files in your repository
+
+A profile can hold files from your home folder, too. Every file or folder has two switches: whether it is included, and whether it is encrypted.
+
+```toml
+[files]
+"~/test.txt" = { include = true }
+"~/.aws/credentials" = { include = true, encrypted = true }
+"~/Projects/film" = { include = true }
+"~/Projects/film/contract.pdf" = { include = false }
+```
+
+| In the profile | In your repository | On your other computers | When you [share](SHARING.md#5-share) | When you [try](SHARING.md#2-try) a desktop |
+| --- | --- | --- | --- | --- |
+| Not listed | No | No | Stays behind | Can't be read |
+| `include = true` | As it is | Yes | Goes along | Can be read |
+| `include = true, encrypted = true` | Encrypted | Yes | Stays behind | Can't be read |
+
+Nothing in your home folder is included until you say so. If others shouldn't see an included file, such as personal notes, encrypt it. Passwords you enter in Settings, such as those for Wi-Fi, are always encrypted.
+
+In Files, the switches are called **Include in repo** and **Encrypted**. In a terminal:
+
+```sh
+doma include ~/test.txt
+doma include --encrypted ~/.aws/credentials
+doma exclude ~/Projects/film/contract.pdf
+```
+
+**How an included file behaves**
+
+- **It stays an ordinary file.** You edit it with any program. The tray shows the change, and you commit it like any other. The file also survives every reboot.
+- **It travels with commits.** Another computer gets it with [**Get changes**](ARCHITECTURE.md#getting-changes-from-your-other-computers). Nothing syncs in the background.
+- **You choose the computers,** as you do for an app. A large folder can stay on the desktop.
+- **Its history stays.** If you exclude or encrypt it later, earlier commits still contain it as it was.
+- **It should be small.** Git keeps every version of a file, and every Git host has its limits. Doma warns about files over 10 MB, and you decide.
+
+**Rules for folders and names**
+
+- **The closest entry wins.** A folder's entry counts for everything in it, hidden files included, and for whatever you put into it later. A file inside can have an entry of its own.
+- **Files keeps the entries up to date** when you move or rename something. Other programs, such as `mv`, don't know about them. Before you share or try anything, Doma therefore names every entry whose file is gone.
+- **A symbolic link is only a link.** It never brings the file behind it along.
+- **A folder that is a Git repository itself** is stored as plain files, without its history. Git would otherwise store only a reference, and the folder would arrive empty.
+- **Entries don't travel in time.** Going to an older version in [History](DESIGN.md#history) never changes one. A Doma that can't read them shares no files.
+- **Names can give something away too.** A share lists only the files that go along. It names folders to keep only if every Doma starts with them, if they are hidden ones where apps store their data, or if they are included without encryption.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): these rules, the commands and where the files are)
+
+## Imports and assets
+
+Doma reads `doma.toml` at the root of the source, unless you name another entry point. A longer profile can be split up:
+
+```toml
+imports = ["shortcuts.toml"]
+```
+
+- Imported files and assets are looked up relative to the file that names them.
+- Lists from several files are joined. Any other setting may appear in only one file, so there is no order to remember. The files of [single computers](#several-computers) are the exception.
+- A click changes the file that already holds the setting. New settings go into `doma.toml`, or into the computer's own file if they are only for this one.
+
+Doma refuses a profile when an input is missing, when imports form a cycle, or when a path leaves the source root, including through a symbolic link. This happens before anything on your computer changes.
+
+## Snapshots
+
+A snapshot is a frozen copy of everything that decides the result. Its ID covers:
+
+- the schema version and the entry point
+- the profile and its assets
+- the Doma source
+- the [locked Nix inputs](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-flake.html)
+
+Branches are pinned to a commit and downloaded files to a hash of their content. If any part changes, the ID changes. What you preview and what you activate have the same ID.
+
+Included files aren't part of a snapshot. They travel next to it, because they don't change the system. A snapshot is always for one computer: what all have in common and what is different on this one, already put together. The hardware settings stay outside. A system generation is a snapshot plus the hardware settings of the computer it runs on, and you approve both together.
+
+## How Doma edits a profile
+
+- **One writer.** The GUI and the `doma profile` command go through the same service.
+- **Small edits.** A click changes only the lines it has to. Comments, order and spacing stay. Lists are written one entry per line, so a new app is one added line.
+- **Whole files.** An edit replaces the file in one step, so a crash never leaves half a profile.
+- **Your edits count.** If the file changed since Doma read it, Doma reads it again before writing.
+
+Errors name the place and suggest a fix:
+
+```text
+doma.toml:7: unknown key "wallpapper" in [appearance]. Did you mean "wallpaper"?
+```
+
+## When the format changes
+
+- `schema` is required, and an unknown key is an error. A typo never goes unnoticed.
+- A newer Doma can upgrade an older profile. The upgrade is a change like any other, which you review and commit.
+- An older Doma never edits a newer profile. This matters after you boot an earlier version: the session then uses the copy recorded in that generation and says so. Kept folders are still there, because the [folder helper](ARCHITECTURE.md#what-goes-through-a-build) has a list of its own.
