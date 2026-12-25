@@ -52,6 +52,11 @@ impl Supply {
                 "auto".into(),
                 "--store".into(),
                 store,
+                // Small parts say that building them is faster than asking a cache. In an empty store, that would take the
+                // tools for all of them.
+                "--option".into(),
+                "always-allow-substitutes".into(),
+                "true".into(),
             ]);
         }
         match self {
@@ -286,6 +291,9 @@ mod tests {
                 "auto",
                 "--store",
                 "local?root=/r/store",
+                "--option",
+                "always-allow-substitutes",
+                "true",
                 "--option",
                 "substituters",
                 "auto?trusted=1 file:///r/cache?trusted=1"
