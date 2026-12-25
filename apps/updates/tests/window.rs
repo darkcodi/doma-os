@@ -218,3 +218,28 @@ fn long_names_and_small_windows_look_right() {
     window.app.resize("updates", 450.0, 240.0);
     window.picture("small");
 }
+
+#[test]
+fn a_long_reason_has_room() {
+    let mut doma = FakeDoma::new();
+    for update in &mut doma.updates.list {
+        update.tested = false;
+    }
+    let mut window = Window::open(doma);
+    window.click("updates.check");
+    let why = "error: builder for krita-5.3.0.drv failed with exit code 2;\n  last 25 log lines:\n"
+        .repeat(9);
+    window.fake.doma(|doma| {
+        let job = doma.jobs.get_mut("job-1").expect("the look");
+        job.result = Some(serde_json::json!({ "trouble": why }));
+    });
+    window.finish("job-1", JobState::Done, None);
+    let note = window.app.node("updates.note").name;
+    assert!(
+        note.starts_with("These don't work together yet. error: builder for krita")
+            && note.ends_with("Doma offers them once they do."),
+        "{note}"
+    );
+    assert!(window.app.node("updates.install").disabled);
+    window.picture("not-together");
+}
