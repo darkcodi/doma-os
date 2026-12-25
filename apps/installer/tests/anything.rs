@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Bench, bad, good};
+use common::{Bench, bad, good, network};
 use doma_installer_app::engine::*;
 use doma_installer_app::fake;
 use doma_installer_app::model::*;
@@ -130,7 +130,7 @@ fn a_disk_is_erased_only_after_its_own_question() {
                     }
                 }
                 _ if bench.open.is_empty() => {
-                    bench.hear(News::Network(fake::network(dice.roll(3) > 0)));
+                    bench.hear(network(dice.roll(3) > 0));
                 }
                 _ => {
                     // Answers come in any order, sometimes with trouble, sometimes not at all.

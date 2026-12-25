@@ -1,13 +1,15 @@
 //! Runs what the model asks for, beside the window.
 //!
-//! Each request gets a thread of its own, which ends with the answer. There are a handful at most, and none at rest.
+//! Each request runs on a thread of its own, which ends with the answer. There are a handful at most, and none at rest.
 
-use crate::engine::{Engine, Job};
+use crate::engine::{Engine, Job, Secret};
 use crate::model::{Answer, Ask, Do, News, Ticket};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 type Send_ = Arc<dyn Fn(News) + Send + Sync>;
+/// One request, from start to end.
+pub type Work = Box<dyn FnOnce() + Send>;
 
 pub struct Runner {
     engine: Arc<dyn Engine>,
@@ -18,6 +20,10 @@ pub struct Runner {
 /// What a window has to do itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForWindow {
+    /// Join a network by its ID, and answer with [`Answer::Joined`].
+    Join(Ticket, String, Option<Secret>),
+    /// Look for networks, and answer with [`Answer::Looked`].
+    LookForNetworks(Ticket),
     Copy(String),
     Close,
 }
@@ -32,11 +38,18 @@ impl Runner {
         }
     }
 
-    pub fn take(&mut self, work: Vec<Do>) -> Vec<ForWindow> {
+    /// `run` starts a job beside the window, on a thread of its own.
+    pub fn take(&mut self, work: Vec<Do>, run: &mut dyn FnMut(Work)) -> Vec<ForWindow> {
         let mut rest = Vec::new();
         for work in work {
             match work {
-                Do::Ask(ticket, ask) => self.start(ticket, ask),
+                Do::Ask(ticket, Ask::Join { network, password }) => {
+                    rest.push(ForWindow::Join(ticket, network, password));
+                }
+                Do::Ask(ticket, Ask::LookForNetworks) => {
+                    rest.push(ForWindow::LookForNetworks(ticket))
+                }
+                Do::Ask(ticket, ask) => self.start(ticket, ask, run),
                 Do::Stop(ticket) => {
                     if let Some(job) = self.jobs.remove(&ticket) {
                         job.stop();
@@ -60,7 +73,7 @@ impl Runner {
         self.jobs.is_empty()
     }
 
-    fn start(&mut self, ticket: Ticket, ask: Ask) {
+    fn start(&mut self, ticket: Ticket, ask: Ask, run: &mut dyn FnMut(Work)) {
         let report = self.send.clone();
         let job = Job::new(move |what| report(News::Report(ticket, what)));
         self.jobs.insert(ticket, job.clone());
@@ -70,16 +83,10 @@ impl Runner {
             send: self.send.clone(),
             news: Some(News::Lost(ticket)),
         };
-        let started = std::thread::Builder::new()
-            .name("installer job".into())
-            .spawn(move || {
-                let answer = perform(&*engine, ask, &job);
-                ending.with(News::Answer(ticket, Box::new(answer)));
-            });
-        if started.is_err() {
-            // The closure is gone, and `ending` has spoken for it.
-            self.jobs.remove(&ticket);
-        }
+        run(Box::new(move || {
+            let answer = perform(&*engine, ask, &job);
+            ending.with(News::Answer(ticket, Box::new(answer)));
+        }));
     }
 }
 
@@ -118,15 +125,18 @@ fn perform(engine: &dyn Engine, ask: Ask, job: &Job) -> Answer {
             Answer::Offer(engine.read_version(&address, &version, job))
         }
         Ask::Verify(wanted) => Answer::Verified(engine.verify(&wanted, job)),
-        Ask::OpenFiles(passphrase) => Answer::FilesOpened(engine.open_files(&passphrase, job)),
+        Ask::OpenFiles(passphrase) => {
+            Answer::FilesOpened(engine.open_files(passphrase.as_ref(), job))
+        }
         Ask::RecoveryKey { wanted, key } => {
             Answer::RecoveryKey(engine.try_recovery_key(&wanted, &key, job))
         }
         Ask::Disks => Answer::Disks(engine.disks(job)),
         Ask::Plan { disk, encrypted } => Answer::Plan(engine.plan(&disk, encrypted, job)),
         Ask::Install(order) => Answer::Installed(engine.install(&order, job)),
-        Ask::Join { network, password } => Answer::Joined(engine.join(&network, &password, job)),
-        Ask::LookForNetworks => Answer::Looked(engine.look_for_networks(job)),
+        // Those go to the network and never come here: see `Runner::take`.
+        Ask::Join { .. } => Answer::Joined(Ok(())),
+        Ask::LookForNetworks => Answer::Looked(Ok(())),
         Ask::Restart => Answer::Restarting(engine.restart(job)),
     }
 }

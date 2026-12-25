@@ -55,6 +55,7 @@ pub const FILES_LEAVE_OUT: &str = "installer.files.leave-out";
 pub const SECRETS_KEY: &str = "installer.secrets.recovery-key";
 pub const SECRETS_OPEN: &str = "installer.secrets.open";
 pub const SECRETS_STATE: &str = "installer.secrets.state";
+pub const SECRETS_PUSH: &str = "installer.secrets.push";
 
 pub const DISK_LIST: &str = "installer.disk.list";
 pub const DISK_AGAIN: &str = "installer.disk.again";
@@ -77,6 +78,7 @@ pub const RETRY: &str = "installer.retry";
 pub const OTHER_DISK: &str = "installer.other-disk";
 pub const RESTART: &str = "installer.restart";
 pub const CODE: &str = "installer.code";
+pub const NOTES: &str = "installer.notes";
 
 pub const QUESTION: &str = "installer.question";
 pub const QUESTION_YES: &str = "installer.question.yes";
@@ -85,9 +87,9 @@ pub const QUESTION_NO: &str = "installer.question.no";
 pub fn step(key: &str) -> String {
     format!("installer.step.{key}")
 }
-/// A Wi-Fi network by its name.
-pub fn network(name: &str) -> String {
-    format!("installer.network.item.{name}")
+/// A Wi-Fi network by its ID.
+pub fn network(id: &str) -> String {
+    format!("installer.network.item.{id}")
 }
 /// A version by its commit.
 pub fn version(id: &str) -> String {

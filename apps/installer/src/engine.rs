@@ -6,8 +6,7 @@
 use crate::model::Confirmed;
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use zeroize::Zeroizing;
 
 /// A passphrase, a password or a recovery key. It is wiped when it goes, and never shows up in a log or in saved state.
@@ -38,7 +37,7 @@ impl fmt::Debug for Secret {
 }
 
 /// Why something didn't work, in sentences for the owner.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Trouble {
     pub kind: TroubleKind,
     /// What happened, as one sentence.
@@ -60,7 +59,7 @@ impl Trouble {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum TroubleKind {
     #[default]
     Other,
@@ -76,7 +75,7 @@ pub enum TroubleKind {
 }
 
 /// How far a job is.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Progress {
     /// What is happening right now, such as `Checking Blender`.
     pub text: String,
@@ -87,12 +86,18 @@ pub struct Progress {
 /// Goes along with every request: a way to report, and a way to be stopped.
 #[derive(Clone)]
 pub struct Job {
-    stopped: Arc<AtomicBool>,
+    stopping: Arc<Mutex<Stopping>>,
     report: Arc<dyn Fn(Report) + Send + Sync>,
 }
 
+#[derive(Default)]
+struct Stopping {
+    stopped: bool,
+    tell: Option<Box<dyn FnOnce() + Send>>,
+}
+
 /// What a job says while it runs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Report {
     Progress(Progress),
     /// The installation has arrived at this step.
@@ -104,23 +109,48 @@ pub enum Report {
 impl Job {
     pub fn new(report: impl Fn(Report) + Send + Sync + 'static) -> Job {
         Job {
-            stopped: Arc::default(),
+            stopping: Arc::default(),
             report: Arc::new(report),
         }
     }
+
     pub fn stop(&self) {
-        self.stopped.store(true, Ordering::SeqCst);
+        let tell = {
+            let mut stopping = self.stopping();
+            stopping.stopped = true;
+            stopping.tell.take()
+        };
+        if let Some(tell) = tell {
+            tell();
+        }
     }
+
     pub fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::SeqCst)
+        self.stopping().stopped
     }
+
+    /// For an engine that waits for somebody else: called once when the job is stopped, at once if it was already.
+    pub fn on_stop(&self, tell: impl FnOnce() + Send + 'static) {
+        let mut stopping = self.stopping();
+        if stopping.stopped {
+            drop(stopping);
+            tell();
+        } else {
+            stopping.tell = Some(Box::new(tell));
+        }
+    }
+
     pub fn report(&self, report: Report) {
         (self.report)(report);
+    }
+
+    fn stopping(&self) -> std::sync::MutexGuard<'_, Stopping> {
+        self.stopping.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 /// The three steps that write.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Step {
     /// 5. Partition the disk.
     Partition,
@@ -131,16 +161,14 @@ pub enum Step {
 }
 
 /// Step 1. One line for each thing Doma needs.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Hardware {
     /// Maker and model, such as `Lenovo ThinkPad T460s`.
     pub model: String,
     pub checks: Vec<Check>,
-    /// The kernel's name for it, such as `x86_64-linux`.
-    pub platform: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {
     /// A stable name for tests, such as `secure-boot`.
     pub key: String,
@@ -153,7 +181,7 @@ pub struct Check {
     pub fix: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Verdict {
     Fine,
     /// Doma works, and something doesn't.
@@ -163,15 +191,17 @@ pub enum Verdict {
 }
 
 /// The drive that the installer was started from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Drive {
     pub offer: Offer,
     /// Bytes that have to be downloaded. 0 on an offline drive.
     pub missing: u64,
+    /// Files that the owner added to the image.
+    pub files: Option<LockedFiles>,
 }
 
 /// A desktop that can be installed.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Offer {
     /// Such as `Animation studio`.
     pub name: String,
@@ -187,13 +217,11 @@ pub struct Offer {
     pub full_name: Option<String>,
     /// The keyboard layout in plain words, such as `German`.
     pub keyboard: String,
-    /// Encrypted files that came along and need a passphrase.
-    pub locked_files: Option<LockedFiles>,
     /// Passwords and encrypted files in the repository, which another computer or the recovery key opens.
     pub locked_secrets: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct App {
     /// The name in nixpkgs.
     pub name: String,
@@ -201,7 +229,7 @@ pub struct App {
 }
 
 /// One of the computers in a profile.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Computer {
     pub name: String,
     pub apps: Vec<App>,
@@ -209,14 +237,23 @@ pub struct Computer {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Files that came along. Before they are open, not even their number is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LockedFiles {
+    /// They need a passphrase.
+    pub encrypted: bool,
+    pub bytes: u64,
+}
+
+/// What was in them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct OpenedFiles {
     pub count: u64,
     pub bytes: u64,
 }
 
 /// A version in the owner's repository.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Version {
     pub id: String,
     pub message: String,
@@ -225,26 +262,7 @@ pub struct Version {
     pub when: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Network {
-    pub online: bool,
-    /// What it is connected through, such as `Atelier` or `Cable`.
-    pub through: String,
-    /// There is a Wi-Fi card.
-    pub wifi: bool,
-    pub networks: Vec<Wifi>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Wifi {
-    pub name: String,
-    /// 0 to 100.
-    pub strength: u8,
-    pub needs_password: bool,
-    pub connected: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Disk {
     /// A path that stays the same, below `/dev/disk/by-id`. The engine finds the disk by it again before it writes.
     pub id: String,
@@ -260,7 +278,7 @@ pub struct Disk {
 }
 
 /// A piece of a disk, now or afterwards.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Part {
     /// Such as `Windows` or `Doma`.
     pub name: String,
@@ -272,7 +290,7 @@ pub struct Part {
 }
 
 /// What the disk will look like.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Plan {
     pub parts: Vec<Part>,
 }
@@ -304,7 +322,7 @@ impl Which {
 }
 
 /// What to verify in step 2. It depends on the computer, because each has apps of its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wanted {
     pub desktop: Desktop,
     pub which: Which,
@@ -326,23 +344,33 @@ pub struct Order {
     pub disk: Disk,
     /// `None` leaves the disk unencrypted, as the owner decided.
     pub passphrase: Option<Secret>,
-    /// Opens the files that came along. `None` if there are none or they stay behind.
-    pub files: Option<Secret>,
+    /// The files that came along go into the new home folder. They are open then.
+    pub take_files: bool,
     pub recovery_key: Option<Secret>,
+    /// Add this computer to the owner's repository, so that another one can let it in.
+    pub push: bool,
     pub(crate) confirmed: Confirmed,
 }
 
 /// How it ended.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Installed {
     /// The code to compare when another computer lets this one read the secrets. `None` if they are open or there are none.
     pub code: Option<String>,
+    /// Files in folders that aren't kept. The first start clears them away.
+    pub temporary: Vec<String>,
+    /// Files that weren't copied, because another one has the same name.
+    pub skipped: Vec<String>,
+    /// Other things that the owner should know.
+    pub notes: Vec<String>,
 }
 
 pub trait Engine: Send + Sync {
     /// Step 1.
     fn check_hardware(&self, job: &Job) -> Result<Hardware, Trouble>;
-    /// Reads what is on the drive, without checking all of it.
+    /// Reads what is on the drive, without checking all of it. Once the files that came along are open, the owner's own
+    /// repository may be among them, and there is more to choose from.
     fn read_drive(&self, job: &Job) -> Result<Drive, Trouble>;
     /// The public half of the key for the Git host, made on first use.
     fn git_key(&self, job: &Job) -> Result<String, Trouble>;
@@ -352,8 +380,8 @@ pub trait Engine: Send + Sync {
     /// Step 2. Checks everything that is needed, and downloads what is missing to the free space of the drive.
     /// Goes on where it was stopped the last time.
     fn verify(&self, wanted: &Wanted, job: &Job) -> Result<(), Trouble>;
-    /// Opens the files that came along, in memory.
-    fn open_files(&self, passphrase: &Secret, job: &Job) -> Result<(), Trouble>;
+    /// Opens the files that came along, in memory. The passphrase is `None` if they need none.
+    fn open_files(&self, passphrase: Option<&Secret>, job: &Job) -> Result<OpenedFiles, Trouble>;
     /// Whether this recovery key opens the secrets.
     fn try_recovery_key(&self, wanted: &Wanted, key: &Secret, job: &Job) -> Result<(), Trouble>;
     fn disks(&self, job: &Job) -> Result<Vec<Disk>, Trouble>;
@@ -361,8 +389,5 @@ pub trait Engine: Send + Sync {
     fn plan(&self, disk: &Disk, encrypted: bool, job: &Job) -> Result<Plan, Trouble>;
     /// Steps 5 to 7. The only one that writes.
     fn install(&self, order: &Order, job: &Job) -> Result<Installed, Trouble>;
-    /// Joins a Wi-Fi network. The state arrives through whatever reports the network.
-    fn join(&self, network: &str, password: &Secret, job: &Job) -> Result<(), Trouble>;
-    fn look_for_networks(&self, job: &Job) -> Result<(), Trouble>;
     fn restart(&self, job: &Job) -> Result<(), Trouble>;
 }

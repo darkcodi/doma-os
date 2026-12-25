@@ -217,11 +217,61 @@ impl Model {
         }
     }
 
+    /// Files that came along on the drive, open or not.
     pub fn locked_files(&self) -> Option<LockedFiles> {
-        // Only a drive carries files of its own.
-        self.offer()
+        self.drive
+            .ready()
             .filter(|_| self.source == Source::Drive)?
-            .locked_files
+            .files
+    }
+
+    pub(super) fn takes_files(&self) -> bool {
+        self.locked_files().is_some() && !self.files_left_out
+    }
+
+    /// The owner's repository is the source, so this computer can be added to it.
+    pub fn can_push(&self) -> bool {
+        self.source == Source::Repository
+    }
+
+    pub fn pushes(&self) -> bool {
+        !self.not_pushed
+    }
+
+    pub fn is_online(&self) -> bool {
+        // A network of one's own can have a Git host without the rest of the internet.
+        let online = self.network.as_ref().map(|network| network.online);
+        matches!(online, Some(Online::Yes | Online::Local | Online::SignIn))
+    }
+
+    pub fn wifi_networks(&self) -> &[WifiNetwork] {
+        let wifi = self
+            .network
+            .as_ref()
+            .and_then(|network| network.wifi.as_ref());
+        wifi.map_or(&[], |wifi| &wifi.networks)
+    }
+
+    pub fn wifi_network(&self, id: &str) -> Option<&WifiNetwork> {
+        self.wifi_networks().iter().find(|network| network.id == id)
+    }
+
+    /// The network that is picked in the list.
+    pub fn picked(&self) -> Option<&WifiNetwork> {
+        self.wifi_network(self.picked_network.as_deref()?)
+    }
+
+    pub fn can_join(&self) -> bool {
+        self.picked().is_some_and(|network| {
+            network.link == Link::Off
+                && !self.joining.is_waiting()
+                && match network.security {
+                    Security::Open => true,
+                    Security::Password => network.saved || !self.network_password.is_empty(),
+                    // Doma can use one that is set up already, and can't set one up.
+                    Security::Login => network.saved,
+                }
+        })
     }
 
     /// The disk that was chosen, as long as it is there and can be used.
@@ -258,11 +308,12 @@ impl Model {
     pub fn obstacle_on(&self, page: Page) -> Option<String> {
         let text = match page {
             Page::Desktop => match (&self.source, &self.drive) {
-                (Source::Repository, _) | (_, Load::Ready(_)) => return None,
+                (Source::Repository, _) => return None,
+                (_, Load::Ready(_)) => return self.files_obstacle(),
                 (_, Load::Failed(trouble)) => trouble.message.clone(),
                 _ => "Reading the drive…".into(),
             },
-            Page::Network if self.network.online => return None,
+            Page::Network if self.is_online() => return None,
             Page::Network => "Connect to a network first.".into(),
             Page::Repository => match (&self.versions, &self.offer) {
                 (Load::Ready(versions), _) if versions.is_empty() => {
@@ -288,7 +339,7 @@ impl Model {
                 _ => "Checking the hardware…".into(),
             },
             Page::Drive => match &self.verified {
-                Load::Ready(()) => return self.locked_obstacle(),
+                Load::Ready(()) => return self.secrets_obstacle(),
                 Load::Failed(trouble) => trouble.message.clone(),
                 _ => "This has to finish first. Nothing is written to a disk of this computer."
                     .into(),
@@ -304,10 +355,19 @@ impl Model {
         Some(text)
     }
 
-    fn locked_obstacle(&self) -> Option<String> {
-        if self.locked_files().is_some() && !self.files_left_out && self.files.ready().is_none() {
-            return Some("Open the files that came along, or leave them out.".into());
+    /// The files are opened before the computer is chosen, because the owner's repository can be among them.
+    fn files_obstacle(&self) -> Option<String> {
+        if !self.takes_files() {
+            return None;
         }
+        match &self.files {
+            Load::Ready(_) if self.reading_again.is_none() => None,
+            Load::Ready(_) | Load::Waiting(..) => Some("Opening your files…".into()),
+            _ => Some("Open the files that came along, or leave them out.".into()),
+        }
+    }
+
+    fn secrets_obstacle(&self) -> Option<String> {
         let typed =
             self.offer().is_some_and(|offer| offer.locked_secrets) && !self.recovery_key.is_empty();
         (typed && self.secrets.ready().is_none())
@@ -340,7 +400,7 @@ impl Model {
         if self.obstacle_on(self.page).is_some() {
             return;
         }
-        let online = self.network.online;
+        let online = self.is_online();
         let next = self
             .pages()
             .into_iter()
@@ -351,7 +411,7 @@ impl Model {
     }
 
     pub(super) fn back(&mut self) {
-        let online = self.network.online;
+        let online = self.is_online();
         let before = |page: &Page| *page < self.page && !(online && *page == Page::Network);
         if let Some(back) = self.pages().into_iter().rfind(before) {
             self.turn_to(back);
@@ -439,7 +499,7 @@ impl Model {
             Page::Drive => match &self.verified {
                 Load::Failed(_) => return Mark::Trouble,
                 Load::Waiting(_, progress) => return Mark::Busy(progress.percent),
-                Load::Ready(()) if self.locked_obstacle().is_none() => return Mark::Done,
+                Load::Ready(()) if self.secrets_obstacle().is_none() => return Mark::Done,
                 _ => return Mark::Ahead,
             },
             _ => {}

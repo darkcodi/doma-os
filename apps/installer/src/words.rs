@@ -77,6 +77,30 @@ pub fn step(step: Step) -> &'static str {
     }
 }
 
+/// The same while it happens.
+pub fn doing(step: Step) -> &'static str {
+    match step {
+        Step::Partition => "Partitioning the disk",
+        Step::SetUp => "Setting up this computer",
+        Step::Install => "Installing the system",
+    }
+}
+
+/// An SSH key has no spaces to break it at, and is wider than a window.
+pub fn key_lines(key: &str) -> Vec<String> {
+    const WIDTH: usize = 34;
+    let mut lines = Vec::new();
+    for word in key.split_whitespace().take(8) {
+        let letters: Vec<char> = word.chars().take(4096).collect();
+        lines.extend(
+            letters
+                .chunks(WIDTH)
+                .map(|chunk| chunk.iter().collect::<String>()),
+        );
+    }
+    lines
+}
+
 /// A computer's name from its model: `Lenovo ThinkPad T460s` becomes `thinkpad-t460s`.
 pub fn suggested_computer_name(model: &str, taken: &[&str]) -> String {
     const LONGEST: usize = 20;
@@ -220,8 +244,27 @@ pub fn weak_passphrase(passphrase: &str) -> Option<&'static str> {
     ];
     let kinds = kinds.into_iter().filter(|kind| *kind).count();
     let strong = letters >= 16 || (letters >= 12 && kinds >= 3) || (words >= 4 && letters >= 14);
-    (letters > 0 && !strong)
-        .then_some("Easy to guess. Four random words are stronger, and easier to remember.")
+    (letters > 0 && !strong).then_some("Easy to guess. Four random words are stronger.")
+}
+
+/// `Today 09:12`, `Monday 18:40`, `12 Dec 21:17`, `12 Dec 2025`. As it is if it isn't a time.
+pub fn moment(time: &str, now: &jiff::ZonedDateTime) -> String {
+    let Ok(at) = time.parse::<jiff::Timestamp>() else {
+        return time.chars().take(40).collect();
+    };
+    let at = at.to_zoned_datetime(now.time_zone().clone());
+    let days = at
+        .date()
+        .until(now.date())
+        .map_or(i32::MAX, |span| span.get_days());
+    let day = match days {
+        0 => "Today".to_string(),
+        1 => "Yesterday".into(),
+        2..=6 => at.strftime("%A").to_string(),
+        _ if at.year() == now.year() => at.strftime("%-d %b").to_string(),
+        _ => return at.strftime("%-d %b %Y").to_string(),
+    };
+    format!("{day} {}", at.strftime("%H:%M"))
 }
 
 #[cfg(test)]
@@ -268,6 +311,13 @@ mod tests {
     }
 
     #[test]
+    fn a_key_breaks_into_lines_and_stays_whole() {
+        let lines = key_lines(crate::fake::GIT_KEY);
+        assert!(lines.len() > 2 && lines.iter().all(|line| line.len() <= 34));
+        assert_eq!(lines.concat(), crate::fake::GIT_KEY.replace(' ', ""));
+    }
+
+    #[test]
     fn login_names_come_from_the_first_name() {
         assert_eq!(suggested_login("Ana Lindqvist"), "ana");
         assert_eq!(suggested_login("  Jürgen "), "juergen");
@@ -293,6 +343,21 @@ mod tests {
         ] {
             let problem = login_problem(login).unwrap_or_else(|| panic!("{login:?} was fine"));
             assert!(problem.contains(part), "{login:?}: {problem}");
+        }
+    }
+
+    #[test]
+    fn times_are_told_as_people_do() {
+        let now: jiff::ZonedDateTime = "2026-12-24T14:05:00+01:00[Europe/Berlin]".parse().unwrap();
+        for (time, words) in [
+            ("2026-12-24T08:12:00Z", "Today 09:12"),
+            ("2026-12-23T23:30:00+01:00", "Yesterday 23:30"),
+            ("2026-12-21T17:40:00Z", "Monday 18:40"),
+            ("2026-12-12T20:17:00Z", "12 Dec 21:17"),
+            ("2025-12-12T20:17:00Z", "12 Dec 2025"),
+            ("nonsense", "nonsense"),
+        ] {
+            assert_eq!(moment(time, &now), words);
         }
     }
 

@@ -1,9 +1,10 @@
 //! A computer that exists only in memory. Nothing here touches a disk, a network or a real service.
 //!
-//! Tests answer late, refuse or vanish through [`Script`]. On a virtual screen, `DOMA_INSTALLER_FAKE` names one of the
+//! Tests answer late, refuse or vanish through [`Script`]. On a virtual screen, `doma-installer moving` starts with one of the
 //! [`scenario`]s.
 
 use crate::engine::*;
+use doma_platform::network::{FakeNetwork, Security};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -21,11 +22,12 @@ pub struct Script {
     pub pace: Duration,
     pub hardware: Hardware,
     pub drive: Drive,
+    /// What the drive offers once the files on it are open.
+    pub with_files: Option<Offer>,
     /// What the repository offers, whichever version is asked for.
     pub repository: Offer,
     pub versions: Vec<Version>,
     pub disks: Vec<Disk>,
-    pub network: Network,
     /// Troubles for a method such as `verify`, used up one by one, in order.
     pub refuse: BTreeMap<&'static str, VecDeque<Trouble>>,
     /// The thread that works on one of these ends without an answer.
@@ -40,14 +42,11 @@ impl Default for Script {
         Script {
             pace: Duration::ZERO,
             hardware: hardware(),
-            drive: Drive {
-                offer: someone_elses(),
-                missing: 0,
-            },
+            drive: drive(someone_elses()),
+            with_files: None,
             repository: own(),
             versions: versions(),
             disks: disks(),
-            network: network(false),
             refuse: BTreeMap::new(),
             vanish: Vec::new(),
             fail_in: None,
@@ -65,22 +64,17 @@ pub fn scenario(name: &str) -> Option<Script> {
     match name {
         // Somebody else's desktop on a full drive.
         "offline" => {}
-        // The owner moves to a new laptop, with files and secrets.
+        // The owner moves to a new laptop, with files, and the repository among them.
         "moving" => {
-            script.drive.offer = Offer {
-                locked_files: Some(LockedFiles {
-                    count: 2318,
-                    bytes: 41_300_000_000,
-                }),
-                ..own()
-            };
+            script.drive.files = Some(LockedFiles {
+                encrypted: true,
+                bytes: 41_300_000_000,
+            });
+            script.with_files = Some(own());
             script.code = Some("4821 0937 5566".into());
         }
         "lightweight" => script.drive.missing = 6_400_000_000,
-        "repository" => {
-            script.network = network(true);
-            script.code = Some("4821 0937 5566".into());
-        }
+        "repository" => script.code = Some("4821 0937 5566".into()),
         "secure-boot" => {
             let check = &mut script.hardware.checks[1];
             check.found = "On".into();
@@ -243,9 +237,19 @@ impl Engine for FakeComputer {
             job.report(Report::Progress(progress))
         })
     }
-    fn open_files(&self, passphrase: &Secret, job: &Job) -> Result<(), Trouble> {
+    fn open_files(&self, passphrase: Option<&Secret>, job: &Job) -> Result<OpenedFiles, Trouble> {
         self.call("open_files", job)?;
-        right(passphrase, FILES_PASSPHRASE, "That isn't the passphrase.")
+        if let Some(passphrase) = passphrase {
+            right(passphrase, FILES_PASSPHRASE, "That isn't the passphrase.")?;
+        }
+        let mut script = lock(&self.script);
+        if let Some(offer) = script.with_files.take() {
+            script.drive.offer = offer;
+        }
+        Ok(OpenedFiles {
+            count: 2318,
+            bytes: script.drive.files.map_or(0, |files| files.bytes),
+        })
     }
     fn try_recovery_key(&self, _: &Wanted, key: &Secret, job: &Job) -> Result<(), Trouble> {
         self.call("try_recovery_key", job)?;
@@ -313,32 +317,13 @@ impl Engine for FakeComputer {
         }
         Ok(Installed {
             code: script.code.filter(|_| order.recovery_key.is_none()),
+            temporary: if order.take_files {
+                vec!["Renders/night-pass.mp4".into()]
+            } else {
+                vec![]
+            },
+            ..Installed::default()
         })
-    }
-    fn join(&self, network: &str, password: &Secret, job: &Job) -> Result<(), Trouble> {
-        let script = self.call("join", job)?;
-        let needs = script
-            .network
-            .networks
-            .iter()
-            .any(|n| n.name == network && n.needs_password);
-        if needs {
-            right(
-                password,
-                WIFI_PASSWORD,
-                "That isn't the password of this network.",
-            )?;
-        }
-        let mut script = lock(&self.script);
-        script.network.online = true;
-        script.network.through = network.into();
-        for wifi in &mut script.network.networks {
-            wifi.connected = wifi.name == network;
-        }
-        Ok(())
-    }
-    fn look_for_networks(&self, job: &Job) -> Result<(), Trouble> {
-        self.call("look_for_networks", job).map(drop)
     }
     fn restart(&self, job: &Job) -> Result<(), Trouble> {
         self.call("restart", job).map(drop)
@@ -363,7 +348,6 @@ pub fn hardware() -> Hardware {
     };
     let mut hardware = Hardware {
         model: "Lenovo ThinkPad T460s".into(),
-        platform: "x86_64-linux".into(),
         checks: vec![
             check("start", "Start", "UEFI", Verdict::Fine),
             check("secure-boot", "Secure Boot", "Off", Verdict::Fine),
@@ -448,7 +432,6 @@ pub fn own() -> Offer {
         login: Some("ana".into()),
         full_name: Some("Ana".into()),
         keyboard: "English (US)".into(),
-        locked_files: None,
         locked_secrets: true,
     }
 }
@@ -534,27 +517,22 @@ pub fn plan(disk: &Disk, encrypted: bool) -> Plan {
     }
 }
 
-pub fn network(online: bool) -> Network {
-    let wifi = |name: &str, strength, needs_password| Wifi {
-        name: name.into(),
-        strength,
-        needs_password,
-        connected: online && name == "Atelier",
-    };
-    Network {
-        online,
-        through: if online {
-            "Atelier".into()
-        } else {
-            String::new()
-        },
-        wifi: true,
-        networks: vec![
-            wifi("Atelier", 92, true),
-            wifi("Atelier Guests", 88, true),
-            wifi("Harbor Cafe", 44, false),
-            wifi("Lindqvist", 41, true),
-            wifi("Printer-7F20", 18, false),
-        ],
+/// The networks in reach, as in the design. Nobody is connected yet.
+pub fn networks() -> FakeNetwork {
+    let network = FakeNetwork::new();
+    network.router("Atelier", Security::Password, Some(WIFI_PASSWORD), 4);
+    network.router("Atelier Guests", Security::Password, Some("welcome-in"), 4);
+    network.router("Harbor Cafe", Security::Open, None, 2);
+    network.router("Lindqvist", Security::Password, Some("not-for-you"), 2);
+    network.router("Printer-7F20", Security::Open, None, 1);
+    network
+}
+
+/// An offline drive with this desktop.
+pub fn drive(offer: Offer) -> Drive {
+    Drive {
+        offer,
+        missing: 0,
+        files: None,
     }
 }

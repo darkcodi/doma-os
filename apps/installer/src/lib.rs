@@ -4,8 +4,10 @@
 //! | --- | --- |
 //! | [`engine`] | What the window asks of the system. `crates/installer` does the work behind it |
 //! | [`model`] | Every rule and every state, with no drawing, no threads and no disk |
+//! | [`view`] | Draws the model, and passes on what the owner does |
 //! | [`words`] | The sentences on screen |
 //! | [`ids`] | The name of every control |
+//! | [`remote`], [`real`] | The engine in a process with all rights, and the way to `crates/installer` |
 //! | [`run`] | Runs the requests beside the window |
 //! | [`fake`] | A computer that exists only in memory, for tests and virtual screens |
 //!
@@ -20,5 +22,8 @@ pub mod engine;
 pub mod fake;
 pub mod ids;
 pub mod model;
+pub mod real;
+pub mod remote;
 pub mod run;
+pub mod view;
 pub mod words;

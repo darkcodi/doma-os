@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Bench, good};
+use common::{Bench, good, network};
 use doma_installer_app::engine::*;
 use doma_installer_app::fake;
 use doma_installer_app::model::*;
@@ -216,36 +216,37 @@ fn the_drive_is_checked_while_the_owner_fills_in_the_rest() {
     assert_eq!(bench.open, open);
 }
 
+fn with_files(encrypted: bool) -> Drive {
+    Drive {
+        files: Some(LockedFiles {
+            encrypted,
+            bytes: 9_000,
+        }),
+        ..fake::drive(fake::someone_elses())
+    }
+}
+
 #[test]
 fn encrypted_files_are_opened_before_any_disk_is_erased() {
     let mut bench = Bench::new();
-    let offer = Offer {
-        locked_files: Some(LockedFiles {
-            count: 12,
-            bytes: 9_000,
-        }),
-        ..fake::someone_elses()
-    };
-    bench.say(Answer::Drive(Ok(Drive { offer, missing: 0 })));
     bench
-        .act(Act::Next)
-        .act(Act::Next)
-        .act(Act::FullName("Ana".into()))
-        .type_password();
-    bench.settle().act(Act::Next).act(Act::Next).act(Act::Next);
+        .say(Answer::Drive(Ok(with_files(true))))
+        .settle()
+        .act(Act::Next);
     assert_eq!(
         bench.model.page(),
-        Page::Drive,
+        Page::Desktop,
         "the files are still closed"
     );
-
+    bench.act(Act::OpenFiles);
+    assert!(bench.open.is_empty(), "there is no passphrase yet");
     bench
         .act(Act::FilesPassphrase(Secret::new("wrong")))
         .act(Act::OpenFiles);
     bench
         .say(Answer::FilesOpened(Err(wrong_passphrase())))
         .act(Act::Next);
-    assert_eq!(bench.model.page(), Page::Drive);
+    assert_eq!(bench.model.page(), Page::Desktop);
     assert_eq!(
         bench.model.files.trouble().unwrap().message,
         "That isn't the passphrase."
@@ -254,27 +255,63 @@ fn encrypted_files_are_opened_before_any_disk_is_erased() {
     // Typing again puts the message away.
     bench.act(Act::FilesPassphrase(Secret::new(fake::FILES_PASSPHRASE)));
     assert_eq!(bench.model.files, Load::Idle);
-    bench
-        .act(Act::OpenFiles)
-        .say(Answer::FilesOpened(Ok(())))
-        .act(Act::Next);
-    assert_eq!(bench.model.page(), Page::Disk);
+    bench.act(Act::OpenFiles).say(good(&Ask::OpenFiles(None)));
 
-    // The owner can also leave them out.
+    // The owner's repository was among them, so now this can be one of the computers in it.
+    bench.act(Act::Next);
+    assert_eq!(
+        bench.model.page(),
+        Page::Desktop,
+        "the drive is read again first"
+    );
     bench
-        .act(Act::Back)
-        .act(Act::FilesPassphrase(Secret::default()))
+        .say(Answer::Drive(Ok(Drive {
+            offer: fake::own(),
+            ..with_files(true)
+        })))
+        .act(Act::Next);
+    assert_eq!(bench.model.page(), Page::Computer);
+    assert_eq!(bench.model.offer().unwrap().computers.len(), 2);
+}
+
+#[test]
+fn files_can_stay_on_the_drive() {
+    let mut bench = Bench::new();
+    bench
+        .say(Answer::Drive(Ok(with_files(true))))
+        .settle()
         .act(Act::LeaveFilesOut(true))
         .act(Act::Next);
-    assert_eq!(bench.model.page(), Page::Disk);
+    assert_eq!(bench.model.page(), Page::Computer);
+    for take in [false, true] {
+        let mut bench = Bench::new();
+        bench.say(Answer::Drive(Ok(with_files(false))));
+        // Without a passphrase there is nothing to ask, so they open by themselves.
+        assert!(
+            bench
+                .open
+                .iter()
+                .any(|(_, ask)| *ask == Ask::OpenFiles(None))
+        );
+        bench
+            .say(good(&Ask::OpenFiles(None)))
+            .say(Answer::Drive(Ok(with_files(false))));
+        bench
+            .act(Act::LeaveFilesOut(!take))
+            .up_to_confirm()
+            .type_passphrase()
+            .act(Act::Install)
+            .act(Act::Yes);
+        assert_eq!(bench.orders[0].take_files, take);
+    }
 }
 
 #[test]
 fn an_interrupted_download_goes_on_when_the_network_is_back() {
     let mut bench = Bench::new();
     bench.say(Answer::Drive(Ok(Drive {
-        offer: fake::someone_elses(),
         missing: 6_000_000_000,
+        ..fake::drive(fake::someone_elses())
     })));
     bench.act(Act::Next);
     assert_eq!(
@@ -284,10 +321,7 @@ fn an_interrupted_download_goes_on_when_the_network_is_back() {
     );
     bench.act(Act::Next);
     assert_eq!(bench.model.page(), Page::Network);
-    bench
-        .hear(News::Network(fake::network(true)))
-        .act(Act::Next)
-        .act(Act::Next);
+    bench.hear(network(true)).act(Act::Next).act(Act::Next);
     assert_eq!(bench.model.page(), Page::Account);
 
     let trouble = Trouble::new(
@@ -303,9 +337,7 @@ fn an_interrupted_download_goes_on_when_the_network_is_back() {
             .any(|(_, ask)| matches!(ask, Ask::Verify(_))),
         "it doesn't try forever"
     );
-    bench
-        .hear(News::Network(fake::network(false)))
-        .hear(News::Network(fake::network(true)));
+    bench.hear(network(false)).hear(network(true));
     assert!(bench.model.verified.is_waiting());
     assert!(bench.orders.is_empty());
 }
@@ -318,10 +350,7 @@ fn from_the_owners_repository_with_a_key_to_add_and_a_version_to_choose() {
         .say(Answer::GitKey(Ok(fake::GIT_KEY.into())))
         .act(Act::CopyKey);
     assert_eq!(bench.copied, [fake::GIT_KEY]);
-    bench
-        .act(Act::Next)
-        .hear(News::Network(fake::network(true)))
-        .act(Act::Next);
+    bench.act(Act::Next).hear(network(true)).act(Act::Next);
     assert_eq!(bench.model.page(), Page::Repository);
 
     bench.act(Act::Connect);
@@ -363,7 +392,7 @@ fn at_the_computer(bench: &mut Bench) -> &mut Bench {
     let mut offer = fake::own();
     offer.locked_secrets = true;
     bench
-        .say(Answer::Drive(Ok(Drive { offer, missing: 0 })))
+        .say(Answer::Drive(Ok(fake::drive(offer))))
         .settle()
         .act(Act::Next)
 }
@@ -472,6 +501,7 @@ fn secrets_open_with_the_recovery_key_or_later_with_a_code() {
     assert_eq!(bench.orders[0].recovery_key, None);
     bench.say(Answer::Installed(Ok(Installed {
         code: Some("4821 0937 5566".into()),
+        ..Installed::default()
     })));
     assert_eq!(
         bench.model.installed.as_ref().unwrap().code.as_deref(),
@@ -731,16 +761,25 @@ fn a_wifi_password_goes_only_where_it_is_needed() {
         .settle()
         .act(Act::Source(Source::Repository))
         .settle()
-        .act(Act::Next);
-    bench.hear(News::Network(fake::network(false)));
+        .act(Act::Next)
+        .hear(network(false));
     bench
-        .act(Act::PickNetwork("No such network".into()))
+        .act(Act::PickNetwork("id:Nowhere".into()))
         .act(Act::Join);
-    bench.act(Act::PickNetwork("Atelier".into())).act(Act::Join);
-    assert!(bench.open.is_empty(), "there is no password yet");
     bench
-        .act(Act::NetworkPassword(Secret::new("secret")))
-        .act(Act::PickNetwork("Harbor Cafe".into()));
+        .act(Act::PickNetwork("id:Atelier".into()))
+        .act(Act::Join);
+    bench
+        .act(Act::PickNetwork("id:University".into()))
+        .act(Act::Join);
+    assert!(
+        bench.open.is_empty(),
+        "there is no password, or no way to give one"
+    );
+    bench
+        .act(Act::PickNetwork("id:Atelier".into()))
+        .act(Act::NetworkPassword(Secret::new("secret")));
+    bench.act(Act::PickNetwork("id:Harbor Cafe".into()));
     assert!(
         bench.model.network_password.is_empty(),
         "it was meant for the other network"
@@ -752,12 +791,47 @@ fn a_wifi_password_goes_only_where_it_is_needed() {
     assert_eq!(
         ask,
         Ask::Join {
-            network: "Harbor Cafe".into(),
-            password: Secret::default()
+            network: "id:Harbor Cafe".into(),
+            password: None
         }
     );
-    bench
-        .say(good(&ask))
-        .hear(News::Network(fake::network(true)));
-    assert_eq!(bench.model.obstacle(), None);
+    bench.say(good(&ask)).hear(network(true));
+    assert_eq!(bench.model.obstacle_on(Page::Network), None);
+}
+
+#[test]
+fn the_owner_decides_whether_the_repository_changes() {
+    for push in [true, false] {
+        let mut bench = Bench::new();
+        bench
+            .settle()
+            .act(Act::Source(Source::Repository))
+            .act(Act::Push(push))
+            .hear(network(true))
+            .act(Act::Next);
+        bench
+            .act(Act::Address(
+                "git@codeberg.org:studio/doma-profile.git".into(),
+            ))
+            .act(Act::Connect)
+            .settle();
+        bench
+            .act(Act::Next)
+            .act(Act::Next)
+            .type_password()
+            .act(Act::Next)
+            .settle()
+            .act(Act::Next)
+            .act(Act::Next);
+        bench
+            .act(Act::PickDisk(fake::disks()[0].id.clone()))
+            .settle()
+            .act(Act::Next);
+        bench.type_passphrase().act(Act::Install).act(Act::Yes);
+        assert_eq!(bench.orders[0].push, push);
+    }
+    // From a drive there is no repository to push to.
+    let mut bench = Bench::new();
+    bench.installing();
+    assert!(!bench.orders[0].push);
 }

@@ -152,15 +152,15 @@ impl Bench {
 pub fn good(ask: &Ask) -> Answer {
     match ask {
         Ask::Hardware => Answer::Hardware(Ok(fake::hardware())),
-        Ask::Drive => Answer::Drive(Ok(Drive {
-            offer: fake::someone_elses(),
-            missing: 0,
-        })),
+        Ask::Drive => Answer::Drive(Ok(fake::drive(fake::someone_elses()))),
         Ask::GitKey => Answer::GitKey(Ok(fake::GIT_KEY.into())),
         Ask::Versions { .. } => Answer::Versions(Ok(fake::versions())),
         Ask::Offer { .. } => Answer::Offer(Ok(fake::own())),
         Ask::Verify(_) => Answer::Verified(Ok(())),
-        Ask::OpenFiles(_) => Answer::FilesOpened(Ok(())),
+        Ask::OpenFiles(_) => Answer::FilesOpened(Ok(OpenedFiles {
+            count: 12,
+            bytes: 9_000,
+        })),
         Ask::RecoveryKey { .. } => Answer::RecoveryKey(Ok(())),
         Ask::Disks => Answer::Disks(Ok(fake::disks())),
         Ask::Plan { disk, encrypted } => Answer::Plan(Ok(fake::plan(disk, *encrypted))),
@@ -169,6 +169,39 @@ pub fn good(ask: &Ask) -> Answer {
         Ask::LookForNetworks => Answer::Looked(Ok(())),
         Ask::Restart => Answer::Restarting(Ok(())),
     }
+}
+
+#[allow(dead_code)]
+pub fn network(online: bool) -> News {
+    use doma_platform::network::{Link, NetworkState, Online, Security, Wifi, WifiNetwork};
+    let wifi = |name: &str, bars, security| WifiNetwork {
+        id: format!("id:{name}"),
+        name: name.into(),
+        bars: Some(bars),
+        security,
+        saved: false,
+        link: if online && name == "Atelier" {
+            Link::On
+        } else {
+            Link::Off
+        },
+        details: None,
+    };
+    let networks = vec![
+        wifi("Atelier", 4, Security::Password),
+        wifi("Harbor Cafe", 2, Security::Open),
+        wifi("University", 3, Security::Login),
+    ];
+    News::Network(Box::new(NetworkState {
+        available: true,
+        online: if online { Online::Yes } else { Online::No },
+        wifi: Some(Wifi {
+            on: true,
+            blocked: false,
+            networks,
+        }),
+        ..NetworkState::default()
+    }))
 }
 
 /// The same answer with a trouble in it.

@@ -9,6 +9,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+fn beside(job: doma_installer_app::run::Work) {
+    std::thread::spawn(job);
+}
+
 struct Window {
     model: Model,
     runner: Runner,
@@ -22,7 +26,7 @@ impl Window {
         let (send, news) = channel();
         let mut runner = Runner::new(computer.clone(), move |what| drop(send.send(what)));
         let (model, work) = Model::start(None);
-        runner.take(work);
+        runner.take(work, &mut beside);
         Window {
             model,
             runner,
@@ -32,7 +36,7 @@ impl Window {
     }
     fn act(&mut self, act: Act) -> &mut Window {
         let work = self.model.act(act);
-        self.runner.take(work);
+        self.runner.take(work, &mut beside);
         self
     }
     /// Waits for news until this holds, with a deadline.
@@ -46,7 +50,7 @@ impl Window {
                 .unwrap_or_else(|_| panic!("never: {what}"));
             self.runner.heard(&news);
             let work = self.model.hear(news);
-            self.runner.take(work);
+            self.runner.take(work, &mut beside);
         }
         self
     }

@@ -10,6 +10,7 @@ pub use saved::Saved;
 
 use crate::engine::*;
 use crate::words;
+use doma_platform::network::{Link, NetworkState, Online, Security, WifiNetwork};
 use std::collections::BTreeSet;
 
 /// Names one request. An answer with an older ticket than the one a request holds is too late, and is ignored.
@@ -42,7 +43,8 @@ pub enum Ask {
         version: String,
     },
     Verify(Wanted),
-    OpenFiles(Secret),
+    /// Without a passphrase if they need none.
+    OpenFiles(Option<Secret>),
     RecoveryKey {
         wanted: Wanted,
         key: Secret,
@@ -54,9 +56,10 @@ pub enum Ask {
     },
     /// The only one that writes.
     Install(Box<Order>),
+    /// Joins a Wi-Fi network by its ID. The state of the network arrives on its own.
     Join {
         network: String,
-        password: Secret,
+        password: Option<Secret>,
     },
     LookForNetworks,
     Restart,
@@ -70,7 +73,7 @@ pub enum News {
     /// Whoever worked on this is gone, without an answer.
     Lost(Ticket),
     /// The network changed.
-    Network(Network),
+    Network(Box<NetworkState>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,7 +84,7 @@ pub enum Answer {
     Versions(Result<Vec<Version>, Trouble>),
     Offer(Result<Offer, Trouble>),
     Verified(Result<(), Trouble>),
-    FilesOpened(Result<(), Trouble>),
+    FilesOpened(Result<OpenedFiles, Trouble>),
     RecoveryKey(Result<(), Trouble>),
     Disks(Result<Vec<Disk>, Trouble>),
     Plan(Result<Plan, Trouble>),
@@ -101,6 +104,7 @@ pub enum Act {
 
     Source(Source),
     ShowNetworks,
+    /// By its ID.
     PickNetwork(String),
     NetworkPassword(Secret),
     Join,
@@ -131,6 +135,8 @@ pub enum Act {
     LeaveFilesOut(bool),
     RecoveryKey(Secret),
     OpenSecrets,
+    /// Add this computer to the owner's repository.
+    Push(bool),
 
     PickDisk(String),
     LookForDisks,
@@ -237,9 +243,16 @@ pub enum Question {
     Stop,
 }
 
-/// Proof that the owner has answered **Erase and install**. Only this module can make one.
+/// Proof that the owner has answered **Erase and install**. This module makes one in a single place, and the engine's
+/// process another one when the order arrives there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirmed(());
+
+impl Confirmed {
+    pub(crate) fn in_the_window() -> Confirmed {
+        Confirmed(())
+    }
+}
 
 /// Something the owner should know, above the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -277,7 +290,8 @@ pub struct Model {
 
     pub hardware: Load<Hardware>,
     pub drive: Load<Drive>,
-    pub network: Network,
+    /// `None` until somebody has looked.
+    pub network: Option<NetworkState>,
 
     pub source: Source,
     pub picked_network: Option<String>,
@@ -305,10 +319,13 @@ pub struct Model {
     wanted: Option<Wanted>,
     pub verified: Load<()>,
     pub files_passphrase: Secret,
-    pub files: Load<()>,
+    pub files: Load<OpenedFiles>,
     pub files_left_out: bool,
+    /// The drive is read again, because the files on it are open now.
+    reading_again: Option<Ticket>,
     pub recovery_key: Secret,
     pub secrets: Load<()>,
+    not_pushed: bool,
 
     pub disks: Load<Vec<Disk>>,
     disk: Option<String>,
@@ -419,12 +436,12 @@ impl Model {
                 }
             }
             Act::ShowNetworks if self.needs_network() => self.turn_to(Page::Network),
-            Act::PickNetwork(name) if self.network.networks.iter().any(|n| n.name == name) => {
-                if self.picked_network.as_ref() != Some(&name) {
+            Act::PickNetwork(id) if self.wifi_network(&id).is_some() => {
+                if self.picked_network.as_ref() != Some(&id) {
                     self.network_password = Secret::default();
                     self.drop_load(out, |m| &mut m.joining);
                 }
-                self.picked_network = Some(name);
+                self.picked_network = Some(id);
             }
             Act::NetworkPassword(password) => {
                 self.network_password = password;
@@ -479,6 +496,7 @@ impl Model {
             }
             Act::OpenFiles => self.open_files(out),
             Act::LeaveFilesOut(out_of_it) => self.files_left_out = out_of_it,
+            Act::Push(push) => self.not_pushed = !push,
             Act::RecoveryKey(key) => {
                 self.recovery_key = key;
                 self.drop_load(out, |m| &mut m.secrets);
@@ -570,7 +588,6 @@ impl Model {
     }
 
     fn order(&self, disk: Disk, confirmed: Confirmed) -> Option<Order> {
-        let files = !self.files_left_out && self.files.ready().is_some();
         Some(Order {
             wanted: self.wanted()?,
             account: Account {
@@ -580,8 +597,9 @@ impl Model {
             },
             disk,
             passphrase: self.encrypted().then(|| self.passphrase.clone()),
-            files: files.then(|| self.files_passphrase.clone()),
+            take_files: self.takes_files() && self.files.ready().is_some(),
             recovery_key: self.secrets.ready().map(|()| self.recovery_key.clone()),
+            push: self.can_push() && self.pushes(),
             confirmed,
         })
     }
@@ -609,7 +627,7 @@ impl Model {
             News::Report(ticket, report) => self.hear_report(ticket, report),
             News::Answer(ticket, answer) => self.hear_answer(ticket, *answer, &mut out),
             News::Lost(ticket) => self.hear_lost(ticket),
-            News::Network(network) => self.hear_network(network),
+            News::Network(network) => self.hear_network(*network),
         }
         if self.work.is_none() && self.installed.is_none() && !self.closed {
             self.keep_up(&mut out);
@@ -649,7 +667,14 @@ impl Model {
                 }
             }
             Answer::Drive(answer) => {
-                if self.drive.take(ticket, answer) {
+                if self.reading_again == Some(ticket) {
+                    self.reading_again = None;
+                    self.drive = match answer {
+                        Ok(drive) => Load::Ready(drive),
+                        Err(trouble) => Load::Failed(trouble),
+                    };
+                    self.offer_arrived();
+                } else if self.drive.take(ticket, answer) {
                     self.offer_arrived();
                 }
             }
@@ -678,7 +703,12 @@ impl Model {
                 self.verified.take(ticket, answer);
             }
             Answer::FilesOpened(answer) => {
-                self.files.take(ticket, answer);
+                if self.files.take(ticket, answer) && self.files.ready().is_some() {
+                    // The owner's repository may be among them. Then this can be one of its computers.
+                    self.reading_again = Some(self.ask(out, Ask::Drive));
+                    self.drop_load(out, |m| &mut m.verified);
+                    self.wanted = None;
+                }
             }
             Answer::RecoveryKey(answer) => {
                 self.secrets.take(ticket, answer);
@@ -756,6 +786,10 @@ impl Model {
             self.erased = Some(work.order.disk.model.clone());
             return;
         }
+        if self.reading_again == Some(ticket) {
+            self.reading_again = None;
+            self.drive = Load::Failed(lost());
+        }
         self.hardware.lose(ticket);
         self.drive.lose(ticket);
         self.key.lose(ticket);
@@ -771,20 +805,27 @@ impl Model {
         self.restarting.lose(ticket);
     }
 
-    fn hear_network(&mut self, network: Network) {
-        let back = network.online && !self.network.online;
-        self.network = network;
-        let gone = |name: &String| !self.network.networks.iter().any(|n| n.name == *name);
-        if self.picked_network.as_ref().is_some_and(gone) {
+    fn hear_network(&mut self, network: NetworkState) {
+        let was_online = self.is_online();
+        self.network = Some(network);
+        if self
+            .picked_network
+            .as_deref()
+            .is_some_and(|id| self.wifi_network(id).is_none())
+        {
             self.picked_network = None;
             self.network_password = Secret::default();
         }
         if self.picked_network.is_none() {
-            let connected = self.network.networks.iter().find(|n| n.connected);
-            self.picked_network = connected.map(|n| n.name.clone());
+            let connected = self
+                .wifi_networks()
+                .iter()
+                .find(|network| network.link == Link::On);
+            self.picked_network = connected.map(|network| network.id.clone());
         }
         // A download that broke off goes on by itself.
-        if back
+        if !was_online
+            && self.is_online()
             && self
                 .verified
                 .trouble()
@@ -827,6 +868,7 @@ impl Model {
         stop(&mut self.plan, out);
         stop(&mut self.joining, out);
         stop(&mut self.looking, out);
+        out.extend(self.reading_again.take().map(Do::Stop));
     }
 
     fn check_hardware(&mut self, out: &mut Vec<Do>) {
@@ -848,25 +890,14 @@ impl Model {
     }
 
     fn join(&mut self, out: &mut Vec<Do>) {
-        let Some(network) = self
-            .network
-            .networks
-            .iter()
-            .find(|n| Some(&n.name) == self.picked_network.as_ref())
-        else {
-            return;
-        };
-        if network.connected
-            || self.joining.is_waiting()
-            || (network.needs_password && self.network_password.is_empty())
-        {
+        if !self.can_join() {
             return;
         }
-        let ask = Ask::Join {
-            network: network.name.clone(),
-            password: self.network_password.clone(),
+        let Some(network) = self.picked_network.clone() else {
+            return;
         };
-        let ticket = self.ask(out, ask);
+        let password = (!self.network_password.is_empty()).then(|| self.network_password.clone());
+        let ticket = self.ask(out, Ask::Join { network, password });
         self.joining = Load::Waiting(ticket, Progress::default());
     }
 
@@ -901,13 +932,17 @@ impl Model {
     }
 
     fn open_files(&mut self, out: &mut Vec<Do>) {
-        if self.locked_files().is_some()
-            && !self.files_passphrase.is_empty()
-            && matches!(self.files, Load::Idle | Load::Failed(_))
+        let Some(files) = self.locked_files() else {
+            return;
+        };
+        if files.encrypted && self.files_passphrase.is_empty()
+            || !matches!(self.files, Load::Idle | Load::Failed(_))
         {
-            let ticket = self.ask(out, Ask::OpenFiles(self.files_passphrase.clone()));
-            self.files = Load::Waiting(ticket, Progress::default());
+            return;
         }
+        let passphrase = files.encrypted.then(|| self.files_passphrase.clone());
+        let ticket = self.ask(out, Ask::OpenFiles(passphrase));
+        self.files = Load::Waiting(ticket, Progress::default());
     }
 
     fn open_secrets(&mut self, out: &mut Vec<Do>) {
@@ -1011,6 +1046,13 @@ impl Model {
 
     /// Starts and stops what follows from the state: the check of the drive runs while the owner fills in the rest.
     fn keep_up(&mut self, out: &mut Vec<Do>) {
+        // Files without a passphrase need no question.
+        if self.files == Load::Idle
+            && self.takes_files()
+            && self.locked_files().is_some_and(|files| !files.encrypted)
+        {
+            self.open_files(out);
+        }
         if self.page > Page::Computer {
             let wanted = self.wanted();
             if wanted != self.wanted {
