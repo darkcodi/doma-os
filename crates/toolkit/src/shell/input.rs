@@ -109,6 +109,7 @@ impl Shell {
 
     pub(super) fn press(&mut self, press: &KeyPress) {
         if let Some(id) = self.keyboard_on {
+            self.host.catch_up(id);
             self.host.key(id, press);
         }
     }
@@ -493,6 +494,7 @@ impl PointerHandler for Shell {
                     // The click may be what brought the keyboard here.
                     self.follow_keyboard();
                     if let Some(button) = to_button(button) {
+                        self.host.catch_up(id);
                         self.host.pointer_moved(id, x, y);
                         self.host.pointer_pressed(id, button, time);
                     }
@@ -501,6 +503,7 @@ impl PointerHandler for Shell {
                     self.serial = Some(serial);
                     self.by_person = true;
                     if let Some(button) = to_button(button) {
+                        self.host.catch_up(id);
                         self.host.pointer_released(id, button);
                     }
                 }

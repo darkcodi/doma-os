@@ -278,6 +278,8 @@ pub(crate) struct Host {
     /// Somebody wants to read the trees.
     pub describing: bool,
     wants_lock: bool,
+    /// Rows to show in windows that are about to open: the window, the list and the row.
+    reveals: Vec<(String, String, usize)>,
     /// Bars whose display is gone.
     homeless: Vec<WinId>,
     drag: Option<drag::Drag>,
@@ -342,6 +344,7 @@ impl Host {
             counts: Counts::default(),
             describing: false,
             wants_lock: false,
+            reveals: Vec::new(),
             homeless: Vec::new(),
             drag: None,
             quitting: false,
@@ -396,6 +399,19 @@ impl Host {
     fn alarm(&mut self, after: Duration, alarm: Alarm) {
         self.alarms.retain(|(_, other)| *other != alarm);
         self.alarms.push((self.clock.now() + after, alarm));
+    }
+
+    /// Several keys and clicks can arrive between two pictures. Each is about what the one before it has left: the
+    /// second `Down` starts at the row that the first one selected. So this comes before each of them.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn catch_up(&mut self, id: WinId) {
+        if self.stale {
+            self.settle();
+        }
+        let windows: Vec<WinId> = std::iter::once(id).chain(self.menu_windows()).collect();
+        for id in windows {
+            self.build(id);
+        }
     }
 
     /// Hands out messages, does what is due, and opens and closes windows. Pictures are made in [`Host::build`].
@@ -496,6 +512,8 @@ impl Host {
                     if let Some(at) = self.with_key(&window) {
                         self.wins[at].reveal.push((list, row));
                         self.wins[at].needs(Mark::Layout);
+                    } else {
+                        self.reveals.push((window, list, row));
                     }
                 }
                 Wanted::OpenMenu { window, id } => {
@@ -617,6 +635,8 @@ impl Host {
                 }
             }
         }
+        // Whatever isn't open now was a mistake.
+        self.reveals.clear();
         if none && !self.app.stays() {
             self.quit();
         }
@@ -652,6 +672,13 @@ impl Host {
             win.resized = true;
         }
         let id = win.id;
+        for (window, list, row) in std::mem::take(&mut self.reveals) {
+            if window == win.spec.key {
+                win.reveal.push((list, row));
+            } else {
+                self.reveals.push((window, list, row));
+            }
+        }
         self.wins.push(win);
         self.requests.push(Request::Open(id));
         id

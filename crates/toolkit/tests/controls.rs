@@ -423,3 +423,83 @@ fn a_window_can_lose_the_keyboard_to_another_program() {
     let tree = format!("{:?}", app.tree_of("controls"));
     assert!(tree.contains("Active(false)"), "the app is told");
 }
+
+#[test]
+fn a_row_can_be_shown_in_a_window_that_only_opens_now() {
+    struct Late(bool);
+    impl App for Late {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            let mut windows = vec![WindowSpec::new("main", "Main", 200.0, 100.0)];
+            windows.extend(
+                self.0
+                    .then(|| WindowSpec::new("late", "Late", 200.0, 200.0)),
+            );
+            windows
+        }
+        fn view(&self, window: &str, cx: &ViewCx) -> View {
+            match window {
+                "late" => List::new("late.list", 1000).show(cx, |at| {
+                    row([text(at.to_string())]).id(format!("late.{at}"))
+                }),
+                _ => button("late.open", "Open"),
+            }
+        }
+        fn event(&mut self, event: Event, cx: &mut Cx<()>) {
+            if event.what == What::Activate {
+                self.0 = true;
+                cx.reveal("late", "late.list", 500);
+            }
+        }
+    }
+    let info = AppInfo {
+        id: "late",
+        name: "Late",
+    };
+    let mut app = Harness::new(info, |_, _| Late(false));
+    app.click("late.open");
+    app.activate_window("late");
+    assert!(app.has("late.500"));
+}
+
+#[test]
+fn places_in_a_bar_count_from_its_content_and_not_from_its_shadow() {
+    struct Dock(usize);
+    impl App for Dock {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            let bar = Bar {
+                name: "deskbar".into(),
+                sides: [true, true, false, false],
+                margins: [Len::Px(4.0); 4],
+                ..Bar::default()
+            };
+            vec![WindowSpec::bar("dock", bar, Extent::FitHeight(164.0))]
+        }
+        fn view(&self, _: &str, _: &ViewCx) -> View {
+            column([button("dock.more", "More").with_menu()])
+                .children((0..self.0).map(|_| text("Row").height(20.0)))
+                .surface(Part::Deskbar)
+        }
+        fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
+            vec![MenuItem::new("dock.item", "Item")]
+        }
+        fn event(&mut self, event: Event, cx: &mut Cx<()>) {
+            if event.id == "dock.more" {
+                self.0 += 1;
+                cx.open_menu("dock", "dock.more");
+            }
+        }
+    }
+    let info = AppInfo {
+        id: "dock",
+        name: "Dock",
+    };
+    let mut app = Harness::new(info, |_, _| Dock(1));
+    let before = app.node("dock.more").bounds;
+    assert!(before.x < 4.0 && before.y < 4.0, "{before:?}");
+    app.click("dock.more");
+    assert_eq!(app.node("dock.more").bounds, before);
+    assert!(app.has("dock.item"));
+    app.click("dock.item");
+}
