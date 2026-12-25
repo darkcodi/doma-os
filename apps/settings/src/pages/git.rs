@@ -275,6 +275,10 @@ impl Git {
                     Tone::Warning,
                     "Strangers can read it. Make it private at your Git host before you push.",
                 ),
+                Check::Done(repository) if repository.reachable && repository.unsure => (
+                    Tone::Plain,
+                    "It opens with your key. Doma couldn't find out whether strangers can read it.",
+                ),
                 Check::Done(repository) if repository.reachable => {
                     (Tone::Good, "Only you can read it. Checked today.")
                 }
@@ -296,6 +300,7 @@ impl Git {
             Check::None => "unknown",
             Check::Asking => "checking",
             Check::Done(repository) if repository.open_to_strangers => "strangers",
+            Check::Done(repository) if repository.reachable && repository.unsure => "unknown",
             Check::Done(repository) if repository.reachable => "only-you",
             Check::Done(_) | Check::Failed(_) => "unreachable",
         }
@@ -586,6 +591,7 @@ mod tests {
         Repository {
             reachable: true,
             open_to_strangers: true,
+            unsure: false,
             error: None,
         }
     }
@@ -731,6 +737,7 @@ mod tests {
             Repository {
                 reachable: false,
                 open_to_strangers: false,
+                unsure: false,
                 error: Some("Your repository can't be reached: no route to host.".into()),
             },
         );
@@ -742,6 +749,26 @@ mod tests {
                 "Your repository can't be reached: no route to host.".into()
             )
         );
+    }
+
+    #[test]
+    fn what_nobody_could_find_out_is_no_reassurance() {
+        let fake = Fake::new();
+        let private = "git@codeberg.org:studio/doma-profile.git";
+        fake.world().repositories.insert(
+            private.into(),
+            Repository {
+                reachable: true,
+                open_to_strangers: false,
+                unsure: true,
+                error: None,
+            },
+        );
+        let (bench, _home) = bench(fake);
+        let (tone, words) = standing(&bench, Which::Private);
+        assert_eq!(tone, Tone::Plain);
+        assert!(words.contains("couldn't find out"), "{words}");
+        assert_eq!(page(&bench).readers(), "unknown");
     }
 
     #[test]
@@ -972,6 +999,7 @@ mod tests {
         let answer = |error: Option<&str>| Repository {
             reachable: error.is_none(),
             open_to_strangers: false,
+            unsure: false,
             error: error.map(str::to_owned),
         };
         let set = |fake: &Fake, error: Option<&str>| {

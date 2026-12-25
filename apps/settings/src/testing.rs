@@ -416,6 +416,7 @@ impl Service for Fake {
                 .unwrap_or(Repository {
                     reachable: true,
                     open_to_strangers: false,
+                    unsure: false,
                     error: None,
                 }))
         })

@@ -539,6 +539,7 @@ fn an_address_is_saved_with_return_and_checked() {
         Repository {
             reachable: true,
             open_to_strangers: true,
+            unsure: false,
             error: None,
         },
     );

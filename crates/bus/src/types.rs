@@ -414,6 +414,9 @@ pub struct Repository {
     pub reachable: bool,
     /// Strangers can read it.
     pub open_to_strangers: bool,
+    /// Nobody could find out whether strangers can read it, for example because the host has no website to ask.
+    #[serde(default)]
+    pub unsure: bool,
     pub error: Option<String>,
 }
 

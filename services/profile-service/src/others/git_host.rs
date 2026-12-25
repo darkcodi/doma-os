@@ -230,6 +230,7 @@ pub fn check(here: Here, address: &str) -> Result<Repository> {
             return Ok(Repository {
                 reachable: false,
                 open_to_strangers: false,
+                unsure: true,
                 error: Some(error.to_string()),
             });
         }
@@ -242,6 +243,7 @@ pub fn check(here: Here, address: &str) -> Result<Repository> {
     Ok(Repository {
         reachable: error.is_none(),
         open_to_strangers: strangers == Some(true),
+        unsure: strangers.is_none(),
         error,
     })
 }
