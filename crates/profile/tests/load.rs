@@ -820,6 +820,40 @@ mod mistakes {
         );
     }
 
+    /// Names of files come from strangers as well.
+    #[test]
+    fn what_a_file_is_called_cannot_reach_the_terminal() {
+        let evil = "ev\u{1b}[31mil";
+        let folder = Folder::new(&[
+            (
+                "doma.toml",
+                &format!(
+                    "imports = [\"a.toml\"]\n{TOP}[appearance]\nwallpaper = {{ file = \"b.jpg\" }}\n"
+                ),
+            ),
+            (&format!("{evil}.toml"), "x = 1\n"),
+            (&format!("{evil}/b.jpg"), ""),
+            (&format!("hosts/{evil}/doma.toml"), "x = 1\n"),
+            ("hosts/a/doma.toml", "x = 1\n"),
+        ]);
+        folder
+            .link("a.toml", format!("{evil}.toml"))
+            .link("b.jpg", format!("{evil}/b.jpg"));
+        assert_eq!(
+            folder.problems(),
+            "doma.toml:1: \"a.toml\" is a link to a name with characters that can't be shown. Give the file another name.\n\
+             doma.toml:6: \"b.jpg\" is a link to a name with characters that can't be shown. Give the file another name.\n\
+             hosts/a/doma.toml:1: unknown key \"x\" at the top\n\
+             hosts/ev\\u{1b}[31mil: this can't be the name of a computer. Use small letters, digits and \"-\"."
+        );
+        // Somebody else's link can name the entry point.
+        for entry in [format!("{evil}.toml"), format!("{evil}/gone.toml")] {
+            let says = Profile::load(folder.path(), Some(&entry)).expect_err("an odd name");
+            assert!(!says.to_string().contains('\u{1b}'), "{says:?}");
+            assert_eq!(says.0[0].code, "missing-entry");
+        }
+    }
+
     #[test]
     fn every_way_of_writing_has_its_line() {
         for (toml, line) in [
@@ -1153,7 +1187,7 @@ mod entry_points {
             ("link.toml", "escapes-root"),
             ("parts", "not-a-file"),
             ("", "not-a-file"),
-            ("a\0b", "unreadable"),
+            ("a\0b", "missing-entry"),
             ("hosts/a/doma.toml", "wrong-place"),
         ] {
             let says = Profile::load(folder.path(), Some(entry)).expect_err(entry);
@@ -2218,7 +2252,7 @@ mod anything_at_all {
                     assert!(!problems.0.is_empty());
                     for p in &problems.0 {
                         assert_ne!(p.code, "internal", "{p} for\n{text}");
-                        assert!(!p.message.contains(char::is_control), "{p:?}");
+                        assert!(!p.to_string().contains(char::is_control), "{p:?}");
                     }
                 }
             }

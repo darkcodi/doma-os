@@ -437,10 +437,11 @@ pub fn check_computer_name(name: &str) -> Result<(), Problem> {
     ))
 }
 
+/// The name of a file can come from anyone, like everything else in a profile, and it is printed with the message.
 fn problem(code: &str, file: Option<&str>, line: Option<usize>, message: String) -> Problem {
     Problem {
         code: code.into(),
-        file: file.map(String::from),
+        file: file.map(printable),
         line,
         message,
     }
@@ -475,10 +476,10 @@ impl Report {
         if self.problems.is_empty() {
             return Ok(());
         }
-        let position: HashMap<&str, usize> = order
+        let position: HashMap<String, usize> = order
             .iter()
             .enumerate()
-            .map(|(i, path)| (path.as_str(), i))
+            .map(|(i, path)| (printable(path), i))
             .collect();
         self.problems.sort_by_key(|p| {
             let file = p.file.as_deref().unwrap_or_default();
@@ -697,6 +698,10 @@ impl<'a> Reader<'a> {
                 return Err(problem("missing-entry", None, None, message));
             }
         }
+        if !named.is_empty() && Format::Asset.check(named).is_err() {
+            let message = format!("\"{}\" can't be the name of a file", shown(named));
+            return Err(problem("missing-entry", None, None, message));
+        }
         let (path, real) = match resolve(self.root, "", named) {
             Ok(Target::File(real)) => (tidy(named).unwrap_or_else(|| real.clone()), real),
             Ok(Target::Folder(_)) => {
@@ -709,7 +714,7 @@ impl<'a> Reader<'a> {
                     None => "Name another file if the profile starts elsewhere.".into(),
                 };
                 let message = format!("not found in {source}. {hint}");
-                return Err(problem("missing-entry", Some(&shown(named)), None, message));
+                return Err(problem("missing-entry", Some(named), None, message));
             }
             Err(why) => {
                 let (code, message) = why.explain(self.guess(), named);
@@ -935,12 +940,8 @@ impl<'a> Reader<'a> {
                 let message =
                     "this can't be the name of a computer. Use small letters, digits and \"-\"."
                         .to_owned();
-                self.report.add(problem(
-                    "bad-computer-name",
-                    Some(&shown(&folder)),
-                    None,
-                    message,
-                ));
+                self.report
+                    .add(problem("bad-computer-name", Some(&folder), None, message));
                 continue;
             }
             for path in own {
@@ -1055,6 +1056,9 @@ enum Unreachable {
     LinkOutside(String),
     /// This symbolic link leads to nothing, or round in a circle.
     LinkNowhere(String),
+    /// This symbolic link leads to a name with characters that a terminal would act on. Nobody can write such a name in a
+    /// profile, so none gets in through a link either.
+    LinkToOddName(String),
     /// An address such as `https://…`.
     Address,
     /// Nothing with this name in this folder.
@@ -1160,6 +1164,9 @@ fn walk(root: &Path, mut reached: Vec<String>, path: &str) -> Result<Target, Unr
             let Some(to) = to.to_str().filter(|to| !to.starts_with('/')) else {
                 return Err(Unreachable::LinkOutside(link));
             };
+            if printable(to) != to {
+                return Err(Unreachable::LinkToOddName(link));
+            }
             reached.pop();
             for name in to.split('/').rev() {
                 ahead.push_front((name.into(), Some(link.clone())));
@@ -1206,6 +1213,13 @@ impl Unreachable {
             Unreachable::LinkNowhere(link) => (
                 "missing-input",
                 format!("\"{}\" is a link that leads nowhere", shown(link)),
+            ),
+            Unreachable::LinkToOddName(link) => (
+                "missing-input",
+                format!(
+                    "\"{}\" is a link to a name with characters that can't be shown. Give the file another name.",
+                    shown(link)
+                ),
             ),
             Unreachable::Address => (
                 "missing-input",
