@@ -78,6 +78,9 @@ impl Old {
         let recovery = RecoveryKey::generate();
         let secrets = Secrets::open(&profile, &home.join(".local/state/doma/key")).unwrap();
         secrets.set_up("thinkpad", &recovery).unwrap();
+        secrets
+            .encrypt_password("wifi-home", b"correct horse", &For::All)
+            .unwrap();
         for file in ["~/.aws/credentials", "~/Documents/taxes.txt"] {
             secrets.encrypt_file(&home, file, &For::All).unwrap();
         }
@@ -337,6 +340,26 @@ fn everything_comes_along() {
     assert_eq!(read(new.kept("Documents/taxes.txt")), "2026");
     let toml = read(new.kept(".config/doma/doma.toml"));
     assert!(toml.contains("\"~/.aws/credentials\" = { include = true, encrypted = true }"));
+
+    // The system knows the password of the Wi-Fi, and where its key will be. The password itself is nowhere to be read.
+    let list: serde_json::Value =
+        serde_json::from_str(&new.computer.read("built-passwords/secrets.json")).unwrap();
+    assert_eq!(
+        list["identity"],
+        "/persistent/home/ana/.local/state/doma/key"
+    );
+    assert_eq!(
+        list["secrets"],
+        serde_json::json!({"wifi-home": "wifi-home.age"})
+    );
+    let encrypted = fs::read(new.computer.path("built-passwords/wifi-home.age")).unwrap();
+    assert!(!encrypted.windows(7).any(|window| window == b"correct"));
+    assert_eq!(
+        *secrets.read_password("wifi-home").unwrap(),
+        b"correct horse"
+    );
+    // The key is on the new disk only.
+    assert!(!new.computer.places.work.join("state").exists());
 
     // The history is there. The installation is one version, and the owner's own change is still uncommitted.
     let options = Options {
@@ -667,4 +690,27 @@ fn a_repository_that_isnt_there() {
     let job = Job::quiet();
     job.stop();
     assert!(new.installer.versions("/nowhere/at/all.git", &job).is_err());
+}
+
+#[test]
+fn a_wrong_recovery_key_is_noticed_while_the_disk_is_whole() {
+    let old = Old::new();
+    let shared = old.folder.path().join("shared");
+    image::shared(&shared);
+    let new = New::start(&shared, Some((&old.home(), None)));
+    new.installer.open_files(None, &Job::quiet()).unwrap();
+    let wanted = Wanted {
+        desktop: Desktop::Drive,
+        which: known("thinkpad"),
+    };
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    // One that nobody has tried before, because the app didn't ask for it.
+    let other = RecoveryKey::generate().words().to_string();
+    let confirmed = new
+        .installer
+        .confirm(new.order(&wanted, Some(&other)))
+        .unwrap();
+    let error = new.installer.install(confirmed, &Job::quiet()).unwrap_err();
+    assert_eq!(error.kind, Kind::WrongSecret);
+    assert!(new.untouched());
 }

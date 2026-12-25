@@ -170,11 +170,12 @@ impl Plan {
         ]
     }
 
-    /// The layout as disko reads it, below `disko.devices`. `key` is the file with the passphrase.
+    /// The layout as disko reads it, below `disko.devices`. `key` is the file with the passphrase. It has to agree with
+    /// what the system mounts, in `nix/disk.nix`.
     ///
     /// The passphrase is a key file and not a `passwordFile`. disko would send that one through `echo`, which swallows a
     /// passphrase such as `-n`.
-    pub(crate) fn layout(&self, key: Option<&str>) -> Value {
+    pub fn layout(&self, key: Option<&str>) -> Value {
         let subvolumes: serde_json::Map<String, Value> = SUBVOLUMES
             .iter()
             .map(|subvolume| {

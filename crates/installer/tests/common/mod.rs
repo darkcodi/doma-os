@@ -385,6 +385,7 @@ case "$1" in
   build)
     folder=${last#path:}; folder=${folder%%#*}
     cp "$folder/setup.json" "$root/built-setup.json"; cp "$folder/hardware.json" "$root/built-hardware.json"
+    [ -d "$folder/secrets" ] && cp -r "$folder/secrets" "$root/built-passwords"
     echo "building '/nix/store/$hash-initrd.drv'..." >&2
     echo "[{\"drvPath\":\"/nix/store/$hash-s.drv\",\"outputs\":{\"out\":\"/nix/store/$hash-nixos-system-doma\"}}]";;
   path-info) printf '/nix/store/%s-firefox-162\n/nix/store/%s-nixos-system-doma\n' $hash $hash;;

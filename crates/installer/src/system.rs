@@ -4,6 +4,7 @@
 //! drive as well (docs/DECISIONS.md, "Building on the spot, offline"). All of that happens before the disk is erased.
 
 use crate::error::{Error, Result, at};
+use crate::folder::copy_all;
 use crate::job::Job;
 use crate::places::Places;
 use crate::programs::Call;
@@ -85,10 +86,13 @@ impl Supply {
 }
 
 /// Writes the folder that Nix evaluates, and has it build the system. Returns its path in the store.
+///
+/// `passwords` is what [`doma_secrets::Secrets::for_agenix`] has written. The folder for Nix has it as `secrets/`.
 pub(crate) fn build(
     places: &Places,
     snapshot: &Snapshot,
     machine: &Machine,
+    passwords: Option<&Path>,
     supply: &Supply,
     job: &Job,
 ) -> Result<String> {
@@ -98,6 +102,16 @@ pub(crate) fn build(
         std::fs::remove_dir_all(&folder).map_err(at(&folder))?;
     }
     let flake = Flake::write(&snapshot.folder, Some(machine), &folder)?;
+    if let Some(passwords) = passwords {
+        let inside = folder.join("secrets");
+        copy_all(passwords, &inside, |_| true)?;
+        // The same content is the same folder for Nix, whenever it was written.
+        for entry in walkdir::WalkDir::new(&inside).contents_first(true) {
+            let entry = entry.map_err(|error| Error::other(error.to_string()))?;
+            settle(entry.path())?;
+        }
+        settle(&folder)?;
+    }
     if let Some(source) = flake.source() {
         nix(&["store", "add", "--name", "source"]).arg(source).run(
             places,
@@ -158,6 +172,14 @@ pub(crate) fn build(
         return Err(odd());
     }
     Ok(format!("/nix/store/{name}"))
+}
+
+/// The time that [`Flake::write`] gives to everything.
+fn settle(path: &Path) -> Result<()> {
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);
+    std::fs::File::open(path)
+        .and_then(|file| file.set_modified(time))
+        .map_err(at(path))
 }
 
 /// Copies a system that was built to the disk at [`Places::target`], and writes the boot menu.

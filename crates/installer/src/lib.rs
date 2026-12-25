@@ -18,7 +18,8 @@
 //! - The calls in there need the owner's [`Consent`](danger::Consent) for one exact disk, and compare it with the disk that is
 //!   there. For an installation, only [`Installer::confirm`] gives it, after the steps before it.
 //! - Whatever can fail without the disk is done before it is erased. The IDs of the new disk are drawn with the
-//!   [plan](plan), so the complete system is built while everything on the old one is still there.
+//!   [plan](plan), so the complete system is built while everything on the old one is still there. The recovery key is
+//!   used then, too.
 //!
 //! On a drive with a lightweight image, step 2 writes to one device: the drive itself, behind the image.
 //!

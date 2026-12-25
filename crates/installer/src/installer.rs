@@ -372,7 +372,7 @@ impl Installer {
         let mut hardware = self.computer(job)?.hardware;
         hardware.disks = vec![a_disk(places)?];
         let trial = desktop::prepare(places, &base, &wanted.which, None, &hardware, job)?;
-        system::build(places, &trial.snapshot, &trial.machine, &supply, job)?;
+        system::build(places, &trial.snapshot, &trial.machine, None, &supply, job)?;
         lock(&self.state).verified = Some(Verified {
             wanted: wanted.clone(),
             supply,
@@ -544,6 +544,8 @@ impl Installer {
     pub fn install(&self, confirmed: Confirmed, job: &Job) -> Result<Installed> {
         let _turn = lock(&self.working);
         let result = self.install_all(&confirmed, job);
+        // The key is on the new disk now, or it was for nothing.
+        let _ = std::fs::remove_dir_all(self.new_state());
         if result.is_err() {
             danger::let_go(&self.places, &confirmed.order.plan);
             lock(&self.state).at = None;
@@ -589,7 +591,16 @@ impl Installer {
             &hardware,
             job,
         )?;
-        let system = system::build(places, &prepared.snapshot, &prepared.machine, &supply, job)?;
+        let mut installed = Installed::default();
+        let secrets = self.open_secrets(order, &prepared, own, &mut installed)?;
+        let system = system::build(
+            places,
+            &prepared.snapshot,
+            &prepared.machine,
+            secrets.as_deref(),
+            &supply,
+            job,
+        )?;
 
         self.arrive(Step::Partition, job);
         danger::partition(
@@ -601,9 +612,8 @@ impl Installer {
         )?;
 
         self.arrive(Step::SetUp, job);
-        let mut installed = Installed::default();
         let mut home = Home::new(places, &prepared.login, &prepared.snapshot.setup)?;
-        self.set_up(order, &prepared, own, &home, &mut installed, job)?;
+        self.set_up(order, &prepared, &home, &mut installed, job)?;
 
         self.arrive(Step::Install, job);
         system::install(places, &system, &supply, job)?;
@@ -622,12 +632,55 @@ impl Installer {
         Ok(installed)
     }
 
+    /// Makes the key of this computer, and lets it in with the recovery key, or asks another computer to do that. Still
+    /// in memory, so that a wrong recovery key is noticed while the disk is whole.
+    ///
+    /// Returns the folder with the passwords that the system opens when it starts, such as those for Wi-Fi. They stay
+    /// encrypted.
+    fn open_secrets(
+        &self,
+        order: &Order,
+        prepared: &Prepared,
+        own: bool,
+        installed: &mut Installed,
+    ) -> Result<Option<PathBuf>> {
+        let state = self.new_state();
+        let _ = std::fs::remove_dir_all(&state);
+        std::fs::create_dir(&state).map_err(at(&state))?;
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700))
+            .map_err(at(&state))?;
+        let mut secrets = Secrets::open(&prepared.folder, &state.join("key"))?;
+        if !own || !prepared.folder.join("secrets/keys.toml").is_file() {
+            return Ok(None);
+        }
+        let computer = order.wanted.which.name();
+        match &order.recovery_key {
+            Some(key) => {
+                secrets.recover(computer, &RecoveryKey::parse(key.expose())?)?;
+            }
+            // Doma works without them, and another computer can open them later.
+            None => match secrets.ask(computer) {
+                Ok(asking) => installed.code = Some(asking.code),
+                Err(error) => installed.notes.push(error.to_string()),
+            },
+        }
+        let folder = self.places.work.join("passwords");
+        let _ = std::fs::remove_dir_all(&folder);
+        let key = Path::new("/persistent/home").join(&prepared.login);
+        secrets.for_agenix(&folder, &key.join(extra::STATE).join("key"))?;
+        Ok(Some(folder))
+    }
+
+    /// What Doma knows about the new computer, until there is a disk for it.
+    fn new_state(&self) -> PathBuf {
+        self.places.work.join("state")
+    }
+
     /// Step 6: the account, new keys, and the profile with the hardware settings of this computer.
     fn set_up(
         &self,
         order: &Order,
         prepared: &Prepared,
-        own: bool,
         home: &Home,
         installed: &mut Installed,
         job: &Job,
@@ -641,7 +694,7 @@ impl Installer {
         let profile = home.kept().join(extra::PROFILE);
         copy_all(&prepared.folder, &profile, |_| !job.is_stopped())?;
         let state = home.kept().join(extra::STATE);
-        std::fs::create_dir_all(&state).map_err(at(&state))?;
+        copy_all(&self.new_state(), &state, |_| true)?;
         std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700))
             .map_err(at(&state))?;
         root_file(
@@ -650,19 +703,6 @@ impl Installer {
             0o644,
         )?;
 
-        let mut secrets = Secrets::open(&profile, &state.join("key"))?;
-        if own && profile.join("secrets/keys.toml").is_file() {
-            match &order.recovery_key {
-                Some(key) => {
-                    secrets.recover(computer, &RecoveryKey::parse(key.expose())?)?;
-                }
-                // Doma works without them, and another computer can open them later.
-                None => match secrets.ask(computer) {
-                    Ok(asking) => installed.code = Some(asking.code),
-                    Err(error) => installed.notes.push(error.to_string()),
-                },
-            }
-        }
         self.commit(order, prepared, &profile, installed, job)
     }
 
