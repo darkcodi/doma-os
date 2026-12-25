@@ -568,6 +568,15 @@ fn the_key_is_copied_or_another_one_chosen() {
 }
 
 #[test]
+fn without_a_key_all_of_the_words_show() {
+    let fake = fake();
+    fake.world().git.key = None;
+    let mut screen = Screen::at(fake, "doma:settings/git");
+    assert_eq!(screen.name("settings.git.key"), "Doma makes one for you");
+    screen.picture("no-key");
+}
+
+#[test]
 fn a_change_during_a_visit_asks_first() {
     let fake = fake();
     fake.visit("Firefox and printing");

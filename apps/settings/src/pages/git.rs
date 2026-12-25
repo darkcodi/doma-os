@@ -278,7 +278,7 @@ impl Git {
         let Some(key) = &state.key else {
             return Some(KeyWords {
                 title: "Doma makes one for you".into(),
-                print: "With Copy, or with your first push".into(),
+                print: "When you copy it, or push for the first time".into(),
                 whole: None,
             });
         };

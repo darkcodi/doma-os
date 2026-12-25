@@ -21,10 +21,14 @@ pub fn view(page: &Git, desk: &Desk, cx: &ViewCx) -> View {
     let copy = if page.is_copied() { "Copied" } else { "Copy" };
     let about = column([
         label("settings.git.key", title).cut_middle().strong(),
-        label("settings.git.fingerprint", print)
-            .text(Type::Mono)
-            .soft()
-            .value(whole.unwrap_or_default()),
+        // Without a key there are words here, and all of them have to show.
+        match whole {
+            Some(whole) => label("settings.git.fingerprint", print)
+                .text(Type::Mono)
+                .value(whole),
+            None => parts::words("settings.git.fingerprint", print),
+        }
+        .soft(),
     ]);
     let keys = row([
         icon("key", cx.look().size.icon),
