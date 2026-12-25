@@ -107,6 +107,8 @@ impl App for Sample {
                     .paddings(0.0, 8.0, 4.0, 8.0),
                 List::new("sample.list", ROWS)
                     .selection(&self.selection)
+                    .carries()
+                    .accepts(&["text/plain"])
                     .show(cx, |at| {
                         row([
                             text(format!("Row {at}")).grow(),
@@ -151,6 +153,12 @@ impl App for Sample {
             ("sample.paste", What::Activate) => cx.paste(event.window, "sample.chosen"),
             ("sample.chosen", What::Paste(text)) => self.pasted = text,
             ("sample.list", What::Select(selection)) => self.selection = selection,
+            ("sample.list", What::PickUp) => {
+                let row = format!("Row {}", self.selection.single().unwrap_or(0));
+                let carried = Carried::new("text/plain", &row).icon("text");
+                cx.carry(carried.words(row));
+            }
+            ("sample.list", What::Drop(dropped)) => self.chosen = dropped.text(),
             ("sample.choose" | "sample.more.one" | "sample.more.two", What::Activate) => {
                 self.chosen = format!("{} {}", event.id, event.target).trim().to_string();
             }

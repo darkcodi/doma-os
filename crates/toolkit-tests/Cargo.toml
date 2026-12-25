@@ -21,6 +21,8 @@ doma-screens = { workspace = true, default-features = false }
 image.workspace = true
 rustix.workspace = true
 tempfile.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
 
 [dev-dependencies.smithay]
 git = "https://github.com/Smithay/smithay"
