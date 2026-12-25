@@ -22,6 +22,7 @@ pub use review::*;
 
 use doma_bus::types::{
     Job, JobState, Opened, Pending, PendingState, PreviewRunning, SharedFile, Sources, Status,
+    Unchecked,
 };
 use doma_profile::{Change, Computers, FileRule, Setup, is_official_build};
 use doma_share::ask::{Answer, Ask, Asked, Code, Desk, Failure, Load, News, Reply, Ticket};
@@ -284,6 +285,8 @@ enum Why {
     Setup,
     Open,
     OtherBuild(Key, Build),
+    /// Whether its build is an official release.
+    Check(Key),
     Apply,
     Build,
     Activate,
@@ -740,6 +743,7 @@ impl About {
             using: None,
             trouble: None,
         });
+        self.check_build(key);
         key
     }
 
@@ -1301,6 +1305,7 @@ impl About {
 
             (Why::Open, reply) => self.opened(reply),
             (Why::OtherBuild(key, _), reply) => self.changed_build(key, reply),
+            (Why::Check(key), reply) => self.checked_build(key, reply),
             (Why::Apply, Ok(_)) => {
                 self.dialog = None;
                 self.desk.ask_anew(Why::Status, Ask::Status);
@@ -1471,6 +1476,7 @@ impl About {
         match reply {
             Ok(Answer::Opened(opened)) if !opened.snapshot.is_empty() => {
                 desktop.opened = *opened;
+                self.check_build(key);
             }
             reply => {
                 // The one on screen is still the one before.
@@ -1483,6 +1489,27 @@ impl About {
                     Err(failure) => failure,
                 });
             }
+        }
+    }
+
+    /// Asks whether its build is the official release that it is called. Nothing waits for the answer.
+    fn check_build(&mut self, key: Key) {
+        let Some(desktop) = self.desktop(key) else {
+            return;
+        };
+        if desktop.opened.unchecked == Some(Unchecked::NotYet) {
+            let ask = Ask::CheckBuild(desktop.opened.snapshot.clone());
+            self.desk.ask_anew(Why::Check(key), ask);
+        }
+    }
+
+    fn checked_build(&mut self, key: Key, reply: Reply) {
+        // Without an answer, the review goes on saying that nobody has checked it.
+        if let Ok(Answer::Opened(opened)) = reply
+            && let Some(desktop) = self.desktop_mut(key)
+            && desktop.opened.snapshot == opened.snapshot
+        {
+            desktop.opened = *opened;
         }
     }
 
@@ -1689,6 +1716,9 @@ impl About {
                 self.gone = false;
                 self.note = None;
                 self.ask_all();
+                // The service may have ended before it had an answer.
+                let keys: Vec<Key> = self.desktops.iter().map(|desktop| desktop.key).collect();
+                keys.into_iter().for_each(|key| self.check_build(key));
                 let mut jobs: Vec<String> = Vec::new();
                 for desktop in &self.desktops {
                     jobs.extend(desktop.preview.as_ref().and_then(|p| p.job.clone()));
@@ -1743,6 +1773,7 @@ impl About {
                 | Why::Status
                 | Why::Setup
                 | Why::Job(_)
+                | Why::Check(_)
                 | Why::Name
                 | Why::Folder
                 | Why::Aside => {}

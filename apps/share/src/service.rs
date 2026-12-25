@@ -78,6 +78,10 @@ impl Service {
                 };
                 return read(opened, |o| Answer::Opened(Box::new(o)));
             }
+            Ask::CheckBuild(snapshot) => {
+                let opened = profile.check_build(&snapshot).await;
+                return read(opened, |o| Answer::Opened(Box::new(o)));
+            }
             Ask::TryDesktop(snapshot) => name(profile.try_desktop(&snapshot).await),
             Ask::PreviewFiles(job) => {
                 return read(profile.preview_files(&job).await, Answer::Files);

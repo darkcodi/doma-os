@@ -49,12 +49,14 @@ Names can be private too. A list of apps or a folder called `~/Projects/secret-c
 
 A profile without a line of code can still do harm. When you choose **Use on This Machine**, the review lists these first: ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
-- A Doma build that isn't an official release, because its code runs with full rights
+- A Doma build that isn't an official release, or that Doma couldn't check, because its code runs with full rights
 - Trusting another package cache or signing key
 - Allowing remote sign-in, or opening a network port
 - Running a command from a shortcut or at sign-in
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights
+
+A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can choose **Try** or **Use on This Machine** before the answer is there.
 
 Opening isn't trusting yet. Images from a profile are therefore decoded in a process that can't reach your files. (Proposed, too)
 

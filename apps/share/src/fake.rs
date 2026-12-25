@@ -23,6 +23,8 @@ pub struct Fake {
     pub warnings: Vec<Warning>,
     pub folders: BTreeMap<String, Vec<Entry>>,
     pub opened: BTreeMap<String, Opened>,
+    /// What checking the build of an opened profile leads to.
+    pub checked: Option<Opened>,
     /// The files somebody made inside a preview.
     pub inside: Vec<SharedFile>,
     pub jobs: Vec<Job>,
@@ -154,6 +156,7 @@ impl Default for Fake {
             ]
             .into(),
             opened: [(MIRA.into(), mira())].into(),
+            checked: None,
             inside: Vec::new(),
             jobs: Vec::new(),
             refuse: Vec::new(),
@@ -209,6 +212,7 @@ pub fn mira() -> Opened {
         revision: Some("7be41c09d2f1".into()),
         build: "1.0".into(),
         official_build: true,
+        unchecked: None,
         computers: vec!["studio".into()],
         differences,
         files: vec![file("~/bin/record", 2_000), file("~/setlist.ods", 18_000)],
@@ -388,6 +392,11 @@ impl Fake {
                     opened.differences.clear();
                 }
                 Answer::Opened(Box::new(opened))
+            }
+            Ask::CheckBuild(snapshot) => {
+                let text = format!("Nobody can check {snapshot}.");
+                let checked = self.checked.clone();
+                Answer::Opened(Box::new(checked.ok_or(Failure::new(Code::NotFound, text))?))
             }
             Ask::PreviewFiles(_) => Answer::Files(self.inside.clone()),
             ask => {

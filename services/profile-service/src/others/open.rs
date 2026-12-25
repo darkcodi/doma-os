@@ -4,13 +4,12 @@ use super::copies::{self, Origin};
 use super::use_here::Assets;
 use super::{Here, save_as};
 use crate::{Failure, Result};
-use doma_bus::types::{Opened, SharedFile};
-use doma_profile::{
-    Activation, Difference, Profile, Schema, Scope, Setup, differences, is_official_build,
-};
+use doma_bus::types::{Opened, SharedFile, Unchecked};
+use doma_profile::{Activation, Difference, Profile, Schema, Scope, Setup, differences};
 use doma_snapshot::{
-    Build, Computer, Options, Snapshot, Source, parse_source, resolve_with, share,
+    Build, Computer, Frozen, Options, Snapshot, Source, parse_source, resolve_with, share,
 };
+use doma_updates::updates::{Watch, World, is_released};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
@@ -28,7 +27,12 @@ pub struct Opener {
     asked: Mutex<Vec<(String, Source)>>,
     /// The folders of Doma builds on this computer, by the snapshot they went into. No profile can name such a folder.
     folders: Mutex<HashMap<String, String>>,
+    /// Whether these really are official releases. `None` if nobody could find out.
+    checked: Mutex<HashMap<Release, Option<bool>>>,
 }
+
+/// What a profile calls an official release: its number, and the hash of the lock file that says what it is made of.
+type Release = (String, String);
 
 fn hold<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // Nothing in here is ever half done.
@@ -93,7 +97,7 @@ impl Opener {
                     snapshot = resolve_with(&snapshot.pinned_source(), &store, &common)?;
                 }
                 let snapshot = with_versions(here, snapshot)?;
-                let opened = describe(here, &snapshot)?;
+                let opened = self.show(here, &snapshot)?;
                 if let (Some(folder), Build::Folder) = (build, snapshot.manifest()?.build) {
                     self.remember_build(&snapshot.id, folder);
                 }
@@ -113,7 +117,7 @@ impl Opener {
                         };
                         snapshot = resolve_with(&snapshot.pinned_source(), &store, &named)?;
                     }
-                    return describe(here, &with_versions(here, snapshot)?);
+                    return self.show(here, &with_versions(here, snapshot)?);
                 }
                 let mut asked = hold(&self.asked);
                 asked.retain(|(name, _)| name != argument);
@@ -129,7 +133,7 @@ impl Opener {
                     missing: Vec::new(),
                     wallpaper: None,
                     gone: Vec::new(),
-                    ..describe(here, &snapshot)?
+                    ..self.show(here, &snapshot)?
                 })
             }
             Err(error) => Err(error.into()),
@@ -140,7 +144,7 @@ impl Opener {
     /// folder has to be unchanged, because the owner has seen it as it was.
     fn open_again(&self, here: Here, snapshot: &Snapshot, build: Option<&str>) -> Result<Opened> {
         let Some(build) = build else {
-            return describe(here, snapshot);
+            return self.show(here, snapshot);
         };
         let computer = snapshot.computer.as_deref();
         let source = snapshot.pinned_source();
@@ -187,7 +191,119 @@ impl Opener {
         if snapshot.manifest()?.build == Build::Folder {
             self.remember_build(&snapshot.id, build);
         }
-        describe(here, &snapshot)
+        self.show(here, &snapshot)
+    }
+
+    /// For somebody who opens a profile. If Doma couldn't check its build the last time, it may try again.
+    fn show(&self, here: Here, snapshot: &Snapshot) -> Result<Opened> {
+        if let Some(release) = release(snapshot)? {
+            let mut checked = hold(&self.checked);
+            if checked.get(&release) == Some(&None) {
+                checked.remove(&release);
+            }
+        }
+        self.describe(here, snapshot)
+    }
+
+    /// Whether the build of a snapshot is an official release, and if nobody knows, why not.
+    fn standing(&self, snapshot: &Snapshot) -> Result<(bool, Option<Unchecked>)> {
+        if !matches!(snapshot.manifest()?.build, Build::Release { .. }) {
+            return Ok((false, None));
+        }
+        let Some(release) = release(snapshot)? else {
+            // Nothing says what it would be made of. It can't be built either.
+            return Ok((false, Some(Unchecked::CouldNot)));
+        };
+        Ok(match hold(&self.checked).get(&release) {
+            Some(Some(official)) => (*official, None),
+            Some(None) => (false, Some(Unchecked::CouldNot)),
+            None => (false, Some(Unchecked::NotYet)),
+        })
+    }
+
+    /// Finds out whether the build of an opened profile is the official release that it is called, and describes the
+    /// profile once more. Asks nobody twice. Without a `world` there is nobody to ask, and that is the answer.
+    pub fn check_build(
+        &self,
+        here: Here,
+        snapshot: &str,
+        world: Option<&dyn World>,
+        watch: &dyn Watch,
+    ) -> Result<Opened> {
+        let snapshot = Snapshot::open(&here.places.snapshots(), snapshot)?;
+        let known = |release: &Release| matches!(hold(&self.checked).get(release), Some(Some(_)));
+        if let Some(release) = release(&snapshot)?.filter(|release| !known(release)) {
+            let path = snapshot.folder.join(LOCK);
+            let lock = std::fs::read(&path).map_err(Failure::io(&path))?;
+            let answer = world.and_then(|world| {
+                is_released(&release.0, &lock, world, watch)
+                    .inspect_err(|error| {
+                        tracing::warn!("Nobody knows whether this is Doma {}: {error}", release.0);
+                    })
+                    .ok()
+            });
+            let mut checked = hold(&self.checked);
+            // Somebody else may have got an answer in the meantime.
+            if answer.is_some() || !matches!(checked.get(&release), Some(Some(_))) {
+                checked.insert(release, answer);
+            }
+        }
+        self.describe(here, &snapshot)
+    }
+
+    /// Everything the owner sees before they decide.
+    pub fn describe(&self, here: Here, snapshot: &Snapshot) -> Result<Opened> {
+        let mut theirs = chosen_setup(snapshot)?;
+        let is_folder = snapshot.manifest()?.build == Build::Folder;
+        if is_folder {
+            theirs.build = FOLDER.into();
+        }
+        // The same picture in another folder is no difference.
+        let assets = Assets::plan(here, snapshot).and_then(|assets| assets.renamed(&theirs));
+        let theirs_here = match assets {
+            Ok(renamed) => serde_json::from_value(renamed)?,
+            Err(_) => theirs.clone(),
+        };
+        let mut said = differences(here.setup, &with_own_things(here.setup, &theirs_here)?);
+        let other = other_versions(here, snapshot, &theirs);
+        let (official, unchecked) = self.standing(snapshot)?;
+        let build = |difference: &Difference| difference.key == "build";
+        // The same name with another lock file can still be other code.
+        if !official
+            && matches!(snapshot.manifest()?.build, Build::Release { .. })
+            && (other.is_some() || said.iter().any(build))
+        {
+            said.retain(|difference| !build(difference));
+            said.insert(0, not_certain(&theirs.build, unchecked));
+        }
+        said.extend(other);
+        let origin = Origin::of(here.places, snapshot);
+        let wallpaper = &snapshot.setup.appearance.wallpaper;
+        Ok(Opened {
+            // With the files that came along. The ID alone doesn't cover them.
+            snapshot: snapshot.reference(),
+            name: theirs.name.clone(),
+            source: origin.source,
+            revision: origin.revision,
+            official_build: official,
+            unchecked,
+            build: theirs.build.clone(),
+            computers: computers_in(snapshot),
+            differences: said,
+            files: snapshot
+                .along()?
+                .into_iter()
+                .map(|file| SharedFile {
+                    path: file.path,
+                    size: file.size,
+                })
+                .collect(),
+            missing: share::needs(&theirs),
+            gone: gone(here),
+            wallpaper: wallpaper
+                .as_ref()
+                .map(|w| snapshot.folder.join(&w.file).display().to_string()),
+        })
     }
 
     pub fn remember_build(&self, snapshot: &str, folder: &str) {
@@ -273,54 +389,39 @@ fn with_versions(here: Here, snapshot: Snapshot) -> Result<Snapshot> {
     })
 }
 
-/// Everything the owner sees before they decide.
-pub fn describe(here: Here, snapshot: &Snapshot) -> Result<Opened> {
-    let mut theirs = chosen_setup(snapshot)?;
-    let is_folder = snapshot.manifest()?.build == Build::Folder;
-    if is_folder {
-        theirs.build = FOLDER.into();
-    }
-    // The same picture in another folder is no difference.
-    let assets = Assets::plan(here, snapshot).and_then(|assets| assets.renamed(&theirs));
-    let theirs_here = match assets {
-        Ok(renamed) => serde_json::from_value(renamed)?,
-        Err(_) => theirs.clone(),
-    };
-    let mut said = differences(here.setup, &with_own_things(here.setup, &theirs_here)?);
-    said.extend(other_versions(here, snapshot, &theirs));
-    let origin = Origin::of(here.places, snapshot);
-    let wallpaper = &snapshot.setup.appearance.wallpaper;
-    Ok(Opened {
-        // With the files that came along. The ID alone doesn't cover them.
-        snapshot: snapshot.reference(),
-        name: theirs.name.clone(),
-        source: origin.source,
-        revision: origin.revision,
-        official_build: is_official_build(&theirs.build),
-        build: theirs.build.clone(),
-        computers: computers_in(snapshot),
-        differences: said,
-        files: snapshot
-            .along()?
-            .into_iter()
-            .map(|file| SharedFile {
-                path: file.path,
-                size: file.size,
-            })
-            .collect(),
-        missing: share::needs(&theirs),
-        gone: gone(here),
-        wallpaper: wallpaper
-            .as_ref()
-            .map(|w| snapshot.folder.join(&w.file).display().to_string()),
-    })
-}
-
 /// The owner's own entries without a file. Something else may have its content now, under a name that nobody wrote a rule
 /// for.
 pub(crate) fn gone(here: Here) -> Vec<String> {
     let missing = |path: &&String| std::fs::symlink_metadata(here.places.at_home(path)).is_err();
     here.setup.files.keys().filter(missing).cloned().collect()
+}
+
+/// `None` for any other build, and without a lock file.
+fn release(snapshot: &Snapshot) -> Result<Option<Release>> {
+    let manifest = snapshot.manifest()?;
+    Ok(match (manifest.build, manifest.files.get(LOCK)) {
+        (Build::Release { version }, Some(Frozen::File { sha256, .. })) => {
+            Some((version, sha256.clone()))
+        }
+        _ => None,
+    })
+}
+
+/// A build that is called like an official release and isn't one, or may not be one. It comes first, like any other
+/// build that isn't official (docs/SECURITY.md, "Sensitive settings").
+fn not_certain(build: &str, unchecked: Option<Unchecked>) -> Difference {
+    let text = match unchecked {
+        None => "Its lock file names other code, so this is not an official release",
+        Some(Unchecked::NotYet) => "Doma hasn't checked yet whether this is an official release",
+        Some(Unchecked::CouldNot) => "Doma couldn't check whether this is an official release",
+    };
+    Difference {
+        key: "build".into(),
+        text: format!("Doma {build}. {text}"),
+        activation: Activation::Rebuild,
+        sensitive: true,
+        computers: Vec::new(),
+    }
 }
 
 /// The computers in the profile a snapshot was made from, whichever of them it is for.

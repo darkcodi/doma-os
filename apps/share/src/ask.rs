@@ -55,6 +55,9 @@ pub enum Ask {
         /// Another Doma build than the one it was made with.
         build: Option<String>,
     },
+    /// Whether the build of an opened profile is the official release that it is called. Answered with
+    /// [`Answer::Opened`].
+    CheckBuild(String),
     TryDesktop(String),
     /// The files made or changed inside a preview, by its job.
     PreviewFiles(String),

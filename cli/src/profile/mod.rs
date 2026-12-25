@@ -12,7 +12,7 @@ use crate::output::{Said, note};
 use crate::paths;
 use clap::{Subcommand, ValueEnum};
 use doma_bus::types::{
-    Answer, Applied, Folder, Job, JobState, Pending, PendingState, ShareRequest, Status,
+    Answer, Applied, Folder, Job, JobState, Pending, PendingState, ShareRequest, Status, Unchecked,
 };
 use doma_profile::{Change, Computers, FolderState, Profile};
 use serde_json::json;
@@ -619,7 +619,14 @@ async fn work(args: Args) -> Result<Said> {
             let build = build.map(|build| paths::build(&build)).transpose()?;
             let computer = computer.unwrap_or_default();
             let opened = service.open(&source, &computer, build.as_deref());
-            let opened = opened.await?;
+            let mut opened = opened.await?;
+            if opened.unchecked == Some(Unchecked::NotYet) && !opened.snapshot.is_empty() {
+                note("Checking whether its Doma build is an official release");
+                // Without an answer, the review says that nobody has checked it.
+                if let Ok(checked) = service.check_build(&opened.snapshot).await {
+                    opened = checked;
+                }
+            }
             let text = words::opened(&opened);
             Said::new(&opened, text)
         }

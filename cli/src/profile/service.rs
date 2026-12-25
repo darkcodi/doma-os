@@ -124,6 +124,11 @@ impl Service {
         })
     }
 
+    /// The same profile, with the answer to whether its build really is an official release.
+    pub async fn check_build(&self, snapshot: &str) -> Result<Opened> {
+        read(self.proxy.check_build(snapshot).await)
+    }
+
     pub async fn save_as(&self, snapshot: &str, folder: &str) -> Result<()> {
         let done = self.proxy.save_as(snapshot, folder).await;
         done.map_err(|e| from_bus(&e))

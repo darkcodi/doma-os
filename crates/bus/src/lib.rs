@@ -199,6 +199,9 @@ pub trait Profile {
     /// folder with its source. `source` can also be the name of a snapshot that `open` returned, for exactly the same
     /// profile again, or empty for the owner's own.
     fn open_on(&self, source: &str, computer: &str, build: &str) -> zbus::Result<String>;
+    /// Asks the network whether the Doma build of an opened profile really is the release that it is called, and returns
+    /// [`types::Opened`] again with the answer. Can take a minute. Nothing else has to wait for it.
+    fn check_build(&self, snapshot: &str) -> zbus::Result<String>;
     /// Which Doma build and which version of the profile are running. Returns [`types::Sources`].
     fn sources(&self) -> zbus::Result<String>;
     /// Boots an opened profile in a virtual machine. Returns a job ID. While the desktop runs, the job's result is a

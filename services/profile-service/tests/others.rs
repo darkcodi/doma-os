@@ -1,6 +1,6 @@
 //! What Doma does with other people's setups and other computers, on real folders and repositories.
 
-use doma_bus::types::ShareRequest;
+use doma_bus::types::{ShareRequest, Unchecked};
 use doma_profile::{Activation, Change, Computers, Profile, Setup};
 use doma_profile_service::others::{
     Here, Quiet, file_versions, git_host, open, save_as, secrets, share, use_here,
@@ -273,7 +273,9 @@ fn opening_shows_the_risky_things_first_and_changes_nothing() {
     let opened = me.open(&theirs);
 
     assert_eq!(opened.name, "Mira's studio");
-    assert!(opened.official_build);
+    // Neither profile has a lock file, so nothing says what this build is made of.
+    assert!(!opened.official_build);
+    assert_eq!(opened.unchecked, Some(Unchecked::CouldNot));
     let sensitive: Vec<&str> = opened
         .differences
         .iter()
@@ -1281,4 +1283,154 @@ fn the_review_of_an_image_names_unfree_apps_and_stops_nobody() {
     assert!(light[0].contains("firmware"), "{light:?}");
     assert!(!light[0].contains("GIMP"), "{light:?}");
     assert!(warnings("bundle", None).is_empty());
+}
+
+const RELEASED: &str = "1111111111111111111111111111111111111111";
+const FORK: &str = "2222222222222222222222222222222222222222";
+
+/// The repository of Doma with its release 1.0, or a network that is down.
+struct Release {
+    folder: tempfile::TempDir,
+    online: bool,
+}
+
+fn input(owner: &str, repo: &str, commit: &str) -> serde_json::Value {
+    let hash = format!("sha256-{}=", &commit.repeat(2)[..43]);
+    serde_json::json!({
+        "type": "github", "owner": owner, "repo": repo, "rev": commit, "narHash": hash, "lastModified": 1,
+    })
+}
+
+impl Release {
+    fn new(online: bool) -> Release {
+        let folder = tempfile::tempdir().unwrap();
+        let lock = serde_json::json!({"version": 7, "root": "root", "nodes": {
+            "root": {"inputs": {"nixpkgs": "nixpkgs"}},
+            "nixpkgs": Release::packages(),
+        }});
+        write(folder.path().join("flake.lock"), lock.to_string());
+        Release { folder, online }
+    }
+
+    fn packages() -> serde_json::Value {
+        serde_json::json!({
+            "locked": input("NixOS", "nixpkgs", &"3".repeat(40)),
+            "original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-26.11"},
+        })
+    }
+}
+
+/// The lock file of a profile that says 1.0 and names this commit of Doma.
+fn lock_of(commit: &str) -> String {
+    serde_json::json!({"version": 7, "root": "root", "nodes": {
+        "root": {"inputs": {"doma": "doma"}},
+        "doma": {
+            "inputs": {"nixpkgs": "nixpkgs"},
+            "locked": input("darkcodi", "doma-os", commit),
+            "original": {"type": "github", "owner": "darkcodi", "repo": "doma-os", "ref": "1.0"},
+        },
+        "nixpkgs": Release::packages(),
+    }})
+    .to_string()
+}
+
+mod world {
+    use super::{RELEASED, Release, input};
+    use doma_updates::catalog::make::Package;
+    use doma_updates::updates::world::{Pinned, Release as Version};
+    use doma_updates::updates::{Error, Watch, World};
+    use serde_json::Value;
+
+    impl World for Release {
+        fn branches(&self, _: &str, _: &dyn Watch) -> Result<Vec<(String, String)>, Error> {
+            match self.online {
+                true => Ok(vec![("refs/tags/v1.0".into(), RELEASED.into())]),
+                false => Err(Error::Offline("github.com doesn't answer.".into())),
+            }
+        }
+        fn pin(
+            &self,
+            _: &Value,
+            _: Option<&Version>,
+            commit: &str,
+            _: &dyn Watch,
+        ) -> Result<Pinned, Error> {
+            Ok(Pinned {
+                locked: input("darkcodi", "doma-os", commit),
+                folder: self.folder.path().to_owned(),
+            })
+        }
+        fn newest(&self, _: &str) -> Result<Version, Error> {
+            unreachable!("nobody looks for updates")
+        }
+        fn earlier(&self, _: &str, _: &str) -> Result<Option<Version>, Error> {
+            Ok(None)
+        }
+        fn packages(
+            &self,
+            _: &Version,
+            _: &mut dyn FnMut(Package),
+            _: &dyn Watch,
+        ) -> Result<(), Error> {
+            unreachable!("nobody looks for updates")
+        }
+        fn messages(&self, _: &str, _: &str, _: i64, _: &dyn Watch) -> Result<Vec<String>, Error> {
+            unreachable!("nobody looks for updates")
+        }
+    }
+}
+
+/// docs/SECURITY.md, "Sensitive settings". GitHub hands out the commits of a fork under the address of the original, so
+/// the name and the address in a lock file prove nothing.
+#[test]
+fn a_build_is_official_only_after_somebody_has_checked_it() {
+    use doma_updates::updates::Quiet as Nobody;
+    let me = mine();
+    let theirs = friend(me.folder.path());
+    let opener = open::Opener::default();
+    let source = theirs.to_str().unwrap();
+    let open = || opener.open(me.here(), source, None, None).unwrap();
+    let check = |snapshot: &str, world: &Release| {
+        let checked = opener.check_build(me.here(), snapshot, Some(world), &Nobody);
+        checked.unwrap()
+    };
+    let first = |opened: &doma_bus::types::Opened| {
+        assert!(opened.differences[0].sensitive, "{opened:#?}");
+        opened.differences[0].text.clone()
+    };
+
+    write(theirs.join("flake.lock"), lock_of(RELEASED));
+    let opened = open();
+    assert!(!opened.official_build);
+    assert_eq!(opened.unchecked, Some(Unchecked::NotYet));
+    assert!(first(&opened).contains("hasn't checked yet"));
+
+    let offline = check(&opened.snapshot, &Release::new(false));
+    assert_eq!(offline.unchecked, Some(Unchecked::CouldNot));
+    assert!(!offline.official_build);
+    assert_eq!(
+        first(&offline),
+        "Doma 1.0. Doma couldn't check whether this is an official release"
+    );
+    // The confirmation of another program says the same, and opening it again is a new chance.
+    let snapshot = me.snapshot(&opened.snapshot);
+    let described = opener.describe(me.here(), &snapshot).unwrap();
+    assert_eq!(described.unchecked, Some(Unchecked::CouldNot));
+    assert_eq!(open().unchecked, Some(Unchecked::NotYet));
+
+    let official = check(&opened.snapshot, &Release::new(true));
+    assert!(official.official_build);
+    assert_eq!(official.unchecked, None);
+    assert!(!official.differences.iter().any(|d| d.key == "build"));
+    // It stays known, without a network too.
+    assert!(check(&opened.snapshot, &Release::new(false)).official_build);
+    assert!(open().official_build);
+
+    write(theirs.join("flake.lock"), lock_of(FORK));
+    let opened = open();
+    assert_eq!(opened.unchecked, Some(Unchecked::NotYet));
+    let fork = check(&opened.snapshot, &Release::new(true));
+    assert!(!fork.official_build);
+    assert_eq!(fork.unchecked, None);
+    assert!(first(&fork).contains("not an official release"));
 }

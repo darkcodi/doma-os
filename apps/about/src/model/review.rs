@@ -54,11 +54,13 @@ pub enum For {
     Use,
 }
 
-fn meaning(difference: &Difference) -> &'static str {
+fn meaning(difference: &Difference, unchecked: bool) -> &'static str {
     let key = difference.key.as_str();
     let is = |start: &str| key == start || key.starts_with(&format!("{start}."));
     if is("files") {
         "It does something by itself, without you opening it."
+    } else if is("build") && unchecked {
+        "If it isn’t one, its code still runs with full rights."
     } else if is("build") {
         "Not an official release. Its code runs with full rights."
     } else if is("nix.caches") {
@@ -112,7 +114,7 @@ pub fn lines(opened: &Opened, purpose: For) -> Vec<Line> {
         lines.push(Line::Heading("Look at these first"));
         lines.extend(sensitive.into_iter().map(|d| Line::Sensitive {
             text: plain(&d.text),
-            meaning: meaning(d),
+            meaning: meaning(d, opened.unchecked.is_some()),
         }));
     }
     if !others.is_empty() {

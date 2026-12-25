@@ -220,7 +220,11 @@ pub struct Opened {
     pub source: String,
     pub revision: Option<String>,
     pub build: String,
+    /// It is an official release, and the lock file brings nothing else in its place. Never true by the name alone.
     pub official_build: bool,
+    /// Why nobody knows whether it is an official release, although it is called like one. `None` once that is certain.
+    #[serde(default)]
+    pub unchecked: Option<Unchecked>,
     /// Computers in the profile. With more than one and none chosen, `snapshot` is empty.
     pub computers: Vec<String>,
     /// How it differs from this machine. Sensitive settings come first.
@@ -237,6 +241,16 @@ pub struct Opened {
     /// something else may have the content now.
     #[serde(default)]
     pub gone: Vec<String>,
+}
+
+/// A Doma build that calls itself an official release. Only somebody who asks the network can tell whether it is one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Unchecked {
+    /// `check_build` finds out.
+    NotYet,
+    /// Without a network, for example. Opening the profile again gives it another chance.
+    CouldNot,
 }
 
 /// What is running: a Doma build and a system profile (docs/SHARING.md, "Two choices").

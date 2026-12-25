@@ -321,6 +321,45 @@ fn another_program_can_ask_for_the_window_to_open_a_profile() {
     assert!(about.is_over());
 }
 
+/// docs/SECURITY.md, "Sensitive settings": a build isn't official because it is called like one.
+#[test]
+fn a_build_is_checked_beside_the_review_and_nothing_waits_for_it() {
+    let build = |text: &str| doma_share::fake::difference("build", text, true);
+    let mut unchecked = mira();
+    unchecked.official_build = false;
+    unchecked.unchecked = Some(Unchecked::NotYet);
+    unchecked
+        .differences
+        .insert(0, build("Doma 1.0. Not checked"));
+    let mut desk = Desk::new();
+    desk.fake.opened.insert(MIRA.into(), unchecked.clone());
+    desk.act(Act::ChangeProfile);
+    desk.act(Act::Address(MIRA.into()));
+    desk.about.act(Act::Go);
+    let open = desk.about.take_asks().remove(0);
+    let opened = Ok(Answer::Opened(Box::new(unchecked)));
+    desk.about.answer(open.ticket, opened);
+    let check = desk.about.take_asks().remove(0);
+    assert_eq!(check.ask, Ask::CheckBuild("sha256-9d1c".into()));
+    let first = |desk: &Desk| review::lines(&desk.desktop().opened, review::For::Use).remove(1);
+    let review::Line::Sensitive { text, meaning } = first(&desk) else {
+        panic!("{:?}", first(&desk))
+    };
+    assert_eq!(text, "Doma 1.0. Not checked");
+    assert!(meaning.starts_with("If it isn’t one"), "{meaning}");
+
+    // The answer isn't there yet, and the desktop starts anyway.
+    desk.about.act(Act::Try(1));
+    let asked = desk.about.take_asks();
+    assert!(asked.iter().any(|a| matches!(a.ask, Ask::TryDesktop(_))));
+    let checked = Ok(Answer::Opened(Box::new(mira())));
+    desk.about.answer(check.ticket, checked);
+    assert!(desk.desktop().opened.official_build);
+    assert!(desk.desktop().preview.is_some());
+    let line = first(&desk);
+    assert!(matches!(line, review::Line::Sensitive { text, .. } if text.starts_with("Super")));
+}
+
 #[test]
 fn it_can_run_on_the_build_that_is_here() {
     let mut desk = Desk::new();

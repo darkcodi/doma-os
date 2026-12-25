@@ -314,6 +314,10 @@ impl Interface {
         json(others::open_on(&self.service, &source, &computer, &build).await?)
     }
 
+    async fn check_build(&self, snapshot: String) -> Result<String, Error> {
+        json(others::check_build(&self.service, &snapshot).await?)
+    }
+
     async fn sources(&self) -> Result<String, Error> {
         json(others::sources(&self.service).await?)
     }

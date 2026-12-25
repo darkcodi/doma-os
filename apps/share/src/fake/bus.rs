@@ -96,6 +96,9 @@ impl ProfileService {
             build: Some(build.into()),
         })
     }
+    fn check_build(&self, snapshot: &str) -> Result<String, Error> {
+        self.0.text(Ask::CheckBuild(snapshot.into()))
+    }
     fn try_desktop(&self, snapshot: &str) -> Result<String, Error> {
         self.0.text(Ask::TryDesktop(snapshot.into()))
     }

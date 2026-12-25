@@ -3,10 +3,10 @@
 
 use super::drives::Look;
 use super::file_versions as versions_of_files;
-use super::open::{Opener, describe, is_the_owners_own};
+use super::open::{Opener, is_the_owners_own};
 use super::previews::{self, Previews};
 use super::share::Reviewed;
-use super::{Here, Work, git_host, secrets};
+use super::{Here, Work, git_host, nix, secrets};
 use crate::builds;
 use crate::caller::Caller;
 use crate::jobs::{Handle, Order};
@@ -20,10 +20,12 @@ use doma_bus::types::{
 use doma_history::{Cancel, KeyHolder, NoKey};
 use doma_profile::{Change, Hardware, Profile, Setup, is_official_build};
 use doma_snapshot::{Build, Computer, Frozen, Options, Snapshot, Source, resolve_with};
+use doma_updates::updates::{self, Internet, World};
 use serde_json::{Value, json};
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// More than anybody looks at side by side.
 const MOST_REVIEWS: usize = 8;
@@ -198,6 +200,32 @@ async fn read(
     .await
 }
 
+/// Longer than a working network needs. What is found out later still counts for the next one who asks.
+const CHECK: Duration = Duration::from_secs(60);
+
+/// Whether the build of an opened profile really is the official release that it is called. Nothing waits for this, and
+/// it only ever asks about a profile that the owner has opened.
+pub async fn check_build(service: &Arc<Service>, snapshot: &str) -> Result<Opened> {
+    let check = |ask: bool| {
+        let id = snapshot.to_owned();
+        with_own(service, move |service, here| {
+            let places = here.places;
+            let nix = nix::nix(places).ok().filter(|_| ask);
+            let world = nix.map(|nix| {
+                let program = nix.places.nix.join("nix");
+                Internet::new("git".into(), program, places.state.clone())
+            });
+            let world = world.as_ref().map(|world| world as &dyn World);
+            let opener = &service.others.opener;
+            opener.check_build(here, &id, world, &updates::Quiet)
+        })
+    };
+    match tokio::time::timeout(CHECK, check(true)).await {
+        Ok(opened) => opened,
+        Err(_) => check(false).await,
+    }
+}
+
 pub async fn save_as(service: &Arc<Service>, snapshot: &str, folder: &str) -> Result<()> {
     let (snapshot, folder) = (snapshot.to_owned(), folder.to_owned());
     with_own(service, move |_, here| {
@@ -255,9 +283,9 @@ pub async fn use_here(
     computers: Vec<String>,
 ) -> Result<String> {
     let id = snapshot.to_owned();
-    let (title, differences) = with_own(service, move |_, here| {
+    let (title, differences) = with_own(service, move |service, here| {
         let snapshot = Snapshot::open(&here.places.snapshots(), &id)?;
-        let opened = describe(here, &snapshot)?;
+        let opened = service.others.opener.describe(here, &snapshot)?;
         Ok((opened.name, opened.differences))
     })
     .await?;

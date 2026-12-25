@@ -1,8 +1,8 @@
 //! Answers in sentences, for `doma` without `--json`.
 
 use doma_bus::types::{
-    Applied, Incoming, Opened, Pending, PendingState, ShareReview, SharedFile, Status, Version,
-    Visit, Warning,
+    Applied, Incoming, Opened, Pending, PendingState, ShareReview, SharedFile, Status, Unchecked,
+    Version, Visit, Warning,
 };
 use doma_profile::{Activation, Difference};
 use serde_json::Value;
@@ -230,10 +230,15 @@ pub fn opened(opened: &Opened) -> String {
     if let Some(revision) = &opened.revision {
         let _ = writeln!(out, "Pinned to {revision}");
     }
-    let build = if opened.official_build {
-        ""
-    } else {
-        ", which isn't an official release"
+    let build = match (opened.official_build, opened.unchecked) {
+        (true, _) => "",
+        (false, None) => ", which isn't an official release",
+        (false, Some(Unchecked::NotYet)) => {
+            ". Doma hasn't checked yet whether this is an official release"
+        }
+        (false, Some(Unchecked::CouldNot)) => {
+            ". Doma couldn't check whether this is an official release"
+        }
     };
     let _ = writeln!(out, "Made with Doma {}{build}", opened.build);
     if opened.snapshot.is_empty() {
