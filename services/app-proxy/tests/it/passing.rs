@@ -1,9 +1,11 @@
 //! While the compositor is there: everything goes through, with the numbers that the other side knows.
 
 use std::os::unix::net::UnixStream;
+use std::time::Instant;
 
 use doma_app_proxy::protocol::OWN_PROTOCOL;
 use doma_app_proxy::wire::{FIRST_SERVER_ID, Outbox};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use crate::stage::*;
 
@@ -302,4 +304,54 @@ fn many_apps_at_once_do_not_mix() {
         );
     }
     assert!(UnixStream::connect(stage.path()).is_ok());
+}
+
+/// Nothing happens, so nothing runs. With and without a compositor.
+#[test]
+fn at_rest_the_proxy_never_wakes_up() {
+    let stage = Stage::new();
+    let (mut app, mut compositor) = stage.pair(GLOBALS);
+    app.open_window();
+    round(&mut app, &mut compositor);
+    let quiet = |app: &Side| {
+        let before = wakeups(&stage);
+        let half_a_second = Timespec {
+            tv_sec: 0,
+            tv_nsec: 500_000_000,
+        };
+        assert_eq!(
+            poll(
+                &mut [PollFd::new(&app.socket, PollFlags::IN)],
+                Some(&half_a_second)
+            ),
+            Ok(0)
+        );
+        assert_eq!(wakeups(&stage), before);
+    };
+    quiet(&app);
+    drop(compositor);
+    let _slow_to_start = stage.accept();
+    app.settle_alone();
+    quiet(&app);
+}
+
+/// How often it has gone to sleep, as soon as it sleeps.
+fn wakeups(stage: &Stage) -> String {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", stage.process.id()))
+            .expect("a process");
+        let line = |name: &str| {
+            status
+                .lines()
+                .find(|line| line.starts_with(name))
+                .expect("a line")
+                .to_owned()
+        };
+        if line("State:").contains("sleeping") {
+            return line("voluntary_ctxt_switches");
+        }
+        assert!(Instant::now() < deadline, "it never sleeps");
+        std::thread::yield_now();
+    }
 }
