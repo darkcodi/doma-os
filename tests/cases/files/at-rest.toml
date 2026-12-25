@@ -9,10 +9,11 @@ do = "run"
 command = ["files"]
 wait-ready = true
 
+# Where the window is and what it shows is written down a few seconds after it opened. That is not rest yet.
 [[step]]
 do = "settle"
-quiet-ms = 1000
-timeout-ms = 20000
+quiet-ms = 10000
+timeout-ms = 30000
 
 [[expect]]
 do = "stats"
