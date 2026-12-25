@@ -530,7 +530,12 @@ impl Model {
             Act::Open { app, files } => Effect::Open {
                 app,
                 files,
-                name: row.name,
+                // What would be missing is the app that shows it.
+                name: match row.kind {
+                    Kind::Setting => "Settings".into(),
+                    Kind::Offer => "Software".into(),
+                    _ => row.name,
+                },
             },
             Act::Show(window) => Effect::ShowWindow(window),
             Act::Run(window, command) => Effect::RunCommand { window, command },

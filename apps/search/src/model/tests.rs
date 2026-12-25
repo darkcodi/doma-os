@@ -79,7 +79,7 @@ fn every_kind_of_thing_opens_in_its_own_way() {
             opened(
                 "settings",
                 &["doma:settings/displays/night-light"],
-                "Night light",
+                "Settings",
             ),
         ),
         (
@@ -95,7 +95,7 @@ fn every_kind_of_thing_opens_in_its_own_way() {
         (
             "inksc",
             "Inkscape | not installed | In Software",
-            opened("software", &["doma:software/inkscape"], "Inkscape"),
+            opened("software", &["doma:software/inkscape"], "Software"),
         ),
         ("hist", "History | App", opened("history", &[], "History")),
     ] {
@@ -279,11 +279,7 @@ fn the_arrows_go_around() {
     desktop.press("Return");
     assert_eq!(
         desktop.done,
-        [opened(
-            "settings",
-            &["doma:settings/bluetooth"],
-            "Bluetooth"
-        )]
+        [opened("settings", &["doma:settings/bluetooth"], "Settings")]
     );
 }
 
