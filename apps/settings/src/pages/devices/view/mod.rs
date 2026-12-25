@@ -7,6 +7,7 @@ pub(super) mod wifi;
 use doma_toolkit::{Kit, Part, View, ViewCx, button, buttons, column, paragraph, row};
 
 use super::Button;
+use crate::view::parts::without_bar;
 
 /// Buttons in the lower right corner.
 fn foot(own: Vec<Button>) -> View {
@@ -33,14 +34,9 @@ fn instead(id: &str, words: String, again: Option<&str>, cx: &ViewCx) -> View {
 
 /// Leaves the scroll bar out while all rows surely fit, as in the design. The real room is only known once the list has been
 /// laid out, so `room` is what it has at least.
-fn bar_if_needed(mut list: View, rows: usize, row: f32, room: f32, cx: &ViewCx) -> View {
+fn bar_if_needed(list: View, rows: usize, row: f32, room: f32, cx: &ViewCx) -> View {
     let border = 2.0 * cx.look().size.window.border;
-    if rows as f32 * row + border <= room
-        && let Some(scroll) = &mut list.scroll
-    {
-        scroll.down = false;
-    }
-    list
+    list.when(rows as f32 * row + border <= room, without_bar)
 }
 
 /// The distance between the parts of a group box.
