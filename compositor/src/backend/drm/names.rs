@@ -107,15 +107,13 @@ fn short(make: &str) -> String {
     rest.into()
 }
 
-/// Two displays of one kind without serial numbers would share a place. From the second one on, the connector is part of the
-/// name.
-pub fn tell_apart(names: &mut [(String, String)]) {
-    for index in 1..names.len() {
-        let (before, rest) = names.split_at_mut(index);
-        let (name, label) = &mut rest[0];
-        if before.iter().any(|(other, _)| other == name) {
-            *name = format!("{name} ({label})");
-        }
+/// The name of a display that is new. Two of one kind without serial numbers would share a place, so the connector is part of
+/// the second one's name.
+pub fn tell_apart(name: &str, label: &str, taken: &[String]) -> String {
+    if taken.iter().any(|other| other == name) {
+        format!("{name} ({label})")
+    } else {
+        name.into()
     }
 }
 
@@ -157,12 +155,10 @@ mod tests {
 
     #[test]
     fn twins_are_told_apart_by_their_connectors() {
-        let mut names = ["DP-1", "DP-2", "HDMI-A-1"].map(|label| ("Same".into(), label.into()));
-        names[2].0 = "Other".into();
-        tell_apart(&mut names);
-        assert_eq!(
-            names.map(|(name, _)| name),
-            ["Same", "Same (DP-2)", "Other"]
-        );
+        let mut taken = Vec::new();
+        for (name, label) in [("Same", "DP-1"), ("Same", "DP-2"), ("Other", "DP-3")] {
+            taken.push(tell_apart(name, label, &taken));
+        }
+        assert_eq!(taken, ["Same", "Same (DP-2)", "Other"]);
     }
 }

@@ -265,12 +265,14 @@ impl<W: Way> Card<W> {
                     .use_mode(mode, renderer, &elements)
                     .map_err(|error| BackendError::Draw(error.to_string()))?;
                 configure(output, &placed.display);
+                // Before it can fail, because the display is in this mode from here on, and has to be taken out of it.
+                lit.placed = placed;
                 // Now, and not with the next picture, so that a layout that doesn't work can be taken back.
                 commit::<W>(&mut lit.surface, renderer)?;
             } else {
                 configure(output, &placed.display);
+                lit.placed = placed;
             }
-            lit.placed = placed;
             return Ok(());
         }
 

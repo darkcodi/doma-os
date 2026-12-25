@@ -45,7 +45,7 @@ use smithay::{
             Event as SessionEvent, Session,
             libseat::{LibSeatSession, LibSeatSessionNotifier},
         },
-        udev::{UdevBackend, UdevEvent, primary_gpu},
+        udev::{self, UdevBackend, UdevEvent, primary_gpu},
     },
     input::{keyboard::LedState, tablet::TabletDescriptor},
     output::Output,
@@ -84,6 +84,8 @@ use crate::{
 
 /// How long to wait until this session is the one in front. The greeter leaves in this time.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// How long to wait for the driver of a graphics card.
+const DRIVER_PATIENCE: Duration = Duration::from_secs(3);
 
 /// All displays of this computer.
 struct Drm<W: Way> {
@@ -131,8 +133,14 @@ pub(super) fn start(
     })?;
     wait_for_session(&session, &mut notifier)?;
     let seat = session.seat();
-    let udev = UdevBackend::new(&seat)
-        .map_err(|error| failed(format!("The graphics cards can't be found: {error}")))?;
+    let find = || {
+        UdevBackend::new(&seat)
+            .map_err(|error| failed(format!("The graphics cards can't be found: {error}")))
+    };
+    let mut udev = find()?;
+    if wait_for_driver(&mut udev) {
+        udev = find()?;
+    }
 
     let mut paths: Vec<_> = udev
         .device_list()
@@ -185,6 +193,41 @@ pub(super) fn start(
             Drm::<Cpu>::start(state, session, notifier, udev, engine, opened)
         }
     }
+}
+
+/// Right after the start of the computer, there may be only the picture that the firmware left behind. The real driver comes a
+/// moment later and takes it away. Returns whether something has changed.
+fn wait_for_driver(udev: &mut UdevBackend) -> bool {
+    const LEFTOVER: [&str; 4] = [
+        "simple-framebuffer",
+        "simpledrm",
+        "efi-framebuffer",
+        "vesa-framebuffer",
+    ];
+    let leftover = |device: u64| {
+        udev::driver(device)
+            .ok()
+            .flatten()
+            .is_some_and(|driver| LEFTOVER.iter().any(|name| driver == *name))
+    };
+    if !udev.device_list().all(|(device, _)| leftover(device)) {
+        return false;
+    }
+    let deadline = Instant::now() + DRIVER_PATIENCE;
+    let Ok(mut waiting) = EventLoop::<bool>::try_new() else {
+        return false;
+    };
+    let watched = waiting.handle().insert_source(udev, |event, _, there| {
+        *there |= matches!(event, UdevEvent::Added { .. });
+    });
+    let mut there = false;
+    while watched.is_ok() && !there {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || waiting.dispatch(Some(left), &mut there).is_err() {
+            break;
+        }
+    }
+    there
 }
 
 /// The login service may still be on its way out.
@@ -316,15 +359,19 @@ impl<W: Way> Drm<W> {
             paused: false,
             warmth: None,
         };
+        let mut last_error = None;
         for card in &opened {
             if let Err(error) = drm.add(state, card) {
                 tracing::error!("{error}");
-                if drm.cards.is_empty() && opened.len() == 1 {
-                    return Err(BackendError::Start(error.to_string()));
-                }
+                last_error = Some(error);
             }
         }
         drop(opened);
+        if drm.cards.is_empty()
+            && let Some(error) = last_error
+        {
+            return Err(BackendError::Start(error.to_string()));
+        }
 
         let handle = state.loop_handle.clone();
         handle
@@ -391,16 +438,16 @@ impl<W: Way> Drm<W> {
         for card in &mut self.cards {
             gone.extend(card.scan());
         }
-        let mut names: Vec<_> = self
+        // One that is on keeps its name until it is unplugged.
+        let mut taken: Vec<String> = self
             .heads()
-            .map(|(_, _, head)| (head.identity.name.clone(), head.label.clone()))
+            .filter(|(_, _, head)| head.output.is_some())
+            .map(|(_, _, head)| head.plugged.name.clone())
             .collect();
-        names::tell_apart(&mut names);
-        let heads = self.cards.iter_mut().flat_map(|card| &mut card.heads);
-        for (head, (name, _)) in heads.zip(names) {
-            // One that is on keeps its name until it is unplugged.
+        for head in self.cards.iter_mut().flat_map(|card| &mut card.heads) {
             if head.output.is_none() {
-                head.plugged.name = name;
+                head.plugged.name = names::tell_apart(&head.identity.name, &head.label, &taken);
+                taken.push(head.plugged.name.clone());
             }
         }
         for output in gone {
@@ -608,9 +655,9 @@ impl<W: Way> Drm<W> {
     fn changed(&mut self, state: &mut State, event: UdevEvent) {
         match event {
             UdevEvent::Added { path, .. } => {
-                let renderer = match self.cards.iter().any(|card| card.render.is_some()) {
-                    true => Renderer::Auto,
-                    false => Renderer::Pixman,
+                let renderer = match W::gpu(&mut self.engine) {
+                    Some(_) => Renderer::Auto,
+                    None => Renderer::Pixman,
                 };
                 let added = open(&mut self.session, &path, renderer)
                     .and_then(|opened| self.add(state, &opened));
@@ -1032,8 +1079,7 @@ impl<W: Way> Backend for Drm<W> {
 
     fn stop(&mut self, _: &mut State) {
         self.libinput.suspend();
-        // Without giving up the displays first, they would go dark. This way the last picture stays until the next compositor
-        // or the console draws over it.
+        // Nobody has to turn the displays off one by one. Whoever comes next sets them up anyway.
         for card in &mut self.cards {
             card.manager.pause();
         }
