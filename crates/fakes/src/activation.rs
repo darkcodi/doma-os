@@ -2,8 +2,10 @@
 //! which version would be running.
 //!
 //! Its systems are folders below `fake-systems` in Doma's folder for state. Each has `doma/setup.json`, `snapshot.json` and
-//! `hardware.json`, as a real one does, and nothing else.
+//! `hardware.json`, as a real one does, and in `sw/share/applications` a stand-in for every app (see [`crate::app`]). The one
+//! that runs is `system` beside the home folder, which is what a virtual session takes for `/run/current-system`.
 
+use crate::app;
 use crate::calls::Calls;
 use crate::screen::Screen;
 use crate::wishes::{Fail, Wishes};
@@ -87,27 +89,42 @@ impl Activation {
             .ok()
             .and_then(|text| serde_json::from_slice::<Systems>(&text).ok())
             .filter(|systems| !systems.generations.is_empty());
-        let systems = known.unwrap_or_else(|| Systems {
-            // The computer was installed, so something is running. Nobody knows what it was made from.
-            generations: vec![Generation {
-                number: 1,
-                system: folder.join(format!("{}-nixos-system-installed", "0".repeat(32))),
-                snapshot: None,
-                time: screen.now(),
-            }],
-            current: 1,
-            booted: 1,
-            default: 1,
-            prepared: BTreeMap::new(),
-        });
+        let systems = match known {
+            Some(systems) => systems,
+            None => {
+                // The computer was installed, so something is running. Nobody knows what it was made from, but the apps of
+                // the profile are there.
+                let system = folder.join(format!("{}-nixos-system-installed", "0".repeat(32)));
+                app::install(&system, &app::of_profile(&screen))
+                    .map_err(|e| format!("{} can't be made: {e}.", system.display()))?;
+                Systems {
+                    generations: vec![Generation {
+                        number: 1,
+                        system,
+                        snapshot: None,
+                        time: screen.now(),
+                    }],
+                    current: 1,
+                    booted: 1,
+                    default: 1,
+                    prepared: BTreeMap::new(),
+                }
+            }
+        };
+        let shared = Shared {
+            calls: Calls::new("activation", &screen.state),
+            screen,
+            fail,
+            folder,
+            systems: Mutex::new(systems),
+        };
+        let current = shared.systems().current;
+        let system = shared.systems().find(current).map(|g| g.system.clone());
+        if let Some(system) = system {
+            shared.run_system(&system).map_err(|e| e.to_string())?;
+        }
         Ok(Activation {
-            shared: Arc::new(Shared {
-                calls: Calls::new("activation", &screen.state),
-                screen,
-                fail,
-                folder,
-                systems: Mutex::new(systems),
-            }),
+            shared: Arc::new(shared),
         })
     }
 }
@@ -200,7 +217,18 @@ impl Shared {
             fs::write(doma.join(name), fs::read(copy.folder.join(name))?)?;
         }
         let machine = machine.to_json().map_err(std::io::Error::other)?;
-        fs::write(doma.join("hardware.json"), machine)
+        fs::write(doma.join("hardware.json"), machine)?;
+        app::install(system, &copy.setup.software.apps)
+    }
+
+    /// Makes this the system that runs, in one step, as the real `/run/current-system` changes.
+    fn run_system(&self, system: &Path) -> Result<(), Error> {
+        let around = self.screen.home.parent().unwrap_or(&self.screen.home);
+        let (link, new) = (around.join("system"), around.join("system.new"));
+        let _ = fs::remove_file(&new);
+        std::os::unix::fs::symlink(system, &new)
+            .and_then(|()| fs::rename(&new, &link))
+            .map_err(|e| Error::Failed(format!("{} can't be changed: {e}.", link.display())))
     }
 
     /// Whether something in this setup only works after a restart, compared with what the computer was started with.
@@ -327,6 +355,9 @@ impl Shared {
             return Err(Error::Failed(
                 "The new version didn't start. Doma went back to the version before.".into(),
             ));
+        }
+        if when == When::Now {
+            self.run_system(system)?;
         }
         Ok(())
     }

@@ -6,6 +6,7 @@
 //! | `folders` | The folder helper, which is root and mounts |
 //! | `confirm` | The owner, who answers when a program from outside Doma wants a change |
 //! | `login` | greetd, which needs PAM and a display |
+//! | `app` | A third-party app that is installed in the version that runs |
 //! | `home` | Nothing. It fills a home folder for `tests/run-screen.sh` |
 //!
 //! The bus of a screen starts the first three, through the service files in `data/`. Everything else on a screen is the real
@@ -15,6 +16,7 @@
 //! (see [`wishes`]).
 
 mod activation;
+mod app;
 mod calls;
 mod confirm;
 mod folders;
@@ -59,6 +61,11 @@ enum Part {
         #[arg(last = true)]
         greeter: Vec<OsString>,
     },
+    /// An app that is installed on this screen: a window with its name
+    App {
+        /// As in the profile, such as blender
+        name: String,
+    },
     /// Makes HOME from a fixture, for tests/run-screen.sh
     Home {
         /// Such as tests/fixtures/temporary-home
@@ -85,6 +92,7 @@ fn run(part: Part) -> Result<ExitCode, String> {
             println!("{}", home::fill(&screen, fixture)?);
             return Ok(ExitCode::SUCCESS);
         }
+        Part::App { name } => return app::run(name),
         _ => {}
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -106,7 +114,7 @@ fn run(part: Part) -> Result<ExitCode, String> {
             }
             Part::Login { greeter } => return login::run(&screen, &greeter).await,
             // Done above, without a bus.
-            Part::Home { .. } => {}
+            Part::Home { .. } | Part::App { .. } => {}
         }
         Ok(ExitCode::SUCCESS)
     };

@@ -20,10 +20,13 @@ clap.workspace = true
 # The same checks and the same IDs as in the real one.
 doma-activation-helper = { path = "../../services/activation-helper" }
 doma-bus.workspace = true
+doma-look.workspace = true
 doma-profile.workspace = true
 # Only for fixtures.
 doma-screens.workspace = true
 doma-snapshot.workspace = true
+# For the windows of apps that nobody has installed.
+doma-toolkit.workspace = true
 jiff.workspace = true
 rustix.workspace = true
 serde.workspace = true

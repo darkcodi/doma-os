@@ -208,3 +208,35 @@ async fn another_kernel_needs_a_restart() {
     screen.wish("takes-ms = 1\nneeds-restart = true");
     assert!(prepare(&screen, &app).await.unwrap().needs_restart);
 }
+
+#[tokio::test]
+async fn an_app_is_there_as_long_as_a_version_with_it_runs() {
+    let screen = Screen::new().await;
+    screen.write(
+        "home/.config/doma/doma.toml",
+        "schema = 1\nname = \"Test\"\nbuild = \"1.0\"\n[software]\napps = [\"firefox\"]\n",
+    );
+    let apps = || {
+        let folder = screen.path("system/sw/share/applications");
+        let mut names: Vec<_> = fs::read_dir(folder)
+            .unwrap()
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    // What the profile says when the screen begins is installed already.
+    assert_eq!(screen.generations().await.len(), 1);
+    assert_eq!(apps(), ["firefox.desktop"]);
+
+    let snapshot = snapshot(&screen, "[software]\napps = [\"firefox\", \"blender\"]");
+    let prepared = prepare(&screen, &snapshot).await.unwrap();
+    assert_eq!(apps(), ["firefox.desktop"], "it only was built");
+    let proxy = screen.activation().await;
+    proxy.switch(&prepared.id, "next-boot").await.unwrap();
+    assert_eq!(apps(), ["firefox.desktop"], "it waits for a restart");
+    proxy.switch(&prepared.id, "now").await.unwrap();
+    assert_eq!(apps(), ["blender.desktop", "firefox.desktop"]);
+    proxy.go_to(1, "now").await.unwrap();
+    assert_eq!(apps(), ["firefox.desktop"]);
+}
