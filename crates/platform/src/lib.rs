@@ -9,6 +9,7 @@
 //! | [`network::Network`] | NetworkManager | [`network::FakeNetwork`] |
 //! | [`bluetooth::Bluetooth`] | BlueZ | [`bluetooth::FakeBluetooth`] |
 //! | [`login::Login`] | logind | [`login::FakeLogin`] |
+//! | [`backlight::Backlight`] | The kernel and logind | [`backlight::FakeBacklight`] |
 //!
 //! They all work alike:
 //!
@@ -24,6 +25,7 @@
 //! The real adapters need a tokio runtime with a [`zbus::Connection`] to the system bus. One connection is enough for all.
 //! An adapter stops when it is dropped.
 
+pub mod backlight;
 pub mod bluetooth;
 mod client;
 mod error;
