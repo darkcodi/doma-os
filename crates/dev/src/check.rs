@@ -478,6 +478,12 @@ impl Engine {
         };
         let plan = &prepared.plan;
 
+        // All cases use the same programs. After this, the next one would only try to build them again.
+        let nothing_builds = |result: &RunResult| {
+            let failure = result.cases.last().and_then(|last| last.failure.as_ref());
+            failure.is_some_and(|failure| failure.code == "build-failed")
+        };
+
         // 1. What failed last time. If it fails again, nobody wants to wait for the rest.
         if let Some((args, filter)) = plan.nextest_first() {
             step(stages.report, "Running what failed last time");
@@ -488,6 +494,9 @@ impl Engine {
             for case in plan.first.iter().filter(|name| !name.contains("::")) {
                 done.insert(case.clone());
                 stages.case(prepared, case, &state, result)?;
+                if nothing_builds(result) {
+                    break;
+                }
             }
         }
         let failed = |result: &RunResult| {
@@ -521,6 +530,9 @@ impl Engine {
             cases.sort_by_key(|case| Some(case.as_str()) != subject.case);
             for case in cases {
                 stages.case(prepared, case, &state, result)?;
+                if nothing_builds(result) {
+                    break;
+                }
             }
         }
         stages.log.flush().map_err(Error::writing(&log_path))?;

@@ -515,6 +515,23 @@ fn a_new_dependency_needs_a_new_lock_file() {
     assert!(result.passed, "{result:?}");
 }
 
+/// Each case would build the same programs again, only to fail in the same way.
+#[test]
+fn one_case_is_enough_to_see_that_nothing_builds() {
+    let project = Project::new();
+    let task = project.start("broken", None);
+    write(&task.worktree.join("tests/run-case.sh"), "exit 1\n");
+    write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
+    let second = "tests/cases/files/second.toml";
+    write(&task.worktree.join(second), "schema = 1\n");
+    let result = project.check(&task, &[second], &[]);
+    assert_eq!(result.cases.len(), 2, "{result:?}");
+    // Both go first now, and the first one says it all.
+    write(&task.worktree.join("tests/run-case.sh"), "exit 8\n");
+    let result = project.check(&task, &[second], &[]);
+    assert_eq!(result.cases.len(), 1, "{result:?}");
+}
+
 /// Cargo would take the line out, and a case that calls it can't change the source.
 #[test]
 fn a_line_too_many_in_the_lock_file_does_no_harm() {
