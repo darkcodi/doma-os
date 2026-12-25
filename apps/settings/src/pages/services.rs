@@ -49,7 +49,7 @@ const SERVICES: &[(&str, &str, &str, &str)] = &[
         "search-index",
         "services.search-index",
         "Index files for Search",
-        "Finds words inside your documents",
+        "Finds your files and folders by name",
     ),
 ];
 
