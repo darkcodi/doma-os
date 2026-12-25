@@ -1,6 +1,6 @@
 # Doma OS docs
 
-Doma OS is being built. These docs describe it in the present tense, also the parts that don't exist yet. The [roadmap](ROADMAP.md) says what comes when.
+Doma OS is being built. These docs describe it in the present tense, also the parts that don't work yet. [Status](STATUS.md) says what does.
 
 **The owner has approved [the design](../design/README.md).** People and coding agents alike build what it shows.
 
@@ -10,6 +10,7 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | --- | --- |
 | Know why Doma exists and who it is for | [Vision](VISION.md) |
 | See what its apps do, and how the look was chosen | [Design](DESIGN.md) |
+| Know what works today, and what is missing | [Status](STATUS.md) |
 | Know what gets built, and in what order | [Roadmap](ROADMAP.md) |
 | See what has been decided, and why | [Decisions](DECISIONS.md) |
 | Look up a word | [Glossary](GLOSSARY.md) |
