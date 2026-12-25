@@ -436,6 +436,38 @@ fn a_power_cut_at_every_step_of_clearing() {
 }
 
 #[test]
+fn a_full_disk_hides_no_folder() {
+    world("a_full_disk_hides_no_folder", |w| {
+        struct Full;
+        impl Steps for Full {
+            fn at(&self, step: Step) -> io::Result<()> {
+                match step {
+                    Step::Saving => Err(Errno::NOSPC),
+                    _ => Ok(()),
+                }
+            }
+        }
+        fill(w);
+        let expected = files(tree(&w.at("~/Sample")));
+        w.keep("~/Sample").unwrap();
+        w.power_cut();
+        w.start();
+        let problems = w.helper_with(Arc::new(Full)).boot();
+        assert!(
+            problems.iter().any(|e| e.message.contains("disk is full")),
+            "{problems:?}"
+        );
+        assert_eq!(files(tree(&w.at("~/Sample"))), expected);
+        // Its owner makes room, and the next start is an ordinary one.
+        fs::remove_file(w.at("~/Sample/Projects/film/scene 1")).unwrap();
+        let expected = files(tree(&w.at("~/Sample")));
+        w.reboot();
+        assert_eq!(files(tree(&w.at("~/Sample"))), expected);
+        w.assert_tidy();
+    });
+}
+
+#[test]
 fn a_refused_mount_loses_nothing() {
     world("a_refused_mount_loses_nothing", |w| {
         struct Refusing;

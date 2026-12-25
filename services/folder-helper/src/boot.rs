@@ -259,9 +259,13 @@ impl Helper {
                 "{path} had files in it before it was mounted. They are hidden until the next boot."
             );
         }
-        self.change_marker(&root, |marker| {
+        // The note only keeps what is under the mount out of **Cleared away**. With a full disk it can't be written, and a
+        // folder that looks empty would be much worse: its owner couldn't even make room.
+        if let Err(e) = self.change_marker(&root, |marker| {
             marker.add(&person.name, path);
-        })?;
+        }) {
+            tracing::warn!("{e}");
+        }
         self.mount(person, path, &place)
     }
 
