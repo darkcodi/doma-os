@@ -150,7 +150,15 @@ in
   programs.dconf.enable = true;
   # Voices to read texts out take 700 MB, and nothing in Doma speaks yet.
   services.speechd.enable = false;
-  fonts.enableDefaultPackages = true;
+  fonts = {
+    enableDefaultPackages = true;
+    packages = [
+      pkgs.noto-fonts-cjk-sans
+      pkgs.noto-fonts-color-emoji
+    ];
+    # One folder with all of them. Doma's own programs look there for letters that their fonts don't have.
+    fontDir.enable = true;
+  };
   # Older apps talk to an X server. This one is a client of Doma's compositor.
   environment.systemPackages = [ pkgs.xwayland-satellite ];
 

@@ -388,6 +388,21 @@ let
       ];
     };
 
+    # Doma's own programs look in this one folder for letters that their fonts don't have.
+    letters-of-every-language = {
+      expr = [
+        plain.fonts.fontDir.enable
+        (lib.subtractLists (map lib.getName plain.fonts.packages) [
+          "noto-fonts-cjk-sans"
+          "noto-fonts-color-emoji"
+        ])
+      ];
+      expected = [
+        true
+        [ ]
+      ];
+    };
+
     # Units that a switch must leave alone, because it would cut off work or take the ground from under a session.
     a-switch-interrupts-nothing = {
       expr = lib.filterAttrs (_: restarts: restarts) (
