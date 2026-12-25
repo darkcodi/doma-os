@@ -331,7 +331,17 @@ async fn starts(bench: &Bench<'_>, program: &Path) -> Result<(), String> {
     // Its unit ends it a little earlier than this.
     let output = tokio::time::timeout(MOMENT + Duration::from_secs(5), run.output());
     match output.await {
-        Ok(Ok(output)) => judge(output.status, &String::from_utf8_lossy(&output.stderr)),
+        Ok(Ok(output)) => {
+            let said = String::from_utf8_lossy(&output.stderr);
+            if said.contains("status=226/NAMESPACE") {
+                // This says something about the computer, and nothing about the app.
+                tracing::warn!(
+                    "{}: not tried, because systemd can't keep it apart",
+                    program.display()
+                );
+            }
+            judge(output.status, &said)
+        }
         // Nobody can say anything about an app that couldn't be tried.
         Ok(Err(error)) => {
             tracing::warn!("{}: {error}", program.display());

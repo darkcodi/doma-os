@@ -1037,3 +1037,63 @@ fn an_app_that_never_started_does_not_hold_up_the_others() {
     assert!(tried.is_ok());
     assert_eq!(found.trouble(), None);
 }
+
+/// Needs a service manager of its own, so it runs in a container:
+///
+/// ```sh
+/// DOMA_TEST_SYSTEMD=/usr/bin TMPDIR=/var/lib/doma-test updates-… --ignored
+/// ```
+///
+/// `TMPDIR` is neither in `/tmp` nor in `/var/tmp`, because a unit doesn't see those.
+#[test]
+#[ignore = "needs a systemd that isn't the owner's"]
+fn an_app_is_started_without_the_owners_files_session_and_network() {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    fs::write(home.join("diary"), "Dear diary").unwrap();
+    // Whatever it can reach that it shouldn't makes it crash, and the text of the trouble names it.
+    let nosy = format!(
+        r#"leak() {{ echo "x: error while loading shared libraries: $1" >&2; exit 1; }}
+[ "$1" = --version ] || leak 'no --version'
+cat '{home}/diary' 2>/dev/null && leak 'files'
+[ "$HOME" = /tmp ] && : >/tmp/own || leak 'no home of its own'
+: 2>/dev/null >'{home}/new' && [ -e '{home}/new' ] && leak 'home can be written'
+: 2>/dev/null >"${{0%/*}}/new" && leak 'the system can be written'
+[ -z "$WAYLAND_DISPLAY$DISPLAY$DBUS_SESSION_BUS_ADDRESS$SSH_AUTH_SOCK" ] || leak 'the session'
+[ -e "/run/user/$(id -u)/bus" ] && leak 'the bus'
+[ "$(grep -c : /proc/net/dev)" = 1 ] || leak 'the network'
+[ -e /dev/fuse ] && leak 'devices'
+exit 0"#,
+        home = home.display()
+    );
+    let (found, tried) = Workshop::new([&nosy, "exit 3"], ["exit 0"; 2]).try_out();
+    assert_eq!(found.trouble(), None);
+    assert!(tried.is_ok(), "{tried:?}");
+    assert!(!home.join("new").exists());
+
+    let (found, _) = Workshop::new(["kill -SEGV $$", "exit 0"], ["exit 0"; 2]).try_out();
+    assert_eq!(
+        found.trouble(),
+        Some("The new Firefox doesn't start: it crashes at once.")
+    );
+    let misses =
+        "echo 'x: error while loading shared libraries: libx.so: cannot open' >&2; exit 127";
+    let (found, _) = Workshop::new(["exit 0", misses], ["exit 0"; 2]).try_out();
+    let trouble = found.trouble().unwrap();
+    assert!(
+        trouble.starts_with("The new Neovim doesn't start: x: error"),
+        "{trouble}"
+    );
+    // One that just runs is ended after its moment, with everything it has started.
+    let runs = "sleep 4711 & exec sleep 4711";
+    let (found, tried) = Workshop::new([runs, "exit 0"], ["exit 0"; 2]).try_out();
+    assert!(tried.is_ok(), "{:?}", found.trouble());
+    let left: Vec<PathBuf> = fs::read_dir("/proc")
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|process| {
+            let line = fs::read(process.join("cmdline")).unwrap_or_default();
+            line.starts_with(b"sleep\x004711")
+        })
+        .collect();
+    assert_eq!(left, Vec::<PathBuf>::new());
+}
