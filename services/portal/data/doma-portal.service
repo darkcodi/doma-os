@@ -1,0 +1,10 @@
+# What the unit needs. Doma's NixOS modules write the real one, with full paths. It is a unit of the user.
+[Unit]
+Description=Files, screenshots and screen sharing for apps
+PartOf=doma-session.target
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.doma
+ExecStart=doma-portal
+Slice=session.slice

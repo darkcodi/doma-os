@@ -1,0 +1,970 @@
+//! The portal on a bus of its own, with Doma's compositor in memory and a PipeWire of its own. The owner is played by the
+//! test.
+
+#[path = "../../../compositor/tests/common/app.rs"]
+#[allow(dead_code)]
+mod app;
+
+use std::{
+    collections::{HashMap, VecDeque},
+    future::Future,
+    io::{BufRead, BufReader},
+    os::fd::AsFd,
+    path::{Path, PathBuf},
+    pin::Pin,
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex, mpsc},
+    time::{Duration, Instant},
+};
+
+use app::App;
+use doma_compositor::{
+    options::{Listen, Mode, Options, parse_display},
+    run::{Compositor, Remote},
+    state::State,
+};
+use doma_portal::{
+    cast::Places,
+    dialogs::{Answer, Pattern, Purpose, Request},
+    screen::Screen,
+    service::{FRONTEND, NAME, Owner, PATH, Portal, Reply},
+};
+use futures_util::StreamExt;
+use tokio::sync::Notify;
+use zbus::{Connection, ObjectPath, OwnedVariant, Variant};
+
+/// Nothing here takes this long, except on a computer that is busy with something else.
+pub const PATIENCE: Duration = Duration::from_secs(30);
+
+const RED: [u8; 4] = [200, 30, 30, 255];
+const GREEN: [u8; 4] = [30, 160, 60, 255];
+
+/// Waits until a descriptor has something to read. Returns false once the time is up.
+pub fn readable(descriptor: impl AsFd, until: Instant) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        let timeout = Timespec::try_from(left).unwrap();
+        let mut fds = [PollFd::new(&descriptor, PollFlags::IN)];
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(0) => return false,
+            Ok(_) => return true,
+            Err(rustix::io::Errno::INTR) => {}
+            Err(error) => panic!("can't wait: {error}"),
+        }
+    }
+}
+
+async fn in_time<T>(work: impl Future<Output = T>) -> T {
+    tokio::time::timeout(PATIENCE, work)
+        .await
+        .expect("it takes too long")
+}
+
+/// Answers for the owner, in this order, and remembers the questions. Without an answer it stays open.
+#[derive(Clone, Default)]
+struct Script {
+    answers: Arc<Mutex<VecDeque<Result<Answer, String>>>>,
+    asked: Arc<Mutex<Vec<Request>>>,
+    /// Somebody was asked.
+    came: Arc<Notify>,
+    /// A question was taken back.
+    dropped: Arc<Notify>,
+}
+
+impl Script {
+    fn says(&self, answer: Answer) {
+        self.answers.lock().unwrap().push_back(Ok(answer));
+    }
+
+    fn questions(&self) -> Vec<Request> {
+        std::mem::take(&mut *self.asked.lock().unwrap())
+    }
+}
+
+struct TakenBack(Arc<Notify>);
+
+impl Drop for TakenBack {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
+}
+
+impl Owner for Script {
+    fn ask<'a>(
+        &'a self,
+        request: &'a Request,
+    ) -> Pin<Box<dyn Future<Output = Result<Answer, String>> + Send + 'a>> {
+        self.asked.lock().unwrap().push(request.clone());
+        self.came.notify_one();
+        let answer = self.answers.lock().unwrap().pop_front();
+        Box::pin(async move {
+            match answer {
+                Some(answer) => answer,
+                None => {
+                    let _open = TakenBack(self.dropped.clone());
+                    std::future::pending().await
+                }
+            }
+        })
+    }
+}
+
+/// Everything a session has, in a temporary folder.
+struct Desk {
+    folder: tempfile::TempDir,
+    desktop: Remote,
+    thread: Option<std::thread::JoinHandle<()>>,
+    children: Vec<Child>,
+    address: String,
+    owner: Script,
+    portal: Portal,
+    _served: Connection,
+    /// Plays xdg-desktop-portal.
+    frontend: Connection,
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        for child in &mut self.children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let _ = self.desktop.send(State::stop);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+async fn connect(address: &str) -> Connection {
+    zbus::connection::Builder::address(address)
+        .build()
+        .await
+        .unwrap()
+}
+
+fn compositor(folder: &Path, displays: &[&str]) -> (Remote, std::thread::JoinHandle<()>) {
+    let options = Options {
+        mode: Mode::Headless,
+        displays: displays
+            .iter()
+            .map(|text| parse_display(text).unwrap())
+            .collect(),
+        wayland: Listen::At(folder.join("wayland-app")),
+        shell: Listen::At(folder.join("wayland-shell")),
+        ..Options::default()
+    };
+    let (ready, started) = mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        let compositor = Compositor::new(options).expect("the compositor starts");
+        ready.send(compositor.remote().unwrap()).unwrap();
+        compositor.run().unwrap();
+    });
+    (started.recv_timeout(PATIENCE).unwrap(), thread)
+}
+
+impl Desk {
+    async fn new(displays: &[&str]) -> Desk {
+        let desk = Desk::without_frontend(displays).await;
+        desk.frontend.request_name(FRONTEND).await.unwrap();
+        desk
+    }
+
+    async fn without_frontend(displays: &[&str]) -> Desk {
+        let folder = tempfile::tempdir().unwrap();
+        let (desktop, thread) = compositor(folder.path(), displays);
+        // Without a folder for services. With the usual ones, the bus would start the document portal and others for the
+        // person who sits at this computer.
+        let config = folder.path().join("bus.conf");
+        let text = format!(
+            "<busconfig><type>session</type><listen>unix:path={}/bus</listen><policy context=\"default\">\
+             <allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/>\
+             <allow own=\"*\"/></policy></busconfig>",
+            folder.path().display()
+        );
+        std::fs::write(&config, text).unwrap();
+        let mut bus = Command::new("dbus-daemon")
+            .env_clear()
+            .env("HOME", folder.path())
+            .env("XDG_RUNTIME_DIR", folder.path())
+            .args(["--nofork", "--print-address=1"])
+            .arg(format!("--config-file={}", config.display()))
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("dbus-daemon has to be installed");
+        let mut address = String::new();
+        BufReader::new(bus.stdout.take().unwrap())
+            .read_line(&mut address)
+            .unwrap();
+        let address = address.trim().to_owned();
+        let owner = Script::default();
+        let places = Places {
+            desktop: Some(folder.path().join("wayland-shell")),
+            pipewire: Some(folder.path().join("pipewire-0")),
+            pictures: Some(folder.path().join("pictures")),
+        };
+        let portal = Portal::new(owner.clone(), places);
+        let served = connect(&address).await;
+        portal.serve(&served).await.unwrap();
+        Desk {
+            desktop,
+            thread: Some(thread),
+            children: vec![bus],
+            owner,
+            portal,
+            _served: served,
+            frontend: connect(&address).await,
+            address,
+            folder,
+        }
+    }
+
+    fn app(&self) -> App {
+        App::connect(&self.folder.path().join("wayland-app"))
+    }
+
+    fn put(&self, title: &str, x: i32, y: i32) {
+        let title = title.to_owned();
+        self.desktop
+            .call(move |state| {
+                let wm = &mut state.windows.wm;
+                let id = wm.windows().find(|info| *info.title == *title).unwrap().id;
+                wm.move_to(id, doma_compositor::wm::Point::new(x, y));
+                state.windows_changed();
+            })
+            .unwrap();
+    }
+
+    async fn call<B>(&self, interface: &str, method: &str, body: &B) -> zbus::Result<Reply>
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+    {
+        let interface = format!("org.freedesktop.impl.portal.{interface}");
+        let reply =
+            self.frontend
+                .call_method(Some(NAME), PATH, Some(interface.as_str()), method, body);
+        in_time(reply).await?.body().deserialize()
+    }
+}
+
+type Given<'a> = HashMap<&'a str, Variant<'a>>;
+
+fn path(name: &str) -> ObjectPath<'static> {
+    ObjectPath::try_from(format!("/org/freedesktop/portal/desktop/{name}")).unwrap()
+}
+
+fn read<T: TryFrom<OwnedVariant>>(reply: &Reply, key: &str) -> T {
+    let value = reply.1.get(key).unwrap_or_else(|| panic!("no {key}"));
+    T::try_from(value.try_clone().unwrap())
+        .unwrap_or_else(|_| panic!("{key} is of another kind: {value:?}"))
+}
+
+#[tokio::test]
+async fn the_desktop_is_light() {
+    let desk = Desk::new(&["300x200"]).await;
+    let settings = "org.freedesktop.impl.portal.Settings";
+    let read = desk
+        .frontend
+        .call_method(
+            Some(NAME),
+            PATH,
+            Some(settings),
+            "Read",
+            &("org.freedesktop.appearance", "color-scheme"),
+        )
+        .await
+        .unwrap();
+    let scheme: OwnedVariant = read.body().deserialize().unwrap();
+    assert_eq!(u32::try_from(scheme).unwrap(), 2);
+    let all = desk
+        .frontend
+        .call_method(
+            Some(NAME),
+            PATH,
+            Some(settings),
+            "ReadAll",
+            &(vec!["org.freedesktop.*"],),
+        )
+        .await
+        .unwrap();
+    let all: HashMap<String, HashMap<String, OwnedVariant>> = all.body().deserialize().unwrap();
+    assert!(all["org.freedesktop.appearance"].contains_key("color-scheme"));
+}
+
+#[tokio::test]
+async fn a_file_that_the_owner_picks_reaches_the_app() {
+    let desk = Desk::new(&["300x200"]).await;
+    desk.owner.says(Answer::Files {
+        files: vec!["/home/ana/a b.png".into()],
+        filter: Some(1),
+        choices: vec![("encoding".into(), "utf8".into())],
+    });
+    let filters = vec![
+        ("All", vec![(0_u32, "*")]),
+        ("Pictures", vec![(1_u32, "image/png")]),
+    ];
+    let options: Given = HashMap::from([
+        ("accept_label", Variant::from("_Import")),
+        ("multiple", Variant::from(true)),
+        ("filters", Variant::from(filters)),
+        ("current_folder", Variant::from(b"/home/ana\0".to_vec())),
+        (
+            "choices",
+            Variant::from(vec![(
+                "encoding",
+                "Encoding",
+                vec![("utf8", "UTF-8")],
+                "utf8",
+            )]),
+        ),
+    ]);
+    let body = (
+        path("request/1"),
+        "org.example.Editor",
+        "",
+        "Import a picture",
+        options,
+    );
+    let reply = desk.call("FileChooser", "OpenFile", &body).await.unwrap();
+    assert_eq!(reply.0, 0);
+    assert_eq!(
+        read::<Vec<String>>(&reply, "uris"),
+        ["file:///home/ana/a%20b.png"]
+    );
+    let filter: (String, Vec<(u32, String)>) = read(&reply, "current_filter");
+    assert_eq!(filter, ("Pictures".into(), vec![(1, "image/png".into())]));
+
+    let asked = desk.owner.questions();
+    let [Request::Files(asked)] = asked.as_slice() else {
+        panic!("another question: {asked:?}");
+    };
+    assert_eq!(asked.asking.id, "org.example.Editor");
+    assert_eq!(asked.title, "Import a picture");
+    assert_eq!(asked.folder, Some("/home/ana".into()));
+    assert_eq!(
+        asked.purpose,
+        Purpose::Open {
+            multiple: true,
+            folders: false
+        }
+    );
+    assert_eq!(
+        asked.filters[1].patterns,
+        [Pattern::Mime("image/png".into())]
+    );
+    assert_eq!(asked.choices[0].value, "utf8");
+
+    desk.owner.says(Answer::No);
+    let options: Given = HashMap::from([("current_name", Variant::from("shot.png"))]);
+    let body = (path("request/2"), "org.example.Editor", "", "Save", options);
+    let reply = desk.call("FileChooser", "SaveFile", &body).await.unwrap();
+    assert_eq!(reply.0, 1);
+}
+
+#[tokio::test]
+async fn only_xdg_desktop_portal_may_ask() {
+    let desk = Desk::new(&["300x200"]).await;
+    let stranger = connect(&desk.address).await;
+    let options: Given = HashMap::from([("permission_store_checked", Variant::from(true))]);
+    let refused = stranger
+        .call_method(
+            Some(NAME),
+            PATH,
+            Some("org.freedesktop.impl.portal.Screenshot"),
+            "Screenshot",
+            &(path("request/1"), "org.example.Editor", "", options),
+        )
+        .await;
+    let error = refused.unwrap_err().to_string();
+    assert!(error.contains("AccessDenied"), "{error}");
+    assert!(desk.owner.questions().is_empty());
+}
+
+#[tokio::test]
+async fn an_app_can_take_its_question_back() {
+    let desk = Desk::new(&["300x200"]).await;
+    let options: Given = HashMap::from([("grant_label", Variant::from("Allow"))]);
+    let body = (
+        path("request/9"),
+        "org.example.Call",
+        "",
+        "Use the camera?",
+        "It wants to see you.",
+        "",
+        options,
+    );
+    let question = desk.call("Access", "AccessDialog", &body);
+    let close = async {
+        in_time(desk.owner.came.notified()).await;
+        let request = "org.freedesktop.impl.portal.Request";
+        desk.frontend
+            .call_method(Some(NAME), path("request/9"), Some(request), "Close", &())
+            .await
+            .unwrap();
+    };
+    let (reply, ()) = tokio::join!(question, close);
+    assert_eq!(reply.unwrap().0, 2);
+    in_time(desk.owner.dropped.notified()).await;
+    // The object is gone together with the question.
+    let again = desk
+        .frontend
+        .call_method(
+            Some(NAME),
+            path("request/9"),
+            Some("org.freedesktop.impl.portal.Request"),
+            "Close",
+            &(),
+        )
+        .await;
+    assert!(again.is_err());
+}
+
+#[test]
+fn everything_that_can_be_shared_is_listed() {
+    let folder = tempfile::tempdir().unwrap();
+    let (desktop, thread) = compositor(folder.path(), &["300x200", "400x200*2"]);
+    let mut app = App::connect(&folder.path().join("wayland-app"));
+    app.window("Notes", (100, 60), RED);
+    let mut screen = Screen::connect_to(&folder.path().join("wayland-shell")).unwrap();
+    let sources = screen.sources().unwrap();
+    let names: Vec<(&str, &str)> = sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.detail.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("HEADLESS-1", "300 × 200"),
+            ("HEADLESS-2", "200 × 100"),
+            ("Notes", "Notes")
+        ]
+    );
+    let window = sources[2].id.clone();
+    assert_eq!(screen.share(&window, false).unwrap(), (100, 60));
+    let (size, pixels) = screen.picture().unwrap();
+    assert_eq!(size, (100, 60));
+    assert!(pixels.as_chunks::<4>().0.iter().all(|pixel| *pixel == RED));
+
+    assert!(!screen.changed());
+    app.close("Notes");
+    assert_eq!(screen.sources().unwrap().len(), 2);
+    assert!(screen.changed());
+    let error = screen.share(&window, false).unwrap_err().to_string();
+    assert!(error.contains("isn't there any more"), "{error}");
+    assert!(Screen::connect_to(&folder.path().join("nobody")).is_err());
+    // Apps don't get it.
+    let app = Screen::connect_to(&folder.path().join("wayland-app"));
+    assert!(app.unwrap_err().to_string().contains("can't share"));
+    desktop.send(State::stop).unwrap();
+    thread.join().unwrap();
+}
+
+#[tokio::test]
+async fn a_screenshot_shows_the_whole_desktop() {
+    let desk = Desk::new(&["300x200", "200x100"]).await;
+    let mut app = desk.app();
+    app.window("One", (100, 60), RED);
+    desk.put("One", 10, 20);
+    let shoot = |options: Given<'static>| {
+        let body = (path("request/1"), "org.example.Editor", "", options);
+        let desk = &desk;
+        async move { desk.call("Screenshot", "Screenshot", &body).await.unwrap() }
+    };
+    // Nobody has asked the owner yet.
+    desk.owner.says(Answer::No);
+    assert_eq!(shoot(HashMap::new()).await.0, 1);
+    assert!(matches!(
+        desk.owner.questions().as_slice(),
+        [Request::Access(_)]
+    ));
+
+    let checked = || HashMap::from([("permission_store_checked", Variant::from(true))]);
+    let reply = shoot(checked()).await;
+    assert_eq!(reply.0, 0);
+    assert!(desk.owner.questions().is_empty());
+    let uri: String = read(&reply, "uri");
+    let file = PathBuf::from(uri.strip_prefix("file://").unwrap());
+    let picture = image::open(&file).unwrap().to_rgba8();
+    assert_eq!(picture.dimensions(), (500, 200));
+    assert_eq!(picture.get_pixel(15, 25).0, RED);
+    assert_eq!(picture.get_pixel(5, 5).0, [0, 0, 0, 255]);
+
+    // One window, which the owner picks.
+    let window = Screen::connect_to(&desk.folder.path().join("wayland-shell"))
+        .unwrap()
+        .sources()
+        .unwrap()
+        .pop()
+        .unwrap();
+    desk.owner.says(Answer::Shared {
+        sources: vec![window.id],
+        remember: false,
+    });
+    let reply = shoot(HashMap::from([("target", Variant::from(2_u32))])).await;
+    let uri: String = read(&reply, "uri");
+    let file = PathBuf::from(uri.strip_prefix("file://").unwrap());
+    let picture = image::open(&file).unwrap().to_rgba8();
+    assert_eq!(picture.dimensions(), (100, 60));
+    assert!(picture.pixels().all(|pixel| pixel.0 == RED));
+}
+
+/// A PipeWire that knows no device and nobody else.
+fn start_pipewire(desk: &mut Desk) {
+    let file = desk.folder.path().join("pipewire.conf");
+    let modules = [
+        "protocol-native",
+        "metadata",
+        "spa-node-factory",
+        "client-node",
+        "access",
+        "adapter",
+        "link-factory",
+    ]
+    .map(|module| format!("{{ name = libpipewire-module-{module} }}"))
+    .join("\n");
+    let text = format!(
+        "context.properties = {{ core.daemon = true core.name = pipewire-0 support.dbus = false }}\n\
+         context.spa-libs = {{ support.* = support/libspa-support }}\n\
+         context.modules = [ {modules} ]\n"
+    );
+    std::fs::write(&file, text).unwrap();
+    let child = Command::new("pipewire")
+        .arg("-c")
+        .arg(&file)
+        .env_clear()
+        .env("PATH", "/usr/bin")
+        .env("HOME", desk.folder.path())
+        .env("XDG_RUNTIME_DIR", desk.folder.path())
+        .env("DBUS_SESSION_BUS_ADDRESS", "disabled:")
+        .env(
+            "PIPEWIRE_DEBUG",
+            std::env::var("PIPEWIRE_DEBUG").unwrap_or("0".into()),
+        )
+        .spawn()
+        .expect("pipewire has to be installed");
+    desk.children.push(child);
+    let socket = desk.folder.path().join("pipewire-0");
+    let deadline = Instant::now() + PATIENCE;
+    while std::os::unix::net::UnixStream::connect(&socket).is_err() {
+        assert!(Instant::now() < deadline, "pipewire doesn't start");
+        std::thread::park_timeout(Duration::from_millis(5));
+    }
+}
+
+/// An app that watches a stream. It reports the size and the color at 5, 5 of every picture.
+struct Watcher {
+    pictures: mpsc::Receiver<((u32, u32), [u8; 4])>,
+    stop: pipewire::channel::Sender<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Watcher {
+    fn new(desk: &Desk, node: u32) -> Watcher {
+        let remote = desk.folder.path().join("pipewire-0").display().to_string();
+        let (send, pictures) = mpsc::channel();
+        let (stop, stopped) = pipewire::channel::channel();
+        let thread = std::thread::spawn(move || watch(&remote, node, send, stopped));
+        Watcher {
+            pictures,
+            stop,
+            thread: Some(thread),
+        }
+    }
+
+    fn until(&self, wanted: impl Fn(&((u32, u32), [u8; 4])) -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let picture = self.pictures.recv_timeout(left).expect("no picture came");
+            if wanted(&picture) {
+                return;
+            }
+        }
+    }
+}
+
+fn watch(
+    remote: &str,
+    node: u32,
+    send: mpsc::Sender<((u32, u32), [u8; 4])>,
+    stopped: pipewire::channel::Receiver<()>,
+) {
+    use pipewire::{
+        context::ContextRc,
+        main_loop::MainLoopRc,
+        properties::properties,
+        spa::{
+            param::{
+                ParamType,
+                format::{FormatProperties, MediaSubtype, MediaType},
+                video::{VideoFormat, VideoInfoRaw},
+            },
+            pod::{Pod, Value, object, property, serialize::PodSerializer},
+            utils::{Direction, SpaTypes},
+        },
+        stream::{StreamBox, StreamFlags, StreamState},
+    };
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
+
+    let main = MainLoopRc::new(None).unwrap();
+    let context = ContextRc::new(&main, None).unwrap();
+    let core = context
+        .connect_rc(Some(properties! { "remote.name" => remote }))
+        .unwrap();
+    let _stop = stopped.attach(main.loop_(), {
+        let main = main.clone();
+        move |()| main.quit()
+    });
+    // The two are put together by hand, because there is nobody else to do it. The watcher's own port is there one round trip
+    // after the watcher itself.
+    let watcher: Rc<Cell<Option<u32>>> = Rc::default();
+    let link: Rc<RefCell<Option<pipewire::link::Link>>> = Rc::default();
+    let _answers = core
+        .add_listener_local()
+        .error(|id, _, code, message| eprintln!("PipeWire refuses {id}: {message} ({code})"))
+        .done({
+            let (core, link, watcher) = (core.clone(), link.clone(), watcher.clone());
+            move |_, _| {
+                if let Some(watcher) = watcher.take() {
+                    let made = core.create_object::<pipewire::link::Link>(
+                        "link-factory",
+                        &properties! {
+                            "link.output.node" => node.to_string(),
+                            "link.input.node" => watcher.to_string(),
+                        },
+                    );
+                    *link.borrow_mut() = Some(made.unwrap());
+                }
+            }
+        })
+        .register();
+    let stream = StreamBox::new(&core, "watcher", properties! { "media.type" => "Video" }).unwrap();
+    let _events = stream
+        .add_local_listener_with_user_data((0_u32, 0_u32))
+        .state_changed({
+            let core = core.clone();
+            move |stream, _, _, now| {
+                if now == StreamState::Paused && link.borrow().is_none() {
+                    watcher.set(Some(stream.node_id()));
+                    core.sync(0).unwrap();
+                }
+            }
+        })
+        .param_changed(|_, size, id, param| {
+            let Some(param) = param.filter(|_| id == ParamType::Format.as_raw()) else {
+                return;
+            };
+            let mut info = VideoInfoRaw::new();
+            info.parse(param).unwrap();
+            *size = (info.size().width, info.size().height);
+        })
+        .process(move |stream, size| {
+            while let Some(mut buffer) = stream.dequeue_buffer() {
+                let data = &mut buffer.datas_mut()[0];
+                let (stride, bytes) = (data.chunk().stride() as usize, data.chunk().size());
+                if bytes == 0 {
+                    continue;
+                }
+                assert_eq!(bytes as usize, stride * size.1 as usize);
+                let start = 5 * stride + 5 * 4;
+                let memory = data.data().unwrap();
+                let pixel = <[u8; 4]>::try_from(&memory[start..start + 4]).unwrap();
+                let _ = send.send((*size, pixel));
+            }
+        })
+        .register()
+        .unwrap();
+    let format = object!(
+        SpaTypes::ObjectParamFormat,
+        ParamType::EnumFormat,
+        property!(FormatProperties::MediaType, Id, MediaType::Video),
+        property!(FormatProperties::MediaSubtype, Id, MediaSubtype::Raw),
+        property!(FormatProperties::VideoFormat, Id, VideoFormat::RGBA),
+    );
+    let bytes = PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &Value::Object(format));
+    let bytes = bytes.unwrap().0.into_inner();
+    stream
+        .connect(
+            Direction::Input,
+            None,
+            StreamFlags::MAP_BUFFERS,
+            &mut [Pod::from_bytes(&bytes).unwrap()],
+        )
+        .unwrap();
+    main.run();
+}
+
+impl Desk {
+    /// Up to the point where the owner is asked.
+    async fn session(&self, name: &str, options: Given<'_>) {
+        let nothing: Given = HashMap::new();
+        let body = (
+            path(&format!("request/{name}")),
+            path(name),
+            "org.example.Call",
+            nothing,
+        );
+        let reply = self
+            .call("ScreenCast", "CreateSession", &body)
+            .await
+            .unwrap();
+        assert_eq!(reply.0, 0);
+        let body = (
+            path(&format!("request/{name}")),
+            path(name),
+            "org.example.Call",
+            options,
+        );
+        let reply = self
+            .call("ScreenCast", "SelectSources", &body)
+            .await
+            .unwrap();
+        assert_eq!(reply.0, 0);
+    }
+
+    async fn start(&self, name: &str) -> Reply {
+        let nothing: Given = HashMap::new();
+        let request = path(&format!("request/{name}"));
+        let body = (request, path(name), "org.example.Call", "", nothing);
+        self.call("ScreenCast", "Start", &body).await.unwrap()
+    }
+}
+
+fn streams(reply: &Reply) -> Vec<(u32, HashMap<String, OwnedVariant>)> {
+    read(reply, "streams")
+}
+
+fn share(ids: &[&str], remember: bool) -> Answer {
+    Answer::Shared {
+        sources: ids.iter().map(|id| (*id).to_owned()).collect(),
+        remember,
+    }
+}
+
+#[tokio::test]
+async fn a_shared_display_arrives_in_the_call() {
+    let mut desk = Desk::new(&["300x200"]).await;
+    start_pipewire(&mut desk);
+    let mut app = desk.app();
+    app.window("One", (100, 60), RED);
+    desk.put("One", 0, 0);
+
+    let wish: Given = HashMap::from([
+        ("types", Variant::from(3_u32)),
+        ("cursor_mode", Variant::from(2_u32)),
+        ("persist_mode", Variant::from(2_u32)),
+    ]);
+    desk.session("one", wish).await;
+    desk.owner.says(share(&["screen-HEADLESS-1"], true));
+    let reply = desk.start("one").await;
+    assert_eq!(reply.0, 0);
+    let shared = streams(&reply);
+    assert_eq!(shared.len(), 1);
+    assert_eq!(
+        shared[0].1["size"],
+        Variant::from((300, 200)).try_to_owned().unwrap()
+    );
+    let watcher = Watcher::new(&desk, shared[0].0);
+    watcher.until(|picture| *picture == ((300, 200), RED));
+    app.paint("One", GREEN);
+    watcher.until(|picture| *picture == ((300, 200), GREEN));
+
+    // Nothing happens on the screen, so nothing is sent.
+    while watcher
+        .pictures
+        .recv_timeout(Duration::from_millis(200))
+        .is_ok()
+    {}
+    assert!(
+        watcher
+            .pictures
+            .recv_timeout(Duration::from_millis(200))
+            .is_err()
+    );
+
+    // The display gets another size in the middle of it.
+    desk.desktop
+        .call(|state| {
+            state.set_displays(vec![{
+                let mut display = parse_display("320x240").unwrap();
+                display.name = "HEADLESS-1".into();
+                display
+            }])
+        })
+        .unwrap()
+        .unwrap();
+    watcher.until(|picture| *picture == ((320, 240), GREEN));
+    drop(watcher);
+
+    // The same again, without a question.
+    let kept: OwnedVariant = reply.1["restore_data"].try_clone().unwrap();
+    assert_eq!(read::<u32>(&reply, "persist_mode"), 2);
+    desk.owner.questions();
+    let wish: Given = HashMap::from([
+        ("types", Variant::from(1_u32)),
+        ("persist_mode", Variant::from(2_u32)),
+        ("restore_data", Variant::from(kept)),
+    ]);
+    desk.session("two", wish).await;
+    let reply = desk.start("two").await;
+    assert_eq!(reply.0, 0);
+    assert!(desk.owner.questions().is_empty());
+    assert_ne!(streams(&reply)[0].0, shared[0].0);
+}
+
+#[tokio::test]
+async fn a_shared_window_ends_with_the_window() {
+    let mut desk = Desk::new(&["300x200"]).await;
+    start_pipewire(&mut desk);
+    let mut app = desk.app();
+    app.window("One", (100, 60), RED);
+    let window = Screen::connect_to(&desk.folder.path().join("wayland-shell"))
+        .unwrap()
+        .sources()
+        .unwrap()
+        .pop()
+        .unwrap();
+    desk.session("one", HashMap::from([("types", Variant::from(2_u32))]))
+        .await;
+    desk.owner.says(share(&[&window.id], false));
+    let reply = desk.start("one").await;
+    assert_eq!(reply.0, 0);
+    assert_eq!(read::<u32>(&reply, "persist_mode"), 0);
+    let watcher = Watcher::new(&desk, streams(&reply)[0].0);
+    watcher.until(|picture| *picture == ((100, 60), RED));
+
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.impl.portal.Session")
+        .member("Closed")
+        .build()
+        .unwrap();
+    let mut closed = zbus::MessageStream::for_match_rule(rule, &desk.frontend, None)
+        .await
+        .unwrap();
+    app.close("One");
+    let signal = in_time(closed.next()).await.unwrap().unwrap();
+    assert_eq!(
+        signal.header().path().unwrap().as_str(),
+        path("one").as_str()
+    );
+}
+
+#[tokio::test]
+async fn nothing_is_shared_without_a_yes_and_nothing_goes_on_without_the_portal() {
+    let mut desk = Desk::new(&["300x200"]).await;
+    // Without PipeWire, the app hears that it didn't work.
+    desk.session("one", HashMap::new()).await;
+    desk.owner.says(share(&["screen-HEADLESS-1"], false));
+    assert_eq!(desk.start("one").await.0, 2);
+    start_pipewire(&mut desk);
+    desk.owner.says(Answer::No);
+    assert_eq!(desk.start("one").await.0, 1);
+    desk.owner.says(share(&["screen-nowhere"], false));
+    assert_eq!(desk.start("one").await.0, 2);
+
+    // It stays for as long as there is a session, and goes with xdg-desktop-portal.
+    let short = Duration::from_millis(50);
+    let rest = tokio::time::timeout(Duration::from_millis(400), desk.portal.rest(short));
+    assert!(rest.await.is_err());
+    desk.frontend.release_name(FRONTEND).await.unwrap();
+    in_time(desk.portal.rest(short)).await;
+}
+
+/// The real xdg-desktop-portal in front of ours, as an app sees it.
+#[tokio::test]
+async fn the_real_portal_passes_questions_on() {
+    let program = "/usr/libexec/xdg-desktop-portal";
+    if !Path::new(program).exists() {
+        eprintln!("Skipped: xdg-desktop-portal isn't installed");
+        return;
+    }
+    let mut desk = Desk::without_frontend(&["300x200"]).await;
+    let folder = desk.folder.path().join("portals");
+    std::fs::create_dir_all(&folder).unwrap();
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    for file in ["doma.portal", "doma-portals.conf"] {
+        std::fs::copy(data.join(file), folder.join(file)).unwrap();
+    }
+    let bus = zbus::fdo::DBusProxy::new(&desk.frontend).await.unwrap();
+    let mut came = bus
+        .receive_name_owner_changed_with_args(&[(0, FRONTEND)])
+        .await
+        .unwrap();
+    let child = Command::new(program)
+        .env_clear()
+        .env("PATH", "/usr/bin")
+        .env("HOME", desk.folder.path())
+        .env("XDG_RUNTIME_DIR", desk.folder.path())
+        .env("XDG_CURRENT_DESKTOP", "Doma")
+        .env("XDG_DESKTOP_PORTAL_DIR", &folder)
+        .env("DBUS_SESSION_BUS_ADDRESS", &desk.address)
+        .env("DBUS_SYSTEM_BUS_ADDRESS", &desk.address)
+        .env("GSETTINGS_BACKEND", "memory")
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    desk.children.push(child);
+    in_time(came.next()).await.unwrap();
+
+    let scheme = desk
+        .frontend
+        .call_method(
+            Some(FRONTEND),
+            PATH,
+            Some("org.freedesktop.portal.Settings"),
+            "ReadOne",
+            &("org.freedesktop.appearance", "color-scheme"),
+        )
+        .await
+        .unwrap();
+    let scheme: OwnedVariant = scheme.body().deserialize().unwrap();
+    assert_eq!(u32::try_from(scheme).unwrap(), 2);
+
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.portal.Request")
+        .build()
+        .unwrap();
+    let mut responses = zbus::MessageStream::for_match_rule(rule, &desk.frontend, None)
+        .await
+        .unwrap();
+    let file = desk.folder.path().join("letter.txt");
+    std::fs::write(&file, "Dear Ana").unwrap();
+    desk.owner.says(Answer::Files {
+        files: vec![file.clone()],
+        filter: None,
+        choices: vec![],
+    });
+    let nothing: Given = HashMap::new();
+    desk.frontend
+        .call_method(
+            Some(FRONTEND),
+            PATH,
+            Some("org.freedesktop.portal.FileChooser"),
+            "OpenFile",
+            &("", "Open a letter", nothing),
+        )
+        .await
+        .unwrap();
+    let response = in_time(responses.next()).await.unwrap().unwrap();
+    let reply: Reply = response.body().deserialize().unwrap();
+    assert_eq!(reply.0, 0);
+    assert_eq!(
+        read::<Vec<String>>(&reply, "uris"),
+        [format!("file://{}", file.display())]
+    );
+}
