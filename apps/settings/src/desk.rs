@@ -6,7 +6,7 @@ use crate::service::{Fault, FaultKind, News, Service};
 use crate::words::Clock;
 use doma_bus::types::{Applied, Status};
 use doma_profile::{Activation, Change, Computers, Setup};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -110,6 +110,20 @@ impl Desk {
             keep_first: None,
             watch: None,
         }
+    }
+
+    /// The computers from last time, until the profile service says how it is now. With several of them, pages have a line
+    /// more, and it shouldn't push something away that is about to be clicked.
+    pub fn expect(&mut self, computers: &Value) {
+        let names = computers["all"].as_array().into_iter().flatten();
+        let names = names.filter_map(|name| name.as_str().map(str::to_owned));
+        self.status.computers = names.collect();
+        self.status.computer = computers["here"].as_str().map(str::to_owned);
+    }
+
+    /// For [`Desk::expect`].
+    pub fn known_computers(&self) -> Value {
+        json!({ "here": self.status.computer, "all": self.status.computers })
     }
 
     /// Asks for everything, and listens for changes from then on.
@@ -548,6 +562,24 @@ mod tests {
         bench.fake.release("setup");
         bench.settle();
         assert!(shown(&bench));
+    }
+
+    #[test]
+    fn the_computers_of_last_time_count_until_there_is_an_answer() {
+        let saved = ready().frame.save();
+        let fake = Fake::with(PROFILE, &["desktop"]);
+        fake.hold("status");
+        let pages = || -> Vec<Box<dyn crate::page::AnyPage>> { vec![Box::new(Blank { seen: 0 })] };
+        let mut bench = Bench::start(fake, pages(), Some(&saved), &[]);
+        bench.settle();
+        assert!(bench.frame.desk().several());
+        bench.fake.release("status");
+        bench.settle();
+        assert!(!bench.frame.desk().several());
+        // Something odd in the file is no reason to fail.
+        let odd = json!({"computers": [1, {"all": 7}]});
+        let bench = Bench::start(Fake::new(), pages(), Some(&odd), &[]);
+        assert!(!bench.frame.desk().several());
     }
 
     #[test]

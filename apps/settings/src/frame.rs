@@ -49,6 +49,7 @@ impl Frame {
     /// page without waiting for it.
     pub fn start(&mut self, saved: Option<&Value>, args: &[String], cx: &mut Cx<Msg>) {
         if let Some(saved) = saved {
+            self.desk.expect(&saved["computers"]);
             for page in &mut self.pages {
                 if let Some(saved) = saved.get("pages").and_then(|pages| pages.get(page.key())) {
                     page.restore(saved);
@@ -315,7 +316,7 @@ impl Frame {
             .map(|page| (page.key().to_owned(), page.save()))
             .filter(|(_, saved)| !saved.is_null())
             .collect();
-        json!({ "page": self.current(), "pages": pages })
+        json!({ "page": self.current(), "pages": pages, "computers": self.desk.known_computers() })
     }
 }
 

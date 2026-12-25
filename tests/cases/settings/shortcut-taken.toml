@@ -14,6 +14,12 @@ target = { id = "settings.shortcut.keys" }
 until = { focused = true }
 timeout-ms = 20000
 
+# The last line of the page, which comes with the names of the computers.
+[[step]]
+do = "wait"
+target = { id = "settings.scope.cut" }
+timeout-ms = 20000
+
 [[step]]
 do = "type"
 text = "Super+Q"
