@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::mpsc::{Receiver, channel},
     thread::JoinHandle,
@@ -95,6 +95,20 @@ impl Stage {
         self.asks.as_ref().expect("the test has the socket")
     }
 
+    /// Lets the apps that start from now on use a look of their own, which the test can change.
+    pub fn copy_look(&self) -> PathBuf {
+        let to = self.look_folder();
+        copy(
+            Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../look/assets")),
+            &to,
+        );
+        to
+    }
+
+    fn look_folder(&self) -> PathBuf {
+        self.folder.path().join("look")
+    }
+
     pub fn state_folder(&self) -> PathBuf {
         self.folder.path().join("state")
     }
@@ -120,7 +134,14 @@ impl Stage {
         } else {
             "wayland-app"
         };
-        let child = Command::new(env!("CARGO_BIN_EXE_doma-toolkit-tests"))
+        // To time a release build without building the compositor again.
+        let sample = std::env::var_os("DOMA_SAMPLE");
+        let sample = sample.unwrap_or_else(|| env!("CARGO_BIN_EXE_doma-toolkit-tests").into());
+        let mut command = Command::new(sample);
+        if self.look_folder().exists() {
+            command.env("DOMA_LOOK", self.look_folder());
+        }
+        let child = command
             .args(args)
             .env("XDG_RUNTIME_DIR", self.folder.path())
             .env("WAYLAND_DISPLAY", self.folder.path().join(socket))
@@ -287,6 +308,18 @@ impl Drop for Stage {
             && let Some(thread) = self.thread.take()
         {
             let _ = thread.join();
+        }
+    }
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir(to).expect("a folder");
+    for entry in std::fs::read_dir(from).expect("the look").flatten() {
+        let to = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), to).expect("a copy");
         }
     }
 }

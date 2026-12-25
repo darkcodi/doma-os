@@ -192,3 +192,34 @@ fn opening_and_closing_leaves_nothing_behind() {
     (0..30).for_each(|_| round());
     assert_eq!(open_files(app.pid()), before);
 }
+
+/// 100 ms until a window has content, when an app is opened again: docs/PERFORMANCE.md. Times decide on real hardware, so
+/// this isn't part of a usual run:
+///
+/// ```sh
+/// cargo build --release -p doma-toolkit-tests
+/// DOMA_SAMPLE=target/release/doma-toolkit-tests cargo test -p doma-toolkit-tests --test rest -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "only a release build on a quiet computer says something"]
+fn an_app_opens_at_once() {
+    let stage = Stage::new("1000x700");
+    let mut times: Vec<Duration> = (0..9)
+        .map(|_| {
+            let start = Instant::now();
+            let app = stage.spawn("sample", "main", &[]);
+            stage.until("the window has content", |state| {
+                state.windows.wm.windows().any(|info| info.visible)
+            });
+            let time = start.elapsed();
+            drop(app);
+            stage.until("it is gone", |state| {
+                state.windows.wm.windows().count() == 0
+            });
+            time
+        })
+        .collect();
+    times.sort();
+    println!("{times:?}");
+    assert!(times[4] < Duration::from_millis(100), "{times:?}");
+}
