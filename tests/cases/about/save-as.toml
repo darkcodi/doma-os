@@ -1,0 +1,43 @@
+# docs/SHARING.md, "Save Profile As…": a copy, and nothing is pushed or activated.
+schema = 1
+title = "Save Profile As makes a copy in Documents and changes nothing else"
+fixture = "friend"
+
+[[step]]
+do = "run"
+command = ["about", "doma:sources?open=~/Downloads/mira-desktop"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { id = "source.try" }
+
+[[step]]
+do = "wait"
+target = { id = "review.save-as" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "review.save-as" }
+
+[[step]]
+do = "wait"
+target = { id = "alert.save" }
+until = { disabled = false }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "alert.save" }
+
+[[expect]]
+do = "file"
+path = "~/Documents/music-room/doma.toml"
+contains = "ardour"
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+changed = []

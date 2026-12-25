@@ -1,0 +1,46 @@
+# docs/SHARING.md, "Share": a single doma.toml carries the setup and nothing that belongs to its owner.
+schema = 1
+title = "A single doma.toml has the setup and no file, not even by name"
+fixture = "friend"
+
+[[step]]
+do = "run"
+command = ["share"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { id = "share.form.toml" }
+
+[[step]]
+do = "wait"
+target = { id = "share.save" }
+until = { disabled = false }
+timeout-ms = 20000
+
+# No file goes along, so there is nothing to warn about.
+[[step]]
+do = "check"
+target = { id = "share.leave-out.env" }
+until = { gone = true }
+
+# The whole way with the keyboard: the default button, and the one of the question.
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "alert.save" }
+until = { disabled = false }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "file"
+path = "~/Documents/doma.toml"
+contains = "blender"
+timeout-ms = 30000
