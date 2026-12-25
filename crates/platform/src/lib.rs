@@ -7,6 +7,7 @@
 //! | Trait | Real | Fake |
 //! | --- | --- | --- |
 //! | [`network::Network`] | NetworkManager | [`network::FakeNetwork`] |
+//! | [`bluetooth::Bluetooth`] | BlueZ | [`bluetooth::FakeBluetooth`] |
 //!
 //! They all work alike:
 //!
@@ -22,6 +23,7 @@
 //! The real adapters need a tokio runtime with a [`zbus::Connection`] to the system bus. One connection is enough for all.
 //! An adapter stops when it is dropped.
 
+pub mod bluetooth;
 mod client;
 mod error;
 pub mod fake;
@@ -29,6 +31,7 @@ mod files;
 mod follow;
 mod mirror;
 pub mod network;
+mod text;
 
 pub use client::PATIENCE;
 pub use error::{Error, Result};

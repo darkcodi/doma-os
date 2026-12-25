@@ -9,6 +9,8 @@ pub use fake::FakeNetwork;
 pub use manager::NetworkManager;
 
 use crate::Result;
+use crate::text::shown;
+use std::net::IpAddr;
 use tokio::sync::watch;
 
 /// Everything about the network that Doma shows.
@@ -84,6 +86,25 @@ pub struct WifiNetwork {
     /// This computer can join it without asking for anything.
     pub saved: bool,
     pub link: Link,
+    /// Only for the network that is in use.
+    pub details: Option<Details>,
+}
+
+impl WifiNetwork {
+    /// Its name exactly as it is, for the profile. `None` if it isn't text.
+    pub fn exact_name(&self) -> Option<&str> {
+        let (kind, name) = self.id.split_once(':')?;
+        (!kind.ends_with("-bytes")).then_some(name)
+    }
+}
+
+/// How a connection is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Details {
+    /// The address of this computer in the network.
+    pub address: Option<IpAddr>,
+    /// The speed in Mbit/s. It goes up and down all the time, so this only follows larger changes.
+    pub mbits: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,15 +186,6 @@ fn id(ssid: &[u8], security: Security) -> String {
     }
 }
 
-/// A name that can be shown. It comes from a stranger, so nothing in it may move the cursor or hide the rest.
-fn shown(ssid: &[u8]) -> String {
-    let odd = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    };
-    String::from_utf8_lossy(ssid).replace(odd, "\u{fffd}")
-}
-
 /// Strength in percent as 1 to 4 bars. Few steps, so that a small change doesn't redraw anything.
 fn bars(strength: u64) -> u8 {
     match strength {
@@ -212,17 +224,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_name_from_a_stranger_can_be_shown() {
-        assert_eq!(shown(b"Home"), "Home");
-        assert_eq!(
-            shown("Caf\u{e9} \u{202e}moc".as_bytes()),
-            "Caf\u{e9} \u{fffd}moc"
-        );
-        assert_eq!(shown(b"a\nb\x1b[2J"), "a\u{fffd}b\u{fffd}[2J");
-        assert_eq!(shown(&[0xff, b'x']), "\u{fffd}x");
-    }
-
-    #[test]
     fn networks_that_only_look_alike_have_different_ids() {
         let all = [
             id(b"Home", Security::Password),
@@ -231,6 +232,17 @@ mod tests {
             id(&[0xff], Security::Open),
             id(&[0xfe], Security::Open),
         ];
+        let network = |id: &String| WifiNetwork {
+            id: id.clone(),
+            name: String::new(),
+            bars: None,
+            security: Security::Open,
+            saved: false,
+            link: Link::Off,
+            details: None,
+        };
+        assert_eq!(network(&all[0]).exact_name(), Some("Home"));
+        assert_eq!(network(&all[3]).exact_name(), None);
         for (i, a) in all.iter().enumerate() {
             assert!(all[i + 1..].iter().all(|b| a != b));
         }

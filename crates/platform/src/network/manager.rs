@@ -1,8 +1,8 @@
 //! Networks through NetworkManager.
 
 use super::{
-    Link, Network, NetworkState, Online, Security, Through, Wifi, WifiNetwork, Wired, bars,
-    check_password, id, shown, sort,
+    Details as InUse, Link, Network, NetworkState, Online, Security, Through, Wifi, WifiNetwork,
+    Wired, bars, check_password, id, shown, sort,
 };
 use crate::client::{Client, Fault, PATIENCE, shows};
 use crate::follow::{Details, Following, Listener, Plan, Source, part};
@@ -10,6 +10,7 @@ use crate::mirror::{Mirror, Object, Values};
 use crate::{Error, Result};
 use futures_util::StreamExt;
 use std::collections::{BTreeMap, HashMap};
+use std::net::IpAddr;
 use std::num::NonZeroUsize;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -26,6 +27,9 @@ const WIRED: &str = "org.freedesktop.NetworkManager.Device.Wired";
 const ACCESS_POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
 const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const SAVED: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+
+const IP4: &str = "org.freedesktop.NetworkManager.IP4Config";
+const IP6: &str = "org.freedesktop.NetworkManager.IP6Config";
 
 const WIFI_PART: &str = part!("802-11-wireless");
 const SECURITY_PART: &str = part!("802-11-wireless-security");
@@ -81,6 +85,8 @@ impl NetworkManager {
                 ACCESS_POINT,
                 ACTIVE,
                 SAVED,
+                IP4,
+                IP6,
             ],
             on_demand: false,
             details: Some(Details {
@@ -109,12 +115,58 @@ struct News(watch::Sender<NetworkState>);
 
 impl Listener for News {
     fn update(&mut self, mirror: Option<&Mirror>) {
-        let now = mirror.map(read).unwrap_or_default();
+        let mut now = mirror.map(read).unwrap_or_default();
         self.0.send_if_modified(|state| {
+            steady(state, &mut now);
             let changed = *state != now;
             *state = now;
             changed
         });
+    }
+}
+
+/// Keeps the speed that is shown unless it has changed by a quarter. The radio adapts it every few seconds.
+fn steady(before: &NetworkState, now: &mut NetworkState) {
+    for network in now.wifi.iter_mut().flat_map(|wifi| &mut wifi.networks) {
+        if let Some(details) = &mut network.details
+            && let Some(was) = before
+                .network(&network.id)
+                .and_then(|before| before.details?.mbits)
+            && details.mbits.is_some_and(|is| is.abs_diff(was) < was / 4)
+        {
+            details.mbits = Some(was);
+        }
+    }
+}
+
+/// The address of a device and how fast its radio is.
+fn details(mirror: &Mirror, device: Object<'_>) -> InUse {
+    let address = |link, interface| {
+        let path = device.link(DEVICE, link)?;
+        let Variant::Array(list) = mirror.object(path).value(interface, "AddressData")? else {
+            return None;
+        };
+        let addresses = list.iter().filter_map(|entry| {
+            let Variant::Dict(entry) = entry else {
+                return None;
+            };
+            let address: Option<&str> = entry.get(&"address").ok()?;
+            address?.parse::<IpAddr>().ok()
+        });
+        // `fe80::` addresses mean nothing to anybody.
+        let mut addresses = addresses.filter(|address| match address {
+            IpAddr::V4(_) => true,
+            IpAddr::V6(address) => !address.is_unicast_link_local(),
+        });
+        addresses.next()
+    };
+    InUse {
+        address: address("Ip4Config", IP4).or_else(|| address("Ip6Config", IP6)),
+        // It is given in kbit/s, and 0 means unknown.
+        mbits: device
+            .number(WIRELESS, "Bitrate")
+            .and_then(|kbits| u32::try_from(kbits / 1000).ok())
+            .filter(|mbits| *mbits > 0),
     }
 }
 
@@ -234,6 +286,7 @@ fn networks(mirror: &Mirror) -> Vec<WifiNetwork> {
             security,
             saved: false,
             link: Link::Off,
+            details: None,
         });
         network.bars = network.bars.max(bars);
         network.saved |= saved;
@@ -254,6 +307,7 @@ fn networks(mirror: &Mirror) -> Vec<WifiNetwork> {
             && let Some(network) = networks.get_mut(&id)
         {
             network.link = link;
+            network.details = (link == Link::On).then(|| details(mirror, device));
         }
     }
     let mut networks: Vec<WifiNetwork> = networks.into_values().collect();

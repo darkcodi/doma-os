@@ -111,6 +111,20 @@ impl Call {
             .await;
     }
 
+    /// Asks somebody else on the bus, as a service does that calls back.
+    pub async fn ask<B: serde::Serialize + DynamicType>(
+        &self,
+        whom: &str,
+        path: &str,
+        interface: &str,
+        method: &str,
+        body: &B,
+    ) -> zbus::Result<Message> {
+        self.connection
+            .call_method(Some(whom), path, Some(interface), method, body)
+            .await
+    }
+
     /// The value of a property that is being set.
     pub fn value(&self) -> OwnedVariant {
         let body = self.message.body();
@@ -324,6 +338,24 @@ impl Mock {
             self.emit(root, TREE, "InterfacesRemoved", &(path, names))
                 .await;
         }
+    }
+
+    /// Takes one interface away from an object.
+    pub async fn remove_interface(&self, path: &str, interface: &str) {
+        let removed = match self.state().objects.get_mut(path) {
+            Some(object) => object.remove(interface).is_some(),
+            None => false,
+        };
+        if let (Some(root), true) = (self.0.root, removed) {
+            let path = ObjectPath::try_from(path).unwrap();
+            self.emit(root, TREE, "InterfacesRemoved", &(path, vec![interface]))
+                .await;
+        }
+    }
+
+    /// Changes anything and tells nobody.
+    pub fn quietly(&self, change: impl FnOnce(&mut Objects)) {
+        change(&mut self.state().objects);
     }
 
     /// Changes a property and says so.

@@ -3,6 +3,7 @@
 //! The real adapters talk to stand-ins for the services, on a message bus that each test starts for itself. No test
 //! touches a service of the computer it runs on.
 
+mod bluetooth;
 mod bus;
 mod mock;
 mod network;
@@ -34,6 +35,13 @@ fn until<S: Clone + Debug + Send + Sync>(
             Ok(Err(_)) => panic!("{place}: the adapter ended"),
             Err(_) => panic!("{place}: it stays {:#?}", state.borrow()),
         }
+    }
+}
+
+/// Lets everything else run until this is true.
+async fn when(mut what: impl FnMut() -> bool) {
+    while !what() {
+        tokio::task::yield_now().await;
     }
 }
 

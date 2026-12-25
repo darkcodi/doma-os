@@ -93,6 +93,7 @@ pub(crate) struct Following {
     mirror: Arc<Mutex<Mirror>>,
     again: Arc<Notify>,
     known: watch::Receiver<bool>,
+    owner: watch::Receiver<Option<String>>,
     _task: Task,
 }
 
@@ -101,12 +102,14 @@ impl Following {
         let mirror = Arc::default();
         let again = Arc::new(Notify::new());
         let (tell_known, known) = watch::channel(false);
+        let (tell_owner, owner) = watch::channel(None);
         let run = run(
             connection.clone(),
             plan,
             Arc::clone(&mirror),
             Arc::clone(&again),
             tell_known,
+            tell_owner,
             listener,
         );
         let task = Task::spawn(async move {
@@ -118,8 +121,14 @@ impl Following {
             mirror,
             again,
             known,
+            owner,
             _task: task,
         }
+    }
+
+    /// The name of the connection that the service has now.
+    pub fn owner(&self) -> Option<String> {
+        self.owner.borrow().clone()
     }
 
     /// Waits until the service has been read or is known to be missing, but not longer than this.
@@ -160,7 +169,7 @@ struct Follower<L> {
     known: watch::Sender<bool>,
     listener: L,
     /// The connection that the service has now. Signals from others don't count.
-    owner: Option<String>,
+    owner: watch::Sender<Option<String>>,
     /// The mirror holds what the service said.
     there: bool,
     reading: Option<BoxFuture<'static, zbus::Result<Read>>>,
@@ -185,6 +194,7 @@ async fn run(
     mirror: Arc<Mutex<Mirror>>,
     again: Arc<Notify>,
     known: watch::Sender<bool>,
+    owner: watch::Sender<Option<String>>,
     mut listener: impl Listener,
 ) -> zbus::Result<()> {
     // Listen first and read then, so that nothing falls in between.
@@ -209,7 +219,7 @@ async fn run(
         mirror,
         known,
         listener,
-        owner: None,
+        owner,
         there: false,
         reading: None,
         early: Vec::new(),
@@ -317,7 +327,7 @@ impl<L: Listener> Follower<L> {
                 return;
             }
         };
-        self.owner = read.from;
+        self.owner.send_replace(read.from);
         let mut as_of = HashMap::new();
         let mut mirror = Mirror::default();
         for (path, interface, values, position) in read.parts {
@@ -356,11 +366,11 @@ impl<L: Listener> Follower<L> {
     }
 
     fn owner_changed(&mut self, owner: Option<String>) {
-        if owner == self.owner && self.there {
+        if owner == *self.owner.borrow() && self.there {
             return;
         }
         let gone = owner.is_none();
-        self.owner = owner;
+        self.owner.send_replace(owner);
         if self.plan.on_demand && self.there {
             return;
         }
@@ -412,7 +422,7 @@ impl<L: Listener> Follower<L> {
     fn apply(&mut self, message: &Message) -> Effect {
         let header = message.header();
         let sender = header.sender().map(|name| name.as_str());
-        if sender.is_none() || sender != self.owner.as_deref() || !self.there {
+        if sender.is_none() || sender != self.owner.borrow().as_deref() || !self.there {
             return Effect::Nothing;
         }
         let (Some(path), Some(interface), Some(member)) =

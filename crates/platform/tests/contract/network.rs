@@ -1,6 +1,6 @@
 use crate::bus::Bus;
 use crate::mock::{Call, Mock, Values, path, paths, values};
-use crate::{PATIENCE, SHORT, contract, until};
+use crate::{PATIENCE, SHORT, contract, until, when};
 use doma_platform::Error;
 use doma_platform::network::{
     FakeNetwork, Link, Network, NetworkManager, NetworkState, Online, Security, Through,
@@ -102,11 +102,15 @@ async fn joins_an_open_network(world: &dyn World) {
     assert_eq!(now.through, Some(Through::Wifi));
     let first = &now.wifi.unwrap().networks[0];
     assert_eq!((first.name.as_str(), first.saved), ("Cafe", true));
+    let details = first.details.unwrap();
+    assert_eq!(details.address, Some([192, 168, 1, 24].into()));
+    assert_eq!(details.mbits, Some(866));
     assert_eq!(world.network().password("open:Cafe").await, Ok(None));
 
     world.network().disconnect("open:Cafe").await.unwrap();
     let now = state.borrow().clone();
     assert_eq!(now.link("open:Cafe"), Link::Off);
+    assert_eq!(now.network("open:Cafe").unwrap().details, None);
     assert!(now.network("open:Cafe").unwrap().saved);
     until(&mut state, |s| s.online == Online::No).await;
 }
@@ -340,9 +344,7 @@ async fn a_late_answer_blocks_nothing_else(world: &dyn World) {
         until(&mut state, |s| s.network("open:Library").is_some()).await;
         world.plug(true).await;
         until(&mut state, |s| s.wired[0].link == Link::On).await;
-        while world.calls() == 0 {
-            tokio::task::yield_now().await;
-        }
+        when(|| world.calls() > 0).await;
         network.disconnect("enp1s0").await.unwrap();
         until(&mut state, |s| s.wired[0].link == Link::Off).await;
     };
@@ -371,9 +373,7 @@ async fn says_when_the_network_goes_away_while_joining(world: &dyn World) {
     until(&mut state, |s| s.network("open:Bus").is_some()).await;
     let gate = world.hold();
     let gone = async {
-        while world.calls() == 0 {
-            tokio::task::yield_now().await;
-        }
+        when(|| world.calls() > 0).await;
         world.router_gone("open:Bus").await;
         drop(gate);
     };
@@ -519,6 +519,8 @@ const SAVED: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const SOCKET: &str = "/org/freedesktop/NetworkManager/Devices/1";
 const RADIO: &str = "/org/freedesktop/NetworkManager/Devices/2";
 const CABLE: &str = "/org/freedesktop/NetworkManager/Settings/1";
+const IP: &str = "/org/freedesktop/NetworkManager/IP4Config/1";
+const IP4: &str = "org.freedesktop.NetworkManager.IP4Config";
 const SECRETS: &str = "802-11-wireless-security";
 
 type Settings = HashMap<String, Values>;
@@ -582,7 +584,11 @@ impl Real {
         let wired = values([("Carrier", false.into()), ("Speed", 1000u32.into())]);
         mock.add(SOCKET, [(DEVICE, device("enp1s0", 1, 20)), (WIRED, wired)])
             .await;
-        let wireless = values([("AccessPoints", paths(&[])), ("LastScan", 1i64.into())]);
+        let wireless = values([
+            ("AccessPoints", paths(&[])),
+            ("LastScan", 1i64.into()),
+            ("Bitrate", 866_700u32.into()),
+        ]);
         mock.add(
             RADIO,
             [(DEVICE, device("wlp2s0", 2, 30)), (WIRELESS, wireless)],
@@ -689,6 +695,11 @@ async fn activate(mock: Mock, air: Arc<Mutex<Air>>, saved: String, at: String, a
         return end(&mock, &at, (40, 3)).await;
     }
     device(&mock, &at, 70, 0).await;
+    let address = |text: &str| HashMap::from([("address", Variant::from(text.to_owned()))]);
+    let addresses = vec![address("192.168.1.24"), address("192.168.1.25")];
+    mock.add(IP, [(IP4, values([("AddressData", addresses.into())]))])
+        .await;
+    mock.set(&at, DEVICE, "Ip4Config", path(IP)).await;
     device(&mock, &at, 100, 0).await;
     mock.set(&active, ACTIVE, "State", 2u32.into()).await;
     mock.signal(&active, ACTIVE, "StateChanged", &(2u32, 1u32))
@@ -1099,6 +1110,36 @@ async fn odd_data_does_no_harm() {
         real.put("Cafe", Security::Open, None, 2, false).await;
         let now = until(&mut state, |s| s.network("open:Cafe").is_some()).await;
         assert_eq!(now.wifi.unwrap().networks.len(), 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_speed_only_follows_larger_changes() {
+    crate::soon(async {
+        let real = Real::new().await;
+        real.put("Cafe", Security::Open, None, 3, false).await;
+        let mut state = real.network.state();
+        until(&mut state, |s| s.network("open:Cafe").is_some()).await;
+        real.network.join("open:Cafe", None).await.unwrap();
+        let mbits = |s: &NetworkState| s.network("open:Cafe")?.details?.mbits;
+        for (kbits, shown) in [
+            (780_000u32, 866),
+            (300_000, 300),
+            (320_000, 300),
+            (866_700, 866),
+        ] {
+            real.mock
+                .set(RADIO, WIRELESS, "Bitrate", kbits.into())
+                .await;
+            // Something that is always shown, sent after it.
+            let blocked = !state.borrow().wifi.as_ref().unwrap().blocked;
+            real.mock
+                .set(ROOT, NM, "WirelessHardwareEnabled", (!blocked).into())
+                .await;
+            let now = until(&mut state, |s| s.wifi.as_ref().unwrap().blocked == blocked).await;
+            assert_eq!(mbits(&now), Some(shown));
+        }
     })
     .await;
 }

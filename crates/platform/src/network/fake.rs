@@ -2,12 +2,13 @@
 
 use super::manager::{blocked, check_name, login, needs_password};
 use super::{
-    Link, Network, NetworkState, Online, Security, Through, Wifi, WifiNetwork, Wired,
+    Details, Link, Network, NetworkState, Online, Security, Through, Wifi, WifiNetwork, Wired,
     check_password, id, shown, sort,
 };
 use crate::fake::{Script, Stage};
 use crate::{Error, Result};
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -182,6 +183,10 @@ impl FakeNetwork {
                             security: router.security,
                             saved,
                             link: link(id),
+                            details: (link(id) == Link::On).then_some(Details {
+                                address: Some(IpAddr::from([192, 168, 1, 24])),
+                                mbits: Some(866),
+                            }),
                         };
                         networks.insert(id, network);
                     }
@@ -199,6 +204,7 @@ impl FakeNetwork {
                         },
                         saved: true,
                         link: Link::Off,
+                        details: None,
                     });
                 }
                 let mut networks: Vec<WifiNetwork> = networks.into_values().collect();
