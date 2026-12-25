@@ -14,7 +14,9 @@ workspace = true
 doma-bus.workspace = true
 # Who sits here, and what the computer is called.
 doma-lock = { path = "../lock" }
+doma-look.workspace = true
 doma-profile.workspace = true
+doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true

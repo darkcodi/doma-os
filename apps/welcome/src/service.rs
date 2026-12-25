@@ -4,9 +4,13 @@ use crate::welcome::Trouble;
 use doma_bus::{PROFILE, ProfileProxy, SessionProxy};
 use futures_util::StreamExt;
 use std::future::Future;
+use std::pin::Pin;
 use std::time::Duration;
 use tokio::sync::OnceCell;
 use zbus::Connection;
+
+/// What a service says after a while.
+pub type Answer = Pin<Box<dyn Future<Output = Result<(), Trouble>> + Send>>;
 
 /// Creating a profile writes a few files and commits them.
 const PATIENCE: Duration = Duration::from_secs(30);
