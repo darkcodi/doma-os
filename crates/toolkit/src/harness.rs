@@ -26,7 +26,7 @@ use crate::{
 
 type Make<A> = Box<dyn Fn(Start, &mut Cx<<A as App>::Msg>) -> A>;
 
-/// An app that runs in memory. See the [module](self) and the example at [`Harness::new`].
+/// An app that runs in memory. See the example in the [guide](crate) and the one at [`Harness::new`].
 pub struct Harness<A: App> {
     host: Host,
     make: Make<A>,
