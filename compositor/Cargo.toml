@@ -14,7 +14,9 @@ workspace = true
 bitflags = "2"
 calloop = { version = "0.14", features = ["signals"] }
 clap.workspace = true
-doma-screens.workspace = true
+doma-desktop.workspace = true
+# Only the server and its types. The feature `cases` would bring in all of `doma test`.
+doma-screens = { workspace = true, default-features = false }
 image.workspace = true
 pixman = { version = "0.2.1", features = ["drm-fourcc", "sync"] }
 rustix.workspace = true
@@ -23,6 +25,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+# The nested mode is a client of the desktop around it.
+wayland-client.workspace = true
+wayland-protocols.workspace = true
 xcursor = "0.3"
 
 # The 0.7.1 release is Smithay from June 2025 with one fix. This commit has a year and a half of fixes on top, among them for
@@ -31,12 +36,27 @@ xcursor = "0.3"
 git = "https://github.com/Smithay/smithay"
 rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12"
 default-features = false
-# `renderer_pixman` is what the headless mode draws with. The backends for a window and for real displays add theirs here:
-# `backend_drm`, `backend_gbm`, `backend_egl`, `backend_libinput`, `backend_session_libseat`, `backend_udev`, `renderer_gl`…
-features = ["desktop", "renderer_pixman", "wayland_frontend"]
+# `renderer_pixman` draws without a graphics card, in memory, in a window and on a display. `renderer_multi` is for computers
+# with two graphics cards.
+features = [
+    "backend_drm",
+    "backend_egl",
+    "backend_gbm",
+    "backend_libinput",
+    "backend_session_libseat",
+    "backend_udev",
+    "desktop",
+    "renderer_gl",
+    "renderer_multi",
+    "renderer_pixman",
+    "wayland_frontend",
+]
+
+# Finds what is plugged in, and reads the names of displays.
+[dependencies.smithay-drm-extras]
+git = "https://github.com/Smithay/smithay"
+rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12"
 
 [dev-dependencies]
 proptest = "1"
 tempfile.workspace = true
-wayland-client.workspace = true
-wayland-protocols.workspace = true
