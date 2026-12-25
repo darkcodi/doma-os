@@ -1028,6 +1028,8 @@ fn a_drive_that_is_taken_out_takes_its_windows_along() {
         label: "STICK".into(),
         size: 32_000_000_000,
         mounted: None,
+        locked: false,
+        icon: "usb",
     };
     s.hears(News::Drives(vec![drive.clone()]));
     s.open("~");
@@ -1091,4 +1093,55 @@ fn late_answers_to_old_questions_are_thrown_away() {
         done: Default::default(),
     });
     assert_eq!(s.files.windows().len(), 1);
+}
+
+#[test]
+fn an_encrypted_drive_asks_for_its_password() {
+    use doma_files::disk::drives::Drive;
+    let mut s = home();
+    s.hears(News::Drives(vec![Drive {
+        id: "sdb1".into(),
+        label: "BACKUP".into(),
+        size: 1_000_000_000_000,
+        mounted: None,
+        locked: true,
+        icon: "usb",
+    }]));
+    s.files.open_drive("sdb1");
+    s.settle();
+    assert_eq!(s.title("unlock"), "Open BACKUP");
+    s.click("unlock", "unlock.open");
+    assert!(
+        s.sent.is_empty(),
+        "without a password there is nothing to try"
+    );
+    s.files.typed("unlock", "unlock.password", "wrong");
+    s.click("unlock", "unlock.open");
+    let ask = s.sent.pop().unwrap();
+    assert!(matches!(&ask, Ask::Unlock { password, .. } if password.reveal() == "wrong"));
+    assert!(
+        !format!("{ask:?} {:?}", s.files).contains("wrong"),
+        "passwords don't get into logs"
+    );
+    s.hears(News::Unlocked {
+        drive: "sdb1".into(),
+        result: Err("The password for BACKUP is wrong.".into()),
+    });
+    let Show::Unlock(unlock) = &s.files.window("unlock").unwrap().what else {
+        panic!()
+    };
+    assert_eq!(
+        unlock.problem.as_deref(),
+        Some("The password for BACKUP is wrong.")
+    );
+    assert!(unlock.password.is_empty() && !unlock.busy);
+    s.files.typed("unlock", "unlock.password", "right");
+    s.click("unlock", "unlock.open");
+    s.sent.clear();
+    s.hears(News::Unlocked {
+        drive: "sdb1".into(),
+        result: Ok(()),
+    });
+    assert!(!s.is_open("unlock"));
+    assert_eq!(s.sent, [Ask::Mount("sdb1".into())]);
 }

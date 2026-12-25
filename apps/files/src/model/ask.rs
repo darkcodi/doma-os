@@ -121,6 +121,11 @@ pub enum Ask {
 
     /// Opens a drive.
     Mount(String),
+    /// Opens the encryption of a drive.
+    Unlock {
+        drive: String,
+        password: Password,
+    },
     /// Makes sure that everything is written, so that a drive can be taken out.
     Eject(String),
 
@@ -129,6 +134,30 @@ pub enum Ask {
         ms: u64,
         token: u64,
     },
+}
+
+/// A password on its way. It never shows up in a log or a saved state.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Password(String);
+
+impl Password {
+    pub fn new(text: impl Into<String>) -> Self {
+        Password(text.into())
+    }
+
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for Password {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Password")
+    }
 }
 
 /// Why a file didn't open.
@@ -276,6 +305,10 @@ pub enum News {
     Mounted {
         drive: String,
         result: Result<PathBuf, Sentence>,
+    },
+    Unlocked {
+        drive: String,
+        result: Result<(), Sentence>,
     },
     Ejected {
         drive: String,

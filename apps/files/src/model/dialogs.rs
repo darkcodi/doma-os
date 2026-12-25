@@ -85,6 +85,18 @@ pub struct Rename {
     pub busy: bool,
 }
 
+/// The question for the password of a drive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unlock {
+    /// The drive's ID, and what it is called.
+    pub drive: String,
+    pub title: String,
+    pub password: Password,
+    /// Why the last one didn't work.
+    pub problem: Option<String>,
+    pub busy: bool,
+}
+
 /// Everything there is to know about a file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Properties {
@@ -206,6 +218,69 @@ impl Files {
                 ],
             },
         );
+    }
+
+    // Drives with a password.
+
+    pub(super) fn ask_for_password(&mut self, drive: &Drive) {
+        if self.window("unlock").is_some() {
+            self.raise = Some("unlock".into());
+            return;
+        }
+        let what = Show::Unlock(Unlock {
+            drive: drive.id.clone(),
+            title: drive.title(),
+            password: Password::default(),
+            problem: None,
+            busy: false,
+        });
+        self.windows.push(Window {
+            key: "unlock".into(),
+            parent: None,
+            what,
+        });
+    }
+
+    pub(super) fn click_unlock(&mut self, key: &str, id: &str) {
+        let Some(Show::Unlock(unlock)) = self.window_mut(key).map(|window| &mut window.what) else {
+            return;
+        };
+        match id {
+            "unlock.open" if !unlock.password.is_empty() && !unlock.busy => {
+                unlock.busy = true;
+                let ask = Ask::Unlock {
+                    drive: unlock.drive.clone(),
+                    password: unlock.password.clone(),
+                };
+                self.ask(ask);
+            }
+            "unlock.cancel" => self.close(key),
+            _ => {}
+        }
+    }
+
+    pub(super) fn unlocked(&mut self, drive: &str, result: Result<(), String>) {
+        let Some(key) = self.windows.iter().find_map(|window| match &window.what {
+            Show::Unlock(unlock) if unlock.drive == drive => Some(window.key.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        match result {
+            Ok(()) => {
+                self.close(&key);
+                self.ask(Ask::Mount(drive.to_owned()));
+            }
+            Err(why) => {
+                if let Some(Show::Unlock(unlock)) =
+                    self.window_mut(&key).map(|window| &mut window.what)
+                {
+                    unlock.busy = false;
+                    unlock.password = Password::default();
+                    unlock.problem = Some(sentence(&why));
+                }
+            }
+        }
     }
 
     // Properties.

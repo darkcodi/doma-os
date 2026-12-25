@@ -15,7 +15,7 @@ mod saved;
 mod work;
 
 pub use ask::*;
-pub use dialogs::{Alert, AlertButton, Properties, Rename};
+pub use dialogs::{Alert, AlertButton, Properties, Rename, Unlock};
 pub use folder::{Around, Folder, Ground, Look, Reading, Row, Sort, Zone, natural};
 pub use keep::{Keeping, Phase};
 pub use lists::{ClearedList, TrashList};
@@ -34,6 +34,7 @@ use dialogs::Then;
 use keep::Relocation;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 /// After how long a folder that is still being read says so.
@@ -62,6 +63,7 @@ pub enum Show {
     Include(Box<Include>),
     Earlier(Earlier),
     Alert(Alert),
+    Unlock(Unlock),
     /// How far a transfer has got.
     Progress(u64),
     /// A transfer has a question.
@@ -222,6 +224,7 @@ impl Files {
             Show::Include(include) => format!("Include {}", include.name()),
             Show::Earlier(earlier) => format!("Earlier versions of {}", name_of(&earlier.path)),
             Show::Alert(alert) => alert.title.clone(),
+            Show::Unlock(unlock) => format!("Open {}", unlock.title),
             Show::Progress(work) | Show::Question(work) => {
                 self.works.get(work).map(Work::title).unwrap_or_default()
             }
@@ -258,8 +261,10 @@ impl Files {
 
     /// Opens what somebody has named: `~`, `~/Projects`, a path from the root, or an address of a file.
     pub fn open_named(&mut self, name: &str) {
-        let plain = name.strip_prefix("file://").map(unescape_address);
-        let path = self.home.long(plain.as_deref().unwrap_or(name));
+        let path = match name.strip_prefix("file://") {
+            Some(address) => Some(unescape_address(address)).filter(|path| path.is_absolute()),
+            None => self.home.long(name),
+        };
         match path {
             Some(path) if self.home.is_home(&path) => self.open_folder(&path),
             Some(path) => self.ask(Ask::Follow(path)),
@@ -268,6 +273,27 @@ impl Files {
                 format!("{name} can't be opened."),
                 "It isn't the name of a file or folder.",
             ),
+        }
+    }
+
+    /// Shows where a file is: its folder opens, with the file selected. Browsers ask for this after a download.
+    pub fn show_named(&mut self, name: &str) {
+        let path = match name.strip_prefix("file://") {
+            Some(address) => unescape_address(address),
+            None => self.home.long(name).unwrap_or_default(),
+        };
+        let (Some(folder), Some(name)) = (path.parent().map(Path::to_owned), path.file_name())
+        else {
+            return;
+        };
+        let name = name.to_owned();
+        self.open_folder(&folder);
+        for open in self.folders_mut().filter(|open| open.path == folder) {
+            if open.entry(&name).is_some() {
+                open.select([name.clone()]);
+            } else {
+                open.select_next = [name.clone()].into();
+            }
         }
     }
 
@@ -497,6 +523,7 @@ impl Files {
             Show::Include(_) => self.click_include(key, id),
             Show::Earlier(_) => self.click_earlier(key, id),
             Show::Alert(_) => self.click_alert(key, id),
+            Show::Unlock(_) => self.click_unlock(key, id),
             Show::Progress(work) => {
                 let work = *work;
                 match id {
@@ -656,6 +683,7 @@ impl Files {
         };
         match drive.mounted.clone() {
             Some(place) => self.open_folder(&place),
+            None if drive.locked => self.ask_for_password(&drive.clone()),
             None => self.ask(Ask::Mount(id.to_owned())),
         }
     }
@@ -887,6 +915,7 @@ impl Files {
                     ),
                 }
             }
+            News::Unlocked { drive, result } => self.unlocked(&drive, result),
             News::Ejected { drive, result } => {
                 let title = self.drive_title(&drive);
                 match result {
@@ -1179,7 +1208,7 @@ fn sentence(why: &str) -> String {
 }
 
 /// `%20` and its like in an address of a file.
-fn unescape_address(text: &str) -> String {
+fn unescape_address(text: &str) -> PathBuf {
     let mut bytes = Vec::with_capacity(text.len());
     let mut rest = text.as_bytes();
     while let Some((&first, after)) = rest.split_first() {
@@ -1200,5 +1229,5 @@ fn unescape_address(text: &str) -> String {
             }
         }
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+    PathBuf::from(OsString::from_vec(bytes))
 }

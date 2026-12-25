@@ -13,6 +13,10 @@ pub struct Drive {
     pub size: u64,
     /// Where its files are. `None` until somebody opens it.
     pub mounted: Option<PathBuf>,
+    /// Encrypted, and nobody has given the password yet.
+    pub locked: bool,
+    /// The name of its icon: `usb`, `sd-card` or `disc`.
+    pub icon: &'static str,
 }
 
 impl Drive {
@@ -36,6 +40,8 @@ mod tests {
             label: " ".into(),
             size: 32_000_000_000,
             mounted: None,
+            locked: false,
+            icon: "usb",
         };
         assert_eq!(drive.title(), "32 GB drive");
         drive.label = "STICK\n".into();

@@ -133,10 +133,12 @@ impl Files {
 
     /// Something was typed into a field.
     pub fn typed(&mut self, key: &str, id: &str, text: &str) {
-        if let (Some(Show::Rename(rename)), "rename.name") =
-            (self.window_mut(key).map(|w| &mut w.what), id)
-        {
-            rename.name = text.to_owned();
+        match (self.window_mut(key).map(|window| &mut window.what), id) {
+            (Some(Show::Rename(rename)), "rename.name") => rename.name = text.to_owned(),
+            (Some(Show::Unlock(unlock)), "unlock.password") => {
+                unlock.password = Password::new(text)
+            }
+            _ => {}
         }
     }
 

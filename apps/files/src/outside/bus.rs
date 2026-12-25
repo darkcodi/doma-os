@@ -4,14 +4,17 @@
 //! can be. If it ends, its requests fail and [`News::Service`] says so.
 
 use super::apps::Apps;
+use crate::disk::drives::Drive;
 use crate::home::{Home, name_of};
 use crate::model::{Ask, Moving, News, NotOpened};
 use doma_bus::{FoldersProxy, ProfileProxy, SessionProxy, types};
+use doma_platform::drives::{Access, Drives, DrivesState, FakeDrives, Sort, UDisks};
 use doma_profile::Setup;
 use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::OnceCell;
 use zbus::Connection;
@@ -27,6 +30,7 @@ pub struct Services {
     apps: Apps,
     session: OnceCell<Connection>,
     system: OnceCell<Connection>,
+    drives: OnceCell<Arc<dyn Drives>>,
 }
 
 type Said<T> = Result<T, String>;
@@ -38,6 +42,7 @@ impl Services {
             apps,
             session: OnceCell::new(),
             system: OnceCell::new(),
+            drives: OnceCell::new(),
         }
     }
 
@@ -63,6 +68,19 @@ impl Services {
         FoldersProxy::new(bus)
             .await
             .map_err(|e| say(e, "keeps folders"))
+    }
+
+    /// The drives of this computer. A virtual screen has none, because it never touches the computer.
+    async fn drives(&self) -> Said<&Arc<dyn Drives>> {
+        self.drives
+            .get_or_try_init(|| async {
+                if std::env::var_os("DOMA_SCREEN").is_some() {
+                    return Ok(Arc::new(FakeDrives::default()) as Arc<dyn Drives>);
+                }
+                let bus = self.system_bus().await?;
+                Ok(Arc::new(UDisks::start(bus).await) as Arc<dyn Drives>)
+            })
+            .await
     }
 
     /// Answers an ask that goes to another program. `None` if it was none of these.
@@ -177,6 +195,30 @@ impl Services {
                 };
                 News::ErasedCleared(self.ask_folders(erase).await)
             }
+            Ask::Mount(drive) => {
+                let result = match self.drives().await {
+                    Ok(drives) => drives.mount(&drive).await.map_err(|e| e.to_string()),
+                    Err(why) => Err(why),
+                };
+                News::Mounted { drive, result }
+            }
+            Ask::Unlock { drive, password } => {
+                let result = match self.drives().await {
+                    Ok(drives) => drives
+                        .unlock(&drive, password.reveal())
+                        .await
+                        .map_err(|e| e.to_string()),
+                    Err(why) => Err(why),
+                };
+                News::Unlocked { drive, result }
+            }
+            Ask::Eject(drive) => {
+                let result = match self.drives().await {
+                    Ok(drives) => drives.eject(&drive).await.map_err(|e| e.to_string()),
+                    Err(why) => Err(why),
+                };
+                News::Ejected { drive, result }
+            }
             Ask::Open(path) => {
                 let result = self.open_file(&path).await;
                 News::Opened { path, result }
@@ -264,7 +306,8 @@ impl Services {
     pub async fn listen(&self, tell: impl Fn(News) + Clone + Send) {
         tokio::join!(
             self.listen_to_profile(tell.clone()),
-            self.listen_to_folders(tell)
+            self.listen_to_folders(tell.clone()),
+            self.listen_to_drives(tell)
         );
     }
 
@@ -310,6 +353,20 @@ impl Services {
         }
     }
 
+    async fn listen_to_drives(&self, tell: impl Fn(News)) {
+        let Ok(drives) = self.drives().await else {
+            return;
+        };
+        let mut state = drives.state();
+        loop {
+            let now = volumes(&state.borrow_and_update());
+            tell(News::Drives(now));
+            if state.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
     async fn listen_to_folders(&self, tell: impl Fn(News)) {
         let Ok(proxy) = self.folders().await else {
             return;
@@ -346,6 +403,28 @@ impl Services {
     pub fn home(&self) -> &Home {
         &self.home
     }
+}
+
+/// Each part of a drive that has files is a drive of its own for its owner.
+fn volumes(state: &DrivesState) -> Vec<Drive> {
+    let volumes = state.drives.iter().flat_map(|drive| {
+        drive.volumes.iter().map(move |volume| Drive {
+            id: volume.id.clone(),
+            label: volume.label.clone(),
+            size: volume.size,
+            mounted: match &volume.access {
+                Access::Open(place) => Some(place.clone()),
+                Access::Closed | Access::Locked => None,
+            },
+            locked: volume.access == Access::Locked,
+            icon: match drive.sort {
+                Sort::Usb => "usb",
+                Sort::Card => "sd-card",
+                Sort::Disc => "disc",
+            },
+        })
+    });
+    volumes.collect()
 }
 
 fn failed(what: &str, result: Said<()>) -> Option<News> {
@@ -395,5 +474,117 @@ fn say(error: zbus::Error, does: &str) -> String {
         },
         zbus::Error::InputOutput(_) => gone(),
         error => error.to_string(),
+    }
+}
+
+/// What other programs ask of Files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Call {
+    /// Files was started once more, without a file.
+    Activate,
+    /// Open these files and folders: `~/…`, a path, or an address.
+    Open(Vec<String>),
+    /// Show where these are.
+    Show(Vec<String>),
+}
+
+const OWN_NAME: &str = "os.doma.App.files";
+const OWN_PATH: &str = "/os/doma/App/files";
+/// How other programs, such as browsers, find the file manager.
+const COMMON_NAME: &str = "org.freedesktop.FileManager1";
+
+/// Whether this is the first Files of the session.
+pub enum Claim {
+    /// It is. Keep this for as long as Files runs, and take the calls from it.
+    First(Connection, tokio::sync::mpsc::UnboundedReceiver<Call>),
+    /// Another one runs, and has been told what to open.
+    HandedOver,
+    /// There is no bus. Files works without one, but nobody else can reach it.
+    Alone,
+}
+
+/// Makes this process the one that everybody talks to, or hands what it should open to the one that runs already.
+pub async fn claim(files: &[String]) -> Claim {
+    match tokio::time::timeout(SOON, try_claim(files)).await {
+        Ok(Ok(claim)) => claim,
+        Ok(Err(e)) => {
+            tracing::info!("Files runs without the message bus: {e}");
+            Claim::Alone
+        }
+        Err(_) => {
+            tracing::warn!("The message bus doesn't answer, so Files runs without it.");
+            Claim::Alone
+        }
+    }
+}
+
+async fn try_claim(files: &[String]) -> zbus::Result<Claim> {
+    let (calls, heard) = tokio::sync::mpsc::unbounded_channel();
+    let bus = zbus::connection::Builder::session()
+        .serve_at(OWN_PATH, Application(calls.clone()))
+        .serve_at("/org/freedesktop/FileManager1", FileManager(calls))
+        .build()
+        .await?;
+    let flags = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;
+    match bus.request_name_with_flags(OWN_NAME, flags).await {
+        Ok(_) => {
+            // Nice to have. Another file manager can only have it in another desktop.
+            if let Err(e) = bus.request_name_with_flags(COMMON_NAME, flags).await {
+                tracing::info!("Other programs can't show files here: {e}");
+            }
+            Ok(Claim::First(bus, heard))
+        }
+        Err(zbus::Error::NameTaken) => {
+            let mut about: std::collections::HashMap<&str, zbus::Variant<'_>> = Default::default();
+            let token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();
+            if !token.is_empty() {
+                about.insert("activation-token", token.as_str().into());
+            }
+            let to = Some(OWN_NAME);
+            let interface = Some("org.freedesktop.Application");
+            if files.is_empty() {
+                bus.call_method(to, OWN_PATH, interface, "Activate", &(about,))
+                    .await?;
+            } else {
+                bus.call_method(to, OWN_PATH, interface, "Open", &(files, about))
+                    .await?;
+            }
+            Ok(Claim::HandedOver)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+type About = std::collections::HashMap<String, zbus::OwnedVariant>;
+
+struct Application(tokio::sync::mpsc::UnboundedSender<Call>);
+
+#[zbus::interface(name = "org.freedesktop.Application")]
+impl Application {
+    fn activate(&self, _about: About) {
+        let _ = self.0.send(Call::Activate);
+    }
+
+    fn open(&self, files: Vec<String>, _about: About) {
+        let _ = self.0.send(Call::Open(files));
+    }
+
+    fn activate_action(&self, _name: String, _values: Vec<zbus::OwnedVariant>, _about: About) {}
+}
+
+struct FileManager(tokio::sync::mpsc::UnboundedSender<Call>);
+
+#[zbus::interface(name = "org.freedesktop.FileManager1")]
+impl FileManager {
+    fn show_folders(&self, folders: Vec<String>, _startup: String) {
+        let _ = self.0.send(Call::Open(folders));
+    }
+
+    fn show_items(&self, files: Vec<String>, _startup: String) {
+        let _ = self.0.send(Call::Show(files));
+    }
+
+    fn show_item_properties(&self, files: Vec<String>, _startup: String) {
+        let _ = self.0.send(Call::Show(files));
     }
 }
