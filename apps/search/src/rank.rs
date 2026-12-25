@@ -154,8 +154,11 @@ impl Query {
         let name = name.as_bytes();
         let same = |letter: char, byte: u8| byte.to_ascii_lowercase() == letter as u8;
         let contains = |word: &Vec<char>| {
-            name.windows(word.len())
-                .any(|part| word.iter().zip(part).all(|(letter, byte)| same(*letter, *byte)))
+            name.windows(word.len()).any(|part| {
+                word.iter()
+                    .zip(part)
+                    .all(|(letter, byte)| same(*letter, *byte))
+            })
         };
         // Whatever fits has one of the words in it, or begins like the first of the initials.
         self.words.iter().any(contains)
@@ -473,12 +476,33 @@ mod tests {
     #[test]
     fn ruling_out_never_rules_out_what_fits() {
         let names = [
-            "Blender", "robot.blend", "Visual Studio Code", "invoice-114.pdf", "Über uns.txt", ".env",
-            "IMG2041.jpg", "budget.ods", "_private notes", "x",
+            "Blender",
+            "robot.blend",
+            "Visual Studio Code",
+            "invoice-114.pdf",
+            "Über uns.txt",
+            ".env",
+            "IMG2041.jpg",
+            "budget.ods",
+            "_private notes",
+            "x",
         ];
         let typed = [
-            "b", "bl", "BLEND", "vsc", "code vis", "114", "uber", ".env", "env", "ods", "2041",
-            "notes proj", "ü", "x", "ivate",
+            "b",
+            "bl",
+            "BLEND",
+            "vsc",
+            "code vis",
+            "114",
+            "uber",
+            ".env",
+            "env",
+            "ods",
+            "2041",
+            "notes proj",
+            "ü",
+            "x",
+            "ivate",
         ];
         for name in names {
             for typed in typed.map(Query::new) {

@@ -42,6 +42,8 @@ pub(super) struct Keeper {
     changed: HashMap<(Id, String), bool>,
     changed_since: Option<Instant>,
     question: Option<Question>,
+    /// The question is new and has no answer yet.
+    asked: bool,
 }
 
 struct Question {
@@ -72,6 +74,7 @@ impl Keeper {
             changed: HashMap::new(),
             changed_since: None,
             question: None,
+            asked: false,
             home,
         })
     }
@@ -85,6 +88,15 @@ impl Keeper {
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => return,
                 }
+            }
+            // Whoever types fast gets an answer to the last question, and none to those before.
+            if std::mem::take(&mut self.asked) {
+                // A file that was saved a moment ago is found.
+                if self.ahead.is_empty() {
+                    self.read_events();
+                    self.apply();
+                }
+                self.answer();
             }
             if let Some(folder) = self.ahead.pop_front() {
                 self.look_into(folder);
@@ -117,12 +129,7 @@ impl Keeper {
                     chosen,
                     said: None,
                 });
-                // A file that was saved a moment ago is found.
-                if self.ahead.is_empty() {
-                    self.read_events();
-                    self.apply();
-                }
-                self.answer();
+                self.asked = true;
             }
             Command::Opened => self.look_again(),
             Command::Closed => self.question = None,
@@ -250,7 +257,7 @@ impl Keeper {
         let Ok(children) = self.read(&path) else {
             return;
         };
-        if children.iter().any(|(name, _)| name == CACHE) {
+        if folder != 0 && children.iter().any(|(name, _)| name == CACHE) {
             if let Some(watch) = watch {
                 // The tag can come after the first files, but it doesn't go away again.
                 self.watches.remove(&watch);
