@@ -9,6 +9,7 @@ use doma_bus::types::{Job, JobState, PendingState};
 use doma_profile::{Change, Computers};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Something the model wants done beside the interface.
@@ -26,6 +27,10 @@ pub enum Effect {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub name: String,
+    /// The name of its icon, which the look may not have.
+    pub icon: String,
+    /// Its icon as a file, for that case.
+    pub icon_file: Option<PathBuf>,
     pub title: String,
     pub summary: String,
     /// "Installed", "Building" and the like. Empty for most.
@@ -70,8 +75,8 @@ pub struct TrialView {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DialogView {
     pub title: String,
-    /// The app whose icon it shows. `None` for History's.
-    pub app: Option<String>,
+    /// The name of the icon it shows.
+    pub icon: String,
     pub heading: String,
     pub computers: Vec<Tick>,
     /// Said more quietly, below.
@@ -423,6 +428,8 @@ impl Model {
         }
         Some(Row {
             label,
+            icon: app.icon().into(),
+            icon_file: app.icon_file.clone(),
             summary: summary(&app, &standing),
             name: app.name,
             title: app.title,
@@ -849,7 +856,7 @@ impl Model {
                 }
                 DialogView {
                     title: format!("Install {}", app.title),
-                    app: Some(app.name),
+                    icon: app.icon().into(),
                     heading: "On which computers?".into(),
                     computers: ticks.clone(),
                     more,
@@ -859,9 +866,13 @@ impl Model {
             }
             Dialog::Remove { app, ticks } => {
                 let app = self.app(app);
-                let mut more = vec!["Your files stay. The version before this one stays in History.".into()];
+                let mut more =
+                    vec!["Your files stay. The version before this one stays in History.".into()];
                 let gone = self.shortcuts_of(&app.name);
-                let here = ticks.is_empty() || ticks.iter().any(|t| t.on && self.work.is_this_one(&t.computer));
+                let here = ticks.is_empty()
+                    || ticks
+                        .iter()
+                        .any(|t| t.on && self.work.is_this_one(&t.computer));
                 if here && !gone.is_empty() {
                     let gone: Vec<String> = gone.iter().map(|k| keys(k)).collect();
                     let goes = if gone.len() == 1 { "goes" } else { "go" };
@@ -877,26 +888,29 @@ impl Model {
                         format!("Remove {}?", app.title)
                     },
                     // With one computer there is nothing to tick.
-                    computers: if ticks.len() > 1 { ticks.clone() } else { Vec::new() },
-                    app: Some(app.name),
+                    computers: if ticks.len() > 1 {
+                        ticks.clone()
+                    } else {
+                        Vec::new()
+                    },
+                    icon: app.icon().into(),
                     more,
                     confirm: "Remove",
                     can_confirm: ticks.is_empty() || ticks.iter().any(|tick| tick.on),
                 }
             }
-            Dialog::Keep { version, .. } => DialogView {
-                title: "Keep this version?".into(),
-                app: None,
-                heading: format!("You are looking at an earlier version, \u{201c}{version}\u{201d}."),
-                computers: Vec::new(),
-                more: vec![
-                    "To change something here, keep this version first. It becomes the current one, and the newer \
-                     versions stay in History."
-                        .into(),
-                ],
-                confirm: "Keep this version",
-                can_confirm: self.work.is_free(),
-            },
+            Dialog::Keep { version, .. } => {
+                let (heading, more) = crate::words::earlier_version(version);
+                DialogView {
+                    title: "Keep this version?".into(),
+                    icon: "history".into(),
+                    heading,
+                    computers: Vec::new(),
+                    more: vec![more.into()],
+                    confirm: "Keep this version",
+                    can_confirm: self.work.is_free(),
+                }
+            }
         })
     }
 
@@ -909,6 +923,16 @@ impl Model {
             {
                 tick.on = on;
             }
+        }
+    }
+
+    pub fn toggle(&mut self, computer: &str) {
+        let ticks = self
+            .dialog()
+            .map(|dialog| dialog.computers)
+            .unwrap_or_default();
+        if let Some(tick) = ticks.iter().find(|tick| tick.computer == computer) {
+            self.tick(computer, !tick.on);
         }
     }
 

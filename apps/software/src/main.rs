@@ -1,3 +1,7 @@
-//! Find, try, install and remove apps
+//! Find, try, install and remove apps.
 
-fn main() {}
+use doma_software::{APP, Software};
+
+fn main() -> std::process::ExitCode {
+    doma_toolkit::run(APP, Software::new)
+}

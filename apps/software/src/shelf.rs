@@ -31,6 +31,11 @@ pub struct App {
 }
 
 impl App {
+    /// The name of its icon.
+    pub fn icon(&self) -> &str {
+        self.icon.as_deref().unwrap_or(&self.name)
+    }
+
     /// An app that the profile names and the catalog doesn't have.
     pub fn unknown(name: &str) -> App {
         App {

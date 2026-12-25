@@ -172,6 +172,22 @@ impl Services {
         Services::on(&zbus::Connection::session().await?).await
     }
 
+    /// Connects, hands out the services, and tells what happens from then on. Without a bus, it says so and ends.
+    pub async fn attach(connected: impl FnOnce(Services), tell: impl Fn(Told)) {
+        let services = match Services::connect().await {
+            Ok(services) => services,
+            Err(trouble) => return tell(Told::Gone(trouble)),
+        };
+        connected(services.clone());
+        let listened = services.listen(|told| {
+            tell(told);
+            true
+        });
+        if let Err(trouble) = listened.await {
+            tell(Told::Gone(trouble));
+        }
+    }
+
     pub async fn on(connection: &zbus::Connection) -> Result<Services, Trouble> {
         Ok(Services {
             profile: ProfileProxy::builder(connection)

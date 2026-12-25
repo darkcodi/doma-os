@@ -2,13 +2,16 @@
 //!
 //! Nothing here runs by itself. A test decides which answer arrives when, so that it can put them in any order.
 
+use crate::app::{Msg, Outside};
 use crate::service::{Ask, Kind, Reply, State, Told, Trouble};
 use crate::shelf::{App, Shelf};
 use doma_bus::types::{
     Applied, Job, JobState, Pending, PendingState, Status, Uncommitted, Update, Updates, Version,
 };
 use doma_profile::{Activation, Change, Computers, Difference, Setup};
+use doma_toolkit::Cx;
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// A handful of apps, searched the simple way.
 #[derive(Debug, Clone, Default)]
@@ -521,5 +524,107 @@ impl FakeDoma {
 impl Default for FakeDoma {
     fn default() -> FakeDoma {
         FakeDoma::new()
+    }
+}
+
+/// The services and the catalog for a window that is tested without a desktop. Everything answers at once, unless a test
+/// takes the answers away with [`FakeDesktop::hold`].
+#[derive(Clone, Default)]
+pub struct FakeDesktop(Arc<Mutex<Held>>);
+
+#[derive(Default)]
+struct Held {
+    doma: FakeDoma,
+    shelf: FakeShelf,
+    /// What is wrong with the catalog.
+    shelf_trouble: Option<String>,
+    to: Option<doma_toolkit::Sender<Msg>>,
+    holding: bool,
+    held: Vec<Msg>,
+}
+
+impl Held {
+    fn send(&mut self, message: Msg) {
+        match &self.to {
+            Some(to) if !self.holding => to.send(message),
+            _ => self.held.push(message),
+        }
+    }
+
+    fn send_news(&mut self) {
+        for told in std::mem::take(&mut self.doma.news) {
+            self.send(Msg::Told(told));
+        }
+    }
+}
+
+impl FakeDesktop {
+    pub fn new(doma: FakeDoma, shelf: FakeShelf) -> FakeDesktop {
+        let desktop = FakeDesktop::default();
+        {
+            let mut held = desktop.held();
+            held.doma = doma;
+            held.shelf = shelf;
+        }
+        desktop
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Changes something in the profile service, which then says so.
+    pub fn doma<T>(&self, change: impl FnOnce(&mut FakeDoma) -> T) -> T {
+        let mut held = self.held();
+        let result = change(&mut held.doma);
+        held.send_news();
+        result
+    }
+
+    pub fn break_shelf(&self, trouble: Option<&str>) {
+        self.held().shelf_trouble = trouble.map(Into::into);
+    }
+
+    /// Nothing arrives any more, until [`FakeDesktop::release`].
+    pub fn hold(&self) {
+        self.held().holding = true;
+    }
+
+    pub fn release(&self) {
+        let mut held = self.held();
+        held.holding = false;
+        for message in std::mem::take(&mut held.held) {
+            held.send(message);
+        }
+    }
+
+    pub fn tell(&self, told: Told) {
+        self.held().send(Msg::Told(told));
+    }
+}
+
+impl Outside for FakeDesktop {
+    fn listen(&mut self, cx: &mut Cx<Msg>) {
+        let mut held = self.held();
+        held.to = Some(cx.sender());
+        held.send(Msg::Told(Told::Ready));
+    }
+
+    fn connected(&mut self, _: crate::service::Services) {}
+
+    fn ask(&mut self, ask: Ask, _: &mut Cx<Msg>) {
+        let mut held = self.held();
+        let answer = held.doma.answer(&ask);
+        held.send(Msg::Told(answer));
+        held.send_news();
+    }
+
+    fn read_shelf(&mut self, _: &mut Cx<Msg>) {
+        let mut held = self.held();
+        let shelf = match &held.shelf_trouble {
+            Some(trouble) => Err(trouble.clone()),
+            None => Ok(Arc::new(held.shelf.clone()) as Arc<dyn Shelf>),
+        };
+        held.send(Msg::Shelf(shelf));
     }
 }

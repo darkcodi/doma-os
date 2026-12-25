@@ -61,6 +61,15 @@ pub fn keys(keys: &str) -> String {
     }
 }
 
+/// The words of the question that comes before every change during a visit.
+pub fn earlier_version(version: &str) -> (String, &'static str) {
+    (
+        format!("You are looking at an earlier version, \u{201c}{version}\u{201d}."),
+        "To change something here, keep this version first. It becomes the current one, and the newer versions stay in \
+         History.",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
