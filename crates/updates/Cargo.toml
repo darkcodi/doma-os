@@ -1,0 +1,81 @@
+[package]
+name = "doma-updates"
+description = "The app catalog, and newer versions of what is installed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# An app that only reads the catalog, such as Software or Search, turns the default features off:
+#   doma-updates = { workspace = true, default-features = false }
+[features]
+default = ["updates"]
+# Making a catalog from the package list of nixpkgs.
+make = [
+  "dep:brotli-decompressor",
+  "dep:clap",
+  "dep:flate2",
+  "dep:quick-xml",
+  "dep:serde",
+  "dep:serde_json",
+  "dep:toml",
+]
+# Looking for newer versions, trying them out and proposing them.
+updates = [
+  "make",
+  "dep:doma-activation-helper",
+  "dep:doma-bus",
+  "dep:doma-snapshot",
+  "dep:jiff",
+  "dep:rustls",
+  "dep:sha2",
+  "dep:tempfile",
+  "dep:tokio",
+  "dep:ureq",
+  "dep:walkdir",
+]
+
+[[bin]]
+name = "doma-catalog"
+path = "src/bin/doma-catalog.rs"
+required-features = ["make"]
+
+[dependencies]
+doma-profile.workspace = true
+memchr = "2.8"
+memmap2 = "0.9"
+strsim.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+# make
+brotli-decompressor = { version = "6.4", optional = true }
+clap = { workspace = true, optional = true }
+flate2 = { version = "1.1", optional = true }
+quick-xml = { version = "0.41", optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+toml = { workspace = true, optional = true }
+
+# updates
+doma-activation-helper = { path = "../../services/activation-helper", optional = true }
+doma-bus = { workspace = true, optional = true }
+doma-snapshot = { workspace = true, optional = true }
+jiff = { workspace = true, optional = true }
+# Only to choose the cryptography behind ureq, as in doma-snapshot.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"], optional = true }
+sha2 = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+# Without decompression: the package list arrives compressed, and is unpacked while it is read.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
+walkdir = { workspace = true, optional = true }
+
+[dev-dependencies]
+flate2 = "1.1"
+serde_json.workspace = true
+tempfile.workspace = true

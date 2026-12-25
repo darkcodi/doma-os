@@ -1,0 +1,2390 @@
+{
+ "packages": {
+  "R": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Free software environment for statistical computing and graphics",
+    "homepage": "http://www.r-project.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl2Plus"
+    },
+    "longDescription": "GNU R is a language and environment for statistical computing and\ngraphics that provides a wide variety of statistical (linear and\nnonlinear modelling, classical statistical tests, time-series\nanalysis, classification, clustering, ...) and graphical\ntechniques, and is highly extensible. One of R's strengths is the\nease with which well-designed publication-quality plots can be\nproduced, including mathematical symbols and formulae where\nneeded. R is an integrated suite of software facilities for data\nmanipulation, calculation and graphical display. It includes an\neffective data handling and stor",
+    "mainProgram": "R",
+    "name": "R-4.6.1",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "R-4.6.1",
+   "outputName": "out",
+   "outputs": {
+    "man": null,
+    "out": null,
+    "tex": null
+   },
+   "pname": "R",
+   "system": "x86_64-linux",
+   "version": "4.6.1"
+  },
+  "animeko": {
+   "meta": {
+    "available": false,
+    "broken": true,
+    "description": "One-stop platform for finding, following and watching anime",
+    "homepage": "https://github.com/open-ani/animeko",
+    "insecure": false,
+    "license": {
+     "shortName": "agpl3Plus"
+    },
+    "mainProgram": "Ani",
+    "name": "animeko-5.3.2",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "animeko-5.3.2",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "animeko",
+   "system": "x86_64-linux",
+   "version": "5.3.2"
+  },
+  "blackbox-terminal": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Elegant and customizable terminal for GNOME",
+    "homepage": "https://gitlab.gnome.org/raggesilver/blackbox",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3Plus"
+    },
+    "mainProgram": "blackbox-terminal",
+    "name": "blackbox-terminal-0.15.2",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "blackbox-terminal-0.15.2",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "blackbox-terminal",
+   "system": "x86_64-linux",
+   "version": "0.15.2"
+  },
+  "bleachbit": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Program to clean your computer",
+    "homepage": "https://bleachbit.sourceforge.net",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3"
+    },
+    "longDescription": "BleachBit helps you easily clean your computer to free space and maintain privacy.",
+    "mainProgram": "bleachbit",
+    "name": "bleachbit-6.0.2",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux",
+     "aarch64-darwin"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "bleachbit-6.0.2",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "bleachbit",
+   "system": "x86_64-linux",
+   "version": "6.0.2"
+  },
+  "blender": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "3D Creation/Animation/Publishing System",
+    "homepage": "https://www.blender.org",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "gpl2Plus"
+     }
+    ],
+    "mainProgram": "blender",
+    "name": "blender-5.2.3",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-darwin",
+     "aarch64-linux",
+     "x86_64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "blender-5.2.3",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "blender",
+   "system": "x86_64-linux",
+   "version": "5.2.3"
+  },
+  "blobby": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Volleyball game",
+    "homepage": "https://blobbyvolley.de/",
+    "insecure": false,
+    "license": {
+     "shortName": "bsd3"
+    },
+    "mainProgram": "blobby",
+    "name": "blobby-volley-1.1.1-unstable-2025-07-26",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "blobby-volley-1.1.1-unstable-2025-07-26",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "blobby-volley",
+   "system": "x86_64-linux",
+   "version": "1.1.1-unstable-2025-07-26"
+  },
+  "bluez": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Official Linux Bluetooth protocol stack",
+    "homepage": "https://bluez.github.io/",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "bsd2"
+     },
+     {
+      "shortName": "gpl2Plus"
+     },
+     {
+      "shortName": "lgpl21Plus"
+     },
+     {
+      "shortName": "mit"
+     }
+    ],
+    "mainProgram": "btinfo",
+    "name": "bluez-5.87",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "bluez-5.87",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "out": null,
+    "test": null
+   },
+   "pname": "bluez",
+   "system": "x86_64-linux",
+   "version": "5.87"
+  },
+  "calibre": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Comprehensive e-book software",
+    "homepage": "https://calibre-ebook.com",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3Plus"
+    },
+    "longDescription": "calibre is a powerful and easy to use e-book manager. Users say it’s\noutstanding and a must-have. It’ll allow you to do nearly everything and\nit takes things a step beyond normal e-book software. It’s also completely\nfree and open source and great for both casual users and computer experts.\n",
+    "mainProgram": "calibre",
+    "name": "calibre-9.17.0",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "calibre-9.17.0",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "calibre",
+   "system": "x86_64-linux",
+   "version": "9.17.0"
+  },
+  "cargo-dephell": {
+   "meta": {
+    "available": false,
+    "badPlatforms": [
+     {
+      "abi": {
+       "abi": "n32"
+      },
+      "cpu": {
+       "bits": 64,
+       "family": "mips"
+      }
+     }
+    ],
+    "broken": true,
+    "description": "Tool to analyze the third-party dependencies imported by a rust crate or rust workspace",
+    "homepage": "https://github.com/mimoo/cargo-dephell",
+    "insecure": false,
+    "license": {
+     "shortName": null
+    },
+    "mainProgram": "cargo-dephell",
+    "name": "cargo-dephell-0.5.1",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-darwin",
+     "aarch64-linux",
+     "x86_64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "cargo-dephell-0.5.1",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "cargo-dephell",
+   "system": "x86_64-linux",
+   "version": "0.5.1"
+  },
+  "chromedriver": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "WebDriver server for running Selenium tests on Chrome",
+    "homepage": "https://chromedriver.chromium.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "bsd3"
+    },
+    "longDescription": "WebDriver is an open source tool for automated testing of webapps across\nmany browsers. It provides capabilities for navigating to web pages, user\ninput, JavaScript execution, and more. ChromeDriver is a standalone\nserver that implements the W3C WebDriver standard.\n",
+    "mainProgram": "chromedriver",
+    "name": "chromium-unwrapped-159.0.8154.112",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "chromedriver-unwrapped-159.0.8154.112",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "chromedriver-unwrapped",
+   "system": "x86_64-linux",
+   "version": "159.0.8154.112"
+  },
+  "chromium": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Open source web browser from Google",
+    "homepage": "https://www.chromium.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "bsd3"
+    },
+    "longDescription": "Chromium is an open source web browser from Google that aims to build a\nsafer, faster, and more stable way for all Internet users to experience\nthe web. It has a minimalist user interface and provides the vast majority\nof source code for Google Chrome (which has some additional features).\n",
+    "mainProgram": "chromium",
+    "name": "chromium-unwrapped-159.0.8154.112",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "chromium-159.0.8154.112",
+   "outputName": "out",
+   "outputs": {
+    "out": null,
+    "sandbox": null
+   },
+   "pname": "chromium",
+   "system": "x86_64-linux",
+   "version": "159.0.8154.112"
+  },
+  "code": {
+   "meta": {
+    "available": true,
+    "badPlatforms": [
+     {
+      "abi": {
+       "abi": "n32"
+      },
+      "cpu": {
+       "bits": 64,
+       "family": "mips"
+      }
+     }
+    ],
+    "broken": false,
+    "description": "Fast, effective, mind-blowing, coding CLI",
+    "homepage": "https://github.com/just-every/code",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "asl20"
+     },
+     {
+      "shortName": "mit"
+     }
+    ],
+    "mainProgram": "coder",
+    "name": "code-0.6.196",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-darwin",
+     "aarch64-linux",
+     "x86_64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "code-0.6.196",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "code",
+   "system": "x86_64-linux",
+   "version": "0.6.196"
+  },
+  "codex": {
+   "meta": {
+    "available": true,
+    "badPlatforms": [
+     {
+      "abi": {
+       "abi": "n32"
+      },
+      "cpu": {
+       "bits": 64,
+       "family": "mips"
+      }
+     }
+    ],
+    "broken": false,
+    "description": "Lightweight coding agent that runs in your terminal",
+    "homepage": "https://github.com/openai/codex",
+    "insecure": false,
+    "license": {
+     "shortName": "asl20"
+    },
+    "mainProgram": "codex",
+    "name": "codex-0.171.0",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-darwin",
+     "aarch64-linux",
+     "x86_64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "codex-0.171.0",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "codex",
+   "system": "x86_64-linux",
+   "version": "0.171.0"
+  },
+  "convertwithmoss": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Free multi-sampler converter",
+    "homepage": "https://www.mossgrabers.de/Software/ConvertWithMoss/ConvertWithMoss.html",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "lgpl3Plus"
+     }
+    ],
+    "longDescription": "Converts multisamples from a source format (WAV, multisample, KMP, wavestate, NKI, SFZ, SoundFont 2) to a different destination format.\n",
+    "mainProgram": "convertwithmoss",
+    "name": "convertwithmoss-20.3.0",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     {
+      "cpu": {
+       "bits": 64,
+       "family": "x86"
+      },
+      "kernel": {
+       "execFormat": {
+        "name": "elf"
+       },
+       "families": {},
+       "name": "linux"
+      }
+     }
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "convertwithmoss-20.3.0",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "convertwithmoss",
+   "system": "x86_64-linux",
+   "version": "20.3.0"
+  },
+  "cups": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Standards-based printing system for UNIX",
+    "homepage": "https://openprinting.github.io/cups/",
+    "insecure": false,
+    "license": {
+     "shortName": "asl20"
+    },
+    "name": "cups-2.4.20",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "cups-2.4.20",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "lib": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "cups",
+   "system": "x86_64-linux",
+   "version": "2.4.20"
+  },
+  "curl": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Command line tool for transferring files with URL syntax",
+    "homepage": "https://curl.se/",
+    "insecure": false,
+    "license": {
+     "shortName": "curl"
+    },
+    "mainProgram": "curl",
+    "name": "curl-8.23.0",
+    "outputsToInstall": [
+     "bin",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "curl-8.23.0",
+   "outputName": "bin",
+   "outputs": {
+    "bin": null,
+    "debug": null,
+    "dev": null,
+    "devdoc": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "curl",
+   "system": "x86_64-linux",
+   "version": "8.23.0"
+  },
+  "darwin.Csu": {
+   "meta": {
+    "available": false,
+    "badPlatforms": [
+     {
+      "cpu": {
+       "family": "arm"
+      }
+     }
+    ],
+    "broken": false,
+    "description": "Common startup stubs for Darwin",
+    "homepage": "https://opensource.apple.com/releases/",
+    "insecure": false,
+    "license": {
+     "shortName": "apple-psl20"
+    },
+    "name": "Csu-88",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-darwin"
+    ],
+    "unfree": false,
+    "unsupported": true
+   },
+   "name": "Csu-88",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "Csu",
+   "system": "x86_64-linux",
+   "version": "88"
+  },
+  "docker": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Open source project to pack, ship and run any application as a lightweight container",
+    "homepage": "https://www.docker.com/",
+    "insecure": false,
+    "knownVulnerabilities": [],
+    "license": {
+     "shortName": "asl20"
+    },
+    "longDescription": "Docker is a platform designed to help developers build, share, and run modern applications.\n\nTo enable the docker daemon on NixOS, set the `virtualisation.docker.enable` option to `true`.\n",
+    "mainProgram": "docker",
+    "name": "docker-29.10.2",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "aarch64-darwin",
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "docker-29.10.2",
+   "outputName": "out",
+   "outputs": {
+    "man": null,
+    "out": null
+   },
+   "pname": "docker",
+   "system": "x86_64-linux",
+   "version": "29.10.2"
+  },
+  "element-desktop": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Matrix client for desktop",
+    "homepage": "https://element.io/",
+    "insecure": false,
+    "license": {
+     "shortName": "agpl3Plus"
+    },
+    "mainProgram": "element-desktop",
+    "name": "element-desktop-1.12.38",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux",
+     "aarch64-darwin"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "element-desktop-1.12.38",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "element-desktop",
+   "system": "x86_64-linux",
+   "version": "1.12.38"
+  },
+  "expat": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Stream-oriented XML parser library written in C",
+    "homepage": "https://libexpat.github.io/",
+    "insecure": false,
+    "license": {
+     "shortName": "mit"
+    },
+    "mainProgram": "xmlwf",
+    "name": "expat-2.11.0",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "expat-2.11.0",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "out": null
+   },
+   "pname": "expat",
+   "system": "x86_64-linux",
+   "version": "2.11.0"
+  },
+  "ffmpeg": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Complete, cross-platform solution to record, convert and stream audio and video",
+    "homepage": "https://www.ffmpeg.org/",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "lgpl21Plus"
+     },
+     {
+      "shortName": "gpl2Plus"
+     },
+     {
+      "shortName": "lgpl3Plus"
+     },
+     {
+      "shortName": "gpl3Plus"
+     }
+    ],
+    "longDescription": "FFmpeg is the leading multimedia framework, able to decode, encode, transcode,\nmux, demux, stream, filter and play pretty much anything that humans and machines\nhave created. It supports the most obscure ancient formats up to the cutting edge.\nNo matter if they were designed by some standards committee, the community or\na corporation.\n",
+    "mainProgram": "ffmpeg",
+    "name": "ffmpeg-9.0.2",
+    "outputsToInstall": [
+     "bin",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "ffmpeg-9.0.2",
+   "outputName": "bin",
+   "outputs": {
+    "bin": null,
+    "data": null,
+    "dev": null,
+    "doc": null,
+    "lib": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "ffmpeg",
+   "system": "x86_64-linux",
+   "version": "9.0.2"
+  },
+  "firefox": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Web browser built from Firefox source tree",
+    "homepage": "http://www.mozilla.com/en-US/firefox/",
+    "insecure": false,
+    "license": {
+     "shortName": "mpl20"
+    },
+    "mainProgram": "firefox",
+    "name": "firefox-unwrapped-162.0.2",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "firefox-162.0.2",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "firefox",
+   "system": "x86_64-linux",
+   "version": "162.0.2"
+  },
+  "ghostty": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Fast, native, feature-rich terminal emulator pushing modern features",
+    "homepage": "https://ghostty.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "mit"
+    },
+    "longDescription": "Ghostty is a terminal emulator that differentiates itself by being\nfast, feature-rich, and native. While there are many excellent terminal\nemulators available, they all force you to choose between speed,\nfeatures, or native UIs. Ghostty provides all three.\n",
+    "mainProgram": "ghostty",
+    "name": "ghostty-1.4.0",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "ghostty-1.4.0",
+   "outputName": "out",
+   "outputs": {
+    "man": null,
+    "out": null,
+    "shell_integration": null,
+    "terminfo": null,
+    "vim": null
+   },
+   "pname": "ghostty",
+   "system": "x86_64-linux",
+   "version": "1.4.0"
+  },
+  "gimp": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "GNU Image Manipulation Program",
+    "homepage": "https://www.gimp.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3Plus"
+    },
+    "mainProgram": "gimp",
+    "name": "gimp-3.2.8",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "gimp-3.2.8",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "devdoc": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "gimp",
+   "system": "x86_64-linux",
+   "version": "3.2.8"
+  },
+  "git": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Distributed version control system",
+    "homepage": "https://git-scm.com/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl2Only"
+    },
+    "longDescription": "Git, a popular distributed version control system designed to\nhandle very large projects with speed and efficiency.\n",
+    "mainProgram": "git",
+    "name": "git-2.56.1",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "git-2.56.1",
+   "outputName": "out",
+   "outputs": {
+    "debug": null,
+    "doc": null,
+    "out": null
+   },
+   "pname": "git",
+   "system": "x86_64-linux",
+   "version": "2.56.1"
+  },
+  "glibc": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "GNU C Library",
+    "homepage": "https://www.gnu.org/software/libc/",
+    "insecure": false,
+    "license": {
+     "shortName": "lgpl2Plus"
+    },
+    "longDescription": "Any Unix-like operating system needs a C library: the library which\ndefines the \"system calls\" and other basic facilities such as\nopen, malloc, printf, exit...\n\nThe GNU C library is used as the C library in the GNU system and\nmost systems with the Linux kernel.\n",
+    "name": "glibc-2.44-79",
+    "outputsToInstall": [
+     "bin"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "glibc-2.44-79",
+   "outputName": "out",
+   "outputs": {
+    "bin": null,
+    "debug": null,
+    "dev": null,
+    "getent": null,
+    "out": null,
+    "static": null
+   },
+   "pname": "glibc",
+   "system": "x86_64-linux",
+   "version": "2.44"
+  },
+  "gnome-terminal": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "GNOME Terminal Emulator",
+    "homepage": "https://gitlab.gnome.org/GNOME/gnome-terminal",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3Plus"
+    },
+    "mainProgram": "gnome-terminal",
+    "name": "gnome-terminal-3.60.0",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "gnome-terminal-3.60.0",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "gnome-terminal",
+   "system": "x86_64-linux",
+   "version": "3.60.0"
+  },
+  "go": {
+   "meta": {
+    "available": true,
+    "badPlatforms": [
+     "powerpc64-linux"
+    ],
+    "broken": false,
+    "description": "Go Programming language",
+    "homepage": "https://go.dev/",
+    "insecure": false,
+    "license": {
+     "shortName": "bsd3"
+    },
+    "mainProgram": "go",
+    "name": "go-1.27.4",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-darwin",
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "go-1.27.4",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "go",
+   "system": "x86_64-linux",
+   "version": "1.27.4"
+  },
+  "google-chrome": {
+   "meta": {
+    "available": false,
+    "broken": false,
+    "description": "Freeware web browser developed by Google",
+    "homepage": "https://www.google.com/chrome/browser/",
+    "insecure": false,
+    "license": {
+     "shortName": "unfree"
+    },
+    "mainProgram": "google-chrome-stable",
+    "name": "google-chrome-159.0.8154.112",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-darwin",
+     "aarch64-linux",
+     "x86_64-linux"
+    ],
+    "unfree": true,
+    "unsupported": false
+   },
+   "name": "google-chrome-159.0.8154.112",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "google-chrome",
+   "system": "x86_64-linux",
+   "version": "159.0.8154.112"
+  },
+  "grub2": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "GNU GRUB, the Grand Unified Boot Loader",
+    "homepage": "https://www.gnu.org/software/grub/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3Plus"
+    },
+    "longDescription": "GNU GRUB is a Multiboot boot loader. It was derived from GRUB, GRand\nUnified Bootloader, which was originally designed and implemented by\nErich Stefan Boleyn.\n\nBriefly, the boot loader is the first software program that runs when a\ncomputer starts.  It is responsible for loading and transferring\ncontrol to the operating system kernel software (such as the Hurd or\nthe Linux).  The kernel, in turn, initializes the rest of the\noperating system (e.g., GNU).\n",
+    "name": "grub-2.14",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux",
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "grub-2.14",
+   "outputName": "out",
+   "outputs": {
+    "debug": null,
+    "out": null
+   },
+   "pname": "grub",
+   "system": "x86_64-linux",
+   "version": "2.14"
+  },
+  "hello": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Program that produces a familiar, friendly greeting",
+    "homepage": "https://www.gnu.org/software/hello/manual/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3Plus"
+    },
+    "longDescription": "GNU Hello is a program that prints \"Hello, world!\" when you run it.\nIt is fully customizable.\n",
+    "mainProgram": "hello",
+    "name": "hello-2.12.3",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "hello-2.12.3",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "hello",
+   "system": "x86_64-linux",
+   "version": "2.12.3"
+  },
+  "hostapd": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "User space daemon for access point and authentication servers",
+    "homepage": "https://w1.fi/hostapd/",
+    "insecure": false,
+    "license": {
+     "shortName": "bsd3"
+    },
+    "mainProgram": "hostapd",
+    "name": "hostapd-2.12",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "hostapd-2.12",
+   "outputName": "out",
+   "outputs": {
+    "man": null,
+    "out": null
+   },
+   "pname": "hostapd",
+   "system": "x86_64-linux",
+   "version": "2.12"
+  },
+  "hyprscratch": {
+   "meta": {
+    "available": true,
+    "badPlatforms": [
+     {
+      "abi": {
+       "abi": "n32"
+      },
+      "cpu": {
+       "bits": 64,
+       "family": "mips"
+      }
+     }
+    ],
+    "broken": false,
+    "description": "Improved scratchpad functionality for Hyprland",
+    "homepage": "https://github.com/sashetophizika/hyprscratch",
+    "insecure": false,
+    "license": {
+     "shortName": "mit"
+    },
+    "mainProgram": "hyprscratch",
+    "name": "hyprscratch-0.7.0",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-linux",
+     "x86_64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "hyprscratch-0.7.0",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "hyprscratch",
+   "system": "x86_64-linux",
+   "version": "0.7.0"
+  },
+  "inkscape": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Vector graphics editor",
+    "homepage": "https://www.inkscape.org",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3Plus"
+    },
+    "longDescription": "Inkscape is a feature-rich vector graphics editor that edits\nfiles in the W3C SVG (Scalable Vector Graphics) file format.\n\nIf you want to import .eps files install ps2edit.\n",
+    "mainProgram": "inkscape",
+    "name": "inkscape-1.4.4",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "inkscape-1.4.4",
+   "outputName": "out",
+   "outputs": {
+    "man": null,
+    "out": null
+   },
+   "pname": "inkscape",
+   "system": "x86_64-linux",
+   "version": "1.4.4"
+  },
+  "kdePackages.kate": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Advanced text editor",
+    "homepage": "https://invent.kde.org/utilities/kate",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "cc0"
+     },
+     {
+      "shortName": "gpl2Plus"
+     },
+     {
+      "shortName": "lgpl2Only"
+     },
+     {
+      "shortName": "lgpl2Plus"
+     },
+     {
+      "shortName": "mit"
+     }
+    ],
+    "name": "kate-26.08.3",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "kate-26.08.3",
+   "outputName": "out",
+   "outputs": {
+    "debug": null,
+    "dev": null,
+    "devtools": null,
+    "out": null
+   },
+   "pname": "kate",
+   "system": "x86_64-linux",
+   "version": "26.08.3"
+  },
+  "koito": {
+   "meta": {
+    "available": false,
+    "broken": false,
+    "description": "Modern, themeable scrobbler that you can use with any program that scrobbles to a custom ListenBrainz URL",
+    "homepage": "https://koito.io",
+    "insecure": true,
+    "knownVulnerabilities": [
+     "CVE-2026-72591"
+    ],
+    "license": {
+     "shortName": "mit"
+    },
+    "mainProgram": "koito",
+    "name": "koito-0.3.2",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-darwin",
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "koito-0.3.2",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "koito",
+   "system": "x86_64-linux",
+   "version": "0.3.2"
+  },
+  "krita": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Free and open source painting application",
+    "homepage": "https://krita.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3Only"
+    },
+    "mainProgram": "krita",
+    "name": "krita-unwrapped-6.0.4.1",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "krita-6.0.4.1",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "krita",
+   "system": "x86_64-linux",
+   "version": "6.0.4.1"
+  },
+  "libreoffice": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Comprehensive, professional-quality productivity suite, a variant of openoffice.org",
+    "homepage": "https://libreoffice.org/",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "mpl20"
+     },
+     {
+      "shortName": "lgpl3Plus"
+     },
+     {
+      "shortName": "asl20"
+     }
+    ],
+    "mainProgram": "libreoffice",
+    "name": "libreoffice-26.8.3.1",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "libreoffice-26.8.3.1-wrapped",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "libreoffice",
+   "system": "x86_64-linux",
+   "version": "26.8.3.1"
+  },
+  "linux": {
+   "meta": {
+    "available": true,
+    "badPlatforms": [],
+    "broken": false,
+    "description": "The Linux kernel (with patches: bridge-stp-helper, request-key-helper)",
+    "homepage": "https://www.kernel.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl2Only"
+    },
+    "name": "linux-6.18.70",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "linux-6.18.70",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "modules": null,
+    "out": null
+   },
+   "pname": "linux",
+   "system": "x86_64-linux",
+   "version": "6.18.70"
+  },
+  "linux-firmware": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Binary firmware collection packaged by kernel.org",
+    "homepage": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git",
+    "insecure": false,
+    "license": {
+     "shortName": "unfreeRedistributableFirmware"
+    },
+    "name": "linux-firmware-20261124",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "linux-firmware-20261124",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "linux-firmware",
+   "system": "x86_64-linux",
+   "version": "20261124"
+  },
+  "linux_latest": {
+   "meta": {
+    "available": true,
+    "badPlatforms": [],
+    "broken": false,
+    "description": "The Linux kernel (with patches: bridge-stp-helper, request-key-helper)",
+    "homepage": "https://www.kernel.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl2Only"
+    },
+    "name": "linux-7.4",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "linux-7.4",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "modules": null,
+    "out": null
+   },
+   "pname": "linux",
+   "system": "x86_64-linux",
+   "version": "7.4"
+  },
+  "mesa": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Open source 3D graphics library",
+    "homepage": "https://www.mesa3d.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "mit"
+    },
+    "longDescription": "The Mesa project began as an open-source implementation of the OpenGL\nspecification - a system for rendering interactive 3D graphics. Over the\nyears the project has grown to implement more graphics APIs, including\nOpenGL ES (versions 1, 2, 3), OpenCL, OpenMAX, VDPAU, VA API, XvMC, and\nVulkan.  A variety of device drivers allows the Mesa libraries to be used\nin many different environments ranging from software emulation to\ncomplete hardware acceleration for modern GPUs.\n",
+    "name": "mesa-26.3.3",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "mesa-26.3.3",
+   "outputName": "out",
+   "outputs": {
+    "cross_tools": null,
+    "debug": null,
+    "opencl": null,
+    "out": null,
+    "spirv2dxil": null
+   },
+   "pname": "mesa",
+   "system": "x86_64-linux",
+   "version": "26.3.3"
+  },
+  "nautilus": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "File manager for GNOME",
+    "homepage": "https://apps.gnome.org/Nautilus/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3Plus"
+    },
+    "mainProgram": "nautilus",
+    "name": "nautilus-51.1",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "nautilus-51.1",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "devdoc": null,
+    "out": null
+   },
+   "pname": "nautilus",
+   "system": "x86_64-linux",
+   "version": "51.1"
+  },
+  "neovim": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Vim text editor fork focused on extensibility and agility",
+    "homepage": "https://neovim.io",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "asl20"
+     },
+     {
+      "shortName": "vim"
+     }
+    ],
+    "longDescription": "Neovim is a project that seeks to aggressively refactor Vim in order to:\n- Simplify maintenance and encourage contributions\n- Split the work between multiple developers\n- Enable the implementation of new/modern user interfaces without any\n  modifications to the core source\n- Improve extensibility with a new plugin architecture\n",
+    "mainProgram": "nvim",
+    "name": "neovim-0.12.7",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "neovim-0.12.7",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "neovim",
+   "system": "x86_64-linux",
+   "version": "0.12.7"
+  },
+  "networkmanager": {
+   "meta": {
+    "available": true,
+    "badPlatforms": [
+     {
+      "isStatic": true,
+      "parsed": {}
+     }
+    ],
+    "broken": false,
+    "description": "Network configuration and management tool",
+    "homepage": "https://networkmanager.dev",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl2Plus"
+    },
+    "name": "networkmanager-1.58.1",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "networkmanager-1.58.1",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "devdoc": null,
+    "doc": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "networkmanager",
+   "system": "x86_64-linux",
+   "version": "1.58.1"
+  },
+  "nodejs": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Event-driven I/O framework for the V8 JavaScript engine",
+    "homepage": "https://nodejs.org",
+    "insecure": false,
+    "knownVulnerabilities": [],
+    "license": {
+     "shortName": "mit"
+    },
+    "mainProgram": "node",
+    "name": "nodejs-slim-24.22.3",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "nodejs-24.22.3",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "nodejs",
+   "system": "x86_64-linux",
+   "version": "24.22.3"
+  },
+  "obs-studio": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Free and open source software for video recording and live streaming",
+    "homepage": "https://obsproject.com",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "gpl2Plus"
+     },
+     {
+      "shortName": "fraunhofer-fdk"
+     }
+    ],
+    "longDescription": "This project is a rewrite of what was formerly known as \"Open Broadcaster\nSoftware\", software originally designed for recording and streaming live\nvideo content, efficiently\n",
+    "mainProgram": "obs",
+    "name": "obs-studio-32.2.2",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "obs-studio-32.2.2",
+   "outputName": "out",
+   "outputs": {
+    "debug": null,
+    "out": null
+   },
+   "pname": "obs-studio",
+   "system": "x86_64-linux",
+   "version": "32.2.2"
+  },
+  "openssh": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Implementation of the SSH protocol",
+    "homepage": "https://www.openssh.com/",
+    "insecure": false,
+    "license": {
+     "shortName": "bsd2"
+    },
+    "mainProgram": "ssh",
+    "name": "openssh-10.6p2",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "openssh-10.6p2",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "openssh",
+   "system": "x86_64-linux",
+   "version": "10.6p2"
+  },
+  "openssl": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Cryptographic library that implements the SSL and TLS protocols",
+    "homepage": "https://www.openssl.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "asl20"
+    },
+    "mainProgram": "openssl",
+    "name": "openssl-3.5.9",
+    "outputsToInstall": [
+     "bin",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "openssl-3.5.9",
+   "outputName": "bin",
+   "outputs": {
+    "bin": null,
+    "debug": null,
+    "dev": null,
+    "doc": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "openssl",
+   "system": "x86_64-linux",
+   "version": "3.5.9"
+  },
+  "p7zip": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "New p7zip fork with additional codecs and improvements (forked from https://sourceforge.net/projects/p7zip/)",
+    "homepage": "https://github.com/p7zip-project/p7zip",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "lgpl2Plus"
+     },
+     {
+      "shortName": "bsd3"
+     }
+    ],
+    "mainProgram": "7z",
+    "name": "p7zip-17.06",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "p7zip-17.06",
+   "outputName": "out",
+   "outputs": {
+    "doc": null,
+    "lib": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "p7zip",
+   "system": "x86_64-linux",
+   "version": "17.06"
+  },
+  "pipewire": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Server and user space API to deal with multimedia pipelines",
+    "homepage": "https://pipewire.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "mit"
+    },
+    "name": "pipewire-1.6.12",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "pipewire-1.6.12",
+   "outputName": "out",
+   "outputs": {
+    "debug": null,
+    "dev": null,
+    "doc": null,
+    "installedTests": null,
+    "jack": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "pipewire",
+   "system": "x86_64-linux",
+   "version": "1.6.12"
+  },
+  "pretix": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Ticketing software that cares about your event—all the way",
+    "homepage": "https://github.com/pretix/pretix",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "agpl3Only"
+     },
+     {
+      "shortName": "bsd2"
+     },
+     {
+      "shortName": "isc"
+     },
+     {
+      "shortName": "mit"
+     },
+     {
+      "shortName": "ofl"
+     },
+     {
+      "shortName": "unlicense"
+     },
+     {
+      "shortName": "asl20"
+     }
+    ],
+    "mainProgram": "pretix-manage",
+    "name": "pretix-2026.10.2",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "pretix-2026.10.2",
+   "outputName": "out",
+   "outputs": {
+    "dist": null,
+    "out": null
+   },
+   "pname": "pretix",
+   "system": "x86_64-linux",
+   "version": "2026.10.2"
+  },
+  "python313Packages.numpy": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Scientific tools for Python",
+    "homepage": "https://numpy.org/",
+    "insecure": false,
+    "license": {
+     "shortName": "bsd3"
+    },
+    "name": "python3.13-numpy-2.5.4",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux",
+     "aarch64-darwin"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "python3.13-numpy-2.5.4",
+   "outputName": "out",
+   "outputs": {
+    "dist": null,
+    "out": null
+   },
+   "pname": "numpy",
+   "system": "x86_64-linux",
+   "version": "2.5.4"
+  },
+  "rPackages.files": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "homepage": "https://cran.r-project.org/web/packages/files/",
+    "insecure": false,
+    "license": {
+     "shortName": "gpl3Only"
+    },
+    "name": "r-files-0.0.1",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "r-files-0.0.1",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "files",
+   "system": "x86_64-linux",
+   "version": "0.0.1"
+  },
+  "signal-desktop": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Private, simple, and secure messenger",
+    "homepage": "https://signal.org/",
+    "insecure": false,
+    "license": {
+     "shortName": null
+    },
+    "longDescription": "Signal Desktop is an Electron application that links with your\n\"Signal Android\" or \"Signal iOS\" app.\n",
+    "mainProgram": "signal-desktop",
+    "name": "signal-desktop-8.39.3",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux",
+     "aarch64-darwin"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "signal-desktop-8.39.3",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "signal-desktop",
+   "system": "x86_64-linux",
+   "version": "8.39.3"
+  },
+  "steam": {
+   "meta": {
+    "available": false,
+    "broken": false,
+    "description": "Digital distribution platform",
+    "homepage": "https://store.steampowered.com/",
+    "insecure": false,
+    "license": {
+     "shortName": "unfreeRedistributable"
+    },
+    "longDescription": "Steam is a video game digital distribution service and storefront from Valve.\n\nTo install on NixOS, please use the option `programs.steam.enable = true`.\n",
+    "mainProgram": "steam",
+    "name": "steam-unwrapped-1.0.0.87",
+    "outputsToInstall": [
+     "out"
+    ],
+    "unfree": true,
+    "unsupported": false
+   },
+   "name": "steam-1.0.0.87",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "steam",
+   "system": "x86_64-linux",
+   "version": "1.0.0.87"
+  },
+  "sudo": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Command to run commands as root",
+    "homepage": "https://www.sudo.ws/",
+    "insecure": false,
+    "license": {
+     "shortName": null
+    },
+    "longDescription": "Sudo (su \"do\") allows a system administrator to delegate\nauthority to give certain users (or groups of users) the ability\nto run some (or all) commands as root or another user while\nproviding an audit trail of the commands and their arguments.\n",
+    "mainProgram": "sudo",
+    "name": "sudo-1.9.17p2",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "sudo-1.9.17p2",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "doc": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "sudo",
+   "system": "x86_64-linux",
+   "version": "1.9.17p2"
+  },
+  "systemd": {
+   "meta": {
+    "available": true,
+    "badPlatforms": [
+     {
+      "isStatic": true,
+      "parsed": {}
+     }
+    ],
+    "broken": false,
+    "description": "System and service manager for Linux",
+    "homepage": "https://systemd.io",
+    "insecure": false,
+    "license": [
+     {
+      "shortName": "bsd2"
+     },
+     {
+      "shortName": "bsd3"
+     },
+     {
+      "shortName": "cc0"
+     },
+     {
+      "shortName": "lgpl21Plus"
+     },
+     {
+      "shortName": "lgpl2Plus"
+     },
+     {
+      "shortName": "mit"
+     },
+     {
+      "shortName": "mit0"
+     },
+     {
+      "shortName": "ofl"
+     },
+     {
+      "shortName": "publicDomain"
+     }
+    ],
+    "longDescription": "systemd is a suite of basic building blocks for a Linux system. It\nprovides a system and service manager that runs as PID 1 and starts the\nrest of the system. systemd provides aggressive parallelization\ncapabilities, uses socket and D-Bus activation for starting services,\noffers on-demand starting of daemons, keeps track of processes using Linux\ncontrol groups, maintains mount and automount points, and implements an\nelaborate transactional dependency-based service control logic. systemd\nsupports SysV and LSB init scripts and works as a replacement for\nsysvinit. Other parts include a logging da",
+    "name": "systemd-262.2",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "aarch64-linux",
+     "x86_64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "systemd-262.2",
+   "outputName": "out",
+   "outputs": {
+    "debug": null,
+    "dev": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "systemd",
+   "system": "x86_64-linux",
+   "version": "262.2"
+  },
+  "tailscale": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Node agent for Tailscale, a mesh VPN built on WireGuard",
+    "homepage": "https://tailscale.com",
+    "insecure": false,
+    "license": {
+     "shortName": "bsd3"
+    },
+    "mainProgram": "tailscale",
+    "name": "tailscale-1.106.3",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "aarch64-darwin",
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "tailscale-1.106.3",
+   "outputName": "out",
+   "outputs": {
+    "derper": null,
+    "out": null
+   },
+   "pname": "tailscale",
+   "system": "x86_64-linux",
+   "version": "1.106.3"
+  },
+  "thunderbird": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Full-featured e-mail client",
+    "homepage": "https://www.thunderbird.net/",
+    "insecure": false,
+    "license": {
+     "shortName": "mpl20"
+    },
+    "mainProgram": "thunderbird",
+    "name": "thunderbird-unwrapped-162.0",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "thunderbird-162.0",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "thunderbird",
+   "system": "x86_64-linux",
+   "version": "162.0"
+  },
+  "ungoogled-chromium": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Open source web browser from Google, with dependencies on Google web services removed",
+    "homepage": "https://github.com/ungoogled-software/ungoogled-chromium",
+    "insecure": false,
+    "license": {
+     "shortName": "bsd3"
+    },
+    "longDescription": "Chromium is an open source web browser from Google that aims to build a\nsafer, faster, and more stable way for all Internet users to experience\nthe web. It has a minimalist user interface and provides the vast majority\nof source code for Google Chrome (which has some additional features).\n",
+    "mainProgram": "chromium",
+    "name": "ungoogled-chromium-unwrapped-159.0.8154.112",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "ungoogled-chromium-159.0.8154.112",
+   "outputName": "out",
+   "outputs": {
+    "out": null,
+    "sandbox": null
+   },
+   "pname": "ungoogled-chromium",
+   "system": "x86_64-linux",
+   "version": "159.0.8154.112"
+  },
+  "vlc": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Cross-platform media player and streaming server",
+    "homepage": "https://www.videolan.org/vlc/",
+    "insecure": false,
+    "license": {
+     "shortName": "lgpl21Plus"
+    },
+    "mainProgram": "vlc",
+    "name": "vlc-3.0.24",
+    "outputsToInstall": [
+     "out",
+     "man"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "vlc-3.0.24",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "doc": null,
+    "man": null,
+    "out": null
+   },
+   "pname": "vlc",
+   "system": "x86_64-linux",
+   "version": "3.0.24"
+  },
+  "vscode": {
+   "meta": {
+    "available": false,
+    "broken": false,
+    "description": "Code editor developed by Microsoft",
+    "homepage": "https://code.visualstudio.com/",
+    "insecure": false,
+    "license": {
+     "shortName": "unfree"
+    },
+    "longDescription": "Code editor developed by Microsoft. It includes support for debugging,\nembedded Git control, syntax highlighting, intelligent code completion,\nsnippets, and code refactoring. It is also customizable, so users can\nchange the editor's theme, keyboard shortcuts, and preferences\n",
+    "mainProgram": "code",
+    "name": "vscode-1.150.0",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": true,
+    "unsupported": false
+   },
+   "name": "vscode-1.150.0",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "vscode",
+   "system": "x86_64-linux",
+   "version": "1.150.0"
+  },
+  "wireplumber": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Modular session / policy manager for PipeWire",
+    "homepage": "https://pipewire.org",
+    "insecure": false,
+    "license": {
+     "shortName": "mit"
+    },
+    "name": "wireplumber-0.5.19",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "wireplumber-0.5.19",
+   "outputName": "out",
+   "outputs": {
+    "debug": null,
+    "dev": null,
+    "doc": null,
+    "out": null
+   },
+   "pname": "wireplumber",
+   "system": "x86_64-linux",
+   "version": "0.5.19"
+  },
+  "wpa_supplicant": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Tool for connecting to WPA and WPA2-protected wireless networks",
+    "homepage": "https://w1.fi/wpa_supplicant/",
+    "insecure": false,
+    "license": {
+     "shortName": "bsd3"
+    },
+    "name": "wpa_supplicant-2.12",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "wpa_supplicant-2.12",
+   "outputName": "out",
+   "outputs": {
+    "out": null
+   },
+   "pname": "wpa_supplicant",
+   "system": "x86_64-linux",
+   "version": "2.12"
+  },
+  "zlib": {
+   "meta": {
+    "available": true,
+    "broken": false,
+    "description": "Lossless data-compression library",
+    "homepage": "https://zlib.net",
+    "insecure": false,
+    "license": {
+     "shortName": "zlib"
+    },
+    "name": "zlib-1.4",
+    "outputsToInstall": [
+     "out"
+    ],
+    "platforms": [
+     "x86_64-linux",
+     "aarch64-darwin",
+     "aarch64-linux"
+    ],
+    "unfree": false,
+    "unsupported": false
+   },
+   "name": "zlib-1.4",
+   "outputName": "out",
+   "outputs": {
+    "dev": null,
+    "out": null,
+    "static": null
+   },
+   "pname": "zlib",
+   "system": "x86_64-linux",
+   "version": "1.4"
+  }
+ },
+ "version": "2"
+}

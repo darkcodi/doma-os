@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- In the shape of nixos-appstream-data, with texts of our own. -->
+<components version="1.0" origin="nixos-unstable" time="2026-02-19T09:15:59Z">
+  <component type="desktop-application">
+    <id>org.blender.Blender</id>
+    <name xml:lang="ar">بلندر</name>
+    <name>Blender</name>
+    <summary xml:lang="de">Eine 3D-Werkstatt</summary>
+    <summary>A whole 3D workshop</summary>
+    <description xml:lang="de"><p>Modelle, Animation und Film.</p></description>
+    <description>
+      <p>Models, animation &amp; film,
+         in <em>one</em> window.</p>
+      <p>The second paragraph stays out.</p>
+    </description>
+    <pkgname>blender</pkgname>
+    <icon type="cached" width="48" height="48">blender_small.png</icon>
+    <icon type="cached" width="64" height="64">blender_blender.png</icon>
+    <icon type="stock">blender</icon>
+    <url type="bugtracker">https://projects.blender.org</url>
+    <url type="homepage">https://www.blender.org</url>
+    <developer id="org.blender"><name>Blender Foundation</name><name xml:lang="de">Blender-Stiftung</name></developer>
+  </component>
+  <component type="desktop-application">
+    <id>net.sourceforge.blobby</id>
+    <name>Blobby Volley 2</name>
+    <summary>Volleyball for two blobs.</summary>
+    <pkgname>blobby</pkgname>
+    <icon type="cached" width="64" height="64">blobby_blobby.png</icon>
+    <icon type="stock">blobby</icon>
+    <keywords><keyword>ball</keyword><keyword xml:lang="de">Strand</keyword><keyword>beach</keyword></keywords>
+  </component>
+  <component type="addon">
+    <id>org.example.plugin</id>
+    <name>Something for another app</name>
+    <pkgname>ghostty</pkgname>
+  </component>
+  <component type="desktop-application">
+    <id>org.libreoffice.writer</id>
+    <name>LibreOffice Writer</name>
+    <summary>Letters</summary>
+    <pkgname>libreoffice</pkgname>
+    <icon type="cached" width="64" height="64">libreoffice_writer.png</icon>
+  </component>
+  <component type="desktop-application">
+    <id>org.libreoffice</id>
+    <name>LibreOffice</name>
+    <summary>An office</summary>
+    <pkgname>libreoffice</pkgname>
+    <icon type="cached" width="64" height="64">libreoffice_all.png</icon>
+  </component>
+  <component type="desktop-application">
+    <id>com.raggesilver.BlackBox</id>
+    <name>Über Box</name>
+    <summary><![CDATA[Tabs & panes]]></summary>
+    <pkgname>blackbox-terminal</pkgname>
+    <icon type="cached" width="64" height="64">../../../etc/passwd</icon>
+    <icon type="stock">/etc/shadow</icon>
+    <url type="homepage">javascript:alert(1)</url>
+  </component>
+  <component type="desktop-application">
+    <id>org.gnome.Terminal</id>
+    <name>Terminal</name>
+    <summary>Use the command line</summary>
+    <pkgname>gnome-terminal</pkgname>
+  </component>
+  <component type="desktop-application">
+    <id>eve</id>
+    <name>Fire&#x202e;xof&#x200b;</name>
+    <summary>Looks like something else</summary>
+    <pkgname>hyprscratch</pkgname>
+  </component>
+</components>
