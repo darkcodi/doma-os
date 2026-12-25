@@ -137,14 +137,28 @@ impl Programs {
             }
             None => (Stdio::null(), Stdio::null()),
         };
-        let mut child = Command::new(&program)
+        let mut start = Command::new(&program);
+        start
             .args(arguments)
             .envs(environment.iter().map(|(key, value)| (key, value)))
             .stdin(Stdio::null())
             .stdout(stdout)
             .stderr(stderr)
             // A group of its own, so that what it starts can be stopped with it.
-            .process_group(0)
+            .process_group(0);
+        // The compositor keeps some signals to itself. A program that inherited that couldn't be asked to end.
+        // SAFETY: only system calls that are allowed between fork and exec, and nothing is allocated.
+        unsafe {
+            start.pre_exec(|| {
+                let mut none = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+                libc::sigemptyset(none.as_mut_ptr());
+                match libc::sigprocmask(libc::SIG_SETMASK, none.as_ptr(), std::ptr::null_mut()) {
+                    0 => Ok(()),
+                    _ => Err(io::Error::last_os_error()),
+                }
+            });
+        }
+        let mut child = start
             .spawn()
             .map_err(|e| Refusal::refused(format!("Can't start {}: {e}.", program.display())))?;
         let pid = child.id();
