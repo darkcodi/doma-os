@@ -27,7 +27,7 @@ pub struct Args {
 /// Finds one control. Everything given has to match.
 #[derive(Debug, Clone, Default, clap::Args)]
 pub struct At {
-    /// An app, which means its active window, or a window's number
+    /// An app, which means its active window, or the number of a window, such as #3
     #[arg(long, value_name = "WINDOW")]
     window: Option<String>,
     /// The control's ID, such as files.persistence
