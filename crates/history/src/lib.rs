@@ -1,4 +1,4 @@
-//! Versions of a profile repository (docs/ARCHITECTURE.md, "Going back and forth").
+//! Versions of a profile repository (docs/ARCHITECTURE.md, "Going back and forth" and "Getting changes").
 //!
 //! This crate works on the repository folder only, `~/.config/doma` as a rule. Activating a system, applying live
 //! settings and writing files into the home folder is the profile service's job.
@@ -11,7 +11,7 @@
 //! | See, commit or take back changes | [`Repository::uncommitted`], [`Repository::diff`], [`Repository::commit`], [`Repository::undo`] |
 //! | Look at the timeline | [`Repository::versions`], [`Repository::changes_in`], [`Repository::compare`] |
 //! | Go to a version and return | [`Repository::visit`], [`Repository::end_visit`], [`Repository::keep_version`] |
-//! | Look for versions of other computers | [`Repository::look`], [`Repository::incoming_from`] |
+//! | Get changes | [`Repository::look`], [`Repository::incoming`], [`Repository::get_changes`] |
 //! | Push | [`Repository::strangers_can_read`], [`Repository::large_files`], [`Repository::push`] |
 //! | Get an older file back | [`Repository::file_versions`], [`Repository::read`] |
 //!
@@ -29,14 +29,16 @@
 //! # Included files
 //!
 //! `home/` and `secrets/home/` hold copies of files from the home folder. This crate compares the copies with the last
-//! version, so whoever calls it brings them up to date first.
+//! version, so whoever calls it brings them up to date first, and writes them back after [`Repository::get_changes`].
 
 mod cancel;
 mod changes;
 mod disk;
 mod error;
 mod git;
+mod incoming;
 mod layers;
+mod merge;
 mod parts;
 mod remote;
 mod repository;
@@ -48,6 +50,8 @@ mod visit;
 
 pub use cancel::Cancel;
 pub use error::{Error, Result};
+pub use incoming::{FileChange, Got, Outcome, Place};
+pub use merge::{KeyHolder, NoKey, Side};
 pub use remote::Pushed;
 pub use repository::{Options, Repository};
 pub use versions::FileVersion;

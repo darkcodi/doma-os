@@ -2,8 +2,8 @@
 
 mod common;
 
-use common::{Computer, files_in, git};
-use doma_history::{Options, Repository};
+use common::{Computer, Shared, files_in, git};
+use doma_history::{NoKey, Options, Repository};
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
@@ -28,6 +28,7 @@ fn act(repository: &Repository, what: &str) -> Result<(), doma_history::Error> {
         ("return", _) => repository.end_visit().map(|_| ()),
         ("keep", _) => repository.keep_version().map(|_| ()),
         ("undo", _) => repository.undo(&[]).map(|_| ()),
+        ("get", _) => repository.get_changes(&[], &NoKey).map(|_| ()),
         (other, _) => panic!("{other}"),
     }
 }
@@ -181,4 +182,25 @@ fn keeping_a_version() {
     let (computer, start) = changed();
     computer.repository.visit(&start).unwrap();
     kill_everywhere(&computer, "keep");
+}
+
+#[test]
+fn getting_changes() {
+    let shared = Shared::new();
+    let desktop = Computer::with_profile("desktop");
+    desktop.push(&shared);
+    let thinkpad = Computer::joining("thinkpad", &shared);
+    thinkpad.edit("doma.toml", "printing = true", "printing = false");
+    thinkpad.write("assets/more.jpg", "more");
+    thinkpad.commit("No printing");
+    thinkpad.push(&shared);
+    desktop.edit(
+        "doma.toml",
+        "  \"firefox\",\n",
+        "  \"firefox\",\n  \"foot\",\n",
+    );
+    desktop.commit("Foot");
+    desktop.edit("doma.toml", "Animation studio", "Studio");
+    desktop.look(&shared);
+    kill_everywhere(&desktop, "get");
 }

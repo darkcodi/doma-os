@@ -1,0 +1,538 @@
+//! Putting two sides together: setting by setting in TOML files, and file by file for everything else. Where both changed
+//! the same, the owner decides.
+
+use crate::error::{Error, Result};
+use crate::layers::{self, KEYS, LOCK, home_path};
+use crate::parts::{self, Address};
+use crate::repository::Turn;
+use crate::tree::{Entry, Kind, Name, Store, Tree, file_and_folder};
+use crate::visit::{Direction, compare_locks};
+use doma_bus::types::{Answer, Question};
+use doma_profile::{app_title, merge_toml, take_theirs};
+use serde_json::Value as Json;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Which side of a secret to take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Here,
+    There,
+    /// Both changed what is in it, or this computer can't look into it.
+    Ask,
+}
+
+/// What only somebody with this computer's key can say about secrets. An encrypted file differs from its older self
+/// whenever it was encrypted again, so comparing bytes isn't enough.
+pub trait KeyHolder {
+    /// Decides about an encrypted file that both sides have changed. `None` means that the file isn't there.
+    fn merge_secret(&self, base: Option<&[u8]>, here: Option<&[u8]>, there: Option<&[u8]>) -> Side;
+
+    /// Puts together who can read the secrets, the text of `secrets/keys.toml`. `None` if it can't be read.
+    fn merge_keys(&self, base: &str, here: &str, there: &str) -> Option<String>;
+
+    /// What is in an encrypted file. `None` if this computer can't open it.
+    fn open(&self, encrypted: &[u8]) -> Option<Vec<u8>>;
+}
+
+/// For a profile without secrets. Asks about every encrypted file that both sides have changed.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoKey;
+
+impl KeyHolder for NoKey {
+    fn merge_secret(&self, _: Option<&[u8]>, _: Option<&[u8]>, _: Option<&[u8]>) -> Side {
+        Side::Ask
+    }
+
+    fn merge_keys(&self, _: &str, _: &str, _: &str) -> Option<String> {
+        None
+    }
+
+    fn open(&self, _: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+/// What the owner decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Keep {
+    Here,
+    There,
+    /// Only for files from the home folder: the other one gets a name of its own.
+    Both,
+}
+
+/// How to settle what both sides changed.
+pub(crate) enum Judge<'a> {
+    /// The owner's answers, by the IDs of the questions.
+    Owner(&'a [Answer]),
+    /// The same decisions again, for the version that belongs to a folder that has been put together already. What isn't
+    /// among them wasn't a question, because the folder and the other side agreed.
+    Again(&'a BTreeMap<String, Keep>, &'a Tree),
+}
+
+/// Two sides put together.
+#[derive(Debug, Default)]
+pub(crate) struct Merged {
+    pub tree: Tree,
+    /// Questions without an answer. As long as there is one, the tree is only a proposal.
+    pub questions: Vec<Question>,
+    /// What was decided, by place: a file, or a file and a key.
+    pub decided: BTreeMap<String, Keep>,
+}
+
+pub(crate) struct Merge<'a> {
+    pub turn: &'a Turn<'a>,
+    pub store: &'a Store<'a>,
+    pub base: &'a Tree,
+    pub here: &'a Tree,
+    pub there: &'a Tree,
+    pub holder: &'a dyn KeyHolder,
+    pub judge: Judge<'a>,
+    /// The computer a file or setting comes from, for the questions.
+    pub from: &'a dyn Fn(&Name) -> String,
+}
+
+impl Merge<'_> {
+    pub(crate) fn run(&self) -> Result<Merged> {
+        let mut merged = Merged::default();
+        // Another computer took this one out of the profile, or gave it another name. It is still here, with its disks
+        // and displays.
+        let own = self.turn.computer().map(|name| format!("hosts/{name}"));
+        let has = |tree: &Tree| {
+            own.as_ref()
+                .is_some_and(|own| tree.keys().any(|name| name.is_in(own)))
+        };
+        let taken_out = has(self.here) && !has(self.there);
+
+        let names: BTreeSet<&Name> = [self.base, self.here, self.there]
+            .iter()
+            .flat_map(|tree| tree.keys())
+            .collect();
+        let mut lock = false;
+        for name in names {
+            let (base, here, there) = (
+                self.base.get(name),
+                self.here.get(name),
+                self.there.get(name),
+            );
+            let stays = taken_out && own.as_ref().is_some_and(|own| name.is_in(own));
+            let entry = if here == there || there == base || stays {
+                here.cloned()
+            } else if here == base {
+                there.cloned()
+            } else if name.as_str() == Some(LOCK) && here.is_some() && there.is_some() {
+                lock = true;
+                here.cloned()
+            } else {
+                self.both_changed(&mut merged, name, base, here, there)?
+            };
+            if let Some(entry) = entry {
+                merged.tree.insert(name.clone(), entry);
+            }
+        }
+        if lock {
+            self.newer_lock(&mut merged)?;
+        }
+        self.files_and_folders(&mut merged)?;
+        self.turn
+            .keep_named(self.store, &mut merged.tree, &[self.here, self.there])?;
+        Ok(merged)
+    }
+
+    fn both_changed(
+        &self,
+        merged: &mut Merged,
+        name: &Name,
+        base: Option<&Entry>,
+        here: Option<&Entry>,
+        there: Option<&Entry>,
+    ) -> Result<Option<Entry>> {
+        let bytes = |entry: Option<&Entry>| -> Result<Option<Vec<u8>>> {
+            match entry {
+                Some(entry) => Ok(self.store.read(&[&entry.id])?.pop()),
+                None => Ok(None),
+            }
+        };
+        if name.as_str() == Some(KEYS) {
+            let text = |entry| -> Result<String> {
+                let bytes = bytes(entry)?.unwrap_or_default();
+                Ok(String::from_utf8_lossy(&bytes).into_owned())
+            };
+            let text = self
+                .holder
+                .merge_keys(&text(base)?, &text(here)?, &text(there)?);
+            if let Some(text) = text {
+                return Ok(Some(Entry {
+                    kind: Kind::File,
+                    id: self.store.write(text.as_bytes())?,
+                }));
+            }
+        } else if layers::is_secret(name) {
+            let (base, ours, theirs) = (bytes(base)?, bytes(here)?, bytes(there)?);
+            let side =
+                self.holder
+                    .merge_secret(base.as_deref(), ours.as_deref(), theirs.as_deref());
+            match side {
+                Side::Here => return Ok(here.cloned()),
+                Side::There => return Ok(there.cloned()),
+                Side::Ask => {}
+            }
+        } else if name.bytes().ends_with(b".toml")
+            && !layers::is_file_of_owner(name)
+            && let (Some(here), Some(there)) = (here, there)
+            && here.kind != Kind::Link
+            && there.kind != Kind::Link
+        {
+            let text = |entry: Option<&Entry>| match entry {
+                Some(entry) if entry.kind != Kind::Link => self.store.text(name, entry),
+                _ => Ok(String::new()),
+            };
+            let texts = (text(base)?, text(Some(here))?, text(Some(there))?);
+            if let Some(text) = self.settings(merged, name, &texts.0, &texts.1, &texts.2)? {
+                return Ok(Some(Entry {
+                    kind: here.kind,
+                    id: self.store.write(text.as_bytes())?,
+                }));
+            }
+        }
+
+        // Nothing smaller than the whole file can be told apart.
+        let id = |entry: Option<&Entry>| entry.map_or("", |e| e.id.as_str()).to_owned();
+        let owners = home_path(name).is_some();
+        let from = (self.from)(name);
+        let said = |entry: Option<&Entry>, there: bool| match (entry, there) {
+            (None, _) => "Removed".to_owned(),
+            (_, false) => "The one on this computer".into(),
+            (_, true) => format!("The one from {from}"),
+        };
+        let question = Question {
+            id: question_id(&[&name.escaped(), "", &id(here), &id(there)]),
+            about: home_path(name).unwrap_or_else(|| name.to_string()),
+            here: said(here, false),
+            there: said(there, true),
+            from: from.clone(),
+        };
+        // Two files need two files.
+        let both = owners && here.is_some() && there.is_some();
+        Ok(match self.decide(merged, name.escaped(), question, both) {
+            Some(Keep::Here | Keep::Both) => here.cloned(),
+            Some(Keep::There) => there.cloned(),
+            None => match &self.judge {
+                Judge::Again(_, done) => done.get(name).cloned(),
+                Judge::Owner(_) => here.cloned(),
+            },
+        })
+    }
+
+    /// Merges a settings file. `None` if one side can't be read as settings.
+    fn settings(
+        &self,
+        merged: &mut Merged,
+        name: &Name,
+        base: &str,
+        here: &str,
+        there: &str,
+    ) -> Result<Option<String>> {
+        let (Some(ours), Some(theirs)) = (parts::parts(here), parts::parts(there)) else {
+            return Ok(None);
+        };
+        let base = if parts::parts(base).is_some() {
+            base
+        } else {
+            ""
+        };
+        let shown = name.to_string();
+        let Ok((mut text, conflicts)) = merge_toml(&shown, base, here, there) else {
+            return Ok(None);
+        };
+        for mut conflict in conflicts {
+            // The setting as a part of the file, whichever side has it.
+            let address = ours
+                .keys()
+                .chain(theirs.keys())
+                .find(|a| a.to_string() == conflict.key);
+            let address = address.cloned().unwrap_or_else(|| Address {
+                path: vec![conflict.key.clone()],
+                item: None,
+            });
+            let question = Question {
+                id: question_id(&[
+                    &name.escaped(),
+                    &conflict.key,
+                    &conflict.ours.to_string(),
+                    &conflict.theirs.to_string(),
+                ]),
+                about: label(&address),
+                here: words(&address, &conflict.ours),
+                there: words(&address, &conflict.theirs),
+                from: (self.from)(name),
+            };
+            let place = format!("{}#{}", name.escaped(), conflict.key);
+            match self.decide(merged, place, question, false) {
+                Some(Keep::There) => {}
+                Some(_) => continue,
+                None => match &self.judge {
+                    Judge::Owner(_) => continue,
+                    Judge::Again(_, done) => {
+                        let text = match done.get(name) {
+                            Some(entry) => self.store.text(name, entry)?,
+                            None => String::new(),
+                        };
+                        let settled = parts::parts(&text).unwrap_or_default();
+                        let settled = settled.into_iter().find(|(a, _)| *a == address);
+                        conflict.theirs = settled.map_or(Json::Null, |(_, value)| value);
+                    }
+                },
+            }
+            text =
+                take_theirs(&text, &conflict).map_err(|problem| Error::Broken(problem.into()))?;
+        }
+        Ok(Some(text))
+    }
+
+    /// Looks for the decision. Without one, the question is open.
+    fn decide(
+        &self,
+        merged: &mut Merged,
+        place: String,
+        question: Question,
+        both: bool,
+    ) -> Option<Keep> {
+        let keep = match &self.judge {
+            Judge::Again(decided, _) => decided.get(&place).copied(),
+            Judge::Owner(answers) => {
+                let answer = answers.iter().rev().find(|a| a.question == question.id);
+                let keep = answer.and_then(|answer| match answer.keep.as_str() {
+                    "here" => Some(Keep::Here),
+                    "there" => Some(Keep::There),
+                    "both" if both => Some(Keep::Both),
+                    _ => None,
+                });
+                if keep.is_none() {
+                    merged.questions.push(question);
+                }
+                keep
+            }
+        };
+        if let Some(keep) = keep {
+            merged.decided.insert(place, keep);
+        }
+        keep
+    }
+
+    /// Both updated the locked versions: the newer ones win. The build that the profile names belongs to its lock, so
+    /// if the owner chose one, the lock comes from the same side.
+    fn newer_lock(&self, merged: &mut Merged) -> Result<()> {
+        let name = Name::from(LOCK);
+        let (Some(here), Some(there)) = (self.here.get(&name), self.there.get(&name)) else {
+            return Ok(());
+        };
+        let chosen = merged.decided.get(&format!("{}#build", layers::ENTRY));
+        let take_theirs = match chosen {
+            Some(Keep::There) => true,
+            Some(_) => false,
+            None => {
+                let text = |entry: &Entry| -> Result<String> {
+                    let bytes = self.store.read(&[&entry.id])?.pop().unwrap_or_default();
+                    Ok(String::from_utf8_lossy(&bytes).into_owned())
+                };
+                compare_locks(&text(here)?, &text(there)?) == Direction::Newer
+            }
+        };
+        if take_theirs {
+            merged.tree.insert(name, there.clone());
+        }
+        Ok(())
+    }
+
+    /// One side has a file where the other has a folder.
+    fn files_and_folders(&self, merged: &mut Merged) -> Result<()> {
+        while let Some(name) = file_and_folder(&merged.tree) {
+            let from = (self.from)(&name);
+            let question = Question {
+                id: question_id(&[&name.escaped(), "file or folder"]),
+                about: home_path(&name).unwrap_or_else(|| name.to_string()),
+                here: "The one on this computer".into(),
+                there: format!("The one from {from}"),
+                from,
+            };
+            let place = format!("{}/", name.escaped());
+            let side = match self.decide(merged, place, question, false) {
+                Some(Keep::There) => self.there,
+                _ => self.here,
+            };
+            let folder = name.escaped();
+            merged.tree.retain(|other, _| {
+                let concerned = *other == name || other.above().any(|above| above == name);
+                !concerned || side.contains_key(other)
+            });
+            if file_and_folder(&merged.tree) == Some(name) {
+                return Err(Error::NotAlone(folder));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Another question, or another answer to choose from, has another ID. Nobody's answer is used for something else.
+pub(crate) fn question_id(parts: &[&str]) -> String {
+    let hash = Sha256::digest(parts.join("\0"));
+    hash.iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// A setting as Settings calls it.
+fn label(address: &Address) -> String {
+    let key = address.key();
+    let known = match key.as_str() {
+        "appearance.wallpaper" => "Wallpaper",
+        "build" => "Doma build",
+        "name" => "Name of the profile",
+        "night-light.on" => "Night light",
+        "night-light.warmth" => "Warmth of the night light",
+        "night-light.from" => "Beginning of the night light",
+        "night-light.to" => "End of the night light",
+        "system.kernel" => "Kernel",
+        "system.language" => "Language",
+        "system.keyboard" => "Keyboard layout",
+        "system.time-zone" => "Time zone",
+        "network.dns" => "DNS servers",
+        "network.proxy" => "Proxy",
+        "account.name" => "Account name",
+        "account.full-name" => "Your name",
+        "storage.versions-days" => "How long earlier versions stay",
+        "storage.cleared-days" => "How long cleared files stay",
+        "git.private" => "Private repository",
+        "git.public" => "Public repository",
+        "changes.automatic" => "Get changes without a click",
+        _ => "",
+    };
+    let item = address.item.as_deref();
+    match (key.as_str(), item) {
+        ("shortcut", Some(keys)) => keys.split('+').collect::<Vec<_>>().join(" + "),
+        ("files" | "keep.folders", Some(path)) => path.into(),
+        ("wifi", Some(name)) => format!("Wi-Fi {name}"),
+        ("display", Some(name)) => format!("Display {name}"),
+        ("nix.caches", Some(url)) => format!("Package cache {url}"),
+        (_, None) if !known.is_empty() => known.into(),
+        _ => {
+            let name = address
+                .path
+                .last()
+                .map_or("", String::as_str)
+                .replace('-', " ");
+            let mut letters = name.chars();
+            let name: String = letters
+                .next()
+                .into_iter()
+                .flat_map(char::to_uppercase)
+                .chain(letters)
+                .collect();
+            item.map_or(name.clone(), |item| format!("{name}: {item}"))
+        }
+    }
+}
+
+/// A value as a person would say it.
+fn words(address: &Address, value: &Json) -> String {
+    let key = address.key();
+    let text = |value: &Json| match value {
+        Json::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    match value {
+        Json::Null => "Not set".into(),
+        Json::Bool(true) => "On".into(),
+        Json::Bool(false) => "Off".into(),
+        Json::Number(kelvin) if key == "night-light.warmth" => format!("{kelvin} K"),
+        Json::Number(days) if key.starts_with("storage.") => format!("{days} days"),
+        Json::Array(values) => values.iter().map(text).collect::<Vec<_>>().join(", "),
+        Json::Object(fields) => {
+            let field = |name: &str| fields.get(name).and_then(Json::as_str);
+            match key.as_str() {
+                "appearance.wallpaper" => {
+                    let file = field("file").unwrap_or_default();
+                    let name = file.rsplit('/').next().unwrap_or(file);
+                    match field("fit") {
+                        Some(fit) => format!("{name} ({fit})"),
+                        None => name.into(),
+                    }
+                }
+                "shortcut" => match (field("open"), field("run"), field("do")) {
+                    (Some(app), _, _) => format!("Opens {}", app_title(app)),
+                    (_, Some(command), _) => format!("Runs {command}"),
+                    (_, _, Some(action)) => action.replace('-', " "),
+                    _ => "Does nothing".into(),
+                },
+                "files" => {
+                    let on = |name: &str| fields.get(name) == Some(&Json::Bool(true));
+                    match (on("include"), on("encrypted")) {
+                        (true, true) => "In your repository, encrypted",
+                        (true, false) => "In your repository",
+                        _ => "Not in your repository",
+                    }
+                    .into()
+                }
+                "wifi" if field("password").is_some() => "With a stored password".into(),
+                "wifi" => "Without a stored password".into(),
+                _ => {
+                    let fields = fields.iter().map(|(name, v)| format!("{name} {}", text(v)));
+                    fields.collect::<Vec<_>>().join(", ")
+                }
+            }
+        }
+        other => text(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn questions_are_in_plain_words() {
+        let setting = |key: &str, item: Option<&str>| Address {
+            path: key.split('.').map(str::to_owned).collect(),
+            item: item.map(str::to_owned),
+        };
+        for (address, value, about, said) in [
+            (
+                setting("appearance.wallpaper", None),
+                json!({"file": "assets/harbor.jpg", "fit": "fill"}),
+                "Wallpaper",
+                "harbor.jpg (fill)",
+            ),
+            (
+                setting("shortcut", Some("Super+B")),
+                json!({"keys": "Super+B", "open": "blender"}),
+                "Super + B",
+                "Opens Blender",
+            ),
+            (
+                setting("services.printing", None),
+                json!(true),
+                "Printing",
+                "On",
+            ),
+            (
+                setting("night-light.warmth", None),
+                json!(3000),
+                "Warmth of the night light",
+                "3000 K",
+            ),
+            (
+                setting("system.kernel", None),
+                Json::Null,
+                "Kernel",
+                "Not set",
+            ),
+        ] {
+            assert_eq!(label(&address), about);
+            assert_eq!(words(&address, &value), said);
+        }
+    }
+}

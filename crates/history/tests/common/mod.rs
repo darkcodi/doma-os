@@ -3,8 +3,8 @@
 // Every test file uses another part of this.
 #![allow(dead_code)]
 
-use doma_bus::types::{Uncommitted, Version};
-use doma_history::{Cancel, Options, Repository};
+use doma_bus::types::{Answer, Uncommitted, Version};
+use doma_history::{Cancel, Got, KeyHolder, NoKey, Options, Outcome, Repository};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -220,6 +220,40 @@ impl Computer {
             .into_iter()
             .map(|f| (f.computer, f.versions))
             .collect()
+    }
+
+    pub fn get(&self, shared: &Shared) -> Got {
+        self.look(shared);
+        match self.repository.get_changes(&[], &NoKey).unwrap() {
+            Outcome::Got(got) => got,
+            other => panic!("{other:#?}"),
+        }
+    }
+
+    pub fn questions(&self, shared: &Shared) -> Vec<doma_bus::types::Question> {
+        self.look(shared);
+        match self.repository.get_changes(&[], &NoKey).unwrap() {
+            Outcome::Questions(questions) => questions,
+            other => panic!("{other:#?}"),
+        }
+    }
+
+    pub fn answer(&self, answers: &[(&str, &str)]) -> Got {
+        self.answer_with(answers, &NoKey)
+    }
+
+    pub fn answer_with(&self, answers: &[(&str, &str)], holder: &dyn KeyHolder) -> Got {
+        let answers: Vec<Answer> = answers
+            .iter()
+            .map(|(question, keep)| Answer {
+                question: (*question).into(),
+                keep: (*keep).into(),
+            })
+            .collect();
+        match self.repository.get_changes(&answers, holder).unwrap() {
+            Outcome::Got(got) => got,
+            other => panic!("{other:#?}"),
+        }
     }
 }
 
