@@ -490,7 +490,7 @@ pub enum Access {
     NotAllowed,
 }
 
-/// A notification that has gone from the screen without an answer.
+/// A notification that has gone from the screen without an answer, or is still there.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Missed {
@@ -509,4 +509,17 @@ pub struct Missed {
     pub new: bool,
     /// A click on it leads somewhere.
     pub opens: bool,
+    /// What else the app can do about it.
+    pub buttons: Vec<MissedButton>,
+    /// It is still on the screen. It is in this list too, because only a pointer gets to it there.
+    pub shown: bool,
+}
+
+/// A button of a notification.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct MissedButton {
+    /// The ID of the action, for [`answer`](crate::NotificationsProxy::answer).
+    pub key: String,
+    pub text: String,
 }

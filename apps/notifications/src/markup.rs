@@ -10,8 +10,8 @@ pub struct Span {
     pub underlined: bool,
 }
 
-/// Longer text isn't shown anyway.
-const MOST: usize = 2000;
+/// Nobody reads more than this in a notification. Text that is longer ends in an ellipsis.
+const MOST: usize = 4000;
 
 /// Reads the text. Lines stay lines, and everything else that isn't text goes.
 pub fn read(text: &str) -> Vec<Span> {
@@ -19,9 +19,16 @@ pub fn read(text: &str) -> Vec<Span> {
     let (mut bold, mut italic, mut underlined) = (0u32, 0u32, 0u32);
     let mut count = 0;
     let mut rest = text;
-    let mut push = |c: char, style: (bool, bool, bool), spans: &mut Vec<Span>| {
-        if count >= MOST || (c.is_control() && c != '\n') || is_mark(c) {
+    let mut push = |mut c: char, style: (bool, bool, bool), spans: &mut Vec<Span>| {
+        if count > MOST || (c.is_control() && c != '\n') || is_mark(c) {
             return;
+        }
+        if count == MOST {
+            // Only words are worth saying that there are more.
+            if c.is_whitespace() {
+                return;
+            }
+            c = '…';
         }
         // At most one empty line.
         if c == '\n' {
@@ -241,10 +248,13 @@ mod tests {
 
     #[test]
     fn there_is_an_end_to_everything() {
-        assert_eq!(words(&"x".repeat(10_000)).len(), MOST);
+        let long = words(&"x".repeat(10_000));
+        assert_eq!(long.chars().count(), MOST + 1);
+        assert!(long.ends_with("x…"), "it says that there is more");
+        assert_eq!(words(&"x".repeat(MOST)).chars().count(), MOST);
         assert_eq!(words("\n\na\n\n\n\n\nb\n\n"), "a\n\nb");
         assert_eq!(words("a\u{7}\u{202e}b\tc"), "ab c");
         // Would take forever if every `<` looked for its end in all of the text.
-        assert_eq!(words(&"<".repeat(5000)).len(), MOST);
+        assert_eq!(words(&"<".repeat(5000)).chars().count(), MOST + 1);
     }
 }

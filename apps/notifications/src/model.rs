@@ -2,7 +2,7 @@
 //! talks to anyone: time is passed in, and what has to happen elsewhere comes back as [`Effect`]s.
 
 use crate::markup::{self, Span};
-use doma_bus::types::Missed;
+use doma_bus::types::{Missed, MissedButton};
 use doma_deskbar::model::apps::Icon;
 use doma_deskbar::model::plain;
 use doma_deskbar::model::tray::Picture;
@@ -340,6 +340,13 @@ impl Notices {
         }
     }
 
+    /// The owner is reading it, so it stays until someone closes it.
+    pub fn hold(&mut self, id: u32) {
+        if let Some(shown) = self.shown.iter_mut().find(|s| s.notice.id == id) {
+            shown.until = None;
+        }
+    }
+
     /// The owner chose a button, or clicked on the notification itself: then `key` is empty.
     pub fn choose(&mut self, id: u32, key: &str) -> Vec<Effect> {
         let Some(shown) = self.shown.iter().find(|s| s.notice.id == id) else {
@@ -357,25 +364,33 @@ impl Notices {
             .collect()
     }
 
-    /// The same from the list of missed ones. It leaves the list. False if it isn't there any more.
+    /// The same from the list in the Deskbar. A missed one leaves the list. `None` if it isn't there any more.
     pub fn answer(&mut self, id: u32, key: &str) -> Option<Vec<Effect>> {
+        if self.shown().any(|notice| notice.id == id) {
+            return Some(self.choose(id, key));
+        }
         let notice = self.take_missed(id)?;
         let mut effects = answer(&notice, key);
         effects.push(Effect::Missed);
         Some(effects)
     }
 
-    /// Takes some off the list.
+    /// Takes some off the list. Those that are still on the screen close.
     pub fn forget(&mut self, ids: &[u32]) -> Vec<Effect> {
+        let closed_now: Vec<Effect> = ids.iter().flat_map(|id| self.dismiss(*id)).collect();
         let gone: Vec<Kept> = self
             .missed
             .extract_if(.., |m| ids.contains(&m.notice.id))
             .collect();
         if gone.is_empty() {
-            return Vec::new();
+            return closed_now;
         }
-        gone.iter()
-            .filter_map(|kept| closed(&kept.notice, Reason::Dismissed))
+        let gone = gone
+            .iter()
+            .filter_map(|kept| closed(&kept.notice, Reason::Dismissed));
+        closed_now
+            .into_iter()
+            .chain(gone)
             .chain([Effect::Missed])
             .collect()
     }
@@ -420,22 +435,33 @@ impl Notices {
         all
     }
 
-    /// The missed ones for the Deskbar, the newest first.
+    /// All of them for the Deskbar, the newest first. Those on the screen come before the missed ones.
     pub fn missed(&self) -> Vec<Missed> {
-        self.missed
-            .iter()
-            .rev()
-            .map(|Kept { notice, new }| Missed {
-                id: notice.id,
-                app: notice.app.clone(),
-                entry: notice.entry.clone(),
-                title: notice.title.clone(),
-                text: markup::plain(&notice.text),
-                time: notice.time.clone(),
-                urgent: notice.urgency == Urgency::Critical,
-                new: *new,
-                opens: notice.opens(),
-            })
+        let one = |notice: &Notice, new: bool, shown: bool| Missed {
+            id: notice.id,
+            app: notice.app.clone(),
+            entry: notice.entry.clone(),
+            title: notice.title.clone(),
+            text: markup::plain(&notice.text),
+            time: notice.time.clone(),
+            urgent: notice.urgency == Urgency::Critical,
+            new,
+            opens: notice.opens(),
+            buttons: notice
+                .buttons
+                .iter()
+                .map(|button| MissedButton {
+                    key: button.key.clone(),
+                    text: button.text.clone(),
+                })
+                .collect(),
+            shown,
+        };
+        let shown = self.shown.iter().rev();
+        let missed = self.missed.iter().rev();
+        shown
+            .map(|shown| one(&shown.notice, false, true))
+            .chain(missed.map(|kept| one(&kept.notice, kept.new, false)))
             .collect()
     }
 
@@ -673,7 +699,8 @@ mod tests {
         }
 
         fn missed(&self) -> Vec<String> {
-            self.notices.missed().into_iter().map(|m| m.title).collect()
+            let missed = self.notices.missed().into_iter().filter(|m| !m.shown);
+            missed.map(|m| m.title).collect()
         }
     }
 

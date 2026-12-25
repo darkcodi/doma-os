@@ -1,7 +1,7 @@
 //! Puts the [`model`](crate::model) and the [`service`](crate::service) together, with real time. The window gets a
 //! [`Picture`] of what to show, and sends back what the owner does.
 
-use crate::model::{Notice, Notices, Saved};
+use crate::model::{Effect, Notice, Notices, Saved};
 use crate::service::{Apps, Call, Service, StartError};
 use jiff::ZonedDateTime;
 use std::sync::Arc;
@@ -23,6 +23,8 @@ pub enum Act {
     Close(u32),
     /// The pointer came or went.
     Hover(bool),
+    /// It shows its whole text now.
+    Read(u32),
 }
 
 /// Everything the window needs.
@@ -57,8 +59,13 @@ pub async fn run(
             saved: notices.save(),
         };
         if picture != last {
+            let same = picture.shown == last.shown;
             tell(picture.clone());
             last = picture;
+            if !same {
+                // The Deskbar has those on the screen as well.
+                service.perform(vec![Effect::Missed], "").await;
+            }
         }
         let due = notices.due().map(Instant::from_std);
         let ends = quiet_since + idle;
@@ -75,6 +82,10 @@ pub async fn run(
                     Act::Close(id) => notices.dismiss(id),
                     Act::Hover(on) => {
                         notices.hover(on, now());
+                        Vec::new()
+                    }
+                    Act::Read(id) => {
+                        notices.hold(id);
                         Vec::new()
                     }
                 };

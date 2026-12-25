@@ -2,7 +2,7 @@
 
 use crate::desk::{Act, Picture as Desk};
 use crate::model::{Notice, Saved};
-use crate::view::{self, GAP, Height};
+use crate::view::{self, Fold, GAP, Height};
 use doma_deskbar::model::apps::Icon;
 use doma_deskbar::model::tray::Picture as Drawing;
 use doma_deskbar::pictures::{self, Pictures};
@@ -22,6 +22,8 @@ pub enum Msg {
     Read(Vec<(std::path::PathBuf, Option<Picture>)>),
     /// This one is so high.
     Height(u32, f32),
+    /// Its whole text is so high, whether it shows or not.
+    TextHeight(u32, f32),
     /// The owner did something, and here is the token for the program that it leads to.
     Token(Act, String),
     /// Nobody needs the program any more.
@@ -39,7 +41,9 @@ pub struct Notifications {
     sent: HashMap<u32, (Drawing, Arc<Picture>)>,
     /// How high each one is, as soon as it has been drawn, and who hears of it.
     heights: HashMap<u32, f32>,
-    measured: HashMap<u32, Height>,
+    measured: HashMap<u32, [Height; 2]>,
+    /// How much of each text shows.
+    folds: HashMap<u32, Fold>,
     sender: Sender<Msg>,
     /// The one under the pointer.
     under: Option<u32>,
@@ -63,6 +67,7 @@ impl Notifications {
             sent: HashMap::new(),
             heights: HashMap::new(),
             measured: HashMap::new(),
+            folds: HashMap::new(),
             sender: cx.sender(),
             under: None,
         }
@@ -73,11 +78,16 @@ impl Notifications {
         let there = |id: &u32| self.desk.shown.iter().any(|notice| notice.id == *id);
         self.heights.retain(|id, _| there(id));
         self.measured.retain(|id, _| there(id));
+        self.folds.retain(|id, _| there(id));
         for notice in &self.desk.shown {
-            let (id, sender) = (notice.id, self.sender.clone());
-            self.measured
-                .entry(id)
-                .or_insert_with(|| Height::new(move |height| sender.send(Msg::Height(id, height))));
+            let (id, box_sender, text_sender) =
+                (notice.id, self.sender.clone(), self.sender.clone());
+            self.measured.entry(id).or_insert_with(|| {
+                [
+                    Height::new(move |height| box_sender.send(Msg::Height(id, height))),
+                    Height::new(move |height| text_sender.send(Msg::TextHeight(id, height))),
+                ]
+            });
         }
         // Nothing says that the pointer has left a window that is gone.
         if self.under.is_some_and(|id| !there(&id)) {
@@ -108,6 +118,20 @@ impl Notifications {
             self.pictures.begun(&missing);
             cx.work(move || Msg::Read(pictures::read_all(missing)));
         }
+    }
+
+    /// Whether a click is there to read a long text: on its button, or on a notification that leads nowhere else.
+    fn unfolds(&mut self, id: u32, opens: bool, clicked: &str) -> bool {
+        let fold = self.folds.entry(id).or_default();
+        let long = fold.is_long(&Look::built_in());
+        if !(clicked.starts_with("notifications.more.") || long && !opens) {
+            return false;
+        }
+        // A second click doesn't take away what somebody is reading. The close box does.
+        if !std::mem::replace(&mut fold.open, true) {
+            (self.acts)(Act::Read(id), String::new());
+        }
+        true
     }
 
     fn find(&self, window: &str) -> Option<&Notice> {
@@ -163,16 +187,18 @@ impl App for Notifications {
                 "app",
             ),
         };
-        let Some(height) = self.measured.get(&notice.id) else {
+        let Some([height, text_height]) = self.measured.get(&notice.id).cloned() else {
             return View::new();
         };
-        view::notice(notice, picture, name, height.clone(), cx)
+        let fold = self.folds.get(&notice.id).copied().unwrap_or_default();
+        view::notice(notice, picture, name, height, text_height, fold, cx)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
-        let Some(id) = self.find(&event.window).map(|notice| notice.id) else {
+        let Some(notice) = self.find(&event.window) else {
             return;
         };
+        let (id, opens) = (notice.id, notice.opens());
         match event.what {
             What::Hover(true) if event.id.starts_with("notifications.item.") => {
                 self.under = Some(id);
@@ -189,6 +215,8 @@ impl App for Notifications {
                     return;
                 } else if let Some(key) = event.id.strip_prefix(&action) {
                     Act::Button(id, key.to_owned())
+                } else if self.unfolds(id, opens, &event.id) {
+                    return;
                 } else {
                     Act::Click(id)
                 };
@@ -205,6 +233,11 @@ impl App for Notifications {
             Msg::Height(id, height) => {
                 if self.desk.shown.iter().any(|notice| notice.id == id) {
                     self.heights.insert(id, height);
+                }
+            }
+            Msg::TextHeight(id, height) => {
+                if self.desk.shown.iter().any(|notice| notice.id == id) {
+                    self.folds.entry(id).or_default().height = Some(height);
                 }
             }
             Msg::Token(act, token) => (self.acts)(act, token),

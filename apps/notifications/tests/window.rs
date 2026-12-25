@@ -189,6 +189,53 @@ fn long_words_stay_inside() {
 }
 
 #[test]
+fn a_long_text_can_be_read_to_its_end() {
+    let mut screen = Screen::new();
+    let long = "The backup of Home is done. ".repeat(16);
+    let first = screen.notify(asked("Backup", &long, "app", &["Reply"]));
+    let second = screen.notify(asked("Ben", "Hello", "thunderbird", &[]));
+    let height = |screen: &Screen, id: u32| {
+        let (_, height) = screen.app.size_of(&format!("notifications.{id}"));
+        height
+    };
+    let on = |screen: &mut Screen, id: u32| {
+        screen.app.activate_window(&format!("notifications.{id}"));
+    };
+    screen.save("cut");
+    let (cut, below) = (height(&screen, first), screen.tops()[1]);
+    assert!(!screen.app.has(&format!("notifications.more.{second}")));
+
+    on(&mut screen, first);
+    screen.app.click(&format!("notifications.more.{first}"));
+    screen.save("whole");
+    assert!(height(&screen, first) > cut + 40.0);
+    assert!(screen.tops()[1] > below + 40.0, "the next one makes room");
+    assert!(!screen.app.has(&format!("notifications.more.{first}")));
+    // Whoever reads it doesn't lose it to a click or to the clock.
+    screen.app.click(&format!("notifications.item.{first}"));
+    let acts: Vec<Act> = screen.acts.take().into_iter().map(|(act, _)| act).collect();
+    assert_eq!(acts, [Act::Hover(true), Act::Read(first)]);
+
+    // One that leads nowhere unfolds wherever it is clicked. A short one closes.
+    let third = screen.notify(asked(
+        "Log",
+        &"One more line of it.<br>".repeat(300),
+        "app",
+        &[],
+    ));
+    on(&mut screen, third);
+    screen.app.click(&format!("notifications.item.{third}"));
+    screen.save("very-long");
+    assert!(height(&screen, third) < 700.0, "it scrolls");
+    assert!(screen.app.has(&format!("notifications.text.{third}")));
+    on(&mut screen, second);
+    screen.app.click(&format!("notifications.item.{second}"));
+    let acts: Vec<Act> = screen.acts.take().into_iter().map(|(act, _)| act).collect();
+    assert!(acts.contains(&Act::Read(third)) && !acts.contains(&Act::Click(third)));
+    assert_eq!(acts.last(), Some(&Act::Click(second)));
+}
+
+#[test]
 fn the_list_survives_a_restart_and_the_end_is_the_end() {
     let mut screen = Screen::new();
     screen.notify(asked("Ben", "Hello", "thunderbird", &[]));
