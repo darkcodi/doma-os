@@ -51,6 +51,9 @@ pub enum TextAlign {
     End,
 }
 
+/// A tab goes on at the next of the places that are this many spaces apart.
+pub(crate) const TAB: usize = 8;
+
 /// A piece of the text that looks different.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Span {
@@ -443,6 +446,50 @@ impl TextEngine {
         look: &Look,
         scale: f32,
     ) -> parley::Layout<Ink> {
+        if !text.contains('\t') {
+            return self.build_with(text, spans, &[], spec, look, scale);
+        }
+        // No font has a tab. A space as wide as it takes to the next stop is in its place, so that every byte stays
+        // where it is.
+        let tabs: Vec<usize> = text.match_indices('\t').map(|(at, _)| at).collect();
+        let text = text.replace('\t', " ");
+        let mut plain = self.build_with(&text, spans, &[], spec, look, scale);
+        plain.break_all_lines(None);
+        let mut space = self.build_with(" ", &[], &[], spec, look, scale);
+        space.break_all_lines(None);
+        let space = space.full_width();
+        let stop = space * TAB as f32;
+        let mut wider = Vec::new();
+        // What the tabs before it in the same line have added.
+        let (mut line, mut added) = (0, 0.0);
+        for at in tabs {
+            let Some(cluster) = parley::Cluster::from_byte_index(&plain, at) else {
+                continue;
+            };
+            let own = cluster.path().line_index();
+            if own != line {
+                (line, added) = (own, 0.0);
+            }
+            let from = cluster.visual_offset().unwrap_or_default() + added;
+            // Less than a pixel is no gap.
+            let to = ((from + 1.0) / stop).floor() * stop + stop;
+            let more = to - from - space;
+            added += more;
+            wider.push((at, more / scale));
+        }
+        self.build_with(&text, spans, &wider, spec, look, scale)
+    }
+
+    /// `wider` says how much wider the letters at these places are, in logical pixels.
+    fn build_with(
+        &mut self,
+        text: &str,
+        spans: &[Span],
+        wider: &[(usize, f32)],
+        spec: &TextSpec,
+        look: &Look,
+        scale: f32,
+    ) -> parley::Layout<Ink> {
         let defaults = self.properties(spec.style, look, scale);
         let own: Vec<_> = spans
             .iter()
@@ -483,6 +530,9 @@ impl TextEngine {
                     builder.push(property, range.clone());
                 }
             }
+        }
+        for (at, more) in wider {
+            builder.push(StyleProperty::LetterSpacing(*more), *at..*at + 1);
         }
         builder.build(&*text)
     }
