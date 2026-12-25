@@ -59,6 +59,8 @@ struct Entry {
 #[derive(Debug, Default)]
 pub struct Displays {
     entries: Vec<Entry>,
+    /// The night light in kelvin, see [`State::set_warmth`]. Pictures don't show it, as a photo of a display would.
+    pub warmth: Option<u32>,
 }
 
 impl Displays {
@@ -144,6 +146,14 @@ impl Displays {
         self.entries
             .iter()
             .all(|entry| entry.pace.phase() == crate::frame::Phase::Rest)
+    }
+
+    /// Whether something has changed that no picture shows yet.
+    pub(crate) fn are_behind(&self) -> bool {
+        use crate::frame::Phase;
+        self.entries
+            .iter()
+            .any(|entry| matches!(entry.pace.phase(), Phase::Queued | Phase::Waiting { again: true }))
     }
 
     pub(crate) fn any_queued(&self) -> bool {

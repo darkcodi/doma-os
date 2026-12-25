@@ -10,12 +10,14 @@ use std::{
 
 use clap::Parser;
 use doma_compositor::{
-    options::{CursorTheme, Keyboard, Listen, Mode, Options, parse_display},
+    options::{CursorTheme, Keyboard, Listen, Mode, Options, Renderer, parse_display},
     run::{Compositor, StartError},
     sockets::{SocketError, take, take_writer},
+    tabs::Tabs,
     thirdparty,
 };
-use doma_screens::protocol::Display;
+use doma_look::LookPlace;
+use doma_screens::{Folders, protocol::Display};
 
 /// Doma's compositor. The session manager starts it, and nobody else has to.
 #[derive(Debug, Parser)]
@@ -24,6 +26,9 @@ struct Arguments {
     /// Where to show windows: in memory only, in a window of another desktop, or on the displays of this computer
     #[arg(long, value_enum, default_value_t)]
     backend: Mode,
+    /// What draws, on a display and in a window of another desktop
+    #[arg(long, value_enum, default_value_t)]
+    renderer: Renderer,
     /// A display of the headless or nested mode, such as 1440x900 or 1440x900@60*1.5/90+0+0. Can be repeated
     #[arg(long = "display", value_name = "SIZE", value_parser = parse_display)]
     displays: Vec<Display>,
@@ -42,12 +47,21 @@ struct Arguments {
     /// A listening socket for screen.sock
     #[arg(long, value_name = "FD")]
     screen_fd: Option<RawFd>,
+    /// A listening socket for doma screen, for the owner of a virtual screen alone
+    #[arg(long, value_name = "FD")]
+    screen_owner_fd: Option<RawFd>,
+    /// Answer doma screen although this isn't a virtual screen. For test images: whoever connects sees and does everything
+    #[arg(long)]
+    allow_screen: bool,
     /// Takes one line when programs can connect, or when they never will
     #[arg(long, value_name = "FD")]
     ready_fd: Option<RawFd>,
     /// The folder where windows and their places are remembered
     #[arg(long, value_name = "FOLDER")]
     state: Option<PathBuf>,
+    /// The program that shows X11 apps, or off
+    #[arg(long, value_name = "PROGRAM", default_value = thirdparty::x11::PROGRAM)]
+    satellite: PathBuf,
     /// Show nothing of the session until it is unlocked
     #[arg(long)]
     locked: bool,
@@ -87,11 +101,20 @@ impl Arguments {
         }
         Ok(Options {
             mode: self.backend,
+            renderer: self.renderer,
             displays,
             wayland,
             shell: or_off(given(self.shell_fd)?),
             desktop: or_off(given(self.desktop_fd)?),
             screen: or_off(given(self.screen_fd)?),
+            screen_owner: or_off(given(self.screen_owner_fd)?),
+            // Beside the others, at doma/watch.sock. Without them it isn't opened.
+            screen_watch: Listen::Free,
+            allow_screen: self.allow_screen,
+            screen_folders: Folders {
+                pictures: std::env::var_os("DOMA_PICTURES").map(PathBuf::from),
+                logs: std::env::var_os("DOMA_LOGS").map(PathBuf::from),
+            },
             keyboard: Keyboard {
                 layout: self.keyboard,
                 variant: self.keyboard_variant,
@@ -104,6 +127,7 @@ impl Arguments {
             locked: self.locked,
             greeter: self.greeter,
             state: self.state,
+            satellite: Some(self.satellite).filter(|program| program.as_os_str() != "off"),
             ..Options::default()
         })
     }
@@ -145,8 +169,17 @@ fn main() -> ExitCode {
 }
 
 fn start(options: Options) -> Result<Compositor, StartError> {
-    let compositor = Compositor::new(options)?;
+    // The greeter has no windows that could be moved.
+    let tabs = !options.greeter;
+    let mut compositor = Compositor::new(options)?;
     compositor.stop_on_signals()?;
+    if tabs {
+        match Tabs::new(&LookPlace::find()) {
+            Ok(tabs) => compositor.state().set_decor(Box::new(tabs)),
+            // `Super` and a button still move and resize windows, so the owner can work and repair it.
+            Err(error) => tracing::error!("{error}"),
+        }
+    }
     Ok(compositor)
 }
 

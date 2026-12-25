@@ -18,6 +18,18 @@ pub enum Mode {
     Drm,
 }
 
+/// What draws in the nested mode and on real displays. The headless mode always uses the processor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum Renderer {
+    /// The graphics card if there is one, and the processor otherwise.
+    #[default]
+    Auto,
+    /// OpenGL, also where the processor has to pretend to be a graphics card.
+    Gles,
+    /// The processor.
+    Pixman,
+}
+
 /// A socket that programs connect to.
 #[derive(Debug, Default)]
 pub enum Listen {
@@ -84,6 +96,9 @@ impl Default for CursorTheme {
 #[derive(Debug)]
 pub struct Options {
     pub mode: Mode,
+    pub renderer: Renderer,
+    /// The desktop that the nested mode opens its windows on, as a name or a path. `None` is the one in `WAYLAND_DISPLAY`.
+    pub outer: Option<PathBuf>,
     /// The displays of the headless and the nested mode. Real ones are found, not listed.
     pub displays: Vec<Display>,
     /// For every app.
@@ -94,6 +109,15 @@ pub struct Options {
     pub desktop: Listen,
     /// For [`crate::screen`]: `screen.sock`.
     pub screen: Listen,
+    /// The same for the owner of a virtual screen alone. What they take over, only they hand back.
+    pub screen_owner: Listen,
+    /// For watching a screen live, see [`crate::screen::watch`]. Only together with one of the two above.
+    pub screen_watch: Listen,
+    /// Answers `doma screen` also where somebody could be sitting in front of it: in a window and on real displays. For test
+    /// images. A headless session always answers.
+    pub allow_screen: bool,
+    /// Where `doma screen` puts pictures and what programs write.
+    pub screen_folders: doma_screens::Folders,
     pub keyboard: Keyboard,
     pub cursor: CursorTheme,
     /// Starts covered. Nothing of the session is visible until [`crate::desktop`] opens it.
@@ -104,23 +128,32 @@ pub struct Options {
     pub backdrop: [f32; 3],
     /// Where windows and their places are remembered.
     pub state: Option<PathBuf>,
+    /// The program that shows X11 apps, as a name in `PATH` or a path. `None` leaves these apps out.
+    pub satellite: Option<PathBuf>,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Options {
             mode: Mode::Auto,
+            renderer: Renderer::Auto,
+            outer: None,
             displays: Vec::new(),
             wayland: Listen::Free,
             shell: Listen::Off,
             desktop: Listen::Off,
             screen: Listen::Off,
+            screen_owner: Listen::Off,
+            screen_watch: Listen::Off,
+            allow_screen: false,
+            screen_folders: doma_screens::Folders::default(),
             keyboard: Keyboard::default(),
             cursor: CursorTheme::default(),
             locked: false,
             greeter: false,
             backdrop: [0.0; 3],
             state: None,
+            satellite: None,
         }
     }
 }

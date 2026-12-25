@@ -1240,6 +1240,7 @@ dependencies = [
  "doma-bus",
  "doma-deskbar",
  "doma-look",
+ "doma-toolkit",
  "futures-util",
  "jiff",
  "serde",
@@ -1273,8 +1274,10 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-compositor",
+ "doma-desktop",
  "doma-files",
  "doma-profile",
+ "doma-toolkit",
  "futures-util",
  "image",
  "jiff",

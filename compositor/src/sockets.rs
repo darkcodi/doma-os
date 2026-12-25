@@ -212,7 +212,7 @@ fn pause(state: &mut State, token: Rc<Cell<Option<RegistrationToken>>>) -> PostA
     }
 }
 
-fn runtime_folder() -> Result<PathBuf, SocketError> {
+pub(crate) fn runtime_folder() -> Result<PathBuf, SocketError> {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())

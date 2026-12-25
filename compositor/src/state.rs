@@ -18,7 +18,7 @@ use smithay::{
 };
 
 use crate::{
-    backend::Backend,
+    backend::{Backend, trial::Trials},
     clients,
     cover::Cover,
     cursor::Cursor,
@@ -56,6 +56,8 @@ pub struct State {
     /// Empty while it is drawing.
     pub backend: Option<Box<dyn Backend>>,
     pub displays: Displays,
+    /// A layout that nobody has confirmed yet.
+    pub(crate) trials: Trials,
     pub windows: Windows,
     pub decor: Box<dyn Decor>,
     pub seat: Seat,
@@ -105,8 +107,10 @@ impl State {
     ) -> Result<Self, NoSuchLayout> {
         let clock = displays::clock();
         let [red, green, blue] = options.backdrop;
+        let seat = Seat::new(&display_handle, &options.keyboard)?;
         Ok(State {
-            seat: Seat::new(&display_handle, &options.keyboard)?,
+            thirdparty: thirdparty::ThirdParty::new(&display_handle, &loop_handle, seat.handle()),
+            seat,
             protocols: Protocols::new(&display_handle, &clock),
             cursor: Cursor::new(options.cursor.clone()),
             display_handle,
@@ -116,6 +120,7 @@ impl State {
             stats: Stats::default(),
             backend: None,
             displays: Displays::default(),
+            trials: Trials::default(),
             windows: Windows::default(),
             decor: Box::new(Bare),
             popups: PopupManager::default(),
@@ -126,7 +131,6 @@ impl State {
             focused_layer: None,
             desktop: desktop::Desktop::default(),
             screen: screen::Screen::default(),
-            thirdparty: thirdparty::ThirdParty::default(),
             app_socket: None,
             part_socket: None,
             greeter: options.greeter,
@@ -233,7 +237,7 @@ impl State {
     }
 
     /// Whether something that happened hasn't been followed up yet.
-    fn unsettled(&self) -> bool {
+    pub(crate) fn unsettled(&self) -> bool {
         !self.notices.is_empty()
             || self.windows_pending()
             || self.layout_changed

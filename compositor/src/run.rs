@@ -30,6 +30,8 @@ pub enum StartError {
     Backend(#[from] BackendError),
     #[error(transparent)]
     Keyboard(#[from] NoSuchLayout),
+    #[error(transparent)]
+    Screen(#[from] doma_screens::Error),
     #[error("The system refuses what every program needs: {0}")]
     System(String),
 }
@@ -81,7 +83,12 @@ impl Compositor {
         let shell = Path::new("doma/wayland-shell");
         listen(&mut state, options.shell, Some(shell), Kind::Part)?;
         crate::desktop::listen(&mut state, options.desktop)?;
-        crate::screen::listen(&mut state, options.screen)?;
+        crate::screen::listen(
+            &mut state,
+            options.screen,
+            options.screen_owner,
+            options.screen_watch,
+        )?;
         Ok(Compositor { state, event_loop })
     }
 
@@ -156,7 +163,7 @@ fn listen(
     if let Some(name) = socket.name() {
         tracing::info!("Listening at {}", name.display());
         match kind {
-            Kind::App => state.app_socket = Some(name),
+            Kind::App | Kind::Sandboxed => state.app_socket = Some(name),
             Kind::Part => state.part_socket = Some(name),
         }
     }

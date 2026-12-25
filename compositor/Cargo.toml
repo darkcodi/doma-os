@@ -14,9 +14,15 @@ workspace = true
 bitflags = "2"
 calloop = { version = "0.14", features = ["signals"] }
 clap.workspace = true
+# Only for tables of any length, which `drm` can't make.
+drm-ffi = "0.9"
 doma-desktop.workspace = true
+doma-look.workspace = true
+doma-profile.workspace = true
 # Only the server and its types. The feature `cases` would bring in all of `doma test`.
 doma-screens = { workspace = true, default-features = false }
+# Only the code that lays out text and draws. Window tabs look like everything else.
+doma-toolkit = { path = "../crates/toolkit", default-features = false }
 image.workspace = true
 pixman = { version = "0.2.1", features = ["drm-fourcc", "sync"] }
 rustix.workspace = true
@@ -60,3 +66,6 @@ rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12"
 [dev-dependencies]
 proptest = "1"
 tempfile.workspace = true
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+# Smithay and the toolkit use it, too. Here, a test plays the Deskbar.
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
