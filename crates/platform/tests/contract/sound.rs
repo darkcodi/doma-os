@@ -772,3 +772,182 @@ async fn others_on_the_socket_do_no_harm() {
     })
     .await;
 }
+
+/// The same promises, kept by PipeWire itself, as far as it can be made to do things.
+///
+/// These need `pipewire`, `wireplumber`, `pipewire-pulse` and `pactl`, and a computer without sound hardware, such as a
+/// container or a VM: WirePlumber takes over every sound card it can find. Run them there with `--ignored`.
+mod pipewire {
+    use super::*;
+    use crate::bus::Bus;
+    use std::path::Path;
+    use std::process::{Child, Command as Program, Stdio};
+
+    struct PipeWireItself {
+        folder: TempDir,
+        bus: Bus,
+        daemons: Mutex<Vec<Child>>,
+        /// The number of the module that stands for the headphones.
+        phones: Mutex<String>,
+        sound: Option<PipeWire>,
+    }
+
+    impl Drop for PipeWireItself {
+        fn drop(&mut self) {
+            self.end();
+        }
+    }
+
+    impl PipeWireItself {
+        async fn new() -> PipeWireItself {
+            assert!(
+                !Path::new("/dev/snd").exists(),
+                "run this where there is no sound card"
+            );
+            let mut world = PipeWireItself {
+                folder: tempfile::tempdir().unwrap(),
+                bus: Bus::start(),
+                daemons: Mutex::default(),
+                phones: Mutex::default(),
+                sound: None,
+            };
+            let socket = world.folder.path().join("pulse/native");
+            let sound = PipeWire::with(&socket, crate::DEADLINE).await;
+            world.start().await;
+            let mut state = sound.state();
+            until(&mut state, |s| s.outputs.len() == 1 && s.inputs.len() == 1).await;
+            until(&mut state, |s| s.output().is_some_and(|d| d.percent == 60)).await;
+            until(&mut state, |s| s.input().is_some_and(|d| d.percent == 60)).await;
+            world.sound = Some(sound);
+            world
+        }
+
+        fn program(&self, name: &str) -> Program {
+            let mut program = Program::new(name);
+            let folder = self.folder.path();
+            program
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap())
+                .env("HOME", folder)
+                .env("XDG_RUNTIME_DIR", folder)
+                .env("DBUS_SESSION_BUS_ADDRESS", self.bus.address())
+                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            program
+        }
+
+        fn pactl(&self, words: &[&str]) -> String {
+            let mut program = self.program("pactl");
+            let output = program.stdout(Stdio::piped()).args(words).output().unwrap();
+            assert!(output.status.success(), "pactl {words:?}");
+            String::from_utf8(output.stdout).unwrap()
+        }
+
+        /// Returns the number of its module.
+        fn null_sink(&self, id: &str, name: &str, more: &[&str], properties: &str) -> String {
+            let name = format!("sink_properties='device.description={name} {properties}'");
+            let id = format!("sink_name={id}");
+            let load = ["load-module", "module-null-sink", &id, &name];
+            self.pactl(&[&load, more].concat()).trim().to_owned()
+        }
+
+        fn end(&self) {
+            for mut daemon in self.daemons.lock().unwrap().drain(..).rev() {
+                let _ = daemon.kill();
+                let _ = daemon.wait();
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl World for PipeWireItself {
+        fn sound(&self) -> &dyn Sound {
+            self.sound.as_ref().unwrap()
+        }
+        fn headphones(&self) {
+            let properties = "device.form-factor=headphone priority.session=2000";
+            *self.phones.lock().unwrap() = self.null_sink(PHONES, "Headphones", &[], properties);
+            self.pactl(&["set-sink-volume", PHONES, "60%"]);
+        }
+        fn pull(&self, id: &str) {
+            assert_eq!(id, PHONES);
+            self.pactl(&["unload-module", &self.phones.lock().unwrap()]);
+        }
+        fn buttons(&self, percent: u8, muted: bool) {
+            self.pactl(&["set-sink-volume", SPEAKER, &format!("{percent}%")]);
+            self.pactl(&["set-sink-mute", SPEAKER, if muted { "1" } else { "0" }]);
+        }
+        fn deny(&self) {
+            unreachable!("PipeWire allows everything to its owner");
+        }
+        fn never(&self) {
+            unreachable!("PipeWire answers");
+        }
+        fn hold(&self) -> Box<dyn Any + Send> {
+            unreachable!("PipeWire answers");
+        }
+        fn calls(&self) -> usize {
+            unreachable!("PipeWire doesn't count");
+        }
+        async fn stop(&self) {
+            self.end();
+        }
+        async fn start(&self) {
+            for (name, socket) in [
+                ("pipewire", "pipewire-0"),
+                ("wireplumber", ""),
+                ("pipewire-pulse", "pulse/native"),
+            ] {
+                let mut program = self.program(name);
+                if name == "wireplumber" {
+                    program.args(["-p", "main-embedded"]);
+                }
+                self.daemons.lock().unwrap().push(program.spawn().unwrap());
+                let socket = self.folder.path().join(socket);
+                crate::soon(when(|| {
+                    std::os::unix::net::UnixStream::connect(&socket).is_ok() || socket.is_dir()
+                }))
+                .await;
+            }
+            self.furnish();
+        }
+    }
+
+    impl PipeWireItself {
+        fn furnish(&self) {
+            self.null_sink(SPEAKER, "Speaker", &[], "device.form-factor=internal");
+            let microphone = [
+                "media.class=Audio/Source/Virtual",
+                "channel_map=front-left,front-right",
+            ];
+            self.null_sink(
+                MICROPHONE,
+                "Microphone",
+                &microphone,
+                "device.form-factor=microphone",
+            );
+            self.pactl(&["set-sink-volume", SPEAKER, "60%"]);
+            self.pactl(&["set-source-volume", MICROPHONE, "60%"]);
+        }
+    }
+
+    macro_rules! itself {
+        ($($promise:ident),+ $(,)?) => {
+            $(#[tokio::test]
+            #[ignore = "needs PipeWire, and a computer without a sound card"]
+            async fn $promise() {
+                crate::soon(super::$promise(&PipeWireItself::new().await)).await;
+            })+
+        };
+    }
+
+    itself!(
+        knows_the_devices,
+        changes_the_volume,
+        mutes,
+        follows_the_buttons_on_the_device,
+        uses_headphones_when_they_come_and_can_go_back,
+        survives_the_end_of_the_service,
+    );
+}
