@@ -221,6 +221,30 @@ fn someone_elses_failure() {
     assert!(!text.contains(&project.folder.path().display().to_string()));
 }
 
+/// The other side can look at what the case did, and not only run it again.
+#[test]
+fn what_a_case_left_behind_goes_along() {
+    let project = Project::new();
+    let task = project.start("leaves", None);
+    write(&task.worktree.join("tests/run-case.sh"), LEAVES_FILES);
+    write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
+    let result = project.check(&task, &[], &[]);
+    let left = result.cases[0].bundle.as_ref().unwrap();
+    assert_eq!(fs::read_to_string(left).unwrap(), "input events\n");
+    let picture = result.failure.unwrap().picture.unwrap();
+    assert_eq!(fs::read_to_string(picture).unwrap(), "picture\n");
+
+    let bundle = fs::File::open(result.bundle.unwrap()).unwrap();
+    let mut bundle = tar::Archive::new(bundle);
+    let mut entries = bundle.entries().unwrap().map(Result::unwrap);
+    let mut left = entries
+        .find(|entry| entry.path().unwrap().as_ref() == Path::new("cases/files.persistence.doma"))
+        .unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut left, &mut text).unwrap();
+    assert_eq!(text, "input events\n");
+}
+
 #[test]
 fn a_damaged_bundle_is_refused() {
     let project = Project::new();

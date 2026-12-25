@@ -1,5 +1,6 @@
 //! A failure in one file, for somebody who has the same repository but not the same edits (docs/TESTING.md, "When a
-//! test fails"). It holds the exact tree as a patch, new files included, and what failed.
+//! test fails"). It holds the exact tree as a patch, new files included, and what failed. What a case left behind goes
+//! along as `cases/<case>.doma`: input events, controls, pictures and logs, for whoever wants to look closer.
 
 use crate::changes::Frozen;
 use crate::check::{CheckOptions, Pick, Record, Subject, names_to_repeat};
@@ -9,7 +10,7 @@ use crate::error::{Error, Result};
 use crate::git::Git;
 use crate::places::make_folder;
 use crate::process::Cancel;
-use crate::result::{Failure, RunResult};
+use crate::result::RunResult;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{self, Read};
@@ -49,11 +50,14 @@ pub(crate) fn pack(git: &Git, folder: &Path, origin: &str, record: &mut Record) 
     // Where things are on this computer is nobody else's business.
     let mut shared = record.clone();
     shared.repository = PathBuf::new();
-    for failure in all_failures(&mut shared.result) {
+    for failure in shared.result.all_failures() {
         failure.picture = None;
     }
+    for case in &mut shared.result.cases {
+        case.bundle = None;
+    }
     let command = format!("doma replay {}", path.display());
-    for failure in all_failures(&mut record.result) {
+    for failure in record.result.all_failures() {
         failure.replay = Some(command.clone());
     }
     record.result.bundle = Some(path.display().to_string());
@@ -79,22 +83,16 @@ pub(crate) fn pack(git: &Git, folder: &Path, origin: &str, record: &mut Record) 
         if log.is_file() {
             tar.append_path_with_name(log, LOG)?;
         }
+        for case in &record.result.cases {
+            if let Some(bundle) = case.bundle.as_deref().map(Path::new)
+                && bundle.is_file()
+            {
+                tar.append_path_with_name(bundle, format!("cases/{}.doma", case.case))?;
+            }
+        }
         tar.into_inner()?.sync_all()
     };
     write().map_err(Error::writing(&path))
-}
-
-fn all_failures(result: &mut RunResult) -> impl Iterator<Item = &mut Failure> {
-    let cases = result
-        .cases
-        .iter_mut()
-        .filter_map(|case| case.failure.as_mut());
-    result
-        .tests
-        .failed
-        .iter_mut()
-        .chain(cases)
-        .chain(result.failure.as_mut())
 }
 
 fn unpack(path: &Path) -> Result<(Manifest, Vec<u8>)> {

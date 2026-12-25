@@ -51,6 +51,9 @@ pub struct CaseResult {
     pub passed: bool,
     pub ms: u64,
     pub failure: Option<Failure>,
+    /// What the case left behind when it failed: input events, controls, pictures and logs. `doma replay` runs it again
+    /// with programs that are there already.
+    pub bundle: Option<String>,
 }
 
 /// Something to act on: where it is, what was expected and how to run it again.
@@ -109,6 +112,16 @@ impl Failure {
 }
 
 impl RunResult {
+    pub(crate) fn all_failures(&mut self) -> impl Iterator<Item = &mut Failure> {
+        let cases = self
+            .cases
+            .iter_mut()
+            .filter_map(|case| case.failure.as_mut());
+        (self.tests.failed.iter_mut())
+            .chain(cases)
+            .chain(self.failure.as_mut())
+    }
+
     /// Every failure, the tests first.
     pub fn failures(&self) -> impl Iterator<Item = &Failure> {
         self.tests

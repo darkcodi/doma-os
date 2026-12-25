@@ -751,6 +751,7 @@ impl Stages<'_> {
         if let Some(failure) = &mut found.failure {
             failure.picture = path(failure.picture.take());
         }
+        found.bundle = path(found.bundle.take());
         found.ms = ms(started);
         result.ms.cases += found.ms;
         result.snapshot = outcome.result.snapshot.or(result.snapshot.take());
@@ -862,6 +863,7 @@ pub(crate) fn case_outcome(
             }
             failure
         }));
+        found.bundle.clone_from(&result.bundle);
         if let Some(failure) = &mut found.failure {
             failure.name = case.into();
             failure.at.get_or_insert_with(|| map.case_file(case));
