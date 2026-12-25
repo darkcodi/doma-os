@@ -60,6 +60,11 @@ pub enum Ask {
         all: bool,
     },
     Stop(u64),
+    /// Removes half copies that were left behind when Files ended: this one, and those directly in the folder.
+    CleanUp {
+        into: Option<PathBuf>,
+        unfinished: Option<PathBuf>,
+    },
 
     /// Whether `~/Desktop` and `~/Projects` are there.
     Desk,

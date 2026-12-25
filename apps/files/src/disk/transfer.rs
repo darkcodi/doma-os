@@ -53,6 +53,8 @@ pub struct Progress {
     pub bytes_done: u64,
     /// The file it is at.
     pub name: String,
+    /// The copy that has no name of its own yet. Whoever finds this after a sudden end can remove it with [`clean_up`].
+    pub unfinished: Option<PathBuf>,
 }
 
 /// One of two things that want the same name.
@@ -447,6 +449,7 @@ impl Work<'_> {
         }
         let unfinished = into.join(format!("{UNFINISHED}{:016x}", unique()));
         let mut copied = Copied::default();
+        self.progress.unfinished = Some(unfinished.clone());
         let result = self.copy(from, &unfinished, &mut copied).and_then(|there| {
             if !there {
                 return Ok(false);
@@ -464,6 +467,7 @@ impl Work<'_> {
                 Err(e) => Err(e.into()),
             }
         });
+        self.progress.unfinished = None;
         match result {
             Ok(true) => {
                 if self.order.what == What::Move {
@@ -755,6 +759,24 @@ fn copy_attributes(source: &OwnedFd, target: &OwnedFd) {
             let flags = rustix::fs::XattrFlags::empty();
             let _ = rustix::fs::fsetxattr(target, name, &value[..length], flags);
         }
+    }
+}
+
+/// Removes what is left of copies that were cut off, because the program or the computer ended in the middle of them:
+/// the one that is known, and everything half done in this folder.
+pub fn clean_up(into: Option<&Path>, known: Option<PathBuf>) {
+    let in_folder = into.and_then(|into| fs::read_dir(into).ok());
+    let found: Vec<PathBuf> = in_folder
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .chain(known)
+        // Nothing else is ever removed here, whatever the saved state says.
+        .filter(|path| path.file_name().is_some_and(super::is_unfinished))
+        .collect();
+    for path in found {
+        remove_copy(&path);
     }
 }
 

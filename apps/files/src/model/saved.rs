@@ -18,6 +18,21 @@ pub struct Saved {
     pub boot: String,
     /// Empty folders that go with the next reboot, where kept folders were before they moved.
     pub leftovers: Vec<String>,
+    /// What was being copied or moved. If Files finds something here at its start, it was cut off.
+    pub works: Vec<SavedWork>,
+}
+
+/// A transfer that is going on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct SavedWork {
+    pub kind: WorkKind,
+    pub names: Vec<String>,
+    /// The folder it goes to. Empty for the Trash.
+    pub into: String,
+    /// The half copy it was at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unfinished: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -112,6 +127,23 @@ impl Files {
                 .iter()
                 .map(|path| self.home.key(path))
                 .collect(),
+            works: self
+                .works
+                .values()
+                .map(|work| SavedWork {
+                    kind: work.kind,
+                    names: work.names.clone(),
+                    into: match work.kind {
+                        WorkKind::Trash => String::new(),
+                        WorkKind::Copy | WorkKind::Move => self.home.key(&work.into),
+                    },
+                    unfinished: work
+                        .progress
+                        .unfinished
+                        .as_ref()
+                        .map(|path| self.home.key(path)),
+                })
+                .collect(),
         }
     }
 
@@ -148,7 +180,48 @@ impl Files {
                 }
             }
         }
+        for work in saved.works {
+            self.was_cut_off(&work);
+        }
         self.raise = None;
+    }
+
+    /// Files ended in the middle of something. Half a file isn't worth its room, and nobody should take the rest for all.
+    fn was_cut_off(&mut self, work: &SavedWork) {
+        let long = |path: &str| {
+            Some(path)
+                .filter(|path| !path.is_empty())
+                .and_then(|path| self.home.long(path))
+        };
+        let (into, unfinished) = (long(&work.into), work.unfinished.as_deref().and_then(long));
+        let those = crate::words::those(&work.names);
+        let place = match &into {
+            Some(into) => self.home.whereabouts(into),
+            None => "the Trash".into(),
+        };
+        let (does, done) = match work.kind {
+            WorkKind::Copy => ("Copy", "copied"),
+            WorkKind::Move | WorkKind::Trash => ("Move", "moved"),
+        };
+        let text = match work.names.as_slice() {
+            [one] => format!("{one} wasn't {done} to {place}."),
+            _ => format!("Not everything was {done} to {place}."),
+        };
+        let rest = match work.kind {
+            WorkKind::Copy => "The originals are as they were. Copy what is missing once more.",
+            WorkKind::Move | WorkKind::Trash => {
+                "What isn't there yet is still where it was. Move it once more."
+            }
+        };
+        self.ask(Ask::CleanUp { into, unfinished });
+        self.alert(
+            None,
+            Alert::note(
+                format!("{does} {those}"),
+                text,
+                format!("Files ended before that was done. No file is lost. {rest}"),
+            ),
+        );
     }
 }
 

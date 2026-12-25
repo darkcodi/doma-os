@@ -132,6 +132,15 @@ impl World for RealWorld {
     }
 }
 
+impl Drop for RealWorld {
+    /// The session ends, or a new version of Doma takes over. A copy that is cut off leaves nothing behind.
+    fn drop(&mut self) {
+        if let Some(hands) = &self.hands {
+            hands.end();
+        }
+    }
+}
+
 /// The app: the model, and what only matters on screen.
 pub struct FilesApp<W: World> {
     files: Files,

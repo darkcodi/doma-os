@@ -285,6 +285,15 @@ impl Stage {
     }
 
     fn on(dir: tempfile::TempDir, service: Service, saved: Saved) -> Self {
+        Self::holding(dir, service, saved, Vec::new())
+    }
+
+    fn holding(
+        dir: tempfile::TempDir,
+        service: Service,
+        saved: Saved,
+        hold: Vec<fn(&Ask) -> bool>,
+    ) -> Self {
         let root = fs::canonicalize(dir.path()).unwrap();
         let (tell, news) = channel();
         let changed = tell.clone();
@@ -305,7 +314,7 @@ impl Stage {
             tell,
             news,
             running: Arc::default(),
-            hold: Vec::new(),
+            hold,
             held: Vec::new(),
             sent: Vec::new(),
             timers: Vec::new(),
@@ -320,6 +329,19 @@ impl Stage {
         let saved: Saved = serde_json::from_str(&saved).unwrap();
         let Stage { dir, service, .. } = self;
         Self::on(dir, service, saved.in_boot("boot"))
+    }
+
+    /// The same, and what was held back is held back from the start.
+    pub fn restart_held(self) -> Self {
+        let hold = self.hold.clone();
+        let saved = self.files.save("boot");
+        let Stage { dir, service, .. } = self;
+        Self::holding(dir, service, saved, hold)
+    }
+
+    /// The end of Files, as after SIGTERM.
+    pub fn end(&mut self) {
+        self.hands.end();
     }
 
     pub fn path(&self, short: &str) -> PathBuf {

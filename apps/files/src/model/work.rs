@@ -9,8 +9,10 @@ use serde::{Deserialize, Serialize};
 /// How long something may take before it shows its progress in a window.
 const PATIENCE: u64 = 400;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum WorkKind {
+    #[default]
     Copy,
     Move,
     Trash,

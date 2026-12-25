@@ -8,7 +8,7 @@ use doma_bus::types::JobState;
 use doma_files::model::{Ask, Ground, Moving, News, Reading, Show};
 use doma_profile::{Change, Computers};
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 
 const HOME: &[&str] = &[
     "Documents/plan.ods",
@@ -756,6 +756,63 @@ fn long_work_shows_how_far_it_is_and_short_work_doesnt() {
     );
     s.time_passes();
     assert_eq!(s.files.windows().len(), 1);
+}
+
+
+#[test]
+fn work_that_was_cut_off_is_named_and_leaves_nothing_behind() {
+    let mut s = home();
+    s.open("~");
+    s.open("~/Scratch");
+    // It waits in the middle of the folder, because one file can't be read.
+    let locked = s.path("~/Projects/film/script.txt");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o0)).unwrap();
+    s.select("~", &["Projects"]);
+    s.click("~", "files.copy");
+    s.click("~/Scratch", "files.paste");
+    assert!(matches!(s.last().what, Show::Question(_)));
+    let half = |s: &Stage| {
+        let names = fs::read_dir(s.path("~/Scratch")).unwrap();
+        let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        names.filter(|n| n.starts_with(".doma-")).count()
+    };
+    assert_eq!(half(&s), 1);
+    let saved = s.files.save("boot").works;
+    assert_eq!((saved.len(), saved[0].into.as_str()), (1, "~/Scratch"));
+    let unfinished = saved[0].unfinished.clone().unwrap();
+    assert!(unfinished.starts_with("~/Scratch/.doma-unfinished-"));
+
+    // As if the power had failed: nobody has stopped anything.
+    let s = s.restart();
+    assert_eq!(half(&s), 0);
+    assert_eq!(s.names("~/Scratch"), ["walk-01.mp4", "walk-02.mp4"]);
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "Projects wasn't copied to Scratch.");
+    assert_eq!(
+        more,
+        "Files ended before that was done. No file is lost. The originals are as they were. Copy what is missing once \
+         more."
+    );
+    assert_eq!(s.title(&s.last().key), "Copy Projects");
+    // Once is enough.
+    assert_eq!(s.files.save("boot").works, []);
+    assert_eq!(s.restart().message(), None);
+}
+
+#[test]
+fn at_the_end_of_files_a_copy_is_taken_back() {
+    let mut s = home();
+    s.open("~/Scratch");
+    let locked = s.path("~/Projects/film/script.txt");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o0)).unwrap();
+    s.open("~");
+    s.select("~", &["Projects"]);
+    s.click("~", "files.copy");
+    s.click("~/Scratch", "files.paste");
+    assert!(matches!(s.last().what, Show::Question(_)));
+    s.end();
+    let left = fs::read_dir(s.path("~/Scratch")).unwrap().count();
+    assert_eq!(left, 2, "only the two films are there");
 }
 
 #[test]

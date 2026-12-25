@@ -17,7 +17,11 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// How long the end of Files waits for copies to be taken back.
+const ENDING: Duration = Duration::from_secs(3);
 
 /// Something to do on a thread. Tells what it finds as it goes.
 pub type Work = Box<dyn FnOnce(&dyn Fn(News)) + Send>;
@@ -31,6 +35,8 @@ struct Inner {
     trash: Trash,
     apps: Apps,
     running: Mutex<HashMap<u64, Running>>,
+    /// Something in `running` is over.
+    ended: Condvar,
     /// Originals behind finished copies.
     held: Mutex<HashMap<u64, Copied>>,
     /// Where drives are, for the Trash on each of them.
@@ -95,6 +101,7 @@ impl Hands {
             home,
             apps,
             running: Mutex::default(),
+            ended: Condvar::new(),
             held: Mutex::default(),
             drives: Mutex::default(),
             watcher: Mutex::new(watcher),
@@ -109,10 +116,21 @@ impl Hands {
     }
 
     /// Stops everything that is going on, because Files ends. Half-finished copies are removed, and all originals stay.
-    pub fn stop_all(&self) {
-        for running in lock(&self.0.running).values() {
+    /// Waits for that, but not for a disk that doesn't answer: what is left then goes at the next start.
+    pub fn end(&self) {
+        let mut running = lock(&self.0.running);
+        for running in running.values() {
             running.stop.now();
             let _ = running.answers.send((Answer::Stop, true));
+        }
+        let end = Instant::now() + ENDING;
+        while !running.is_empty() {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            let waited = self.0.ended.wait_timeout(running, left);
+            running = waited.unwrap_or_else(|e| e.into_inner()).0;
         }
     }
 
@@ -210,6 +228,9 @@ impl Hands {
                 }
                 Box::new(|_| {})
             }
+            Ask::CleanUp { into, unfinished } => {
+                Box::new(move |_| transfer::clean_up(into.as_deref(), unfinished))
+            }
             Ask::Desk => Box::new(move |tell| {
                 let home = hands.home.path();
                 tell(News::Desk {
@@ -268,6 +289,11 @@ impl Inner {
         (stop, heard)
     }
 
+    fn is_over(&self, work: u64) {
+        lock(&self.running).remove(&work);
+        self.ended.notify_all();
+    }
+
     fn watch(&self, turn: u64, folders: &[(PathBuf, Closeness)]) {
         // A slow drive can make this take a while, and then a newer list may have been faster.
         let mut done = lock(&self.watch_done);
@@ -295,7 +321,7 @@ impl Inner {
             answers,
         };
         let mut done = transfer::run(order, &self.trash, &mut line);
-        lock(&self.running).remove(&work);
+        self.is_over(work);
         let held = std::mem::take(&mut done.held);
         // Without a mount in the way, a move is only a new name, and nothing had to be held.
         let is_held = order.hold && !held.is_empty();
@@ -341,7 +367,7 @@ impl Inner {
                     .push((path, format!("it can't go to the Trash, because {why}"))),
             }
         }
-        lock(&self.running).remove(&work);
+        self.is_over(work);
         tell(News::Transferred { work, done });
     }
 

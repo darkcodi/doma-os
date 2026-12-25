@@ -23,7 +23,7 @@ pub use keep::{Keeping, Phase};
 pub use lists::{ClearedList, TrashList};
 pub use menus::{Item, Menu};
 pub use repo::{Computer, Earlier, Include};
-pub use saved::Saved;
+pub use saved::{Saved, SavedWork};
 pub use work::{Job as Work, WorkKind};
 
 use crate::disk::drives::Drive;
