@@ -8,7 +8,7 @@ use crate::disk::{self, Mounts};
 use crate::error::{Error, Result, Say};
 use crate::job::Steps;
 use crate::list::topmost;
-use crate::path::HomePath;
+use crate::path::{HomePath, Rel};
 use jiff::Timestamp;
 use rustix::fd::OwnedFd;
 use serde::{Deserialize, Serialize};
@@ -58,8 +58,12 @@ pub struct Marker {
     pub boot: String,
     /// By user: folders that were mounted there or came from the root before. Their files are somewhere else now.
     pub kept: BTreeMap<String, Vec<String>>,
-    /// Users whose files from earlier boots had all arrived. What is missing after that was deleted by its owner.
+    /// Users for whom the boot had brought over everything it could. What isn't there after that was deleted by its
+    /// owner, except for what is in `missing`.
     pub ready: Vec<String>,
+    /// By user: included files and folders that hadn't arrived, or not completely. An older root has the rest.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub missing: BTreeMap<String, Vec<String>>,
 }
 
 impl Marker {
@@ -118,6 +122,24 @@ impl Marker {
         }
     }
 
+    /// Whether everything of an included file or folder had arrived on this root. Then no older root matters for it.
+    pub fn has_all(&self, user: &str, path: &HomePath) -> bool {
+        let missing = self.missing.get(user).into_iter().flatten();
+        self.ready.iter().any(|u| u == user)
+            && !missing
+                .filter_map(|m| HomePath::parse(m).ok())
+                .any(|m| m.covers(path) || path.covers(&m))
+    }
+
+    /// Folders below this one whose files are somewhere else now, as paths below it.
+    pub fn kept_below(&self, user: &str, path: &HomePath) -> Vec<Rel> {
+        let paths = self.kept.get(user).into_iter().flatten();
+        paths
+            .filter_map(|p| HomePath::parse(p).ok())
+            .filter_map(|p| Some(path.below(&p)?.as_bytes().to_vec()))
+            .collect()
+    }
+
     /// What was kept for this user, without folders inside others.
     pub fn kept(&self, user: &str) -> Vec<HomePath> {
         let paths = self.kept.get(user).into_iter().flatten();
@@ -140,11 +162,20 @@ pub fn own_folder(root: &OwnedFd) -> rustix::io::Result<OwnedFd> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct Entry {
+    /// A higher number for every root that was replaced later. The clock can't say that, because it can be set back.
+    #[serde(default)]
+    order: u64,
     /// When a boot replaced it.
     replaced: Timestamp,
     /// The boot that replaced it, while that one is still going on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     boot: Option<String>,
+    /// The clock was behind when this was noted, so the time is too early by nobody knows how much.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    doubtful: bool,
+    /// For a time that is still to come by today's clock: since when that is so. The days count from here meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    since: Option<Timestamp>,
 }
 
 /// `/persistent/doma/old-roots.json`.
@@ -153,6 +184,24 @@ struct Ledger {
     version: u32,
     #[serde(default)]
     roots: BTreeMap<String, Entry>,
+    /// The boot in which this was written, and when that began by the clock of that moment.
+    #[serde(default)]
+    boot: String,
+    #[serde(default)]
+    booted: Option<Timestamp>,
+    /// The latest time that the clock has shown, to the hour. A clock that shows an earlier one is behind.
+    #[serde(default)]
+    latest: Option<Timestamp>,
+}
+
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// The name of a root is a little earlier than the start of the kernel's clock would suggest. That is no error.
+const TOLERANCE: Duration = Duration::from_secs(600);
+
+/// How long after the other one this time is. Nothing if it isn't after it.
+fn after(time: Timestamp, other: Timestamp) -> Duration {
+    Duration::try_from(time.duration_since(other)).unwrap_or_default()
 }
 
 /// One previous root.
@@ -187,8 +236,10 @@ fn days_long(days: u32) -> Duration {
 ///
 /// The folder's name has the time, but the clock can be wrong at that point: a computer with an empty battery starts
 /// somewhere in the past until it finds the network. Taken at its word, the newest root would be years old and erased
-/// at once. During the boot that replaced it, its age is certain, though: it is how long the computer has been running.
-/// So the entry is corrected as long as that boot goes on.
+/// at once, or an older one would be taken for the newest. Three things are certain, though: which roots are new since
+/// the last look, how long the computer has been running, and that the time never goes back. So every root gets a
+/// number, the time of the root that this boot replaced is corrected as long as the boot goes on, and a time that was
+/// noted by a wrong clock is noted anew once the clock is right. That is a little too long at worst.
 pub fn list(old_roots: &OwnedFd, doma: &OwnedFd, clock: &dyn Clock) -> Result<Vec<OldRoot>> {
     let say = || "The previous roots can't be listed".to_string();
     let mut names = Vec::new();
@@ -204,55 +255,102 @@ pub fn list(old_roots: &OwnedFd, doma: &OwnedFd, clock: &dyn Clock) -> Result<Ve
     let before: Ledger = text
         .and_then(|text| serde_json::from_slice(&text).ok())
         .unwrap_or_default();
-    let mut ledger = Ledger {
-        version: 1,
-        roots: before.roots.clone(),
-    };
+    let mut ledger = before.clone();
+    ledger.version = 1;
     ledger.roots.retain(|name, _| names.contains(name));
 
     let (now, boot, uptime) = (clock.now(), clock.boot(), clock.uptime());
     let booted = now.checked_sub(uptime).unwrap_or(Timestamp::MIN);
-    for name in &names {
-        if ledger.roots.contains_key(name) {
-            continue;
-        }
-        // One boot replaces one root. If several are new, the helper wasn't there for the others, because the power went
-        // out too early. Nobody knows whether the clock was right by then, and at its word, a root that was in use a
-        // minute ago could be years old. So all of them count from this boot, which is a little too long at worst.
-        ledger.roots.insert(
-            name.clone(),
-            Entry {
-                replaced: time_in(name).unwrap_or(booted),
-                boot: Some(boot.clone()),
-            },
-        );
-    }
+    // When this boot began by what the clock said at the last look. If that has changed, somebody has set the clock,
+    // which is nearly always the network, so it is right now.
+    let began = before.booted.filter(|_| before.boot == boot);
+    let was_set =
+        began.is_some_and(|began| booted.duration_since(began).unsigned_abs() > TOLERANCE);
+    let latest = before.latest.filter(|_| !was_set);
+    let is_behind = latest.is_some_and(|latest| after(latest, now) > TOLERANCE);
+    // A clock that was wrong by hours makes a day of difference at most. One that was wrong by years erases everything.
+    let wrong_until = began.filter(|began| after(booted, *began) > 24 * HOUR);
+    ledger.boot = boot.clone();
+    ledger.booted = Some(began.filter(|_| !was_set).unwrap_or(booted));
+    ledger.latest = Some(latest.filter(|l| after(now, *l) < HOUR).unwrap_or(now));
+
+    add_new(&mut ledger, &names, booted, &boot);
     let mut roots = Vec::new();
     for (name, entry) in &mut ledger.roots {
         let age = if entry.boot.as_ref() == Some(&boot) {
-            // The name is a little earlier than the start of the kernel's clock would suggest. That is no error.
             let off = entry.replaced.duration_since(booted).unsigned_abs();
-            if off > Duration::from_secs(600) {
+            if off > TOLERANCE {
                 entry.replaced = booted;
             }
+            entry.doubtful = is_behind;
             uptime
         } else {
             entry.boot = None;
-            Duration::try_from(now.duration_since(entry.replaced)).unwrap_or_default()
+            if (entry.doubtful && !is_behind) || wrong_until.is_some_and(|w| entry.replaced <= w) {
+                entry.replaced = booted;
+                entry.doubtful = false;
+            }
+            entry.since = match entry.replaced > now {
+                true => Some(entry.since.filter(|s| *s <= now).unwrap_or(booted)),
+                false => None,
+            };
+            after(now, entry.since.unwrap_or(entry.replaced))
         };
-        roots.push(OldRoot {
+        let root = OldRoot {
             name: name.clone(),
-            replaced: entry.replaced,
+            replaced: entry.since.unwrap_or(entry.replaced),
             age,
-        });
+        };
+        roots.push((entry.order, root));
     }
-    if ledger.roots != before.roots {
+    if ledger != before {
         let text =
             serde_json::to_vec(&ledger).map_err(|e| Error::failed(format!("{}: {e}.", say())))?;
-        disk::write_whole(doma, LEDGER, &text, &crate::job::NoSteps).or_say(say)?;
+        // With a full disk it can't be written. The next look comes to the same result, and whoever wants to make room by
+        // erasing something needs this list.
+        if let Err(e) = disk::write_whole(doma, LEDGER, &text, &crate::job::NoSteps)
+            .or_say(|| "The times of the previous roots can't be noted".into())
+        {
+            tracing::warn!("{e}");
+        }
     }
-    roots.sort_by(|a, b| (a.age, &b.name).cmp(&(b.age, &a.name)));
-    Ok(roots)
+    roots.sort_by_key(|(order, _)| std::cmp::Reverse(*order));
+    Ok(roots.into_iter().map(|(_, root)| root).collect())
+}
+
+/// Numbers the roots that weren't there at the last look.
+///
+/// One boot replaces one root. If several are new, the helper wasn't there for the others, because the power went out
+/// too early. Nobody knows whether the clock was right by then, and at its word, a root that was in use a minute ago
+/// could be years old. So all of them count from this boot, which is a little too long at worst.
+fn add_new(ledger: &mut Ledger, names: &[String], booted: Timestamp, boot: &str) {
+    if ledger.roots.values().any(|entry| entry.order == 0) {
+        // From before there were numbers.
+        let mut known: Vec<_> = ledger.roots.iter_mut().collect();
+        known.sort_by(|a, b| (a.1.replaced, a.0).cmp(&(b.1.replaced, b.0)));
+        for (order, (_, entry)) in (1..).zip(known) {
+            entry.order = order;
+        }
+    }
+    let highest = ledger.roots.values().map(|entry| entry.order).max();
+    let mut new: Vec<_> = names
+        .iter()
+        .filter(|name| !ledger.roots.contains_key(*name))
+        .map(|name| (time_in(name), name.clone()))
+        .collect();
+    new.sort();
+    for (order, (time, name)) in (highest.unwrap_or(0) + 1..).zip(new) {
+        ledger.roots.insert(
+            name,
+            Entry {
+                order,
+                replaced: time.unwrap_or(booted),
+                boot: Some(boot.to_string()),
+                doubtful: false,
+                since: None,
+            },
+        );
+    }
 }
 
 /// Reads the time in the name of a previous root. Takes seconds since 1970 and every way to write a date that puts year,
@@ -416,6 +514,86 @@ mod tests {
             assert_eq!(root.replaced.to_string(), "2026-12-24T12:00:00Z");
         }
         assert!(f.list(&at("2026-12-25T12:00:00Z", "d", 0))[0].is_due(1));
+    }
+
+    #[test]
+    fn a_clock_that_is_behind_doesnt_change_the_order() {
+        let f = fixture(&["2026-12-24T12-00-00Z"]);
+        f.list(&at("2026-12-24T12:00:00Z", "b", 0));
+        // The next start is an hour behind, so its root has the earlier name.
+        f.replace("2026-12-24T11-00-00Z");
+        for clock in [
+            at("2026-12-24T11:00:00Z", "c", 0),
+            at("2026-12-24T13:00:00Z", "c", 1),
+            at("2026-12-25T13:00:00Z", "d", 0),
+        ] {
+            let names: Vec<_> = f.list(&clock).into_iter().map(|r| r.name).collect();
+            assert_eq!(names, ["2026-12-24T11-00-00Z", "2026-12-24T12-00-00Z"]);
+        }
+        // A list from before there were numbers.
+        let ledger = r#"{"version":1,"roots":{"2026-12-24T11-00-00Z":{"replaced":"2026-12-24T12:30:00Z"},"2026-12-24T12-00-00Z":{"replaced":"2026-12-24T12:00:00Z"}}}"#;
+        fs::write(f.dir.path().join("doma/old-roots.json"), ledger).unwrap();
+        let roots = f.list(&at("2026-12-25T13:00:00Z", "d", 0));
+        assert_eq!(roots[0].name, "2026-12-24T11-00-00Z");
+    }
+
+    #[test]
+    fn a_whole_session_with_a_wrong_clock_erases_nothing() {
+        let f = fixture(&["2026-12-24T12-00-00Z"]);
+        f.list(&at("2026-12-24T14:00:00Z", "a", 2));
+        // An empty battery and no network, twice.
+        f.replace("2020-01-01T00-00-00Z");
+        f.list(&at("2020-01-01T01:00:00Z", "b", 1));
+        f.replace("2020-01-01T03-00-00Z");
+        for root in f.list(&at("2020-01-01T04:00:00Z", "c", 1)) {
+            assert!(!root.is_due(1), "{}", root.name);
+        }
+        // Then the time is right from the beginning.
+        f.replace("2026-12-24T20-00-00Z");
+        let roots = f.list(&at("2026-12-24T20:00:00Z", "d", 0));
+        assert_eq!(roots.len(), 4);
+        for root in &roots {
+            assert!(!root.is_due(1), "{}", root.name);
+        }
+        let roots = f.list(&at("2026-12-25T20:00:00Z", "e", 0));
+        assert!(roots.iter().all(|r| r.is_due(1)), "{roots:?}");
+
+        // The same if nobody has seen the right time before, and the network brings it in the middle of a session.
+        let f = fixture(&["2020-01-01T00-00-00Z"]);
+        f.list(&at("2020-01-01T01:00:00Z", "b", 1));
+        f.replace("2020-01-01T01-00-00Z");
+        f.list(&at("2020-01-01T01:00:00Z", "c", 0));
+        for root in f.list(&at("2026-12-24T14:00:00Z", "c", 1)) {
+            assert!(!root.is_due(1), "{}", root.name);
+        }
+    }
+
+    #[test]
+    fn a_session_in_the_future_keeps_nothing_for_ever() {
+        let f = fixture(&["2099-01-01T00-00-00Z"]);
+        f.list(&at("2099-01-01T01:00:00Z", "b", 1));
+        for (now, boot, due) in [
+            ("2026-12-24T12:00:00Z", "c", false),
+            ("2026-12-25T11:00:00Z", "d", false),
+            ("2026-12-25T12:00:00Z", "e", true),
+        ] {
+            let root = &f.list(&at(now, boot, 0))[0];
+            assert_eq!(root.is_due(1), due, "{now}");
+            assert_eq!(root.until(1).to_string(), "2026-12-25T12:00:00Z");
+        }
+    }
+
+    #[test]
+    fn what_hasnt_arrived_is_remembered() {
+        let path = |p| HomePath::parse(p).unwrap();
+        let mut marker = Marker::default();
+        assert!(!marker.has_all("amber", &path("~/a")));
+        marker.ready.push("amber".into());
+        assert!(marker.has_all("amber", &path("~/a")) && !marker.has_all("noor", &path("~/a")));
+        marker.missing.insert("amber".into(), vec!["~/a/b".into()]);
+        for (p, all) in [("~/a", false), ("~/a/b/c", false), ("~/a/c", true)] {
+            assert_eq!(marker.has_all("amber", &path(p)), all, "{p}");
+        }
     }
 
     #[test]
