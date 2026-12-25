@@ -205,9 +205,10 @@ fn attempt(
         if have > 0 {
             request = request.header("Range", format!("bytes={have}-"));
         }
-        let response = request
-            .call()
-            .map_err(|error| Stopped::Again(format!("{host} can't be reached ({error})")))?;
+        let response = request.call().map_err(|error| {
+            eprintln!("{address}: {error}");
+            Stopped::Again(format!("{host} can't be reached"))
+        })?;
         let range = response
             .headers()
             .get("content-range")
