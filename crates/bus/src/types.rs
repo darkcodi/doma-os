@@ -233,6 +233,10 @@ pub struct Opened {
     /// process that can't reach anything (docs/SECURITY.md, "Sensitive settings").
     #[serde(default)]
     pub wallpaper: Option<String>,
+    /// The owner's own entries whose file is gone. Named before a try, because a preview can read what is included, and
+    /// something else may have the content now.
+    #[serde(default)]
+    pub gone: Vec<String>,
 }
 
 /// What is running: a Doma build and a system profile (docs/SHARING.md, "Two choices").

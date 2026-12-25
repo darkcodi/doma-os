@@ -184,7 +184,9 @@ pub trait Profile {
 
     /// Reads a profile from a file, folder, bundle, repository or link. Runs nothing. Returns [`types::Opened`].
     fn open(&self, source: &str, computer: &str) -> zbus::Result<String>;
-    /// Like `open`, but put together with another Doma build than the one it was made with: a release or an address.
+    /// Like `open`, but put together with another Doma build than the one it was made with: a release, an address or a
+    /// folder with its source. `source` can also be the name of a snapshot that `open` returned, for exactly the same
+    /// profile again, or empty for the owner's own.
     fn open_on(&self, source: &str, computer: &str, build: &str) -> zbus::Result<String>;
     /// Which Doma build and which version of the profile are running. Returns [`types::Sources`].
     fn sources(&self) -> zbus::Result<String>;
@@ -202,7 +204,8 @@ pub trait Profile {
     /// Ends a preview and throws away what wasn't taken.
     fn end_preview(&self, job: &str) -> zbus::Result<()>;
     fn save_as(&self, snapshot: &str, folder: &str) -> zbus::Result<()>;
-    /// Makes an opened profile this machine's own, for the named computers. The caller has shown the review.
+    /// Makes an opened profile this machine's own, for the named computers, or this one if none is named. The caller has
+    /// shown the review. Returns a job ID.
     fn use_here(&self, snapshot: &str, computers: &[&str]) -> zbus::Result<String>;
     /// Takes [`types::ShareRequest`], and the passphrase for extra files as a descriptor (none or one).
     /// Returns [`types::ShareReview`]. Nothing leaves the computer.
@@ -290,6 +293,8 @@ pub trait Folders {
     /// Replaces the helper's list with the one in the profile, after an edit by hand.
     fn set_list(&self, paths: &[&str]) -> zbus::Result<()>;
     fn list(&self) -> zbus::Result<Vec<String>>;
+    /// Replaces the helper's list of included files outside of kept folders. They come along to the next boot.
+    fn set_carried(&self, paths: &[&str]) -> zbus::Result<()>;
     /// Returns a list of [`types::Cleared`]: temporary files of earlier boots.
     fn cleared(&self, folder: &str) -> zbus::Result<String>;
     /// Brings one back. Never replaces a file: the result has a name of its own if needed, and is returned.
