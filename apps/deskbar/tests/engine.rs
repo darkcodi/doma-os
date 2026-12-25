@@ -462,6 +462,44 @@ async fn a_refusal_shows_what_is_true_and_says_why() {
     assert_eq!(running.bar.menu(&Menu::Missed)[0].text, "Mail from Ben");
 }
 
+struct Watching(Arc<Mutex<Vec<String>>>);
+
+#[zbus::interface(name = "os.doma.Sharing1")]
+impl Watching {
+    fn list(&self) -> String {
+        r#"[{"id":"/call","app":"Firefox","sees":["Notes"]}]"#.into()
+    }
+
+    fn stop(&self, id: String) {
+        self.0.lock().unwrap().push(id);
+    }
+}
+
+#[tokio::test]
+async fn who_watches_is_shown_while_the_name_is_there() {
+    let bus = Bus::start();
+    let (portal, stopped) = (bus.connect().await, Arc::new(Mutex::new(Vec::new())));
+    let objects = portal.object_server();
+    objects
+        .at("/os/doma/Sharing", Watching(stopped.clone()))
+        .await
+        .unwrap();
+    // Before the Deskbar is there, and once more afterwards.
+    portal.request_name("os.doma.Sharing").await.unwrap();
+    let mut running = Running::start(Some(&bus)).await;
+    for _ in 0..2 {
+        running.until(|bar| bar.sharing().is_some()).await;
+        portal.release_name("os.doma.Sharing").await.unwrap();
+        running.until(|bar| bar.sharing().is_none()).await;
+        portal.request_name("os.doma.Sharing").await.unwrap();
+    }
+    running.until(|bar| bar.sharing().is_some()).await;
+    running.act(Act::StopSharing("/call".into()));
+    let mut heard = running;
+    heard.until(|_| !stopped.lock().unwrap().is_empty()).await;
+    assert_eq!(*stopped.lock().unwrap(), ["/call"]);
+}
+
 #[tokio::test]
 async fn a_restart_waits_for_nobody_and_loses_nothing_unasked() {
     let bus = Bus::start();

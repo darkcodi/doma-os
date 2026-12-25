@@ -87,6 +87,7 @@ pub async fn run(setup: Setup, mut orders: mpsc::UnboundedReceiver<Sent>, tell: 
             patience,
         ));
         tasks.spawn(services::follow_missed(bus.clone(), tell.clone()));
+        tasks.spawn(services::follow_sharing(bus.clone(), tell.clone()));
         tasks.spawn(services::be_called(bus.clone(), tell.clone()));
         let (bus, places, tell) = (bus.clone(), places.clone(), tell.clone());
         tasks.spawn(async move {
@@ -227,6 +228,7 @@ impl Hands {
                 .map(done),
             Order::ForgetMissed(ids) => services::forget_missed(self.bus()?, &ids).await.map(done),
             Order::SeenMissed => services::seen_missed(self.bus()?).await.map(done),
+            Order::StopSharing(id) => services::stop_sharing(self.bus()?, &id).await.map(done),
             Order::Tell { title, text } => {
                 services::notify(self.bus()?, &title, &text).await.map(done)
             }

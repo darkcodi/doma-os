@@ -512,6 +512,18 @@ pub struct Exposed {
     pub secrets: Vec<String>,
 }
 
+/// An app that sees displays or windows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Shared {
+    /// For [`stop`](crate::SharingProxy::stop).
+    pub id: String,
+    /// The name of the app, as it is on screen. Empty if nobody knows it.
+    pub app: String,
+    /// The titles of the windows and the names of the displays that it sees.
+    pub sees: Vec<String>,
+}
+
 /// A notification that has gone from the screen without an answer, or is still there.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]

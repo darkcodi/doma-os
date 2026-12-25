@@ -434,6 +434,42 @@ fn the_sound_menu_is_that_of_the_mock() {
 }
 
 #[test]
+fn a_shared_window_shows_until_the_owner_stops_it() {
+    let mut bar = bar();
+    assert_eq!(bar.sharing(), None);
+    let shared = |id: &str, app: &str, sees: &[&str]| doma_bus::types::Shared {
+        id: id.into(),
+        app: app.into(),
+        sees: sees.iter().map(|name| (*name).to_owned()).collect(),
+    };
+    bar.hear(News::Sharing(vec![
+        shared("/a", "Firefox", &["Notes"]),
+        shared("/b", "", &["DP-1", "Home"]),
+    ]));
+    assert_eq!(bar.sharing().unwrap().value, "2 apps see your screen");
+    let menu = bar.menu_of("tray.sharing").unwrap();
+    let texts: Vec<String> = bar
+        .menu(&menu)
+        .into_iter()
+        .map(|entry| entry.text)
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "Firefox sees Notes",
+            "Stop sharing",
+            "",
+            "An app sees 2 windows and displays",
+            "Stop sharing"
+        ]
+    );
+    let (_, order) = one(bar.choose(&menu, "tray.sharing.stop.2"));
+    assert_eq!(order, Order::StopSharing("/b".into()));
+    bar.hear(News::Sharing(vec![shared("/a", "Firefox", &["Notes"])]));
+    assert_eq!(bar.sharing().unwrap().value, "Firefox sees Notes");
+}
+
+#[test]
 fn night_light_is_a_change_of_the_profile() {
     let mut bar = bar();
     assert_eq!(

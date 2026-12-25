@@ -7,10 +7,11 @@
 //! | [`access`] | Access: a question with two answers |
 //! | [`screenshot`] | Screenshot |
 //! | [`screencast`] | ScreenCast |
+//! | [`sharing`] | Doma's own: who sees something right now, for the Deskbar |
 //! | [`request`] | Request and Session, the objects for a question that is open and for a screen that is shared |
 //! | [`options`] | Reads what apps send along |
 //!
-//! **Only xdg-desktop-portal is answered.** It knows which app is asking and what the owner has decided about it before. An
+//! **Only xdg-desktop-portal is answered**, except by [`sharing`]. It knows which app is asking and what the owner has decided about it before. An
 //! app that called these methods directly could say that it is another one.
 
 pub mod access;
@@ -20,6 +21,7 @@ pub mod request;
 pub mod screencast;
 pub mod screenshot;
 pub mod settings;
+pub mod sharing;
 
 use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc, time::Duration};
 
@@ -126,9 +128,11 @@ impl Portal {
         server
             .at(PATH, screenshot::Screenshot(self.clone()))
             .await?;
+        let screencast = screencast::ScreenCast::new(self.clone(), connection.clone());
         server
-            .at(PATH, screencast::ScreenCast::new(self.clone()))
+            .at(doma_bus::SHARING.path, screencast.sharing())
             .await?;
+        server.at(PATH, screencast).await?;
         // Last, because the first question comes as soon as the name is there.
         connection.request_name(NAME).await
     }

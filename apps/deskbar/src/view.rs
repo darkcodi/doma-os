@@ -116,9 +116,14 @@ impl Shown<'_> {
             .gap(sizes.tray_gap)
             .height(sizes.tray - 2.0);
         let items = self.model.items();
+        let sharing = self.model.sharing();
         let mut lines = vec![first];
-        if !items.is_empty() {
-            let items = items.into_iter().map(|(id, item)| self.item(id, item, cx));
+        if !items.is_empty() || sharing.is_some() {
+            // The sign that somebody is watching comes before all others.
+            let items = sharing
+                .into_iter()
+                .map(|sign| self.sign(sign, cx))
+                .chain(items.into_iter().map(|(id, item)| self.item(id, item, cx)));
             lines.push(
                 row(items)
                     .wrap()

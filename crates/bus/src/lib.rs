@@ -65,6 +65,12 @@ pub const NOTIFICATIONS: Name = Name {
     path: "/os/doma/Notifications",
     interface: "os.doma.Notifications1",
 };
+/// Who sees a display or a window right now, on the session bus. The name is there only while somebody does.
+pub const SHARING: Name = Name {
+    bus: "os.doma.Sharing",
+    path: "/os/doma/Sharing",
+    interface: "os.doma.Sharing1",
+};
 /// The confirmation prompt, on the session bus. Asks the owner when a program from outside Doma wants a change.
 pub const CONFIRM: Name = Name {
     bus: "os.doma.Confirm",
@@ -353,4 +359,19 @@ pub trait Notifications {
     fn forget(&self, ids: &[u32]) -> zbus::Result<()>;
     #[zbus(signal)]
     fn missed_changed(&self) -> zbus::Result<()>;
+}
+
+/// Displays and windows that apps see right now. The Deskbar shows it the whole time.
+#[zbus::proxy(
+    interface = "os.doma.Sharing1",
+    default_service = "os.doma.Sharing",
+    default_path = "/os/doma/Sharing"
+)]
+pub trait Sharing {
+    /// Returns a list of [`types::Shared`], the oldest first.
+    fn list(&self) -> zbus::Result<String>;
+    /// Ends it at once. The app hears that it is over.
+    fn stop(&self, id: &str) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn sharing_changed(&self) -> zbus::Result<()>;
 }

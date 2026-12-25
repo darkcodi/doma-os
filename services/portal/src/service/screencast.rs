@@ -1,7 +1,8 @@
 //! `org.freedesktop.impl.portal.ScreenCast`: sharing displays and windows in a call.
 //!
 //! An app makes a session, says what it would like, and starts it. Then the owner picks what the app sees, and only that
-//! becomes a stream. It ends when the app ends the session, when the window is closed, and when xdg-desktop-portal goes.
+//! becomes a stream. It ends when the app ends the session, when the owner ends it in the Deskbar, when the window is closed,
+//! when the screen is locked, and when xdg-desktop-portal goes.
 //!
 //! If the app asked for it and the owner agreed, the choice is remembered. The next time, the same displays and windows are
 //! shared without a question. If one of them isn't there, the owner is asked again.
@@ -19,6 +20,7 @@ use zbus::{
 use super::{
     Busy, Portal, Reply, asking, declined, ended, only_the_frontend,
     options::{self, Options},
+    sharing::{Sharing, Told},
     value,
 };
 use crate::{
@@ -126,15 +128,17 @@ fn find(remembered: &[Known], there: &[Source], wish: &Wish) -> Option<Vec<Strin
 }
 
 /// A session of an app.
-struct Shared {
+pub(super) struct Shared {
     wish: Wish,
     casts: Vec<Cast>,
+    /// What the Deskbar says about it.
+    pub(super) told: Option<doma_bus::types::Shared>,
     /// For as long as something is shared, this program goes on.
     _busy: Option<Busy>,
-    over: Arc<Notify>,
+    pub(super) over: Arc<Notify>,
 }
 
-type Sessions = Arc<Mutex<HashMap<OwnedObjectPath, Shared>>>;
+pub(super) type Sessions = Arc<Mutex<HashMap<OwnedObjectPath, Shared>>>;
 
 /// `org.freedesktop.impl.portal.Session`.
 struct Session {
@@ -159,7 +163,9 @@ impl Session {
     }
 }
 
-fn lock(sessions: &Sessions) -> std::sync::MutexGuard<'_, HashMap<OwnedObjectPath, Shared>> {
+pub(super) fn lock(
+    sessions: &Sessions,
+) -> std::sync::MutexGuard<'_, HashMap<OwnedObjectPath, Shared>> {
     // Nothing in here can stop in the middle of a change.
     sessions.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -167,6 +173,7 @@ fn lock(sessions: &Sessions) -> std::sync::MutexGuard<'_, HashMap<OwnedObjectPat
 pub struct ScreenCast {
     portal: Portal,
     sessions: Sessions,
+    told: Told,
 }
 
 /// What the app gets for one stream.
@@ -189,11 +196,17 @@ fn describe(started: &Started) -> (u32, HashMap<String, Variant<'static>>) {
 }
 
 impl ScreenCast {
-    pub(super) fn new(portal: Portal) -> Self {
+    pub(super) fn new(portal: Portal, bus: zbus::Connection) -> Self {
+        let sessions = Sessions::default();
         ScreenCast {
             portal,
-            sessions: Sessions::default(),
+            told: Told::new(bus, sessions.clone()),
+            sessions,
         }
+    }
+
+    pub(super) fn sharing(&self) -> Sharing {
+        Sharing::new(self.sessions.clone())
     }
 
     /// Everything that can be shared right now.
@@ -260,12 +273,19 @@ impl ScreenCast {
             Err(reply) => return reply,
         };
         // Before they begin, because titles change.
-        let known: Vec<Known> = if remembers {
-            let there = self.there_is().await;
-            let there = there.iter().filter(|source| sources.contains(&source.id));
-            there.map(Known::of).collect()
-        } else {
-            Vec::new()
+        let mut there = self.there_is().await;
+        there.retain(|source| sources.contains(&source.id));
+        let known: Vec<Known> = match remembers {
+            true => there.iter().map(Known::of).collect(),
+            false => Vec::new(),
+        };
+        let told = doma_bus::types::Shared {
+            id: session.to_string(),
+            app: match asking(app, window).name {
+                name if name.is_empty() => app.to_owned(),
+                name => name,
+            },
+            sees: there.into_iter().map(|source| source.name).collect(),
         };
         let mut casts = Vec::new();
         let mut streams = Vec::new();
@@ -286,11 +306,14 @@ impl ScreenCast {
         match lock(&self.sessions).get_mut(session) {
             Some(shared) => {
                 shared.casts = casts;
+                shared.told = Some(told);
                 shared._busy = Some(self.portal.busy());
             }
             // The app has ended it meanwhile. Dropping the streams stops them.
             None => return ended(),
         }
+        // The app gets nothing before the owner can see it.
+        self.told.tell().await;
         let mut results = HashMap::from([("streams".to_owned(), value(streams))]);
         let persist = if known.is_empty() { 0 } else { wish.persist };
         results.insert("persist_mode".into(), value(persist));
@@ -307,6 +330,7 @@ async fn watch_over(
     path: OwnedObjectPath,
     sessions: Sessions,
     over: Arc<Notify>,
+    told: Told,
 ) {
     tokio::select! {
         () = over.notified() => {}
@@ -314,6 +338,7 @@ async fn watch_over(
     }
     // Dropping them ends the streams.
     drop(lock(&sessions).remove(&path));
+    told.tell().await;
     let told = async {
         Session::closed(&SignalEmitter::new(&bus, &path)?).await?;
         bus.object_server().remove::<Session, _>(&path).await
@@ -368,6 +393,7 @@ impl ScreenCast {
         let shared = Shared {
             wish: Wish::default(),
             casts: Vec::new(),
+            told: None,
             // Also before anything is shared, or the session would be lost with the program.
             _busy: Some(self.portal.busy()),
             over: over.clone(),
@@ -384,6 +410,7 @@ impl ScreenCast {
             session_handle.clone(),
             self.sessions.clone(),
             over,
+            self.told.clone(),
         ));
         Ok((0, results))
     }

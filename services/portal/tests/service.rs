@@ -893,6 +893,64 @@ async fn a_shared_window_ends_with_the_window() {
     );
 }
 
+/// Acceptance test 4, without a display. The case `portal.revoke` has it with the Deskbar.
+#[tokio::test]
+async fn the_owner_sees_who_watches_and_ends_it_by_hand_or_by_locking() {
+    let mut desk = Desk::new(&["300x200"]).await;
+    start_pipewire(&mut desk);
+    let mut app = desk.app();
+    app.window("One", (100, 60), RED);
+    app.window("Two", (100, 60), GREEN);
+    let sources = Screen::connect_to(&desk.folder.path().join("doma/wayland-shell"))
+        .unwrap()
+        .sources()
+        .unwrap();
+    let one = sources.iter().find(|source| source.name == "One").unwrap();
+    let bus = connect(&desk.address).await;
+    let sharing = doma_bus::SharingProxy::new(&bus).await.unwrap();
+    let mut owners = sharing.inner().receive_owner_changed().await.unwrap();
+    assert!(sharing.list().await.is_err(), "nothing is shared yet");
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.impl.portal.Session")
+        .member("Closed")
+        .build()
+        .unwrap();
+    let mut closed = zbus::MessageStream::for_match_rule(rule, &desk.frontend, None)
+        .await
+        .unwrap();
+
+    for (name, locks) in [("byhand", false), ("bylock", true)] {
+        desk.session(name, HashMap::from([("types", Variant::from(2_u32))]))
+            .await;
+        desk.owner.says(share(&[&one.id], false));
+        let reply = desk.start(name).await;
+        assert_eq!(reply.0, 0);
+        // It is on the bus before the app has the stream.
+        let list = sharing.list().await.unwrap();
+        let list: Vec<doma_bus::types::Shared> = serde_json::from_str(&list).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].app, "org.example.Call");
+        assert_eq!(list[0].sees, ["One"]);
+        assert!(in_time(owners.next()).await.unwrap().is_some());
+
+        let watcher = Watcher::new(&desk, streams(&reply)[0].0);
+        watcher.until(|picture| *picture == ((100, 60), RED));
+        if locks {
+            desk.desktop.call(|state| state.cover()).unwrap();
+        } else {
+            sharing.stop("another").await.unwrap();
+            sharing.stop(&list[0].id).await.unwrap();
+        }
+        let signal = in_time(closed.next()).await.unwrap().unwrap();
+        assert_eq!(
+            signal.header().path().unwrap().as_str(),
+            path(name).as_str()
+        );
+        assert!(in_time(owners.next()).await.unwrap().is_none(), "{name}");
+    }
+}
+
 #[tokio::test]
 async fn nothing_is_shared_without_a_yes_and_nothing_goes_on_without_the_portal() {
     let mut desk = Desk::new(&["300x200"]).await;

@@ -17,7 +17,7 @@ mod tests;
 
 use apps::Catalog;
 use changes::{Changes, Known};
-use doma_bus::types::{Job, JobState, Missed, Status};
+use doma_bus::types::{Job, JobState, Missed, Shared, Status};
 use doma_profile::Change;
 use jiff::ZonedDateTime;
 use menu::{Entry, Menu};
@@ -63,6 +63,8 @@ pub enum News {
     /// The icons of third-party apps.
     Items(Vec<Item>),
     Missed(Vec<Missed>),
+    /// Who sees displays or windows right now.
+    Sharing(Vec<Shared>),
 
     Answer(Ticket, Result<Reply, Refusal>),
     /// There is no answer yet, and the owner should see that.
@@ -124,6 +126,8 @@ pub enum Order {
     AnswerMissed(u32, String),
     ForgetMissed(Vec<u32>),
     SeenMissed,
+    /// Takes back what an app sees, by the ID of [`Shared`].
+    StopSharing(String),
     /// Tells the owner something, as a notification.
     Tell {
         title: String,
@@ -194,6 +198,7 @@ pub enum Act {
     ReadMissed(u32),
     AnswerMissed(u32, String),
     ForgetMissed(Vec<u32>),
+    StopSharing(String),
 }
 
 /// A question or a message in a window of its own.
@@ -253,6 +258,7 @@ pub struct Deskbar {
     next_volume: Option<u8>,
     items: Vec<Item>,
     missed: Vec<Missed>,
+    shared: Vec<Shared>,
     /// The one in the list that shows its whole text.
     reading: Option<u32>,
     /// The owner came here with the keyboard, so what only a pointer gets to is here as well.
@@ -278,6 +284,7 @@ impl Deskbar {
             next_volume: None,
             items: Vec::new(),
             missed: Vec::new(),
+            shared: Vec::new(),
             reading: None,
             by_key: false,
             front_before: None,
@@ -306,6 +313,23 @@ impl Deskbar {
 
     pub fn signs(&self) -> Vec<Sign> {
         tray::signs(&self.system())
+    }
+
+    /// `None` while nobody sees anything. Then there is no sign at all.
+    pub fn sharing(&self) -> Option<Sign> {
+        let value = match self.shared.as_slice() {
+            [] => return None,
+            [one] => menu::sees(one),
+            more => format!("{} apps see your screen", more.len()),
+        };
+        Some(Sign {
+            id: "tray.sharing",
+            glyph: "screen",
+            name: "Screen sharing",
+            value,
+            on: true,
+            alarm: true,
+        })
     }
 
     /// The icons of third-party apps, each with the ID of its control. An item with nothing to say has none.
@@ -437,6 +461,7 @@ impl Deskbar {
             News::Battery(battery) => self.system.battery = battery,
             News::Items(items) => self.items = items,
             News::Missed(missed) => self.missed = missed,
+            News::Sharing(shared) => self.shared = shared,
             News::Slow(ticket) => {
                 if let Some(Asking::AtRisk(how, waiting)) = self.asking
                     && waiting == ticket
@@ -566,6 +591,7 @@ impl Deskbar {
             Order::System(Wish::Volume(_)) => "The volume didn't change".into(),
             Order::System(Wish::Output(_)) => "The sound still comes from the same place".into(),
             Order::AnswerMissed(..) => "The notification couldn't be opened".into(),
+            Order::StopSharing(_) => "The app may still see your screen".into(),
             Order::Window(..)
             | Order::Workspace(_)
             | Order::System(Wish::Night(_))
@@ -611,6 +637,7 @@ impl Deskbar {
             Act::Workspace(number) => self.one(Order::Workspace(number)),
             Act::Wish(wish) => self.wish(wish),
             Act::Lock => self.one(Order::Lock),
+            Act::StopSharing(id) => self.one(Order::StopSharing(id)),
             Act::Leave(how) => {
                 let sent = self.send(Order::AtRisk);
                 self.asking = Some(Asking::AtRisk(how, sent.ticket));
@@ -738,6 +765,7 @@ impl Deskbar {
             "tray.volume" => Menu::Volume,
             "tray.night-light" => Menu::Night,
             "tray.battery" => Menu::Battery,
+            "tray.sharing" => Menu::Sharing,
             "deskbar.clock" => Menu::Clock,
             "deskbar.missed" => Menu::Missed,
             _ => {

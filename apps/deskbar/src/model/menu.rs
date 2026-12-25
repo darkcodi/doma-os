@@ -4,7 +4,7 @@ use super::apps::{Catalog, Icon};
 use super::clock::{self, Month};
 use super::tray::{ItemEntry, Night, Use, Wish};
 use super::{Act, Deskbar, How, ItemUse, WindowUse};
-use doma_bus::types::Missed;
+use doma_bus::types::{Missed, Shared};
 
 /// Which menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +16,8 @@ pub enum Menu {
     Volume,
     Night,
     Battery,
+    /// Who sees displays or windows.
+    Sharing,
     Clock,
     Missed,
     /// The right mouse button on a line in the list of windows.
@@ -120,6 +122,20 @@ impl Entry {
     }
 }
 
+/// `Firefox sees Harbor Museum`.
+pub(super) fn sees(shared: &Shared) -> String {
+    let app = match super::plain(&shared.app, 40) {
+        name if name.is_empty() => "An app".into(),
+        name => name,
+    };
+    let what = match shared.sees.as_slice() {
+        [] => "your screen".into(),
+        [one] => super::plain(one, 60),
+        more => format!("{} windows and displays", more.len()),
+    };
+    format!("{app} sees {what}")
+}
+
 impl Deskbar {
     /// What is in a menu right now. An open menu asks again whenever something changes.
     pub fn menu(&self, menu: &Menu) -> Vec<Entry> {
@@ -130,6 +146,7 @@ impl Deskbar {
             Menu::Volume => self.volume(),
             Menu::Night => self.night(),
             Menu::Battery => self.battery(),
+            Menu::Sharing => self.sharing_menu(),
             Menu::Clock => vec![Entry::only(Kind::Month(clock::month(self.now())), "")],
             Menu::Missed => self.missed_menu(),
             Menu::Window(id) => self.window_menu(*id),
@@ -351,6 +368,22 @@ impl Deskbar {
             "Display settings…",
             Act::Settings("displays".into()),
         ));
+        entries
+    }
+
+    fn sharing_menu(&self) -> Vec<Entry> {
+        let mut entries = Vec::new();
+        for (index, shared) in self.shared.iter().enumerate() {
+            if index > 0 {
+                entries.push(Entry::separator());
+            }
+            entries.push(Entry::note(sees(shared)));
+            entries.push(Entry::new(
+                format!("tray.sharing.stop.{}", index + 1),
+                "Stop sharing",
+                Act::StopSharing(shared.id.clone()),
+            ));
+        }
         entries
     }
 

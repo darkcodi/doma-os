@@ -3,8 +3,8 @@
 use super::{Tell, refusal};
 use crate::model::tray::Night;
 use crate::model::{News, Refusal};
-use doma_bus::types::{Job, Missed, Status};
-use doma_bus::{NotificationsProxy, ProfileProxy, SessionProxy};
+use doma_bus::types::{Job, Missed, Shared, Status};
+use doma_bus::{NotificationsProxy, ProfileProxy, SessionProxy, SharingProxy};
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -150,6 +150,45 @@ pub async fn follow_missed(bus: Connection, tell: Tell) {
     if let Err(e) = work.await {
         tracing::warn!("missed notifications can't be followed: {e}");
     }
+}
+
+/// Follows who sees displays and windows. The name is there only while somebody does, and asking never starts anything.
+pub async fn follow_sharing(bus: Connection, tell: Tell) {
+    let work = async {
+        let sharing = SharingProxy::new(&bus).await?;
+        let mut changed = sharing.receive_sharing_changed().await?;
+        let mut owner = sharing.inner().receive_owner_changed().await?;
+        // Somebody may have been watching before the Deskbar was there.
+        let mut there = zbus::fdo::DBusProxy::new(&bus)
+            .await?
+            .name_has_owner(doma_bus::SHARING.bus.try_into()?)
+            .await?;
+        loop {
+            let list = match there {
+                true => within(sharing.list()).await,
+                false => Ok("[]".into()),
+            };
+            match list {
+                Ok(list) => tell(News::Sharing(
+                    parse::<Vec<Shared>>(&list).unwrap_or_default(),
+                )),
+                Err(why) => tracing::warn!("nothing is known about sharing: {}", why.text),
+            }
+            tokio::select! {
+                Some(_) = changed.next() => {}
+                Some(new) = owner.next() => there = new.is_some(),
+                else => return zbus::Result::Ok(()),
+            }
+        }
+    };
+    if let Err(e) = work.await {
+        tracing::warn!("sharing can't be followed: {e}");
+    }
+}
+
+pub async fn stop_sharing(bus: &Connection, id: &str) -> Result<(), Refusal> {
+    let sharing = SharingProxy::new(bus).await.map_err(why)?;
+    sharing.stop(id).await.map_err(why)
 }
 
 /// The Deskbar as others see it, through the
