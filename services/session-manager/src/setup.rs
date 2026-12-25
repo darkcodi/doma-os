@@ -1,8 +1,9 @@
-//! What the session needs from the profile: shortcuts, what to start at sign-in, and the keyboard.
+//! What the session needs from the profile: shortcuts, what to start at sign-in, the keyboard, displays and the night light.
 //!
 //! Only these are read, and anything else is ignored. So a session manager goes on working with the profile service of a
 //! version that knows more settings.
 
+use crate::night::NightLight;
 use anyhow::{Context, Result};
 use std::path::Path;
 
@@ -32,6 +33,13 @@ pub struct Setup {
     /// Keys as in the profile, such as `Super+B`.
     pub shortcuts: Vec<(String, Action)>,
     pub startup: Vec<Action>,
+    /// `None` if the profile says nothing that can be used.
+    pub keyboard: Option<Keyboard>,
+    /// `None` while it is off.
+    pub night_light: Option<NightLight>,
+    /// The displays of this computer, as the profile service gives them. They aren't part of the setup itself, so `None` says
+    /// that nobody has asked for them.
+    pub displays: Option<Vec<serde_json::Value>>,
 }
 
 impl Default for Setup {
@@ -48,7 +56,13 @@ impl Setup {
                 shortcuts.push((keys.to_string(), Action::Do(action.to_string())));
             }
         }
-        Setup { shortcuts, startup }
+        Setup {
+            shortcuts,
+            startup,
+            keyboard: None,
+            night_light: None,
+            displays: None,
+        }
     }
 
     /// Reads the JSON of `doma_profile::Setup`.
@@ -78,10 +92,18 @@ impl Setup {
             };
             Some((text(value, "keys")?, action))
         };
-        Ok(Setup::new(
-            list("shortcut").filter_map(shortcut).collect(),
-            list("startup").filter_map(action).collect(),
-        ))
+        let keyboard = setup.get("system").and_then(|system| {
+            let layouts = system.get("keyboard")?.as_str()?;
+            Keyboard::parse(layouts)
+        });
+        Ok(Setup {
+            keyboard,
+            night_light: setup.get("night-light").and_then(NightLight::parse),
+            ..Setup::new(
+                list("shortcut").filter_map(shortcut).collect(),
+                list("startup").filter_map(action).collect(),
+            )
+        })
     }
 
     /// The copy in the running system, for when nobody can read the profile itself.

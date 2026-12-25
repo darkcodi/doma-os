@@ -38,6 +38,18 @@ pub enum ToCompositor {
     Watch { what: Vec<String> },
     /// Replaces the list.
     SetShortcuts { list: Vec<Keys> },
+    /// The places of the displays, as in the profile: a list of `doma_profile::Display`. Some may not be plugged in.
+    SetDisplays {
+        request: u64,
+        displays: Vec<serde_json::Value>,
+    },
+    /// Colors all displays as warm as this, in kelvin. Without `warmth`, they are as usual.
+    NightLight {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warmth: Option<u32>,
+    },
+    /// Other keyboard layouts, written as in `--keyboard` and `--keyboard-variant`.
+    SetKeyboard { layouts: String, variants: String },
     /// Cover every display now, without waiting for a lock screen.
     Lock { request: u64 },
     /// The process that may lock and unlock.

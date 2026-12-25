@@ -13,6 +13,7 @@
 //! | [`sockets`], [`process`], [`link`], [`saved`] | Listening sockets, child processes, `desktop.sock`, saved state |
 //! | [`bus`], [`surroundings`], [`apps`], [`setup`] | `os.doma.Session1`, logind and systemd, third-party apps, the profile |
 //! | [`journal`] | Where the session and its parts write what happens |
+//! | [`night`] | When the displays are warmer |
 //! | [`windows`] | Shortcuts that close or hide a window |
 
 pub mod handover;
@@ -27,6 +28,8 @@ pub mod journal;
 pub mod link;
 #[cfg(feature = "manager")]
 pub mod machine;
+#[cfg(feature = "manager")]
+pub mod night;
 #[cfg(feature = "manager")]
 pub mod plan;
 #[cfg(feature = "manager")]

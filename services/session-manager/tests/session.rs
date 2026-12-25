@@ -1030,6 +1030,61 @@ async fn search_opens_although_it_always_runs() {
     assert!(e.to_string().contains("NotFound"), "{e}");
 }
 
+#[tokio::test]
+async fn displays_night_light_and_keyboard_follow_the_profile() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let b = stage.build("b", LATE);
+    let displays =
+        json!([{"name": "Dell U2723QE 7H3K", "x": 0, "y": 0, "width": 3840, "height": 2160}]);
+    std::fs::write(stage.path("displays.json"), displays.to_string()).unwrap();
+    // The same time twice is always night, whenever this runs.
+    let setup = |on: bool, keyboard: &str| {
+        json!({"system": {"keyboard": keyboard},
+               "night-light": {"on": on, "warmth": 2700, "from": "20:00", "to": "20:00"}})
+    };
+    stage.setup(setup(true, "us"));
+    stage.sign_in("a").await;
+    let service = stage.started("profile-service").await;
+    let sent = stage.wait("compositor", "set-displays").await;
+    assert_eq!(sent.data["line"]["displays"], displays);
+    let sent = stage.wait("compositor", "night-light").await;
+    assert_eq!(sent.data["line"]["warmth"], 2700);
+
+    // The owner changes the layouts. The next version of the system isn't built yet.
+    stage.setup(setup(true, "us,de(neo)"));
+    stage.order(&service, json!({"changed": ["system.keyboard"]}));
+    let sent = stage.wait("compositor", "set-keyboard").await;
+    assert_eq!(
+        sent.data["line"],
+        json!({"type": "set-keyboard", "layouts": "us,de", "variants": ",neo"})
+    );
+
+    // Another compositor knows nothing of all that.
+    let session = stage.session().await;
+    session.replace(b.to_str().unwrap()).await.unwrap();
+    let compositor = stage
+        .find("the new compositor", |h| {
+            h.build == "b" && h.who == "compositor" && h.what == "started"
+        })
+        .await;
+    assert_eq!(compositor.option("--keyboard"), Some("us,de"));
+    let sent = stage.wait("compositor", "set-displays").await;
+    assert_eq!(sent.build, "b");
+    let sent = stage.wait("compositor", "night-light").await;
+    assert_eq!(sent.data["line"]["warmth"], 2700);
+
+    stage.setup(setup(false, "us,de(neo)"));
+    let service = stage
+        .find("the new profile service", |h| {
+            h.build == "b" && h.who == "profile-service" && h.what == "started"
+        })
+        .await;
+    stage.order(&service, json!({"changed": ["night-light.on"]}));
+    let sent = stage.wait("compositor", "night-light").await;
+    assert_eq!(sent.data["line"], json!({"type": "night-light"}));
+}
+
 // ---- Around it ----
 
 #[tokio::test]

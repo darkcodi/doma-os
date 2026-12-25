@@ -11,6 +11,7 @@ use crate::machine::{
     Answer, Code, Effect, Event, Exit, How, Instance, Machine, Refusal, Request, Signal, Start,
     Ticket,
 };
+use crate::night::{self, NightLight};
 use crate::plan::{Kind, Plan, ReadyWhen, Role, Socket};
 use crate::process::{self, Environment, Program, Started};
 use crate::saved::Saved;
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::signal::unix::{Signal as SignalStream, SignalKind, signal};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use zbus::Connection;
 
@@ -89,8 +90,11 @@ enum News {
     Login(LoginNews),
     Inhibitor(Option<OwnedFd>),
     ProfileChanged {
-        shortcuts: bool,
+        /// Something that the session uses.
+        ours: bool,
     },
+    /// The displays should be this warm from now on.
+    Warmth(Option<u32>),
     Setup {
         loaded: Loaded,
         first: bool,
@@ -185,6 +189,9 @@ struct Session {
     tokens: HashMap<u64, oneshot::Sender<String>>,
     next_request: u64,
     setup: Setup,
+    /// What [`night::follow`] goes by, and what it said last.
+    night_light: watch::Sender<Option<NightLight>>,
+    warmth: Option<u32>,
     no_profile: bool,
     bus: Option<Connection>,
     logind: Option<Logind>,
@@ -333,6 +340,14 @@ async fn session(
         tokio::spawn(watch_profile(bus.clone(), news.clone()));
     }
 
+    let (night_light, light) = watch::channel(None);
+    let clock = get("DOMA_CLOCK").filter(|_| is_virtual);
+    let clock = clock.and_then(|clock| night::fixed(clock.to_str()?));
+    tokio::spawn(night::follow(light, clock, {
+        let news = news.clone();
+        move |warmth| drop(news.send(News::Warmth(warmth)))
+    }));
+
     let mut session = Session {
         // Nobody works on a virtual screen or in a window for development.
         machine: Machine::new(plan, real || greeter),
@@ -358,6 +373,8 @@ async fn session(
         tokens: HashMap::new(),
         next_request: 1,
         setup: Setup::default(),
+        night_light,
+        warmth: None,
         no_profile: false,
         bus,
         logind,
@@ -497,11 +514,20 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
     };
     while let Some(change) = changes.next().await {
         // `profile` says that there is one now, or none any more, and then everything may be different.
-        let concerns = |key: &String| key == "profile" || key.starts_with("shortcut");
-        let shortcuts = change
+        let concerns = |key: &String| {
+            let ours = [
+                "profile",
+                "shortcut",
+                "display",
+                "night-light",
+                "system.keyboard",
+            ];
+            ours.iter().any(|name| key.starts_with(name)) || key == "system"
+        };
+        let ours = change
             .args()
             .is_ok_and(|args| args.keys.iter().any(concerns));
-        if news.send(News::ProfileChanged { shortcuts }).is_err() {
+        if news.send(News::ProfileChanged { ours }).is_err() {
             return;
         }
     }
@@ -511,11 +537,20 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
 async fn load_setup(bus: Option<Connection>, system: PathBuf) -> Loaded {
     let asked = async {
         let bus = bus.ok_or_else(|| zbus::Error::Failure("no message bus".into()))?;
-        doma_bus::ProfileProxy::new(&bus).await?.setup().await
+        let profile = doma_bus::ProfileProxy::new(&bus).await?;
+        let setup = profile.setup().await?;
+        // Not worth more than a line in the log: what is plugged in shows up anyway.
+        let displays = profile.displays().await;
+        let displays =
+            displays.inspect_err(|e| tracing::warn!("nobody knows where the displays stand: {e}"));
+        zbus::Result::Ok((setup, displays.ok()))
     };
     let problem = match within(PATIENCE, asked).await {
-        Ok(json) => match Setup::parse(&json) {
-            Ok(setup) => return Loaded::Profile(setup),
+        Ok((json, displays)) => match Setup::parse(&json) {
+            Ok(mut setup) => {
+                setup.displays = displays.and_then(|json| serde_json::from_str(&json).ok());
+                return Loaded::Profile(setup);
+            }
             Err(e) => format!("{e:#}"),
         },
         Err(zbus::Error::MethodError(name, ..)) if name.as_str() == "os.doma.Error.NotFound" => {
@@ -1121,6 +1156,10 @@ impl Session {
                         },
                     );
                     self.send_shortcuts();
+                    self.send_displays();
+                    if self.warmth.is_some() {
+                        self.send_warmth();
+                    }
                 }
                 Err(e) => tracing::error!("the session can't talk to the compositor: {e}"),
             }
@@ -1229,8 +1268,16 @@ impl Session {
                 None => tracing::warn!("the compositor asks to leave by \"{how}\""),
             },
             Ok(FromCompositor::Done {
-                request, result, ..
+                request,
+                ok,
+                result,
+                message,
+                ..
             }) => {
+                if !ok {
+                    let why = message.unwrap_or_default();
+                    tracing::warn!("the compositor refused something: {why}");
+                }
                 let token = result
                     .as_ref()
                     .and_then(|result| result.get("token")?.as_str());
@@ -1273,6 +1320,23 @@ impl Session {
                 })
                 .collect();
             link.send(&ToCompositor::SetShortcuts { list });
+        }
+    }
+
+    fn send_displays(&mut self) {
+        let displays = self.setup.displays.clone().unwrap_or_default();
+        if let Some((_, link)) = self.link.as_ref().filter(|_| !displays.is_empty()) {
+            let request = self.next_request;
+            self.next_request += 1;
+            link.send(&ToCompositor::SetDisplays { request, displays });
+        }
+    }
+
+    fn send_warmth(&self) {
+        if let Some((_, link)) = &self.link {
+            link.send(&ToCompositor::NightLight {
+                warmth: self.warmth,
+            });
         }
     }
 
@@ -1324,9 +1388,13 @@ impl Session {
                 }
             }
             News::Inhibitor(inhibitor) => self.inhibitor = inhibitor,
-            News::ProfileChanged { shortcuts } => {
+            News::Warmth(warmth) => {
+                self.warmth = warmth;
+                self.send_warmth();
+            }
+            News::ProfileChanged { ours } => {
                 // A profile that has just been created is new as a whole.
-                if shortcuts || self.no_profile {
+                if ours || self.no_profile {
                     self.load_setup(false);
                 }
             }
@@ -1396,11 +1464,31 @@ impl Session {
                 Setup::default()
             }
         };
-        let changed = setup.shortcuts != self.setup.shortcuts;
-        self.setup = setup;
-        if changed {
+        let before = std::mem::replace(&mut self.setup, setup);
+        if self.setup.shortcuts != before.shortcuts {
             self.send_shortcuts();
         }
+        if self.setup.displays.is_none() {
+            self.setup.displays = before.displays;
+        } else if self.setup.displays != before.displays {
+            self.send_displays();
+        }
+        // The system still has the old layouts until its next version is there. This session needn't wait for that.
+        if let Some(keyboard) = self.setup.keyboard.clone().filter(|k| *k != self.keyboard) {
+            if let Some((_, link)) = &self.link {
+                link.send(&ToCompositor::SetKeyboard {
+                    layouts: keyboard.layouts.clone(),
+                    variants: keyboard.variants.clone(),
+                });
+            }
+            self.keyboard = keyboard;
+        }
+        let night_light = self.setup.night_light.clone();
+        self.night_light.send_if_modified(|now| {
+            let changed = *now != night_light;
+            *now = night_light;
+            changed
+        });
         if first {
             for action in self.setup.startup.clone() {
                 match action {

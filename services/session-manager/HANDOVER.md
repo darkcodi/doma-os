@@ -29,7 +29,7 @@ doma-compositor [options of this session, such as --backend headless --display 1
 | `--screen-owner-fd` | The same for the owner of the screen alone, if whoever started the screen gave one |
 | `--ready-fd` | Takes one line, see section 2 |
 | `--state` | A folder of the compositor's own. It exists, and only the owner can read it |
-| `--keyboard`, `--keyboard-variant` | The layouts that the system was built with, or those of the greeter |
+| `--keyboard`, `--keyboard-variant` | The layouts that the system was built with, those in the profile once it has been read, or those of the greeter |
 | `--locked` | The session is locked. **No window may be shown, not even in the first frame** |
 
 They come from `session.toml` in the build that is started, so a build can rename its own options. Only `--locked` and `--screen-owner-fd` are added by the session manager and keep their names.
@@ -66,6 +66,9 @@ Right after starting the compositor, the session manager connects to `doma/deskt
 | `{"type":"hello","version":1,"app":"session","build":"…"}` | |
 | `{"type":"watch","what":["lock","shortcuts"]}` | Send the present `lock` state at once, then every change |
 | `{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}` * | Replaces the list |
+| `{"type":"set-displays","request":2,"displays":[{"name":"…"}]}` * | Puts the displays where the profile has them. A list of `doma_profile::Display`, also of some that aren't plugged in, which the compositor remembers. Sent after every start, unless the profile has none |
+| `{"type":"night-light","warmth":3400}` * | Colors all displays as warm as this, in kelvin. Without `warmth`, they are as usual. The session manager knows the times and sends this when one has come |
+| `{"type":"set-keyboard","layouts":"us,de","variants":"intl,"}` * | The owner has changed the layouts. Written as in `--keyboard` and `--keyboard-variant`. If one doesn't exist, everything stays as it was |
 | `{"type":"lock","request":3}` * | Cover every display at once, without waiting for a lock screen. Answer with a `lock` line, also if the session was covered already. `done` is welcome and not needed |
 | `{"type":"lock-screen","pid":4711}` * | This process is the lock screen. Let no other one lock or unlock |
 | `{"type":"token","request":5,"app":"blender"}` * | `done` with `{"token":"…"}` |
