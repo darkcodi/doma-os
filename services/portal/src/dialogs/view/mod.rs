@@ -23,8 +23,8 @@ pub const APP: AppInfo = AppInfo {
     name: "Dialog",
 };
 
-/// The only window, and the question over it.
-const MAIN: &str = "dialog";
+/// The question over a dialog. The dialogs themselves have the names in [`ids`], one each: the toolkit remembers the size of
+/// a window by its name, and a short question must not shrink the next file chooser.
 const ASK: &str = "question";
 
 /// Finds everything that can be shared right now. It may take a while.
@@ -91,10 +91,13 @@ impl Dialog {
             Request::Files(request) => Shows::Files(Box::new(Files::new(request, around, cx))),
             Request::Access(request) => {
                 cx.after(access::PAUSE, Msg::Ready);
+                // Also if the last question ended somewhere else. `Return` must never allow anything by habit.
+                cx.focus(ids::access::WINDOW, ids::access::DENY);
                 Shows::Access(Access::new(request))
             }
             Request::Share(request) => {
                 cx.after(share::SHARE_PAUSE, Msg::Ready);
+                cx.focus(ids::share::WINDOW, ids::share::LIST);
                 cx.desktop(ToCompositor::Watch {
                     what: vec![Topic::Displays, Topic::Windows],
                 });
@@ -134,7 +137,8 @@ impl App for Dialog {
             Shows::Files(files) => files.windows(),
             Shows::Access(access) => vec![small::window(&access.title)],
             Shows::Share(share, _) => {
-                vec![WindowSpec::new(MAIN, share.title(), 420.0, 330.0).min_size(340.0, 240.0)]
+                let window = WindowSpec::new(ids::share::WINDOW, share.title(), 420.0, 330.0);
+                vec![window.min_size(340.0, 240.0)]
             }
         }
     }

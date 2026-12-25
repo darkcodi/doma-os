@@ -1,6 +1,5 @@
 //! The two smaller dialogs: allowing something, and sharing a screen.
 
-use super::MAIN;
 use crate::dialogs::access::{self, Access};
 use crate::dialogs::ids;
 use crate::dialogs::share::{self, Kind, Share};
@@ -13,7 +12,7 @@ pub fn window(title: &str) -> WindowSpec {
         size: Extent::FitHeight(Look::built_in().size.alert.width - 10.0),
         min_size: (0.0, 0.0),
         resizable: false,
-        ..WindowSpec::new(MAIN, title, 400.0, 0.0)
+        ..WindowSpec::new(ids::access::WINDOW, title, 400.0, 0.0)
     }
 }
 

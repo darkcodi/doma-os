@@ -1,7 +1,7 @@
 //! The window that opens and saves files.
 
 use super::small::{choices, chosen};
-use super::{ASK, Around, MAIN, Msg};
+use super::{ASK, Around, Msg};
 use crate::dialogs::chooser::{Act, Ask, Chooser, Do, News, Question, Reading, Sort, Ticket};
 use crate::dialogs::folder::Disk;
 use crate::dialogs::ids::chooser as ids;
@@ -80,9 +80,9 @@ impl Files {
         // Nothing can be decided before the owner has seen anything.
         files.hand_out(work, cx);
         if matches!(files.chooser.purpose(), Purpose::Save { .. }) {
-            cx.focus(MAIN, ids::NAME);
+            cx.focus(ids::WINDOW, ids::NAME);
         } else {
-            cx.focus(MAIN, ids::LIST);
+            cx.focus(ids::WINDOW, ids::LIST);
         }
         files
     }
@@ -149,7 +149,7 @@ impl Files {
         if self.chooser.folder() != folder
             && !matches!(self.chooser.purpose(), Purpose::Save { .. })
         {
-            cx.focus(MAIN, ids::LIST);
+            cx.focus(ids::WINDOW, ids::LIST);
         }
         if self.chooser.question().is_some() && !asked {
             let first = match self.chooser.question() {
@@ -167,7 +167,7 @@ impl Files {
         if let [row, ..] = self.chooser.selected_rows()[..]
             && self.selection.is_empty()
         {
-            cx.reveal(MAIN, ids::LIST, row);
+            cx.reveal(ids::WINDOW, ids::LIST, row);
         }
         if self.chooser.question().is_some() && !asked {
             cx.focus(ASK, ids::QUESTION_NO);
@@ -179,16 +179,18 @@ impl Files {
         let look = Look::built_in();
         let [width, height] = look.size.open.settings;
         let mut windows = vec![
-            WindowSpec::framed(MAIN, self.chooser.title(), [width + 70.0, height])
+            WindowSpec::framed(ids::WINDOW, self.chooser.title(), [width + 70.0, height])
                 .min_size(480.0, 320.0),
         ];
         match self.chooser.question() {
-            Some(Question::Replace(_)) => windows.push(WindowSpec::alert(ASK, "Replace", MAIN)),
+            Some(Question::Replace(_)) => {
+                windows.push(WindowSpec::alert(ASK, "Replace", ids::WINDOW))
+            }
             Some(Question::NewFolder { .. }) => {
                 windows.push(WindowSpec::dialog(
                     ASK,
                     "New folder",
-                    MAIN,
+                    ids::WINDOW,
                     look.size.open.rename[0],
                 ));
             }
@@ -271,7 +273,7 @@ impl Files {
                     .collect();
                 let found = typed.pick(&self.selection(), names.len(), |at| names[at].as_str())?;
                 if let Some(row) = found.single() {
-                    cx.reveal(MAIN, ids::LIST, row);
+                    cx.reveal(ids::WINDOW, ids::LIST, row);
                 }
                 let act = Act::Select(found.rows().collect());
                 self.selection = found;
@@ -333,11 +335,9 @@ impl Files {
     /// Where one is, and the ways out of there.
     fn tools(&self) -> View {
         let chooser = &self.chooser;
-        let arrow = |id: &str, sign: &str, name: &str, keys: &str| {
-            button(id, "")
-                .compact()
-                .name("")
-                .child(glyph(sign))
+        let arrow = |id: &str, sign: &'static str, name: &str, keys: &str| {
+            View::of(id, Kit::Button, Arrow(sign))
+                .name(name)
                 .tooltip(name)
                 .shortcut(keys)
         };
@@ -536,6 +536,42 @@ impl Files {
             ),
             None => View::new(),
         }
+    }
+}
+
+/// A button with a sign on it. Its name isn't drawn, and is there for everybody who reads the controls.
+#[derive(Debug, PartialEq)]
+struct Arrow(&'static str);
+
+impl Arrow {
+    fn button() -> Button {
+        Button {
+            small: true,
+            ..Button::default()
+        }
+    }
+}
+
+impl Control for Arrow {
+    fn lay(&self, view: &View, look: &Look) -> Lay {
+        Arrow::button().lay(view, look)
+    }
+    fn surface(&self, view: &View) -> Option<Part> {
+        Arrow::button().surface(view)
+    }
+    fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
+        let (width, height) = cx.glyph_size(self.0).unwrap_or((14.0, 14.0));
+        Size::new(cx.px(width), cx.px(height))
+    }
+    fn draw(&self, cx: &mut DrawCx) {
+        let (ink, place) = (cx.ink(), cx.inner());
+        cx.sign(self.0, ink, place);
+    }
+    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        Arrow::button().input(input, cx)
+    }
+    fn focusable(&self) -> bool {
+        true
     }
 }
 

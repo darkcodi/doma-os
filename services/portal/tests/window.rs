@@ -131,7 +131,7 @@ fn open_with(request: Request, home: &Path, there: There) -> (App, Decision) {
         let around = Around {
             home: Home::new(&home),
             disk: Arc::new(TestDisk(RealDisk::new(Home::new(&home)))),
-            memory: Some(home.join("state/apps/portal.json")),
+            memory: Some(home.join("state/dialogs.json")),
             sources: {
                 let there = there.clone();
                 Arc::new(move || there.lock().unwrap().clone())
@@ -352,16 +352,14 @@ fn a_small_window_and_long_names() {
     request.folder = Some(home.path().join("Projects"));
     let (mut app, _) = open(Request::Files(request), home.path());
     app.wait();
-    app.resize("dialog", 480.0, 320.0);
+    app.resize(chooser::WINDOW, 480.0, 320.0);
     look(&mut app, "20-small");
     app.click(&chooser::item(&long));
     look(&mut app, "21-small-selected");
 }
 
-#[test]
-fn allowing_the_camera() {
-    let home = home();
-    let request = AccessRequest {
+fn camera() -> AccessRequest {
+    AccessRequest {
         asking: firefox(),
         title: "Turn On Camera?".into(),
         subtitle: "Firefox wants to use your camera.".into(),
@@ -375,7 +373,13 @@ fn allowing_the_camera() {
             options: vec![],
             value: String::new(),
         }],
-    };
+    }
+}
+
+#[test]
+fn allowing_the_camera() {
+    let home = home();
+    let request = camera();
     let (mut app, decision) = open(Request::Access(request.clone()), home.path());
     look(&mut app, "30-access");
     assert!(
@@ -454,7 +458,44 @@ fn a_closed_window_is_no_answer_but_no() {
     let home = home();
     let (mut app, decision) = open(Request::Files(super_simple()), home.path());
     app.wait();
-    app.close("dialog");
+    app.close(chooser::WINDOW);
     assert!(app.has_quit());
+    assert_eq!(decision.take(), Answer::No);
+}
+
+fn size(app: &mut App) -> (u32, u32) {
+    let picture = app.picture();
+    (picture.width, picture.height)
+}
+
+/// To the toolkit, all dialogs are windows of one app, and it remembers where they were and what had the keyboard.
+#[test]
+fn a_dialog_is_as_if_there_had_been_no_other() {
+    let home = home();
+    let (mut app, _) = open(Request::Files(super_simple()), home.path());
+    app.wait();
+    let usual = size(&mut app);
+    for way in [chooser::BACK, chooser::FORWARD, chooser::UP] {
+        assert!(!app.node(way).name.is_empty(), "{way} has no name");
+    }
+
+    let (mut before, _) = open(Request::Access(camera()), home.path());
+    before.pass(Duration::from_secs(1));
+    before.resize(access::WINDOW, 400.0, 140.0);
+    while !before.node(access::ALLOW).focused {
+        before.press("Shift+Tab");
+    }
+    let saved = before.saved();
+
+    app.restart_with(saved.clone());
+    app.wait();
+    assert_eq!(size(&mut app), usual);
+
+    // The last one ended on Turn On. `Return` still says no to this one.
+    let (mut next, decision) = open(Request::Access(camera()), home.path());
+    next.restart_with(saved);
+    next.pass(Duration::from_secs(1));
+    next.press("Return");
+    assert!(next.has_quit());
     assert_eq!(decision.take(), Answer::No);
 }
