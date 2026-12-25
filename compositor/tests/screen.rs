@@ -729,13 +729,7 @@ fn an_app_from_elsewhere() {
     // Something without a window that belongs to it. It ends with its input.
     let mut helper = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
     let wayland = app.descriptor();
-    loop {
-        readable(&wayland, Instant::now() + 100 * PATIENCE);
-        if app.try_roundtrip().is_err() {
-            drop(helper.stdin.take());
-            let _ = helper.wait();
-            std::process::exit(0);
-        }
+    while app.try_roundtrip().is_ok() {
         let clicks = app.count(|seen| *seen == Seen::Button(LEFT, false));
         let letters = app.count(|seen| matches!(seen, Seen::Key(_, true)));
         for seen in app.take() {
@@ -746,7 +740,10 @@ fn an_app_from_elsewhere() {
         } else if letters > 0 {
             app.paint("Elsewhere", RED);
         }
+        readable(&wayland, Instant::now() + 100 * PATIENCE);
     }
+    drop(helper.stdin.take());
+    helper.wait().unwrap();
 }
 
 // What the documentation promises.
@@ -928,12 +925,19 @@ fn dragging_scrolling_and_clicking_twice() {
     agent.ok(json!({"do": "drag", "from": sample, "to": other}));
     assert_eq!(agent.value("files.heard"), "drop Sample on Other");
 
+    // Something goes wrong halfway. Nothing is dropped, and nothing stays pressed.
+    let off = agent.fails(json!({"do": "drag", "from": sample, "to": {"id": "files.off"}}));
+    assert_eq!(off.code, "disabled");
+    agent.ok(json!({"do": "hover", "target": other}));
+    let before = "drop Sample on Other, put back";
+    assert_eq!(agent.value("files.heard"), before);
+
     // Two steps are two clicks. One step with two of them is a double-click.
     agent.click(sample.clone());
     agent.click(sample.clone());
     assert_eq!(
         agent.value("files.heard"),
-        "drop Sample on Other, click Sample, click Sample"
+        format!("{before}, click Sample, click Sample")
     );
     assert_eq!(windows(&mut agent).len(), 1);
 

@@ -173,6 +173,7 @@ impl Apps {
         } else if let Err(refusal) = done.into_result() {
             // Such as a look file with a mistake in it.
             tracing::warn!("{}: {refusal}", program.app);
+            self.refusal = Some(in_words_of_the_screen(refusal));
         }
     }
 
