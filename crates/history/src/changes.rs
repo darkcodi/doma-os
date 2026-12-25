@@ -253,7 +253,11 @@ impl<'t> Changes<'t> {
                 let key = address.key();
                 let id = match (&layer, &address.item) {
                     // Without these, there is no profile yet.
-                    _ if !has_profile(self.old) && FIRST.contains(&key.as_str()) => id(&["new"]),
+                    _ if !(has_profile(self.old) && has_profile(self.new))
+                        && FIRST.contains(&key.as_str()) =>
+                    {
+                        id(&["new"])
+                    }
                     (Layer::Hardware(name), _) if key == "display" => id(&["display", name]),
                     (Layer::Hardware(name), _) => id(&["hardware", name]),
                     (_, Some(item)) => id(&["item", &key, item]),
@@ -290,7 +294,9 @@ impl<'t> Changes<'t> {
                 !edited
                     && (file.is_or_is_in(&format!("{folder}home/{path}"))
                         || file.is_in(&format!("{folder}secrets/home/{path}"))
-                        || file.as_str() == Some(&format!("{folder}secrets/home/{path}.age")))
+                        || file.as_str() == Some(&format!("{folder}secrets/home/{path}.age"))
+                        || file.is_in(&format!("{folder}secrets/links/{path}"))
+                        || file.as_str() == Some(&format!("{folder}secrets/links/{path}.age")))
             }
             ("wifi", _) => places.iter().flatten().any(|(_, value)| {
                 let password = value.get("password").and_then(Json::as_str);
@@ -592,7 +598,7 @@ impl<'t> Changes<'t> {
     }
 }
 
-fn has_profile(tree: &Tree) -> bool {
+pub(crate) fn has_profile(tree: &Tree) -> bool {
     tree.contains_key(&Name::from(layers::ENTRY))
 }
 
@@ -818,7 +824,12 @@ impl Repository {
         if let (Ok(_), Err(problems)) = (turn.load(&store, &disk.tree)?, turn.load(&store, &new)?) {
             return Err(Error::Needs(problems));
         }
-        let (saved, step) = turn.save_local(&store, &disk.tree, head.as_ref())?;
+        // By its name, the owner knows which state this is. There can be many.
+        let listed = all.listed().into_iter();
+        let undone = listed.filter(|c| changes.is_empty() || changes.contains(&c.id));
+        let undone = suggested(&undone.map(|c| c.difference).collect::<Vec<_>>());
+        let message = format!("Before you undid \"{undone}\"");
+        let (saved, step) = turn.save_local(&store, &disk.tree, head.as_ref(), &message)?;
         turn.run(&store, &disk, &step.files(&disk.tree, &new))?;
         Ok(saved.to_string())
     }

@@ -551,3 +551,51 @@ fn a_new_profile_is_in_plain_words_too() {
     computer.repository.commit("First", &first).unwrap();
     assert_eq!(computer.uncommitted().len(), 4);
 }
+
+#[test]
+fn every_undo_has_a_name_of_its_own() {
+    let computer = Computer::with_profile("desktop");
+    for (old, new) in [
+        ("printing = true", "printing = false"),
+        ("  \"~/Projects\",\n", ""),
+    ] {
+        computer.edit("doma.toml", old, new);
+        computer.repository.undo(&[]).unwrap();
+        assert!(computer.uncommitted().is_empty());
+    }
+    let mut names = computer.messages();
+    assert_eq!(names.pop().as_deref(), Some("Start"));
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "Before you undid \"Printing off\"",
+            "Before you undid \"~/Projects is no longer kept\""
+        ]
+    );
+}
+
+#[test]
+fn undo_before_the_first_version() {
+    let computer = Computer::empty("desktop");
+    computer.write("doma.toml", PROFILE);
+    computer.write("assets/default.jpg", "a picture");
+    let printing = computer.change("Printing");
+    let saved = computer.repository.undo(&[printing]).unwrap();
+    assert!(!computer.read("doma.toml").contains("printing"));
+    let versions = computer.versions();
+    assert_eq!(versions.len(), 1);
+    assert!(versions[0].id == saved && versions[0].local);
+
+    // Every change on the list can be named. This one is needed by all others.
+    let profile = computer.change("A new profile");
+    let refused = computer.repository.undo(&[profile]).unwrap_err();
+    assert!(
+        refused.to_string().contains("need another one"),
+        "{refused}"
+    );
+    // Without any of them, there would be no profile at all.
+    computer.repository.undo(&[]).unwrap_err();
+    assert!(computer.has("doma.toml"));
+    assert_eq!(computer.versions().len(), 1);
+}

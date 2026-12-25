@@ -10,6 +10,7 @@ use crate::parts::{Address, take};
 use crate::repository::{Repository, Turn, refs};
 use crate::step::Step;
 use crate::tree::{Entry, Kind, Name, Store, Tree};
+use crate::versions::UNCOMMITTED;
 use doma_bus::types::{Reach, Visit};
 use doma_profile::{Activation, Difference, Scope, Setup, differences, setting_for};
 use serde_json::Value as Json;
@@ -326,7 +327,7 @@ impl Repository {
             (None, Step::default())
         } else {
             let parent = visited.as_ref().unwrap_or(&head);
-            let (saved, step) = turn.save_local(&store, &disk.tree, Some(parent))?;
+            let (saved, step) = turn.save_local(&store, &disk.tree, Some(parent), UNCOMMITTED)?;
             (Some(saved), step)
         };
         let back = start.clone().or_else(|| saved.clone()).unwrap_or(head);
@@ -374,7 +375,8 @@ impl Repository {
             // Kept folders, secrets and files from the home folder may have changed since. Those changes stay.
             let target = turn.place(&store, &there, &disk.tree, &base)?;
             if turn.place(&store, &base, &disk.tree, &base)? != disk.tree {
-                let (id, save) = turn.save_local(&store, &disk.tree, Some(&visited))?;
+                let (id, save) =
+                    turn.save_local(&store, &disk.tree, Some(&visited), UNCOMMITTED)?;
                 (saved, step) = (Some(id.to_string()), save);
                 notes.push(
                     "What you changed during the visit is a version of its own in History.".into(),

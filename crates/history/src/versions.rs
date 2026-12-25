@@ -4,7 +4,7 @@ use crate::error::{Error, Result};
 use crate::repository::{Repository, Turn, refs};
 use crate::setups::{Loaded, Seen};
 use crate::step::Step;
-use crate::tree::{Id, Name, Store, Tree};
+use crate::tree::{Entry, Id, Name, Store, Tree};
 use crate::visit::travels;
 use doma_bus::types::{Reach, Version};
 use doma_profile::{Activation, Difference, Setup, differences};
@@ -12,6 +12,9 @@ use std::sync::Arc;
 
 /// Says which computer made a version. The last line of its message.
 const COMPUTER: &str = "Doma-Computer: ";
+
+/// The name of a version made from uncommitted changes when a visit begins.
+pub(crate) const UNCOMMITTED: &str = "Changes you hadn't committed";
 
 /// What Git knows about a version.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +48,8 @@ impl Turn<'_> {
             .env("GIT_LITERAL_PATHSPECS", "1")
             .args(["log", "-z", "--date-order", "--no-show-signature"])
             .arg("--format=%H%x00%P%x00%aI%x00%an%x00%B")
+            // Where two sides came together, Git would only follow the one whose files were taken.
+            .args((!files.is_empty()).then_some("--full-history"))
             .args(what)
             .arg("--")
             .args(files.iter().map(|name| name.path()))
@@ -143,16 +148,24 @@ impl Turn<'_> {
         store: &Store,
         files: &Tree,
         parent: Option<&Id>,
+        message: &str,
     ) -> Result<(Id, Step)> {
         let tree = store.write_tree(files)?;
         // Somebody who goes back and forth without changing anything makes only one.
-        for id in self.list(refs::LOCAL)?.into_values() {
-            let same_tree = self.resolve(&format!("{id}^{{tree}}"))?.as_ref() == Some(&tree);
-            if same_tree && self.commit_of(&id)?.parents.first() == parent {
-                return Ok((id, Step::default()));
-            }
+        let format = "--format=%(objectname) %(tree) %(parent)";
+        let listed = self
+            .git()
+            .call("list versions")
+            .args(["for-each-ref", format, refs::LOCAL])
+            .text()?;
+        let same = listed.lines().find_map(|line| {
+            let mut ids = line.split(' ').map(Id::new);
+            let (id, of) = (ids.next()??, ids.next()??);
+            (of == tree && ids.next().flatten().as_ref() == parent).then_some(id)
+        });
+        if let Some(id) = same {
+            return Ok((id, Step::default()));
         }
-        let message = "Changes you hadn't committed";
         let id = self.write_commit(store, &tree, parent.into_iter(), message)?;
         let step = Step::default().point(format!("{}{id}", refs::LOCAL), None, Some(id.clone()));
         Ok((id, step))
@@ -235,16 +248,16 @@ impl Repository {
         let turn = self.turn()?;
         let store = turn.passing()?;
         let local = turn.list(refs::LOCAL)?;
-        let Some(head) = turn.head()? else {
+        let head = turn.head()?;
+        if head.is_none() && local.is_empty() {
             return Ok(Vec::new());
-        };
+        }
         let limit = format!("--max-count={limit}");
         let mut what: Vec<&str> = Vec::new();
         if limit != "--max-count=0" {
             what.push(&limit);
         }
-        what.push(head.as_str());
-        what.extend(local.values().map(Id::as_str));
+        what.extend(head.iter().chain(local.values()).map(Id::as_str));
         let commits = turn.log(&what, &[])?;
 
         let current = turn.current()?;
@@ -291,12 +304,17 @@ impl Repository {
     }
 
     /// Earlier states of a file from the home folder, such as `~/test.txt`, the newest first. For **Earlier versions**.
+    ///
+    /// Among them are the one that lost when both computers had changed it, and those in versions that exist only here.
     pub fn file_versions(&self, path: &str) -> Result<Vec<FileVersion>> {
         let turn = self.turn()?;
         let store = turn.passing()?;
-        let Some(head) = turn.head()? else {
+        let local = turn.list(refs::LOCAL)?;
+        let head = turn.head()?;
+        if head.is_none() && local.is_empty() {
             return Ok(Vec::new());
-        };
+        }
+        let what: Vec<&str> = head.iter().chain(local.values()).map(Id::as_str).collect();
         let path = path.strip_prefix("~/").unwrap_or(path);
         let mut folders = vec![String::new()];
         folders.extend(turn.computer().map(|name| format!("hosts/{name}/")));
@@ -306,14 +324,26 @@ impl Repository {
                 [
                     format!("{f}home/{path}"),
                     format!("{f}secrets/home/{path}.age"),
+                    format!("{f}secrets/links/{path}.age"),
                 ]
             })
             .filter_map(Name::new)
             .collect();
         let current = turn.current()?;
         let mut found: Vec<FileVersion> = Vec::new();
-        for commit in turn.log(&[head.as_str()], &names)? {
+        let of = |tree: &Tree| -> Vec<Option<Entry>> {
+            names.iter().map(|name| tree.get(name).cloned()).collect()
+        };
+        for commit in turn.log(&what, &names)? {
             let tree = store.tree(&commit.id)?;
+            // Where two sides came together, the file is the one of a version that is on the list already.
+            if commit.parents.len() > 1 {
+                let now = of(&tree);
+                let mut parents = commit.parents.iter().map(|parent| store.tree(parent));
+                if parents.any(|parent| parent.is_ok_and(|parent| of(&parent) == now)) {
+                    continue;
+                }
+            }
             // This computer's own copy counts, as everywhere.
             let Some((name, entry)) = names.iter().rev().find_map(|n| Some((n, tree.get(n)?)))
             else {
@@ -324,8 +354,9 @@ impl Repository {
                 size = bytes;
                 Ok(())
             })?;
+            let is_local = local.values().any(|id| *id == commit.id);
             found.push(FileVersion {
-                version: turn.shown(commit, current.as_ref(), false, Reach::RightAway),
+                version: turn.shown(commit, current.as_ref(), is_local, Reach::RightAway),
                 encrypted: crate::layers::is_secret(name),
                 stored: name.escaped(),
                 size,
@@ -339,7 +370,11 @@ impl Repository {
     pub fn read(&self, version: &str, stored: &str) -> Result<Option<Vec<u8>>> {
         let turn = self.turn()?;
         let store = turn.passing()?;
-        let tree = store.tree(&turn.find(version)?)?;
+        // Not only a version: a file that arrives and that no version has like this comes from a tree of its own.
+        let missing = || Error::NoSuchVersion(version.into());
+        let hex = version.len() >= 8 && version.bytes().all(|c| c.is_ascii_hexdigit());
+        let tree = hex.then(|| turn.resolve(&format!("{version}^{{tree}}")));
+        let tree = store.tree(&tree.transpose()?.flatten().ok_or_else(missing)?)?;
         let entry = Name::parse(stored).and_then(|name| tree.get(&name).cloned());
         match entry {
             Some(entry) => Ok(store.read(&[&entry.id])?.pop()),
