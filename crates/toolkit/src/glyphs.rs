@@ -77,6 +77,7 @@ impl Letters {
         if self.known.len() > MOST {
             self.known.clear();
         }
+        let at = at.offset(0, text.lower());
         for line in text.parley().lines() {
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(glyphs) = item else {

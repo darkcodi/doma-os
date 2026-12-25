@@ -20,6 +20,7 @@ use parley::{
 };
 
 use crate::{
+    fallback::Fallbacks,
     geometry::{Rect, Size},
     look::{Look, Paint, Type},
 };
@@ -108,6 +109,8 @@ struct Laid {
     size: Size,
     cut: bool,
     snap: bool,
+    /// How much lower than Parley puts it the text stands, so that it is as high as in the design.
+    lower: i32,
 }
 
 impl PartialEq for TextLayout {
@@ -133,7 +136,12 @@ impl TextLayout {
         self.0
             .layout
             .first_baseline()
-            .map_or(0, |baseline| baseline.round() as i32)
+            .map_or(0, |baseline| baseline.round() as i32 + self.0.lower)
+    }
+
+    /// Add this to the places of Parley's lines before drawing.
+    pub(crate) fn lower(&self) -> i32 {
+        self.0.lower
     }
 
     /// Whether an ellipsis stands for a part of it.
@@ -178,9 +186,9 @@ impl TextLayout {
         }
         Rect::from_edges(
             -2,
-            top.floor() as i32 - 1,
+            top.floor() as i32 - 1 + self.0.lower.min(0),
             self.0.size.width + 3,
-            bottom.ceil() as i32 + 1,
+            bottom.ceil() as i32 + 1 + self.0.lower.max(0),
         )
     }
 }
@@ -194,6 +202,9 @@ pub struct TextEngine {
     layouts: LayoutContext<Ink>,
     /// The family that stands in for a font at one size, with letters that are whole pixels wide.
     fitted: HashMap<(String, u32, u16), Option<String>>,
+    /// How far below the top of its line a style stands at a scale, for the font of the interface.
+    baselines: HashMap<(Type, u32), i32>,
+    fallbacks: Fallbacks,
     cache: HashMap<u64, Remembered>,
     /// Look for texts to forget once there are more than this.
     most: usize,
@@ -236,6 +247,7 @@ impl TextEngine {
                 return Err(MissingFont(family.clone()));
             }
         }
+        let fallbacks = Fallbacks::new(&mut collection, look);
         Ok(TextEngine {
             fonts: FontContext {
                 collection,
@@ -243,6 +255,8 @@ impl TextEngine {
             },
             layouts: LayoutContext::new(),
             fitted: HashMap::new(),
+            baselines: HashMap::new(),
+            fallbacks,
             cache: HashMap::new(),
             most: MOST_TEXTS,
             round: 0,
@@ -343,6 +357,7 @@ impl TextEngine {
 
     fn lay_out(&mut self, spec: &TextSpec, look: &Look, scale: f32, key: u64) -> Laid {
         let one_line = spec.overflow != Overflow::Wrap;
+        let baseline = self.baseline(spec.style, look, scale);
         let whole = self.build(&spec.text, &spec.spans, spec, look, scale);
         let done = |mut layout: parley::Layout<Ink>, cut: bool| {
             let room = spec.width.map(|width| width as f32);
@@ -362,7 +377,9 @@ impl TextEngine {
                 (layout.width() - 0.01).ceil()
             };
             let size = Size::new(width as i32, layout.height().round() as i32);
+            let own = layout.first_baseline().map(|own| own.round() as i32);
             Laid {
+                lower: own.map_or(0, |own| baseline - own),
                 key,
                 layout,
                 size,
@@ -399,6 +416,25 @@ impl TextEngine {
         done(self.build(&text, &spans, spec, look, scale), true)
     }
 
+    /// Where text of this style stands. Another font in the text doesn't move it.
+    fn baseline(&mut self, style: Type, look: &Look, scale: f32) -> i32 {
+        let key = (style, scale.to_bits());
+        if let Some(known) = self.baselines.get(&key) {
+            return *known;
+        }
+        let mut sample = self.build("x", &[], &TextSpec::new("x", style), look, scale);
+        sample.break_all_lines(None);
+        let line = sample.lines().next();
+        let run = line.and_then(|line| line.runs().next());
+        let baseline = run.map_or(0, |run| {
+            let (metrics, size) = (run.font_metrics(), run.font_size());
+            let (ascent, descent) = (metrics.ascent / size, metrics.descent / size);
+            look.text(style).baseline(ascent, descent, scale) as i32
+        });
+        self.baselines.insert(key, baseline);
+        baseline
+    }
+
     fn build(
         &mut self,
         text: &str,
@@ -425,11 +461,17 @@ impl TextEngine {
         } else {
             Cow::Borrowed(text)
         };
+        let language = self
+            .fallbacks
+            .prepare(&text, &mut self.fonts.collection, look);
         let mut builder = self
             .layouts
             .ranged_builder(&mut self.fonts, &text, scale, true);
         for property in defaults {
             builder.push_default(property);
+        }
+        if language.is_some() {
+            builder.push_default(StyleProperty::Locale(language));
         }
         for (range, own) in own {
             let range = range.start.min(text.len())..range.end.min(text.len());
@@ -516,4 +558,86 @@ fn cut(layout: &parley::Layout<Ink>, room: f32, overflow: Overflow) -> (usize, u
         start = range.end;
     }
     (start, end)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn engine() -> (TextEngine, Arc<Look>) {
+        let place = LookPlace::find();
+        let (look, _) = place.load();
+        (
+            TextEngine::new(&place, &look).expect("the fonts of the look"),
+            look,
+        )
+    }
+
+    /// Letters that no font has.
+    fn boxes(text: &TextLayout) -> usize {
+        let lines = text.parley().lines();
+        let glyphs = lines.flat_map(|line| {
+            line.items()
+                .filter_map(|item| match item {
+                    PositionedLayoutItem::GlyphRun(run) => Some(run.glyphs().collect::<Vec<_>>()),
+                    PositionedLayoutItem::InlineBox(_) => None,
+                })
+                .flatten()
+                .collect::<Vec<_>>()
+        });
+        glyphs.filter(|glyph| glyph.id == 0).count()
+    }
+
+    #[test]
+    fn text_stands_as_high_as_in_the_design_at_every_scale() {
+        let (mut engine, look) = engine();
+        for scale in [1.0, 1.5, 2.0] {
+            for style in Type::ALL {
+                let latin = engine.layout(&TextSpec::new("Kept 14:05", *style), &look, scale);
+                // Measured in Chromium with this font: 1.025 above and 0.275 below, in parts of its size.
+                let rule = look.text(*style);
+                if rule.family == Family::Ui {
+                    let wanted = rule.baseline(1.025, 0.275, scale);
+                    assert_eq!(latin.baseline() as f32, wanted, "{style:?} at {scale}");
+                }
+                let arabic = engine.layout(&TextSpec::new("العربية", *style), &look, scale);
+                assert_eq!(arabic.baseline(), latin.baseline(), "{style:?} at {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn writing_with_a_font_of_its_own_comes_with_doma() {
+        let (mut engine, look) = engine();
+        for text in [
+            "Čeština",
+            "Русский",
+            "Ελληνικά",
+            "العربية",
+            "עברית",
+            "ไทย",
+            "हिन्दी",
+        ] {
+            let laid = engine.layout(&TextSpec::new(text, Type::Body), &look, 1.0);
+            assert_eq!(boxes(&laid), 0, "{text}");
+        }
+    }
+
+    /// These fonts are the system's. Without them there is nothing to try.
+    #[test]
+    fn chinese_japanese_and_korean_come_from_the_system() {
+        let (mut engine, look) = engine();
+        for text in ["中文", "日本語のテキスト", "한국어"] {
+            let laid = engine.layout(&TextSpec::new(text, Type::Body), &look, 1.0);
+            let families = engine.families();
+            if families
+                .iter()
+                .any(|family| family.starts_with("Noto Sans CJK"))
+            {
+                assert_eq!(boxes(&laid), 0, "{text}");
+            } else {
+                eprintln!("Noto Sans CJK isn't on this computer");
+            }
+        }
+    }
 }

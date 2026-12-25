@@ -7,6 +7,7 @@ mod control;
 mod controls;
 mod draw;
 mod event;
+mod fallback;
 mod fitting;
 mod forms;
 mod geometry;
