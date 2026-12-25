@@ -67,11 +67,15 @@ pub fn differences_everywhere(old: &Setups, new: &Setups, titles: Titles) -> Vec
     let shared = shared_titles(all, titles);
     let titles: Titles = &|app| told_apart(app, &shared, titles);
 
-    // A computer with a new name is still the same computer. With several of them, only an equal setup proves it.
+    // A computer with a new name is still the same computer. With several of them, its setup proves it, or else what
+    // it has of its own: that stays when something changes for all computers at the same time.
     let renamed = match (added.as_slice(), removed.as_slice()) {
         ([now], [before]) => {
             let setup = with_folder_of(&old.computers[*before], before, now);
-            let sure = !several || setup == new.computers[*now];
+            let its_own = |common: &Setup, setup: &Setup| compare(common, setup, titles);
+            let sure = !several
+                || setup == new.computers[*now]
+                || its_own(&old.common, &setup) == its_own(&new.common, &new.computers[*now]);
             sure.then_some((*before, *now, setup))
         }
         _ => None,

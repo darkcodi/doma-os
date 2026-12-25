@@ -1825,6 +1825,21 @@ mod several_computers {
     }
 
     #[test]
+    fn a_new_name_and_something_new_for_all_are_two_differences() {
+        let krita = "[software]\napps = [\"krita\"]";
+        let both = "[software]\napps = [\"krita\", \"blender\"]";
+        let old = setups("", &[("desktop", ""), ("thinkpad", BLENDER)]);
+        let new = setups(krita, &[("desktop", krita), ("travel", both)]);
+        assert_eq!(
+            list(&old, &new),
+            [
+                said("Krita installed", &[]),
+                said("thinkpad is now called travel", &[]),
+            ]
+        );
+    }
+
+    #[test]
     fn two_packages_of_one_app_have_one_name_on_all_computers() {
         let apps = |names: &str| format!("[software]\napps = [{names}]");
         let godot = apps("\"godot\"");
