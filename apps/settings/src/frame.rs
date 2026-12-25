@@ -4,6 +4,7 @@ use crate::desk::{self, Desk};
 use crate::page::{AnyMessage, AnyPage, Cx, Page, Wish};
 use crate::places;
 use crate::service::{Fault, Service};
+use crate::words::Clock;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
@@ -23,10 +24,10 @@ pub struct Frame {
 
 impl Frame {
     /// `pages` in the order of the list. There has to be at least one.
-    pub fn new(service: Arc<dyn Service>, pages: Vec<Box<dyn AnyPage>>) -> Frame {
+    pub fn new(service: Arc<dyn Service>, clock: Clock, pages: Vec<Box<dyn AnyPage>>) -> Frame {
         assert!(!pages.is_empty(), "Settings needs a page");
         Frame {
-            desk: Desk::new(service),
+            desk: Desk::new(service, clock),
             pages,
             at: 0,
         }

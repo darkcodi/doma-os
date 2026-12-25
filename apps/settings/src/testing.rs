@@ -3,6 +3,7 @@
 use crate::frame::{Frame, Msg};
 use crate::page::{AnyPage, Cx, Page, Sender, Wish, Work};
 use crate::service::{Answer, Fault, News, Service};
+use crate::words::Clock;
 use doma_bus::types::{
     Access, Applied, Asking, Cleared, Computer, GitKey, GitState, Pushed, Repository, Status,
     Version,
@@ -17,6 +18,9 @@ use std::time::Duration;
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use zeroize::Zeroizing;
+
+/// The time in the approved mock.
+pub const NOW: &str = "2026-12-24T14:05:00+01:00";
 
 /// The profile of the approved mock, with two computers.
 pub const PROFILE: &str = r#"schema = 1
@@ -276,7 +280,10 @@ fn said(problem: impl std::fmt::Display) -> Fault {
 impl Service for Fake {
     fn setup(&self) -> Answer<Setup> {
         self.call("setup", "", |world| {
-            world.profile.setup(Some(&world.here)).map_err(said)
+            // With a single computer, everything is in `doma.toml`, and the profile doesn't know its name.
+            let known = world.profile.computers().contains(&world.here);
+            let here = known.then_some(world.here.as_str());
+            world.profile.setup(here).map_err(said)
         })
     }
 
@@ -508,7 +515,7 @@ impl Bench {
         args: &[&str],
     ) -> Bench {
         let mut bench = Bench {
-            frame: Frame::new(Arc::new(fake.clone()), pages),
+            frame: Frame::new(Arc::new(fake.clone()), Clock::fixed(NOW), pages),
             fake,
             queue: Arc::default(),
             work: Vec::new(),

@@ -3,6 +3,7 @@
 
 use crate::page::{Cx, Latest, Sender, Watch};
 use crate::service::{Fault, FaultKind, News, Service};
+use crate::words::Clock;
 use doma_bus::types::{Applied, Status};
 use doma_profile::{Activation, Change, Computers, Setup};
 use serde_json::Value;
@@ -10,9 +11,9 @@ use std::sync::Arc;
 
 #[derive(Debug)]
 pub enum Msg {
-    Setup(u64, Result<Setup, Fault>),
+    /// The setup, and the settings that this computer has for itself. Without the second, the last ones still count.
+    Setup(u64, Result<(Setup, Option<Vec<String>>), Fault>),
     Status(u64, Result<Status, Fault>),
-    Own(u64, Result<Vec<String>, Fault>),
     Applied(u64, Result<Applied, Fault>),
     /// The visited version is the current one now, so the change that waited for it can go on.
     Kept(Result<(), Fault>),
@@ -53,10 +54,14 @@ pub enum Reach {
 
 pub struct Desk {
     service: Arc<dyn Service>,
+    clock: Clock,
     confirmed: Option<Setup>,
     /// `confirmed` with every click on top.
     shown: Option<Setup>,
     status: Status,
+    /// What this computer has for itself, by the profile service.
+    own_confirmed: Vec<String>,
+    /// The same with every click on top.
     own: Vec<String>,
     clicks: Vec<Click>,
     /// Numbers for clicks.
@@ -64,7 +69,6 @@ pub struct Desk {
     setups: Latest,
     setups_asked: u64,
     statuses: Latest,
-    owns: Latest,
     /// Why there is no profile to show, or why the last change didn't work.
     trouble: Option<Fault>,
     keep_first: Option<KeepFirst>,
@@ -72,19 +76,20 @@ pub struct Desk {
 }
 
 impl Desk {
-    pub fn new(service: Arc<dyn Service>) -> Desk {
+    pub fn new(service: Arc<dyn Service>, clock: Clock) -> Desk {
         Desk {
             service,
+            clock,
             confirmed: None,
             shown: None,
             status: Status::default(),
+            own_confirmed: Vec::new(),
             own: Vec::new(),
             clicks: Vec::new(),
             clicked: 0,
             setups: Latest::default(),
             setups_asked: 0,
             statuses: Latest::default(),
-            owns: Latest::default(),
             trouble: None,
             keep_first: None,
             watch: None,
@@ -107,11 +112,13 @@ impl Desk {
     }
 
     fn read_setup(&mut self, cx: &mut Cx<Msg>) {
-        let (setup, own) = (self.setups.next(), self.owns.next());
-        self.setups_asked = setup;
-        let (answer, others) = (self.service.setup(), self.service.own());
-        cx.ask(async move { Msg::Setup(setup, answer.await) });
-        cx.ask(async move { Msg::Own(own, others.await) });
+        let asked = self.setups.next();
+        self.setups_asked = asked;
+        let (setup, own) = (self.service.setup(), self.service.own());
+        cx.ask(async move {
+            let (setup, own) = tokio::join!(setup, own);
+            Msg::Setup(asked, setup.map(|setup| (setup, own.ok())))
+        });
     }
 
     fn read_status(&mut self, cx: &mut Cx<Msg>) {
@@ -122,6 +129,10 @@ impl Desk {
     /// The setup of this computer, with what was clicked. `None` until it has arrived.
     pub fn setup(&self) -> Option<&Setup> {
         self.shown.as_ref()
+    }
+
+    pub fn now(&self) -> jiff::ZonedDateTime {
+        self.clock.now()
     }
 
     /// The name of this computer.
@@ -255,8 +266,11 @@ impl Desk {
                     return false;
                 }
                 match answer {
-                    Ok(setup) => {
+                    Ok((setup, own)) => {
                         self.confirmed = Some(setup);
+                        if let Some(own) = own {
+                            self.own_confirmed = own;
+                        }
                         self.clicks
                             .retain(|click| click.written_before.is_none_or(|first| first > asked));
                         if self
@@ -278,13 +292,6 @@ impl Desk {
                     return false;
                 }
                 self.status = status;
-            }
-            Msg::Own(asked, answer) => {
-                let Ok(own) = answer else { return false };
-                if !self.owns.is(asked) || self.own == own {
-                    return false;
-                }
-                self.own = own;
             }
             Msg::Applied(id, answer) => match answer {
                 Ok(applied) => {
@@ -355,9 +362,14 @@ impl Desk {
 
     fn show(&mut self) {
         self.shown = self.confirmed.clone();
-        if let Some(setup) = &mut self.shown {
-            for change in self.clicks.iter().flat_map(|click| &click.changes) {
+        self.own = self.own_confirmed.clone();
+        let here = self.reach(Reach::Here);
+        for change in self.clicks.iter().flat_map(|click| &click.changes) {
+            if let Some(setup) = &mut self.shown {
                 put(setup, change);
+            }
+            if here != Computers::All {
+                put_own(&mut self.own, change, &here);
             }
         }
     }
@@ -388,6 +400,29 @@ fn put(setup: &mut Setup, change: &Change) {
         }
         Change::RemoveApp { app, .. } => setup.software.apps.retain(|a| a != app),
         // What the other computers have isn't known here. The rest isn't in a setup.
+        _ => {}
+    }
+}
+
+/// Notes what this computer has for itself after a change.
+fn put_own(own: &mut Vec<String>, change: &Change, here: &Computers) {
+    match change {
+        Change::Set { key, computers, .. } if computers == here && !own.contains(key) => {
+            own.push(key.clone())
+        }
+        Change::SetShortcut {
+            shortcut,
+            computers,
+        } if computers == here => {
+            let key = format!("shortcut.{}", shortcut.keys);
+            if !own.contains(&key) {
+                own.push(key);
+            }
+        }
+        Change::Unset { key, computers } if computers == here => own.retain(|k| k != key),
+        Change::RemoveShortcut { keys, computers } if computers == here => {
+            own.retain(|k| k.strip_prefix("shortcut.") != Some(keys))
+        }
         _ => {}
     }
 }
