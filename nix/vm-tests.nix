@@ -1,0 +1,58 @@
+# Tests of whole Doma systems in virtual machines, by their names.
+#
+# Every file in `nix/tests` is one, and so is `checks/system.nix`. A test is a function that returns a module of the NixOS
+# test driver. Among other things it gets `vm`, the module of a machine with Doma and an empty disk.
+{
+  inputs,
+  pkgs,
+  # Doma's modules, its programs, and a module with the settings of the computer.
+  module,
+  package,
+  computer,
+}:
+let
+  inherit (pkgs) lib;
+
+  vm = {
+    imports = [
+      module
+      computer
+      ./vm.nix
+    ];
+    doma = {
+      inherit package;
+      # Only needed to work out another version.
+      sources = lib.mkForce [ ];
+    };
+  };
+
+  run =
+    file:
+    pkgs.testers.runNixOSTest {
+      imports = [
+        (import file {
+          inherit
+            inputs
+            pkgs
+            lib
+            vm
+            ;
+          doma = package;
+        })
+      ];
+      # Doma's modules say what may be installed.
+      node.pkgsReadOnly = false;
+    };
+
+  files = lib.optionalAttrs (builtins.pathExists ./tests) (
+    lib.filterAttrs (name: kind: kind == "regular" && lib.hasSuffix ".nix" name) (
+      builtins.readDir ./tests
+    )
+  );
+in
+lib.mapAttrs' (
+  name: _: lib.nameValuePair "vm-${lib.removeSuffix ".nix" name}" (run (./tests + "/${name}"))
+) files
+// {
+  vm-system = run ./checks/system.nix;
+}

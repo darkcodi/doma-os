@@ -1,0 +1,447 @@
+# From JSON to NixOS: every setting that goes through a build, and what must be refused. Nothing is built here, so this
+# takes seconds.
+{
+  pkgs,
+  nixosSystem,
+  fromFolder,
+}:
+let
+  inherit (pkgs) lib;
+  example = builtins.fromJSON (builtins.readFile ./setup.json);
+  hardware = {
+    platform = "x86_64-linux";
+    firmware = true;
+    microcode = "amd";
+    kernel-modules = [ "kvm-amd" ];
+    initrd-modules = [ "nvme" ];
+    graphics = [ "amdgpu" ];
+    disk = [
+      {
+        device = "/dev/disk/by-uuid/0000";
+        encrypted = true;
+        boot = "/dev/disk/by-uuid/1111";
+      }
+    ];
+    display = [ ];
+  };
+
+  # The configuration for a change to the example.
+  configWith =
+    {
+      setup ? { },
+      more ? { },
+    }:
+    (nixosSystem [
+      {
+        doma = {
+          setup = lib.recursiveUpdate example setup;
+          computer = "thinkpad";
+          inherit hardware;
+          files = name: "/the/file/${name}";
+        };
+        system.stateVersion = "26.11";
+      }
+      more
+    ]).config;
+  plain = configWith { };
+  full = configWith {
+    setup = {
+      account.full-name = "Amber \"$(id)\" Lee";
+      software.apps = [
+        "hello"
+        "kdePackages.kate"
+      ];
+      services = {
+        printing = true;
+        bluetooth = true;
+        tailscale = true;
+        remote-sign-in = true;
+      };
+      system = {
+        kernel = "latest";
+        keyboard = "us(intl),de";
+        language = "pt_PT.UTF-8";
+        time-zone = "Europe/Lisbon";
+      };
+      network = {
+        open-ports = [ 8080 ];
+        dns = [ "9.9.9.9" ];
+        proxy = "http://proxy.example:3128";
+        certificates = [ "assets/home.pem" ];
+      };
+      nix.caches = [
+        {
+          url = "https://cache.example";
+          key = "cache.example-1:abc=";
+        }
+      ];
+    };
+  };
+  names = config: map lib.getName config.environment.systemPackages;
+  kept =
+    config:
+    map (folder: folder.dirPath) config.environment.persistence."/persistent/system".directories;
+
+  inherit (import ../apps.nix { inherit lib; }) lookUp;
+  problem = name: (lookUp pkgs name).problem or null;
+  refused = value: !(builtins.tryEval (builtins.deepSeq value value)).success;
+
+  tests = {
+    apps = {
+      expr = map (name: lib.elem name (names full)) [
+        "hello"
+        "kate"
+      ];
+      expected = [
+        true
+        true
+      ];
+    };
+    an-app-that-isnt-there = {
+      expr = problem "blendr";
+      expected = ''software.apps: nixpkgs has no package named "blendr". Did you mean "blender"?'';
+    };
+    an-app-in-a-group-that-isnt-there = {
+      expr = problem "kdePackages.katee";
+      expected = ''software.apps: nixpkgs has no package named "kdePackages.katee". Did you mean "kdePackages.kate"?'';
+    };
+    an-app-like-no-other = {
+      expr = problem "certainly-not-a-package";
+      expected = ''software.apps: nixpkgs has no package named "certainly-not-a-package".'';
+    };
+    a-group-instead-of-an-app = {
+      expr = problem "kdePackages";
+      expected = ''software.apps: "kdePackages" is a group of packages in nixpkgs. Name one that is in it, as in "kdePackages.name".'';
+    };
+    a-function-instead-of-an-app = {
+      expr = problem "fetchurl";
+      expected = ''software.apps: "fetchurl" is a part of nixpkgs, but not an app.'';
+    };
+    an-app-that-isnt-there-stops-the-build = {
+      expr = refused (
+        names (configWith {
+          setup.software.apps = [ "blendr" ];
+        })
+      );
+      expected = true;
+    };
+
+    services = {
+      expr = lib.genAttrs [ "plain" "full" ] (
+        which:
+        let
+          config = { inherit plain full; }.${which};
+        in
+        [
+          config.services.printing.enable
+          config.hardware.bluetooth.enable
+          config.services.tailscale.enable
+          config.services.openssh.enable
+        ]
+      );
+      expected = {
+        plain = [
+          false
+          false
+          false
+          false
+        ];
+        full = [
+          true
+          true
+          true
+          true
+        ];
+      };
+    };
+    a-switch-that-isnt-there = {
+      expr = refused (configWith { setup.services.telnet = true; }).services.printing.enable;
+      expected = true;
+    };
+    sign-ins-of-services-are-kept = {
+      expr = lib.subtractLists (kept plain) (kept full);
+      expected = [
+        "/var/lib/bluetooth"
+        "/var/lib/cups"
+        "/var/lib/tailscale"
+      ];
+    };
+
+    kernel = {
+      expr = [
+        plain.boot.kernelPackages.kernel.version
+        full.boot.kernelPackages.kernel.version
+      ];
+      expected = [
+        pkgs.linuxPackages.kernel.version
+        pkgs.linuxPackages_latest.kernel.version
+      ];
+    };
+    language-and-time = {
+      expr = [
+        full.i18n.defaultLocale
+        full.time.timeZone
+      ];
+      expected = [
+        "pt_PT.UTF-8"
+        "Europe/Lisbon"
+      ];
+    };
+    keyboard = {
+      expr =
+        lib.concatMap
+          (config: [
+            config.services.xserver.xkb.layout
+            config.services.xserver.xkb.variant
+          ])
+          [
+            plain
+            full
+          ];
+      expected = [
+        "us"
+        ""
+        "us,de"
+        "intl,"
+      ];
+    };
+
+    network = {
+      expr = {
+        name = full.networking.hostName;
+        tcp = lib.elem 8080 full.networking.firewall.allowedTCPPorts;
+        udp = lib.elem 8080 full.networking.firewall.allowedUDPPorts;
+        servers = full.networking.nameservers;
+        others = full.networking.networkmanager.dns;
+        proxy = full.networking.proxy.httpsProxy;
+        certificates = map toString full.security.pki.certificateFiles;
+      };
+      expected = {
+        name = "thinkpad";
+        tcp = true;
+        udp = true;
+        servers = [ "9.9.9.9" ];
+        others = "none";
+        proxy = "http://proxy.example:3128";
+        certificates = [ "/the/file/assets/home.pem" ];
+      };
+    };
+    no-port-is-open-unless-chosen = {
+      expr = [
+        plain.networking.firewall.enable
+        plain.networking.firewall.allowedTCPPorts
+        plain.networking.firewall.allowedUDPPorts
+      ];
+      expected = [
+        true
+        [ ]
+        [ ]
+      ];
+    };
+    caches = {
+      expr = [
+        full.nix.settings.substituters
+        full.nix.settings.trusted-public-keys
+      ];
+      expected = [
+        [
+          "https://cache.example"
+          "https://cache.nixos.org/"
+        ]
+        [
+          "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
+          "cache.example-1:abc="
+        ]
+      ];
+    };
+
+    account = {
+      expr =
+        let
+          user = full.users.users.amber;
+        in
+        [
+          user.uid
+          user.description
+          user.isNormalUser
+          user.hashedPasswordFile
+          full.users.mutableUsers
+          (lib.elem "wheel" user.extraGroups)
+        ];
+      expected = [
+        1000
+        "Amber \"$(id)\" Lee"
+        true
+        "/persistent/doma/accounts/amber.hash"
+        false
+        true
+      ];
+    };
+    a-profile-without-an-account = {
+      expr =
+        refused
+          (nixosSystem [
+            {
+              doma = {
+                setup = removeAttrs example [ "account" ];
+                computer = "thinkpad";
+                inherit hardware;
+              };
+            }
+          ]).config.doma.owner;
+      expected = true;
+    };
+    no-password-after-sign-in = {
+      expr = [
+        plain.security.sudo.wheelNeedsPassword
+        plain.nix.settings.trusted-users
+      ];
+      expected = [
+        false
+        [ "root" ]
+      ];
+    };
+
+    disk = {
+      expr = [
+        plain.fileSystems."/".device
+        (lib.elem "subvol=root" plain.fileSystems."/".options)
+        plain.fileSystems."/persistent".neededForBoot
+        plain.fileSystems."/boot".device
+        plain.boot.initrd.luks.devices.doma.device
+      ];
+      expected = [
+        "/dev/mapper/doma"
+        true
+        true
+        "/dev/disk/by-uuid/1111"
+        "/dev/disk/by-uuid/0000"
+      ];
+    };
+    hardware = {
+      expr = [
+        plain.hardware.cpu.amd.updateMicrocode
+        plain.hardware.cpu.intel.updateMicrocode
+        (lib.elem "amdgpu" plain.boot.initrd.kernelModules)
+        plain.nixpkgs.hostPlatform.system
+      ];
+      expected = [
+        true
+        false
+        true
+        "x86_64-linux"
+      ];
+    };
+    going-back-by-itself = {
+      expr = [
+        plain.boot.loader.systemd-boot.bootCounting.enable
+        plain.boot.loader.systemd-boot.bootCounting.tries
+        plain.systemd.services.doma-greeter-ready.requiredBy
+      ];
+      expected = [
+        true
+        3
+        [ "boot-complete.target" ]
+      ];
+    };
+
+    # Units that a switch must leave alone, because it would cut off work or take the ground from under a session.
+    a-switch-interrupts-nothing = {
+      expr = lib.filterAttrs (_: restarts: restarts) (
+        lib.genAttrs [
+          "doma-activation-helper"
+          "doma-folder-helper"
+          "doma-folders-boot"
+          "greetd"
+        ] (name: plain.systemd.services.${name}.restartIfChanged)
+      );
+      expected = { };
+    };
+    # The folder helper mounts for everyone, and refuses to start when it can't.
+    the-folder-helper-has-no-mounts-of-its-own = {
+      expr =
+        lib.concatMap
+          (
+            name:
+            lib.attrNames (
+              lib.filterAttrs (
+                option: _:
+                lib.hasPrefix "Protect" option || lib.hasPrefix "Private" option || lib.hasSuffix "Paths" option
+              ) plain.systemd.services.${name}.serviceConfig
+            )
+          )
+          [
+            "doma-folder-helper"
+            "doma-folders-boot"
+          ];
+      expected = [ ];
+    };
+
+    home-manager-joins-in-only-when-asked = {
+      expr = [
+        (lib.attrNames plain.home-manager.users)
+        (configWith { more.doma.home = [ { home.file."x".text = "y"; } ]; })
+        .systemd.services.home-manager-amber.after
+      ];
+      expected = [
+        [ ]
+        [
+          "nix-daemon.socket"
+          "doma-folders-boot.service"
+        ]
+      ];
+    };
+
+    # Folders as Doma writes them for a version.
+    the-example-profile = {
+      expr =
+        let
+          config = (fromFolder ./folders/amber).nixosConfigurations.doma.config;
+        in
+        [
+          config.networking.hostName
+          (lib.elem "blender" (names config))
+          (lib.attrNames config.doma.recorded)
+          (lib.isString config.system.build.toplevel.drvPath)
+        ];
+      expected = [
+        "desktop"
+        true
+        [
+          "hardware.json"
+          "setup.json"
+          "snapshot.json"
+        ]
+        true
+      ];
+    };
+    a-newer-profile = {
+      expr = refused (fromFolder ./folders/newer).nixosConfigurations.doma.config.time.timeZone;
+      expected = true;
+    };
+    a-file-outside-the-profile = {
+      expr = refused (fromFolder ./folders/escaping)
+        .nixosConfigurations.doma.config.security.pki.certificateFiles;
+      expected = true;
+    };
+  };
+
+  # Not `lib.runTests`: that one silently skips every test whose name doesn't begin with "test".
+  failures = lib.filter (test: test.result != test.expected) (
+    lib.mapAttrsToList (name: { expr, expected }: {
+      inherit name expected;
+      result = expr;
+    }) tests
+  );
+in
+if failures == [ ] then
+  pkgs.runCommand "doma-settings" { }
+    "echo '${toString (lib.length (lib.attrNames tests))} settings' > $out"
+else
+  throw "These settings are wrong:\n${
+    lib.concatMapStrings (failure: ''
+      ${failure.name}
+        expected ${builtins.toJSON failure.expected}
+        but got  ${builtins.toJSON failure.result}
+    '') failures
+  }"

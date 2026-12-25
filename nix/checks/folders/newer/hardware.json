@@ -1,0 +1,1 @@
+{"computer": "desktop", "hardware": {"platform": "x86_64-linux", "firmware": true, "microcode": "amd", "kernel-modules": ["kvm-amd"], "initrd-modules": ["ahci", "nvme", "sd_mod", "usbhid", "xhci_pci"], "graphics": ["amdgpu"], "disk": [{"device": "/dev/disk/by-id/nvme-EXAMPLE_SSD_2TB_0000000001", "encrypted": true}], "display": []}}

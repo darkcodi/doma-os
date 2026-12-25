@@ -1,0 +1,117 @@
+{
+  "account": {
+    "full-name": "Amber",
+    "name": "amber"
+  },
+  "appearance": {
+    "wallpaper": {
+      "file": "assets/harbor.jpg",
+      "fit": "fill"
+    }
+  },
+  "build": "1.0",
+  "changes": {
+    "automatic": false
+  },
+  "files": {
+    "~/Projects/harbor": {
+      "include": true
+    },
+    "~/Projects/harbor/contract.pdf": {
+      "include": false
+    }
+  },
+  "git": {
+    "private": null,
+    "public": null
+  },
+  "keep": {
+    "folders": [
+      "~/.cache/cycles",
+      "~/.config",
+      "~/.gnupg",
+      "~/.local/share",
+      "~/.local/state",
+      "~/.ssh",
+      "~/Desktop",
+      "~/Documents",
+      "~/Downloads",
+      "~/Music",
+      "~/Pictures",
+      "~/Projects",
+      "~/Videos"
+    ]
+  },
+  "name": "Animation studio",
+  "network": {
+    "certificates": [],
+    "dns": [],
+    "open-ports": [],
+    "proxy": null
+  },
+  "night-light": {
+    "from": "21:00",
+    "on": true,
+    "to": "06:30",
+    "warmth": 3600
+  },
+  "nix": {
+    "caches": []
+  },
+  "schema": 1,
+  "services": {
+    "bluetooth": true,
+    "printing": true,
+    "remote-sign-in": false,
+    "tailscale": false
+  },
+  "shortcut": [
+    {
+      "keys": "Ctrl+Alt+S",
+      "open": "settings"
+    },
+    {
+      "keys": "Super+B",
+      "open": "blender"
+    },
+    {
+      "keys": "Super+E",
+      "open": "files"
+    },
+    {
+      "keys": "Super+K",
+      "open": "krita"
+    },
+    {
+      "keys": "Super+R",
+      "run": "mpv --loop ~/Scratch/render/latest.mp4"
+    },
+    {
+      "keys": "Super+W",
+      "open": "firefox"
+    }
+  ],
+  "software": {
+    "apps": [
+      "audacity",
+      "blender",
+      "firefox",
+      "inkscape",
+      "kdePackages.kdenlive",
+      "krita",
+      "mpv"
+    ]
+  },
+  "startup": [],
+  "storage": {
+    "cleared-days": 7,
+    "versions-days": 14
+  },
+  "system": {
+    "kernel": "default",
+    "keyboard": "us",
+    "language": "en_US.UTF-8",
+    "time-zone": "Europe/Lisbon"
+  },
+  "wifi": []
+}

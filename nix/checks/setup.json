@@ -1,0 +1,60 @@
+{
+  "account": {
+    "full-name": "Amber",
+    "name": "amber"
+  },
+  "appearance": {},
+  "build": "1.0",
+  "changes": {
+    "automatic": false
+  },
+  "files": {},
+  "git": {
+    "private": null,
+    "public": null
+  },
+  "keep": {
+    "folders": []
+  },
+  "name": "A small desktop",
+  "network": {
+    "certificates": [],
+    "dns": [],
+    "open-ports": [],
+    "proxy": null
+  },
+  "night-light": {
+    "from": "21:00",
+    "on": true,
+    "to": "06:30",
+    "warmth": 3600
+  },
+  "nix": {
+    "caches": []
+  },
+  "schema": 1,
+  "services": {
+    "bluetooth": false,
+    "printing": false,
+    "remote-sign-in": false,
+    "tailscale": false
+  },
+  "shortcut": [],
+  "software": {
+    "apps": [
+      "hello"
+    ]
+  },
+  "startup": [],
+  "storage": {
+    "cleared-days": 7,
+    "versions-days": 14
+  },
+  "system": {
+    "kernel": "default",
+    "keyboard": "us",
+    "language": "en_US.UTF-8",
+    "time-zone": "Europe/Lisbon"
+  },
+  "wifi": []
+}

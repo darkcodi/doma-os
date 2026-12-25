@@ -1,0 +1,20 @@
+{
+  "build": {
+    "from": "release",
+    "version": "1.0"
+  },
+  "entry": "doma.toml",
+  "files": {
+    "assets/harbor.jpg": {
+      "sha256": "cf29bb798291113ddc51d76c41cbcd6d26a365cbe967efae35ecf25d0721c13c",
+      "size": 299550
+    },
+    "setup.json": {
+      "sha256": "235b3421999e66e58f4316c9bc3844445acc0cf986746b66da595b58159f56cd",
+      "size": 1945
+    }
+  },
+  "format": 1,
+  "id": "sha256-dde5a2aec43bebd2073e5e9e5e00b2a61b0a777347571b48beff3247fbaaad5a",
+  "schema": 1
+}
