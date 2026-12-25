@@ -34,7 +34,7 @@ The weights are rough and relative to one token of plain input. Two things follo
 1. **One job, one fresh agent.** Give it the goal, the files to read, what is already ruled out and when it is done.
 2. **Put shared knowledge into a file.** One short page of rules and decisions is cheaper than every agent finding out the same things again.
 3. **Split by files, so that nobody waits for anybody.** Start a step as soon as what it really needs is there.
-4. **Check what is already running before you start something.** Duplicates and needless waiting were the largest avoidable waste of that night.
+4. **Check what is already running before you start something.** That night, some steps ran twice, and others waited for work they didn't need.
 5. **Ask for short reports:** what is done, how it was tested and what is still open.
 6. **Let scripts watch.** Finished jobs, the limit and the load of the computer don't need an agent that looks at them.
 7. **Limit the computer, too.** Dozens of builds at once slow each other down while the agents wait. Queue them, and leave the owner at least 10% of the CPU and memory.
