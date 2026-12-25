@@ -27,6 +27,7 @@ pub struct WifiPage {
     network: Option<Arc<dyn network::Network>>,
     /// The network was asked for, and hasn't answered yet.
     starting: bool,
+    visible: bool,
     watch: Option<Watch>,
 }
 
@@ -37,6 +38,7 @@ impl WifiPage {
             system,
             network: None,
             starting: false,
+            visible: false,
             watch: None,
         }
     }
@@ -149,11 +151,13 @@ impl Page for WifiPage {
     }
 
     fn show(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.visible = true;
         self.read(desk);
         self.follow(cx);
     }
 
     fn hide(&mut self) {
+        self.visible = false;
         self.watch = None;
         self.model.leave();
     }
@@ -167,7 +171,9 @@ impl Page for WifiPage {
             Msg::Ready(Ok(network)) => {
                 self.starting = false;
                 self.network = Some(network);
-                self.follow(cx);
+                if self.visible {
+                    self.follow(cx);
+                }
             }
             Msg::Ready(Err(fault)) => {
                 self.starting = false;

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+pub use doma_platform::bluetooth::{Answer, Ask as Question, Device, Sort};
 use serde::{Deserialize, Serialize};
 
 use super::request::{Tickets, plain, settle};
@@ -23,38 +24,11 @@ pub const AGAIN: &str = "settings.bluetooth.try-again";
 pub const TROUBLE: &str = "settings.bluetooth.trouble";
 
 /// What the system says about Bluetooth.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seen {
     pub radio: Radio,
-    /// Paired ones, and those that were found while looking.
+    /// Paired ones, and those that were found while looking, in the order of the list.
     pub devices: Vec<Device>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Device {
-    /// Tells devices apart that have the same name.
-    pub address: String,
-    /// Empty if it hasn't said one.
-    pub name: String,
-    pub sort: Sort,
-    pub paired: bool,
-    pub connected: bool,
-    /// Percent.
-    pub battery: Option<u8>,
-}
-
-/// What a device is, for its icon.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Sort {
-    Speaker,
-    Headphones,
-    Keyboard,
-    Mouse,
-    Gamepad,
-    Phone,
-    Computer,
-    #[default]
-    Other,
 }
 
 /// Something for the system to do.
@@ -88,31 +62,9 @@ pub enum Ask {
     /// Answers a [`Question`].
     Answer(Answer),
     /// Give up pairing. Nobody waits for an answer.
-    GiveUp {
-        address: String,
-    },
+    GiveUp,
     /// Call [`Bluetooth::enough`] with this ticket after [`LOOK_FOR`].
     Enough(Ticket),
-}
-
-/// What the device wants to know while it pairs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Question {
-    /// Does it show the same code?
-    Same(String),
-    /// The person types this code on the device.
-    TypeThere(String),
-    /// The person types the device's code here.
-    TypeHere,
-    /// The device can't show anything. May it connect?
-    Allow,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Answer {
-    Yes,
-    No,
-    Code(String),
 }
 
 /// Looking for devices costs power and gets in the way of the ones that are connected, so it ends by itself.
@@ -369,10 +321,9 @@ impl Bluetooth {
         let Some(pairing) = search.pairing.take() else {
             return Vec::new();
         };
-        let address = pairing.address;
         match pairing.question {
-            Some(Question::TypeThere(_)) | None => vec![Ask::GiveUp { address }],
-            Some(_) => vec![Ask::Answer(Answer::No), Ask::GiveUp { address }],
+            Some(Question::TypeThere(_)) | None => vec![Ask::GiveUp],
+            Some(_) => vec![Ask::Answer(Answer::No), Ask::GiveUp],
         }
     }
 
@@ -390,12 +341,8 @@ impl Bluetooth {
         self.last_seen
             .retain(|address, _| devices.iter().any(|d| d.paired && d.address == *address));
 
-        let mut best: Vec<&Device> = devices.iter().filter(|d| d.paired).collect();
-        best.sort_by(|a, b| {
-            let rank = |d: &Device| (!d.connected, d.name.to_lowercase(), d.address.clone());
-            rank(a).cmp(&rank(b))
-        });
-        let addresses: Vec<String> = best.iter().map(|d| d.address.clone()).collect();
+        let paired = devices.iter().filter(|device| device.paired);
+        let addresses: Vec<String> = paired.map(|device| device.address.clone()).collect();
         settle(&mut self.order, &addresses);
 
         let off = seen.radio != Radio::On;

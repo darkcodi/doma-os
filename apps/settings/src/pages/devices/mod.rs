@@ -9,13 +9,17 @@
 
 pub mod arrange;
 pub mod bluetooth;
+pub mod bluetooth_page;
 pub mod displays;
+pub mod displays_page;
 mod request;
+pub mod screens;
 pub mod system;
 pub mod wifi;
 pub mod wifi_page;
 
-pub use request::{Body, Button, Failure, Known, Password, Radio, Switch, Ticket};
+pub use doma_platform::bluetooth::Radio;
+pub use request::{Body, Button, Failure, Known, Password, Switch, Ticket};
 
 #[cfg(test)]
 mod tests;

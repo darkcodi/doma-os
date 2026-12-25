@@ -33,15 +33,15 @@ impl System {
     /// The devices of the mock.
     fn new() -> Self {
         let mut devices = vec![
-            device("33", "Gamepad", Sort::Gamepad),
-            device("11", "Studio speaker", Sort::Speaker),
             device("22", "Desk keyboard", Sort::Keyboard),
+            device("11", "Studio speaker", Sort::Speaker),
+            device("33", "Gamepad", Sort::Gamepad),
         ];
+        devices[0].connected = true;
+        devices[0].battery = Some(64);
         devices[1].connected = true;
         devices[1].battery = Some(82);
-        devices[2].connected = true;
-        devices[2].battery = Some(64);
-        devices[0].battery = Some(90);
+        devices[2].battery = Some(90);
         System {
             seen: Seen {
                 radio: Radio::On,
@@ -114,7 +114,7 @@ impl System {
                 device.paired = true;
                 device.connected = true;
             }
-            Ask::Rest | Ask::Answer(_) | Ask::GiveUp { .. } | Ask::Enough(_) => {}
+            Ask::Rest | Ask::Answer(_) | Ask::GiveUp | Ask::Enough(_) => {}
         }
     }
 
@@ -135,7 +135,7 @@ fn ticket(ask: &Ask) -> Option<Ticket> {
         | Ask::Forget { ticket, .. }
         | Ask::Look(ticket)
         | Ask::Pair { ticket, .. } => Some(*ticket),
-        Ask::Rest | Ask::Answer(_) | Ask::GiveUp { .. } | Ask::Enough(_) => None,
+        Ask::Rest | Ask::Answer(_) | Ask::GiveUp | Ask::Enough(_) => None,
     }
 }
 
@@ -321,15 +321,7 @@ fn a_wrong_code_ends_it() {
     let asks = page.pair();
     system.hear(&mut page, asks);
     page.question("55", Question::Same("493021".into()));
-    assert_eq!(
-        page.no(),
-        [
-            Ask::Answer(Answer::No),
-            Ask::GiveUp {
-                address: "55".into()
-            }
-        ]
-    );
+    assert_eq!(page.no(), [Ask::Answer(Answer::No), Ask::GiveUp]);
     // The failure that follows is no news.
     let late = system.waiting.pop().and_then(|ask| ticket(&ask));
     page.done(late.expect("a ticket"), Err(Failure::said("Rejected.")));
@@ -401,15 +393,7 @@ fn leaving_the_page_stops_everything() {
     system.mood = Mood::Silent;
     let asks = page.pair();
     system.hear(&mut page, asks);
-    assert_eq!(
-        page.leave(),
-        [
-            Ask::GiveUp {
-                address: "55".into()
-            },
-            Ask::Rest
-        ]
-    );
+    assert_eq!(page.leave(), [Ask::GiveUp, Ask::Rest]);
     assert_eq!(page.near(), None);
     assert!(page.leave().is_empty());
 }
@@ -464,7 +448,7 @@ fn the_service_can_vanish_and_come_back() {
 #[test]
 fn says_when_a_device_was_last_seen() {
     let mut system = System::new();
-    system.seen.devices.truncate(1);
+    system.seen.devices.drain(..2);
     for (day, text) in [
         (TODAY, "Last seen today"),
         (date(2026, 12, 23), "Last seen yesterday"),

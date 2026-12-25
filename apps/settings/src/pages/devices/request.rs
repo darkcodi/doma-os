@@ -135,17 +135,6 @@ impl Button {
     }
 }
 
-/// What the radio of a page can do right now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Radio {
-    /// This computer has none.
-    Missing,
-    /// Switched off by a key or a switch on the computer itself, which no program can undo.
-    Blocked,
-    Off,
-    On,
-}
-
 /// What a page knows about the system behind it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Known<T> {

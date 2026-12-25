@@ -1,7 +1,9 @@
 //! The pages against systems that answer at once, late, never or with a refusal.
 
 mod bluetooth;
+mod bluetooth_page;
 mod displays;
+mod displays_page;
 mod system;
 mod wifi;
 mod wifi_page;

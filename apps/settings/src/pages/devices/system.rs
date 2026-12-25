@@ -2,16 +2,23 @@
 
 use std::sync::Arc;
 
+use doma_platform::bluetooth::Bluetooth;
 use doma_platform::network::Network;
 use doma_profile::Display;
 use zeroize::Zeroizing;
 
+use super::screens::Screens;
 use crate::service::Answer;
 
 /// Finds the services behind the pages. Each one starts when its page is opened for the first time, so that Settings opens at
 /// once and nothing runs that nobody looks at. Every call returns at once.
 pub trait System: Send + Sync + 'static {
     fn network(&self) -> Answer<Arc<dyn Network>>;
+
+    fn bluetooth(&self) -> Answer<Arc<dyn Bluetooth>>;
+
+    /// A new connection to the compositor.
+    fn screens(&self) -> Answer<Arc<dyn Screens>>;
 
     /// Encrypts a password and puts it into the repository, as `secrets/<name>.age`.
     fn put_password(&self, name: String, password: Zeroizing<String>) -> Answer<()>;
