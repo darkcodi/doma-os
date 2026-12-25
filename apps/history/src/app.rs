@@ -283,7 +283,9 @@ impl App for History {
                 WindowSpec::framed("main", "History", look.size.open.history)
                     .min_size(420.0, 320.0),
             ),
-            Window::Diff => Some(WindowSpec::framed("diff", "Diff", look.size.open.diff)),
+            Window::Diff => {
+                Some(WindowSpec::framed("diff", "Diff", look.size.open.diff).beside("main"))
+            }
             Window::Alert => self
                 .timeline
                 .alert()

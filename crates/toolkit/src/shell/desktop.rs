@@ -21,6 +21,8 @@ pub(super) struct Desktop {
     waiting: Vec<Waiting>,
     /// Keys of windows whose tab shows that everything in them is temporary.
     temporary: HashSet<String>,
+    /// Keys of windows that the compositor opens next to another one.
+    beside: HashSet<String>,
 }
 
 struct Waiting {
@@ -66,7 +68,18 @@ impl Desktop {
             client,
             waiting: Vec::new(),
             temporary: HashSet::new(),
+            beside: HashSet::new(),
         })
+    }
+
+    /// Has a window open next to another one. Said once, before the window's first picture.
+    pub fn open_beside(&mut self, key: &str, other: &str) {
+        if self.beside.insert(key.to_string()) {
+            self.client.send(&ToCompositor::OpenBeside {
+                window: key.to_string(),
+                other: other.to_string(),
+            });
+        }
     }
 
     /// Hatches the tab of a window whose content is gone after the next reboot.

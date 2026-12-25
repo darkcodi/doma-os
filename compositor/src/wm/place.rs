@@ -47,6 +47,21 @@ pub(super) fn alone(size: Size, room: Rect, fixed: bool) -> Rect {
     )
 }
 
+/// To the left of another window with the same top, or to the right of it, or else as far right as there is room.
+pub(super) fn next_to(size: Size, other: Rect, room: Rect) -> Rect {
+    const GAP: i32 = 12;
+    let left = other.x - size.width - GAP;
+    let right = other.right() + GAP;
+    let x = if left >= room.x {
+        left
+    } else if right + size.width <= room.right() {
+        right
+    } else {
+        room.right() - size.width
+    };
+    inside(Rect::new(x, other.y, size.width, size.height), room)
+}
+
 /// One step down and to the right of `near`, so that both tabs can be seen. `taken` are the corners of the other windows: two
 /// windows never open on exactly the same spot, unless the room is too small for anything else.
 pub(super) fn beside(size: Size, near: Point, tab: i32, taken: &[Point], room: Rect) -> Rect {
@@ -116,6 +131,15 @@ mod tests {
         let size = Size::new(400, 200);
         assert_eq!(alone(size, ROOM, false).origin(), Point::new(300, 166));
         assert_eq!(alone(size, ROOM, true).origin(), Point::new(300, 200));
+    }
+
+    #[test]
+    fn a_window_opens_next_to_another_where_there_is_room() {
+        let size = Size::new(300, 200);
+        let at = |x| next_to(size, Rect::new(x, 50, 400, 300), ROOM).origin();
+        assert_eq!(at(500), Point::new(188, 50));
+        assert_eq!(at(100), Point::new(512, 50));
+        assert_eq!(at(295), Point::new(700, 50), "covers some of it");
     }
 
     #[test]

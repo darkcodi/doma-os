@@ -492,8 +492,11 @@ impl Shell {
             window.set_min_size(Some(own));
             window.set_max_size(Some(own));
         }
-        let (temporary, key) = (spec.temporary, spec.key.clone());
+        let (temporary, key, beside) = (spec.temporary, spec.key.clone(), spec.beside.clone());
         if let Some(desktop) = &mut self.desktop {
+            if let Some(other) = beside {
+                desktop.open_beside(&key, &other);
+            }
             desktop.show_temporary(&key, temporary);
         }
     }

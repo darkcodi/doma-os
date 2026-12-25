@@ -86,6 +86,8 @@ pub struct NewWindow {
     pub size: Size,
     /// Where to open it, for a window that hasn't a place yet. Otherwise it opens on the display with the active window.
     pub display: Option<String>,
+    /// Open it next to this window, whatever place it had before.
+    pub beside: Option<WindowId>,
     /// Open it behind the active window, and only mark it. For apps that nobody asked to show something.
     pub quiet: bool,
     pub zoomed: bool,

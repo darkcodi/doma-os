@@ -226,6 +226,7 @@ impl Wm {
 
         let remembered = match self.windows[&id].parent {
             Some(_) => None,
+            None if new.beside.is_some() => None,
             None => self.places.get(&app, &key).cloned(),
         };
         let mut spot = Spot {
@@ -251,7 +252,15 @@ impl Wm {
                 spot.size = Size::default();
             }
             self.place(stack, spot);
-            self.find_place(stack, new.display.as_deref());
+            match new.beside.and_then(|other| self.stack_of(other)) {
+                Some(other) => {
+                    let other = self.outer(other);
+                    let room = self.layout.showing(other).usable();
+                    let size = self.new_size(&self.stacks[&stack], room);
+                    self.settle_in(stack, place::next_to(size, other, room));
+                }
+                None => self.find_place(stack, new.display.as_deref()),
+            }
         }
         if zoomed && let Some(stack) = self.stacks.get_mut(&stack) {
             stack.zoom = Some(Zoom {

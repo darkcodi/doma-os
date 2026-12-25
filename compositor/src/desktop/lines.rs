@@ -21,7 +21,10 @@ use doma_screens::protocol::{Rect, Window};
 use serde::Serialize;
 use smithay::{
     input::keyboard::Layout,
-    reexports::calloop::{Interest, Mode, PostAction, generic::Generic},
+    reexports::{
+        calloop::{Interest, Mode, PostAction, generic::Generic},
+        wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    },
 };
 
 use crate::{
@@ -44,6 +47,8 @@ pub(super) struct Lines {
     /// Questions of ours that nobody has answered.
     asked: HashMap<(ProgramId, u64), Asked>,
     frames: Vec<FrameWish>,
+    /// Which window of a process opens next to which other one of it, by their keys.
+    beside: HashMap<(u32, String), String>,
     /// What those who watch windows know.
     windows: BTreeMap<u64, Window>,
     /// The present workspace and their number, as far as those who watch know.
@@ -237,7 +242,9 @@ impl Lines {
     }
 
     fn forget(&mut self, id: ProgramId) {
-        self.programs.remove(&id);
+        if let Some(program) = self.programs.remove(&id) {
+            self.beside.retain(|(pid, _), _| *pid != program.pid);
+        }
         self.frames.retain(|wish| wish.by != id);
         let lost: Vec<_> = self
             .asked
@@ -424,6 +431,11 @@ impl State {
                 label,
             } => {
                 self.dress_windows(id, window, pid, style, label);
+            }
+            ToCompositor::OpenBeside { window, other } => {
+                let lines = &mut self.desktop.lines;
+                let pid = lines.programs[&id].pid;
+                lines.beside.insert((pid, window), other);
             }
             ToCompositor::SetShortcuts { list } => {
                 let list = list
@@ -735,6 +747,19 @@ impl State {
         if !(wish.style.is_empty() && wish.label.is_empty()) {
             self.desktop.lines.frames.push(wish);
         }
+    }
+
+    /// The window that a new one of the same process should open next to.
+    pub(crate) fn window_beside(&self, new: &WlSurface, key: Option<&str>) -> Option<WindowId> {
+        let pid = new
+            .client()
+            .and_then(|client| crate::clients::pid(&client))?;
+        let pid = u32::try_from(pid).ok()?;
+        let other = self.desktop.lines.beside.get(&(pid, key?.to_string()))?;
+        let mut windows = self.windows.wm.windows();
+        windows
+            .find(|info| info.pid == Some(pid) && info.key.as_deref() == Some(other))
+            .map(|info| info.id)
     }
 
     /// A window that somebody has wished another frame for before it opened.

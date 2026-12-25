@@ -75,6 +75,9 @@ pub enum ToCompositor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
+    /// The next time this window of the program opens, it does so next to another one of it, with both to be seen if there is
+    /// room.
+    OpenBeside { window: String, other: String },
 
     /// Replaces the list. Only from the session manager, see [`ToCompositor::is_for_session`].
     SetShortcuts { list: Vec<Shortcut> },
@@ -128,6 +131,7 @@ impl ToCompositor {
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
+            | ToCompositor::OpenBeside { .. }
             | ToCompositor::SetShortcuts { .. }
             | ToCompositor::LockScreen { .. }
             | ToCompositor::NightLight { .. }

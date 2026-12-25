@@ -284,6 +284,7 @@ impl State {
                 let output = self.displays.near(self.seat.pointer_location());
                 output.filter(|_| nothing_active).map(Output::name)
             }),
+            beside: self.window_beside(surface, entry.wishes.key.as_deref()),
             quiet: false,
             zoomed: entry.wishes.zoomed,
             fullscreen: entry.wishes.fullscreen,

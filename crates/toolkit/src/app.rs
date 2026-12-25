@@ -127,6 +127,8 @@ pub struct WindowSpec {
     pub resizable: bool,
     /// Everything in it is gone after a reboot. Its tab shows that.
     pub temporary: bool,
+    /// It opens next to the window with this key, instead of where it was the last time.
+    pub beside: Option<String>,
 }
 
 /// How large a window opens.
@@ -217,6 +219,7 @@ impl WindowSpec {
             min_size: (220.0, 120.0),
             resizable: true,
             temporary: false,
+            beside: None,
         }
     }
 
@@ -283,6 +286,12 @@ impl WindowSpec {
 
     pub fn min_size(mut self, width: f32, height: f32) -> WindowSpec {
         self.min_size = (width, height);
+        self
+    }
+
+    /// Opens it next to the window with this key, so that both can be seen.
+    pub fn beside(mut self, other: impl Into<String>) -> WindowSpec {
+        self.beside = Some(other.into());
         self
     }
 
