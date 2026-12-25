@@ -307,9 +307,12 @@ impl<'a> Git<'a> {
             command.env("no_proxy", "*");
         }
         if protocol == "ssh" {
-            // Never ask, never wait forever, and give the host nothing but a signature.
+            // Never ask, never wait forever, and give the host nothing but a signature. As when Doma pushes, the first
+            // contact with a host is trusted, and one with another key than before never is: a new computer knows no host
+            // yet, and opens the owner's repository all the same.
             let mut ssh = String::from(
-                "ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 \
+                "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+                 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 \
                  -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o PermitLocalCommand=no",
             );
             if let Some(key) = self.ssh_key.as_deref().and_then(Path::to_str) {
@@ -752,7 +755,7 @@ impl<'a> Git<'a> {
             )
         } else if has(&["Host key verification failed"]) {
             format!(
-                "This computer hasn't connected to {host} before and can't tell whether it is the right one. Run ssh {host} once and compare the fingerprint."
+                "{host} isn't the computer it was before, so Doma opened nothing from it. If its owner announced a new key, remove the old one from ~/.ssh/known_hosts."
             )
         } else if has(&[
             "could not read Username",

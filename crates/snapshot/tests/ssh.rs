@@ -60,6 +60,7 @@ fn a_private_repository_opens_with_the_key_doma_made() {
     // Nobody is there to answer a question, and the host gets nothing it could use.
     for option in [
         "BatchMode=yes",
+        "StrictHostKeyChecking=accept-new",
         "ForwardAgent=no",
         "ClearAllForwardings=yes",
     ] {
