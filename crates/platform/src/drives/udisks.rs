@@ -105,10 +105,11 @@ fn read(mirror: &Mirror) -> DrivesState {
             volumes.sort_by_cached_key(|volume| (volume.id.len(), volume.id.clone()));
             // The whole drive is the one that isn't a part of anything.
             let whole = blocks(mirror, drive.path).find(|block| !block.has(PARTITION))?;
-            let name = ["Vendor", "Model"].map(|name| drive.text(DRIVE, name).unwrap_or_default());
+            let [maker, model] =
+                ["Vendor", "Model"].map(|name| drive.text(DRIVE, name).unwrap_or_default().trim());
             Some(Drive {
                 id: id(drive.path).to_owned(),
-                name: shown(name.join(" ").trim().as_bytes()),
+                name: shown(name(maker, model).as_bytes()),
                 size: whole.number(BLOCK, "Size").unwrap_or(0),
                 device: device(whole),
                 sort: match drive.text(DRIVE, "Media") {
@@ -124,6 +125,17 @@ fn read(mirror: &Mirror) -> DrivesState {
     DrivesState {
         available: true,
         drives,
+    }
+}
+
+/// Maker and model. Many models have their maker in them already.
+fn name(maker: &str, model: &str) -> String {
+    let twice = model
+        .get(..maker.len())
+        .is_some_and(|begin| begin.eq_ignore_ascii_case(maker));
+    match twice {
+        true => model.to_owned(),
+        false => format!("{maker} {model}").trim().to_owned(),
     }
 }
 
@@ -397,5 +409,19 @@ impl Drives for UDisks {
             Err(fault) => tracing::info!("{} stays on: {}", release.drive, fault.text),
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drive_has_its_maker_in_its_name_once() {
+        assert_eq!(name("SanDisk", "Ultra"), "SanDisk Ultra");
+        assert_eq!(name("Samsung", "SAMSUNG SSD 860"), "SAMSUNG SSD 860");
+        assert_eq!(name("", "Storage"), "Storage");
+        assert_eq!(name("WD", ""), "WD");
+        assert_eq!(name("Ä", "ö"), "Ä ö");
     }
 }
