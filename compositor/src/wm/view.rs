@@ -79,7 +79,8 @@ impl Wm {
         }
         let frame = &self.stacks.get(&drawn.stack)?.frame;
         if drawn.content.contains(at) {
-            let from_corner = Point::new(drawn.content.right() - at.x, drawn.content.bottom() - at.y);
+            let from_corner =
+                Point::new(drawn.content.right() - at.x, drawn.content.bottom() - at.y);
             if from_corner.x.max(from_corner.y) <= frame.grip {
                 let corner = Edges {
                     right: true,

@@ -104,7 +104,8 @@ struct Desk {
 impl Desk {
     fn new(display: &str) -> Desk {
         let session = Session::with(&[display], |options: &mut Options| {
-            options.backdrop = [GROUND[0], GROUND[1], GROUND[2]].map(|part| f32::from(part) / 255.0);
+            options.backdrop =
+                [GROUND[0], GROUND[1], GROUND[2]].map(|part| f32::from(part) / 255.0);
         });
         let painted = Arc::new(AtomicU64::new(0));
         let count = painted.clone();
@@ -187,8 +188,11 @@ fn as_designed(scale: u32, titles: &[&str], fixed: bool) -> (Desk, App) {
 /// How far a picture of ours is from the one of the design, which a browser has made: the number of pixels that differ by more
 /// than a little, outside of the letters. Browsers smooth letters in another way.
 fn compare(name: &str, scale: u32, ours: &Picture, letters: &[(i32, i32, i32, i32)]) -> usize {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/design/{name}@{scale}.png"));
-    let design = image::open(&path).expect("the picture of the design").into_rgba8();
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/design/{name}@{scale}.png"));
+    let design = image::open(&path)
+        .expect("the picture of the design")
+        .into_rgba8();
     assert_eq!((ours.width, ours.height), design.dimensions(), "{name}");
     let mut wrong = 0;
     let mut shown = image::RgbaImage::new(ours.width, ours.height * 3);
@@ -278,7 +282,9 @@ fn a_window_looks_like_the_design() {
 #[test]
 fn a_stack_looks_like_the_design() {
     let titles = ["Renders", "Projects", "notes.txt"];
-    looks_like("stack", &titles, false, |desk| desk.activate(Some("Projects")));
+    looks_like("stack", &titles, false, |desk| {
+        desk.activate(Some("Projects"))
+    });
     looks_like("stack-idle", &titles, false, |desk| {
         desk.activate(Some("Projects"));
         desk.activate(None);
@@ -337,8 +343,14 @@ fn the_stripes_of_a_preview_go_around_the_window_without_a_break() {
                 }
             }
         }
-        assert!(colors.contains(&Some([0x8f, 0x2f, 0x6b, 255])), "{colors:?}");
-        assert!(colors.contains(&Some([0x7c, 0x24, 0x59, 255])), "{colors:?}");
+        assert!(
+            colors.contains(&Some([0x8f, 0x2f, 0x6b, 255])),
+            "{colors:?}"
+        );
+        assert!(
+            colors.contains(&Some([0x7c, 0x24, 0x59, 255])),
+            "{colors:?}"
+        );
     }
 }
 
@@ -362,7 +374,8 @@ fn moving_a_window_paints_nothing_and_resizing_it_neither() {
     let before = desk.painted();
     desk.session.inputs([motion(x, y), press(LEFT)]);
     for step in 1..10 {
-        desk.session.input(motion(x + 7.0 * f64::from(step), y + 5.0 * f64::from(step)));
+        desk.session
+            .input(motion(x + 7.0 * f64::from(step), y + 5.0 * f64::from(step)));
         app.roundtrip();
         desk.session.rest();
     }
@@ -425,11 +438,18 @@ fn the_frame_meets_the_content_at_every_scale() {
             // From the ground through frame and content to the ground again: nothing of the ground in between.
             let y = (130.0 * factor) as u32;
             let row: Vec<bool> = (0..picture.width)
-                .map(|x| picture.pixel(x, y).is_some_and(|pixel| pixel[0] >= 0x80 || pixel[0] < 0x56))
+                .map(|x| {
+                    picture
+                        .pixel(x, y)
+                        .is_some_and(|pixel| pixel[0] >= 0x80 || pixel[0] < 0x56)
+                })
                 .collect();
             let first = row.iter().position(|inside| *inside).expect("a window");
             let last = row.iter().rposition(|inside| *inside).expect("a window");
-            assert!(row[first..=last].iter().all(|inside| *inside), "{scale}, {x}");
+            assert!(
+                row[first..=last].iter().all(|inside| *inside),
+                "{scale}, {x}"
+            );
         }
     }
 }
@@ -447,7 +467,11 @@ fn buttons_work_when_they_are_let_go() {
     session.rest();
     assert!(desk.painted() > painted, "it shows that it is held down");
     session.inputs([motion(x - 40.0, y), release(LEFT)]);
-    assert_eq!(session.place("One"), before, "not if the pointer has left it");
+    assert_eq!(
+        session.place("One"),
+        before,
+        "not if the pointer has left it"
+    );
     session.click(x, y);
     app.roundtrip();
     assert_ne!(session.place("One"), before, "zoomed");
@@ -457,7 +481,9 @@ fn buttons_work_when_they_are_let_go() {
     assert_eq!(session.place("One"), before, "and back");
     let (x, y) = desk.middle("One", ".close", "");
     session.click(x, y);
-    app.until("it is asked to close", |app| app.saw(&Seen::CloseWindow("One".into())));
+    app.until("it is asked to close", |app| {
+        app.saw(&Seen::CloseWindow("One".into()))
+    });
 }
 
 #[test]
@@ -470,7 +496,9 @@ fn a_button_of_a_window_behind_leaves_it_there() {
     desk.session.put("Two", 400, 60);
     let (x, y) = desk.middle("One", ".close", "");
     desk.session.click(x, y);
-    app.until("it is asked to close", |app| app.saw(&Seen::CloseWindow("One".into())));
+    app.until("it is asked to close", |app| {
+        app.saw(&Seen::CloseWindow("One".into()))
+    });
     let two = desk.session.window("Two");
     let active = desk.session.call(|state| state.windows.wm.active());
     assert_eq!(active, Some(two));
@@ -515,7 +543,11 @@ fn a_tab_dropped_on_another_stacks_and_dragged_off_it_separates() {
     let picture = session.picture("HEADLESS-1");
     keep(&picture, "dropping");
     let ring = picture.pixel((place.0 - 6) as u32, (place.1 - 12) as u32);
-    assert_eq!(ring, Some([0x2f, 0x5c, 0x8f, 255]), "the ring around the tab");
+    assert_eq!(
+        ring,
+        Some([0x2f, 0x5c, 0x8f, 255]),
+        "the ring around the tab"
+    );
     session.input(release(LEFT));
     assert_eq!(stack_of(session, one), stack_of(session, two));
     let names: Vec<(String, bool)> = desk
@@ -524,12 +556,23 @@ fn a_tab_dropped_on_another_stacks_and_dragged_off_it_separates() {
         .filter(|node| node.role == "tab")
         .map(|node| (node.id, node.selected))
         .collect();
-    assert!(names.contains(&("window.One.tab".into(), false)), "{names:?}");
-    assert!(names.contains(&("window.Two.tab".into(), true)), "{names:?}");
+    assert!(
+        names.contains(&("window.One.tab".into(), false)),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&("window.Two.tab".into(), true)),
+        "{names:?}"
+    );
 
     // The tab in front takes the whole stack along.
     let (x, y) = desk.middle("One", ".tab", "Two");
-    session.inputs([motion(x, y), press(LEFT), motion(x + 30.0, y + 40.0), release(LEFT)]);
+    session.inputs([
+        motion(x, y),
+        press(LEFT),
+        motion(x + 30.0, y + 40.0),
+        release(LEFT),
+    ]);
     assert_eq!(stack_of(session, one), stack_of(session, two));
     assert_eq!(session.place("One").1, place.1 + 40);
 
@@ -545,7 +588,11 @@ fn a_tab_dropped_on_another_stacks_and_dragged_off_it_separates() {
 #[test]
 fn a_dialog_can_only_be_closed_and_moved() {
     let (desk, _app) = as_designed(1, &["One"], true);
-    let names: Vec<String> = desk.controls("One").into_iter().map(|node| node.id).collect();
+    let names: Vec<String> = desk
+        .controls("One")
+        .into_iter()
+        .map(|node| node.id)
+        .collect();
     assert_eq!(names, ["window.One.tab", "window.One.close"]);
     let (_, _, width, height) = desk.session.place("One");
     let corner = (45.0 + 349.0, 55.0 + 189.0);
@@ -556,4 +603,69 @@ fn a_dialog_can_only_be_closed_and_moved() {
         release(LEFT),
     ]);
     assert_eq!(desk.session.place("One"), (45, 55, width, height));
+}
+
+/// Somebody who works on the design sees a change at once.
+#[test]
+fn a_changed_look_shows_after_reading_it_again() {
+    let desk = Desk::new("440x300");
+    let folder = desk.session.folder().join("look");
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/look/assets");
+    for part in ["", "fonts", "icons", "icons/16", "glyphs"] {
+        std::fs::create_dir_all(folder.join(part)).expect("a folder");
+        for file in std::fs::read_dir(assets.join(part)).expect("the look") {
+            let file = file.expect("a file").path();
+            if let Some(name) = file.file_name().filter(|_| file.is_file()) {
+                std::fs::copy(&file, folder.join(part).join(name)).expect("a copy");
+            }
+        }
+    }
+    let place = LookPlace::folder(&folder);
+    desk.session.call(move |state| {
+        let tabs = Tabs::new(&place).expect("the fonts are there");
+        state.set_decor(Box::new(tabs));
+    });
+    let mut app = desk.session.app();
+    app.window("One", (300, 150), WHITE);
+    desk.session.put("One", 45, 55);
+    let tab = |desk: &Desk| desk.session.picture("HEADLESS-1").pixel(75, 48);
+    assert_eq!(tab(&desk), Some([0xff, 0xca, 0x1c, 255]));
+
+    let file = folder.join("look.toml");
+    let look = std::fs::read_to_string(&file).expect("the look");
+    let look = look.replace("tab = \"#ffca1c\"", "tab = \"#20ca1c\"");
+    let look = look.replace("height = 21 ", "height = 29 ");
+    std::fs::write(&file, look).expect("the look");
+    desk.session.call(|state| state.reload_decor());
+    assert_eq!(tab(&desk), Some([0x20, 0xca, 0x1c, 255]));
+    let height = desk.controls("One")[0].bounds.height;
+    assert_eq!(height, 29.0);
+    std::fs::write(&file, "nonsense").expect("the look");
+    desk.session.call(|state| state.reload_decor());
+    assert_eq!(
+        tab(&desk),
+        Some([0x20, 0xca, 0x1c, 255]),
+        "a broken file changes nothing"
+    );
+}
+
+#[test]
+fn nobody_can_make_a_window_smaller_than_the_design_allows_and_small_ones_stay_small() {
+    let desk = Desk::new("800x600");
+    let session = &desk.session;
+    let mut app = session.app();
+    app.window("One", (300, 200), WHITE);
+    app.window("Tiny", (90, 40), WHITE);
+    session.put("One", 40, 60);
+    session.put("Tiny", 450, 60);
+    app.roundtrip();
+    let (_, _, width, height) = session.place("Tiny");
+    assert_eq!((width, height), (90, 40));
+    let (x, y) = desk.middle("One", ".resize", "");
+    session.inputs([motion(x, y), press(LEFT), motion(x - 60.0, y - 40.0)]);
+    app.roundtrip();
+    session.inputs([motion(x - 250.0, y - 180.0), release(LEFT)]);
+    app.roundtrip();
+    let (_, _, width, height) = session.place("One");
+    assert_eq!((width, height), (210, 110), "220 x 120 with the frame");
 }

@@ -249,6 +249,9 @@ pub trait Decor {
 
     /// A stack is gone, and with it what was painted for it.
     fn forget(&mut self, stack: StackId);
+
+    /// The files with colors and sizes have changed. Everything is laid out and painted again after this.
+    fn reload(&mut self) {}
 }
 
 /// No tab and no frame. In place until something else is, and in tests that aren't about tabs.

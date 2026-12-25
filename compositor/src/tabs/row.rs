@@ -189,12 +189,13 @@ impl Place {
     pub fn knob_at(&self, x: f32, y: f32, look: &Look) -> Option<Knob> {
         let beside = look.size.tab.gap / 2.0;
         [Knob::Close, Knob::Zoom].into_iter().find(|knob| {
-            self.knob(*knob, look).is_some_and(|(left, top, width, height)| {
-                x >= left - beside
-                    && x < left + width + beside
-                    && y >= top - beside
-                    && y < top + height + beside
-            })
+            self.knob(*knob, look)
+                .is_some_and(|(left, top, width, height)| {
+                    x >= left - beside
+                        && x < left + width + beside
+                        && y >= top - beside
+                        && y < top + height + beside
+                })
         })
     }
 }
@@ -213,7 +214,14 @@ mod tests {
                 title: *title,
             })
             .collect();
-        places(&wishes, WindowId(front), true, width, FRAME, Look::built_in())
+        places(
+            &wishes,
+            WindowId(front),
+            true,
+            width,
+            FRAME,
+            Look::built_in(),
+        )
     }
 
     #[test]
@@ -248,7 +256,10 @@ mod tests {
         for width in [40, 90, 150, 210, 300, 500] {
             for front in 1..=5 {
                 let row = row(&[60, 200, 20, 90, 230], front, width);
-                assert!(row.iter().any(|place| place.window.0 == front && place.front));
+                assert!(
+                    row.iter()
+                        .any(|place| place.window.0 == front && place.front)
+                );
                 let last = row.last().unwrap().area;
                 assert!(
                     last.right() <= width + 5 || row.len() == 1,

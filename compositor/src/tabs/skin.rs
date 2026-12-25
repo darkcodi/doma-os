@@ -8,10 +8,7 @@ use std::collections::HashMap;
 
 use doma_look::{Look, Part, Pattern, State, Surface};
 use doma_toolkit::{Op, Point as Dot, Rect, Size, px, surface};
-use smithay::{
-    backend::renderer::element::memory::MemoryRenderBuffer,
-    utils::Point,
-};
+use smithay::{backend::renderer::element::memory::MemoryRenderBuffer, utils::Point};
 
 use super::pen::Pen;
 use crate::{decor::Paint, wm::Insets};
@@ -101,7 +98,9 @@ impl Skin {
         let bend = (shadow.left.max(shadow.top)).max(shadow.right.max(shadow.bottom)) + 1;
         let period = match frame.pattern {
             Pattern::None => 1,
-            pattern => pattern.tile(scale).map_or(1, |tile| tile.width.max(1) as i32),
+            pattern => pattern
+                .tile(scale)
+                .map_or(1, |tile| tile.width.max(1) as i32),
         };
         let long = (LONG / period).max(1) * period;
         // A little more than a piece: the pattern may start later, and rounding can make a window a pixel longer.
@@ -159,11 +158,17 @@ impl Skin {
         pen: &mut Pen,
         paints: &mut Vec<Paint>,
     ) {
-        let (width, height) = (px(size.width as f32, self.scale), px(size.height as f32, self.scale));
+        let (width, height) = (
+            px(size.width as f32, self.scale),
+            px(size.height as f32, self.scale),
+        );
         let (right, below) = (Point::new(size.width, 0), Point::new(0, size.height));
         let whole = self.whole;
         // The corners of a small window share its edges.
-        let (bend_x, bend_y) = (self.bend.min((width + 1) / 2), self.bend.min((height + 1) / 2));
+        let (bend_x, bend_y) = (
+            self.bend.min((width + 1) / 2),
+            self.bend.min((height + 1) / 2),
+        );
         for x in [Side::Start, Side::End] {
             for y in [Side::Start, Side::End] {
                 let mut at = Point::default();
@@ -194,34 +199,42 @@ impl Skin {
         }
         let corner = Point::default();
         let flat = |before, after| Insets::new(before, whole.top, after, 0);
-        self.pieces(width, bend_x, |piece| paints.push(Paint::Edge {
-            from: corner,
-            to: if piece.last { right } else { corner },
-            beyond: flat(piece.before, piece.after),
-            picture: self.top.clone(),
-            skip: Point::default(),
-        }));
-        self.pieces(width, bend_x, |piece| paints.push(Paint::Edge {
-            from: below,
-            to: if piece.last { below + right } else { below },
-            beyond: Insets::new(piece.before, 0, piece.after, whole.bottom),
-            picture: self.bottom.clone(),
-            skip: Point::new(height % self.period, 0),
-        }));
-        self.pieces(height, bend_y, |piece| paints.push(Paint::Edge {
-            from: corner,
-            to: if piece.last { below } else { corner },
-            beyond: Insets::new(whole.left, piece.before, 0, piece.after),
-            picture: self.left.clone(),
-            skip: Point::default(),
-        }));
-        self.pieces(height, bend_y, |piece| paints.push(Paint::Edge {
-            from: right,
-            to: if piece.last { right + below } else { right },
-            beyond: Insets::new(0, piece.before, whole.right, piece.after),
-            picture: self.right.clone(),
-            skip: Point::new(0, width % self.period),
-        }));
+        self.pieces(width, bend_x, |piece| {
+            paints.push(Paint::Edge {
+                from: corner,
+                to: if piece.last { right } else { corner },
+                beyond: flat(piece.before, piece.after),
+                picture: self.top.clone(),
+                skip: Point::default(),
+            })
+        });
+        self.pieces(width, bend_x, |piece| {
+            paints.push(Paint::Edge {
+                from: below,
+                to: if piece.last { below + right } else { below },
+                beyond: Insets::new(piece.before, 0, piece.after, whole.bottom),
+                picture: self.bottom.clone(),
+                skip: Point::new(height % self.period, 0),
+            })
+        });
+        self.pieces(height, bend_y, |piece| {
+            paints.push(Paint::Edge {
+                from: corner,
+                to: if piece.last { below } else { corner },
+                beyond: Insets::new(whole.left, piece.before, 0, piece.after),
+                picture: self.left.clone(),
+                skip: Point::default(),
+            })
+        });
+        self.pieces(height, bend_y, |piece| {
+            paints.push(Paint::Edge {
+                from: right,
+                to: if piece.last { right + below } else { right },
+                beyond: Insets::new(0, piece.before, whole.right, piece.after),
+                picture: self.right.clone(),
+                skip: Point::new(0, width % self.period),
+            })
+        });
     }
 
     /// Divides an edge between its corners. The last piece keeps to the far corner, however the length was rounded.

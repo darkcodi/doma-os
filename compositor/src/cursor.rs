@@ -231,12 +231,14 @@ fn outline(icon: CursorIcon) -> (Vec<Corner>, Corner) {
         (shape.iter().map(turn).collect(), MIDDLE)
     };
     match icon {
-        CursorIcon::EwResize | CursorIcon::EResize | CursorIcon::WResize | CursorIcon::ColResize => {
-            turned(BOTH_WAYS, 0.0)
-        }
-        CursorIcon::NsResize | CursorIcon::NResize | CursorIcon::SResize | CursorIcon::RowResize => {
-            turned(BOTH_WAYS, 90.0)
-        }
+        CursorIcon::EwResize
+        | CursorIcon::EResize
+        | CursorIcon::WResize
+        | CursorIcon::ColResize => turned(BOTH_WAYS, 0.0),
+        CursorIcon::NsResize
+        | CursorIcon::NResize
+        | CursorIcon::SResize
+        | CursorIcon::RowResize => turned(BOTH_WAYS, 90.0),
         CursorIcon::NwseResize | CursorIcon::NwResize | CursorIcon::SeResize => {
             turned(BOTH_WAYS, 45.0)
         }

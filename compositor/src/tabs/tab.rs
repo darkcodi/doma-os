@@ -58,7 +58,14 @@ impl Shape {
     }
 
     /// `size` is the tab itself in pixels.
-    pub fn draw(&self, place: &Place, size: Size, look: &Look, scale: f32, pen: &mut Pen) -> Vec<Op> {
+    pub fn draw(
+        &self,
+        place: &Place,
+        size: Size,
+        look: &Look,
+        scale: f32,
+        pen: &mut Pen,
+    ) -> Vec<Op> {
         let margin = self.margin(look, scale);
         let tab = Rect::from_size(size).translate(margin, margin);
         let ground = self.surface(look);
@@ -81,7 +88,11 @@ impl Shape {
         let text = pen.text(&spec, look, scale);
         let style = look.text(Type::Tab);
         // The line of the text, and in it the letters, stand where a browser puts them.
-        let first = text.parley().lines().next().and_then(|line| line.runs().next());
+        let first = text
+            .parley()
+            .lines()
+            .next()
+            .and_then(|line| line.runs().next());
         let stands = first.map(|run| {
             let (metrics, size) = (run.font_metrics(), style.size * scale);
             style.baseline(metrics.ascent / size, metrics.descent / size, scale) as i32
@@ -128,7 +139,11 @@ impl Shape {
             ops.push(Op::Picture {
                 picture,
                 rect: Rect::from_size(size).translate(corner.x, corner.y),
-                opacity: if self.front { 1.0 } else { look.size.tab.box_behind },
+                opacity: if self.front {
+                    1.0
+                } else {
+                    look.size.tab.box_behind
+                },
             });
         }
         ops
@@ -146,7 +161,10 @@ fn zoom(look_of_box: &Surface, size: Size, look: &Look, scale: f32) -> Vec<Op> {
     let mut plain = look_of_box.clone();
     plain.inner = Sides::all(Color::TRANSPARENT);
     let sized = |[width, height]: [f32; 2]| Size::new(px(width, scale), px(height, scale));
-    let (back, front) = (sized(look.size.tab.zoom_back), sized(look.size.tab.zoom_front));
+    let (back, front) = (
+        sized(look.size.tab.zoom_back),
+        sized(look.size.tab.zoom_front),
+    );
     let at_the_end = Point::new(size.width - back.width, size.height - back.height);
     let mut ops = Vec::new();
     let behind = Rect::from_size(back).translate(at_the_end.x, at_the_end.y);

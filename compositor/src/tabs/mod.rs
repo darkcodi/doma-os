@@ -56,6 +56,7 @@ const SCALES: usize = 4;
 
 /// Doma's tabs and frames.
 pub struct Tabs {
+    place: LookPlace,
     look: Arc<Look>,
     pen: Pen,
     stacks: HashMap<StackId, Kept>,
@@ -102,6 +103,7 @@ impl Tabs {
         }
         Ok(Tabs {
             pen: Pen::new(place, &look)?,
+            place: place.clone(),
             look,
             stacks: HashMap::new(),
             skins: HashMap::new(),
@@ -160,7 +162,11 @@ impl Tabs {
     }
 
     fn shape(&self, dress: &Dress, place: &Place) -> Shape {
-        let tab = dress.stack.tabs.iter().find(|tab| tab.window == place.window);
+        let tab = dress
+            .stack
+            .tabs
+            .iter()
+            .find(|tab| tab.window == place.window);
         let hot = self.over.filter(|(window, _)| *window == place.window);
         Shape {
             title: tab.map(|tab| tab.title.clone()).unwrap_or_default(),
@@ -178,7 +184,13 @@ impl Tabs {
         }
     }
 
-    fn paint_tab(&mut self, dress: &Dress, place: &Place, scale: f32, border: Insets) -> Option<Paint> {
+    fn paint_tab(
+        &mut self,
+        dress: &Dress,
+        place: &Place,
+        scale: f32,
+        border: Insets,
+    ) -> Option<Paint> {
         let look = self.look.clone();
         let shape = self.shape(dress, place);
         // The left edge of the frame is so many pixels to the left of the content.
@@ -199,7 +211,8 @@ impl Tabs {
             _ => {
                 let margin = shape.margin(&look, scale);
                 let ops = shape.draw(place, size, &look, scale, &mut self.pen);
-                let whole = doma_toolkit::Size::new(size.width + 2 * margin, size.height + 2 * margin);
+                let whole =
+                    doma_toolkit::Size::new(size.width + 2 * margin, size.height + 2 * margin);
                 let picture = self.pen.paint(whole, ops);
                 if let Some(at) = at {
                     known.remove(at);
@@ -254,6 +267,15 @@ impl Decor for Tabs {
         let row = self.arrange(dress);
         let mut frame = self.frame(self.insets(dress), dress.stack.resizable);
         frame.tabs = row.iter().map(|place| (place.window, place.area)).collect();
+        // Nobody can make a window smaller than this. One that is smaller by itself stays as it is.
+        let window = &self.look.size.window;
+        let least = |size: f32, before: i32, after: i32| size.round() as i32 - before - after;
+        let border = frame.border;
+        frame.smallest = Size::new(
+            least(window.min_width, border.left, border.right),
+            least(window.min_height, border.top, border.bottom),
+        )
+        .min(dress.stack.size);
         let kept = self.stacks.entry(dress.stack.id).or_insert_with(|| Kept {
             row: Vec::new(),
             ground: Fill::new(Rectangle::default(), [0.0; 4]),
@@ -261,7 +283,13 @@ impl Decor for Tabs {
         });
         kept.tabs
             .retain(|window, _| row.iter().any(|place| place.window == *window));
-        kept.row = row;
+        let before = std::mem::replace(&mut kept.row, row);
+        let gone = before
+            .iter()
+            .map(|place| place.window)
+            .filter(|window| frame.tab(*window).is_none())
+            .collect();
+        self.let_go(gone);
         frame
     }
 
@@ -379,7 +407,9 @@ impl Decor for Tabs {
         };
         let named = |window: WindowId, what: &str| {
             let at = dress.stack.tabs.iter().position(|tab| tab.window == window);
-            let app = at.and_then(|at| dress.apps.get(at)).filter(|app| !app.is_empty());
+            let app = at
+                .and_then(|at| dress.apps.get(at))
+                .filter(|app| !app.is_empty());
             match app {
                 Some(app) => format!("window.{app}.{what}"),
                 None => format!("window.{what}"),
@@ -389,7 +419,11 @@ impl Decor for Tabs {
         let mut controls = Vec::new();
         for place in &kept.row {
             let (x, y) = (f64::from(place.area.x), f64::from(place.area.y));
-            let title = dress.stack.tabs.iter().find(|tab| tab.window == place.window);
+            let title = dress
+                .stack
+                .tabs
+                .iter()
+                .find(|tab| tab.window == place.window);
             controls.push(Node {
                 id: named(place.window, "tab"),
                 role: "tab".into(),
@@ -407,7 +441,10 @@ impl Decor for Tabs {
                 actions: click(),
                 ..Node::default()
             });
-            for (knob, id, name) in [(Knob::Close, "close", "Close"), (Knob::Zoom, "zoom", "Zoom")] {
+            for (knob, id, name) in [
+                (Knob::Close, "close", "Close"),
+                (Knob::Zoom, "zoom", "Zoom"),
+            ] {
                 let Some((left, top, width, height)) = place.knob(knob, &self.look) else {
                     continue;
                 };
@@ -431,9 +468,8 @@ impl Decor for Tabs {
             let border = self.insets(dress);
             let side = f64::from(window.grip);
             // The line around the frame isn't part of it.
-            let end = |size: i32, border: i32| {
-                f64::from(size + border) - f64::from(window.border) - side
-            };
+            let end =
+                |size: i32, border: i32| f64::from(size + border) - f64::from(window.border) - side;
             controls.push(Node {
                 id: named(dress.stack.front, "resize"),
                 role: "splitter".into(),
@@ -451,7 +487,28 @@ impl Decor for Tabs {
     }
 
     fn forget(&mut self, stack: StackId) {
-        self.stacks.remove(&stack);
+        if let Some(kept) = self.stacks.remove(&stack) {
+            self.let_go(kept.row.iter().map(|place| place.window).collect());
+        }
+    }
+
+    fn reload(&mut self) {
+        let fresh = self.place.read().map_err(|problem| problem.to_string());
+        let fresh = fresh.and_then(|look| match Pen::new(&self.place, &look) {
+            Ok(pen) => Ok((look, pen)),
+            Err(problem) => Err(problem.to_string()),
+        });
+        match fresh {
+            Ok((look, pen)) => {
+                let painted = self.pen.painted;
+                (self.look, self.pen) = (Arc::new(look), pen);
+                self.pen.painted = painted;
+                self.stacks.clear();
+                self.skins.clear();
+                self.grips.clear();
+            }
+            Err(problem) => tracing::warn!("Tabs stay as they are. {problem}"),
+        }
     }
 }
 
@@ -472,11 +529,15 @@ impl Tabs {
             tabs: Vec::new(),
             margin: whole(window.side_outside - window.border),
             corner: grip,
-            smallest: Size::new(
-                whole(window.min_width) - border.left - border.right,
-                whole(window.min_height) - border.top - border.bottom,
-            ),
             grip: grip - border.right,
+            ..Frame::default()
+        }
+    }
+
+    /// These tabs are gone, perhaps with the pointer on one of their buttons. Nobody will say that it has left.
+    fn let_go(&mut self, windows: Vec<WindowId>) {
+        for button in [&mut self.over, &mut self.held] {
+            button.take_if(|(window, _)| windows.contains(window));
         }
     }
 

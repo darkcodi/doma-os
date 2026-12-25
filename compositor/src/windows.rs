@@ -186,6 +186,7 @@ impl State {
     }
 
     fn forget_window(&mut self, id: WindowId) {
+        crate::desktop::window_closes(self, id);
         self.windows.styles.remove(&id);
         self.windows.labels.remove(&id);
         self.windows.wm.close(id);
@@ -504,8 +505,18 @@ impl State {
 
     /// Puts another module in charge of tabs and frames.
     pub fn set_decor(&mut self, decor: Box<dyn Decor>) {
-        let (frame, tab) = decor.usual();
         self.decor = decor;
+        self.dress_all();
+    }
+
+    /// Reads colors, fonts and sizes again.
+    pub fn reload_decor(&mut self) {
+        self.decor.reload();
+        self.dress_all();
+    }
+
+    fn dress_all(&mut self) {
+        let (frame, tab) = self.decor.usual();
         self.windows.wm.set_usual_frame(frame, tab);
         let stacks: Vec<StackId> = self.windows.wm.windows().map(|info| info.stack).collect();
         for stack in stacks {
