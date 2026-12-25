@@ -1,6 +1,7 @@
 # The start of every test about kept folders. It calls the folder helper the way Doma's own programs do, over the bus and
 # as amber, and after each start it looks into the previous roots: nothing that an earlier boot had may be missing.
 import base64
+import hashlib
 import json
 import os
 import re
@@ -67,8 +68,25 @@ def fill(path: str, label: str) -> None:
 
 
 def look(*folders: str) -> list[Look | None]:
-    found = json.loads(machine.succeed("look-at " + shlex.join(folders)))
+    # One at a time, because the line to the machine loses something of very long answers now and then.
+    return [json.loads(machine.succeed("look-at " + shlex.quote(folder)))[folder] for folder in folders]
+
+
+def look_shortly(*folders: str) -> list[str | None]:
+    """A checksum for each folder, the same as `short` makes."""
+    if not folders:
+        return []
+    found = json.loads(machine.succeed("look-at --short " + shlex.join(folders)))
     return [found[folder] for folder in folders]
+
+
+def short(found: Look) -> str:
+    """One checksum for everything but the times of folders."""
+    entries = {
+        name: {key: value for key, value in entry.items() if key != "changed" or not entry["mode"].startswith("d")}
+        for name, entry in found.items()
+    }
+    return hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
 
 
 def differences(before: Look, after: Look | None, folder_times: bool = True) -> list[str]:

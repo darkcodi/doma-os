@@ -1,6 +1,8 @@
-"""look-at FOLDER...: prints everything about the files in these folders as JSON, to compare it with another time or place.
+"""look-at [--short] FOLDER...: prints everything about the files in these folders as JSON, to compare it with another time
+or place.
 
-For each folder: a path below it, and what is there. `null` for a folder that doesn't exist.
+For each folder: a path below it, and what is there. `null` for a folder that doesn't exist. With `--short`, one checksum of
+all that, without the times of folders: a folder that was put together again has the time at which that happened.
 """
 
 import hashlib
@@ -44,4 +46,17 @@ def look(top: str) -> dict[str, dict[str, object]] | None:
     return found
 
 
-json.dump({folder: look(folder) for folder in sys.argv[1:]}, sys.stdout)
+def short(found: dict[str, dict[str, object]] | None) -> str | None:
+    if found is None:
+        return None
+    for entry in found.values():
+        if str(entry["mode"]).startswith("d"):
+            del entry["changed"]
+    return hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()
+
+
+folders = sys.argv[1:]
+if folders[0] == "--short":
+    json.dump({folder: short(look(folder)) for folder in folders[1:]}, sys.stdout)
+else:
+    json.dump({folder: look(folder) for folder in folders}, sys.stdout)
