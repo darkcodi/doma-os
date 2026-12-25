@@ -18,11 +18,16 @@ pub struct App {
     pub size: Option<u64>,
     pub maker: Option<String>,
     pub website: Option<String>,
+    /// The name of its icon, if it isn't called like the app.
+    pub icon: Option<String>,
+    /// Its icon as a file.
+    pub icon_file: Option<PathBuf>,
     /// Its license limits what you may do with it.
     pub unfree: bool,
+    /// It has security holes that everybody knows and nobody has fixed.
+    pub insecure: bool,
     /// It has a window of its own. `None` if nobody knows.
     pub has_window: Option<bool>,
-    pub picture: Option<PathBuf>,
 }
 
 impl App {
@@ -48,4 +53,49 @@ pub trait Shelf: Send + Sync {
     fn well_known(&self) -> Vec<u32>;
     /// What fits these words, the best first and well-known apps before others that fit as well.
     fn search(&self, words: &str) -> Vec<u32>;
+}
+
+impl From<doma_updates::App> for App {
+    fn from(app: doma_updates::App) -> App {
+        App {
+            name: app.name,
+            title: app.title,
+            summary: app.summary,
+            about: app.about,
+            version: app.version,
+            // nixpkgs doesn't say.
+            size: None,
+            maker: app.maker,
+            website: app.homepage,
+            icon: app.icon,
+            icon_file: app.picture,
+            unfree: app.unfree,
+            insecure: app.insecure,
+            has_window: app.has_window,
+        }
+    }
+}
+
+impl Shelf for doma_updates::Catalog {
+    fn count(&self) -> usize {
+        doma_updates::Catalog::count(self) as usize
+    }
+
+    fn app(&self, place: u32) -> App {
+        doma_updates::Catalog::app(self, place)
+            .map(App::from)
+            .unwrap_or_default()
+    }
+
+    fn place(&self, name: &str) -> Option<u32> {
+        doma_updates::Catalog::place(self, name)
+    }
+
+    fn well_known(&self) -> Vec<u32> {
+        doma_updates::Catalog::well_known(self).collect()
+    }
+
+    fn search(&self, words: &str) -> Vec<u32> {
+        doma_updates::Catalog::search(self, words)
+    }
 }

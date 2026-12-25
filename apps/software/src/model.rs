@@ -672,6 +672,12 @@ impl Model {
         if app.maker.is_none() {
             fact("Website", app.website.clone());
         }
+        if app.insecure {
+            fact(
+                "Caution",
+                Some("It has known security holes that nobody has fixed".into()),
+            );
+        }
         if app.unfree {
             fact(
                 "License",
@@ -829,6 +835,12 @@ impl Model {
             Dialog::Install { app, ticks } => {
                 let app = self.app(app);
                 let mut more = Vec::new();
+                if app.insecure {
+                    more.push(format!(
+                        "{} has known security holes that nobody has fixed.",
+                        app.title
+                    ));
+                }
                 if app.unfree {
                     more.push(format!(
                         "{} is unfree software. Its license limits what you may do with it.",

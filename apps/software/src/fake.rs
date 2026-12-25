@@ -139,6 +139,8 @@ impl FakeShelf {
                 "Valve",
             ),
         ];
+        apps[8].icon = Some("obs".into());
+        apps[9].icon = Some("signal".into());
         apps[10].unfree = true;
         let well_known = apps.len() as u32;
         for (name, summary) in [

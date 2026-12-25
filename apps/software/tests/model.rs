@@ -301,6 +301,25 @@ fn unfree_software_is_named_as_such() {
     );
 }
 
+#[test]
+fn holes_that_nobody_has_fixed_are_named_before_installing() {
+    let mut world = World::new(FakeDoma::new());
+    world.shelf.apps[2].insecure = true;
+    world.app.shelf(Ok(Arc::new(world.shelf.clone())));
+    world.select("gimp");
+    let facts = world.app.detail().expect("gimp").facts;
+    assert!(
+        facts.iter().any(|(name, _)| *name == "Caution"),
+        "{facts:?}"
+    );
+    world.app.install();
+    let more = world.app.dialog().expect("the question").more;
+    assert_eq!(
+        more,
+        ["GIMP has known security holes that nobody has fixed."]
+    );
+}
+
 // Installing.
 
 #[test]
