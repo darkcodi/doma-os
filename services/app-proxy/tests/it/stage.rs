@@ -41,6 +41,7 @@ pub struct Stage {
     pub process: Child,
     /// Belongs to the session manager, so it stays while compositors come and go.
     compositors: UnixListener,
+    files_at_rest: usize,
 }
 
 impl Drop for Stage {
@@ -69,10 +70,31 @@ impl Stage {
             .spawn()
             .expect("the proxy starts");
         assert!(process.try_wait().expect("a process").is_none());
-        Stage {
+        let mut stage = Stage {
             folder,
             process,
             compositors,
+            files_at_rest: 0,
+        };
+        // Once one app has come and gone, the proxy has open what it always has. Its own end of this connection is the
+        // last thing it closes.
+        drop(stage.app());
+        stage.accept().end();
+        stage.files_at_rest = open_files(&stage.process);
+        stage
+    }
+
+    /// Everything that apps and compositors have brought along is closed again.
+    #[track_caller]
+    pub fn is_at_rest(&self) {
+        let deadline = Instant::now() + PATIENCE;
+        while open_files(&self.process) != self.files_at_rest {
+            assert!(
+                Instant::now() < deadline,
+                "{} files are open",
+                open_files(&self.process)
+            );
+            std::thread::yield_now();
         }
     }
 
@@ -270,7 +292,10 @@ impl Side {
                         &[&self.socket],
                         PollFlags::IN,
                         deadline,
-                        &format!("a message after {:#?}", self.log),
+                        &format!(
+                            "a message after {:#?}",
+                            &self.log[self.log.len().saturating_sub(40)..]
+                        ),
                     );
                 }
                 Err(()) => return None,
@@ -487,6 +512,14 @@ impl Side {
 
     // ---- as an app ----
 
+    /// Waits until the proxy has dealt with everything so far, while no compositor is there to answer.
+    pub fn settle_alone(&mut self) {
+        let region = self.make("wl_region");
+        self.say(COMPOSITOR, "create_region", &[A::New(region)]);
+        self.say(region, "destroy", &[]);
+        while self.read().expect("an answer").text != format!("wl_display#1.delete_id({region})") {}
+    }
+
     /// Asks for an answer after everything so far. Returns the number of the callback.
     pub fn sync(&mut self) -> u32 {
         let callback = self.make("wl_callback");
@@ -616,20 +649,10 @@ pub fn content(file: &OwnedFd) -> String {
 }
 
 /// How many files a process has open.
-pub fn open_files(process: &Child) -> usize {
+fn open_files(process: &Child) -> usize {
     std::fs::read_dir(format!("/proc/{}/fd", process.id()))
         .expect("a process")
         .count()
-}
-
-/// Waits until something holds, by looking again and again. For what happens in another process without any message.
-#[track_caller]
-pub fn until(what: &str, holds: impl Fn() -> bool) {
-    let deadline = Instant::now() + PATIENCE;
-    while !holds() {
-        assert!(Instant::now() < deadline, "waited too long for {what}");
-        std::thread::yield_now();
-    }
 }
 
 #[track_caller]

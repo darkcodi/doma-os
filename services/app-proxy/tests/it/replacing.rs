@@ -3,7 +3,6 @@
 use std::os::fd::OwnedFd;
 
 use doma_app_proxy::protocol::OWN_PROTOCOL;
-use doma_app_proxy::wire::FIRST_SERVER_ID;
 
 use crate::stage::*;
 
@@ -1248,7 +1247,6 @@ fn a_hundred_compositors_in_a_row() {
     let stage = Stage::new();
     let (mut app, mut compositor) = stage.pair(GLOBALS);
     let (window, buffer) = window_on_screen(&mut app, &mut compositor);
-    let files = open_files(&stage.process);
     for round_number in 0..100u32 {
         drop(compositor);
         compositor = stage.compositor(if round_number % 2 == 0 {
@@ -1264,6 +1262,6 @@ fn a_hundred_compositors_in_a_row() {
         let (requests, _) = round(&mut app, &mut compositor);
         assert_eq!(requests.len(), 3);
     }
-    until("files to close", || open_files(&stage.process) == files);
-    assert_eq!(FIRST_SERVER_ID, 0xff00_0000);
+    drop((app, compositor));
+    stage.is_at_rest();
 }
