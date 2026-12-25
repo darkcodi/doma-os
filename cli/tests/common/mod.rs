@@ -46,11 +46,16 @@ pub struct Answer {
 impl Computer {
     pub fn empty() -> Computer {
         let computer = Computer {
-            dir: tempfile::tempdir().unwrap(),
+            // Sockets have short paths, and the temporary folder of a test run can be deep.
+            dir: tempfile::Builder::new()
+                .prefix("d")
+                .rand_bytes(5)
+                .tempdir()
+                .unwrap(),
             bus: None,
             more: Vec::new(),
         };
-        for folder in ["home/.config", "run", "home/.local/state/doma"] {
+        for folder in ["home/.config", "r", "home/.local/state/doma"] {
             fs::create_dir_all(computer.path(folder)).unwrap();
         }
         computer.write(
@@ -67,6 +72,33 @@ impl Computer {
         computer.git(&["init", "--quiet", "--initial-branch=main"]);
         computer.git(&["add", "--all"]);
         computer.git(&["commit", "--quiet", "--message", "Start"]);
+        computer
+    }
+
+    /// With a build that virtual screens can use: a compositor that only pretends, and a Files that only waits.
+    pub fn with_screens() -> Computer {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let mut computer = Computer::empty();
+        fs::create_dir(computer.path("build")).unwrap();
+        let fake = Path::new(env!("CARGO_BIN_EXE_doma"))
+            .with_file_name("examples")
+            .join("doma-fake-screen");
+        assert!(
+            fake.exists(),
+            "{} is missing. Run cargo test for the whole package.",
+            fake.display()
+        );
+        // The sandbox shows the folder of the build, and nothing that a link in it leads to.
+        let place = computer.path("build/doma-compositor");
+        if fs::hard_link(&fake, &place).is_err() {
+            fs::copy(&fake, &place).unwrap();
+        }
+        computer.write("build/doma-files", "#!/bin/sh\nexec sleep 1000000\n");
+        let files = computer.path("build/doma-files");
+        fs::set_permissions(&files, fs::Permissions::from_mode(0o755)).unwrap();
+        symlink("nowhere", computer.path("build/doma-gone")).unwrap();
+        let build = computer.path("build").to_str().unwrap().to_owned();
+        computer.more.push(("DOMA_BUILD".into(), build));
         computer
     }
 
@@ -117,7 +149,7 @@ impl Computer {
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.home())
-            .env("XDG_RUNTIME_DIR", self.path("run"))
+            .env("XDG_RUNTIME_DIR", self.path("r"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("LC_ALL", "C.UTF-8")
             .env("DBUS_SESSION_BUS_ADDRESS", self.address())
@@ -163,6 +195,11 @@ impl Computer {
         answer(child.wait_with_output().unwrap())
     }
 
+    /// The same in the folder with Doma's source, as the examples in docs/ mean it.
+    pub fn in_source(&self, line: &str) -> Answer {
+        self.shell(&format!("cd '{}' && {line}", source().display()))
+    }
+
     /// A command line as a person types it. The shell turns `~` into the home folder and does the quotes.
     pub fn shell(&self, line: &str) -> Answer {
         let bin = Path::new(env!("CARGO_BIN_EXE_doma")).parent().unwrap();
@@ -173,6 +210,55 @@ impl Computer {
             .args(["-c", line])
             .stdin(Stdio::null());
         answer(command.output().unwrap())
+    }
+}
+
+pub fn source() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_owned()
+}
+
+/// Every command line with `doma` in an example of this page, in order. A line can go on after a backslash.
+pub fn examples(page: &str) -> Vec<String> {
+    let text = fs::read_to_string(source().join("docs").join(page)).unwrap();
+    let mut lines = Vec::new();
+    let mut example = false;
+    let mut open = String::new();
+    for line in text.lines() {
+        if line.starts_with("```") {
+            example = line == "```sh";
+            continue;
+        }
+        if !example || line.starts_with('#') {
+            continue;
+        }
+        open += line;
+        // `&&` at the end of a line goes on, too.
+        if line.ends_with('\\') || line.ends_with("&&") {
+            open = open.trim_end_matches('\\').to_owned() + " ";
+            continue;
+        }
+        if open.contains("doma ") {
+            lines.push(open.trim().to_owned());
+        }
+        open.clear();
+    }
+    lines
+}
+
+/// A test that fails leaves its screens open. They must not outlive it.
+impl Drop for Computer {
+    fn drop(&mut self) {
+        let Ok(screens) = fs::read_dir(self.path("r/doma-screens")) else {
+            return;
+        };
+        for screen in screens.flatten() {
+            let name = screen.file_name().into_string().unwrap_or_default();
+            let mut command = self.clean(env!("CARGO_BIN_EXE_doma"));
+            let _ = command.args(["screen", "destroy", &name]).output();
+        }
     }
 }
 

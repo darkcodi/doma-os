@@ -8,7 +8,8 @@ use std::io::Write;
 /// What came out of a command that worked.
 #[derive(Debug)]
 pub struct Said {
-    json: Value,
+    /// `None` if everything has been said already.
+    json: Option<Value>,
     text: String,
     /// Not 0 for a check that found something.
     pub exit: u8,
@@ -17,9 +18,26 @@ pub struct Said {
 impl Said {
     pub fn new(json: &impl Serialize, text: impl Into<String>) -> Said {
         Said {
-            json: serde_json::to_value(json).unwrap_or_default(),
+            json: Some(serde_json::to_value(json).unwrap_or_default()),
             text: text.into(),
             exit: 0,
+        }
+    }
+
+    /// Everything has been printed already.
+    pub fn nothing() -> Said {
+        Said {
+            json: None,
+            text: String::new(),
+            exit: 0,
+        }
+    }
+
+    /// The same words, whether somebody asked for JSON or not.
+    pub fn plain(text: &str) -> Said {
+        Said {
+            text: text.into(),
+            ..Said::nothing()
         }
     }
 
@@ -33,8 +51,8 @@ impl Said {
     }
 
     pub fn print(&self, json: bool) {
-        if json {
-            line(&self.json);
+        if json && let Some(value) = &self.json {
+            line(value);
         } else if !self.text.is_empty() {
             let end = if self.text.ends_with('\n') { "" } else { "\n" };
             out(&format!("{}{end}", self.text));

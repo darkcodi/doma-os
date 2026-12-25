@@ -15,6 +15,7 @@ clap.workspace = true
 doma-bus.workspace = true
 doma-history.workspace = true
 doma-profile.workspace = true
+doma-screens.workspace = true
 futures-util = { version = "0.3", default-features = false }
 rustix.workspace = true
 serde.workspace = true
@@ -28,3 +29,8 @@ zbus.workspace = true
 [[bin]]
 name = "doma"
 path = "src/main.rs"
+
+# The screen that these tests run on. It draws boxes and knows a small copy of Files.
+[[example]]
+name = "doma-fake-screen"
+path = "../crates/screens/src/bin/doma-fake-screen.rs"

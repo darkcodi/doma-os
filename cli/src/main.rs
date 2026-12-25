@@ -1,10 +1,12 @@
 //! The doma command (docs/DEVELOPMENT.md, "The commands"). For people, coding agents and CI.
 
+mod builds;
 mod error;
 mod files;
 mod output;
 mod paths;
 mod profile;
+mod screen;
 
 use clap::{Parser, Subcommand};
 use error::{Error, Result};
@@ -30,15 +32,19 @@ enum Command {
     Include(files::Include),
     /// Leave files out of your repository
     Exclude(files::Exclude),
+    /// Open a virtual screen, read it and act on it. Always prints JSON
+    Screen(screen::Args),
 }
 
 fn main() -> ExitCode {
     let line = Line::parse();
-    let json = line.json;
+    // What programs use most prints JSON without being asked to.
+    let json = line.json || matches!(line.command, Command::Screen(_));
     let done = match line.command {
         Command::Profile(args) => profile::run(args),
         Command::Include(args) => files::include(args),
         Command::Exclude(args) => files::exclude(args),
+        Command::Screen(args) => screen::run(args),
     };
     finish(done, json)
 }
