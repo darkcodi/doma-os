@@ -8,6 +8,10 @@
 //! After a sign-in, nobody comes back for the windows of yesterday, so they are only taken over within one session. The process
 //! that started both compositors tells which one it is.
 //!
+//! **When the desktop is replaced, Doma's own apps end first,** so that they can save. By the time this compositor is stopped,
+//! their windows have closed, and they are the very ones that are about to come back. A window therefore counts for a moment
+//! longer if its program has gone, too.
+//!
 //! Both files are written when a window has opened, closed or moved, and not only at the end: a compositor that crashes can't
 //! save. That happens on another thread, because the disk may be slow and the next frame doesn't wait.
 
@@ -18,7 +22,7 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc,
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::de::DeserializeOwned;
@@ -27,11 +31,14 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::{
     state::State,
-    wm::{SavedPlaces, SavedWindows, Wm},
+    wm::{SavedPlaces, SavedStack, SavedWindows, WindowId, Wm},
 };
 
 const PLACES: &str = "places.json";
 const WINDOWS: &str = "windows.json";
+
+/// The session manager gives apps 10 seconds to save and end before it stops the compositor.
+const JUST_NOW: Duration = Duration::from_secs(15);
 
 /// Apps that are still running have connected again long before this. A window that opens later is a new one.
 const EXPECTED: Duration = Duration::from_secs(30);
@@ -42,7 +49,17 @@ pub(super) struct Saved {
     session: String,
     /// Something is different from the files.
     changed: bool,
+    /// Windows that have closed just now.
+    closed: Vec<Closed>,
     writer: Option<Writer>,
+}
+
+#[derive(Debug)]
+struct Closed {
+    pid: Option<u32>,
+    at: Instant,
+    /// How all windows were with this one.
+    before: SavedWindows,
 }
 
 /// Writes files on a thread that sleeps until there is one.
@@ -173,17 +190,89 @@ pub(super) fn start(state: &mut State, folder: Option<PathBuf>) {
     };
 }
 
+/// Adds the windows that were there before and aren't any more, each in its old stack.
+fn put_back(now: &mut SavedWindows, before: SavedWindows) {
+    let has = |stack: &SavedStack, id: u64| stack.windows.iter().any(|window| window.id == id);
+    for (at, old) in before.stacks.into_iter().enumerate() {
+        let is_there = |id: u64| now.stacks.iter().any(|stack| has(stack, id));
+        let lost: Vec<u64> = old
+            .windows
+            .iter()
+            .map(|it| it.id)
+            .filter(|id| !is_there(*id))
+            .collect();
+        if lost.is_empty() {
+            continue;
+        }
+        if before.active.is_some_and(|active| lost.contains(&active)) {
+            now.active = before.active;
+        }
+        // Others of the stack may still be open.
+        let rest = now
+            .stacks
+            .iter_mut()
+            .find(|stack| old.windows.iter().any(|window| has(stack, window.id)));
+        let Some(rest) = rest else {
+            now.stacks.insert(at.min(now.stacks.len()), old);
+            continue;
+        };
+        if lost.contains(&old.front) {
+            rest.front = old.front;
+        }
+        for (at, window) in old.windows.into_iter().enumerate() {
+            if lost.contains(&window.id) {
+                rest.windows.insert(at.min(rest.windows.len()), window);
+            }
+        }
+    }
+}
+
 impl State {
     /// Something that should be saved is different.
     pub(super) fn save_soon(&mut self) {
         self.desktop.saved.changed = self.desktop.saved.folder.is_some();
     }
 
-    fn files(&self) -> Vec<(PathBuf, Vec<u8>)> {
+    pub(super) fn keep_for_a_moment(&mut self, id: WindowId) {
+        let saved = &mut self.desktop.saved;
+        if saved.folder.is_none() {
+            return;
+        }
+        saved.closed.retain(|closed| closed.at.elapsed() < JUST_NOW);
+        if let Some(info) = self.windows.wm.info(id) {
+            saved.closed.push(Closed {
+                pid: info.pid,
+                at: Instant::now(),
+                before: self.windows.wm.save(),
+            });
+        }
+    }
+
+    /// All windows, and those that have closed just now together with their program.
+    fn windows_of_all_programs(&mut self) -> SavedWindows {
+        let connected = self.connected_processes();
+        let is_gone = |pid: Option<u32>| {
+            pid.and_then(|pid| i32::try_from(pid).ok())
+                .is_none_or(|pid| !connected.contains(&pid))
+        };
+        let mut windows = self.windows.wm.save();
+        // The last one first: what was there before it closed has everything that closed later.
+        for closed in std::mem::take(&mut self.desktop.saved.closed)
+            .into_iter()
+            .rev()
+        {
+            if closed.at.elapsed() < JUST_NOW && is_gone(closed.pid) {
+                put_back(&mut windows, closed.before);
+            }
+        }
+        windows
+    }
+
+    fn files(&self, windows: &SavedWindows) -> Vec<(PathBuf, Vec<u8>)> {
         let Some(folder) = &self.desktop.saved.folder else {
             return Vec::new();
         };
-        let mut windows = serde_json::to_value(self.windows.wm.save()).unwrap_or_default();
+        let mut windows = serde_json::to_value(windows).unwrap_or_default();
         windows["session"] = self.desktop.saved.session.clone().into();
         let places = self.windows.wm.save_places();
         [
@@ -201,7 +290,7 @@ impl State {
             return;
         }
         self.desktop.saved.changed = false;
-        let files = self.files();
+        let files = self.files(&self.windows.wm.save());
         let writer = &mut self.desktop.saved.writer;
         if writer.is_none() {
             match Writer::start() {
@@ -226,8 +315,71 @@ impl State {
                 tracing::warn!("Something went wrong while windows were saved.");
             }
         }
-        for (path, text) in self.files() {
+        let windows = self.windows_of_all_programs();
+        for (path, text) in self.files(&windows) {
             write(&path, &text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wm::SavedWindow;
+
+    fn stack(front: u64, windows: &[u64]) -> SavedStack {
+        let window = |id: &u64| SavedWindow {
+            id: *id,
+            ..SavedWindow::default()
+        };
+        SavedStack {
+            windows: windows.iter().map(window).collect(),
+            front,
+            ..SavedStack::default()
+        }
+    }
+
+    fn all(active: u64, stacks: &[SavedStack]) -> SavedWindows {
+        SavedWindows {
+            stacks: stacks.to_vec(),
+            active: Some(active),
+            ..SavedWindows::default()
+        }
+    }
+
+    #[test]
+    fn windows_go_back_into_their_stacks() {
+        let first = all(3, &[stack(1, &[1]), stack(3, &[2, 3, 4]), stack(5, &[5])]);
+        // 3 closed, then 1 and 5. Meanwhile, somebody opened 6 and put 4 before 2.
+        let second = all(4, &[stack(1, &[1]), stack(4, &[4, 2]), stack(5, &[5])]);
+        let third = all(4, &[stack(4, &[4, 2]), stack(5, &[5])]);
+        let mut now = all(6, &[stack(4, &[4, 2]), stack(6, &[6])]);
+        for before in [third, second, first] {
+            put_back(&mut now, before);
+        }
+        assert_eq!(
+            now,
+            all(
+                3,
+                &[
+                    stack(1, &[1]),
+                    stack(3, &[4, 3, 2]),
+                    stack(5, &[5]),
+                    stack(6, &[6])
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn nothing_is_put_back_twice() {
+        let before = all(1, &[stack(1, &[1, 2])]);
+        let mut now = before.clone();
+        put_back(&mut now, before.clone());
+        assert_eq!(now, before);
+        let mut now = SavedWindows::default();
+        put_back(&mut now, before.clone());
+        put_back(&mut now, before.clone());
+        assert_eq!(now, before);
     }
 }
