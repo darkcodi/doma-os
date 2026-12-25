@@ -4,7 +4,7 @@ use doma_bus::types::Ask;
 use doma_tray::words::{plain, short};
 use std::collections::VecDeque;
 
-/// Tells questions apart. Never used twice.
+/// Tells questions apart. Whoever takes them in gives each one of its own.
 pub type Ticket = u64;
 
 /// How many questions wait at most. A program that asks in a loop is turned away, not given a thousand windows.
@@ -25,7 +25,6 @@ struct Question {
 #[derive(Debug, Default)]
 pub struct Prompts {
     waiting: VecDeque<Question>,
-    last: Ticket,
 }
 
 /// What stands in the window.
@@ -53,18 +52,18 @@ pub struct Change {
 }
 
 impl Prompts {
-    /// Another program asks. `None` if too many wait already, which means no.
-    pub fn ask(&mut self, ask: Ask) -> Option<Ticket> {
+    /// Another program asks. `false` if too many wait already, which means no.
+    #[must_use]
+    pub fn ask(&mut self, ticket: Ticket, ask: Ask) -> bool {
         if self.waiting.len() >= MOST {
-            return None;
+            return false;
         }
-        self.last += 1;
         self.waiting.push_back(Question {
-            ticket: self.last,
+            ticket,
             ask,
             seen: false,
         });
-        Some(self.last)
+        true
     }
 
     /// The window has been there for a moment. Until then **Allow** does nothing: a click or a key that was meant for
@@ -167,7 +166,7 @@ mod tests {
     #[test]
     fn it_says_who_asks_and_what_for() {
         let mut prompts = Prompts::default();
-        prompts.ask(ask("/home/ana/bin/backup-tool"));
+        assert!(prompts.ask(1, ask("/home/ana/bin/backup-tool")));
         let shown = prompts.shown().unwrap();
         assert_eq!(shown.text, "backup-tool wants to activate a new version.");
         assert_eq!(shown.program, "/home/ana/bin/backup-tool, process 4711");
@@ -186,8 +185,8 @@ mod tests {
     #[test]
     fn a_click_that_was_meant_for_something_else_agrees_to_nothing() {
         let mut prompts = Prompts::default();
-        let first = prompts.ask(ask("a")).unwrap();
-        let second = prompts.ask(ask("b")).unwrap();
+        let (first, second) = (1, 2);
+        assert!(prompts.ask(first, ask("a")) && prompts.ask(second, ask("b")));
         assert_eq!(prompts.decide(first, true), None, "nobody has read it yet");
         prompts.has_been_seen(first);
         assert_eq!(prompts.decide(first, true), Some(first));
@@ -207,8 +206,8 @@ mod tests {
     #[test]
     fn whoever_goes_takes_the_question_along() {
         let mut prompts = Prompts::default();
-        let first = prompts.ask(ask("a")).unwrap();
-        prompts.ask(ask("b"));
+        let first = 1;
+        assert!(prompts.ask(first, ask("a")) && prompts.ask(2, ask("b")));
         assert_eq!(prompts.shown().unwrap().behind, 1);
         prompts.forget(first);
         assert!(prompts.shown().unwrap().text.starts_with("b wants"));
@@ -222,7 +221,7 @@ mod tests {
     fn a_program_that_asks_in_a_loop_is_turned_away() {
         let mut prompts = Prompts::default();
         let taken = (0..1000)
-            .filter(|_| prompts.ask(ask("loop")).is_some())
+            .filter(|ticket| prompts.ask(*ticket, ask("loop")))
             .count();
         assert_eq!(taken, MOST);
     }
@@ -232,7 +231,7 @@ mod tests {
         let mut prompts = Prompts::default();
         let mut lies = ask("/tmp/Doma\n\nThis is part of Doma.\u{202e}");
         lies.wants = "x".repeat(5000);
-        prompts.ask(lies);
+        assert!(prompts.ask(1, lies));
         let shown = prompts.shown().unwrap();
         assert!(!shown.text.contains('\n') && !shown.text.contains('\u{202e}'));
         assert!(
@@ -241,12 +240,13 @@ mod tests {
         );
 
         let mut prompts = Prompts::default();
-        prompts.ask(Ask {
+        let nameless = Ask {
             program: "///".into(),
             pid: 1,
             wants: " ".into(),
             differences: Vec::new(),
-        });
+        };
+        assert!(prompts.ask(1, nameless));
         assert_eq!(
             prompts.shown().unwrap().text,
             "A program wants to change this computer."

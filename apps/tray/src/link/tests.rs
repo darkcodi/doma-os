@@ -2,71 +2,14 @@
 
 use super::*;
 use crate::fake::World;
-use crate::fake_bus::{Shared, serve, speak};
+use crate::fake_bus::{Shared, TestBus, serve, speak};
 use doma_bus::types::JobState;
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-/// Names no folder with services, so that nothing of the owner's is ever started by a test.
-const CONFIG: &str = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:tmpdir=/tmp</listen>
-  <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>"#;
-
-struct Bus {
-    _config: tempfile::TempDir,
-    daemon: Child,
-    address: String,
-}
-
-impl Bus {
-    fn start() -> Bus {
-        let config = tempfile::tempdir().expect("a folder");
-        let file = config.path().join("bus.conf");
-        std::fs::write(
-            &file,
-            CONFIG.replace("/tmp", &config.path().to_string_lossy()),
-        )
-        .expect("a file");
-        let mut daemon = Command::new("dbus-daemon")
-            .arg(format!("--config-file={}", file.display()))
-            .args(["--nofork", "--print-address=1"])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("these tests need dbus-daemon");
-        let mut address = String::new();
-        let stdout = daemon.stdout.take().expect("its output");
-        BufReader::new(stdout)
-            .read_line(&mut address)
-            .expect("an address");
-        Bus {
-            _config: config,
-            daemon,
-            address: address.trim().into(),
-        }
-    }
-}
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        let _ = self.daemon.kill();
-        let _ = self.daemon.wait();
-    }
-}
-
-fn link(bus: &Bus) -> (Link, UnboundedReceiver<Signal>) {
+fn link(bus: &TestBus) -> (Link, UnboundedReceiver<Signal>) {
     let (say, heard) = unbounded_channel();
-    let link = Link::on(Some(bus.address.clone()), move |signal| {
+    let link = Link::on(Some(bus.address().to_owned()), move |signal| {
         let _ = say.send(signal);
     });
     (link, heard)
@@ -79,10 +22,10 @@ async fn next(heard: &mut UnboundedReceiver<Signal>) -> Signal {
 
 #[tokio::test]
 async fn questions_and_answers_cross_the_bus() {
-    let bus = Bus::start();
+    let bus = TestBus::start();
     let world: Shared = Arc::new(Mutex::new(World::studio()));
     world.lock().unwrap().signals.clear();
-    let service = serve(Some(&bus.address), world.clone()).await.unwrap();
+    let service = serve(Some(bus.address()), world.clone()).await.unwrap();
     let (link, mut heard) = link(&bus);
 
     // What crosses the bus is what the model would get from the world itself.
@@ -148,12 +91,12 @@ async fn questions_and_answers_cross_the_bus() {
 
 #[tokio::test]
 async fn a_service_that_comes_and_goes_is_noticed() {
-    let bus = Bus::start();
+    let bus = TestBus::start();
     let (link, mut heard) = link(&bus);
     assert_eq!(link.ask(Call::Status).await, Err(Failure::unavailable()));
 
     let world: Shared = Arc::new(Mutex::new(World::new()));
-    let service = serve(Some(&bus.address), world).await.unwrap();
+    let service = serve(Some(bus.address()), world).await.unwrap();
     assert_eq!(next(&mut heard).await, Signal::Here);
     assert!(link.ask(Call::Status).await.is_ok());
 

@@ -4,6 +4,8 @@ use crate::fake::World;
 use crate::service::{Call, Code, Failure, Reply, Signal};
 use doma_bus::{Error, PROFILE, SESSION};
 use serde::Serialize;
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use zbus::object_server::SignalEmitter;
@@ -192,5 +194,67 @@ impl Session {
         let _ = token;
         let app = if app == "files" { "files" } else { "settings" };
         answer(&self.0, &Call::OpenApp(app, files)).map(|_| 1)
+    }
+}
+
+/// Names no folder with services, so that nothing of the owner's is ever started by a test.
+const CONFIG: &str = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>"#;
+
+/// A message bus that belongs to one test, and ends with it.
+pub struct TestBus {
+    _config: tempfile::TempDir,
+    daemon: Child,
+    address: String,
+}
+
+impl TestBus {
+    pub fn start() -> TestBus {
+        let config = tempfile::tempdir().expect("a folder");
+        let file = config.path().join("bus.conf");
+        std::fs::write(
+            &file,
+            CONFIG.replace("/tmp", &config.path().to_string_lossy()),
+        )
+        .expect("a file");
+        let mut daemon = Command::new("dbus-daemon")
+            .arg(format!("--config-file={}", file.display()))
+            .args(["--nofork", "--print-address=1"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("these tests need dbus-daemon");
+        let mut address = String::new();
+        let stdout = daemon.stdout.take().expect("its output");
+        BufReader::new(stdout)
+            .read_line(&mut address)
+            .expect("an address");
+        TestBus {
+            _config: config,
+            daemon,
+            address: address.trim().into(),
+        }
+    }
+}
+
+impl TestBus {
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+}
+
+impl Drop for TestBus {
+    fn drop(&mut self) {
+        let _ = self.daemon.kill();
+        let _ = self.daemon.wait();
     }
 }
