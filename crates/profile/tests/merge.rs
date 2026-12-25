@@ -217,6 +217,25 @@ mod both_sides {
     }
 
     #[test]
+    fn what_is_new_brings_its_comment_where_lines_cannot_be_merged() {
+        // The same table twice, once with a header and once without, so the lines of both are no valid file.
+        let ours = with(&[(GIMP, "  \"gimp\",\n  \"blender\",\n")]);
+        let theirs = "schema = 1\nname = \"Animation studio\"\nbuild = \"1.0\"\nappearance.wallpaper = { file = \"assets/default.jpg\", fit = \"fill\" }\nkeep.folders = [\n  \"~/Documents\",\n]\nsoftware.apps = [\n  \"firefox\",\n  \"gimp\",\n  \"krita\", # to draw\n]\n\n[files]\n\"~/x\" = { include = false } # private\n\n[[shortcut]]\nkeys = \"Super+F\"\nopen = \"firefox\"\n\n[[shortcut]]\n# for the tablet\nkeys = \"Super+K\"\nopen = \"krita\"\n";
+        let merged = clean(BASE, &ours, theirs);
+        for new in [
+            "  \"krita\", # to draw\n",
+            "\"~/x\" = { include = false }",
+            "[[shortcut]]\n# for the tablet\nkeys = \"Super+K\"\n",
+        ] {
+            assert!(merged.contains(new), "{new}\n{merged}");
+        }
+        assert_eq!(
+            value(&merged)["software"]["apps"],
+            json!(["firefox", "gimp", "blender", "krita"])
+        );
+    }
+
+    #[test]
     fn our_comment_stays_with_its_item_in_the_others_order() {
         let base = "[network]\ndns = [\n  \"1.1.1.1\",\n  \"9.9.9.9\",\n]\n";
         for noted in ["1.1.1.1", "9.9.9.9"] {

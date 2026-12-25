@@ -49,11 +49,11 @@ pub fn merge_toml(
     );
     let conflicts = std::mem::take(&mut merge.conflicts);
     let mut text = ours.clone();
-    merge.carry_out(&mut text)?;
+    merge.carry_out(&mut text, &theirs)?;
     let wanted = text.value()?;
 
     let proposal = merge_lines(base.as_str(), ours.as_str(), theirs.as_str());
-    if let Some(better) = corrected(file, proposal, &wanted) {
+    if let Some(better) = corrected(file, proposal, &wanted, &theirs) {
         text = better;
     }
     Ok((text.into_string(), conflicts))
@@ -429,10 +429,13 @@ impl Merge {
         }
     }
 
-    fn carry_out(&self, text: &mut Text) -> Result<(), Problem> {
+    /// What is new comes with the comment that it has in `theirs`.
+    fn carry_out(&self, text: &mut Text, theirs: &Text) -> Result<(), Problem> {
         for change in &self.changes {
             match change {
-                Change::Set(path, value) => text.set(path, value)?,
+                Change::Set(path, value) => {
+                    text.put(path, value, theirs.along(path).as_ref())?;
+                }
                 Change::Remove(path) => text.remove(path)?,
                 Change::List(path, items, entry) => {
                     let alike = |a: &Json, b: &Json| match entry {
@@ -445,7 +448,15 @@ impl Merge {
                         }
                         None => same(a, b),
                     };
-                    text.sync(path, items, &alike, &[])?;
+                    let mine = text.list(path);
+                    let mut along = Vec::new();
+                    for (i, item) in theirs.list(path).into_iter().enumerate() {
+                        if !mine.iter().any(|other| alike(other, &item)) {
+                            let what = theirs.along(&below(path, Step::Item(i)));
+                            along.extend(what.map(|what| (item, what)));
+                        }
+                    }
+                    text.sync(path, items, &alike, &along)?;
                 }
             }
         }
@@ -493,12 +504,12 @@ fn put_in_order(base: &[String], ours: &[String], theirs: &[String]) -> (Vec<Str
 }
 
 /// Makes a text that was put together line by line say what it should. `None` if it can't be read at all.
-fn corrected(file: &str, text: String, wanted: &Json) -> Option<Text> {
+fn corrected(file: &str, text: String, wanted: &Json, theirs: &Text) -> Option<Text> {
     let mut text = Text::new(text).ok()?;
     let now = text.value().ok()?;
     let mut rest = Merge::new(file, true);
     rest.tables(&mut Vec::new(), [&now, &now, wanted]);
-    rest.carry_out(&mut text).ok()?;
+    rest.carry_out(&mut text, theirs).ok()?;
     let says = |json: Json| comparable(entries(file), "", without_empty(json));
     (says(text.value().ok()?) == says(wanted.clone())).then_some(text)
 }
