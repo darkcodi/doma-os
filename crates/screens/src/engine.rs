@@ -12,7 +12,7 @@ use crate::protocol::{
     VERSION,
 };
 use crate::screen::{Area, Code, Costs, Input, Refusal, Screen};
-use crate::stats::{Measurement, Reading};
+use crate::stats::{Measurement, Reading, add_frame_times};
 use crate::strict::{LONGEST_WAIT, read_action};
 use rustix::event::{EventfdFlags, eventfd};
 use serde::Serialize;
@@ -1884,10 +1884,14 @@ impl Engine {
         } = &job.phase
         else {
             let costs = screen.costs();
+            let until = now + limited(for_ms);
+            let start = Measurement::start(costs.programs.iter().map(|p| p.pid));
+            // Last, so that the first frame doesn't pay for what we have just read.
+            screen.time_frames(until);
             job.phase = Phase::Measuring {
-                until: now + limited(for_ms),
+                until,
                 begun: now,
-                start: Measurement::start(costs.programs.iter().map(|p| p.pid)),
+                start,
                 costs,
             };
             return Flow::Again;
@@ -1908,6 +1912,9 @@ impl Engine {
                 if !program.name.is_empty() {
                     stats.name.clone_from(&program.name);
                 }
+                // Somebody else may have begun to measure before us.
+                let times = program.times.iter().filter(|time| time.at >= *begun);
+                add_frame_times(&mut stats, times);
                 Some(stats)
             })
             .collect();

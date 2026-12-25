@@ -9,6 +9,7 @@
 //! | `hand.rs`, `keys.rs` | Input as a person would make it |
 //! | `apps.rs` | The trees of Doma's own programs, and whether they have handled what they were sent |
 //! | `drawn.rs` | When a window last looked different |
+//! | `timing.rs` | What each frame cost, while somebody measures |
 //! | `watch.rs` | Watching live, from a window elsewhere |
 //!
 //! # Who may connect
@@ -35,10 +36,11 @@ mod desk;
 mod drawn;
 mod hand;
 mod keys;
-pub mod watch;
+pub mod timing;
+mod watch;
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::BTreeSet,
     os::{fd::AsFd, unix::net::UnixListener},
     time::Instant,
@@ -63,6 +65,7 @@ use apps::Apps;
 use desk::Desk;
 use drawn::Drawn;
 use hand::Hand;
+use timing::Timing;
 use watch::{Status, Watchers};
 
 /// The session manager is on `desktop.sock` like a program with windows, and has none. An old one knows none of our questions.
@@ -86,6 +89,8 @@ struct Served {
     session: Option<u32>,
     hand: Hand,
     drawn: Drawn,
+    /// What frames cost, while somebody measures.
+    timing: RefCell<Timing>,
     status: Status,
     watchers: Watchers,
     /// How many numbers of layers have been given away.
@@ -208,6 +213,7 @@ pub(crate) fn listen(
         session: None,
         hand: Hand::default(),
         drawn: Drawn::default(),
+        timing: RefCell::default(),
         status: Status::default(),
         watchers,
         next: Cell::new(0),
@@ -232,7 +238,9 @@ pub(crate) fn settled(state: &mut State) {
     let Some(mut served) = state.screen.served.take() else {
         return;
     };
-    for pid in desk::count_pictures(state, &mut served) {
+    let drew = desk::count_pictures(state, &mut served);
+    served.timing.get_mut().turn(&drew, state.stats.frames);
+    for pid in drew {
         served.apps.drew(pid);
     }
     served.looked.set(false);

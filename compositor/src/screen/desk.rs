@@ -660,6 +660,12 @@ impl doma_screens::Screen for Desk<'_> {
         Ok(())
     }
 
+    fn time_frames(&self, until: Instant) {
+        let pids: Vec<u32> = self.costs().programs.iter().map(|p| p.pid).collect();
+        let mut timing = self.served.timing.borrow_mut();
+        timing.start(until, self.state.stats.frames, &pids);
+    }
+
     fn costs(&self) -> Costs {
         let own = std::process::id();
         let mut programs = BTreeMap::new();
@@ -692,6 +698,7 @@ impl doma_screens::Screen for Desk<'_> {
                         true => self.state.stats.frames,
                         false => self.served.drawn.frames_of(pid),
                     },
+                    times: self.served.timing.borrow().of(pid),
                 })
                 .collect(),
         }

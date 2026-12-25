@@ -617,6 +617,7 @@ impl Screen for FakeScreen {
             pid: std::process::id(),
             name: "fake-screen".into(),
             frames: self.frame,
+            ..Program::default()
         }];
         for window in &self.windows {
             if let Some(pid) = window.window.pid {
@@ -626,6 +627,7 @@ impl Screen for FakeScreen {
                         pid,
                         name: window.window.app.clone(),
                         frames: window.draws,
+                        ..Program::default()
                     }),
                 }
             }

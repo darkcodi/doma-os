@@ -1,10 +1,12 @@
 //! What programs cost, from `/proc`. Read only while someone measures, at the start and at the end.
 
 use crate::protocol::ProgramStats;
+use crate::screen::FrameTime;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// Counters of one process at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -177,8 +179,45 @@ impl Measurement {
             private_kib: now.private_kib,
             threads: now.threads,
             open_files: now.open_files,
+            ..ProgramStats::default()
         })
     }
+}
+
+/// How long the threads of a process have run, and how long they were ready and had to wait for a processor. Reads little
+/// enough to be called for every frame. `None` if the process is gone or the kernel doesn't count this.
+pub fn processor_time(pid: u32) -> Option<(Duration, Duration)> {
+    let (mut ran, mut waited) = (0, 0);
+    let mut counted = false;
+    for thread in fs::read_dir(format!("/proc/{pid}/task")).ok()?.flatten() {
+        let Ok(text) = fs::read_to_string(thread.path().join("schedstat")) else {
+            continue;
+        };
+        let mut numbers = text.split_whitespace().map_while(|n| n.parse::<u64>().ok());
+        if let (Some(run), Some(wait)) = (numbers.next(), numbers.next()) {
+            ran += run;
+            waited += wait;
+            counted = true;
+        }
+    }
+    counted.then(|| (Duration::from_nanos(ran), Duration::from_nanos(waited)))
+}
+
+/// Adds what the frames of a program cost, one by one.
+pub(crate) fn add_frame_times<'a>(
+    stats: &mut ProgramStats,
+    times: impl IntoIterator<Item = &'a FrameTime>,
+) {
+    let ms = |time: Duration| time.as_secs_f64() * 1e3;
+    let (mut ran, waited): (Vec<Duration>, Vec<Duration>) = times
+        .into_iter()
+        .map(|time| (time.ran, time.waited))
+        .unzip();
+    ran.sort_unstable();
+    let p99 = (ran.len() * 99).div_ceil(100).saturating_sub(1);
+    stats.longest_frame_ms = ran.last().copied().map_or(0.0, ms);
+    stats.p99_frame_ms = ran.get(p99).copied().map_or(0.0, ms);
+    stats.longest_wait_ms = waited.into_iter().max().map_or(0.0, ms);
 }
 
 #[cfg(test)]
@@ -251,6 +290,34 @@ mod tests {
         drop(idle);
         assert_eq!(start.end(pid), None);
         assert_eq!(Reading::start_of(pid), None);
+    }
+
+    #[test]
+    fn one_slow_frame_in_two_hundred_is_the_longest_and_not_the_99th_percentile() {
+        let time = |ran| FrameTime {
+            at: std::time::Instant::now(),
+            ran: Duration::from_millis(ran),
+            waited: Duration::from_millis(ran / 2),
+        };
+        let mut times = vec![time(2); 199];
+        times.insert(70, time(9));
+        let mut stats = ProgramStats::default();
+        add_frame_times(&mut stats, &times);
+        assert_eq!(stats.longest_frame_ms, 9.0);
+        assert_eq!(stats.p99_frame_ms, 2.0);
+        assert_eq!(stats.longest_wait_ms, 4.0);
+        add_frame_times(&mut stats, &[]);
+        assert_eq!(stats.longest_frame_ms, 0.0, "no frame, no time");
+    }
+
+    #[test]
+    fn processor_time_grows_with_work() {
+        let own = std::process::id();
+        let before = processor_time(own).unwrap().0;
+        let work = std::time::Instant::now();
+        while work.elapsed() < Duration::from_millis(30) {}
+        assert!(processor_time(own).unwrap().0 > before);
+        assert_eq!(processor_time(u32::MAX), None);
     }
 
     #[test]

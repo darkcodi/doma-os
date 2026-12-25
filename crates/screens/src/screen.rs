@@ -8,6 +8,7 @@ use crate::programs::Ended;
 use crate::protocol::{Button, Display, Node, Rect, Window};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// One screen, as the server sees it. Every call returns at once. What takes time shows in [`Screen::answered`],
 /// [`Screen::frame`] or in the windows, and the program calls [`crate::Server::dispatch`] after each such change.
@@ -79,6 +80,9 @@ pub trait Screen {
 
     /// Reads colors, fonts and spacing again, and has the apps do the same.
     fn reload_look(&mut self) -> Result<(), Refusal>;
+
+    /// Writes down what each frame costs until then, for [`Program::times`]. A screen that can't leaves them empty.
+    fn time_frames(&self, _until: Instant) {}
 
     /// Counters since the screen started. The server takes them twice and subtracts.
     fn costs(&self) -> Costs;
@@ -175,6 +179,19 @@ pub struct Program {
     pub pid: u32,
     pub name: String,
     pub frames: u64,
+    /// The frames since somebody began to measure, from old to new.
+    pub times: Vec<FrameTime>,
+}
+
+/// What one frame cost a program: everything it did since the one before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameTime {
+    /// When it was done.
+    pub at: Instant,
+    /// Processor time of all threads.
+    pub ran: Duration,
+    /// How long they were ready to run and had to wait for a processor.
+    pub waited: Duration,
 }
 
 /// Why something can't be done, for [`crate::protocol::Failure`].

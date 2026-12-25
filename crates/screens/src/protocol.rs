@@ -308,6 +308,12 @@ pub struct ProgramStats {
     pub frames: u64,
     pub wakeups: u64,
     pub cpu_ms: f64,
+    /// Processor time of the frame that took the most of it.
+    pub longest_frame_ms: f64,
+    /// 99 of 100 frames took no more than this.
+    pub p99_frame_ms: f64,
+    /// The longest that a frame had to wait for a processor, because other programs were using them.
+    pub longest_wait_ms: f64,
     /// Kept for itself, without shared libraries and window pictures.
     pub private_kib: u64,
     pub threads: u32,

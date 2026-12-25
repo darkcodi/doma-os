@@ -1165,7 +1165,7 @@ fn what_everything_costs() {
             "{} woke up at rest: {program:?}",
             program.name
         );
-        assert_eq!(program.frames, 0);
+        assert_eq!((program.frames, program.longest_frame_ms), (0, 0.0));
         assert!(program.private_kib > 0 && program.threads > 0 && program.open_files > 0);
     }
 
@@ -1178,6 +1178,12 @@ fn what_everything_costs() {
     let files = busy.programs.iter().find(|p| p.name == "files").unwrap();
     assert!((1..=5).contains(&files.frames), "{files:?}");
     assert!(busy.frames >= files.frames && busy.damaged_pixels > 0 && files.wakeups > 0);
+    let compositor = busy.programs.iter().find(|p| p.name == "compositor");
+    for program in [files, compositor.unwrap()] {
+        assert!(program.longest_frame_ms > 0.0, "{program:?}");
+        assert!(program.p99_frame_ms <= program.longest_frame_ms);
+        assert!(program.longest_frame_ms <= program.cpu_ms, "{program:?}");
+    }
 }
 
 #[test]
