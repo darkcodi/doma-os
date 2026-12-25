@@ -21,25 +21,21 @@ fn list(screen: &Screen) -> Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// Whether the files of a folder are in storage, and still where they were for everybody else.
+/// Whether the files of a folder are in storage, and still a plain folder where they were.
 fn is_kept(screen: &Screen, name: &str) -> bool {
     let storage = screen.path("persistent/home/amber").join(name);
     storage.is_dir()
-        && !storage.is_symlink()
+        && !screen.home(name).is_symlink()
         && screen.home(name).canonicalize().unwrap() == storage.canonicalize().unwrap()
 }
 
 #[tokio::test]
-async fn a_kept_folder_moves_and_is_still_there() {
+async fn a_kept_folder_is_in_storage_and_still_there() {
     let screen = screen().await;
     let folders = screen.folders().await;
     let mut progress = folders.receive_moving().await.unwrap();
     in_time(folders.keep("~/Sample/")).await.unwrap();
     assert!(is_kept(&screen, "Sample"));
-    assert_eq!(
-        fs::read_link(screen.home("Sample")).unwrap(),
-        screen.path("persistent/home/amber/Sample")
-    );
     assert_eq!(
         fs::read_to_string(screen.home("Sample/Projects/plan.txt")).unwrap(),
         "plan"
@@ -71,7 +67,8 @@ async fn a_parent_takes_its_kept_folders_along() {
     let screen = screen().await;
     let folders = screen.folders().await;
     folders.keep("~/Sample/Projects").await.unwrap();
-    assert!(is_kept(&screen, "Sample/Projects") && !screen.home("Sample").is_symlink());
+    assert!(is_kept(&screen, "Sample/Projects"));
+    assert!(!screen.path("persistent/home/amber/Sample/notes.txt").exists());
     folders.keep("~/Sample").await.unwrap();
     assert!(is_kept(&screen, "Sample") && is_kept(&screen, "Sample/Projects"));
     assert_eq!(

@@ -1,11 +1,12 @@
-//! `os.doma.Folders1` without root: it can't mount, so a kept folder really moves below `DOMA_PERSISTENT`, and a link takes
-//! its place.
+//! `os.doma.Folders1` without root: it can't mount, so a kept folder stays where it is, and storage below `DOMA_PERSISTENT`
+//! gets a link to it. Everybody finds the same folder in both places, as on a real computer, and in the home folder it is a
+//! plain one. A link there would look like a link: Files would follow it, and the repository would hold it.
 //!
 //! What it says about a path is what the real helper says, and `doma/folders/<user>.json` below `DOMA_PERSISTENT` looks the
 //! same. The two folders under **Cleared away** are real ones, so that bringing them back brings something back.
 
 use crate::calls::Calls;
-use crate::moves::{move_folder, put_away};
+use crate::moves::move_folder;
 use crate::screen::Screen;
 use crate::wishes::Wishes;
 use doma_bus::{Error, types};
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::fs;
 use std::io::{self, ErrorKind};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 use zbus::message::Header;
@@ -148,7 +150,7 @@ impl Folders {
             FolderState::Inherited { .. } | FolderState::Persistent => {
                 make(&self.place(&path))?;
             }
-            // The home folder can't become a link, because programs run in it. A screen never restarts, so nobody can tell.
+            // Storage has a folder for the home folder already. A screen never restarts, so nobody can tell.
             FolderState::Temporary if path == "~/" => {}
             FolderState::Temporary => {
                 if wish == Wish::Entry {
@@ -166,10 +168,10 @@ impl Folders {
         self.screen.home.join(relative(path))
     }
 
-    /// Whether this place in the home folder is a link into persistent storage that was made here.
-    fn is_ours(&self, relative: &Path) -> bool {
-        fs::read_link(self.screen.home.join(relative))
-            .is_ok_and(|target| target == self.storage().join(relative))
+    /// Whether storage has a link to this place in the home folder.
+    fn is_stored(&self, relative: &Path) -> bool {
+        fs::read_link(self.storage().join(relative))
+            .is_ok_and(|target| target == self.screen.home.join(relative))
     }
 
     async fn move_in(&self, path: &str, tell: &Tell<'_>) -> Result<(), Error> {
@@ -178,8 +180,8 @@ impl Folders {
         let mut at = PathBuf::new();
         for name in relative {
             at.push(name);
-            if self.is_ours(&at) {
-                // It has lost its rule since it was moved, so the files are in storage already.
+            if self.is_stored(&at) {
+                // It has lost its rule since then, so the files are in storage already.
                 return match self.place(path).is_dir() {
                     true => Ok(()),
                     false => Err(Error::NotFound(format!("{path} doesn't exist."))),
@@ -220,34 +222,28 @@ impl Folders {
         tell.say(path, "switching", total, total).await;
         tokio::time::sleep(step).await;
 
-        self.bring_children_home(relative)?;
+        self.make_way(&to).map_err(failed(&to))?;
         if let Some(parent) = to.parent() {
             fs::create_dir_all(parent).map_err(failed(parent))?;
         }
-        put_away(&from, &to).map_err(failed(&from))
+        symlink(&from, &to).map_err(failed(&to))
     }
 
-    /// Folders below this one that are kept already go along with it. Their files are in storage, where their parent is
-    /// about to go, so they first come back to where their links are.
-    fn bring_children_home(&self, relative: &Path) -> Result<(), Error> {
-        let (home, storage) = (&self.screen.home, self.storage());
-        let links: Vec<PathBuf> = WalkDir::new(home.join(relative))
-            .into_iter()
-            .flatten()
-            .filter(|entry| entry.path_is_symlink())
-            .filter_map(|entry| entry.path().strip_prefix(home).ok().map(Path::to_owned))
-            .filter(|link| self.is_ours(link))
-            .collect();
-        for link in links {
-            let place = home.join(&link);
-            fs::remove_file(&place)
-                .and_then(|()| move_folder(&storage.join(&link), &place))
-                .map_err(failed(&place))?;
+    /// Folders below this one that are kept already are in storage with it from now on, without links of their own. Anything
+    /// else in there is a mistake, and stops what comes next.
+    fn make_way(&self, stored: &Path) -> io::Result<()> {
+        if !stored.is_dir() {
+            return Ok(());
         }
-        // Folders that only led to one of them. Anything else in there is a mistake, and stops the move that comes next.
-        let left = WalkDir::new(storage.join(relative)).contents_first(true);
-        for folder in left.into_iter().flatten() {
-            let _ = fs::remove_dir(folder.path());
+        let storage = self.storage();
+        for entry in WalkDir::new(stored).contents_first(true) {
+            let entry = entry?;
+            let relative = entry.path().strip_prefix(&storage);
+            if relative.is_ok_and(|relative| self.is_stored(relative)) {
+                fs::remove_file(entry.path())?;
+            } else if entry.file_type().is_dir() {
+                fs::remove_dir(entry.path())?;
+            }
         }
         Ok(())
     }
