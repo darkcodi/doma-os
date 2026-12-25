@@ -298,7 +298,8 @@ async fn build_and_switch(service: &Arc<Service>, handle: &Handle) -> Result<Val
         return Ok(nothing);
     }
     let (wanted, prepared) = builds::build_now(service, handle, None).await?;
-    handle.check()?;
+    handle
+        .keeps_going("Doma is switching to the new version, and that can't be stopped halfway.")?;
     handle.say("Switching to the new version", None);
     let running = builds::Running {
         setup: service.setup()?,

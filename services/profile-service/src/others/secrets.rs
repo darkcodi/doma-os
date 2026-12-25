@@ -174,10 +174,18 @@ pub fn set_secret(here: Here, name: &str, value: &[u8]) -> Result<bool> {
 
 /// Puts the encrypted files that this computer can read now into the home folder. Never replaces one: those that differ
 /// from what is there are returned.
+///
+/// Called at every start and after **Get changes**, so it also encrypts again what another computer has encrypted before
+/// it knew about all the others.
 pub fn open_files(here: Here) -> Result<Vec<String>> {
     let secrets = open(here)?;
     if !matches!(secrets.access().map_err(failure)?, Access::Allowed { .. }) {
         return Ok(Vec::new());
+    }
+    let renewed = secrets.refresh().map_err(failure)?;
+    for path in renewed.damaged {
+        let what = doma_secrets::describe(&path);
+        tracing::warn!("{what} is damaged. Bring back an earlier version of it.");
     }
     let mut differ = Vec::new();
     for path in secrets.files().map_err(failure)? {
