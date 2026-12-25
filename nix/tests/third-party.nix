@@ -91,6 +91,11 @@ in
           window = next(window for window in windows() if window["app"] in apps)
           if not window["active"]:
               click("deskbar", name=window["title"])
+          # A key that is faster than the Deskbar would go to the window that was in front, and `Super+Q` close that one.
+          end = time.monotonic() + SOON
+          while not any(window["active"] for window in windows() if window["app"] in apps):
+              assert time.monotonic() < end, f"{apps} doesn't come to the front"
+              time.sleep(0.1)
 
 
       def press_on_page(y: float) -> None:
