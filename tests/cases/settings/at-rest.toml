@@ -1,0 +1,22 @@
+# docs/TESTING.md, test 24, for one window of Settings.
+schema = 1
+title = "Settings at rest draws nothing"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/services"]
+wait-ready = true
+
+# Where the window is and what it shows is written down a few seconds after it opened. That is not rest yet.
+[[step]]
+do = "settle"
+quiet-ms = 10000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 30000
+program = "settings"
+frames = 0
+wakeups = 0

@@ -1,0 +1,57 @@
+# docs/DESIGN.md, "Settings": the addresses of both repositories. A typo stays in the field, with the reason below it.
+schema = 1
+title = "The addresses of the repositories"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/git"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.git.public" }
+until = { value = "" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.git.public" }
+
+[[step]]
+do = "type"
+text = "codeberg"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "settings.git.public.standing" }
+until = { value = "problem" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "https://example.org/ana/my-desktop.git"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "settings.git.public.standing" }
+until = { value = "" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "git.public"
+is = "https://example.org/ana/my-desktop.git"
+timeout-ms = 10000

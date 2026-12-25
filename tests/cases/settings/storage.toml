@@ -1,0 +1,50 @@
+# docs/DESIGN.md, "Settings": how long things stay. The page also names what is gone after the next reboot.
+schema = 1
+title = "Storage names what is temporary and keeps earlier versions longer"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/storage"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.storage.temporary.Scratch" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "settings.storage.temporary.shopping.txt" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "settings.storage.temporary.Documents" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.storage.versions" }
+
+[[step]]
+do = "click"
+target = { id = "settings.storage.versions.30" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.storage.versions" }
+until = { value = "30 days" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "storage.versions-days"
+is = 30
+timeout-ms = 10000
+
+# The other one stays as it was.
+[[expect]]
+do = "profile"
+changed = ["storage.versions-days"]

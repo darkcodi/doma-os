@@ -1,0 +1,72 @@
+# docs/SECURITY.md, "Secrets": a computer that leaves is asked about first. The careful answer is the one for Return.
+schema = 1
+title = "Another computer is removed after a question"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/computers"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.computer.thinkpad" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.computer.thinkpad" }
+
+[[step]]
+do = "click"
+target = { id = "settings.computer.remove" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.computer.remove.cancel" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "settings.computer.remove.cancel" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "settings.computer.thinkpad" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.computer.remove" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.computer.remove.confirm" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.computer.remove.confirm" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.computer.thinkpad" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/hosts/thinkpad/doma.toml"
+exists = false
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { id = "settings.computer.note" }
+timeout-ms = 20000

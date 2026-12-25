@@ -1,0 +1,65 @@
+# docs/PROFILES.md, "An example": Super + B for an app. Typed text counts like pressed keys.
+schema = 1
+title = "A new shortcut goes into the profile"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/shortcuts"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.add" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.shortcut.add" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.keys" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "Super+B"
+
+[[step]]
+do = "click"
+target = { id = "settings.shortcut.open" }
+
+[[step]]
+do = "click"
+target = { id = "settings.shortcut.open.firefox" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.save" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.shortcut.save" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.keys" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { id = "settings.shortcut.0" }
+until = { value = "Super+B" }
+timeout-ms = 20000
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/doma.toml"
+contains = "keys = \"Super+B\"\nopen = \"firefox\""
+timeout-ms = 10000

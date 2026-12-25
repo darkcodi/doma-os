@@ -1,0 +1,31 @@
+# docs/DESIGN.md, "Settings": switches for what runs in the background. Such a change needs a build, so it waits in the tray.
+schema = 1
+title = "Printing is switched on"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/services"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.service.printing" }
+until = { checked = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.service.printing" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.service.printing" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "services.printing"
+is = true
+timeout-ms = 10000

@@ -1,0 +1,63 @@
+# Everything works by keyboard: through the list of pages, on to the page, and to a switch.
+schema = 1
+title = "Settings without a mouse"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/services/printing"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.service.printing" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "settings.service.printing" }
+until = { checked = false }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Space"
+
+[[step]]
+do = "wait"
+target = { id = "settings.service.printing" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "wait"
+target = { id = "settings.service.ssh" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Space"
+
+[[step]]
+do = "wait"
+target = { id = "settings.service.ssh" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "services.remote-sign-in"
+is = true
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "services.printing"
+is = true
+timeout-ms = 10000

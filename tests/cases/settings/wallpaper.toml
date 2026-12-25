@@ -1,0 +1,44 @@
+# docs/DESIGN.md, "Settings": the wallpaper changes with a click, without a build. The lines in the profile are those of
+# docs/PROFILES.md, "An example".
+schema = 1
+title = "A click on a picture makes it the wallpaper"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/appearance"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.wallpaper.default" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.wallpaper.harbor" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.wallpaper.harbor" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "appearance.wallpaper.file"
+is = "assets/harbor.jpg"
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "appearance.wallpaper.fit"
+is = "fill"
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/assets/harbor.jpg"
+exists = true
+timeout-ms = 10000

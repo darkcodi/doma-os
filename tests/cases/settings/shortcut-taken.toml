@@ -1,0 +1,39 @@
+# A combination that does something already says so before it is replaced. Nothing changes until Save.
+schema = 1
+title = "Keys that are in use show what they do now"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/shortcuts/add"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.keys" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "Super+Q"
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.note" }
+until = { name = "Now closes the window. Saving replaces that." }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.shortcut.cancel" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.keys" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+changed = []

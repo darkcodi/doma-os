@@ -1,0 +1,69 @@
+# A name that can't be used says why. The name is also the folder of the computer in the profile.
+schema = 1
+title = "This computer gets another name"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/computers"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.computer.name" }
+until = { value = "desktop" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.computer.name" }
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "My Studio"
+
+[[step]]
+do = "click"
+target = { id = "settings.computer.rename" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.computer.problem" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.computer.name" }
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "studio"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "settings.computer.studio" }
+timeout-ms = 20000
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/hosts/studio/doma.toml"
+exists = true
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/hosts/desktop/doma.toml"
+exists = false
+timeout-ms = 10000

@@ -1,0 +1,63 @@
+# docs/ARCHITECTURE.md, "Replacing the desktop in place": an app stops, starts again and shows the same.
+schema = 1
+title = "A half-filled form survives a restart"
+fixture = "studio"
+
+# Opened from the menu, because only what the session started can be started again by it.
+[[step]]
+do = "wait"
+target = { id = "deskbar.menu" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "deskbar.menu" }
+
+[[step]]
+do = "click"
+target = { id = "deskbar.menu.settings" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.page.shortcuts" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.page.shortcuts" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.add" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.shortcut.add" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.keys" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "Super+B"
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.keys" }
+until = { value = "Super+B" }
+timeout-ms = 20000
+
+[[step]]
+do = "restart"
+part = "settings"
+
+[[expect]]
+do = "wait"
+target = { id = "settings.shortcut.keys" }
+until = { value = "Super+B" }
+timeout-ms = 20000
