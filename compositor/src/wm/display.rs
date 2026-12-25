@@ -1,0 +1,228 @@
+//! Displays, and where they are.
+
+use super::geometry::{Insets, Point, Rect, Size};
+
+/// One display, as the profile describes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Display {
+    /// Maker, model and serial number, or the connector where a display has none. A window finds its way back by this name,
+    /// so no two displays may have the same one. A second one is left out.
+    pub name: String,
+    /// Where its top left corner is, in logical pixels.
+    pub x: i32,
+    pub y: i32,
+    /// What it shows, in its own pixels and before it is turned.
+    pub width: u32,
+    pub height: u32,
+    pub scale: f64,
+    /// Degrees, clockwise: 0, 90, 180 or 270.
+    pub rotation: u16,
+    /// Room that new and zoomed windows keep free along the edges, in logical pixels.
+    pub reserved: Insets,
+}
+
+impl Display {
+    /// A display in the top left corner that isn't scaled or turned.
+    pub fn new(name: impl Into<String>, width: u32, height: u32) -> Self {
+        Display {
+            name: name.into(),
+            x: 0,
+            y: 0,
+            width,
+            height,
+            scale: 1.0,
+            rotation: 0,
+            reserved: Insets::default(),
+        }
+    }
+
+    /// Its size in logical pixels, after turning and scaling.
+    pub fn size(&self) -> Size {
+        let (width, height) = match self.rotation % 360 {
+            90 | 270 => (self.height, self.width),
+            _ => (self.width, self.height),
+        };
+        let scale = if self.scale.is_finite() && self.scale > 0.0 {
+            self.scale
+        } else {
+            1.0
+        };
+        let side = |pixels: u32| (f64::from(pixels) / scale).round() as i32;
+        Size::new(side(width), side(height))
+            .limited()
+            .max(Size::new(1, 1))
+    }
+
+    pub fn area(&self) -> Rect {
+        Rect::at(Point::new(self.x, self.y).limited(), self.size())
+    }
+
+    /// What is left for windows after [`Display::reserved`].
+    pub fn usable(&self) -> Rect {
+        let area = self.area();
+        let usable = area.shrunk(self.reserved.limited());
+        // More reserved than there is: better to ignore that than to have no room for windows.
+        if area.covers(usable) { usable } else { area }
+    }
+}
+
+/// Where a window belongs: a spot on one display, and how large that display was at the time.
+///
+/// The place on screen is worked out from this whenever the displays change. It is never overwritten by such a change, only by
+/// a person or by the app. That is why a window comes back when its display does, or when a new layout is taken back.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Spot {
+    pub display: String,
+    /// The content's corner, counted from the corner of the display.
+    pub offset: Point,
+    pub size: Size,
+    /// The size of the display.
+    pub area: Size,
+}
+
+/// The displays that are there. While there are none, it keeps the last ones, so that every window still has a place.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Layout {
+    /// Never empty. The first one is the main one.
+    displays: Vec<Display>,
+    pub dark: bool,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout {
+            displays: vec![Display::new("", 1024, 768)],
+            dark: true,
+        }
+    }
+}
+
+impl Layout {
+    /// Takes the new list, except that a name counts only once.
+    pub fn set(&mut self, displays: Vec<Display>) {
+        self.dark = displays.is_empty();
+        if self.dark {
+            return;
+        }
+        self.displays.clear();
+        for display in displays {
+            if self.named(&display.name).is_none() {
+                self.displays.push(display);
+            }
+        }
+    }
+
+    pub fn all(&self) -> &[Display] {
+        &self.displays
+    }
+
+    pub fn main(&self) -> &Display {
+        &self.displays[0]
+    }
+
+    pub fn named(&self, name: &str) -> Option<&Display> {
+        self.displays.iter().find(|display| display.name == name)
+    }
+
+    pub fn named_mut(&mut self, name: &str) -> Option<&mut Display> {
+        self.displays
+            .iter_mut()
+            .find(|display| display.name == name)
+    }
+
+    /// The display that shows most of it. The nearest one, if none shows any of it.
+    pub fn showing(&self, rect: Rect) -> &Display {
+        let mut best = self.main();
+        for display in &self.displays[1..] {
+            let (here, there) = (best.area(), display.area());
+            let by_overlap = rect.overlap(there).cmp(&rect.overlap(here));
+            let by_distance = distance(rect, here).cmp(&distance(rect, there));
+            if by_overlap.then(by_distance).is_gt() {
+                best = display;
+            }
+        }
+        best
+    }
+
+    /// The display for a spot, and whether it is as it was when the window was put there.
+    pub fn find(&self, spot: &Spot) -> (&Display, bool) {
+        match self.named(&spot.display) {
+            Some(display) => (display, display.size() == spot.area),
+            None => (self.main(), false),
+        }
+    }
+
+    /// The spot of this content on the display that shows most of `outer`.
+    pub fn spot(&self, content: Rect, outer: Rect) -> Spot {
+        let display = self.showing(outer);
+        Spot {
+            display: display.name.clone(),
+            offset: content.origin().minus(display.area().origin()).limited(),
+            size: content.size(),
+            area: display.size(),
+        }
+    }
+}
+
+fn distance(a: Rect, b: Rect) -> i64 {
+    let x = (b.x - a.right()).max(a.x - b.right()).max(0);
+    let y = (b.y - a.bottom()).max(a.y - b.bottom()).max(0);
+    i64::from(x) + i64::from(y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turning_and_scaling_give_the_logical_size() {
+        let mut display = Display::new("Dell", 3840, 2160);
+        display.scale = 1.5;
+        assert_eq!(display.size(), Size::new(2560, 1440));
+        display.rotation = 90;
+        assert_eq!(display.size(), Size::new(1440, 2560));
+        display.rotation = 180;
+        assert_eq!(display.size(), Size::new(2560, 1440));
+        for broken in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            display.scale = broken;
+            assert_eq!(display.size(), Size::new(3840, 2160), "scale {broken}");
+        }
+        assert_eq!(Display::new("none", 0, 0).size(), Size::new(1, 1));
+    }
+
+    #[test]
+    fn reserving_more_than_there_is_reserves_nothing() {
+        let mut display = Display::new("Dell", 800, 600);
+        display.reserved = Insets::new(0, 0, 100, 0);
+        assert_eq!(display.usable(), Rect::new(0, 0, 700, 600));
+        display.reserved = Insets::new(5000, 0, 5000, 0);
+        assert_eq!(display.usable(), display.area());
+    }
+
+    #[test]
+    fn the_last_layout_stays_while_there_is_no_display() {
+        let mut layout = Layout::default();
+        assert!(layout.dark);
+        layout.set(vec![
+            Display::new("a", 800, 600),
+            Display::new("a", 1, 1),
+            Display::new("b", 640, 480),
+        ]);
+        assert_eq!(layout.all().len(), 2, "a name counts once");
+        layout.set(Vec::new());
+        assert!(layout.dark);
+        assert_eq!(layout.main().name, "a");
+    }
+
+    #[test]
+    fn a_window_belongs_to_the_display_that_shows_most_of_it() {
+        let mut layout = Layout::default();
+        let mut right = Display::new("right", 800, 600);
+        right.x = 800;
+        layout.set(vec![Display::new("left", 800, 600), right]);
+        assert_eq!(layout.showing(Rect::new(700, 0, 201, 100)).name, "right");
+        assert_eq!(layout.showing(Rect::new(700, 0, 200, 100)).name, "left");
+        assert_eq!(layout.showing(Rect::new(3000, 0, 10, 10)).name, "right");
+        assert_eq!(layout.showing(Rect::new(-90, -90, 10, 10)).name, "left");
+    }
+}
