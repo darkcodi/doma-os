@@ -30,7 +30,8 @@ fn the_scene_of_the_mock() {
     assert_eq!(desktop.model.at(), 0);
     assert_eq!(desktop.model.verb(), "opens");
     let marks = &desktop.model.rows()[5].marks;
-    assert_eq!(marks[..], [6..8]);
+    assert_eq!(marks.first(), Some(&(6..8)));
+    assert_eq!(marks.len(), 1);
 }
 
 #[test]

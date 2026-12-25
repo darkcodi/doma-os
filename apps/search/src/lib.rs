@@ -9,5 +9,6 @@ pub mod ids;
 pub mod installed;
 pub mod learn;
 pub mod model;
+pub mod outside;
 pub mod rank;
 pub mod sum;
