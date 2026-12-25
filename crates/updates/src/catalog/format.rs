@@ -285,58 +285,118 @@ pub(super) struct Entry {
     pub more: [String; MORE],
     pub flags: Flags,
     pub renown: Renown,
+    /// Its place among those with the same renown. Those with the same rank go by their names.
+    pub rank: u32,
 }
 
-/// Puts a file together. The entries are in the order of their places already.
+/// A file that is being put together. All texts are in two long strings from the start: a hundred thousand small ones would
+/// take several times the memory, and a service that did this once would keep much of it.
 #[cfg(feature = "make")]
-pub(super) fn write(entries: &[Entry], revision: &str, time: i64) -> Result<Vec<u8>, String> {
-    let short = |length: usize| {
-        u32::try_from(length).map_err(|_| "The list of apps got too long for one file.".to_owned())
-    };
-    let count = short(entries.len())?;
-    let mut records = Vec::with_capacity((entries.len() + 1) * RECORD);
-    let (mut found, mut more) = (Vec::new(), Vec::new());
-    for entry in entries {
-        records.extend(short(found.len())?.to_le_bytes());
-        records.extend(short(more.len())?.to_le_bytes());
-        records.extend(entry.flags.0.to_le_bytes());
-        for (texts, to) in [(&entry.found[..], &mut found), (&entry.more[..], &mut more)] {
+#[derive(Debug, Default)]
+pub(super) struct Draft {
+    entries: Vec<Drafted>,
+    found: Vec<u8>,
+    more: Vec<u8>,
+}
+
+#[cfg(feature = "make")]
+#[derive(Debug)]
+struct Drafted {
+    found: Range<usize>,
+    more: Range<usize>,
+    flags: Flags,
+    renown: Renown,
+    rank: u32,
+}
+
+#[cfg(feature = "make")]
+impl Draft {
+    pub fn add(&mut self, entry: &Entry) {
+        let texts = |texts: &[String], to: &mut Vec<u8>| {
+            let start = to.len();
             for text in texts {
                 to.extend(text.bytes().filter(|byte| *byte != 0));
                 to.push(0);
             }
             // Empty texts at the end go without saying.
-            while to.ends_with(&[0, 0]) {
+            while to[start..].ends_with(&[0, 0]) {
                 to.pop();
             }
+            start..to.len()
+        };
+        self.entries.push(Drafted {
+            found: texts(&entry.found, &mut self.found),
+            more: texts(&entry.more, &mut self.more),
+            flags: entry.flags,
+            renown: entry.renown,
+            rank: entry.rank,
+        });
+    }
+
+    fn name(&self, entry: &Drafted) -> &[u8] {
+        let texts = &self.found[entry.found.clone()];
+        texts.split(|byte| *byte == 0).next().unwrap_or(texts)
+    }
+
+    /// The file. Of two entries with the same name, the first one counts.
+    pub fn finish(self, revision: &str, time: i64) -> Result<Vec<u8>, String> {
+        let short = |length: usize| {
+            u32::try_from(length)
+                .map_err(|_| "The list of apps got too long for one file.".to_owned())
+        };
+        // By name first. The sort keeps the order of those that are called the same.
+        let mut by_name: Vec<&Drafted> = self.entries.iter().collect();
+        by_name.sort_by_key(|entry| self.name(entry));
+        by_name.dedup_by(|later, first| self.name(later) == self.name(first));
+        let count = short(by_name.len())?;
+        let mut order: Vec<u32> = (0..count).collect();
+        order.sort_by_key(|at| {
+            let entry = by_name[*at as usize];
+            (entry.renown, entry.rank, *at)
+        });
+        let entries = || order.iter().map(|at| by_name[*at as usize]);
+        let mut names = vec![0; order.len()];
+        for (place, at) in order.iter().enumerate() {
+            names[*at as usize] = place as u32;
         }
-    }
-    records.extend(short(found.len())?.to_le_bytes());
-    records.extend(short(more.len())?.to_le_bytes());
-    records.extend(0u32.to_le_bytes());
 
-    let mut names: Vec<u32> = (0..count).collect();
-    names.sort_by_key(|place| &entries[*place as usize].found[0]);
-
-    let mut file =
-        Vec::with_capacity(HEADER + records.len() + names.len() * 4 + found.len() + more.len());
-    file.extend(MAGIC);
-    file.extend(VERSION.to_le_bytes());
-    file.extend(count.to_le_bytes());
-    file.extend(time.to_le_bytes());
-    file.extend(short(found.len())?.to_le_bytes());
-    file.extend(short(more.len())?.to_le_bytes());
-    for renown in Renown::ALL {
-        let end = entries.partition_point(|entry| entry.renown <= renown);
-        file.extend(short(end)?.to_le_bytes());
+        let texts = (self.found.len(), self.more.len());
+        let records = (order.len() + 1) * RECORD;
+        let mut file = Vec::with_capacity(HEADER + records + names.len() * 4 + texts.0 + texts.1);
+        let sizes = |size: fn(&Drafted) -> usize| short(entries().map(size).sum());
+        file.extend(MAGIC);
+        file.extend(VERSION.to_le_bytes());
+        file.extend(count.to_le_bytes());
+        file.extend(time.to_le_bytes());
+        file.extend(sizes(|entry| entry.found.len())?.to_le_bytes());
+        file.extend(sizes(|entry| entry.more.len())?.to_le_bytes());
+        for renown in Renown::ALL {
+            let end = order.partition_point(|at| by_name[*at as usize].renown <= renown);
+            file.extend(short(end)?.to_le_bytes());
+        }
+        file.resize(56, 0);
+        file.extend(revision.bytes().filter(u8::is_ascii_hexdigit).take(40));
+        file.resize(96, b' ');
+        file.resize(HEADER, 0);
+        let (mut found, mut more) = (0u32, 0u32);
+        for entry in entries() {
+            file.extend(found.to_le_bytes());
+            file.extend(more.to_le_bytes());
+            file.extend(entry.flags.0.to_le_bytes());
+            // Their sums fit, as the sizes above have shown.
+            found += entry.found.len() as u32;
+            more += entry.more.len() as u32;
+        }
+        file.extend(found.to_le_bytes());
+        file.extend(more.to_le_bytes());
+        file.extend(0u32.to_le_bytes());
+        file.extend(names.iter().flat_map(|place| place.to_le_bytes()));
+        for entry in entries() {
+            file.extend(&self.found[entry.found.clone()]);
+        }
+        for entry in entries() {
+            file.extend(&self.more[entry.more.clone()]);
+        }
+        Ok(file)
     }
-    file.resize(56, 0);
-    file.extend(revision.bytes().filter(u8::is_ascii_hexdigit).take(40));
-    file.resize(96, b' ');
-    file.resize(HEADER, 0);
-    file.extend(records);
-    file.extend(names.iter().flat_map(|place| place.to_le_bytes()));
-    file.extend(found);
-    file.extend(more);
-    Ok(file)
 }

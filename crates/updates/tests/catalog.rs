@@ -6,7 +6,9 @@
 #![cfg(feature = "make")]
 
 use doma_updates::Catalog;
-use doma_updates::catalog::make::{Listings, make, read_appstream, read_packages, renew, unpacked};
+use doma_updates::catalog::make::{
+    Error, Listings, Made, Maker, Package, read_appstream, unpacked,
+};
 use doma_updates::catalog::{FILE, PICTURES, Renown};
 use std::io::Write;
 
@@ -22,9 +24,20 @@ fn listings() -> Listings {
     listings
 }
 
+fn read_packages(list: impl std::io::Read) -> Result<Vec<Package>, Error> {
+    let mut packages = Vec::new();
+    let read = doma_updates::catalog::make::read_packages(list, &mut |p| packages.push(p));
+    read.map(|()| packages)
+}
+
+fn made(mut maker: Maker, packages: Vec<Package>, revision: &str, time: i64) -> Made {
+    packages.into_iter().for_each(|package| maker.add(package));
+    maker.finish(revision, time).unwrap()
+}
+
 fn file(list: &str, revision: &str, time: i64) -> Vec<u8> {
     let packages = read_packages(list.as_bytes()).unwrap();
-    make(packages, &listings(), revision, time).unwrap().file
+    made(Maker::new(listings()).unwrap(), packages, revision, time).file
 }
 
 fn catalog() -> Catalog {
@@ -250,7 +263,7 @@ fn odd_packages_do_not_cost_the_others() {
         "five":{"version":"1","meta":{"unfree":"yes","platforms":[{"a":1}],"description":{"a":["b"]},"broken":1.5}}
     },"version":"2"}"#;
     let packages = read_packages(packages.as_bytes()).unwrap();
-    let made = make(packages, &Listings::new(), "abc", 1).unwrap();
+    let made = made(Maker::new(Listings::new()).unwrap(), packages, "abc", 1);
     assert!(made.missing.contains(&"firefox".to_owned()));
     let catalog = Catalog::from_bytes(made.file).unwrap();
     assert_eq!(catalog.count(), 4);
@@ -308,7 +321,9 @@ fn packed_appstream_data_is_read_too() {
 fn a_new_version_keeps_what_apps_say_about_themselves() {
     let old = Catalog::from_bytes(file(OLD, OLD_REVISION, 1)).unwrap();
     let packages = read_packages(NEW.as_bytes()).unwrap();
-    let renewed = Catalog::from_bytes(renew(&old, packages, NEW_REVISION, 2).unwrap()).unwrap();
+    let renewed =
+        Catalog::from_bytes(made(Maker::after(&old).unwrap(), packages, NEW_REVISION, 2).file)
+            .unwrap();
     let fresh = catalog();
     assert_eq!(renewed.revision(), NEW_REVISION);
     assert_eq!(renewed.count(), fresh.count());

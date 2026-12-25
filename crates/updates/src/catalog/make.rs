@@ -8,13 +8,13 @@
 //! All of it was written by strangers. Texts lose whatever could make them look like something else, and only an address on
 //! the web counts as a homepage.
 
-use super::format::{Entry, Flags, write};
+use super::format::{Draft, Entry, Flags};
 use super::search::fold;
-use super::{App, Catalog, Renown};
+use super::{Catalog, Renown};
 use quick_xml::events::{BytesStart, Event};
-use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 
@@ -88,6 +88,9 @@ struct Known {
     icon: Option<String>,
     #[serde(default = "yes")]
     window: bool,
+    /// nixpkgs has it.
+    #[serde(skip)]
+    found: bool,
 }
 
 fn yes() -> bool {
@@ -134,84 +137,79 @@ pub struct Made {
     pub missing: Vec<String>,
 }
 
-/// Puts a catalog together. `revision` and `time` are those of the commit of nixpkgs the packages are from.
-pub fn make(
-    packages: Vec<Package>,
-    listings: &Listings,
-    revision: &str,
-    time: i64,
-) -> Result<Made, Error> {
-    let known = well_known()?;
-    let ranks: HashMap<&str, usize> = known
-        .iter()
-        .enumerate()
-        .map(|(rank, known)| (known.name.as_str(), rank))
-        .collect();
-    let mut seen = vec![false; known.len()];
-    let mut entries: Vec<(usize, Entry)> = Vec::with_capacity(packages.len());
-    let mut names = HashSet::with_capacity(packages.len());
-    for package in packages {
-        if !is_name(&package.name) || !names.insert(package.name.clone()) {
-            continue;
-        }
-        let rank = ranks.get(package.name.as_str()).copied();
-        if let Some(rank) = rank {
-            seen[rank] = true;
-        }
-        let listing = listings.get(&package.name);
-        let entry = entry(package, rank.map(|rank| &known[rank]), listing);
-        entries.push((rank.unwrap_or(usize::MAX), entry));
+/// Puts a catalog together, one package after the other.
+pub struct Maker {
+    listings: Listings,
+    known: HashMap<String, (u32, Known)>,
+    draft: Draft,
+}
+
+impl Maker {
+    pub fn new(listings: Listings) -> Result<Maker, Error> {
+        let known = well_known()?.into_iter().zip(0..);
+        Ok(Maker {
+            listings,
+            known: known
+                .map(|(known, rank)| (known.name.clone(), (rank, known)))
+                .collect(),
+            draft: Draft::default(),
+        })
     }
-    entries.sort_by(|(rank, a), (other, b)| {
-        (a.renown, rank, &a.found[0]).cmp(&(b.renown, other, &b.found[0]))
-    });
-    let entries: Vec<Entry> = entries.into_iter().map(|(_, entry)| entry).collect();
-    let missing = known.iter().zip(seen).filter(|(_, seen)| !seen);
-    Ok(Made {
-        missing: missing.map(|(known, _)| known.name.clone()).collect(),
-        file: write(&entries, revision, time).map_err(Error::TooLong)?,
-    })
-}
 
-/// The catalog for another version of nixpkgs. What apps say about themselves comes from the present one, because the
-/// package list has only versions and facts.
-pub fn renew(
-    old: &Catalog,
-    packages: Vec<Package>,
-    revision: &str,
-    time: i64,
-) -> Result<Vec<u8>, Error> {
-    let apps = 0..old.layout.end_of(Renown::App);
-    let listing = |place: u32| {
-        let App {
-            name,
-            homepage,
-            maker,
-            about,
-            has_window,
-            ..
-        } = old.app(place)?;
-        let record = old.layout.record(&old.bytes, place)?;
-        let [_, title, words, summary] = record.found.map(str::to_owned);
-        let [_, _, _, icon, picture, ..] = record.more.map(str::to_owned);
-        let listing = Listing {
-            title,
-            summary,
-            about: about.unwrap_or_default(),
-            maker: maker.unwrap_or_default(),
-            homepage: homepage.unwrap_or_default(),
-            icon,
-            picture,
-            words,
-            has_window: has_window == Some(true),
+    /// For the catalog of another version of nixpkgs. What apps say about themselves comes from the present one, because the
+    /// package list has only versions and facts.
+    pub fn after(old: &Catalog) -> Result<Maker, Error> {
+        let apps = 0..old.layout.end_of(Renown::App);
+        let listing = |place: u32| {
+            let app = old.app(place)?;
+            let record = old.layout.record(&old.bytes, place)?;
+            let [_, title, words, summary] = record.found.map(str::to_owned);
+            let [_, _, _, icon, picture, ..] = record.more.map(str::to_owned);
+            let listing = Listing {
+                title,
+                summary,
+                about: app.about.unwrap_or_default(),
+                maker: app.maker.unwrap_or_default(),
+                homepage: app.homepage.unwrap_or_default(),
+                icon,
+                picture,
+                words,
+                has_window: app.has_window == Some(true),
+            };
+            Some((app.name, listing))
         };
-        Some((name, listing))
-    };
-    let listings: Listings = apps.filter_map(listing).collect();
-    Ok(make(packages, &listings, revision, time)?.file)
+        Maker::new(apps.filter_map(listing).collect())
+    }
+
+    /// A second package with the same name doesn't count, and neither does one with a name that no profile can hold.
+    pub fn add(&mut self, package: Package) {
+        if !is_name(&package.name) {
+            return;
+        }
+        let known = self.known.get_mut(&package.name).map(|(rank, known)| {
+            known.found = true;
+            (*rank, &*known)
+        });
+        let listing = self.listings.get(&package.name);
+        self.draft.add(&entry(package, known, listing));
+    }
+
+    /// `revision` and `time` are those of the commit of nixpkgs the packages are from.
+    pub fn finish(self, revision: &str, time: i64) -> Result<Made, Error> {
+        let known = self.known.into_values().filter(|(_, known)| !known.found);
+        let mut missing: Vec<(u32, String)> =
+            known.map(|(rank, known)| (rank, known.name)).collect();
+        missing.sort_unstable();
+        Ok(Made {
+            missing: missing.into_iter().map(|(_, name)| name).collect(),
+            file: self.draft.finish(revision, time).map_err(Error::TooLong)?,
+        })
+    }
 }
 
-fn entry(package: Package, known: Option<&Known>, listing: Option<&Listing>) -> Entry {
+fn entry(package: Package, known: Option<(u32, &Known)>, listing: Option<&Listing>) -> Entry {
+    let rank = known.map_or(0, |(rank, _)| rank);
+    let known = known.map(|(_, known)| known);
     let nothing = Listing::default();
     let said = listing.unwrap_or(&nothing);
     let first = |choices: [&str; 3]| -> String {
@@ -305,6 +303,7 @@ fn entry(package: Package, known: Option<&Known>, listing: Option<&Listing>) -> 
         ],
         flags,
         renown,
+        rank,
     }
 }
 
@@ -457,41 +456,65 @@ pub fn unpacked(list: impl Read) -> impl Read {
     brotli_decompressor::Decompressor::new(list, 64 * 1024)
 }
 
-/// Reads the package list of nixpkgs, one package after the other. `list` is the JSON.
-pub fn read_packages(list: impl Read) -> Result<Vec<Package>, Error> {
-    #[derive(Deserialize)]
-    struct File {
-        #[serde(default)]
-        version: Text,
-        #[serde(default, deserialize_with = "packages")]
-        packages: Vec<Package>,
-    }
-    let file: File = serde_json::from_reader(BufReader::with_capacity(256 * 1024, list))?;
-    match file.version.0.as_str() {
-        "2" => Ok(file.packages),
-        other => Err(Error::Version(clean(other, 40))),
-    }
-}
+/// Reads the package list of nixpkgs and passes on one package after the other. `list` is the JSON.
+///
+/// Whether all of it was right is known only at the end.
+pub fn read_packages(list: impl Read, take: &mut dyn FnMut(Package)) -> Result<(), Error> {
+    struct File<'a>(&'a mut dyn FnMut(Package));
+    struct Packages<'a>(&'a mut dyn FnMut(Package));
 
-fn packages<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Package>, D::Error> {
-    struct Map;
-    impl<'de> Visitor<'de> for Map {
-        type Value = Vec<Package>;
+    impl<'de> Visitor<'de> for File<'_> {
+        type Value = Text;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("the package list of nixpkgs")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Text, A::Error> {
+            let mut version = Text::default();
+            while let Some(Text(key)) = map.next_key()? {
+                match key.as_str() {
+                    "version" => version = map.next_value()?,
+                    "packages" => map.next_value_seed(Packages(&mut *self.0))?,
+                    _ => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                }
+            }
+            Ok(version)
+        }
+    }
+
+    impl<'de> DeserializeSeed<'de> for Packages<'_> {
+        type Value = ();
+
+        fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+            deserializer.deserialize_map(self)
+        }
+    }
+
+    impl<'de> Visitor<'de> for Packages<'_> {
+        type Value = ();
 
         fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
             f.write_str("packages by name")
         }
 
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Vec<Package>, A::Error> {
-            let mut packages = Vec::new();
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
             while let Some(name) = map.next_key::<String>()? {
                 let raw: Raw = map.next_value()?;
-                packages.push(raw.named(name));
+                (self.0)(raw.named(name));
             }
-            Ok(packages)
+            Ok(())
         }
     }
-    deserializer.deserialize_map(Map)
+
+    let list = BufReader::with_capacity(256 * 1024, list);
+    let version = serde_json::Deserializer::from_reader(list).deserialize_map(File(take))?;
+    match version.0.as_str() {
+        "2" => Ok(()),
+        other => Err(Error::Version(clean(other, 40))),
+    }
 }
 
 /// A package as it is in the list. Everything else in there is skipped without being kept.

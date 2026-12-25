@@ -4,7 +4,7 @@
 
 use clap::{Parser, Subcommand};
 use doma_updates::Catalog;
-use doma_updates::catalog::make::{Listings, make, read_appstream, read_packages, unpacked};
+use doma_updates::catalog::make::{Listings, Maker, read_appstream, read_packages, unpacked};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -85,8 +85,9 @@ fn run(what: What) -> Outcome {
                 true => Box::new(unpacked(list)),
                 false => Box::new(list),
             };
-            let packages = read_packages(list)?;
-            let made = make(packages, &listings, &revision, time)?;
+            let mut maker = Maker::new(listings)?;
+            read_packages(list, &mut |package| maker.add(package))?;
+            let made = maker.finish(&revision, time)?;
             if !made.missing.is_empty() {
                 let missing = format!(
                     "nixpkgs has no package for these well-known apps: {}. Correct crates/updates/data/well-known.toml.",
