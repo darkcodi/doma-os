@@ -628,6 +628,16 @@ fn kept() -> (u64, usize) {
 /// Also an app that stays is asked to do it: connections and windows both have to go without a trace.
 #[test]
 fn a_thousand_windows_leave_nothing_behind() {
+    // The other tests of this file would count as well, so it measures in a process of its own.
+    if std::env::var_os("DOMA_ALONE").is_none() {
+        let itself = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "a_thousand_windows_leave_nothing_behind"])
+            .arg("--nocapture")
+            .env("DOMA_ALONE", "1")
+            .status();
+        assert!(itself.unwrap().success());
+        return;
+    }
     let session = desk(&["900x700"]);
     let mut stays = session.app();
     stays.window("Stays", (300, 200), GREEN);
@@ -655,13 +665,13 @@ fn a_thousand_windows_leave_nothing_behind() {
     round(windows);
     let (after, files_after) = kept();
     println!("{windows} rounds: from {memory} to {after} KiB");
-    // Other tests run in this process, so this has some room. What stays of each window would still show.
+    // Some room for what the allocator holds on to. What stays of each window would still show.
     assert!(
-        files_after <= files + 40,
+        files_after <= files + 8,
         "{files} open files became {files_after}"
     );
     assert!(
-        after < memory + 4096 + u64::from(windows),
+        after < memory + 1024 + u64::from(windows),
         "{memory} KiB became {after}"
     );
 }
