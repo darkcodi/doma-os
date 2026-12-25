@@ -3,10 +3,12 @@
 mod builds;
 mod error;
 mod files;
+mod mcp;
 mod output;
 mod paths;
 mod profile;
 mod screen;
+mod testing;
 
 use clap::{Parser, Subcommand};
 use error::{Error, Result};
@@ -34,17 +36,27 @@ enum Command {
     Exclude(files::Exclude),
     /// Open a virtual screen, read it and act on it. Always prints JSON
     Screen(screen::Args),
+    /// Run cases with a profile and a Doma build. Always prints JSON
+    Test(testing::Test),
+    /// Run a recorded failure again. Always prints JSON
+    Replay(testing::Again),
 }
 
 fn main() -> ExitCode {
     let line = Line::parse();
     // What programs use most prints JSON without being asked to.
-    let json = line.json || matches!(line.command, Command::Screen(_));
+    let json = line.json
+        || matches!(
+            line.command,
+            Command::Screen(_) | Command::Test(_) | Command::Replay(_)
+        );
     let done = match line.command {
         Command::Profile(args) => profile::run(args),
         Command::Include(args) => files::include(args),
         Command::Exclude(args) => files::exclude(args),
         Command::Screen(args) => screen::run(args),
+        Command::Test(args) => testing::test(&args),
+        Command::Replay(args) => testing::replay(&args),
     };
     finish(done, json)
 }

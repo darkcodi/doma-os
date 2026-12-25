@@ -11,12 +11,15 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+base64 = "0.22"
 clap.workspace = true
 doma-bus.workspace = true
 doma-history.workspace = true
 doma-profile.workspace = true
 doma-screens.workspace = true
+doma-snapshot.workspace = true
 futures-util = { version = "0.3", default-features = false }
+notify.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

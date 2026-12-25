@@ -60,7 +60,7 @@ fn the_example_from_the_docs() {
     assert!(fs::read(&picture).unwrap().starts_with(b"\x89PNG"));
     // Nothing is left of it.
     assert_eq!(computer.doma(&["screen", "list"]).ok().json(), json!([]));
-    assert!(!computer.path("r/doma-screens").exists());
+    assert!(!computer.path("doma-screens").exists());
 }
 
 #[test]
@@ -236,4 +236,83 @@ fn a_build_without_a_compositor_is_explained() {
     computer.more.push(("DOMA_BUILD".into(), empty));
     let answer = computer.doma(&["screen", "create", "one"]);
     assert_eq!((answer.exit, answer.error().as_str()), (9, "unavailable"));
+}
+
+#[test]
+fn agents_get_the_same_over_mcp() {
+    let computer = Computer::with_screens();
+    let ask = |id: u32, method: &str, params: serde_json::Value| {
+        json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string() + "\n"
+    };
+    let call = |id: u32, name: &str, arguments: serde_json::Value| {
+        ask(
+            id,
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+        )
+    };
+    let tests = common::source();
+    let input = [
+        ask(1, "initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}})),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string() + "\n",
+        ask(2, "tools/list", json!({})),
+        call(3, "screen_create", json!({"name": "one", "fixture": "temporary-home"})),
+        call(4, "screen_do", json!({"name": "one", "steps": [
+            {"do": "run", "command": ["files"], "wait-ready": true},
+            {"do": "capture", "window": "files"},
+            {"do": "check", "target": {"id": "files.persistence"}, "until": {"value": "persistent"}},
+        ]})),
+        call(5, "screen_diff", json!({"name": "one"})),
+        call(6, "screen_do", json!({"name": "one", "steps": [{"do": "clik"}]})),
+        call(7, "screen_destroy", json!({"name": "one"})),
+        call(8, "screen_make", json!({})),
+        ask(9, "resources/list", json!({})),
+        "nonsense\n".into(),
+    ]
+    .concat();
+    let answer = computer
+        .doma_reading(
+            &input,
+            &["screen", "mcp", "--tests", tests.to_str().unwrap()],
+        )
+        .ok();
+    let answers: Vec<serde_json::Value> = answer
+        .out
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let ids: Vec<_> = answers.iter().map(|a| a["id"].clone()).collect();
+    assert_eq!(json!(ids), json!([1, 2, 3, 4, 5, 6, 7, 8, 9, null]));
+    assert_eq!(answers[0]["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(answers[1]["result"]["tools"].as_array().unwrap().len(), 5);
+    let result = |i: usize| &answers[i]["result"];
+    let text = |i: usize| -> serde_json::Value {
+        serde_json::from_str(result(i)["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    assert_eq!(
+        (&result(2)["isError"], &text(2)["name"]),
+        (&json!(false), &json!("one"))
+    );
+    // The third step failed, and the picture from the second is there to look at.
+    assert_eq!(
+        (&result(3)["isError"], &text(3)["failure"]["step"]),
+        (&json!(true), &json!(2))
+    );
+    let picture = &result(3)["content"][1];
+    assert_eq!(
+        (&picture["type"], &picture["mimeType"]),
+        (&json!("image"), &json!("image/png"))
+    );
+    assert!(picture["data"].as_str().unwrap().starts_with("iVBOR"));
+    assert_eq!(text(4)["differences"], json!([]));
+    assert!(
+        text(5)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Did you mean")
+    );
+    assert_eq!(result(6)["isError"], false);
+    assert_eq!(answers[7]["error"]["code"], -32602);
+    assert_eq!(answers[8]["error"]["code"], -32601);
+    assert_eq!(answers[9]["error"]["code"], -32700);
 }

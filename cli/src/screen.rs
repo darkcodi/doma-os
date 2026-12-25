@@ -9,7 +9,7 @@ use doma_screens::protocol::{
     Action, Button, Display, Failure, Outcome, Rect, Reply, Target, Until,
 };
 use doma_screens::{
-    Client, Create, Fixture, LiveScreen, Picture, Screens, Tolerance, check_action,
+    Client, Create, Fixture, LiveScreen, Picture, ScreenInfo, Screens, Tolerance, check_action,
     compare_pictures, difference_picture, parse_size, read_action,
 };
 use serde_json::{Value, json};
@@ -301,6 +301,11 @@ enum Command {
     Destroy {
         screen: String,
     },
+    /// Offer all of this to an agent, over the Model Context Protocol
+    Mcp {
+        #[command(flatten)]
+        options: builds::Options,
+    },
 }
 
 impl From<doma_screens::Error> for Error {
@@ -503,7 +508,17 @@ pub fn run(args: Args) -> Result<Said> {
             size,
             scale,
             options,
-        } => create(&name, fixture.as_deref(), size.as_deref(), scale, &options),
+        } => {
+            let size = size.as_deref();
+            Ok(json(&create(
+                &name,
+                fixture.as_deref(),
+                size,
+                scale,
+                &options,
+            )?))
+        }
+        Command::Mcp { options } => crate::mcp::serve(&options),
         Command::List => Ok(json(&Screens::of_this_user()?.list()?)),
         Command::Env { screen } => Ok(json(&json!({"env": open(&screen)?.info.environment}))),
         Command::Run {
@@ -695,7 +710,7 @@ pub fn create(
     size: Option<&str>,
     scale: Option<f64>,
     options: &builds::Options,
-) -> Result<Said> {
+) -> Result<ScreenInfo> {
     let fixture = match fixture {
         Some(fixture) => {
             let fixtures = options.tests()?.join("fixtures");
@@ -726,8 +741,7 @@ pub fn create(
     wanted.build = Some(build.id);
     wanted.sandbox = options.sandbox();
     wanted.network = options.network;
-    let screen = Screens::of_this_user()?.create(&wanted)?;
-    Ok(json(&screen.info))
+    Ok(Screens::of_this_user()?.create(&wanted)?.info)
 }
 
 fn against(

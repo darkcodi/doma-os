@@ -49,13 +49,13 @@ impl Computer {
             // Sockets have short paths, and the temporary folder of a test run can be deep.
             dir: tempfile::Builder::new()
                 .prefix("d")
-                .rand_bytes(5)
+                .rand_bytes(3)
                 .tempdir()
                 .unwrap(),
             bus: None,
             more: Vec::new(),
         };
-        for folder in ["home/.config", "r", "home/.local/state/doma"] {
+        for folder in ["home/.config", "home/.local/state/doma"] {
             fs::create_dir_all(computer.path(folder)).unwrap();
         }
         computer.write(
@@ -149,7 +149,7 @@ impl Computer {
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.home())
-            .env("XDG_RUNTIME_DIR", self.path("r"))
+            .env("XDG_RUNTIME_DIR", self.dir.path())
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("LC_ALL", "C.UTF-8")
             .env("DBUS_SESSION_BUS_ADDRESS", self.address())
@@ -251,7 +251,7 @@ pub fn examples(page: &str) -> Vec<String> {
 /// A test that fails leaves its screens open. They must not outlive it.
 impl Drop for Computer {
     fn drop(&mut self) {
-        let Ok(screens) = fs::read_dir(self.path("r/doma-screens")) else {
+        let Ok(screens) = fs::read_dir(self.path("doma-screens")) else {
             return;
         };
         for screen in screens.flatten() {

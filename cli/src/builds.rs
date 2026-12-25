@@ -73,7 +73,11 @@ impl Options {
         let words = |path: &Path| path.to_string_lossy().into_owned();
         let command = match whole {
             Some(build) if !self.compositor_only => {
-                vec![words(&programs.join(SESSION)), "--build".into(), words(build)]
+                vec![
+                    words(&programs.join(SESSION)),
+                    "--build".into(),
+                    words(build),
+                ]
             }
             _ => vec![words(&compositor)],
         };
