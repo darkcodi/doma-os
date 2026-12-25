@@ -536,7 +536,8 @@ impl Remote {
         }
     }
 
-    fn key(&self) -> Option<String> {
+    /// `github.com/ada/doma`: the same for every way to write an address. `None` for a folder.
+    pub fn key(&self) -> Option<String> {
         let (host, path) = match self {
             Remote::Web(url) => (url.host_str()?.to_owned(), url.path().to_owned()),
             Remote::Ssh { address, host } => {

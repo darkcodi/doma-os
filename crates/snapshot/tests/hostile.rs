@@ -608,6 +608,63 @@ fn a_lock_file_cannot_bring_other_code() {
     assert_eq!(message, "flake.lock: this file is larger than 4 MB.");
 }
 
+/// The review says "1.0, an official release", so nothing else may come in through the lock file.
+#[test]
+fn a_release_cannot_be_made_from_other_code() {
+    let place = Place::new();
+    let amber = place.profile("amber");
+    let node = |owner: &str, repo: &str, inputs: serde_json::Value| {
+        let mut node: serde_json::Value = serde_json::from_str(LOCK).unwrap();
+        let mut node = node["nodes"]["nixpkgs"].take();
+        for part in ["original", "locked"] {
+            node[part]["owner"] = owner.into();
+            node[part]["repo"] = repo.into();
+        }
+        node["inputs"] = inputs;
+        node
+    };
+    let open = |build: &str, doma: serde_json::Value, nixpkgs: serde_json::Value| {
+        let lock = serde_json::json!({
+            "version": 7,
+            "root": "root",
+            "nodes": { "root": { "inputs": { "doma": "doma" } }, "doma": doma, "nixpkgs": nixpkgs }
+        });
+        place.write("amber/flake.lock", lock.to_string());
+        place.write(
+            "amber/doma.toml",
+            PROFILE.replace("build = \"1.0\"", &format!("build = \"{build}\"")),
+        );
+        place.resolve(&folder(&amber))
+    };
+    let inputs = serde_json::json!({ "nixpkgs": "nixpkgs" });
+    let none = serde_json::json!({});
+    let official = node("darkcodi", "doma-os", inputs.clone());
+    let nixpkgs = node("NixOS", "nixpkgs", none.clone());
+    open("1.0", official.clone(), nixpkgs.clone()).unwrap();
+
+    let message = error(open("1.0", node("eve", "doma", inputs.clone()), nixpkgs));
+    assert!(
+        message.starts_with("flake.lock: the Doma build comes from https://github.com/eve/doma"),
+        "{message}"
+    );
+    let theirs = node("eve", "nixpkgs", none.clone());
+    let message = error(open("1.0", official, theirs));
+    assert!(
+        message.contains("\"nixpkgs\" comes from https://github.com/eve/nixpkgs"),
+        "{message}"
+    );
+
+    // The outermost flake is the snapshot itself. A certificate can be called flake.nix, and would be a program.
+    let path = serde_json::json!({ "type": "path", "path": "./assets" });
+    let assets =
+        serde_json::json!({ "original": path, "locked": path, "parent": [], "inputs": none });
+    let message = error(open("1.0", assets, node("NixOS", "nixpkgs", none)));
+    assert!(
+        message.contains("is a folder or file on one computer"),
+        "{message}"
+    );
+}
+
 #[test]
 fn a_bundle_that_is_not_one_is_refused() {
     let place = Place::new();

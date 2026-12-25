@@ -4,16 +4,20 @@ use crate::address::{self, Remote, remote_source};
 use crate::beneath::{Links, Root, Trouble, inside};
 use crate::checkout::fetch_repository;
 use crate::git::{Pin, working_tree};
-use crate::lock::Lock;
+use crate::lock::{self, Lock};
 use crate::store::{Build, DOMA_SOURCE, Freezer, Manifest, Staging, Store, link_stays_inside};
 use crate::{Error, Options, Source};
 use std::collections::BTreeSet;
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 fn refused(message: impl Into<String>) -> Error {
     Error::Source(message.into())
 }
+
+/// Longer than any lock file. Only to never read an endless one.
+const LONGEST_LOCK: u64 = 16 * 1024 * 1024;
 
 /// A Doma source, found but not frozen yet.
 pub(crate) enum DomaSource {
@@ -291,6 +295,31 @@ fn everything(folder: &Path, start: &Path, options: &Options) -> Result<Vec<Path
 }
 
 impl DomaSource {
+    /// Checks that the lock file of a profile brings only what this build is made of. It may name other versions.
+    pub fn check(&self, lock: &Lock) -> Result<(), Error> {
+        let root = match self {
+            DomaSource::Release(_) => return Ok(lock.check_release()?),
+            DomaSource::Tree { root, files, .. } if files.contains(Path::new(lock::FILE)) => {
+                root.clone()
+            }
+            DomaSource::Tree { .. } => return Ok(()),
+            DomaSource::Known { folder, .. } => folder.join(DOMA_SOURCE),
+        };
+        let own = Root::open(&root)
+            .map_err(Trouble::Io)
+            .and_then(|root| root.file(lock::FILE, Links::Never));
+        let mut text = Vec::new();
+        match own {
+            Ok(file) => file
+                .take(LONGEST_LOCK)
+                .read_to_end(&mut text)
+                .map_err(Error::io(root.join(lock::FILE)))?,
+            // The build brings no versions of its own.
+            Err(_) => return Ok(()),
+        };
+        Ok(lock.check_against(&text)?)
+    }
+
     /// Copies the source into a snapshot. Returns what the snapshot says about it.
     pub fn freeze(self, freezer: &mut Freezer) -> Result<Build, Error> {
         match self {

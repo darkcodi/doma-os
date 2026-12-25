@@ -191,7 +191,11 @@ pub fn resolve_with(source: &Source, store: &Path, options: &Options) -> Result<
     freezer.bytes(store::SETUP, &store::readable(as_json(&setup)?))?;
     freeze_assets(&assets, &root, &checkout, &mut freezer)?;
     let lock = freeze_lock(&root, &checkout, &mut freezer)?;
-    let build = doma::find(&setup.build, lock.as_ref(), &store, options)?.freeze(&mut freezer)?;
+    let build = doma::find(&setup.build, lock.as_ref(), &store, options)?;
+    if let Some(lock) = &lock {
+        build.check(lock)?;
+    }
+    let build = build.freeze(&mut freezer)?;
     let manifest = freezer.finish(setup.schema, &checkout.entry, build)?;
     if let Build::Repository { commit, .. } = &manifest.build {
         store.remember_doma(commit, &manifest.id)?;
