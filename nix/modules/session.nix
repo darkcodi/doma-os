@@ -131,8 +131,12 @@ in
       description = "Reads, checks and changes the profile";
       partOf = [ "doma-session.target" ];
       restartIfChanged = false;
-      # It works out versions with Nix, and asks Git for changes.
-      path = [ "/run/current-system/sw" ];
+      # It works out versions with Nix, asks Git for changes, and has an image written to a drive with `sudo`. The one that
+      # works is in the first folder.
+      path = [
+        "/run/wrappers"
+        "/run/current-system/sw"
+      ];
       serviceConfig = {
         Type = "dbus";
         BusName = "os.doma.Profile";
