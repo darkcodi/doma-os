@@ -44,8 +44,9 @@ struct Columns {
 }
 
 impl Columns {
-    /// The name never gets less than its share. In a narrow window, the columns go from the right.
-    fn for_width(width: f32, look: &Look) -> Columns {
+    /// The name never gets less than its share. In a narrow window, the columns go from the right. Where there is room for
+    /// it, `Kept with Documents` shows to its end: which folder it is, is what the column is for.
+    fn for_width(width: f32, kept_with: &str, look: &Look) -> Columns {
         let sizes = &look.size.files;
         let mut left = width - sizes.name_min;
         let mut take = |wide: f32| {
@@ -56,6 +57,8 @@ impl Columns {
         let repository = kept.and_then(|_| take(sizes.repository));
         let size = repository.and_then(|_| take(sizes.size));
         let changed = size.and_then(|_| take(sizes.changed));
+        let longer = letters(kept_with) - letters("Kept with Projects");
+        let kept = kept.map(|kept| kept + longer.clamp(0.0, left.max(0.0)));
         Columns {
             kept,
             repository,
@@ -63,6 +66,24 @@ impl Columns {
             changed,
         }
     }
+}
+
+/// About how wide a text is, in the font of the interface. The design made room for the words `Kept with Projects`, so only
+/// the difference to them counts.
+fn letters(text: &str) -> f32 {
+    let wide = |letter: char| match letter {
+        'i' | 'j' | 'l' | 'f' | '.' | ',' | ':' | '\'' | '(' | ')' | ' ' => 4.0,
+        't' | 'r' | '-' => 5.0,
+        'm' | 'M' | 'W' | '@' => 12.0,
+        'w' => 10.0,
+        'P' => 8.0,
+        'A'..='Z' => 9.0,
+        // Chinese, Japanese and Korean signs are square.
+        '\u{2e80}'..='\u{ffef}' => 13.0,
+        's' | 'c' | 'e' | 'k' | 'a' | 'v' | 'y' | 'z' | 'x' => 7.0,
+        _ => 8.0,
+    };
+    text.chars().map(wide).sum()
 }
 
 /// Everything in a folder's window.
@@ -261,7 +282,7 @@ fn row_sizes(cx: &ViewCx) -> RowSizes {
 fn list(files: &Files, folder: &Folder, selection: &Selection, now: &Now, cx: &ViewCx) -> View {
     let places = Places::rows(&groups(folder), &row_sizes(cx));
     let width = cx.window_size().0 - cx.look().size.scroll.width;
-    let columns = Columns::for_width(width, cx.look());
+    let columns = Columns::for_width(width, &folder.most().words(), cx.look());
     let visible = cx.visible(LIST);
     let height = cx.px(cx.look().size.row).max(1);
     let zones = places.zones().to_vec();
@@ -592,5 +613,46 @@ impl Control for Ledge {
             cx.look.color(Paint::Edge),
         );
         cx.surface_as(Part::Ledge, State::Rest, ledge.inset_by(0, edge, 0, 0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_column_is_wide_enough_for_the_folder_that_is_kept() {
+        let look = Look::built_in();
+        let sizes = &look.size.files;
+        let kept = |width, words| Columns::for_width(width, words, look).kept;
+        let usual = look.size.open.folder[0] - 30.0;
+        // As in the design, where that is enough.
+        for words in [
+            "Kept",
+            "Kept with Projects",
+            "Kept with Music",
+            "Temporary",
+            "",
+        ] {
+            assert_eq!(kept(usual, words), Some(sizes.kept), "{words}");
+        }
+        let words = "Kept with Documents";
+        // What these words measure in IBM Plex Sans, with the square and the room around them.
+        let needed = 126.0 + sizes.peg + sizes.peg_gap + 2.0 * look.size.list.padding;
+        assert!(kept(usual, words) >= Some(needed));
+        // The name of the file still gets its share, and no other column goes.
+        let long = "Kept with Everything that I have ever drawn or painted";
+        let columns = Columns::for_width(usual, long, look);
+        let all = [
+            columns.kept,
+            columns.repository,
+            columns.size,
+            columns.changed,
+        ];
+        let sum: f32 = all.iter().flatten().sum();
+        assert_eq!(all.iter().flatten().count(), 4);
+        assert!(usual - sum >= sizes.name_min);
+        let least = sizes.name_min + sizes.kept;
+        assert_eq!(kept(least, long), Some(sizes.kept));
     }
 }

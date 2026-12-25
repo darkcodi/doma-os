@@ -181,6 +181,11 @@ impl Folder {
         self.zones.iter().map(|zone| zone.items.len()).sum()
     }
 
+    /// Whether what is in here survives a reboot, where nothing says otherwise.
+    pub fn most(&self) -> &Lasting {
+        self.rules.most()
+    }
+
     /// The selected entries that are shown, in order.
     pub fn chosen(&self) -> Vec<&Entry> {
         self.shown()
