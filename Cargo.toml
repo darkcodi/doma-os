@@ -1,0 +1,74 @@
+[workspace]
+resolver = "3"
+members = ["cli", "compositor", "crates/*", "services/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.96"
+publish = false
+
+# One place for versions. A crate names what it uses with `workspace = true`.
+[workspace.dependencies]
+doma-bus = { path = "crates/bus" }
+doma-dev = { path = "crates/dev" }
+doma-history = { path = "crates/history" }
+doma-installer = { path = "crates/installer" }
+doma-platform = { path = "crates/platform" }
+doma-preview = { path = "crates/preview" }
+doma-profile = { path = "crates/profile" }
+doma-screens = { path = "crates/screens" }
+doma-secrets = { path = "crates/secrets" }
+doma-snapshot = { path = "crates/snapshot" }
+
+age = { version = "0.13", features = ["armor"] }
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+jiff = { version = "1.1", features = ["serde"] }
+libc = "0.2"
+notify = "9"
+rustix = { version = "1.1", features = ["fs", "process", "mount", "net", "event", "time", "system", "thread"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+smithay = { version = "0.7.1", default-features = false }
+strsim = "0.11"
+tar = "0.4"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1.55", features = ["rt", "macros", "net", "process", "signal", "sync", "time", "io-util", "fs"] }
+toml = "1.2"
+toml_edit = "0.25"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+walkdir = "2"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-server = "0.31"
+zbus = { version = "6.8", default-features = false, features = ["tokio", "proxy", "service"] }
+
+[workspace.lints.cargo]
+unused_workspace_dependencies = "allow"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+panic = "abort"
