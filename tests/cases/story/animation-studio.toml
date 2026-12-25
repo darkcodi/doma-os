@@ -1,0 +1,428 @@
+# The example of README.md from start to end, with the pointer and the keyboard only. What it writes is the commit in
+# docs/PROFILES.md, "An example", line for line.
+schema = 1
+title = "Install Blender, give it a shortcut, pick a wallpaper, commit, push, go back and return"
+fixture = "story"
+
+# The owner has connected a repository before. Its address is only true on this screen, so it isn't in the common part.
+[[step]]
+do = "run"
+command = [
+  "bash", "-c",
+  "doma profile set --here git.private \"$(git -C ~/.config/doma config --get remote.origin.url)\" && doma profile commit -m 'Connect my repository' && touch ~/ready",
+]
+
+[[step]]
+do = "file"
+path = "~/ready"
+exists = true
+timeout-ms = 30000
+
+# Software, from the menu of the Deskbar. Blender isn't in there yet.
+[[step]]
+do = "click"
+target = { id = "deskbar.menu" }
+
+[[step]]
+do = "wait"
+target = { id = "deskbar.menu.software" }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { id = "deskbar.menu.blender" }
+until = { gone = true }
+
+[[step]]
+do = "click"
+target = { id = "deskbar.menu.software" }
+
+[[step]]
+do = "wait"
+target = { id = "software.search" }
+until = { focused = true }
+timeout-ms = 30000
+
+# Find Blender.
+[[step]]
+do = "type"
+text = "blender"
+
+[[step]]
+do = "wait"
+target = { id = "software.app.blender" }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "software.app.blender" }
+
+[[step]]
+do = "wait"
+target = { id = "software.install" }
+until = { disabled = false }
+timeout-ms = 10000
+
+# Install asks on which computers.
+[[step]]
+do = "click"
+target = { id = "software.install" }
+
+[[step]]
+do = "wait"
+target = { id = "install.computer.desktop" }
+until = { checked = true }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { id = "install.computer.thinkpad" }
+until = { checked = true }
+
+[[step]]
+do = "click"
+target = { id = "install.confirm" }
+
+# It builds by itself, and Your changes shows how far it is and what it is about.
+[[step]]
+do = "click"
+target = { id = "deskbar.changes" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.progress.software-apps-blender" }
+timeout-ms = 10000
+
+# It is built, and nothing on the desktop has changed yet.
+[[step]]
+do = "wait"
+target = { id = "tray.activate" }
+until = { disabled = false }
+timeout-ms = 60000
+
+[[step]]
+do = "click"
+target = { id = "tray.activate" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.waiting" }
+until = { name = "Everything is active" }
+timeout-ms = 30000
+
+# Now Blender is in the menu, and Settings is there for a shortcut.
+[[step]]
+do = "click"
+target = { id = "deskbar.menu" }
+
+[[step]]
+do = "wait"
+target = { id = "deskbar.menu.blender" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "deskbar.menu.settings" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.page.shortcuts" }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "settings.page.shortcuts" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.add" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.shortcut.add" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.keys" }
+until = { focused = true }
+timeout-ms = 10000
+
+# The keys themselves, while the field listens.
+[[step]]
+do = "press"
+keys = "Super+B"
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.keys" }
+until = { value = "Super+B" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.shortcut.open" }
+
+[[step]]
+do = "click"
+target = { id = "settings.shortcut.open.blender" }
+
+[[step]]
+do = "click"
+target = { id = "settings.shortcut.save" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.shortcut.keys" }
+until = { gone = true }
+timeout-ms = 20000
+
+# It works at once.
+[[step]]
+do = "press"
+keys = "Super+B"
+
+[[step]]
+do = "wait"
+target = { window = "blender" }
+timeout-ms = 30000
+
+[[step]]
+do = "press"
+keys = "Super+Q"
+
+[[step]]
+do = "wait"
+target = { window = "blender" }
+until = { gone = true }
+timeout-ms = 10000
+
+# The wallpaper.
+[[step]]
+do = "click"
+target = { id = "settings.page.appearance" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.wallpaper.default" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.wallpaper.harbor" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.wallpaper.harbor" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "desktop.wallpaper" }
+until = { value = "assets/harbor.jpg" }
+timeout-ms = 20000
+
+# Three changes, in plain words.
+[[step]]
+do = "click"
+target = { id = "deskbar.changes" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.change.app-blender" }
+until = { name = "Blender installed", checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "tray.change.cut-Super-B" }
+until = { name = "Super + B opens Blender", checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "tray.change.wallpaper" }
+until = { name = "Wallpaper: harbor.jpg", checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "tray.show-diff" }
+
+[[step]]
+do = "wait"
+target = { window = "tray", role = "window", name = "Diff" }
+timeout-ms = 20000
+
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Q"
+
+[[step]]
+do = "wait"
+target = { id = "tray.message" }
+timeout-ms = 10000
+
+# One commit with all three.
+[[step]]
+do = "type"
+target = { id = "tray.message" }
+text = "Set up my animation studio"
+
+[[step]]
+do = "click"
+target = { id = "tray.commit" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.not-pushed" }
+until = { name = "2 versions" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "tray.push" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.not-pushed" }
+until = { name = "Nothing. Pushed just now" }
+timeout-ms = 20000
+
+# History: go to the version before, and see it.
+[[step]]
+do = "click"
+target = { id = "deskbar.menu" }
+
+[[step]]
+do = "click"
+target = { id = "deskbar.menu.history" }
+
+[[step]]
+do = "wait"
+target = { id = "history.version.0" }
+until = { name = "Set up my animation studio" }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "history.version.1" }
+
+[[step]]
+do = "click"
+target = { id = "history.go" }
+
+[[step]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { value = "Connect my repository" }
+timeout-ms = 60000
+
+[[step]]
+do = "wait"
+target = { id = "desktop.wallpaper" }
+until = { value = "assets/default.jpg" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "deskbar.menu" }
+
+[[step]]
+do = "wait"
+target = { id = "deskbar.menu.blender" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+# And return.
+[[step]]
+do = "click"
+target = { id = "history.return" }
+
+[[step]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { gone = true }
+timeout-ms = 60000
+
+[[step]]
+do = "wait"
+target = { id = "desktop.wallpaper" }
+until = { value = "assets/harbor.jpg" }
+timeout-ms = 20000
+
+# The files are back at once, and the system with the apps a moment later.
+[[step]]
+do = "click"
+target = { id = "deskbar.menu" }
+
+[[step]]
+do = "wait"
+target = { id = "deskbar.menu.blender" }
+timeout-ms = 60000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "press"
+keys = "Super+B"
+
+[[step]]
+do = "wait"
+target = { window = "blender" }
+timeout-ms = 30000
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/doma.toml"
+text = """
+schema = 1
+name = "Animation studio"
+build = "1.0"
+
+[appearance]
+wallpaper = { file = "assets/harbor.jpg", fit = "fill" }
+
+[software]
+apps = [
+  "firefox",
+  "blender",
+]
+
+[services]
+printing = true
+
+[keep]
+folders = [
+  "~/Documents",
+  "~/Projects",
+]
+
+[[shortcut]]
+keys = "Super+B"
+open = "blender"
+"""
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/assets/harbor.jpg"
+exists = true
+
+[[expect]]
+do = "profile"
+changed = ["appearance.wallpaper.file", "assets/harbor.jpg", "git.private", "shortcut", "software.apps"]

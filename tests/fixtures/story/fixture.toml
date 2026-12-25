@@ -1,0 +1,26 @@
+# Where the example in README.md and docs/PROFILES.md begins: an installed desktop and a thinkpad with one profile, an empty
+# repository of its own, and neither Blender nor the picture of the harbor.
+schema = 1
+title = "The profile of docs/PROFILES.md, just before its example"
+clock = "2026-12-24T14:05:00+01:00"
+computer = "desktop"
+remote = true
+folders = [
+  "~/Desktop",
+  "~/Documents",
+  "~/Downloads",
+  "~/Projects/film",
+]
+
+[[file]]
+path = "~/Documents/plan-2027.txt"
+text = "Learn to animate\n"
+
+[[file]]
+path = "~/Projects/shots.toml"
+text = "shots = 24\n"
+
+# A build takes long enough to be watched.
+[[file]]
+path = "~/.local/state/doma/fake.toml"
+text = "takes-ms = 1500\n"

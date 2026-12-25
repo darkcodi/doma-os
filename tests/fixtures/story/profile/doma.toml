@@ -1,0 +1,20 @@
+schema = 1
+name = "Animation studio"
+build = "1.0"
+
+[appearance]
+wallpaper = { file = "assets/default.jpg", fit = "fill" }
+
+[software]
+apps = [
+  "firefox",
+]
+
+[services]
+printing = true
+
+[keep]
+folders = [
+  "~/Documents",
+  "~/Projects",
+]
