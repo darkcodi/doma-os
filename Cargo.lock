@@ -1074,14 +1074,23 @@ dependencies = [
 name = "doma-lock"
 version = "0.1.0"
 dependencies = [
+ "doma-desktop",
+ "doma-look",
+ "doma-platform",
+ "doma-profile",
+ "doma-toolkit",
+ "futures-util",
+ "image",
  "jiff",
  "libc",
  "rustix",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+ "zbus",
  "zeroize",
 ]
 
@@ -1407,6 +1416,7 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "zbus",
