@@ -4,6 +4,7 @@ use super::apps::{Catalog, Icon};
 use super::clock::{self, Month};
 use super::tray::{ItemEntry, Night, Use, Wish};
 use super::{Act, Deskbar, How, ItemUse, WindowUse};
+use doma_bus::types::Missed;
 
 /// Which menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,11 +37,13 @@ pub enum Kind {
     /// The volume, from 0 to 100, and whether it is silent for now.
     Slider(u8, bool),
     Month(Month),
-    /// A missed notification: title, text, and when.
+    /// A missed notification: title, text, and when. Its children are its buttons, the close box last. The buttons and the
+    /// whole text show while it is open.
     Message {
         text: String,
         when: String,
         new: bool,
+        open: bool,
     },
 }
 
@@ -192,7 +195,7 @@ impl Deskbar {
         let settings = Entry::new(
             "tray.wifi.settings",
             "Wi-Fi settings…",
-            Act::Settings("wifi"),
+            Act::Settings("wifi".into()),
         );
         let Some(network) = system.network else {
             return vec![
@@ -229,7 +232,7 @@ impl Deskbar {
                 Act::Wish(Wish::Join(network.id.clone()))
             } else {
                 // Settings asks for the password.
-                Act::Settings("wifi")
+                Act::Settings(format!("wifi/network/{}", in_address(&network.name)))
             };
             let text = match network.used {
                 Use::Connecting if wifi.on => format!("{} (connecting)", network.name),
@@ -255,7 +258,7 @@ impl Deskbar {
         let settings = Entry::new(
             "tray.bluetooth.settings",
             "Bluetooth settings…",
-            Act::Settings("bluetooth"),
+            Act::Settings("bluetooth".into()),
         );
         let Some(bluetooth) = self.system().bluetooth else {
             return vec![
@@ -312,7 +315,10 @@ impl Deskbar {
         if !sound.outputs.is_empty() {
             entries.push(Entry::separator());
         }
-        for output in sound.outputs.iter().take(MOST_LINES) {
+        // The one in use comes first, as in the list of networks.
+        let mut outputs: Vec<_> = sound.outputs.iter().collect();
+        outputs.sort_by_key(|output| !output.chosen);
+        for output in outputs.into_iter().take(MOST_LINES) {
             entries.push(
                 Entry::new(
                     format!("tray.volume.output.{}", output.name),
@@ -343,7 +349,7 @@ impl Deskbar {
         entries.push(Entry::new(
             "tray.night-light.settings",
             "Display settings…",
-            Act::Settings("displays"),
+            Act::Settings("displays".into()),
         ));
         entries
     }
@@ -360,11 +366,11 @@ impl Deskbar {
     }
 
     fn missed_menu(&self) -> Vec<Entry> {
-        if self.missed.is_empty() {
+        let listed: Vec<&Missed> = self.listed().collect();
+        if listed.is_empty() {
             return vec![Entry::note("Nothing was missed.")];
         }
-        let mut entries: Vec<Entry> = self
-            .missed
+        let mut entries: Vec<Entry> = listed
             .iter()
             .take(MOST_MISSED)
             .map(|missed| {
@@ -389,20 +395,34 @@ impl Deskbar {
                 } else {
                     &missed.title
                 };
-                Entry::new(
+                let open = self.reading == Some(missed.id);
+                let line = super::plain(&missed.text, 300);
+                // There is something to read or to choose before it goes.
+                let opens_first = !missed.opens
+                    || !missed.buttons.is_empty()
+                    || super::plain(title, 200).chars().count() > FITS
+                    || line.chars().count() > FITS;
+                let mut entry = Entry::new(
                     format!("deskbar.missed.{}", missed.id),
                     super::plain(title, 200),
-                    Act::Missed(missed.id),
+                    if opens_first {
+                        Act::ReadMissed(missed.id)
+                    } else {
+                        Act::AnswerMissed(missed.id, String::new())
+                    },
                 )
                 .icon(icon)
                 .kind(Kind::Message {
-                    text: super::plain(&missed.text, 300),
+                    text: if open { missed.text.clone() } else { line },
                     when,
                     new: missed.new,
-                })
+                    open,
+                });
+                entry.children = message_buttons(missed);
+                entry
             })
             .collect();
-        let more = self.missed.len().saturating_sub(MOST_MISSED);
+        let more = listed.len().saturating_sub(MOST_MISSED);
         if more > 0 {
             entries.push(Entry::note(format!("and {more} more")));
         }
@@ -410,7 +430,7 @@ impl Deskbar {
         entries.push(Entry::new(
             "deskbar.missed.clear",
             "Clear all",
-            Act::ForgetMissed,
+            Act::ForgetMissed(listed.iter().map(|missed| missed.id).collect()),
         ));
         entries
     }
@@ -496,6 +516,44 @@ fn look_icon(app: &str) -> Icon {
     }
 }
 
+/// What can be done with a notification in the list: what a click on it did, what its app offers, and closing it.
+fn message_buttons(missed: &Missed) -> Vec<Entry> {
+    let answers = |name: &str, text: &str, key: &str| {
+        Entry::new(
+            format!("deskbar.missed.{}.{name}", missed.id),
+            text,
+            Act::AnswerMissed(missed.id, key.into()),
+        )
+    };
+    let open = missed.opens.then(|| answers("open", "Open", ""));
+    let own = missed
+        .buttons
+        .iter()
+        .map(|button| answers(&format!("action.{}", button.key), &button.text, &button.key));
+    let close = Entry::new(
+        format!("deskbar.missed.{}.close", missed.id),
+        "Close",
+        Act::ForgetMissed(vec![missed.id]),
+    );
+    open.into_iter().chain(own).chain([close]).collect()
+}
+
+/// A name as a part of an address, where some letters mean something.
+fn in_address(name: &str) -> String {
+    let mut address = String::new();
+    for byte in name.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                address.push(byte.into());
+            }
+            _ => address.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    address
+}
+
+/// So many letters of a notification show on one line of the list.
+const FITS: usize = 36;
 /// So that a menu still fits on a small screen. Settings has all of them.
 const MOST_LINES: usize = 12;
 const MOST_MISSED: usize = 8;

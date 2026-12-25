@@ -1,6 +1,6 @@
 //! The Deskbar as an app: takes what happens to the [`model`](crate::model), and what the model wants to where it is done.
 
-use crate::controls::{OPENS, SECONDARY};
+use crate::controls::{CHOOSE, DOWN, MARKED, OPENS, REMOVE, SECONDARY, UNMARKED, UP};
 use crate::engine::desktop;
 use crate::model::apps::Icon;
 use crate::model::menu::{Entry, Kind as Sort, Menu as Which};
@@ -8,7 +8,7 @@ use crate::model::tray::{Picture as ItemPicture, Wish};
 use crate::model::windows::Row;
 use crate::model::{Act, Deskbar, ItemUse, News, Reply, Sent};
 use crate::pictures::{self, Pictures};
-use crate::view::Shown;
+use crate::view::{Shown, place_of};
 use doma_desktop::ToProgram;
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
@@ -49,7 +49,17 @@ struct Popup {
     menu: Which,
     /// The control it hangs on.
     anchor: String,
+    /// The line that is marked, by the pointer or the keyboard. `Return` chooses this one and no other.
     hot: Option<String>,
+    /// The line that got the keyboard at the start. It isn't marked before something was done.
+    first: Option<String>,
+}
+
+impl Popup {
+    /// How the window is called. Each has a key of its own, so that one never turns into another.
+    fn key(&self) -> String {
+        format!("{}.menu", self.anchor)
+    }
 }
 
 pub struct Bar {
@@ -88,7 +98,11 @@ impl Bar {
 
     fn hear(&mut self, news: News, cx: &mut Cx<Msg>) {
         let items = matches!(news, News::Items(_));
+        let called = news == News::Called;
         let sent = self.model.hear(news);
+        if called && self.model.is_by_key() {
+            cx.focus(BAR, "deskbar.menu");
+        }
         self.send(sent, cx);
         if items {
             self.take_pictures();
@@ -207,7 +221,10 @@ impl Bar {
             menu,
             anchor: anchor.to_owned(),
             hot: None,
+            first: None,
         });
+        // Not where it was the last time.
+        self.focus_first(cx);
         self.read_pictures(cx);
     }
 
@@ -216,6 +233,52 @@ impl Bar {
             let sent = self.model.closed(&popup.menu);
             self.send(sent, cx);
         }
+    }
+
+    /// The volume, or the first line that can be chosen, gets the keyboard.
+    fn focus_first(&mut self, cx: &mut Cx<Msg>) {
+        let Some(popup) = &self.popup else { return };
+        let entries = self.model.menu(&popup.menu);
+        let slider = |entry: &&Entry| matches!(entry.kind, Sort::Slider(..));
+        let first = entries.iter().find(slider).map(|entry| entry.id.clone());
+        let first = first.or_else(|| self.lines().into_iter().next());
+        let Some(popup) = &mut self.popup else { return };
+        if let Some(id) = &first {
+            cx.focus(popup.key(), id.as_str());
+        }
+        popup.first = first;
+    }
+
+    /// The lines of the popup that can be chosen.
+    fn lines(&self) -> Vec<String> {
+        let Some(popup) = &self.popup else {
+            return Vec::new();
+        };
+        let entries = self.model.menu(&popup.menu).into_iter();
+        entries
+            .filter(|entry| entry.act.is_some() && entry.enabled)
+            .map(|entry| entry.id)
+            .collect()
+    }
+
+    /// Marks the next line, or the one before.
+    fn step(&mut self, down: bool, cx: &mut Cx<Msg>) {
+        let lines = self.lines();
+        let count = lines.len();
+        let Some(popup) = self.popup.as_mut().filter(|_| count > 0) else {
+            return;
+        };
+        let hot = popup.hot.as_ref();
+        let at = hot.and_then(|hot| lines.iter().position(|line| line == hot));
+        let next = match (at, down) {
+            (None, true) => 0,
+            (None, false) => count - 1,
+            (Some(at), true) => (at + 1) % count,
+            (Some(at), false) => (at + count - 1) % count,
+        };
+        popup.hot = Some(lines[next].clone());
+        popup.first = None;
+        cx.focus(popup.key(), lines[next].as_str());
     }
 
     /// Something happened in the open popup.
@@ -229,39 +292,47 @@ impl Bar {
                 self.close_popup(cx);
             }
             What::Cancel => self.close_popup(cx),
-            What::Hover(true) => popup.hot = Some(event.id),
-            What::Hover(false) if popup.hot.as_ref() == Some(&event.id) => popup.hot = None,
+            What::Hover(true) => {
+                cx.focus(popup.key(), event.id.as_str());
+                popup.hot = Some(event.id);
+                popup.first = None;
+            }
+            What::Hover(false) if popup.hot.as_ref() == Some(&event.id) => {
+                popup.hot = None;
+                if popup.menu == Which::Volume {
+                    // The arrow keys go on changing it.
+                    self.focus_first(cx);
+                }
+            }
             What::Change(Value::Number(volume)) => {
                 let volume = volume.round().clamp(0.0, 100.0) as u8;
                 self.act(Act::Wish(Wish::Volume(volume)), cx);
             }
             What::Activate => self.choose_in_popup(&event.id, cx),
-            What::Key(press) if press.mods.is_none() => {
-                let entries = self.model.menu(&popup.menu);
-                let lines: Vec<&str> = entries
-                    .iter()
-                    .filter(|entry| entry.act.is_some() && entry.enabled)
-                    .map(|entry| entry.id.as_str())
-                    .collect();
-                let at = popup
-                    .hot
-                    .as_ref()
-                    .and_then(|hot| lines.iter().position(|line| line == hot));
-                let count = lines.len();
-                let next = match press.key {
-                    Key::Down if count > 0 => at.map_or(0, |at| (at + 1) % count),
-                    Key::Up if count > 0 => at.map_or(count - 1, |at| (at + count - 1) % count),
-                    Key::Return | Key::Char(' ') => {
-                        if let Some(at) = at {
-                            let id = lines[at].to_owned();
-                            self.choose_in_popup(&id, cx);
-                        }
-                        return;
-                    }
-                    _ => return,
-                };
-                popup.hot = Some(lines[next].to_owned());
-            }
+            What::Custom(what) => match what.as_str() {
+                Some(MARKED) if popup.first.as_ref() != Some(&event.id) => {
+                    popup.hot = Some(event.id);
+                    popup.first = None;
+                }
+                Some(UNMARKED) => {
+                    popup.first = None;
+                    popup.hot.take_if(|hot| *hot == event.id);
+                }
+                Some(UP) => self.step(false, cx),
+                Some(DOWN) => self.step(true, cx),
+                // Nobody chooses what isn't marked, so the first press only marks it.
+                Some(CHOOSE) if popup.hot.as_ref() != Some(&event.id) => {
+                    popup.hot = Some(event.id);
+                }
+                Some(CHOOSE) => self.choose_in_popup(&event.id, cx),
+                Some(REMOVE) => self.choose_in_popup(&format!("{}.close", event.id), cx),
+                _ => {}
+            },
+            What::Key(press) if press.mods.is_none() => match press.key {
+                Key::Down => self.step(true, cx),
+                Key::Up => self.step(false, cx),
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -269,9 +340,27 @@ impl Bar {
     fn choose_in_popup(&mut self, id: &str, cx: &mut Cx<Msg>) {
         let Some(popup) = &self.popup else { return };
         let menu = popup.menu.clone();
+        let entries = self.model.menu(&menu);
+        let act = Entry::find(&entries, id).and_then(|entry| entry.act.as_ref());
+        // Whoever reads one or takes it off the list goes on with the others.
+        let stays = matches!(act, Some(Act::ReadMissed(_) | Act::ForgetMissed(_)));
+        let before = self.lines();
         let sent = self.model.choose(&menu, id);
         self.send(sent, cx);
-        self.close_popup(cx);
+        if !stays || self.model.missed().is_none() {
+            self.close_popup(cx);
+            self.model.let_go();
+            return;
+        }
+        // The mark goes to the line after one that is gone.
+        let lines = self.lines();
+        if let Some(gone) = before.iter().position(|line| !lines.contains(line))
+            && let Some(line) = lines.get(gone.min(lines.len().saturating_sub(1)))
+            && let Some(popup) = &mut self.popup
+        {
+            cx.focus(popup.key(), line.as_str());
+            popup.hot = Some(line.clone());
+        }
     }
 
     /// Something happened to a part of the bar, or in one of its menus.
@@ -284,15 +373,20 @@ impl Bar {
             {
                 let sent = self.model.choose(&menu, id);
                 self.send(sent, cx);
+                self.model.let_go();
             }
             return;
         }
         match event.what {
+            What::Cancel => self.model.let_go(),
             What::Activate => match id {
                 "deskbar.clock" => self.toggle_popup(id, Which::Clock, cx),
                 "tray.volume" => self.toggle_popup(id, Which::Volume, cx),
                 "deskbar.missed" => self.toggle_popup(id, Which::Missed, cx),
-                "deskbar.changes" => self.act(Act::Changes, cx),
+                "deskbar.changes" => {
+                    self.act(Act::Changes, cx);
+                    self.model.let_go();
+                }
                 _ => {
                     if let Some(number) = id.strip_prefix("deskbar.workspace.") {
                         if let Ok(number) = number.parse() {
@@ -306,6 +400,7 @@ impl Bar {
                             }
                             _ => {}
                         }
+                        self.model.let_go();
                     }
                 }
             },
@@ -358,7 +453,12 @@ impl App for Bar {
             name: "deskbar".into(),
             layer: Layer::Top,
             sides: [true, true, false, false],
-            keyboard: BarKeyboard::OnDemand,
+            // On demand, only a click gives it the keyboard. A question has a window of its own, which needs it.
+            keyboard: if self.model.is_by_key() && self.model.question().is_none() {
+                BarKeyboard::Exclusive
+            } else {
+                BarKeyboard::OnDemand
+            },
             ..doma_toolkit::Bar::default()
         };
         let mut windows = vec![WindowSpec::bar(
@@ -367,14 +467,11 @@ impl App for Bar {
             Extent::FitHeight(look.size.deskbar.width),
         )];
         if let Some(popup) = &self.popup {
-            // Each has a key of its own, so that one never turns into another.
-            let key = format!("{}.menu", popup.anchor);
-            windows.push(WindowSpec::popup(
-                key,
-                BAR,
-                popup.anchor.as_str(),
-                Extent::Fit,
-            ));
+            let anchor = match popup.menu {
+                Which::Clock | Which::Volume => place_of(&popup.anchor),
+                _ => popup.anchor.clone(),
+            };
+            windows.push(WindowSpec::popup(popup.key(), BAR, anchor, Extent::Fit));
         }
         if let Some(question) = self.model.question() {
             windows.push(WindowSpec::alert(QUESTION, question.title, BAR));

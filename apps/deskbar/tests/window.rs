@@ -424,6 +424,7 @@ fn mail(id: u32, title: &str, text: &str, new: bool) -> Missed {
         urgent: false,
         new,
         opens: true,
+        ..Missed::default()
     }
 }
 
@@ -469,7 +470,10 @@ fn a_laptop_shows_battery_icons_and_what_was_missed() {
     desk.app.press("Down");
     desk.save("missed-marked");
     desk.app.press("Return");
-    assert_eq!(desk.orders(), [Order::AnswerMissed(4), Order::SeenMissed]);
+    assert_eq!(
+        desk.orders(),
+        [Order::AnswerMissed(4, String::new()), Order::SeenMissed]
+    );
     assert_eq!(desk.app.windows().len(), 1, "the list closes");
     assert_eq!(desk.app.node("deskbar.missed").name, "2 notifications");
 
@@ -477,6 +481,116 @@ fn a_laptop_shows_battery_icons_and_what_was_missed() {
     desk.app.click("deskbar.missed.clear");
     assert_eq!(desk.orders(), [Order::ForgetMissed(vec![5, 2])]);
     assert!(!desk.app.has("deskbar.missed"));
+}
+
+#[test]
+fn a_long_message_unfolds_in_the_list() {
+    let mut desk = laptop();
+    let mut long = mail(7, "Backup", &"Copied Home to the attic. ".repeat(18), true);
+    long.opens = false;
+    let mut slow = mail(5, "Ben Okafor", "The boats are in.", true);
+    slow.buttons = vec![doma_bus::types::MissedButton {
+        key: "reply".into(),
+        text: "Reply".into(),
+    }];
+    desk.hear(News::Missed(vec![long, slow, mail(4, "Mail", "Hi", false)]));
+    desk.app.click("deskbar.missed");
+    let height = |desk: &Desk| desk.app.size_of("deskbar.missed.menu").1;
+    let before = height(&desk);
+    desk.app.click("deskbar.missed.7");
+    desk.save("missed-long");
+    assert!(height(&desk) > before + 60.0, "all of it shows");
+    assert_eq!(desk.orders(), [], "and nothing is gone");
+
+    // With keys alone: the next one, its button, and the last one off the list.
+    desk.app.press("Down");
+    desk.app.press("Return");
+    desk.save("missed-buttons");
+    assert!(desk.app.has("deskbar.missed.5.open"));
+    desk.app.press("Down");
+    desk.app.press("Delete");
+    assert_eq!(desk.orders(), [Order::ForgetMissed(vec![4])]);
+    desk.app.press("Down");
+    assert!(desk.app.node("deskbar.missed.7").selected, "it goes round");
+    desk.app.click("deskbar.missed.5.action.reply");
+    assert_eq!(
+        desk.orders(),
+        [Order::AnswerMissed(5, "reply".into()), Order::SeenMissed]
+    );
+}
+
+#[test]
+fn return_chooses_the_line_that_is_marked() {
+    let mut desk = Desk::new();
+    let marked = |desk: &Desk| -> Vec<String> {
+        ["Studio speaker", "Built-in sound"]
+            .iter()
+            .filter(|name| {
+                desk.app
+                    .node(&format!("tray.volume.output.{name}"))
+                    .selected
+            })
+            .map(|name| (*name).to_owned())
+            .collect()
+    };
+    desk.app.click("tray.volume");
+    desk.orders();
+    assert_eq!(focused(&desk.app.tree()), ["tray.volume.level"]);
+    assert!(marked(&desk).is_empty());
+    desk.app.press("Tab");
+    assert_eq!(marked(&desk), ["Studio speaker"], "Tab marks as well");
+    desk.app.press("Down");
+    assert_eq!(marked(&desk), ["Built-in sound"], "and only one is marked");
+    desk.app.press("Return");
+    assert_eq!(
+        desk.orders(),
+        [Order::System(Wish::Output("Built-in sound".into()))]
+    );
+
+    // The next time, the arrow keys change the volume again.
+    desk.on_the_bar();
+    desk.app.click("tray.volume");
+    assert_eq!(focused(&desk.app.tree()), ["tray.volume.level"]);
+    desk.app.press("Right");
+    assert!(matches!(
+        desk.orders()[..],
+        [Order::System(Wish::Volume(_))]
+    ));
+    // The pointer marks too, and the arrows go on from there.
+    desk.app.hover("tray.volume.output.Studio speaker");
+    assert_eq!(marked(&desk), ["Studio speaker"]);
+    desk.app.press("Up");
+    assert_eq!(marked(&desk), ["Built-in sound"]);
+}
+
+#[test]
+fn a_shortcut_leads_to_the_deskbar_and_back() {
+    use doma_toolkit::{BarKeyboard, Kind};
+    let mut desk = laptop();
+    let keyboard = |desk: &Desk| match &desk.app.windows()[0].kind {
+        Kind::Bar(bar) => bar.keyboard,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(keyboard(&desk), BarKeyboard::OnDemand);
+    desk.hear(News::Called);
+    assert_eq!(keyboard(&desk), BarKeyboard::Exclusive);
+    assert_eq!(focused(&desk.app.tree()), ["deskbar.menu"]);
+    desk.app.press("Tab");
+    assert_eq!(focused(&desk.app.tree()), ["tray.wifi"]);
+    desk.app.press("Escape");
+    assert_eq!(keyboard(&desk), BarKeyboard::OnDemand, "Esc goes back");
+
+    // Whatever opens something gives the keyboard away, and a question has a window of its own.
+    desk.hear(News::Called);
+    desk.app.click("deskbar.changes");
+    assert_eq!(keyboard(&desk), BarKeyboard::OnDemand);
+    desk.hear(News::Called);
+    desk.app.click("deskbar.clock");
+    assert_eq!(
+        keyboard(&desk),
+        BarKeyboard::Exclusive,
+        "a popup is a part of it"
+    );
 }
 
 #[test]

@@ -139,6 +139,75 @@ impl Control for Knob {
     }
 }
 
+/// What a [`Marked`] line tells the app when it gets the keyboard, and when it loses it.
+pub const MARKED: &str = "marked";
+pub const UNMARKED: &str = "unmarked";
+/// What it tells for keys: the line above or below, choosing it, and taking it off the list.
+pub const UP: &str = "up";
+pub const DOWN: &str = "down";
+pub const CHOOSE: &str = "choose";
+pub const REMOVE: &str = "remove";
+
+/// A line of a popup that can be chosen. As in a menu, there is one mark for the pointer and the keyboard, and the app has it.
+/// So this one shows no ring, and leaves to the app what a key does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Marked;
+
+/// Whether the pointer is over it.
+#[derive(Default)]
+struct Over(bool);
+
+impl Control for Marked {
+    fn has_focus_ring(&self) -> bool {
+        false
+    }
+
+    fn focusable(&self) -> bool {
+        true
+    }
+
+    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        let mut tell = |what: &str| {
+            cx.tell(What::Custom(json!(what)));
+            true
+        };
+        match input {
+            Input::Focus => tell(MARKED),
+            Input::Blur => tell(UNMARKED),
+            Input::Key(press) if press.mods.is_none() => match press.key {
+                Key::Up => tell(UP),
+                Key::Down => tell(DOWN),
+                _ if press.repeat => press.uses(),
+                Key::Delete => tell(REMOVE),
+                _ if press.uses() => tell(CHOOSE),
+                _ => false,
+            },
+            Input::Move { .. } | Input::Leave => {
+                let over = matches!(input, Input::Move { .. });
+                if std::mem::replace(&mut cx.state::<Over>().0, over) != over {
+                    cx.tell(What::Hover(over));
+                }
+                false
+            }
+            Input::Press {
+                button: MouseButton::Left,
+                ..
+            } => true,
+            Input::Release {
+                button: MouseButton::Left,
+                inside,
+                ..
+            } => {
+                if *inside {
+                    cx.tell(What::Activate);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 /// The triangle that says that there is a menu, in the color of the text beside it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrow;

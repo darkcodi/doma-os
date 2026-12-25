@@ -39,6 +39,8 @@ pub enum News {
     Windows(Vec<Window>),
     Window(Window),
     WindowClosed(u64),
+    /// Somebody asked for the Deskbar itself, with a shortcut. It takes the keyboard, or gives it back.
+    Called,
     /// `current` counts from 1.
     Workspaces {
         current: u32,
@@ -118,7 +120,8 @@ pub enum Order {
     ReadApps,
     /// Does something with the icon of a third-party app.
     Item(String, ItemUse),
-    AnswerMissed(u32),
+    /// Does what a click on a notification does, or one of its buttons. An empty key is the click.
+    AnswerMissed(u32, String),
     ForgetMissed(Vec<u32>),
     SeenMissed,
     /// Tells the owner something, as a notification.
@@ -171,7 +174,7 @@ pub enum ItemUse {
 pub enum Act {
     Open(String),
     /// A page of Settings.
-    Settings(&'static str),
+    Settings(String),
     /// The part about changes.
     Changes,
     /// A click on a window's line: shows it, or hides the one in front.
@@ -187,8 +190,10 @@ pub enum Act {
     KeepVersion,
     Dismiss,
     Item(String, ItemUse),
-    Missed(u32),
-    ForgetMissed,
+    /// Unfolds a notification in the list, or folds it again.
+    ReadMissed(u32),
+    AnswerMissed(u32, String),
+    ForgetMissed(Vec<u32>),
 }
 
 /// A question or a message in a window of its own.
@@ -248,6 +253,12 @@ pub struct Deskbar {
     next_volume: Option<u8>,
     items: Vec<Item>,
     missed: Vec<Missed>,
+    /// The one in the list that shows its whole text.
+    reading: Option<u32>,
+    /// The owner came here with the keyboard, so what only a pointer gets to is here as well.
+    by_key: bool,
+    /// The front window when that happened.
+    front_before: Option<u64>,
     asking: Option<Asking>,
     ticket: Ticket,
     waiting: BTreeMap<Ticket, Order>,
@@ -267,6 +278,9 @@ impl Deskbar {
             next_volume: None,
             items: Vec::new(),
             missed: Vec::new(),
+            reading: None,
+            by_key: false,
+            front_before: None,
             asking: None,
             ticket: 0,
             waiting: BTreeMap::new(),
@@ -319,10 +333,29 @@ impl Deskbar {
 
     /// `None` while there is nothing on the list.
     pub fn missed(&self) -> Option<MissedCount> {
-        (!self.missed.is_empty()).then(|| MissedCount {
-            all: self.missed.len(),
-            new: self.missed.iter().filter(|m| m.new).count(),
+        let all = self.listed().count();
+        (all > 0).then(|| MissedCount {
+            all,
+            new: self.listed().filter(|m| m.new).count(),
         })
+    }
+
+    /// The notifications in the list. Those on the screen are there only for someone who can't click on them.
+    fn listed(&self) -> impl Iterator<Item = &Missed> {
+        let by_key = self.by_key;
+        self.missed
+            .iter()
+            .filter(move |missed| by_key || !missed.shown)
+    }
+
+    /// Whether the owner came here with a key. Then the Deskbar has the keyboard until something else should have it.
+    pub fn is_by_key(&self) -> bool {
+        self.by_key
+    }
+
+    /// The owner is done here.
+    pub fn let_go(&mut self) {
+        self.by_key = false;
     }
 
     /// The state of the computer, with everything the owner has chosen since.
@@ -352,11 +385,25 @@ impl Deskbar {
 
     /// Takes in what has happened.
     pub fn hear(&mut self, news: News) -> Vec<Sent> {
+        let sent = self.take_in(news);
+        // Another window came to the front, and that is where the owner goes on.
+        let front = self.windows.front();
+        if self.by_key && front.is_some() && front != self.front_before {
+            self.by_key = false;
+        }
+        sent
+    }
+
+    fn take_in(&mut self, news: News) -> Vec<Sent> {
         match news {
             News::Time(now) => self.now = now,
             News::Windows(windows) => self.windows.set(windows),
             News::Window(window) => self.windows.change(window),
             News::WindowClosed(id) => self.windows.close(id),
+            News::Called => {
+                self.by_key = !self.by_key;
+                self.front_before = self.windows.front();
+            }
             News::Workspaces { current, count } => {
                 self.windows.workspace = current;
                 self.windows.workspaces = count;
@@ -518,7 +565,7 @@ impl Deskbar {
             }
             Order::System(Wish::Volume(_)) => "The volume didn't change".into(),
             Order::System(Wish::Output(_)) => "The sound still comes from the same place".into(),
-            Order::AnswerMissed(_) => "The notification couldn't be opened".into(),
+            Order::AnswerMissed(..) => "The notification couldn't be opened".into(),
             Order::Window(..)
             | Order::Workspace(_)
             | Order::System(Wish::Night(_))
@@ -595,15 +642,16 @@ impl Deskbar {
                 Vec::new()
             }
             Act::Item(key, what) => self.one(Order::Item(key, what)),
-            Act::Missed(id) => {
-                self.missed.retain(|missed| missed.id != id);
-                self.one(Order::AnswerMissed(id))
+            Act::ReadMissed(id) => {
+                self.reading = (self.reading != Some(id)).then_some(id);
+                Vec::new()
             }
-            Act::ForgetMissed => {
-                let ids: Vec<u32> = self.missed.drain(..).map(|missed| missed.id).collect();
-                if ids.is_empty() {
-                    return Vec::new();
-                }
+            Act::AnswerMissed(id, key) => {
+                self.missed.retain(|missed| missed.id != id);
+                self.one(Order::AnswerMissed(id, key))
+            }
+            Act::ForgetMissed(ids) => {
+                self.missed.retain(|missed| !ids.contains(&missed.id));
                 self.one(Order::ForgetMissed(ids))
             }
         }
@@ -655,6 +703,9 @@ impl Deskbar {
 
     /// A menu has closed.
     pub fn closed(&mut self, menu: &Menu) -> Vec<Sent> {
+        if *menu == Menu::Missed {
+            self.reading = None;
+        }
         // Only now, because the new ones stay marked for as long as the list is open.
         if *menu == Menu::Missed && self.missed.iter().any(|missed| missed.new) {
             for missed in &mut self.missed {
@@ -746,7 +797,12 @@ impl Deskbar {
                 "These have new files and will be gone:",
                 vec![
                     folder_names(folders),
-                    "To keep one, right-click it in Files and choose Keep after reboot.".into(),
+                    if folders.iter().all(|folder| is_hidden(folder)) {
+                        "To keep one, choose Hidden files in Files, right-click it and choose Keep after reboot."
+                    } else {
+                        "To keep one, right-click it in Files and choose Keep after reboot."
+                    }
+                    .into(),
                 ],
                 vec![show(), go(*how), cancel()],
             ),
@@ -812,30 +868,57 @@ fn night_changes(night: Night) -> Vec<Change> {
     }
 }
 
-/// `Renders, Scratch`. The names of the folders alone, unless two have the same.
+/// How the profile service names files that aren't in any folder.
+const LOOSE: &str = "~/";
+
+/// Files doesn't show it until it is asked to.
+fn is_hidden(folder: &str) -> bool {
+    folder.split('/').any(|part| part.starts_with('.'))
+}
+
+/// `Renders, Scratch`. The names of the folders alone, unless two have the same. Programs make the hidden ones, so they come
+/// last and only as a number, unless there is nothing else.
 fn folder_names(folders: &[String]) -> String {
     const MOST: usize = 8;
-    // How the profile service names files that aren't in any folder.
-    let loose = folders.iter().any(|folder| folder == "~/");
-    let folders: Vec<&String> = folders.iter().filter(|folder| *folder != "~/").collect();
+    let loose = folders.iter().any(|folder| folder == LOOSE);
+    let (hidden, own): (Vec<&String>, Vec<&String>) = folders
+        .iter()
+        .filter(|folder| *folder != LOOSE)
+        .partition(|folder| is_hidden(folder));
+    let (named, hidden) = if own.is_empty() && !loose {
+        (hidden, 0)
+    } else {
+        (own, hidden.len())
+    };
     let last = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
-    let mut names: Vec<String> = folders
+    let mut names: Vec<String> = named
         .iter()
         .take(MOST)
         .map(|folder| {
             let name = last(folder);
-            let twice = folders.iter().filter(|other| last(other) == name).count() > 1;
+            let twice = named.iter().filter(|other| last(other) == name).count() > 1;
             plain(if twice { folder } else { &name }, 60)
         })
         .collect();
-    let more = folders.len().saturating_sub(MOST);
-    if more > 0 {
-        names.push(format!("and {more} more"));
-    }
     if loose {
         names.push("files right in Home".into());
     }
-    names.join(", ")
+    let folders = |count: usize, kind: &str| match count {
+        1 => format!("1 {kind} folder"),
+        count => format!("{count} {kind} folders"),
+    };
+    let mut rest = Vec::new();
+    if named.len() > MOST {
+        rest.push(folders(named.len() - MOST, "more"));
+    }
+    if hidden > 0 {
+        rest.push(folders(hidden, "hidden"));
+    }
+    let names = names.join(", ");
+    match rest.is_empty() {
+        true => names,
+        false => format!("{names}, and {}", rest.join(" and ")),
+    }
 }
 
 /// Text from another program on one line, without anything that isn't text, and not endlessly long.

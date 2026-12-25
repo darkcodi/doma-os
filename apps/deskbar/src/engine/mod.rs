@@ -9,6 +9,7 @@ mod services;
 mod system;
 
 pub use clock::fixed as fixed_clock;
+pub use services::PATIENCE;
 pub use system::System;
 
 use crate::installed::Places;
@@ -40,6 +41,8 @@ pub struct Setup {
     pub items: Vec<String>,
     /// The clock stands still at this time, on a virtual screen.
     pub clock: Option<jiff::ZonedDateTime>,
+    /// How long the profile service may take until the Deskbar says that nothing is known. Usually [`PATIENCE`].
+    pub patience: Duration,
 }
 
 /// Starts to listen and works until the last sender of orders is gone.
@@ -50,6 +53,7 @@ pub async fn run(setup: Setup, mut orders: mpsc::UnboundedReceiver<Sent>, tell: 
         places,
         items,
         clock,
+        patience,
     } = setup;
     let places = Arc::new(places);
     let (to_items, requests) = mpsc::unbounded_channel();
@@ -77,8 +81,13 @@ pub async fn run(setup: Setup, mut orders: mpsc::UnboundedReceiver<Sent>, tell: 
         }
     });
     if let Some(bus) = &session_bus {
-        tasks.spawn(services::follow_profile(bus.clone(), tell.clone()));
+        tasks.spawn(services::follow_profile(
+            bus.clone(),
+            tell.clone(),
+            patience,
+        ));
         tasks.spawn(services::follow_missed(bus.clone(), tell.clone()));
+        tasks.spawn(services::be_called(bus.clone(), tell.clone()));
         let (bus, places, tell) = (bus.clone(), places.clone(), tell.clone());
         tasks.spawn(async move {
             let shown = move |items| tell(News::Items(items));
@@ -213,7 +222,9 @@ impl Hands {
                     .map_err(|_| refusal("The app has quit."))?;
                 result.await.map_err(quit)?.map(done).map_err(refusal)
             }
-            Order::AnswerMissed(id) => services::answer_missed(self.bus()?, id).await.map(done),
+            Order::AnswerMissed(id, key) => services::answer_missed(self.bus()?, id, &key)
+                .await
+                .map(done),
             Order::ForgetMissed(ids) => services::forget_missed(self.bus()?, &ids).await.map(done),
             Order::SeenMissed => services::seen_missed(self.bus()?).await.map(done),
             Order::Tell { title, text } => {

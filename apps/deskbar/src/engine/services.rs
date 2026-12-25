@@ -8,17 +8,19 @@ use doma_bus::{NotificationsProxy, ProfileProxy, SessionProxy};
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::time::Duration;
+use tokio::time::Instant;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, Variant};
 
 /// How long a service may take to say how things are.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub const PATIENCE: Duration = Duration::from_secs(10);
 /// The session manager starts a service again within moments. Until then, nothing flickers.
 const COMES_BACK: Duration = Duration::from_secs(3);
 
 /// Follows the profile: what there is to say about changes, what is being built, and night light.
-pub async fn follow_profile(bus: Connection, tell: Tell) {
+pub async fn follow_profile(bus: Connection, tell: Tell, patience: Duration) {
     let work = async {
         let profile = ProfileProxy::new(&bus).await?;
         // Listening comes first, or a change in between would be missed.
@@ -27,35 +29,54 @@ pub async fn follow_profile(bus: Connection, tell: Tell) {
         let mut jobs = profile.receive_job_changed().await?;
         let mut owner = profile.inner().receive_owner_changed().await?;
         let (mut read_status, mut read_setup) = (true, true);
+        let mut status_answer: Option<Answer<'_>> = None;
+        let mut setup_answer: Option<Answer<'_>> = None;
+        // When the owner should see that nothing is known. The answer still counts when it comes later.
+        let mut late: Option<Instant> = None;
         let mut gone = false;
+        // `ProfileGone` was the last that was told, and it takes night light along.
+        let mut nothing_known = false;
         loop {
-            if read_status {
+            // One question at a time, unless the last one may never be answered.
+            if read_status && (status_answer.is_none() || late.is_none()) {
                 read_status = false;
-                match within(profile.status())
-                    .await
-                    .map(|text| parse::<Status>(&text))
-                {
-                    Ok(Some(status)) => tell(News::Status(Box::new(status))),
-                    Ok(None) => {}
-                    Err(why) => {
-                        tracing::warn!("nothing is known about changes: {}", why.text);
-                        tell(News::ProfileGone);
-                    }
-                }
+                status_answer = Some(Box::pin(profile.status()));
+                late = Some(Instant::now() + patience);
             }
             if read_setup {
                 read_setup = false;
-                match within(profile.setup())
-                    .await
-                    .map(|text| parse::<Setup>(&text))
-                {
-                    Ok(Some(setup)) => tell(News::Night(Night::of(&setup.night_light))),
-                    Ok(None) => {}
-                    // Before there is a profile, there is no night light either.
-                    Err(why) => tracing::info!("nothing is known about night light: {}", why.text),
-                }
+                setup_answer = Some(Box::pin(profile.setup()));
             }
             tokio::select! {
+                answer = answered(&mut status_answer) => {
+                    late = None;
+                    match answer.map(|text| parse::<Status>(&text)) {
+                        Ok(Some(status)) => {
+                            tell(News::Status(Box::new(status)));
+                            read_setup |= std::mem::take(&mut nothing_known);
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            tracing::warn!("nothing is known about changes: {}", why(e).text);
+                            nothing_known = true;
+                            tell(News::ProfileGone);
+                        }
+                    }
+                }
+                answer = answered(&mut setup_answer) => {
+                    match answer.map(|text| parse::<Setup>(&text)) {
+                        Ok(Some(setup)) => tell(News::Night(Night::of(&setup.night_light))),
+                        Ok(None) => {}
+                        // Before there is a profile, there is no night light either.
+                        Err(e) => tracing::info!("nothing is known about night light: {}", why(e).text),
+                    }
+                }
+                () = tokio::time::sleep_until(late.unwrap_or_else(Instant::now)), if late.is_some() => {
+                    tracing::warn!("the profile service takes its time");
+                    late = None;
+                    nothing_known = true;
+                    tell(News::ProfileGone);
+                }
                 Some(_) = status.next() => read_status = true,
                 Some(change) = changed.next() => {
                     read_setup |= change
@@ -72,9 +93,12 @@ pub async fn follow_profile(bus: Connection, tell: Tell) {
                 Some(new) = owner.next() => {
                     gone = new.is_none();
                     (read_status, read_setup) = (!gone, !gone);
+                    // Whoever was asked before is no more.
+                    (status_answer, setup_answer, late) = (None, None, None);
                 }
                 () = tokio::time::sleep(COMES_BACK), if gone => {
                     gone = false;
+                    nothing_known = true;
                     tell(News::ProfileGone);
                 }
                 else => return zbus::Result::Ok(()),
@@ -85,6 +109,19 @@ pub async fn follow_profile(bus: Connection, tell: Tell) {
         tracing::warn!("the profile service can't be followed: {e}");
         tell(News::ProfileGone);
     }
+}
+
+/// What a service will say.
+type Answer<'a> = Pin<Box<dyn Future<Output = zbus::Result<String>> + Send + 'a>>;
+
+/// Waits for an answer that somebody asked for, and forever for none.
+async fn answered(waiting: &mut Option<Answer<'_>>) -> zbus::Result<String> {
+    let Some(answer) = waiting else {
+        return std::future::pending().await;
+    };
+    let answer = answer.await;
+    *waiting = None;
+    answer
 }
 
 /// A key names a setting, a whole section, or with `profile` everything, when there is one now or none any more.
@@ -112,6 +149,43 @@ pub async fn follow_missed(bus: Connection, tell: Tell) {
     };
     if let Err(e) = work.await {
         tracing::warn!("missed notifications can't be followed: {e}");
+    }
+}
+
+/// The Deskbar as others see it, through the
+/// [standard interface](https://specifications.freedesktop.org/desktop-entry-spec/latest/dbus.html).
+struct Application(Tell);
+
+type About = HashMap<String, zbus::OwnedVariant>;
+
+#[zbus::interface(name = "org.freedesktop.Application")]
+impl Application {
+    fn activate(&self, _about: About) {
+        (self.0)(News::Called);
+    }
+
+    fn open(&self, _files: Vec<String>, _about: About) {
+        (self.0)(News::Called);
+    }
+
+    fn activate_action(&self, _name: String, _values: Vec<zbus::OwnedVariant>, _about: About) {}
+}
+
+/// Lets a shortcut lead to the Deskbar, for those who have no pointer at hand.
+pub async fn be_called(bus: Connection, tell: Tell) {
+    use zbus::fdo::RequestNameFlags;
+    let work = async {
+        let application = Application(tell);
+        bus.object_server()
+            .at("/os/doma/App/deskbar", application)
+            .await?;
+        // While the desktop is replaced, the last one may still have it.
+        let flags = RequestNameFlags::ALLOW_REPLACEMENT | RequestNameFlags::REPLACE_EXISTING;
+        bus.request_name_with_flags("os.doma.App.deskbar", flags)
+            .await
+    };
+    if let Err(e) = work.await {
+        tracing::warn!("no shortcut can lead to the Deskbar: {e}");
     }
 }
 
@@ -196,8 +270,8 @@ pub async fn keep_version(bus: &Connection) -> Result<(), Refusal> {
     kept.map(drop).map_err(why)
 }
 
-pub async fn answer_missed(bus: &Connection, id: u32) -> Result<(), Refusal> {
-    notifications(bus).await?.answer(id, "").await.map_err(why)
+pub async fn answer_missed(bus: &Connection, id: u32, key: &str) -> Result<(), Refusal> {
+    notifications(bus).await?.answer(id, key).await.map_err(why)
 }
 
 pub async fn forget_missed(bus: &Connection, ids: &[u32]) -> Result<(), Refusal> {

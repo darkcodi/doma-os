@@ -33,6 +33,10 @@ struct Running {
 
 impl Running {
     async fn start(bus: Option<&Bus>) -> Running {
+        Running::start_with(bus, engine::PATIENCE).await
+    }
+
+    async fn start_with(bus: Option<&Bus>, patience: Duration) -> Running {
         let network = Arc::new(FakeNetwork::new());
         let (tell, news) = mpsc::unbounded_channel();
         let (orders, sent) = mpsc::unbounded_channel();
@@ -52,6 +56,7 @@ impl Running {
             places: Places::from_environment(|_| None),
             items: vec![],
             clock: Some(now.clone()),
+            patience,
         };
         tokio::spawn(engine::run(
             setup,
@@ -95,11 +100,17 @@ struct Profile {
     at_risk: Arc<Mutex<Vec<String>>>,
     /// While this is there, `at_risk` waits for it.
     late: Arc<Mutex<Option<Arc<Notify>>>>,
+    /// And while this is there, so does `status`.
+    late_status: Arc<Mutex<Option<Arc<Notify>>>>,
 }
 
 #[zbus::interface(name = "os.doma.Profile1")]
 impl Profile {
-    fn status(&self) -> String {
+    async fn status(&self) -> String {
+        let late = self.late_status.lock().unwrap().clone();
+        if let Some(late) = late {
+            late.notified().await;
+        }
         serde_json::to_string(&*self.status.lock().unwrap()).unwrap()
     }
     fn setup(&self) -> String {
@@ -358,6 +369,53 @@ async fn the_profile_service_comes_changes_goes_and_comes_back() {
 }
 
 #[tokio::test]
+async fn a_late_answer_of_the_profile_service_still_counts() {
+    let bus = Bus::start();
+    let profile = Profile::default();
+    profile.status.lock().unwrap().uncommitted = vec![change("a")];
+    *profile.night.lock().unwrap() = true;
+    let late = Arc::new(Notify::new());
+    *profile.late_status.lock().unwrap() = Some(late.clone());
+    let _connection = profile.serve(&bus).await;
+    let mut running = Running::start_with(Some(&bus), Duration::from_millis(50)).await;
+    running
+        .until(|bar| bar.changes() == Changes::Unavailable)
+        .await;
+    // It says nothing else, and nobody clicks anything.
+    late.notify_one();
+    running.until(|bar| count(bar) == Some(1)).await;
+    running
+        .until(|bar| bar.system().night == Some(Night::Warm))
+        .await;
+}
+
+#[tokio::test]
+async fn a_shortcut_can_call_the_deskbar() {
+    let bus = Bus::start();
+    let mut running = Running::start(Some(&bus)).await;
+    let other = bus.connect().await;
+    let about: std::collections::HashMap<&str, zbus::Variant<'_>> = Default::default();
+    // It isn't there from the first moment.
+    soon(async {
+        while other
+            .call_method(
+                Some("os.doma.App.deskbar"),
+                "/os/doma/App/deskbar",
+                Some("org.freedesktop.Application"),
+                "Activate",
+                &(&about,),
+            )
+            .await
+            .is_err()
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    running.until(Deskbar::is_by_key).await;
+}
+
+#[tokio::test]
 async fn a_refusal_shows_what_is_true_and_says_why() {
     let bus = Bus::start();
     let (session, notices, profile) = (Session::default(), Notices::default(), Profile::default());
@@ -382,7 +440,7 @@ async fn a_refusal_shows_what_is_true_and_says_why() {
     );
     assert!(profile.calls.lock().unwrap()[0].contains("night-light.warmth"));
 
-    running.act(Act::Settings("wifi"));
+    running.act(Act::Settings("wifi".into()));
     running.act(Act::Open("blender".into()));
     // The answers arrive with the news.
     let told = {

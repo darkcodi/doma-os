@@ -1,6 +1,6 @@
 //! How the Deskbar looks. Every size and color comes from the look, and every word from the model.
 
-use crate::controls::{Arrow, Frames, Knob};
+use crate::controls::{Arrow, Frames, Knob, Marked};
 use crate::model::apps::Icon;
 use crate::model::changes::{Changes, Line, Tone};
 use crate::model::clock::{Month, WEEKDAYS};
@@ -14,6 +14,22 @@ use std::sync::Arc;
 
 /// From a sign in the tray to its menu.
 pub const BELOW_TRAY: f32 = 4.0;
+/// The month below the clock ends where the clock does. This wide it is on most days.
+const MONTH_WIDTH: f32 = 207.0;
+/// So many lines of a missed notification show at once. Longer ones scroll.
+const MOST_LINES: usize = 14;
+
+/// The place below a control where its popup opens, `width` wide and with the control's right edge.
+pub fn place_of(control: &str) -> String {
+    format!("{control}.place")
+}
+
+fn popup_place(control: &str, width: f32) -> View {
+    View::new()
+        .id(place_of(control))
+        .pinned(Len::Auto, Len::Auto, 0.0, -BELOW_TRAY)
+        .size(width, 1.0)
+}
 
 /// Everything the drawing needs besides the model.
 pub struct Shown<'a> {
@@ -82,7 +98,11 @@ impl Shown<'_> {
             .map(|sign| self.sign(sign, cx));
         let time = crate::model::clock::time(self.model.now());
         let clock = knob(
-            row([text(time.clone())]).height(sizes.tray_glyph),
+            row([
+                text(time.clone()),
+                popup_place("deskbar.clock", MONTH_WIDTH),
+            ])
+            .height(sizes.tray_glyph),
             Knob::default(),
         )
         .id("deskbar.clock")
@@ -127,8 +147,11 @@ impl Shown<'_> {
                 off: !sign.on,
             },
         );
+        let place = popup.then(|| popup_place(sign.id, size));
         let mut view = knob(
-            row([drawing]).justify(Justify::Center).size(size, size),
+            row(std::iter::once(drawing).chain(place))
+                .justify(Justify::Center)
+                .size(size, size),
             Knob {
                 menu: (!popup).then_some(BELOW_TRAY),
                 wheel: popup,
@@ -466,15 +489,14 @@ impl Shown<'_> {
             parts.extend(line);
             row(parts).paddings(0.0, sizes.item_right, 0.0, sizes.item_left)
         };
-        let usable = |view: View, role: Kit| {
+        let usable = |mut view: View, role: Kit| {
+            view.control = Some(std::rc::Rc::new(Marked));
             view.surface(Part::MenuItem)
                 .selected(hot)
                 .id(entry.id.as_str())
                 .role(role)
                 .name(entry.text.as_str())
                 .disabled(!entry.enabled)
-                .clickable()
-                .with_hover()
         };
         match &entry.kind {
             Sort::Separator => separator().margins(
@@ -499,34 +521,92 @@ impl Shown<'_> {
             Sort::Slider(value, silent) => volume(entry, *value, *silent, cx),
             Sort::Month(month) => calendar(month),
             Sort::Message {
-                text: more,
+                text,
                 when,
                 new,
+                open,
             } => {
-                let title = text(entry.text.as_str()).grow();
-                let mut lines = vec![
-                    row([
-                        if *new { title.strong() } else { title },
-                        text(when.as_str()).small().soft().rigid(),
-                    ])
-                    .gap(8.0),
-                ];
-                if !more.is_empty() {
-                    lines.push(text(more.as_str()).small().soft());
-                }
-                let drawing = match &entry.icon {
-                    Some(icon) => self.icon(icon, look.size.icon_medium),
-                    None => icon("app", look.size.icon_medium),
-                };
-                usable(
-                    row([drawing, column(lines).grow()])
-                        .gap(sizes.icon_gap)
-                        .paddings(4.0, sizes.item_right, 4.0, sizes.item_left_icons)
-                        .width(300.0),
-                    Kit::MenuItem,
-                )
+                let view = self.message(entry, text, when, *new, *open, hot, cx);
+                usable(view, Kit::MenuItem).expanded(*open)
             }
         }
+    }
+
+    /// A missed notification: two lines, or all of it with its buttons.
+    #[allow(clippy::too_many_arguments)]
+    fn message(
+        &self,
+        entry: &Entry,
+        words: &str,
+        when: &str,
+        new: bool,
+        open: bool,
+        hot: bool,
+        cx: &ViewCx,
+    ) -> View {
+        let look = cx.look();
+        let sizes = &look.size.menu;
+        let title = text(entry.text.as_str()).when(open, View::wrapped).grow();
+        let size = look.size.tab.close;
+        let buttons = entry.children.split_last();
+        let close = match buttons {
+            // Its room is always there, so that nothing moves under the pointer.
+            Some((close, _)) if hot || open => View::new()
+                .surface(Part::TabBox)
+                .id(close.id.as_str())
+                .role(Kit::Button)
+                .name(close.text.as_str())
+                .clickable(),
+            _ => View::new(),
+        };
+        let mut lines = vec![
+            row([
+                if new { title.strong() } else { title },
+                text(when).small().soft().rigid(),
+                close.size(size, size).rigid(),
+            ])
+            .gap(8.0),
+        ];
+        if !words.is_empty() && !open {
+            lines.push(text(words).small().soft());
+        }
+        if !words.is_empty() && open {
+            let body = paragraph(words).margins(3.0, 0.0, 0.0, 0.0);
+            // A letter is about 6 pixels wide, and a little more or less changes nothing: what doesn't fit scrolls.
+            let count = |line: &str| line.chars().count().div_ceil(38).max(1);
+            let long = words.split('\n').map(count).sum::<usize>() > MOST_LINES;
+            lines.push(if long {
+                let height = look.text(Type::Body).line * MOST_LINES as f32;
+                scroll(format!("{}.text", entry.id), body).height(height)
+            } else {
+                body
+            });
+        }
+        if let Some((_, buttons)) = buttons
+            && open
+            && !buttons.is_empty()
+        {
+            let buttons = buttons
+                .iter()
+                .map(|choice| button(choice.id.as_str(), choice.text.as_str()).compact());
+            lines.push(
+                row(buttons)
+                    .wrap()
+                    .gap(look.size.button.between)
+                    .line_gap(6.0)
+                    .justify(Justify::End)
+                    .margins(6.0, 0.0, 2.0, 0.0),
+            );
+        }
+        let drawing = match &entry.icon {
+            Some(icon) => self.icon(icon, look.size.icon_medium),
+            None => icon("app", look.size.icon_medium),
+        };
+        row([drawing, column(lines).grow()])
+            .align(if open { Align::Start } else { Align::Center })
+            .gap(sizes.icon_gap)
+            .paddings(4.0, sizes.item_right, 4.0, sizes.item_left_icons)
+            .width(300.0)
     }
 
     /// A question or a message in a window of its own, with the strip of BeOS on its left.

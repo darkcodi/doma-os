@@ -123,7 +123,7 @@ impl Notifications {
     /// Whether a click is there to read a long text: on its button, or on a notification that leads nowhere else.
     fn unfolds(&mut self, id: u32, opens: bool, clicked: &str) -> bool {
         let fold = self.folds.entry(id).or_default();
-        let long = fold.is_long(&Look::built_in());
+        let long = fold.is_long(Look::built_in());
         if !(clicked.starts_with("notifications.more.") || long && !opens) {
             return false;
         }

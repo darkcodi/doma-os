@@ -4,7 +4,7 @@ use super::apps::{App, Icon};
 use super::menu::Kind;
 use super::tray::{Device, ItemEntry, Output, Picture, Use, Wifi, Wireless};
 use super::*;
-use doma_bus::types::{Reach, Version};
+use doma_bus::types::{MissedButton, Reach, Version};
 
 fn now() -> ZonedDateTime {
     "2026-12-24T14:05:00+01:00[Europe/Berlin]".parse().unwrap()
@@ -326,8 +326,14 @@ fn a_network_is_joined_or_asks_for_its_password_in_settings() {
         order,
         Order::Open {
             app: "settings".into(),
-            files: vec!["doma:settings/wifi".into()]
-        }
+            files: vec!["doma:settings/wifi/network/Atelier%20Guests".into()]
+        },
+        "Settings shows the one that was chosen"
+    );
+    let (_, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.settings"));
+    assert!(
+        matches!(order, Order::Open { files, .. } if files == ["doma:settings/wifi"]),
+        "or the page as it is"
     );
     let (ticket, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.network.Harbor Cafe"));
     assert_eq!(order, Order::System(Wish::Join("net/Harbor Cafe".into())));
@@ -420,7 +426,11 @@ fn the_sound_menu_is_that_of_the_mock() {
     );
     let (_, order) = one(bar.choose(&Menu::Volume, "tray.volume.output.Built-in sound"));
     assert_eq!(order, Order::System(Wish::Output("2".into())));
-    assert_eq!(lines(&bar.menu(&Menu::Volume))[3], "[x] Built-in sound");
+    assert_eq!(
+        lines(&bar.menu(&Menu::Volume))[2..],
+        ["[x] Built-in sound", "Studio speaker"],
+        "the one in use comes first"
+    );
 }
 
 #[test]
@@ -556,7 +566,37 @@ fn folders_with_the_same_name_are_told_apart_and_many_are_counted() {
     };
     assert_eq!(of(&["~/a/tmp", "~/b/tmp", "~/c"]), "~/a/tmp, ~/b/tmp, c");
     let many: Vec<String> = (0..20).map(|n| format!("~/f{n}")).collect();
-    assert!(folder_names(&many).ends_with("f7, and 12 more"));
+    assert!(folder_names(&many).ends_with("f7, and 12 more folders"));
+}
+
+#[test]
+fn the_owners_own_folders_come_before_the_hidden_ones() {
+    let mut bar = bar();
+    let mut all: Vec<String> = [".config", ".local", ".ssh"]
+        .map(|f| format!("~/{f}"))
+        .into();
+    all.push("~/Scratch".into());
+    all.extend((0..14).map(|n| format!("~/Shoot{n}")));
+    all.push("~/".into());
+    assert_eq!(
+        folder_names(&all),
+        "Scratch, Shoot0, Shoot1, Shoot2, Shoot3, Shoot4, Shoot5, Shoot6, files right in Home, \
+         and 7 more folders and 3 hidden folders"
+    );
+    let mut asks = |folders: Vec<String>| {
+        let (ticket, _) = one(bar.act(Act::Leave(How::Restart)));
+        bar.hear(News::Answer(ticket, Ok(Reply::AtRisk(folders))));
+        bar.question().unwrap().more
+    };
+    let few = asks(vec!["~/.config".into(), "~/Scratch".into()]);
+    assert_eq!(few[0], "Scratch, and 1 hidden folder");
+    assert!(few[1].starts_with("To keep one, right-click it"));
+    let hidden = asks(vec!["~/.config".into(), "~/.ssh".into()]);
+    assert_eq!(hidden[0], ".config, .ssh");
+    assert!(
+        hidden[1].contains("choose Hidden files"),
+        "Files hides them at first"
+    );
 }
 
 #[test]
@@ -741,7 +781,8 @@ fn missed_notifications_are_counted_until_they_were_seen() {
         Kind::Message {
             text: "See you at eight".into(),
             when: "13:40".into(),
-            new: true
+            new: true,
+            open: false,
         }
     );
     assert_eq!(
@@ -754,7 +795,7 @@ fn missed_notifications_are_counted_until_they_were_seen() {
 
     assert_eq!(
         one(bar.choose(&Menu::Missed, "deskbar.missed.4")).1,
-        Order::AnswerMissed(4)
+        Order::AnswerMissed(4, String::new())
     );
     assert_eq!(bar.missed(), Some(MissedCount { all: 1, new: 0 }));
     assert_eq!(
@@ -762,6 +803,94 @@ fn missed_notifications_are_counted_until_they_were_seen() {
         Order::ForgetMissed(vec![2])
     );
     assert_eq!(bar.missed(), None);
+}
+
+#[test]
+fn a_message_that_leads_nowhere_can_be_read_to_its_end() {
+    let mut bar = bar();
+    let text = format!(
+        "{}\nThe code for the shed is 4711.",
+        "Backup of Home. ".repeat(28)
+    );
+    let mut from_a_script = missed(7, "Backup", true);
+    (from_a_script.text, from_a_script.opens) = (text.clone(), false);
+    bar.hear(News::Missed(vec![from_a_script, missed(4, "Mail", false)]));
+    let kind = |bar: &Deskbar| bar.menu(&Menu::Missed)[0].kind.clone();
+    assert!(matches!(kind(&bar), Kind::Message { open: false, .. }));
+
+    assert!(
+        bar.choose(&Menu::Missed, "deskbar.missed.7").is_empty(),
+        "a click takes nothing away"
+    );
+    assert!(matches!(kind(&bar), Kind::Message { open: true, text: all, .. } if all == text));
+    let names = |bar: &Deskbar| -> Vec<String> {
+        let children = &bar.menu(&Menu::Missed)[0].children;
+        children.iter().map(|entry| entry.text.clone()).collect()
+    };
+    assert_eq!(names(&bar), ["Close"]);
+    // Another click folds it, and so does closing the list.
+    bar.choose(&Menu::Missed, "deskbar.missed.7");
+    assert!(matches!(kind(&bar), Kind::Message { open: false, .. }));
+    bar.choose(&Menu::Missed, "deskbar.missed.7");
+    bar.closed(&Menu::Missed);
+    assert!(matches!(kind(&bar), Kind::Message { open: false, .. }));
+
+    assert_eq!(
+        one(bar.choose(&Menu::Missed, "deskbar.missed.7.close")).1,
+        Order::ForgetMissed(vec![7])
+    );
+    assert_eq!(bar.missed(), Some(MissedCount { all: 1, new: 0 }));
+}
+
+#[test]
+fn whoever_was_too_slow_still_has_the_buttons() {
+    let mut bar = bar();
+    let mut mail = missed(4, "Mail", true);
+    mail.buttons = vec![MissedButton {
+        key: "reply".into(),
+        text: "Reply".into(),
+    }];
+    bar.hear(News::Missed(vec![mail]));
+    assert!(bar.choose(&Menu::Missed, "deskbar.missed.4").is_empty());
+    let names: Vec<String> = bar.menu(&Menu::Missed)[0]
+        .children
+        .iter()
+        .map(|entry| entry.text.clone())
+        .collect();
+    assert_eq!(names, ["Open", "Reply", "Close"]);
+    assert_eq!(
+        one(bar.choose(&Menu::Missed, "deskbar.missed.4.action.reply")).1,
+        Order::AnswerMissed(4, "reply".into())
+    );
+    assert_eq!(bar.missed(), None);
+}
+
+#[test]
+fn whoever_comes_by_key_finds_what_is_on_the_screen_as_well() {
+    let mut bar = bar();
+    let mut shown = missed(9, "The disk is full", false);
+    shown.shown = true;
+    bar.hear(News::Missed(vec![shown]));
+    assert_eq!(bar.missed(), None, "a pointer can click on it");
+    bar.hear(News::Called);
+    assert!(bar.is_by_key());
+    assert_eq!(bar.missed(), Some(MissedCount { all: 1, new: 0 }));
+    bar.hear(News::Called);
+    assert!(!bar.is_by_key(), "the same key gives the keyboard back");
+    assert_eq!(bar.missed(), None);
+
+    // So does another window that comes to the front, but not one that was there.
+    let window = |id: u64| Window {
+        id,
+        active: true,
+        ..Window::default()
+    };
+    bar.hear(News::Windows(vec![window(1)]));
+    bar.hear(News::Called);
+    bar.hear(News::Windows(vec![window(1)]));
+    assert!(bar.is_by_key());
+    bar.hear(News::Windows(vec![window(2)]));
+    assert!(!bar.is_by_key());
 }
 
 #[test]

@@ -38,6 +38,7 @@ fn begin(items: Vec<String>, cx: &mut Cx<Msg>) -> Orders {
             places: Places::from_environment(|name| std::env::var_os(name)),
             items,
             clock: engine::fixed_clock(get),
+            patience: engine::PATIENCE,
         };
         let tell = Arc::new(move |news| sender.send(Msg::News(news)));
         engine::run(setup, orders, tell).await;
