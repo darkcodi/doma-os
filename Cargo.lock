@@ -1579,6 +1579,7 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-profile",
+ "doma-screens",
  "doma-toolkit",
  "futures-util",
  "jiff",
