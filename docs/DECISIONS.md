@@ -81,6 +81,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | disko lays out disks | [Installer](INSTALLER.md#installing) |
 | The offline image carries the tools to build the last parts | [Below](#building-on-the-spot-offline) |
 | The lightweight image keeps its download in the free space of the USB drive | [Installer](INSTALLER.md#building-the-images) |
+| An offline image also starts from memory, out of another Linux and without a USB drive | [Installer](INSTALLER.md#without-a-usb-drive) |
 | A shared image may contain unfree software, after a warning that passing it on means redistributing it | [Installer](INSTALLER.md#making-an-image) |
 | Any Linux with Nix can be used to develop Doma. It is a workbench, not a supported platform | [Development](DEVELOPMENT.md#what-you-need) |
 | The first thing built is a Files window on a virtual screen, together with its tests | [Roadmap](ROADMAP.md#m1-one-window) |

@@ -21,6 +21,24 @@ Before building, Doma shows:
 | **Fully Offline** | The full live desktop, installer, pinned profile, assets and the prebuilt target system with all required packages, drivers and firmware | Try, install and boot the installed desktop without a network connection |
 | **Lightweight** | A minimal live environment with networking, the installer, the pinned manifest and trusted cache locations | Download and verify what is missing once, then use it for both the preview and the installation |
 
+### Making the first image
+
+Until there is an official release, nobody has a running Doma to export from. The source makes an offline image as well, with Firefox and a terminal, for a new account:
+
+```sh
+nix build .#image                                     # result/doma.iso
+```
+
+On a computer without Nix, `tests/nix.sh build .#image` prints a folder. Its image has to come out of the container:
+
+```sh
+podman cp doma-nix:FOLDER/doma.iso .
+```
+
+The profile for it is in `nix/starter`. Whoever changes `doma.toml` there also makes its checked form anew: `doma profile show --json --profile nix/starter`, sorted with `jq -S`.
+
+### What goes along
+
 Both modes come from the same reviewed export. Personal files, keys and sign-ins are on the image only if you included them or [added them](SHARING.md#5-share). Host keys and other machine identities never are.
 
 An image may contain unfree software, such as an app or the firmware for a Wi-Fi card. Doma warns you first and names the apps, because whoever passes the image on redistributes what is in it. It never stops you.
@@ -38,6 +56,23 @@ The drive offers two choices, and the second is also inside the live desktop:
 
 - **Try Doma** starts a temporary session. It doesn't write to the internal disks. On a lightweight drive, the apps come with the download in step 2. You can then try them and cancel the installation.
 - **Install Doma** starts the installation.
+
+## Without a USB drive
+
+A computer that already runs another Linux can start a **Fully Offline** image from memory. Copy `doma.iso` to that computer and type there:
+
+```sh
+sudo mount -o ro,loop doma.iso /mnt
+sudo bash /mnt/start-from-linux.sh            # Try Doma
+sudo bash /mnt/start-from-linux.sh install    # Install Doma
+```
+
+The other Linux loads the whole image into memory, closes all programs and hands the computer over, which Linux calls [kexec](https://man7.org/linux/man-pages/man8/kexec.8.html). From then on, Doma reads nothing from a disk. **Try Doma** leaves the disks alone, and a restart brings the other Linux back. The installer can erase the disk that the other Linux was on, with everything on it.
+
+- **Memory:** 8 GB are enough for an image of 2.8 GB. The script works out what yours needs, and says so before it changes anything.
+- **UEFI and Secure Boot:** the same as with a drive. The program `kexec` has to be there, from the package `kexec-tools`.
+- **Hardware:** some devices, mostly graphics, don't start properly after a handover. Try Doma first. If something is missing, a USB drive tells you whether the handover is to blame.
+- **A way back:** if the installed Doma doesn't start, you need a USB drive to repair the computer. Have one ready.
 
 ## Installing
 
@@ -76,7 +111,7 @@ Three things are harder than they look:
 - **A lightweight download needs somewhere to go.** The internal disk is off limits until step 5, and a whole system may not fit in memory. So it goes to the free space of the USB drive.
 - **Your files must not pass through Nix.** Whatever Nix handles ends up in a store that every program can read. Doma adds the files to the finished image itself, and encrypts those you added in the review.
 
-The proof that nothing is missing is [acceptance test 8](TESTING.md#acceptance-tests): boot, install and restart on a machine without a network adapter.
+The proof that nothing is missing is [acceptance test 8](TESTING.md#acceptance-tests): boot, install and restart on a machine without a network adapter. The check `vm-from-linux` does the same without a drive, from another Linux and with 8 GB of memory.
 
 ## Later
 
