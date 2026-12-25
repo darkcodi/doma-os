@@ -202,6 +202,52 @@ async fn return_doesnt_activate_what_wasnt_active() {
 }
 
 #[tokio::test]
+async fn a_version_that_never_got_its_restart_doesnt_start_after_the_return() {
+    let mut session = Session::new().await;
+    session.computer.apply(&[add_app("blender")]).await.unwrap();
+    session.activate().await;
+    let blender = session.commit("Blender").await;
+    session
+        .computer
+        .apply(&[set("night-light.on", json!(true))])
+        .await
+        .unwrap();
+    session.commit("Night light").await;
+    let first = session.computer.git(&["rev-parse", "HEAD~2"]);
+
+    *session.helper.needs_restart.lock().unwrap() = true;
+    let profile = session.computer.proxy().await;
+    let go = async |session: &mut Session, job: zbus::Result<String>| {
+        let end = session.listener.end_of(&job.unwrap()).await;
+        assert_eq!(end.state, JobState::Done, "{end:?}");
+        end.result.unwrap()["needs-restart"].as_bool().unwrap()
+    };
+    let job = in_time(profile.visit(&first)).await;
+    assert!(go(&mut session, job).await);
+    assert_eq!(session.helper.calls().last().unwrap(), "switch next-boot");
+
+    // The owner didn't want to restart now.
+    let job = in_time(profile.end_visit()).await;
+    assert!(!go(&mut session, job).await, "nothing else was running");
+    assert_eq!(
+        session.helper.calls().last().unwrap(),
+        "go to 1 now",
+        "the next start is this system again"
+    );
+
+    // A visit to a version that runs already does the same.
+    let job = in_time(profile.visit(&first)).await;
+    assert!(go(&mut session, job).await);
+    let job = in_time(profile.visit(&blender)).await;
+    assert!(!go(&mut session, job).await);
+    assert_eq!(session.helper.calls().last().unwrap(), "go to 1 now");
+    let calls = session.helper.calls().len();
+    let job = in_time(profile.end_visit()).await;
+    assert!(!go(&mut session, job).await);
+    assert_eq!(session.helper.calls().len(), calls, "and only once");
+}
+
+#[tokio::test]
 async fn a_failed_switch_takes_the_profile_back() {
     let mut session = Session::new().await;
     let first = session.computer.git(&["rev-parse", "HEAD"]);

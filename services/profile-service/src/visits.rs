@@ -367,6 +367,7 @@ async fn go(service: &Arc<Service>, job: &Handle, version: &str) -> Result<Switc
             }
         };
         let origin = running_generation(service).await?;
+        let running = origin.as_ref().map(|generation| generation.number);
         job.keeps_going(HALFWAY)?;
         let (id, there) = (version.to_owned(), Arc::clone(&laid));
         let before = service
@@ -377,6 +378,9 @@ async fn go(service: &Arc<Service>, job: &Handle, version: &str) -> Result<Switc
             continue;
         };
         let Some(prepared) = ready else {
+            if let Some(running) = running {
+                builds::stay_with(service, running).await?;
+            }
             return Ok(Switched::nothing());
         };
         let running = {
@@ -534,7 +538,12 @@ async fn go_back(service: &Arc<Service>, job: &Handle) -> Result<Switched> {
     };
     let same = present.is_some_and(|present| present.leads_to(&origin.running));
     let switched = match (same, origin.generation) {
-        (true, _) | (_, None) => Switched::nothing(),
+        (_, None) => Switched::nothing(),
+        (true, Some(running)) => {
+            // The visited version may have needed a restart that never came. It mustn't start the next time.
+            builds::stay_with(service, running).await?;
+            Switched::nothing()
+        }
         (false, Some(generation)) => {
             job.say("Switching back", None);
             back_to(service, generation, &origin).await?

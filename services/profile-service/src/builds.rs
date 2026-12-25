@@ -663,6 +663,30 @@ pub async fn switch(
     Ok(switched)
 }
 
+/// The running system is the right one, and stays it at the next start: a version that has waited for a restart doesn't
+/// any more.
+pub async fn stay_with(service: &Arc<Service>, running: u64) -> Result<()> {
+    let waits = |ready: &Ready| ready.waits_since.as_ref().is_some_and(|at| *at == boot());
+    if !systems(&service.places).values().any(waits) {
+        return Ok(());
+    }
+    let bus = service
+        .helper(doma_bus::ACTIVATION)
+        .await?
+        .ok_or_else(no_helper)?;
+    let helper = ActivationProxy::new(&bus).await?;
+    helper.go_to(running, "now").await?;
+    service
+        .apart(|service| {
+            remember(&service.places, |systems| {
+                for ready in systems.values_mut() {
+                    ready.waits_since = None;
+                }
+            })
+        })
+        .await
+}
+
 /// Activates what was built from this snapshot. Returns the job.
 pub async fn activate(service: &Arc<Service>, caller: &Caller, snapshot: &str) -> Result<String> {
     let id = snapshot.to_owned();
