@@ -205,6 +205,22 @@ fn typing_leads_to_a_name() {
 }
 
 #[test]
+fn a_typed_word_ends_with_return_and_with_a_click() {
+    for between in ["Return", "click"] {
+        let mut app = shelf();
+        app.click("shelf.item.Desktop");
+        app.type_text("mu");
+        assert_eq!(selected(&app, "shelf.list"), ["Music"]);
+        match between {
+            "Return" => app.press("Return"),
+            _ => app.click("shelf.item.Music"),
+        }
+        app.type_text("bu");
+        assert_eq!(selected(&app, "shelf.list"), ["Builds"], "after {between}");
+    }
+}
+
+#[test]
 fn icons_go_in_four_directions() {
     let mut app = shelf();
     app.click("shelf.icon.Desktop");

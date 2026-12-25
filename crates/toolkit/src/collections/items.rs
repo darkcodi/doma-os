@@ -167,6 +167,8 @@ impl Items {
     fn press(&self, at: Point, button: MouseButton, count: u32, cx: &mut InputCx) -> bool {
         let mods = cx.mods();
         *cx.state::<Hold>() = Hold::default();
+        // Whatever is typed after a click is another name.
+        cx.state::<Typing>().0.clear();
         let place = Items::inside(at, cx);
         let item = place.and_then(|place| self.places.at(place));
         if button == MouseButton::Left
@@ -297,6 +299,8 @@ impl Items {
             return true;
         }
         if press.is(Key::Return) {
+            // It ends a name, in a folder that opens here too.
+            cx.state::<Typing>().0.clear();
             // Otherwise the default button of the window gets it.
             return match lead.filter(|_| !press.repeat && !self.selection.is_empty()) {
                 Some(item) => {
