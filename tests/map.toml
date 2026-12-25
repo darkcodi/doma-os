@@ -9,17 +9,44 @@ schema = 1
 folder = "tests/cases"
 fixtures = "tests/fixtures"
 command = ["cargo", "run", "--quiet", "--locked", "--package", "doma-cli", "--", "test", "--source", ".", "--screen", "--case", "{case}"]
+# The same with the programs that are there already, after a change of colors, fonts, icons or wallpapers.
+reload = ["sh", "-c", "for build in $CARGO_TARGET_DIR/stages/*/; do cp -r crates/look/assets/. $build/share/doma/look/ && exec $build/bin/doma test --build $build --tests . --screen --case {case}; done"]
 
-# The programs that the cases in a folder use. If one of them is affected by a change, these cases run.
+# The programs that the cases in a folder use, and `*` for all of them. If one of them is affected by a change, these cases
+# run. A folder that isn't here runs after every change of code.
 [uses]
-files = [
-  "doma-files",
+"*" = [
   "doma-compositor",
   "doma-session-manager",
   "doma-profile-service",
   "doma-fakes",
   "doma-cli",
 ]
+about = ["doma-about", "doma-files"]
+confirm = ["doma-confirm"]
+deskbar = ["doma-deskbar", "doma-files", "doma-notifications", "doma-tray"]
+files = ["doma-files"]
+greeter = ["doma-greeter"]
+history = ["doma-history-app"]
+installer = ["doma-installer-app"]
+lock = ["doma-files", "doma-lock"]
+notifications = ["doma-deskbar", "doma-notifications"]
+portal = ["doma-files", "doma-portal"]
+search = ["doma-files", "doma-search", "doma-settings", "doma-software"]
+settings = ["doma-deskbar", "doma-settings"]
+share = ["doma-share"]
+software = ["doma-software", "doma-updates"]
+story = [
+  "doma-deskbar",
+  "doma-files",
+  "doma-history-app",
+  "doma-settings",
+  "doma-software",
+  "doma-tray",
+]
+tray = ["doma-deskbar", "doma-tray"]
+updates = ["doma-history-app", "doma-updates-app"]
+welcome = ["doma-about", "doma-files", "doma-welcome"]
 
 [[map]]
 files = ["crates/look/assets/**"]
