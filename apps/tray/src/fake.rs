@@ -645,6 +645,7 @@ impl World {
             Call::CheckRepository(_) => Ok(Reply::Repository(Repository {
                 reachable: true,
                 open_to_strangers: self.open_to_strangers,
+                unsure: false,
                 error: None,
             })),
             Call::Job(id) => match self.jobs.get(id) {
