@@ -102,8 +102,9 @@ pub struct Earlier {
     /// `None` while Git is still looking.
     pub versions: Option<Result<Vec<Version>, String>>,
     pub selected: usize,
-    /// The file has changes that aren't committed. An older version then gets a name of its own.
-    pub unsaved: bool,
+    /// Whether the file has changes that aren't committed. An older version then gets a name of its own. `None` as long as
+    /// nobody has looked.
+    pub unsaved: Option<bool>,
     /// The older one is on its way.
     pub busy: bool,
     turn: u64,
@@ -436,7 +437,7 @@ impl Files {
             key: "earlier".into(),
             parent: Some(key.to_owned()),
             what: Show::Earlier(Earlier {
-                unsaved: self.has_changes(&short),
+                unsaved: None,
                 path,
                 short,
                 versions: None,
@@ -456,18 +457,39 @@ impl Files {
             .any(|file| file == short || file.ends_with(&plain) || file.ends_with(&encrypted))
     }
 
-    pub(super) fn has_versions(&mut self, turn: u64, result: Result<Vec<Version>, String>) {
-        let asked = self.windows.iter().find_map(|window| match &window.what {
-            Show::Earlier(earlier) if earlier.turn == turn => Some(earlier.short.clone()),
+    /// The changes that aren't committed are known, or known again. An open window says what they mean for its file.
+    pub(super) fn changes_known(&mut self) {
+        let Some(short) = self.earlier_of().map(String::from) else {
+            return;
+        };
+        let has = self.has_changes(&short);
+        for window in &mut self.windows {
+            if let Show::Earlier(earlier) = &mut window.what {
+                earlier.unsaved = Some(has);
+            }
+        }
+    }
+
+    /// Something was edited or committed while the window is open.
+    pub(super) fn look_for_changes(&mut self) {
+        if self.earlier_of().is_some() {
+            self.ask(Ask::Status);
+        }
+    }
+
+    fn earlier_of(&self) -> Option<&str> {
+        self.windows.iter().find_map(|window| match &window.what {
+            Show::Earlier(earlier) => Some(earlier.short.as_str()),
             _ => None,
-        });
-        let unsaved = asked.is_some_and(|short| self.has_changes(&short));
+        })
+    }
+
+    pub(super) fn has_versions(&mut self, turn: u64, result: Result<Vec<Version>, String>) {
         for window in &mut self.windows {
             if let Show::Earlier(earlier) = &mut window.what
                 && earlier.turn == turn
             {
                 earlier.versions = Some(result.clone().map_err(|why| sentence(&why)));
-                earlier.unsaved = unsaved;
             }
         }
     }

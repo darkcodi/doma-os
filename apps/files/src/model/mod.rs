@@ -901,9 +901,13 @@ impl Files {
                     self.ask(Ask::Setup);
                 }
             }
-            News::StatusChanged => self.status_is_old = true,
+            News::StatusChanged => {
+                self.status_is_old = true;
+                self.look_for_changes();
+            }
             News::Status(result) => {
-                // Without an answer, the last one counts. Only the question which computers depends on it.
+                // Without an answer, the last one counts, and the next question that depends on it asks again.
+                self.status_is_old |= result.is_err();
                 if let Ok(status) = result {
                     self.computers = status.computers;
                     self.this_computer = status.computer;
@@ -914,6 +918,7 @@ impl Files {
                         .collect();
                     self.status_is_old = false;
                     self.computers_known();
+                    self.changes_known();
                 }
             }
             News::Lapsing(folders) => {

@@ -245,10 +245,16 @@ fn earlier_view(earlier: &Earlier, cx: &ViewCx) -> View {
         ])
         .grow()
     };
-    let about = if earlier.unsaved {
-        "The file you have now has changes that aren't committed, so the older one gets a name of its own beside it."
-    } else {
-        "Bringing one back replaces the file you have now. The one you have now stays in History."
+    let about = match earlier.unsaved {
+        Some(true) => {
+            "The file you have now has changes that aren't committed, so the older one gets a name of its own beside it."
+        }
+        Some(false) => {
+            "Bringing one back replaces the file you have now. The one you have now stays in History."
+        }
+        None => {
+            "If the file you have now has changes that aren't committed, the older one gets a name of its own beside it."
+        }
     };
     column([
         list,
