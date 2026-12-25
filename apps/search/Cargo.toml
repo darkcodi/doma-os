@@ -14,7 +14,10 @@ workspace = true
 name = "doma_search"
 
 [dependencies]
+# Files says what a file is, and Settings what can be found in it.
+doma-files = { path = "../files" }
 doma-profile.workspace = true
+doma-settings = { path = "../settings" }
 rustix = { workspace = true, features = ["fs", "event", "process", "pipe"] }
 serde.workspace = true
 serde_json.workspace = true

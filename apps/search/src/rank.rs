@@ -155,9 +155,9 @@ impl Query {
         }
     }
 
-    /// Whether another word for the thing begins with the text.
+    /// Whether another word for the thing begins with the text. With two letters, too many of them would.
     pub fn fits_alias(&self, aliases: &[impl AsRef<str>]) -> bool {
-        !self.is_empty()
+        self.text.len() >= 3
             && aliases.iter().any(|alias| {
                 matches!(
                     self.fit(alias.as_ref(), ""),
@@ -178,8 +178,14 @@ impl Query {
         let len = self.text.len();
         (len - 1..=len + 1)
             .filter(|end| *end <= name.len())
-            .any(|end| {
-                let start: String = name[..end].iter().collect();
+            .map(|end| &name[..end])
+            // A wrong letter at the end is no slip yet. It is the beginning of something else.
+            .filter(|start| {
+                let (a, b) = (&self.text[len - 2..], &start[start.len() - 2..]);
+                a[1] == b[1] || (a[0] == b[1] && a[1] == b[0])
+            })
+            .any(|start| {
+                let start: String = start.iter().collect();
                 strsim::osa_distance(&typed, &start) <= 1
             })
     }
@@ -354,6 +360,14 @@ impl Kind {
     }
 }
 
+/// The points of a file or folder that is this many folders below the home folder.
+pub fn file_points(fit: Fit, depth: usize, name: &str) -> i32 {
+    // What is close to home is more likely meant than what is buried somewhere.
+    let buried = 4 * depth.min(10) as i32;
+    let hidden = if name.starts_with('.') { 60 } else { 0 };
+    Kind::File.points() + fit.points() - buried - hidden
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,8 +442,10 @@ mod tests {
         let near = |typed: &str, name: &str| Query::new(typed).is_near(name);
         assert!(near("blendr", "Blender"));
         assert!(near("fierfox", "Firefox"));
-        assert!(near("firr", "Firefox"));
+        assert!(near("firrf", "Firefox"));
         assert!(near("settigns", "Settings"));
+        assert!(near("blendre", "Blender"));
+        assert!(!near("new f", "New shortcut"));
         assert!(!near("bln", "Blender"));
         assert!(!near("gimp", "Blender"));
         assert!(!near("studio-notes", "Blender"));

@@ -1,0 +1,830 @@
+//! What Search knows, shows and does.
+//!
+//! The model waits for nothing. What happens comes in as [`Input`], in any order, and what it wants done goes out as
+//! [`Effect`]. An answer may come late, more than once or never: apps, windows and settings are here already and show at
+//! once, and files join them when they come.
+
+use crate::apps::{App, Apps, Offer, Picture};
+use crate::files::{Found, Hit};
+use crate::learn::Learned;
+use crate::rank::{Fit, Kind, Query, file_points};
+use crate::sum::{self, Notation};
+use doma_files::kinds::{self, kind_of};
+use doma_profile::{FolderState, folder_state};
+use doma_settings::places::PLACES;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::ops::Range;
+
+/// Rows at most. Who doesn't find it among these types another letter.
+pub const MOST: usize = 9;
+/// Apps before anything is typed.
+const FIRST: usize = 6;
+/// Longer text isn't looked for.
+const LONGEST: usize = 500;
+
+/// A window, as the compositor describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Window {
+    pub id: u64,
+    pub app: String,
+    pub title: String,
+    pub active: bool,
+}
+
+/// Something in a menu of the app in front.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    /// The ID of the menu item.
+    pub id: String,
+    pub name: String,
+    /// The menu it is in, such as `File`.
+    pub menu: String,
+    pub keys: Option<String>,
+}
+
+/// Something happened.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Input {
+    /// `Super` was tapped, or somebody asked for Search.
+    Toggle,
+    /// `Esc`, a click elsewhere, or the lock screen.
+    Close,
+    Type(String),
+    /// One row down, or up with -1. After the last one comes the first.
+    Move(i32),
+    /// The pointer moved over a row.
+    Point(usize),
+    /// `Return`, or a click on a row.
+    Choose(Option<usize>),
+
+    Apps(Vec<App>),
+    Offers(Vec<Offer>),
+    /// All windows. The active one stays the one in front while Search is open.
+    Windows(Vec<Window>),
+    WindowChanged(Window),
+    WindowClosed(u64),
+    /// The commands of the app in front. Empty if it has none to offer.
+    Commands {
+        request: u64,
+        commands: Vec<Command>,
+    },
+    Files(Found),
+    /// The profile was read: the folders that are kept, and the apps the owner chose.
+    Profile {
+        keep: Vec<String>,
+        apps: Vec<String>,
+    },
+    /// The session is locked, or open again.
+    Locked(bool),
+    /// Something that was chosen didn't work. The sentence says why.
+    Failed {
+        name: String,
+        why: String,
+    },
+}
+
+/// Something to do.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Effect {
+    /// Search was opened: files can be looked at again.
+    Opened,
+    /// Nobody waits for answers any more.
+    Closed,
+    AskFiles {
+        request: u64,
+        query: Query,
+        chosen: HashMap<String, i32>,
+    },
+    /// Ask the window in front for the commands in its menus.
+    AskCommands {
+        request: u64,
+        window: u64,
+    },
+    /// Start an app or show it, with these files or addresses. `name` is for the message if that fails.
+    Open {
+        app: String,
+        files: Vec<String>,
+        name: String,
+    },
+    ShowWindow(u64),
+    RunCommand {
+        window: u64,
+        command: String,
+    },
+    Copy(String),
+    /// Tell the owner, although Search is closed.
+    Tell {
+        title: String,
+        text: String,
+    },
+    /// Something worth keeping has changed.
+    Save,
+}
+
+/// What a row does.
+#[derive(Debug, Clone, PartialEq)]
+enum Act {
+    Open { app: String, files: Vec<String> },
+    Show(u64),
+    Run(u64, String),
+    Copy(String),
+}
+
+/// One row, ready to be drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub kind: Kind,
+    pub picture: Picture,
+    pub name: String,
+    /// The parts of the name that fit, to be stressed.
+    pub marks: Vec<Range<usize>>,
+    /// Where it is, or what it belongs to.
+    pub detail: String,
+    /// Won't be there after the next reboot.
+    pub temporary: bool,
+    act: Act,
+    /// What the choice is remembered by. Sums aren't remembered.
+    key: Option<String>,
+    points: i32,
+}
+
+/// What is there instead of rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Results,
+    Nothing,
+    /// The answer takes a moment. Too short a moment to say anything about it.
+    Waiting,
+    /// The home folder is still being looked through, which can take a while after sign-in.
+    Looking,
+}
+
+pub struct Model {
+    open: bool,
+    locked: bool,
+    typed: String,
+    query: Query,
+    rows: Vec<Row>,
+    at: usize,
+    /// The owner chose the row. It stays the chosen one when others join.
+    moved: bool,
+    /// `Return` came before there was anything to open.
+    eager: bool,
+
+    notation: Notation,
+    apps: Apps,
+    /// The names of the apps in the profile, in its order.
+    own_choice: Vec<String>,
+    offers: Vec<Offer>,
+    keep: Vec<String>,
+    windows: Vec<Window>,
+    front: Option<u64>,
+    commands: Vec<Command>,
+    hits: Vec<Hit>,
+    /// The hits are for the present text.
+    answered: bool,
+    /// All files are known.
+    complete: bool,
+
+    /// Counts questions, so that late answers to earlier ones are known.
+    request: u64,
+    asked_files: u64,
+    asked_commands: u64,
+    learned: Learned,
+    now: i64,
+}
+
+impl Model {
+    /// Starts with what an earlier Search has saved, if there is any.
+    pub fn new(saved: Option<&Value>, notation: Notation) -> Model {
+        let saved = saved.unwrap_or(&Value::Null);
+        let mut model = Model {
+            open: false,
+            locked: false,
+            typed: String::new(),
+            query: Query::default(),
+            rows: Vec::new(),
+            at: 0,
+            moved: false,
+            eager: false,
+            notation,
+            apps: Apps::new(Vec::new()),
+            own_choice: Vec::new(),
+            offers: Vec::new(),
+            keep: Vec::new(),
+            windows: Vec::new(),
+            front: None,
+            commands: Vec::new(),
+            hits: Vec::new(),
+            answered: true,
+            complete: false,
+            request: 0,
+            asked_files: 0,
+            asked_commands: 0,
+            learned: Learned::read(&saved["learned"]),
+            now: 0,
+        };
+        // The desktop was replaced while Search was open.
+        if let Some(typed) = saved["open"].as_str() {
+            model.open = true;
+            model.set_text(typed);
+        }
+        model
+    }
+
+    /// What is still needed after a start: the answers for a Search that was open.
+    pub fn begin(&mut self, now: i64) -> Vec<Effect> {
+        self.now = now;
+        let mut effects = Vec::new();
+        if self.open {
+            effects.push(Effect::Opened);
+            self.ask_files(&mut effects);
+            self.rebuild();
+        }
+        effects
+    }
+
+    /// Everything that has to survive a restart.
+    pub fn save(&self) -> Value {
+        json!({
+            "open": self.open.then_some(&self.typed),
+            "learned": self.learned.save(),
+        })
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn typed(&self) -> &str {
+        &self.typed
+    }
+
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// The row that `Return` opens. Below the number of rows, or 0.
+    pub fn at(&self) -> usize {
+        self.at
+    }
+
+    pub fn status(&self) -> Status {
+        if !self.rows.is_empty() {
+            Status::Results
+        } else if !self.answered {
+            Status::Waiting
+        } else if !self.complete && !self.query.is_empty() {
+            Status::Looking
+        } else {
+            Status::Nothing
+        }
+    }
+
+    /// What `Return` does with the chosen row.
+    pub fn verb(&self) -> &'static str {
+        match self.rows.get(self.at).map(|row| row.kind) {
+            Some(Kind::Sum) => "copies",
+            _ => "opens",
+        }
+    }
+
+    /// Takes in what happened at this time, in seconds since 1970, and says what to do.
+    pub fn handle(&mut self, input: Input, now: i64) -> Vec<Effect> {
+        self.now = now;
+        let mut effects = Vec::new();
+        match input {
+            Input::Toggle if self.open => self.close(&mut effects),
+            Input::Toggle => self.show(&mut effects),
+            Input::Close => self.close(&mut effects),
+            Input::Type(typed) if self.open && typed != self.typed => {
+                self.set_text(&typed);
+                self.ask_files(&mut effects);
+                self.rebuild();
+                effects.push(Effect::Save);
+            }
+            Input::Type(_) => {}
+            Input::Move(by) => self.go(by),
+            Input::Point(row) if row < self.rows.len() => {
+                self.moved |= row != self.at;
+                self.at = row;
+            }
+            Input::Point(_) => {}
+            Input::Choose(row) => self.choose(row, &mut effects),
+
+            Input::Apps(apps) => {
+                self.apps = Apps::new(apps);
+                self.rebuild();
+            }
+            Input::Offers(offers) => {
+                self.offers = offers;
+                self.rebuild();
+            }
+            Input::Windows(windows) => {
+                self.windows = windows;
+                self.windows_changed();
+            }
+            Input::WindowChanged(window) => {
+                if window.active {
+                    self.windows.iter_mut().for_each(|w| w.active = false);
+                }
+                match self.windows.iter_mut().find(|w| w.id == window.id) {
+                    Some(known) => *known = window,
+                    None => self.windows.push(window),
+                }
+                self.windows_changed();
+            }
+            Input::WindowClosed(id) => {
+                self.windows.retain(|w| w.id != id);
+                self.windows_changed();
+            }
+            Input::Commands { request, commands } => {
+                if self.open && request == self.asked_commands {
+                    self.commands = commands;
+                    self.rebuild();
+                }
+            }
+            Input::Files(found) => {
+                if self.open && found.request == self.asked_files {
+                    self.hits = found.hits;
+                    self.answered = true;
+                    self.complete = found.complete;
+                    self.rebuild();
+                    if self.eager && !self.rows.is_empty() {
+                        self.choose(None, &mut effects);
+                    }
+                    self.eager &= !self.complete;
+                }
+            }
+            Input::Profile { keep, apps } => {
+                self.keep = keep;
+                self.own_choice = apps;
+                self.rebuild();
+            }
+            Input::Locked(locked) => {
+                self.locked = locked;
+                if locked {
+                    self.close(&mut effects);
+                }
+            }
+            Input::Failed { name, why } => effects.push(Effect::Tell {
+                title: format!("{name} didn't open"),
+                text: why,
+            }),
+        }
+        effects
+    }
+
+    fn show(&mut self, effects: &mut Vec<Effect>) {
+        if self.locked {
+            return;
+        }
+        self.open = true;
+        self.set_text("");
+        self.front = self.windows.iter().find(|w| w.active).map(|w| w.id);
+        effects.push(Effect::Opened);
+        if let Some(window) = self.front {
+            self.request += 1;
+            self.asked_commands = self.request;
+            effects.push(Effect::AskCommands {
+                request: self.request,
+                window,
+            });
+        }
+        self.rebuild();
+        effects.push(Effect::Save);
+    }
+
+    fn close(&mut self, effects: &mut Vec<Effect>) {
+        if !self.open {
+            return;
+        }
+        self.open = false;
+        self.set_text("");
+        // What was found is out of date the next time, and only takes up memory until then.
+        self.rows = Vec::new();
+        self.hits = Vec::new();
+        self.commands = Vec::new();
+        self.front = None;
+        effects.extend([Effect::Closed, Effect::Save]);
+    }
+
+    fn set_text(&mut self, typed: &str) {
+        self.typed = typed.into();
+        let end = typed.floor_char_boundary(LONGEST);
+        self.query = Query::new(&typed[..end]);
+        self.at = 0;
+        self.moved = false;
+        self.eager = false;
+    }
+
+    fn ask_files(&mut self, effects: &mut Vec<Effect>) {
+        // Answers to earlier questions don't count from here on.
+        self.request += 1;
+        self.asked_files = self.request;
+        if self.query.is_empty() {
+            self.hits.clear();
+            self.answered = true;
+            return;
+        }
+        // What was found for the text before stays if it still fits, so that rows don't flicker while typing.
+        let query = &self.query;
+        self.hits
+            .retain_mut(|hit| match query.fit(hit.name(), folder_of(&hit.path)) {
+                Some(fit) => {
+                    hit.points = file_points(fit, depth(&hit.path), hit.name());
+                    true
+                }
+                None => false,
+            });
+        self.answered = false;
+        let points = self.learned.points(&self.query, self.now);
+        let chosen: HashMap<String, i32> = points
+            .into_iter()
+            .filter_map(|(key, points)| Some((key.strip_prefix("file:")?.to_string(), points)))
+            .collect();
+        for hit in &mut self.hits {
+            hit.points += chosen.get(&hit.path).copied().unwrap_or(0);
+        }
+        effects.push(Effect::AskFiles {
+            request: self.request,
+            query: self.query.clone(),
+            chosen,
+        });
+    }
+
+    fn windows_changed(&mut self) {
+        let front = self.front;
+        if front.is_some_and(|front| self.windows.iter().all(|w| w.id != front)) {
+            self.front = None;
+            self.commands.clear();
+        }
+        self.rebuild();
+    }
+
+    fn go(&mut self, by: i32) {
+        let rows = self.rows.len() as i64;
+        if rows > 0 {
+            self.at = (self.at as i64 + i64::from(by)).rem_euclid(rows) as usize;
+            self.moved = true;
+        }
+    }
+
+    fn choose(&mut self, row: Option<usize>, effects: &mut Vec<Effect>) {
+        if !self.open {
+            return;
+        }
+        let there = self.rows.get(row.unwrap_or(self.at));
+        if row.is_none() && !self.moved && !self.eager {
+            // Files are on their way, and they fit better than what is there: nothing, or a far-fetched guess.
+            let good = Kind::File.points() + Fit::Start.points();
+            let waits = !self.answered || (there.is_none() && !self.complete);
+            if waits && !self.query.is_empty() && there.is_none_or(|row| row.points < good) {
+                self.eager = true;
+                return;
+            }
+        }
+        let Some(row) = there.cloned() else {
+            return;
+        };
+        if let Some(key) = &row.key {
+            self.learned.choose(&self.query, key, self.now);
+        }
+        // Search goes away first, so that the focus is back where it was when something opens.
+        self.close(effects);
+        effects.push(match row.act {
+            Act::Open { app, files } => Effect::Open {
+                app,
+                files,
+                name: row.name,
+            },
+            Act::Show(window) => Effect::ShowWindow(window),
+            Act::Run(window, command) => Effect::RunCommand { window, command },
+            Act::Copy(text) => Effect::Copy(text),
+        });
+    }
+
+    /// Finds everything again. The chosen row stays chosen if the owner has chosen it.
+    fn rebuild(&mut self) {
+        if !self.open {
+            return;
+        }
+        let chosen = self
+            .rows
+            .get(self.at)
+            .filter(|_| self.moved)
+            .map(|row| row.act.clone());
+        self.rows = if self.query.is_empty() {
+            self.first_apps()
+        } else {
+            self.find()
+        };
+        let again = chosen.and_then(|act| self.rows.iter().position(|row| row.act == act));
+        self.moved = again.is_some();
+        self.at = again.unwrap_or(0);
+    }
+
+    /// Before anything is typed: what was opened most, then the apps in the profile, then Doma's own.
+    fn first_apps(&self) -> Vec<Row> {
+        const THEN: &[&str] = &["files", "terminal", "software", "settings"];
+        let points = self.learned.points(&self.query, self.now);
+        let points_of = |app: &App| points.get(format!("app:{}", app.id).as_str()).copied();
+        let mut used: Vec<(&App, i32)> = self
+            .apps
+            .shown()
+            .filter_map(|app| Some((app, points_of(app)?)))
+            .collect();
+        used.sort_by_key(|(_, points)| std::cmp::Reverse(*points));
+        let named = self.own_choice.iter().map(String::as_str);
+        let others = named
+            .chain(THEN.iter().copied())
+            .filter_map(|name| self.apps.find(name).filter(|app| !app.hidden));
+        let mut rows: Vec<Row> = Vec::new();
+        for app in used.iter().map(|(app, _)| *app).chain(others) {
+            let row = app_row(app, 0, Vec::new());
+            if rows.len() < FIRST && rows.iter().all(|r| r.key != row.key) {
+                rows.push(row);
+            }
+        }
+        rows
+    }
+
+    fn find(&self) -> Vec<Row> {
+        let mut rows = Vec::new();
+        rows.extend(self.sum());
+        self.find_apps(&mut rows);
+        self.find_windows(&mut rows);
+        self.find_settings(&mut rows);
+        self.find_commands(&mut rows);
+        let points = self.learned.points(&self.query, self.now);
+        for row in &mut rows {
+            let key = row.key.as_deref();
+            row.points += key.and_then(|key| points.get(key)).copied().unwrap_or(0);
+        }
+        // Files come with these points already.
+        rows.extend(self.hits.iter().map(|hit| self.file_row(hit)));
+        rows.sort_by_key(|row| (std::cmp::Reverse(row.points), row.kind));
+        rows.truncate(MOST);
+        rows
+    }
+
+    fn sum(&self) -> Option<Row> {
+        let answer = sum::answer(&self.typed, self.notation)?;
+        Some(Row {
+            kind: Kind::Sum,
+            picture: Picture::look("sum"),
+            name: answer.text,
+            marks: Vec::new(),
+            detail: answer.asked,
+            temporary: false,
+            act: Act::Copy(answer.copy),
+            key: None,
+            points: Kind::Sum.points(),
+        })
+    }
+
+    fn find_apps(&self, rows: &mut Vec<Row>) {
+        for app in self.apps.shown() {
+            if let Some(fit) = self.fit(&app.name, "", &app.words, true) {
+                let points = Kind::App.points() + fit.points();
+                rows.push(app_row(app, points, self.query.marks(&app.name)));
+            }
+        }
+        for offer in &self.offers {
+            // Whoever types two letters is looking for something here, not for something new.
+            if self.typed.trim().chars().count() < 2 || self.is_installed(&offer.app) {
+                continue;
+            }
+            if let Some(fit) = self.fit(&offer.name, "", &[&offer.summary, &offer.app], false) {
+                rows.push(Row {
+                    kind: Kind::Offer,
+                    picture: Picture::look(&offer.app),
+                    name: offer.name.clone(),
+                    marks: self.query.marks(&offer.name),
+                    detail: "not installed".into(),
+                    temporary: false,
+                    act: Act::Open {
+                        app: "software".into(),
+                        files: vec![format!("doma:software/{}", offer.app)],
+                    },
+                    key: Some(format!("offer:{}", offer.app)),
+                    points: Kind::Offer.points() + fit.points(),
+                });
+            }
+        }
+    }
+
+    fn is_installed(&self, app: &str) -> bool {
+        self.own_choice.iter().any(|name| name == app) || self.apps.find(app).is_some()
+    }
+
+    fn find_windows(&self, rows: &mut Vec<Row>) {
+        for window in &self.windows {
+            let app = self.apps.find(&window.app);
+            let app_name = match app {
+                Some(app) => app.name.clone(),
+                None => capital(window.app.rsplit('.').next().unwrap_or_default()),
+            };
+            let title = match one_line(&window.title) {
+                title if title.is_empty() => app_name.clone(),
+                title => title,
+            };
+            let by_title = self.query.fit(&title, &app_name);
+            // The windows of an app are found by its name, right after the app itself.
+            let by_app = self.query.fit(&app_name, "").map(|fit| fit.max(Fit::Start));
+            let Some(fit) = by_title.into_iter().chain(by_app).min() else {
+                continue;
+            };
+            rows.push(Row {
+                kind: Kind::Window,
+                picture: app.map_or_else(|| Picture::look("app"), |app| app.picture.clone()),
+                marks: self.query.marks(&title),
+                detail: if app_name == title {
+                    String::new()
+                } else {
+                    app_name
+                },
+                name: title,
+                temporary: false,
+                act: Act::Show(window.id),
+                key: Some(format!("window:{}", window.app)),
+                points: Kind::Window.points() + fit.points(),
+            });
+        }
+    }
+
+    fn find_settings(&self, rows: &mut Vec<Row>) {
+        for place in PLACES {
+            let page = place.page_name();
+            let Some(fit) = self.fit(place.title, &format!("Settings {page}"), place.words, true)
+            else {
+                continue;
+            };
+            rows.push(Row {
+                kind: Kind::Setting,
+                picture: Picture::look(place.page),
+                name: place.title.into(),
+                marks: self.query.marks(place.title),
+                detail: if place.place.is_empty() {
+                    "Settings".into()
+                } else {
+                    format!("Settings, {page}")
+                },
+                temporary: false,
+                act: Act::Open {
+                    app: "settings".into(),
+                    files: vec![place.address()],
+                },
+                key: Some(format!("setting:{}/{}", place.page, place.place)),
+                points: Kind::Setting.points() + fit.points(),
+            });
+        }
+    }
+
+    fn find_commands(&self, rows: &mut Vec<Row>) {
+        let Some(front) = self
+            .front
+            .and_then(|id| self.windows.iter().find(|w| w.id == id))
+        else {
+            return;
+        };
+        let app = self.apps.find(&front.app);
+        let app_name = app.map_or(front.app.as_str(), |app| app.name.as_str());
+        for command in &self.commands {
+            let name = command.name.trim_end_matches('…').trim_end();
+            let detail = match command.menu.as_str() {
+                "" => app_name.to_string(),
+                menu => format!("{app_name}, {menu}"),
+            };
+            if let Some(fit) = self.query.fit(name, &detail) {
+                rows.push(Row {
+                    kind: Kind::Command,
+                    picture: app.map_or_else(|| Picture::look("app"), |app| app.picture.clone()),
+                    name: name.into(),
+                    marks: self.query.marks(name),
+                    detail,
+                    temporary: false,
+                    act: Act::Run(front.id, command.id.clone()),
+                    key: Some(format!("command:{}/{}", front.app, command.id)),
+                    points: Kind::Command.points() + fit.points(),
+                });
+            }
+        }
+    }
+
+    fn file_row(&self, hit: &Hit) -> Row {
+        let name = hit.name().to_string();
+        // A file lasts as long as the folder it is in.
+        let lasting = if hit.folder {
+            &hit.path
+        } else {
+            parent(&hit.path)
+        };
+        Row {
+            kind: if hit.folder { Kind::Folder } else { Kind::File },
+            picture: Picture::look(if hit.folder {
+                "folder"
+            } else {
+                picture_of(&name)
+            }),
+            marks: self.query.marks(&name),
+            detail: match folder_of(&hit.path) {
+                "" => "Home".into(),
+                folder => folder.into(),
+            },
+            temporary: folder_state(&self.keep, lasting) == FolderState::Temporary,
+            // Files opens a folder itself, and knows which app opens what.
+            act: Act::Open {
+                app: "files".into(),
+                files: vec![hit.path.clone()],
+            },
+            key: Some(format!("file:{}", hit.path)),
+            points: hit.points,
+            name,
+        }
+    }
+
+    /// How well something with several names fits. `near` allows a slip of the finger.
+    fn fit(&self, name: &str, place: &str, words: &[impl AsRef<str>], near: bool) -> Option<Fit> {
+        let fit = self.query.fit(name, place);
+        if fit.is_some_and(|fit| fit < Fit::Alias) {
+            return fit;
+        }
+        if self.query.fits_alias(words) {
+            return Some(Fit::Alias);
+        }
+        fit.or_else(|| (near && self.query.is_near(name)).then_some(Fit::Near))
+    }
+}
+
+fn app_row(app: &App, points: i32, marks: Vec<Range<usize>>) -> Row {
+    Row {
+        kind: Kind::App,
+        picture: app.picture.clone(),
+        name: app.name.clone(),
+        marks,
+        detail: String::new(),
+        temporary: false,
+        act: Act::Open {
+            app: app.id.clone(),
+            files: Vec::new(),
+        },
+        key: Some(format!("app:{}", app.id)),
+        points,
+    }
+}
+
+/// `~/Projects/film` for `~/Projects/film/robot.blend`
+fn parent(path: &str) -> &str {
+    path.rsplit_once('/').map_or("~", |(parent, _)| parent)
+}
+
+/// `Projects/film` for `~/Projects/film/robot.blend`, and nothing for what is right in the home folder.
+fn folder_of(path: &str) -> &str {
+    parent(path).strip_prefix("~/").unwrap_or_default()
+}
+
+/// How many folders below the home folder.
+fn depth(path: &str) -> usize {
+    path.matches('/').count().saturating_sub(1)
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn capital(word: &str) -> String {
+    let mut letters = word.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => "App".into(),
+    }
+}
+
+/// The drawing for a file, by its name.
+fn picture_of(name: &str) -> &'static str {
+    use kinds::Kind;
+    match kind_of(name, false) {
+        Kind::Folder => "folder",
+        Kind::Text => "text",
+        Kind::Settings => "toml",
+        Kind::Image => "image",
+        Kind::Video => "video",
+        Kind::Audio => "audio",
+        Kind::Table => "table",
+        Kind::Pdf => "pdf",
+        Kind::Document => "document",
+        Kind::Slides => "slides",
+        Kind::Model => "model",
+        Kind::Archive => "archive",
+        Kind::Key => "key",
+        Kind::Font => "font",
+        Kind::Program => "program",
+        Kind::Disk => "disk-image",
+        Kind::Other => "file",
+    }
+}
+
+#[cfg(test)]
+mod tests;

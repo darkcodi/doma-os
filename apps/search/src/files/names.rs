@@ -1,7 +1,7 @@
 //! Names and what they are in, packed tightly: twelve bytes for each, and one long text for all of them.
 
 use super::Hit;
-use crate::rank::{Fit, Kind, Query, Scratch};
+use crate::rank::{Fit, Query, Scratch, file_points};
 use std::collections::HashMap;
 
 /// A file or folder. The home folder is 0, and a folder always comes before what is in it.
@@ -86,7 +86,7 @@ impl Names {
         names.join("/")
     }
 
-    fn depth(&self, id: Id) -> i32 {
+    fn depth(&self, id: Id) -> usize {
         let mut depth = 0;
         let mut at = self.entries[id as usize].parent;
         while at != 0 {
@@ -206,12 +206,7 @@ impl Names {
     }
 
     fn points(&self, id: Id, fit: Fit, chosen: &HashMap<String, i32>) -> i32 {
-        let mut points = Kind::File.points() + fit.points();
-        // What is close to home is more likely meant than what is buried somewhere.
-        points -= 4 * self.depth(id).min(10);
-        if self.name(id).starts_with('.') {
-            points -= 60;
-        }
+        let mut points = file_points(fit, self.depth(id), self.name(id));
         if !chosen.is_empty() {
             points += chosen
                 .get(&format!("~/{}", self.below_home(id)))
