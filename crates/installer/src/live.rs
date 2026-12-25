@@ -31,8 +31,11 @@ pub fn fill(places: &Places, home: &Path, job: &Job) -> Result<()> {
     }
     // Otherwise everything in it would count as a change that the owner still has to commit. The desktop works without.
     let options = crate::desktop::options(places, None, "Doma");
-    let _ = doma_history::Repository::open(&profile, options)
+    let made = doma_history::Repository::open(&profile, options)
         .and_then(|repository| repository.commit("Try Doma", &[]));
+    if let Err(error) = made {
+        eprintln!("The profile has no first version: {error}");
+    }
     Ok(())
 }
 

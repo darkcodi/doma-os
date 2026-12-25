@@ -111,6 +111,7 @@ in
   config = {
     isoImage = {
       volumeID = "DOMA";
+      appendToMenuLabel = "";
       makeEfiBootable = true;
       makeUsbBootable = true;
       makeBiosBootable = pkgs.stdenv.hostPlatform.isx86;
