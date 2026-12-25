@@ -4,11 +4,12 @@ schema = 1
 title = "A version that needs a restart can wait, and everything stays as it was"
 fixture = "changes"
 
+# On a virtual screen, what is in the profile at the first look counts as the running system. So the changes come after it.
 [[step]]
 do = "run"
 command = [
   "bash", "-c",
-  "doma profile set night-light.on true && doma profile add software.apps gimp && doma profile build && doma profile activate && doma profile commit -m 'GIMP' && echo 'needs-restart = true' > ~/.local/state/doma/fake.toml",
+  "doma profile status && doma profile set night-light.on true && doma profile add software.apps gimp && doma profile build && doma profile activate && doma profile commit -m 'GIMP' && echo 'needs-restart = true' > ~/.local/state/doma/fake.toml",
 ]
 
 [[step]]
