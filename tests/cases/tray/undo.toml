@@ -1,0 +1,44 @@
+# docs/ARCHITECTURE.md, "When something fails": Undo takes the change behind a failed build out of the profile.
+schema = 1
+title = "Undo takes the change behind a failed build back out"
+fixture = "changes"
+
+[[step]]
+do = "run"
+command = ["tray"]
+wait-ready = true
+
+# On a virtual screen, what is in the profile at the first look counts as the running system. So the change comes after it.
+[[step]]
+do = "wait"
+target = { id = "tray.waiting" }
+until = { name = "Everything is active" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = [
+  "bash", "-c",
+  "echo 'fail = \"prepare\"' > ~/.local/state/doma/fake.toml; doma profile set night-light.on true && doma profile add software.apps gimp && doma profile build",
+]
+
+[[step]]
+do = "wait"
+target = { id = "tray.undo.software-apps-gimp" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "tray.undo.software-apps-gimp" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.change.app-gimp" }
+until = { gone = true }
+timeout-ms = 20000
+
+# Nothing else is undone.
+[[expect]]
+do = "profile"
+changed = ["night-light.on"]
+timeout-ms = 10000
