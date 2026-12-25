@@ -6,9 +6,11 @@ use crate::folders::Folders;
 use crate::keys;
 use crate::page::{Cx, Latest, Page};
 use crate::service::{Fault, FaultKind};
+use crate::view;
 use crate::words;
 use doma_bus::types::{GitState, Repository};
 use doma_profile::{Change, Computers};
+use doma_toolkit::{Event, View, ViewCx, WindowSpec};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -195,6 +197,11 @@ impl Git {
         field.problem = None;
     }
 
+    /// Whether what is typed can't be used.
+    pub fn has_problem(&self, which: Which) -> bool {
+        self.of(which).problem.is_some()
+    }
+
     /// The line below an address that says when it was used last.
     pub fn last(&self, which: Which, desk: &Desk) -> Option<String> {
         saved(which, desk)?;
@@ -322,6 +329,10 @@ impl Git {
     pub fn open_chooser(&mut self, cx: &mut Cx<Msg>) {
         let folder = self.folders.home.join(".ssh");
         self.chooser = Some(Chooser::new(Wanted::Key, folder, cx, Msg::Listed));
+    }
+
+    pub fn folders(&self) -> &Folders {
+        &self.folders
     }
 
     pub fn chooser(&self) -> Option<&Chooser> {
@@ -461,6 +472,22 @@ impl Page for Git {
         let typed = |name: &str| saved[name].as_str().map(str::to_owned);
         self.private.typed = typed("private");
         self.public.typed = typed("public");
+    }
+
+    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
+        view::git::view(self, desk, cx)
+    }
+
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
+        view::git::event(self, event, desk, cx)
+    }
+
+    fn windows(&self, _: &Desk) -> Vec<WindowSpec> {
+        view::git::windows(self)
+    }
+
+    fn window_view(&self, _: &str, _: &Desk, cx: &ViewCx) -> View {
+        view::git::window_view(self, cx)
     }
 }
 

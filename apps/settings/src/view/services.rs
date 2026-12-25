@@ -1,0 +1,53 @@
+use super::parts;
+use crate::desk::Desk;
+use crate::page::Cx;
+use crate::pages::services::{Service, Services};
+use doma_toolkit::{
+    Event, Part, Value, View, What, check_box_with, column, label, row, scroll, text,
+};
+
+pub fn view(page: &Services, desk: &Desk) -> View {
+    let switches = page.list(desk);
+    let list = scroll("settings.services", column(switches.iter().map(line)))
+        .surface(Part::Sunk)
+        .grow();
+    let about = "What runs in the background. Switching one on or off needs a short build.";
+    column(
+        [parts::words("", about).rigid(), list]
+            .into_iter()
+            .chain(parts::scope("svc", &page.scope, desk)),
+    )
+}
+
+fn line(service: &Service) -> View {
+    let id = format!("settings.service.{}", service.id);
+    let words = column([text(service.name).strong(), text(service.about).soft()]);
+    let note = service
+        .note
+        .map(|note| label(format!("{id}.note"), note).soft().rigid());
+    let switch = check_box_with(id, service.name, words, service.on.unwrap_or(false))
+        .disabled(service.on.is_none())
+        .profile_key(service.key)
+        .grow();
+    row([switch].into_iter().chain(note))
+        .gap(9.0)
+        .surface(Part::RowTall)
+        .paddings(4.0, 9.0, 4.0, 9.0)
+        .rigid()
+}
+
+pub fn event(page: &mut Services, event: &Event, desk: &Desk, cx: &mut Cx<()>) {
+    let id = event.id.as_str();
+    if let Some(reach) = parts::scope_choice(id, &event.what) {
+        return page.choose(reach, desk, cx);
+    }
+    match &event.what {
+        What::Change(Value::Bool(_)) => {
+            if let Some(service) = id.strip_prefix("settings.service.") {
+                page.toggle(service, desk, cx);
+            }
+        }
+        What::Activate if id == "settings.same-as-others" => page.scope.same_as_others(desk, cx),
+        _ => {}
+    }
+}

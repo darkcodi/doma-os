@@ -563,7 +563,14 @@ impl Bench {
         run(&mut self.frame, &mut cx);
         for wish in cx.into_wishes() {
             match wish {
-                Wish::Work(work) => self.add(work),
+                Wish::Ask(work) => {
+                    let queue = self.queue.clone();
+                    self.add(Box::pin(async move {
+                        let message = work.await;
+                        queue.lock().expect("the queue").push_back(message);
+                    }));
+                }
+                Wish::Watch(work) => self.add(work),
                 Wish::Block(work) => {
                     let queue = self.queue.clone();
                     self.add(Box::pin(async move {
@@ -573,7 +580,8 @@ impl Bench {
                 }
                 Wish::After(wait, message) => self.timers.push((wait, message)),
                 Wish::Copy(text) => self.copied.push(text),
-                Wish::Focus(id) => self.focused = Some(id),
+                Wish::Focus { id, .. } => self.focused = Some(id),
+                Wish::Menu(_) => {}
                 Wish::Apply(..) | Wish::Open { .. } | Wish::Report(_) => {
                     unreachable!("the frame does these itself")
                 }

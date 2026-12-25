@@ -1,10 +1,11 @@
 //! The window without its picture: the list of pages, the one that is open, and the profile they share.
 
 use crate::desk::{self, Desk};
-use crate::page::{AnyMessage, AnyPage, Cx, Page, Wish};
+use crate::page::{AnyMessage, AnyPage, Cx, Page, WINDOW, Wish};
 use crate::places;
 use crate::service::{Fault, Service};
 use crate::words::Clock;
+use doma_toolkit::{Event, View, ViewCx, WindowSpec};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
@@ -197,6 +198,34 @@ impl Frame {
     /// Tells the page in view that the profile is different.
     fn tell_page(&mut self, cx: &mut Cx<Msg>) {
         self.with_page(cx, tell);
+    }
+
+    /// The windows that pages have open besides the one of Settings.
+    pub fn windows(&self) -> Vec<WindowSpec> {
+        let open = |at: &usize| *at == self.at || self.pages[*at].keeps_windows();
+        (0..self.pages.len())
+            .filter(open)
+            .flat_map(|at| self.pages[at].windows(&self.desk))
+            .collect()
+    }
+
+    /// The page that a window belongs to, by the beginning of its key.
+    fn owner(&self, window: &str) -> usize {
+        let key = window.split('.').next().unwrap_or_default();
+        self.find(key).unwrap_or(self.at)
+    }
+
+    pub fn window_view(&self, window: &str, cx: &ViewCx) -> View {
+        self.pages[self.owner(window)].window_view(window, &self.desk, cx)
+    }
+
+    /// A control was used: one of the page in view, or one in a window that belongs to a page.
+    pub fn event(&mut self, event: &Event, cx: &mut Cx<Msg>) {
+        let at = match event.window.as_str() {
+            WINDOW => self.at,
+            window => self.owner(window),
+        };
+        self.with(at, cx, |page, desk, cx| page.event(event, desk, cx));
     }
 
     pub fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {

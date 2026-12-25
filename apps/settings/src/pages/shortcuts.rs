@@ -3,7 +3,9 @@
 use super::scope::Scope;
 use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Page};
+use crate::view;
 use doma_profile::{Change, Setup, Shortcut, app_title, canonical_keys};
+use doma_toolkit::{Event, View, ViewCx};
 use serde_json::{Value, json};
 
 /// Shortcuts that Doma has from the start. One of the owner's on the same keys takes their place.
@@ -431,6 +433,18 @@ impl Page for Shortcuts {
             does: new.get("does").and_then(Value::as_str).map(Does::from_id),
             problem: None,
         });
+    }
+
+    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
+        view::shortcuts::view(self, desk, cx)
+    }
+
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<()>) {
+        view::shortcuts::event(self, event, desk, cx)
+    }
+
+    fn row_of(&self, list: &str, name: &str, desk: &Desk) -> Option<usize> {
+        view::shortcuts::row_of(self, list, name, desk)
     }
 }
 

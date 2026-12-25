@@ -5,9 +5,11 @@ use crate::disk::{self, Counted, Item, Rules, Space};
 use crate::folders::Folders;
 use crate::page::{Cx, Latest, Page};
 use crate::service::Fault;
+use crate::view;
 use crate::words;
 use doma_bus::types::Cleared;
 use doma_profile::Change;
+use doma_toolkit::{Event, View, ViewCx};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -237,6 +239,14 @@ impl Page for Storage {
         ["versions", "cleared", "show-cleared"]
             .contains(&place)
             .then(|| format!("settings.storage.{place}"))
+    }
+
+    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
+        view::storage::view(self, desk, cx)
+    }
+
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
+        view::storage::event(self, event, desk, cx)
     }
 }
 

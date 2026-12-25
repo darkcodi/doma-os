@@ -189,12 +189,13 @@ impl Counter<'_> {
         size
     }
 
-    /// What it takes on the disk. A folder's own list of names doesn't count.
+    /// What it takes on the disk, or its size if that is less, as it is for a small file. A folder's own list of names
+    /// doesn't count.
     fn one(&mut self, meta: &Metadata) -> u64 {
         if meta.is_dir() || (meta.nlink() > 1 && !self.seen.insert((meta.dev(), meta.ino()))) {
             return 0;
         }
-        meta.blocks() * 512
+        meta.len().min(meta.blocks() * 512)
     }
 }
 

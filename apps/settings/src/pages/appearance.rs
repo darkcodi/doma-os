@@ -5,7 +5,9 @@ use crate::chooser::{Chooser, Listed, Wanted, is_picture};
 use crate::desk::{Desk, Reach};
 use crate::folders::Folders;
 use crate::page::{Cx, Latest, Page};
+use crate::view;
 use doma_profile::{Change, Computers, Fit, Wallpaper};
+use doma_toolkit::{Event, View, ViewCx, WindowSpec};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,7 +25,19 @@ pub trait Gallery: Send + Sync + 'static {
 
     /// Writes one as a JPEG that is large enough for any display. Takes a while.
     fn draw(&self, name: &str, to: &Path) -> Result<(), String>;
+
+    /// One in this size, for the page.
+    fn small(&self, name: &str, width: u32, height: u32) -> Option<Thumbnail>;
+
+    /// A picture file that fills this size.
+    fn read(&self, file: &Path, width: u32, height: u32) -> Option<Thumbnail>;
 }
+
+/// A small picture, ready to be drawn.
+pub type Thumbnail = Arc<doma_toolkit::Picture>;
+
+/// The size of the small pictures, in pixels. Twice as large as they show, for displays with small pixels.
+const SMALL: (u32, u32) = (436, 272);
 
 /// One picture to choose.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +74,10 @@ const EVERYDAY_FITS: usize = 3;
 #[derive(Debug)]
 pub enum Msg {
     Found(u64, Vec<Picture>),
+    /// A small picture, or none if it can't be read.
+    Small(Source, Option<Thumbnail>),
+    /// All of them have been sent.
+    AllSmall,
     /// One of Doma's pictures is a file now.
     Drawn(&'static str, Result<PathBuf, String>),
     Listed(Listed),
@@ -72,6 +90,7 @@ pub struct Appearance {
     /// `None` while the folders are being read for the first time.
     pictures: Option<Vec<Picture>>,
     latest: Latest,
+    small: Vec<(Source, Option<Thumbnail>)>,
     /// The wallpaper that the pictures were read for.
     read_for: Option<Wallpaper>,
     /// A picture of Doma's that was clicked and is being drawn, and how it should fit.
@@ -89,6 +108,7 @@ impl Appearance {
             gallery,
             pictures: None,
             latest: Latest::default(),
+            small: Vec::new(),
             read_for: None,
             drawing: None,
             problem: None,
@@ -102,6 +122,35 @@ impl Appearance {
         let chosen = self.read_for.as_ref().map(|w| w.file.clone());
         let names = self.gallery.names();
         cx.block(move || Msg::Found(asked, find(&folders, names, chosen.as_deref())));
+    }
+
+    /// Reads the small pictures that aren't there yet, one after the other.
+    fn read_small(&mut self, cx: &mut Cx<Msg>) {
+        let known = |source: &Source| self.small.iter().any(|(s, _)| s == source);
+        let sources = self.pictures.iter().flatten().map(|p| &p.source);
+        let missing: Vec<Source> = sources.filter(|s| !known(s)).cloned().collect();
+        if missing.is_empty() {
+            return;
+        }
+        // Whatever is asked for isn't asked for again.
+        self.small.extend(missing.iter().map(|s| (s.clone(), None)));
+        let (gallery, sender) = (self.gallery.clone(), cx.sender());
+        cx.block(move || {
+            for source in missing {
+                let (width, height) = SMALL;
+                let small = match &source {
+                    Source::Doma(name) => gallery.small(name, width, height),
+                    Source::File { path, .. } => gallery.read(path, width, height),
+                };
+                sender.send(Msg::Small(source, small));
+            }
+            Msg::AllSmall
+        });
+    }
+
+    pub fn thumbnail(&self, picture: &Picture) -> Option<&Thumbnail> {
+        let found = self.small.iter().find(|(s, _)| *s == picture.source);
+        found.and_then(|(_, small)| small.as_ref())
     }
 
     pub fn pictures(&self) -> Option<&[Picture]> {
@@ -216,6 +265,10 @@ impl Appearance {
     pub fn open_chooser(&mut self, cx: &mut Cx<Msg>) {
         let pictures = self.folders.home.join("Pictures");
         self.chooser = Some(Chooser::new(Wanted::Picture, pictures, cx, Msg::Listed));
+    }
+
+    pub fn folders(&self) -> &Folders {
+        &self.folders
     }
 
     pub fn chooser(&self) -> Option<&Chooser> {
@@ -373,8 +426,16 @@ impl Page for Appearance {
 
     fn message(&mut self, message: Msg, desk: &Desk, cx: &mut Cx<Msg>) {
         match message {
-            Msg::Found(asked, pictures) if self.latest.is(asked) => self.pictures = Some(pictures),
-            Msg::Found(..) => {}
+            Msg::Found(asked, pictures) if self.latest.is(asked) => {
+                self.pictures = Some(pictures);
+                self.read_small(cx);
+            }
+            Msg::Found(..) | Msg::AllSmall => {}
+            Msg::Small(source, small) => {
+                if let Some(known) = self.small.iter_mut().find(|(s, _)| *s == source) {
+                    known.1 = small;
+                }
+            }
             Msg::Drawn(name, drawn) => {
                 // Another picture was clicked in the meantime.
                 let Some((_, fit)) = self.drawing.take_if(|(waiting, _)| *waiting == name) else {
@@ -411,6 +472,22 @@ impl Page for Appearance {
     fn restore(&mut self, saved: &Value) {
         self.scope.restore(saved["only-here"] == true);
     }
+
+    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
+        view::appearance::view(self, desk, cx)
+    }
+
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
+        view::appearance::event(self, event, desk, cx)
+    }
+
+    fn windows(&self, _: &Desk) -> Vec<WindowSpec> {
+        view::appearance::windows(self)
+    }
+
+    fn window_view(&self, _: &str, _: &Desk, cx: &ViewCx) -> View {
+        view::appearance::window_view(self, cx)
+    }
 }
 
 #[cfg(test)]
@@ -433,6 +510,14 @@ mod tests {
                 return Err("The picture can't be drawn.".into());
             }
             fs::write(to, name).map_err(|e| e.to_string())
+        }
+
+        fn small(&self, _: &str, _: u32, _: u32) -> Option<Thumbnail> {
+            None
+        }
+
+        fn read(&self, _: &Path, _: u32, _: u32) -> Option<Thumbnail> {
+            None
         }
     }
 

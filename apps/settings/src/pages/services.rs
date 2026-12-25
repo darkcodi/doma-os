@@ -3,8 +3,10 @@
 use super::scope::Scope;
 use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Page};
+use crate::view;
 use doma_bus::types::PendingState;
 use doma_profile::Change;
+use doma_toolkit::{Event, View, ViewCx};
 use serde_json::{Value, json};
 
 /// A switch as the page shows it.
@@ -146,6 +148,14 @@ impl Page for Services {
 
     fn restore(&mut self, saved: &Value) {
         self.scope.restore(saved["only-here"] == true);
+    }
+
+    fn view(&self, desk: &Desk, _: &ViewCx) -> View {
+        view::services::view(self, desk)
+    }
+
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<()>) {
+        view::services::event(self, event, desk, cx)
     }
 }
 

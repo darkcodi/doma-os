@@ -3,12 +3,18 @@
 use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Latest, Page};
 use crate::service::{Fault, FaultKind};
+use crate::view;
 use crate::words;
 use doma_bus::types::{Access, Asking, Computer};
 use doma_profile::{Change, check_computer_name};
 use doma_secrets::RecoveryKey;
+use doma_toolkit::{Event, View, ViewCx, WindowSpec};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
+
+/// The windows of this page.
+pub const REMOVE: &str = "computers.remove";
+pub const RECOVERY: &str = "computers.recovery";
 
 /// One line of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -378,7 +384,7 @@ impl Computers {
                     problem: None,
                     busy: false,
                 });
-                cx.focus("settings.recovery.typed");
+                cx.focus_in(RECOVERY, "settings.recovery.typed");
             }
             Some(Recovery::Repeat {
                 words,
@@ -566,6 +572,26 @@ impl Page for Computers {
     fn restore(&mut self, saved: &Value) {
         self.selected = saved["selected"].as_str().map(str::to_owned);
         self.name = saved["name"].as_str().map(str::to_owned);
+    }
+
+    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
+        view::computers::view(self, desk, cx)
+    }
+
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
+        view::computers::event(self, event, desk, cx)
+    }
+
+    fn windows(&self, _: &Desk) -> Vec<WindowSpec> {
+        view::computers::windows(self)
+    }
+
+    fn window_view(&self, window: &str, _: &Desk, _: &ViewCx) -> View {
+        view::computers::window_view(self, window)
+    }
+
+    fn row_of(&self, list: &str, name: &str, desk: &Desk) -> Option<usize> {
+        view::computers::row_of(self, list, name, desk)
     }
 }
 

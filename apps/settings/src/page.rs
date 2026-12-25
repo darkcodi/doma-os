@@ -1,4 +1,4 @@
-//! What a page of Settings is: its state and what it does with it, without any drawing.
+//! What a page of Settings is: its state, what it does with it, and what that looks like.
 //!
 //! A page never waits. A click calls one of its own methods, and that method puts work into a [`Cx`]: a question to a
 //! program, a change of the profile, a moment to wait for. The answer comes back as a message. Between the two the
@@ -13,6 +13,7 @@
 use crate::desk::Desk;
 use crate::service::Fault;
 use doma_profile::Change;
+use doma_toolkit::{Event, MenuItem, View, ViewCx, WindowSpec};
 use serde_json::Value;
 use std::any::Any;
 use std::future::Future;
@@ -26,7 +27,7 @@ pub type Work = Pin<Box<dyn Future<Output = ()> + Send>>;
 /// One page: Wi-Fi, Appearance, Git.
 ///
 /// The methods here are called by the frame around the pages. What a person can do on a page are methods of its own,
-/// such as `connect`, which the view calls.
+/// such as `connect`, which [`Page::event`] calls. The logic can be tested without the second half.
 pub trait Page: 'static {
     /// What work reports when it gets somewhere.
     type Msg: Send + 'static;
@@ -63,7 +64,48 @@ pub trait Page: 'static {
 
     /// Takes back what [`Page::save`] returned, maybe from another version of Doma. Ignores what it can't read.
     fn restore(&mut self, _saved: &Value) {}
+
+    // What it looks like.
+
+    /// What the page shows, right of the list of pages. The frame puts it into a column with the paddings and the gap
+    /// of the design (`size.settings`), so this is a [`column`](doma_toolkit::column) of the page's parts.
+    fn view(&self, _desk: &Desk, _cx: &ViewCx) -> View {
+        View::new()
+    }
+
+    /// One of the page's controls was used, in the window of Settings or in one of the page's own.
+    fn event(&mut self, _event: &Event, _desk: &Desk, _cx: &mut Cx<Self::Msg>) {}
+
+    /// The menu of a control made with [`View::with_menu`] or of a drop-down.
+    fn menu(&self, _id: &str, _desk: &Desk) -> Vec<MenuItem> {
+        Vec::new()
+    }
+
+    /// Windows of its own, such as a question. Their keys begin with the key of the page, `displays.layout`, and
+    /// [`WINDOW`] is their parent. They close with the window of Settings, and when another page is chosen, unless
+    /// [`Page::keeps_windows`].
+    fn windows(&self, _desk: &Desk) -> Vec<WindowSpec> {
+        Vec::new()
+    }
+
+    /// Whether its windows stay when another page comes into view.
+    fn keeps_windows(&self) -> bool {
+        false
+    }
+
+    /// What one of its own windows shows.
+    fn window_view(&self, _window: &str, _desk: &Desk, _cx: &ViewCx) -> View {
+        View::new()
+    }
+
+    /// The row of a list that has this name, so that a test finds one that is out of sight.
+    fn row_of(&self, _list: &str, _name: &str, _desk: &Desk) -> Option<usize> {
+        None
+    }
 }
+
+/// The key of the window of Settings.
+pub const WINDOW: &str = "main";
 
 /// Where answers go. It can be cloned and moved into other threads.
 pub struct Sender<M>(Arc<dyn Fn(M) + Send + Sync>);
@@ -92,8 +134,10 @@ pub struct Watch {
 
 /// What a page or the frame wants done, in the order it asked.
 pub enum Wish<M> {
-    /// Runs beside the window.
-    Work(Work),
+    /// An answer that takes its time, without a thread for it.
+    Ask(Pin<Box<dyn Future<Output = M> + Send>>),
+    /// Runs beside the window and has no end of its own.
+    Watch(Work),
     /// Blocks, so it needs a thread of its own: reading many files, making a key.
     Block(Box<dyn FnOnce() -> M + Send>),
     /// The message comes back after this long.
@@ -107,7 +151,9 @@ pub enum Wish<M> {
     /// Puts text on the clipboard.
     Copy(String),
     /// Gives a control the keyboard focus, and brings it into sight.
-    Focus(String),
+    Focus { window: String, id: String },
+    /// Opens the menu of a control in the window of Settings.
+    Menu(String),
 }
 
 /// What a page can ask for while it handles something.
@@ -126,10 +172,7 @@ impl<M: Send + 'static> Cx<M> {
 
     /// Asks a program for something. The answer comes back as a message.
     pub fn ask(&mut self, work: impl Future<Output = M> + Send + 'static) {
-        let sender = self.sender.clone();
-        self.wishes.push(Wish::Work(Box::pin(async move {
-            sender.send(work.await);
-        })));
+        self.wishes.push(Wish::Ask(Box::pin(work)));
     }
 
     /// Runs something that reports more than once, such as the list of networks nearby, until the result is dropped.
@@ -140,7 +183,7 @@ impl<M: Send + 'static> Cx<M> {
     {
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let work = work(self.sender.clone());
-        self.wishes.push(Wish::Work(Box::pin(async move {
+        self.wishes.push(Wish::Watch(Box::pin(async move {
             tokio::select! {
                 biased;
                 _ = stopped => {}
@@ -198,7 +241,19 @@ impl<M: Send + 'static> Cx<M> {
 
     /// `id` is the whole ID, such as `settings.shortcut.keys`.
     pub fn focus(&mut self, id: impl Into<String>) {
-        self.wishes.push(Wish::Focus(id.into()));
+        self.focus_in(WINDOW, id);
+    }
+
+    /// The same in one of the page's own windows.
+    pub fn focus_in(&mut self, window: impl Into<String>, id: impl Into<String>) {
+        self.wishes.push(Wish::Focus {
+            window: window.into(),
+            id: id.into(),
+        });
+    }
+
+    pub fn open_menu(&mut self, id: impl Into<String>) {
+        self.wishes.push(Wish::Menu(id.into()));
     }
 
     /// Any wish, as it is.
@@ -226,7 +281,11 @@ impl<M: Send + 'static> Cx<M> {
         let result = run(&mut inner);
         for wish in inner.wishes {
             self.wishes.push(match wish {
-                Wish::Work(work) => Wish::Work(work),
+                Wish::Ask(work) => {
+                    let wrap = wrap.clone();
+                    Wish::Ask(Box::pin(async move { wrap(work.await) }))
+                }
+                Wish::Watch(work) => Wish::Watch(work),
                 Wish::Block(work) => {
                     let wrap = wrap.clone();
                     Wish::Block(Box::new(move || wrap(work())))
@@ -236,7 +295,8 @@ impl<M: Send + 'static> Cx<M> {
                 Wish::Open { app, files } => Wish::Open { app, files },
                 Wish::Report(fault) => Wish::Report(fault),
                 Wish::Copy(text) => Wish::Copy(text),
-                Wish::Focus(id) => Wish::Focus(id),
+                Wish::Focus { window, id } => Wish::Focus { window, id },
+                Wish::Menu(id) => Wish::Menu(id),
             });
         }
         result
@@ -286,6 +346,13 @@ pub trait AnyPage: 'static {
     fn go_to(&mut self, place: &str, desk: &Desk, cx: &mut Cx<AnyMessage>) -> Option<String>;
     fn save(&self) -> Value;
     fn restore(&mut self, saved: &Value);
+    fn view(&self, desk: &Desk, cx: &ViewCx) -> View;
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<AnyMessage>);
+    fn menu(&self, id: &str, desk: &Desk) -> Vec<MenuItem>;
+    fn windows(&self, desk: &Desk) -> Vec<WindowSpec>;
+    fn keeps_windows(&self) -> bool;
+    fn window_view(&self, window: &str, desk: &Desk, cx: &ViewCx) -> View;
+    fn row_of(&self, list: &str, name: &str, desk: &Desk) -> Option<usize>;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
@@ -327,6 +394,34 @@ impl<P: Page> AnyPage for P {
 
     fn restore(&mut self, saved: &Value) {
         Page::restore(self, saved)
+    }
+
+    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
+        Page::view(self, desk, cx)
+    }
+
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<AnyMessage>) {
+        cx.within(boxed, |cx| Page::event(self, event, desk, cx))
+    }
+
+    fn menu(&self, id: &str, desk: &Desk) -> Vec<MenuItem> {
+        Page::menu(self, id, desk)
+    }
+
+    fn windows(&self, desk: &Desk) -> Vec<WindowSpec> {
+        Page::windows(self, desk)
+    }
+
+    fn keeps_windows(&self) -> bool {
+        Page::keeps_windows(self)
+    }
+
+    fn window_view(&self, window: &str, desk: &Desk, cx: &ViewCx) -> View {
+        Page::window_view(self, window, desk, cx)
+    }
+
+    fn row_of(&self, list: &str, name: &str, desk: &Desk) -> Option<usize> {
+        Page::row_of(self, list, name, desk)
     }
 
     fn as_any(&self) -> &dyn Any {

@@ -17,6 +17,11 @@ impl Scope {
         Scope { keys, here: false }
     }
 
+    /// Whether there is a choice. With a single computer, there is none.
+    pub fn shows(&self, desk: &Desk) -> bool {
+        desk.several()
+    }
+
     /// Which computers a change counts for. If this computer has a value of its own already, a change is for that.
     pub fn reach(&self, desk: &Desk) -> Reach {
         if desk.several() && (self.here || desk.is_own(self.keys)) {
