@@ -780,7 +780,6 @@ async fn others_on_the_socket_do_no_harm() {
 mod pipewire {
     use super::*;
     use crate::bus::Bus;
-    use std::path::Path;
     use std::process::{Child, Command as Program, Stdio};
 
     struct PipeWireItself {
@@ -800,8 +799,11 @@ mod pipewire {
 
     impl PipeWireItself {
         async fn new() -> PipeWireItself {
+            // The folder is there without a card, too.
+            let cards = std::fs::read_dir("/dev/snd").into_iter().flatten();
+            let mut names = cards.map(|file| file.unwrap().file_name());
             assert!(
-                !Path::new("/dev/snd").exists(),
+                !names.any(|name| name.to_string_lossy().starts_with("control")),
                 "run this where there is no sound card"
             );
             let mut world = PipeWireItself {
