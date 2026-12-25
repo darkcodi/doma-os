@@ -1,3 +1,3 @@
-//! Start fresh, or open a profile
+//! Start fresh, or open a profile.
 
 fn main() {}

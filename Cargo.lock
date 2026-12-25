@@ -799,6 +799,22 @@ dependencies = [
 [[package]]
 name = "doma-cli"
 version = "0.1.0"
+dependencies = [
+ "clap",
+ "doma-bus",
+ "doma-history",
+ "doma-profile",
+ "doma-screens",
+ "futures-util",
+ "rustix",
+ "serde",
+ "serde_json",
+ "strsim",
+ "tempfile",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "zbus",
+]
 
 [[package]]
 name = "doma-compositor"

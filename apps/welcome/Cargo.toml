@@ -11,3 +11,16 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-bus.workspace = true
+# Who sits here, and what the computer is called.
+doma-lock = { path = "../lock" }
+doma-profile.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
