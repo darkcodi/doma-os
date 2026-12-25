@@ -338,12 +338,13 @@ fn a_vm_boots_what_was_frozen() {
     let mut computer = with_source();
     computer.write("home/doma/nix/tests/reboot.nix", "{ vm, ... }: { }\n");
     computer.write("home/doma/nix/tests/desktop.nix", "{ vm, ... }: { }\n");
+    computer.write("home/doma/nix/tests/broken.nix", "{ vm, ... }: { }\n");
     computer.write("home/doma/nix/tests/lib/default.nix", "{ }\n");
     // Stands for Nix: notes what it was asked for and looks at the source it got.
     computer.write(
         "nix",
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{0}/asked'\ncase \"$*\" in *desktop*) echo 'machine: the greeter never came' >&2; exit 1;; esac\necho 'machine: started' >&2\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{0}/asked'\ncase \"$*\" in *desktop*) echo 'vm-test-run-doma-desktop> machine: the greeter never came' >&2; exit 1;; *broken*) echo 'error: undefined variable' >&2; exit 1;; esac\necho 'machine: started' >&2\n",
             computer.dir.path().display()
         ),
     );
@@ -406,6 +407,11 @@ fn a_vm_boots_what_was_frozen() {
             .contains("#checks.x86_64-linux.vm-desktop")
             || cfg!(not(target_arch = "x86_64"))
     );
+    // What can't be built was never tested, and that isn't the same.
+    let broken = computer.shell("cd doma && doma test --source . --vm --case broken");
+    assert_eq!(broken.exit, 8);
+    let failure = &broken.json()["cases"][0]["failure"];
+    assert_eq!(failure["code"], "build-failed");
     let unknown = computer.shell("cd doma && doma test --vm --case nothing");
     assert_eq!((unknown.exit, unknown.error().as_str()), (4, "not-found"));
 }

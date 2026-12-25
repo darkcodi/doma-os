@@ -56,20 +56,22 @@ pub fn test(wanted: Wanted) -> Result<Said> {
     fs::create_dir_all(&folder).map_err(Error::writing(&folder))?;
 
     let mut results = Vec::new();
+    let mut started = true;
     for case in &cases {
         let began = Instant::now();
         let log = folder.join(format!("{case}.log"));
         let own = wanted.profile.map(|_| snapshot.folder.as_path());
         let failure = boot(&source, case, own, &log)?;
+        started &= failure.as_ref().is_none_or(|failed| failed.started);
         results.push(json!({
             "case": case,
             "passed": failure.is_none(),
             "ms": u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
             "attempts": 1,
-            "failure": failure.map(|message| json!({
+            "failure": failure.map(|failed| json!({
                 "at": format!("nix/tests/{case}.nix"),
-                "code": "not-true",
-                "message": message,
+                "code": if failed.started { "not-true" } else { "build-failed" },
+                "message": failed.last,
                 "log": log,
             })),
             "folder": folder,
@@ -90,7 +92,12 @@ pub fn test(wanted: Wanted) -> Result<Said> {
     });
     let path = folder.join("result.json");
     fs::write(&path, format!("{result:#}\n")).map_err(Error::writing(&path))?;
-    Ok(Said::new(&result, "").exit(u8::from(!passed)))
+    Ok(Said::new(&result, "").exit(match (passed, started) {
+        (true, _) => 0,
+        (false, true) => 1,
+        // Nothing was tested. As when Doma doesn't compile for a virtual screen.
+        (false, false) => 8,
+    }))
 }
 
 fn nearest() -> Result<PathBuf> {
@@ -140,8 +147,19 @@ fn bare_profile() -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Builds the result of one case, which means running it. `None` if it passed, and the last lines of its log if not.
-fn boot(source: &Path, case: &str, setup: Option<&Path>, log: &Path) -> Result<Option<String>> {
+/// How a case ended that didn't pass.
+struct Failed {
+    /// The VM ran. Otherwise something couldn't be built before that.
+    started: bool,
+    /// The last lines of its log.
+    last: String,
+}
+
+/// Nix puts the name of what it builds before each line, and this is how NixOS calls a test that runs.
+const RUNNING: &str = "vm-test-run-";
+
+/// Builds the result of one case, which means running it. `None` if it passed.
+fn boot(source: &Path, case: &str, setup: Option<&Path>, log: &Path) -> Result<Option<Failed>> {
     let system = format!("{}-linux", std::env::consts::ARCH);
     let flake = nix::flake(source);
     let mut command = nix::build(&nix::program());
@@ -170,6 +188,7 @@ fn boot(source: &Path, case: &str, setup: Option<&Path>, log: &Path) -> Result<O
     let mut child = nix::start(&mut command, "Tests in a VM need it.")?;
     let mut file = fs::File::create(log).map_err(Error::writing(log))?;
     let mut last = VecDeque::new();
+    let mut started = false;
     for text in child
         .stderr
         .take()
@@ -178,6 +197,7 @@ fn boot(source: &Path, case: &str, setup: Option<&Path>, log: &Path) -> Result<O
     {
         let Ok(text) = text else { break };
         let text = String::from_utf8_lossy(&text).into_owned();
+        started |= text.starts_with(RUNNING) && text.contains("> ");
         // Whoever waits for minutes wants to see that something goes on.
         note(&text);
         let _ = writeln!(file, "{text}");
@@ -190,7 +210,10 @@ fn boot(source: &Path, case: &str, setup: Option<&Path>, log: &Path) -> Result<O
     if status.success() {
         return Ok(None);
     }
-    Ok(Some(Vec::from(last).join("\n")))
+    Ok(Some(Failed {
+        started,
+        last: Vec::from(last).join("\n"),
+    }))
 }
 
 /// A string in the language of Nix.
