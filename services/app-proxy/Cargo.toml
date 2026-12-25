@@ -1,0 +1,27 @@
+[package]
+name = "doma-app-proxy"
+description = "Keeps third-party apps connected while the compositor is replaced"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+rustix.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# Only for the descriptions of the protocols: names, versions and signatures. No code of these crates runs here.
+wayland-backend = "0.3"
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+[dev-dependencies]
+tempfile.workspace = true
