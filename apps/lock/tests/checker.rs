@@ -1,7 +1,7 @@
 //! The lock screen against programs that answer, answer late, lie, crash and never answer.
 
 use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
-use doma_lock::checker::Check;
+use doma_lock::checker::{Check, Program};
 use doma_lock::layouts::Layouts;
 use doma_lock::lock::{Do, Lock};
 use doma_lock::person::Person;
@@ -43,11 +43,11 @@ impl Screen {
                 Do::Begin(attempt) => {
                     let tell = self.tell.clone();
                     let heard = move |say| drop(tell.send((attempt, say)));
-                    let arguments: &[&str] = match &self.argument {
-                        &"" => &[],
-                        argument => std::slice::from_ref(argument),
+                    let program = Program {
+                        path: fake(),
+                        arguments: vec![self.argument.into()],
                     };
-                    match Check::begin(&fake(), arguments, heard) {
+                    match Check::begin(&program, heard) {
                         Ok(check) => self.check = Some(check),
                         Err(why) => {
                             let next = self.lock.no_checker(attempt, &why);
@@ -175,11 +175,8 @@ fn a_program_that_never_answers_is_ended() {
 
 #[test]
 fn a_missing_program_leaves_the_session_covered() {
-    let gone = Check::begin(
-        std::path::Path::new("/nowhere/doma-check-password"),
-        &[],
-        drop,
-    );
+    let nowhere = Program::new("/nowhere/doma-check-password".into());
+    let gone = Check::begin(&nowhere, drop);
     let why = gone.unwrap_err();
     assert!(why.contains("can't be started"), "{why}");
 }

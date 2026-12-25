@@ -14,12 +14,15 @@ use crate::talk::{Answer, LONGEST_LINE, Say};
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::OwnedFd;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{ChildStdin, Command, Stdio};
 use zeroize::Zeroize;
 
 /// The name of the program, beside the lock screen's own.
 pub const PROGRAM: &str = "doma-check-password";
+
+/// The argument with which a development build of the lock screen is its own checker, see [`Program::here`].
+pub const FAKE: &str = "fake-checker";
 
 const GONE: &str = "The program that checks your password stopped. Try again.";
 
@@ -34,17 +37,13 @@ pub struct Check {
 impl Check {
     /// Starts `program`. Everything it says goes to `tell`, on a thread of its own. The last thing is always
     /// [`Say::Granted`], [`Say::Denied`] or [`Say::Failed`], unless the attempt is dropped before.
-    pub fn begin(
-        program: &Path,
-        arguments: &[&str],
-        tell: impl Fn(Say) + Send + 'static,
-    ) -> Result<Check, String> {
-        let mut child = Command::new(program)
-            .args(arguments)
+    pub fn begin(program: &Program, tell: impl Fn(Say) + Send + 'static) -> Result<Check, String> {
+        let mut child = Command::new(&program.path)
+            .args(&program.arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("{} can't be started: {e}.", program.display()))?;
+            .map_err(|e| format!("{} can't be started: {e}.", program.path.display()))?;
         let process = Pid::from_raw(child.id().cast_signed())
             .ok_or(rustix::io::Errno::SRCH)
             .and_then(|pid| pidfd_open(pid, PidfdFlags::empty()));
@@ -98,21 +97,43 @@ impl Drop for Check {
     }
 }
 
-/// The program beside this one. On a virtual screen it is another one: the passwords of the computer that the screen runs on
-/// are nobody's business there, and some systems lock an account after a few wrong ones.
-pub fn program() -> Result<PathBuf, String> {
-    let own =
-        std::env::current_exe().map_err(|e| format!("Doma can't find its own folder: {e}."))?;
-    let folder = own.parent().unwrap_or(Path::new("/"));
-    if std::env::var_os("DOMA_SCREEN").is_none() {
-        return Ok(folder.join(PROGRAM));
+/// What checks a password: a program and its arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Program {
+    pub path: PathBuf,
+    pub arguments: Vec<String>,
+}
+
+impl Program {
+    pub fn new(path: PathBuf) -> Program {
+        Program {
+            path,
+            arguments: Vec::new(),
+        }
     }
-    std::env::var_os("DOMA_CHECKER")
-        .map(PathBuf::from)
-        .or_else(|| Some(folder.join("examples/fake-checker")).filter(|path| path.exists()))
-        .ok_or_else(|| {
-            "A virtual screen needs DOMA_CHECKER, a program that checks passwords.".into()
-        })
+
+    /// `doma-check-password`, beside this program.
+    ///
+    /// On a virtual screen it is another one: the passwords of the computer that the screen runs on are nobody's business
+    /// there, and some systems lock an account after a few wrong ones. `DOMA_CHECKER` names it, or else a development build
+    /// brings one along that knows the password `amber`. The programs of a real system don't have that one in them.
+    pub fn here() -> Result<Program, String> {
+        let own =
+            std::env::current_exe().map_err(|e| format!("Doma can't find its own folder: {e}."))?;
+        if std::env::var_os("DOMA_SCREEN").is_none() {
+            return Ok(Program::new(own.with_file_name(PROGRAM)));
+        }
+        match std::env::var_os("DOMA_CHECKER") {
+            Some(named) => Ok(Program::new(named.into())),
+            None if cfg!(debug_assertions) => Ok(Program {
+                path: own,
+                arguments: vec![FAKE.into()],
+            }),
+            None => {
+                Err("A virtual screen needs DOMA_CHECKER, a program that checks passwords.".into())
+            }
+        }
+    }
 }
 
 /// Passes on what the program says, up to its verdict. Returns the verdict.

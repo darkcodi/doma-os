@@ -2,6 +2,7 @@
 
 use doma_lock::app::{INFO, LockScreen, Msg, Start};
 use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
+use doma_lock::checker::Program;
 use doma_lock::layouts::Layouts;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
@@ -21,7 +22,7 @@ struct Screen {
 }
 
 impl Screen {
-    fn with(keyboard: &'static str, checker: Result<PathBuf, String>) -> Screen {
+    fn with(keyboard: &'static str, checker: Result<Program, String>) -> Screen {
         let sender = Rc::new(RefCell::new(None));
         let give = sender.clone();
         let app = Harness::new(INFO, move |_, cx| {
@@ -76,11 +77,12 @@ impl Screen {
     }
 }
 
-fn fake() -> PathBuf {
+fn fake() -> Program {
     let test = std::env::current_exe().unwrap();
     let mut folders = test.ancestors();
     folders
         .find_map(|folder| Some(folder.join("examples/fake-checker")).filter(|path| path.exists()))
+        .map(Program::new)
         .expect("the example fake-checker is built")
 }
 

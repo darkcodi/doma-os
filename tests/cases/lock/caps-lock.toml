@@ -1,0 +1,37 @@
+schema = 1
+title = "Caps Lock shows while a password is typed"
+fixture = "ana"
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { window = "lock", id = "lock.caps-lock" }
+until = { gone = true }
+
+[[step]]
+do = "press"
+keys = "Caps_Lock"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.caps-lock" }
+until = { name = "Caps Lock is on" }
+timeout-ms = 5000
+
+[[expect]]
+do = "press"
+keys = "Caps_Lock"
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.caps-lock" }
+until = { gone = true }
+timeout-ms = 5000

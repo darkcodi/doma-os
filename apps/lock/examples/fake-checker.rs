@@ -1,5 +1,7 @@
 //! Stands in for `doma-check-password` in tests and on virtual screens. The password is `amber`.
 //!
+//! It is also a part of the lock screen itself, but only in development builds.
+//!
 //! What it does depends on the first argument, or on the password itself, so that a test on a virtual screen can choose too:
 //!
 //! | Argument or password | It |
@@ -13,11 +15,13 @@
 //! | `crash` | says yes and then crashes |
 //! | `garbage` | says something nobody knows |
 
+use doma_lock::checker::FAKE;
 use doma_lock::talk::{Answer, Say};
 use std::io::Write;
 
-fn main() {
+pub fn main() {
     let argument = std::env::args().nth(1);
+    let argument = argument.filter(|argument| !argument.is_empty() && argument != FAKE);
     say(&Say::Ask {
         text: "Password: ".into(),
         hidden: true,

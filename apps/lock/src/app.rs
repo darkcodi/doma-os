@@ -1,7 +1,7 @@
 //! The lock screen as an app: carries out what [`Lock`] decides, and shows it.
 
 use crate::card::{Attempt, PATIENCE};
-use crate::checker::{self, Check};
+use crate::checker::{Check, Program};
 use crate::clock::{Clock, until_next_minute};
 use crate::cover::{Cover, Window, Words, layout_button, who};
 use crate::field::edit;
@@ -18,7 +18,6 @@ use doma_toolkit::{
     App, AppInfo, Cx, Event, Kind, Picture, Sender, View, ViewCx, What, WindowSpec,
 };
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 pub const INFO: AppInfo = AppInfo {
@@ -41,7 +40,7 @@ pub struct Start {
     pub layouts: Layouts,
     pub wallpaper: Wallpaper,
     /// `doma-check-password`, or why there is none.
-    pub checker: Result<PathBuf, String>,
+    pub checker: Result<Program, String>,
     /// Whether to listen to logind for sleep.
     pub hears_sleep: bool,
 }
@@ -57,7 +56,7 @@ impl Start {
             computer: computer(state_folder().as_deref(), &System::here()),
             layouts: Layouts::new(known.keyboard.as_deref().unwrap_or_default()),
             wallpaper: known.picture(&folder),
-            checker: checker::program(),
+            checker: Program::here(),
             hears_sleep: true,
         }
     }
@@ -141,7 +140,7 @@ pub struct LockScreen {
     minute: u32,
     wallpaper: Wallpaper,
     walls: RefCell<Walls>,
-    checker: Result<PathBuf, String>,
+    checker: Result<Program, String>,
     check: Option<Check>,
     sender: Sender<Msg>,
     /// The keyboard layout in use, as the last view saw it.
@@ -206,9 +205,7 @@ impl LockScreen {
     fn begin(&mut self, attempt: Attempt, cx: &mut Cx<Msg>) {
         let tell = cx.sender();
         let begun = self.checker.clone().and_then(|program| {
-            Check::begin(&program, &[], move |say| {
-                tell.send(Msg::Heard(attempt, say))
-            })
+            Check::begin(&program, move |say| tell.send(Msg::Heard(attempt, say)))
         });
         match begun {
             Ok(check) => self.check = Some(check),
