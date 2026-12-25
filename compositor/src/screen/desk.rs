@@ -645,6 +645,10 @@ impl doma_screens::Screen for Desk<'_> {
     }
 
     fn reload_look(&mut self) -> Result<(), Refusal> {
+        // Tabs and apps read the same file, and with a mistake in it all of them would keep the old look without a word.
+        if let Err(mistake) = doma_look::LookPlace::find().read() {
+            return Err(Refusal::refused(mistake.to_string()));
+        }
         self.state.reload_decor();
         let programs = self.served.apps.all();
         if let Some(server) = crate::desktop::server(self.state) {

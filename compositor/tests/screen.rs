@@ -45,6 +45,9 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
 /// Set for the compositor and everything it starts. Without it, the apps below aren't meant.
 const ON_A_SCREEN: &str = "DOMA_TEST_SCREEN";
 
+/// The look that comes with Doma.
+const LOOK: &str = include_str!("../../crates/look/assets/look.toml");
+
 /// A virtual screen, as an agent and its owner have it.
 struct Screen {
     child: Child,
@@ -57,9 +60,11 @@ static STARTING: Mutex<()> = Mutex::new(());
 impl Screen {
     fn start(display: &str) -> Screen {
         let folder = tempfile::tempdir().unwrap();
-        for name in ["run/doma", "pictures", "logs"] {
+        for name in ["run/doma", "pictures", "logs", "look"] {
             std::fs::create_dir_all(folder.path().join(name)).unwrap();
         }
+        // A look of its own, so that a test can change it. What isn't in the folder is compiled in.
+        std::fs::write(folder.path().join("look/look.toml"), LOOK).unwrap();
         let _alone = STARTING.lock().unwrap_or_else(|error| error.into_inner());
         let mut command = Command::new(env!("CARGO_BIN_EXE_doma-compositor"));
         command
@@ -69,6 +74,7 @@ impl Screen {
             .env("XDG_RUNTIME_DIR", folder.path().join("run"))
             .env("DOMA_PICTURES", folder.path().join("pictures"))
             .env("DOMA_LOGS", folder.path().join("logs"))
+            .env("DOMA_LOOK", folder.path().join("look"))
             .env("DOMA_LOG", "warn")
             .env("DOMA_SCREEN", "test")
             .env(ON_A_SCREEN, "1")
@@ -1101,6 +1107,38 @@ fn displays_change_and_windows_follow() {
     agent.click(json!({"id": "files.new"}));
     let same = json!({"do": "set-displays", "displays": [left, left]});
     assert_eq!(agent.fails(same).code, "refused");
+}
+
+#[test]
+fn a_new_look_shows_and_a_mistake_in_it_is_told() {
+    let screen = Screen::start("1000x700");
+    screen.run("an_app_like_files");
+    let mut agent = screen.agent();
+    let file = screen.folder.path().join("look/look.toml");
+    let paint_tabs = |color: &str| {
+        let yellow = "\ntab = \"#ffca1c\"";
+        assert!(LOOK.contains(yellow), "tabs have another color now");
+        let new = LOOK.replace(yellow, &format!("\ntab = \"{color}\""));
+        std::fs::write(&file, new).unwrap();
+    };
+    let tab = windows(&mut agent).remove(0).tab;
+    let seen = json!({"do": "capture", "region": tab});
+    let look = json!({"do": "reload-look"});
+    let yellow = picture(&agent.ok(seen.clone()));
+
+    paint_tabs("#1c60ff");
+    agent.ok(look.clone());
+    assert_eq!(agent.value("files.heard"), "new look");
+    let blue = picture(&agent.ok(seen.clone()));
+    assert!(blue.pixels != yellow.pixels, "the tab looks as before");
+
+    paint_tabs("#1c60f");
+    let refused = agent.fails(look);
+    assert_eq!(refused.code, "refused");
+    assert!(refused.message.contains("look.toml"), "{refused:?}");
+    assert_eq!(agent.value("files.heard"), "new look", "only the first");
+    let still = picture(&agent.ok(seen));
+    assert!(still.pixels == blue.pixels, "the last good look is gone");
 }
 
 #[test]
