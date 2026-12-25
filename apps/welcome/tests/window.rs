@@ -176,12 +176,15 @@ fn a_profile_from_elsewhere_closes_it() {
 }
 
 #[test]
-fn closing_it_changes_nothing() {
+fn it_stays_until_there_is_a_profile() {
     let desktop = Arc::new(Fake::default());
     let mut app = window(&desktop, Some("desktop"));
     app.close("welcome");
-    assert!(app.has_quit());
+    assert!(!app.has_quit() && app.windows().len() == 1);
     assert!(desktop.asked().is_empty());
+    app.click("welcome.start-fresh");
+    app.wait();
+    assert!(app.has_quit());
 }
 
 #[test]

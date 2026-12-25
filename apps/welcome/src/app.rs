@@ -272,8 +272,8 @@ impl App for WelcomeWindow {
                 self.welcome.typing(&name);
                 vec![]
             }
-            // The next sign-in asks again, for as long as there is no profile.
-            ("", What::Close) if !self.welcome.is_busy() => vec![Do::Close],
+            // The close box does nothing, as in the design. Without a profile nothing can be kept, installed or set, and
+            // this window is the only place to start one. It goes as soon as there is one.
             _ => vec![],
         };
         self.follow(next, cx);

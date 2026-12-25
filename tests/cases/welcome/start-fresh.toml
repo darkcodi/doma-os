@@ -14,6 +14,11 @@ do = "check"
 target = { window = "welcome", id = "welcome.message" }
 until = { name = "This computer has no profile yet. How do you want to begin?" }
 
+# Without a profile, nothing else offers to start one. So this window can't be closed.
+[[step]]
+do = "click"
+target = { window = "welcome", id = "window.welcome.close" }
+
 [[step]]
 do = "click"
 target = { window = "welcome", id = "welcome.start-fresh" }
