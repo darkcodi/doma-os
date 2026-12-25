@@ -7,10 +7,11 @@
 #
 # It compiles in the dev profile and copies the programs, so a session can run from STAGE while the next build is under way.
 # On top of the real package, it has doma-fake, and the bus of a virtual screen finds that in place of the helpers that run
-# as root. DOMA_CATALOG can name an app catalog, which otherwise only Nix makes.
+# as root. DOMA_CATALOG can name an app catalog, which otherwise only Nix makes
+# (nix/catalog). The folder app-pictures beside it comes along.
 #
-# Programs that nobody has written yet are named and left out. If one doesn't compile, the stage still has all the others, and
-# this ends with 1.
+# Programs that nobody has written yet are named and left out. If one doesn't compile, the one from the last stage stays, so
+# that a session still starts, and this ends with 1.
 set -euo pipefail
 
 if [ $# -lt 2 ]; then
@@ -81,11 +82,19 @@ trap 'rm -rf "$new"' EXIT
 chmod 755 "$new"
 mkdir -p "$new/bin" "$new/share/doma" "$new/share/dbus-1/services"
 
+# On a virtual screen, the lock screen asks this one for the password instead of PAM.
+examples=()
+[[ " ${names[*]} " != *" doma-lock "* ]] || examples=(--example fake-checker)
+
 # cargo says itself which files it has made, so nothing old from an earlier build gets in.
 compiled=yes
-cargo build --keep-going --target-dir "$target" --message-format json-render-diagnostics "${packages[@]}" --bins \
+cargo build --keep-going --target-dir "$target" --message-format json-render-diagnostics "${packages[@]}" --bins "${examples[@]}" \
   >"$new/messages" || compiled=no
 while IFS=$'\t' read -r name file; do
+  if [ "$name" = fake-checker ]; then
+    mkdir -p "$new/bin/examples"
+    cp --reflink=auto "$file" "$new/bin/examples/$name"
+  fi
   [[ " ${names[*]} " == *" $name "* ]] || continue
   # On Btrfs and XFS, such a copy takes neither time nor space.
   cp --reflink=auto "$file" "$new/bin/$name"
@@ -93,8 +102,15 @@ done < <(jq -r 'select(.reason == "compiler-artifact" and .executable != null) |
 rm "$new/messages"
 
 broken=()
+old=()
 for name in "${names[@]}"; do
-  [ -x "$new/bin/$name" ] || broken+=("$name")
+  if [ -x "$new/bin/$name" ]; then continue; fi
+  if [ -x "$stage/bin/$name" ]; then
+    cp --reflink=auto "$stage/bin/$name" "$new/bin/$name"
+    old+=("$name")
+  else
+    broken+=("$name")
+  fi
 done
 
 # --- What is beside the programs ----------------------------------------------------------------------------------------
@@ -110,7 +126,10 @@ if [ -f services/portal/data/doma.portal ]; then
 fi
 missing=()
 if [ -n "${DOMA_CATALOG:-}" ]; then
-  cp "$DOMA_CATALOG" "$new/share/doma/catalog.json"
+  cp --reflink=auto "$DOMA_CATALOG" "$new/share/doma/catalog.bin"
+  # Nix keeps the pictures of the apps beside it.
+  pictures=$(dirname "$DOMA_CATALOG")/app-pictures
+  [ ! -d "$pictures" ] || cp --reflink=auto --no-preserve=mode -r "$pictures" "$new/share/doma/app-pictures"
 else
   missing+=("the app catalog, which Nix makes (name one in DOMA_CATALOG)")
 fi
@@ -142,9 +161,9 @@ fi
 
 # A session that runs from the old one keeps its programs, because their files stay until it ends.
 if [ -e "$stage" ]; then
-  old=$(mktemp -d "$(dirname "$stage")/.stage.XXXXXX")
-  trap 'rm -rf "$new" "$old"' EXIT
-  mv -T "$stage" "$old"
+  before=$(mktemp -d "$(dirname "$stage")/.stage.XXXXXX")
+  trap 'rm -rf "$new" "$before"' EXIT
+  mv -T "$stage" "$before"
 fi
 mv -T "$new" "$stage"
 
@@ -152,5 +171,6 @@ list() { local IFS=,; sed 's/,/, /g' <<<"$*"; }
 echo "$stage has $(ls "$stage/bin" | wc -l) programs."
 [ ${#unwritten[@]} -eq 0 ] || echo "Not written yet: $(list "${unwritten[@]}")."
 [ ${#missing[@]} -eq 0 ] || echo "Not in it: ${missing[*]}."
-[ ${#broken[@]} -eq 0 ] || echo "Doesn't compile: $(list "${broken[@]}"). See above." >&2
-[ "$compiled" = yes ] && [ ${#broken[@]} -eq 0 ]
+[ ${#old[@]} -eq 0 ] || echo "Doesn't compile, so it is still the last one: $(list "${old[@]}"). See above." >&2
+[ ${#broken[@]} -eq 0 ] || echo "Doesn't compile, and is missing: $(list "${broken[@]}"). See above." >&2
+[ "$compiled" = yes ]
