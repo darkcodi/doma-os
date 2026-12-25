@@ -1277,6 +1277,37 @@ fn a_compositor_may_fail_at_any_moment() {
     );
 }
 
+/// Two terminals look the same to a compositor. It tells them apart by who comes first, so the older window does.
+#[test]
+fn windows_come_back_in_the_order_they_were_opened() {
+    let stage = Stage::new();
+    let (mut apps, mut compositors): (Vec<Side>, Vec<Side>) =
+        (0..4).map(|_| stage.pair(GLOBALS)).unzip();
+    let opened = [2, 0, 3, 1];
+    for at in opened {
+        let window = apps[at].open_window();
+        let title = format!("window {at}");
+        apps[at].say(window.toplevel, "set_title", &[A::S(&title)]);
+        round(&mut apps[at], &mut compositors[at]);
+    }
+    // They hear of it in yet another order.
+    compositors.swap(0, 3);
+    drop(compositors);
+    for at in opened {
+        let mut compositor = stage.compositor(GLOBALS);
+        let title = loop {
+            let said = compositor.read().expect("a title");
+            if said.name == "set_title" && said.text.contains("window ") {
+                break said.text;
+            }
+        };
+        assert!(
+            title.ends_with(&format!(r#".set_title("window {at}")"#)),
+            "{title} instead of {at}"
+        );
+    }
+}
+
 /// There and back again, many times: nothing piles up.
 #[test]
 fn a_hundred_compositors_in_a_row() {

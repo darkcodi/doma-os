@@ -31,6 +31,8 @@ const MOST_WAITING_DESCRIPTORS: usize = 512;
 /// The pause after a connection that failed, and the longest one after many of them.
 const FIRST_PAUSE: Duration = Duration::from_millis(50);
 const LONGEST_PAUSE: Duration = Duration::from_secs(2);
+/// When a compositor goes, all apps lose it within this time. They then connect to the next one in their order.
+const ALL_HAVE_LOST_IT: Duration = Duration::from_millis(25);
 /// Without room for another file, new apps wait in line.
 const PAUSE_WITHOUT_ROOM: Duration = Duration::from_secs(1);
 
@@ -157,16 +159,26 @@ impl Proxy {
                 EventFlags::IN,
             );
         }
+        // Whoever has lost the compositor a little later than the first one comes along.
         let due = |client: &Client| {
-            client.compositor.is_none() && client.not_before.is_some_and(|at| at <= now)
+            client.compositor.is_none()
+                && client
+                    .not_before
+                    .is_some_and(|at| at <= now + ALL_HAVE_LOST_IT)
         };
-        let due: Vec<u64> = self
+        let mut due: Vec<(u32, u64)> = self
             .clients
             .iter()
             .filter(|(_, client)| due(client))
-            .map(|(number, _)| *number)
+            .map(|(number, client)| (client.app.oldest_window().unwrap_or(u32::MAX), *number))
             .collect();
-        for number in due {
+        // Two terminals look the same to a compositor. It gives the first one that comes back the place of the older one,
+        // so another order would swap them, and what is typed would end up in the wrong window.
+        due.sort_unstable();
+        for (_, number) in due {
+            if let Some(client) = self.clients.get_mut(&number) {
+                client.not_before = None;
+            }
             self.after(number, Ok(()));
         }
     }
@@ -375,7 +387,7 @@ impl Client {
         self.app.lost();
         if why.is_none() && worked {
             self.failures = 0;
-            self.not_before = Some(Instant::now());
+            self.not_before = Some(Instant::now() + ALL_HAVE_LOST_IT);
         } else {
             self.pause();
         }

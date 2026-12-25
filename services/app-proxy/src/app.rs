@@ -150,6 +150,16 @@ impl App {
         }
     }
 
+    /// The number of the window that was opened first, of those that are still there.
+    pub fn oldest_window(&self) -> Option<u32> {
+        let all = self.objects.in_order().into_iter();
+        all.filter_map(|one| match self.objects.find(one)?.kind {
+            Kind::Window(ref window) => Some(window.number),
+            _ => None,
+        })
+        .min()
+    }
+
     /// Requests go through to a compositor.
     pub fn is_live(&self) -> bool {
         self.link
