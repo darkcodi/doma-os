@@ -112,6 +112,7 @@ impl State {
                         part,
                         at: at - shown.content.loc.to_f64(),
                         logo: self.seat.keyboard.modifier_state().logo,
+                        shift: self.seat.keyboard.modifier_state().shift,
                     },
                 };
             }
@@ -297,7 +298,11 @@ impl State {
             return;
         }
 
-        self.cursor.visible = true;
+        if !self.cursor.visible {
+            // A finger was used in between.
+            self.cursor.visible = true;
+            self.redraw_pointer();
+        }
         let at = self.seat.pointer_location();
         let under = self.under(at);
         // A menu that is open closes with a click elsewhere, and Smithay sees to that. The click then goes on.
@@ -383,6 +388,7 @@ impl State {
                 Act::Activate(window) => self.activate_window(window),
                 Act::Move(window) => self.start_move(window, Take::Stack, holder, button, at),
                 Act::MoveTab(window) => self.start_move(window, Take::Tab, holder, button, at),
+                Act::Slide(window) => self.start_move(window, Take::Row, holder, button, at),
                 Act::Resize(window, edges) => {
                     self.start_resize(window, edges, holder, button, at);
                 }

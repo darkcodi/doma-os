@@ -20,7 +20,7 @@ use doma_compositor::{
     picture::Picture,
     seat::LEFT,
     tabs::Tabs,
-    wm::{Frame, Rect, StackId, WindowId},
+    wm::{Frame, Point, Rect, Size, StackId, Take, WindowId, Wm},
 };
 use doma_look::LookPlace;
 use doma_screens::protocol::Node;
@@ -93,6 +93,9 @@ impl Decor for Counted {
     }
     fn forget(&mut self, stack: StackId) {
         self.0.forget(stack);
+    }
+    fn reload(&mut self) {
+        self.0.reload();
     }
 }
 
@@ -310,6 +313,35 @@ fn a_window_that_will_not_last_has_a_hatched_tab() {
     });
 }
 
+/// The frame of the design's preview is at the same place and as large as the others. What the window draws itself is left out:
+/// the bar and the line below it, and the picture.
+#[test]
+fn a_preview_looks_like_the_design() {
+    for scale in [1, 2] {
+        let desk = Desk::new(&format!("{}x{}*{scale}", 440 * scale, 300 * scale));
+        let mut app = desk.session.app();
+        let (place, size) = ((50, 51), (340, 189));
+        app.window("Mira’s desktop", size, WHITE);
+        desk.session.put("Mira’s desktop", place.0, place.1);
+        desk.style("Mira’s desktop", "preview");
+        desk.session.rest();
+        let mut picture = desk.session.picture("HEADLESS-1");
+        // Where the stripes begin is up to the browser. Everywhere else, both colors of them count as one.
+        let stripes = |picture: &mut Picture| {
+            for pixel in picture.pixels.as_chunks_mut::<4>().0 {
+                if *pixel == [0x7c, 0x24, 0x59, 255] {
+                    *pixel = [0x8f, 0x2f, 0x6b, 255];
+                }
+            }
+        };
+        stripes(&mut picture);
+        let title = (64, 28, 110, 24);
+        let bar = (place.0, place.1, size.0, 31);
+        let wrong = compare("preview", scale, &picture, &[title, bar]);
+        assert!(wrong <= 12, "{wrong} pixels differ at {scale}");
+    }
+}
+
 /// Wherever a frame is put together from pieces, its stripes go on.
 #[test]
 fn the_stripes_of_a_preview_go_around_the_window_without_a_break() {
@@ -422,6 +454,18 @@ fn frames_leave_nothing_behind() {
         check("with no window in front");
         app.close("Two");
         check("without one of them");
+        // Their frames are made of the same pictures as the one that goes.
+        for (name, size, at) in [
+            ("Behind", (380, 230), (60, 90)),
+            ("Beside", (150, 120), (90, 130)),
+            ("Active", (150, 100), (300, 60)),
+        ] {
+            app.window(name, size, BLUE);
+            desk.session.put(name, at.0, at.1);
+        }
+        check("with windows behind the active one");
+        app.close("Behind");
+        check("without the one at the back");
     }
 }
 
@@ -583,6 +627,99 @@ fn a_tab_dropped_on_another_stacks_and_dragged_off_it_separates() {
     assert_ne!(stack_of(session, one), stack_of(session, two));
     let active = session.call(|state| state.windows.wm.active());
     assert_eq!(active, Some(one));
+}
+
+/// With `Shift`, tabs move along the top of their window, but never beyond it. The window and the order of the tabs stay.
+#[test]
+fn tabs_slide_along_their_window_with_shift() {
+    const SHIFT: u32 = 42;
+    const ESCAPE: u32 = 1;
+    let (desk, mut app) = as_designed(1, &["One", "Two"], false);
+    let session = &desk.session;
+    let before = session.place("One");
+    let left = |desk: &Desk| {
+        let controls = desk.controls("One");
+        let tabs = controls.iter().filter(|node| node.role == "tab");
+        let all: Vec<f64> = tabs.map(|node| node.bounds.x).collect();
+        all
+    };
+    let first = left(&desk);
+    assert_eq!(first[0], -5.0);
+    let moved = |by: f64| -> Vec<f64> { first.iter().map(|x| x + by).collect() };
+
+    let (x, y) = desk.middle("One", ".tab", "One");
+    session.input(key_down(SHIFT));
+    session.inputs([motion(x, y), press(LEFT), motion(x + 60.0, y + 30.0)]);
+    assert_eq!(left(&desk), moved(60.0));
+    assert_eq!(session.place("One"), before, "the window stays");
+    session.inputs([release(LEFT), key_up(SHIFT)]);
+    assert_eq!(left(&desk), moved(60.0));
+    let (one, two) = (session.window("One"), session.window("Two"));
+    assert_eq!(stack_of(session, one), stack_of(session, two));
+    let active = session.call(|state| state.windows.wm.active());
+    assert_eq!(active, Some(one), "the tab came to the front");
+
+    // The desktop shows where the row began, and a click there goes to it.
+    session.rest();
+    assert_eq!(
+        session.picture("HEADLESS-1").pixel(60, 40),
+        Some([GROUND[0], GROUND[1], GROUND[2], 255])
+    );
+    session.click(60.0, 40.0);
+    assert_eq!(session.call(|state| state.windows.wm.active()), None);
+
+    // Not farther than the frame, and back with Esc.
+    session.input(key_down(SHIFT));
+    session.inputs([motion(x + 60.0, y), press(LEFT), motion(x + 400.0, y)]);
+    let controls = desk.controls("One");
+    let last = controls.iter().rfind(|node| node.role == "tab");
+    let bounds = &last.expect("a tab").bounds;
+    assert_eq!(bounds.x + bounds.width, 355.0, "where the frame ends");
+    session.tap(ESCAPE);
+    assert_eq!(left(&desk), moved(60.0));
+    session.inputs([release(LEFT), key_up(SHIFT)]);
+
+    // A narrow window pushes them back. Whoever comes after a restart finds them where they were.
+    app.roundtrip();
+    session.call(move |state| {
+        state.windows.wm.resize_to(one, Size::new(215, 190));
+        state.windows_changed();
+    });
+    app.roundtrip();
+    session.rest();
+    assert!(left(&desk)[0] < 55.0, "{:?}", left(&desk));
+    let saved = session.call(|state| state.windows.wm.save());
+    assert_eq!(saved.stacks[0].slide, 60);
+    assert_eq!(Wm::restore(saved.clone()).save().stacks[0].slide, 60);
+}
+
+/// Between two pixels a tab can be a pixel wider or narrower than at the place where it was painted first.
+#[test]
+fn a_tab_that_slides_is_whole_at_every_scale() {
+    for scale in ["1.25", "1.5", "1.75"] {
+        let desk = Desk::new(&format!("900x700*{scale}"));
+        let mut app = desk.session.app();
+        app.window("One", (400, 160), WHITE);
+        app.window("Another one", (400, 160), WHITE);
+        desk.stack("Another one", "One");
+        desk.session.put("One", 41, 60);
+        let id = desk.session.window("One");
+        for to in 0..9 {
+            desk.session.call(move |state| {
+                let tab = state.windows.wm.info(id).expect("the window").tab;
+                let at = Point::new(tab.x + 30, tab.y + 5);
+                state.windows.wm.begin_move(id, at, Take::Row);
+                state.windows.wm.drag_to(at.plus(Point::new(1, 0)));
+                state.windows.wm.end_drag();
+                state.windows_changed();
+            });
+            desk.session.rest();
+            let slid = desk.session.picture("HEADLESS-1");
+            desk.session.call(|state| state.reload_decor());
+            let fresh = desk.session.picture("HEADLESS-1");
+            assert!(slid.pixels == fresh.pixels, "{scale}, step {to}");
+        }
+    }
 }
 
 #[test]

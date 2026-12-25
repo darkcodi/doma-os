@@ -13,7 +13,7 @@ use smithay::{
     backend::renderer::{
         ImportAll, ImportMem, Renderer, RendererSuper,
         element::{
-            Id, Kind, RenderElement, RenderElementStates, UnderlyingStorage,
+            Element as _, Id, Kind, RenderElement, RenderElementStates, UnderlyingStorage,
             default_primary_scanout_output_compare,
             memory::MemoryRenderBufferRenderElement,
             render_elements,
@@ -185,29 +185,33 @@ impl View {
 /// A picture that keeps its pixels, whatever the scale of the display is. Used for text and cursors that were made for
 /// exactly this scale, and would blur if they went through logical pixels.
 #[derive(Debug)]
-pub struct Exact<E>(E);
+pub struct Exact<E> {
+    element: E,
+    /// See [`mark`].
+    id: Id,
+}
 
 impl<E: smithay::backend::renderer::element::Element> smithay::backend::renderer::element::Element
     for Exact<E>
 {
     fn id(&self) -> &Id {
-        self.0.id()
+        &self.id
     }
 
     fn current_commit(&self) -> CommitCounter {
-        self.0.current_commit()
+        self.element.current_commit()
     }
 
     fn src(&self) -> Rectangle<f64, Buffer> {
-        self.0.src()
+        self.element.src()
     }
 
     fn transform(&self) -> Transform {
-        self.0.transform()
+        self.element.transform()
     }
 
     fn geometry(&self, _: Scale<f64>) -> Rectangle<i32, Physical> {
-        self.0.geometry(1.0.into())
+        self.element.geometry(1.0.into())
     }
 
     fn damage_since(
@@ -215,19 +219,19 @@ impl<E: smithay::backend::renderer::element::Element> smithay::backend::renderer
         _: Scale<f64>,
         commit: Option<CommitCounter>,
     ) -> DamageSet<i32, Physical> {
-        self.0.damage_since(1.0.into(), commit)
+        self.element.damage_since(1.0.into(), commit)
     }
 
     fn opaque_regions(&self, _: Scale<f64>) -> OpaqueRegions<i32, Physical> {
-        self.0.opaque_regions(1.0.into())
+        self.element.opaque_regions(1.0.into())
     }
 
     fn alpha(&self) -> f32 {
-        self.0.alpha()
+        self.element.alpha()
     }
 
     fn kind(&self) -> Kind {
-        self.0.kind()
+        self.element.kind()
     }
 }
 
@@ -241,11 +245,12 @@ impl<R: Renderer, E: RenderElement<R>> RenderElement<R> for Exact<E> {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&smithay::utils::user_data::UserDataMap>,
     ) -> Result<(), R::Error> {
-        self.0.draw(frame, src, dst, damage, opaque_regions, cache)
+        self.element
+            .draw(frame, src, dst, damage, opaque_regions, cache)
     }
 
     fn underlying_storage(&self, renderer: &mut R) -> Option<UnderlyingStorage<'_>> {
-        self.0.underlying_storage(renderer)
+        self.element.underlying_storage(renderer)
     }
 }
 
@@ -332,11 +337,20 @@ impl State {
             for (popup, at) in item.popups() {
                 tree(renderer, view, popup.wl_surface(), at, &mut elements);
             }
+            let mut part = 0;
             if let Item::Window(shown) = &item
                 && let Some(dress) = &shown.dress
             {
                 for paint in self.decor.over(dress, view.scale) {
-                    self::paint(renderer, view, shown.content.loc, paint, &mut elements);
+                    let mark = mark(shown.stack, &mut part);
+                    self::paint(
+                        renderer,
+                        view,
+                        shown.content.loc,
+                        paint,
+                        mark,
+                        &mut elements,
+                    );
                 }
             }
             if let Some((root, at)) = item.root() {
@@ -347,7 +361,15 @@ impl State {
             };
             if let Some(dress) = &shown.dress {
                 for paint in self.decor.paint(dress, view.scale) {
-                    self::paint(renderer, view, shown.content.loc, paint, &mut elements);
+                    let mark = mark(shown.stack, &mut part);
+                    self::paint(
+                        renderer,
+                        view,
+                        shown.content.loc,
+                        paint,
+                        mark,
+                        &mut elements,
+                    );
                 }
             }
             if let Some(area) = shown.fullscreen
@@ -356,7 +378,8 @@ impl State {
                 let mut black = shown.black.clone();
                 black.place(area);
                 let paint = Paint::Fill(black);
-                self::paint(renderer, view, Point::default(), paint, &mut elements);
+                let mark = mark(shown.stack, &mut part);
+                self::paint(renderer, view, Point::default(), paint, mark, &mut elements);
             }
         }
         elements
@@ -389,7 +412,7 @@ impl State {
                 let now = Duration::from(self.clock.now());
                 let (image, _) = self.cursor.image(icon, view.scale, now);
                 let at = view.place_exactly(at) - image.hotspot;
-                picture(renderer, at, &image.picture, Kind::Cursor, elements);
+                picture(renderer, at, &image.picture, None, Kind::Cursor, elements);
             }
         }
     }
@@ -523,11 +546,19 @@ fn tree<R>(
     ));
 }
 
+/// Stacks share their pictures, and a long edge has the same one several times. The damage tracker takes all of them for one
+/// thing, and overlooks it when some go while others stay. So each gets a number of its own.
+fn mark(stack: StackId, part: &mut usize) -> usize {
+    *part += 1;
+    ((stack.0 as usize) << 16) | *part
+}
+
 fn paint<R>(
     renderer: &mut R,
     view: &View,
     content: Point<i32, Logical>,
     paint: Paint,
+    mark: usize,
     elements: &mut Vec<Element<R>>,
 ) where
     R: Renderer + ImportAll + ImportMem,
@@ -540,7 +571,7 @@ fn paint<R>(
             let start = view.place(content + area.loc);
             let end = view.place(content + area.loc + area.size);
             elements.push(Element::Fill(SolidColorRenderElement::new(
-                id.clone(),
+                id.namespaced(mark),
                 Rectangle::from_extremities(start, end),
                 commit,
                 color,
@@ -549,7 +580,14 @@ fn paint<R>(
         }
         Paint::Picture { at, picture } => {
             let at = view.place(content + at);
-            self::picture(renderer, at, &picture, Kind::Unspecified, elements);
+            self::picture(
+                renderer,
+                at,
+                &picture,
+                Some(mark),
+                Kind::Unspecified,
+                elements,
+            );
         }
         Paint::Edge {
             from,
@@ -575,7 +613,10 @@ fn paint<R>(
                 Some(size),
                 Kind::Unspecified,
             ) {
-                Ok(element) => elements.push(Element::Picture(Exact(element))),
+                Ok(element) => elements.push(Element::Picture(Exact {
+                    id: element.id().namespaced(mark),
+                    element,
+                })),
                 Err(error) => tracing::warn!("A part of a frame can't be drawn: {error}"),
             }
         }
@@ -586,6 +627,7 @@ fn picture<R>(
     renderer: &mut R,
     at: Point<i32, Physical>,
     picture: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
+    mark: Option<usize>,
     kind: Kind,
     elements: &mut Vec<Element<R>>,
 ) where
@@ -601,7 +643,13 @@ fn picture<R>(
         None,
         kind,
     ) {
-        Ok(element) => elements.push(Element::Picture(Exact(element))),
+        Ok(element) => elements.push(Element::Picture(Exact {
+            id: match mark {
+                Some(mark) => element.id().namespaced(mark),
+                None => element.id().clone(),
+            },
+            element,
+        })),
         Err(error) => tracing::warn!("A picture can't be drawn: {error}"),
     }
 }
