@@ -10,7 +10,7 @@
 
 use crate::error::{Error, Result, at};
 use crate::extra;
-use crate::folder::Folder;
+use crate::folder::{Folder, copy_all, give_to};
 use crate::places::Places;
 use doma_profile::{FolderState, Setup, file_rule, folder_state};
 use doma_secrets::{Replace, Secrets};
@@ -80,10 +80,10 @@ impl Home {
         places.persistent().join(NEW).join("files")
     }
 
-    /// Moves the files that the owner added from [`Home::staging`] to their places.
-    pub fn take_files(&mut self, places: &Places) -> Result<()> {
+    /// Moves the files that the owner added from [`Home::staging`] to their places. `profile_is_used` says that this
+    /// installation was made from the profile among them.
+    pub fn take_files(&mut self, places: &Places, profile_is_used: bool) -> Result<()> {
         let staging = Home::staging(places);
-        // The profile was put together anew, and the rest is about the old computer.
         for old in [extra::PROFILE, extra::STATE] {
             let path = staging.join(old);
             // Not through a link that has one of these names.
@@ -91,9 +91,16 @@ impl Home {
                 .ancestors()
                 .take_while(|above| *above != staging)
                 .all(|part| std::fs::symlink_metadata(part).is_ok_and(|about| about.is_dir()));
-            if real {
-                std::fs::remove_dir_all(&path).map_err(at(&path))?;
+            if !real {
+                continue;
             }
+            if old == extra::PROFILE && !profile_is_used {
+                // The owner chose another one. This one may have changes that are nowhere else, so it doesn't just go.
+                copy_all(&path, &self.cleared.path().join(old), |_| true)?;
+                self.temporary.push(ALWAYS.into());
+            }
+            // The profile was put together anew, and the rest is about the old computer.
+            std::fs::remove_dir_all(&path).map_err(at(&path))?;
         }
         let from = Folder::own(&staging)?;
         self.merge(&from, Path::new(""))?;
@@ -258,9 +265,9 @@ impl Home {
             std::fs::create_dir_all(&above).map_err(at(&above))?;
             let home = above.join(login);
             // Between two subvolumes, a file can't be moved. Copying shares its data, so it is just as quick.
-            crate::folder::copy_all(&from, &home, |_| true)?;
-            crate::folder::Folder::own(&home)?.look_like(&Folder::own(&from)?)?;
-            crate::folder::give_to(&home, places.owner)?;
+            copy_all(&from, &home, |_| true)?;
+            Folder::own(&home)?.look_like(&Folder::own(&from)?)?;
+            give_to(&home, places.owner)?;
         }
         std::fs::remove_dir_all(&new).map_err(at(&new))
     }

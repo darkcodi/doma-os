@@ -790,7 +790,8 @@ impl Installer {
                 opened.bytes,
                 job,
             )?;
-            home.take_files(places)?;
+            let is_used = opened.has_profile && order.wanted.desktop == Desktop::Drive;
+            home.take_files(places, is_used)?;
         }
         job.check()?;
         let setup = &prepared.snapshot.setup;

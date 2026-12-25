@@ -52,7 +52,8 @@ impl Default for Places {
             udev: "/run/udev/data".into(),
             drive: "/iso".into(),
             work: "/run/doma-installer".into(),
-            target: "/mnt".into(),
+            // Not /mnt, where the owner may have mounted something in the live session.
+            target: "/run/doma-target".into(),
             programs: None,
             devices: Devices::Real,
             owner: Owner {

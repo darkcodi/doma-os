@@ -82,10 +82,13 @@ impl Claim {
         let fine =
             consent.purpose == Purpose::WriteImage && disk.refused == Some(Refusal::TooSmall);
         if let Some(why) = disk.refused.filter(|_| !fine) {
-            return Err(Error::refused(
-                format!("Doma doesn't write to {}. {why}.", disk.model),
-                "",
-            ));
+            return Err(match why {
+                Refusal::InUse => in_use(&disk),
+                why => Error::refused(
+                    format!("Doma doesn't write to {}. {why}.", disk.model),
+                    "Choose another one.",
+                ),
+            });
         }
         let path = places.device(&wanted.exact_path());
         // The link says which disk it is, and the disk itself is opened without following another one.
@@ -94,11 +97,7 @@ impl Claim {
         let file = match rustix::fs::open(&path, flags, Mode::empty()) {
             Ok(file) => File::from(file),
             Err(rustix::io::Errno::BUSY) => {
-                return Err(Error::new(
-                    Kind::Busy,
-                    format!("Something on {} is in use.", disk.model),
-                    "Close it or eject the drive, and try again.",
-                ));
+                return Err(in_use(&disk));
             }
             Err(error) => return Err(at(&path)(error)),
         };
@@ -109,6 +108,14 @@ impl Claim {
             purpose: consent.purpose,
         })
     }
+}
+
+fn in_use(disk: &Disk) -> Error {
+    Error::new(
+        Kind::Busy,
+        format!("Something on {} is in use.", disk.model),
+        "Close it or eject the drive, and try again.",
+    )
 }
 
 /// Compares what was opened with what was agreed on. The name of a device can lead to another disk a moment later.

@@ -641,6 +641,33 @@ fn from_the_owners_repository() {
 }
 
 #[test]
+fn a_profile_that_came_along_and_isnt_used_is_not_lost() {
+    let old = Old::new();
+    let address = host(&old);
+    let toml = read(old.profile().join("doma.toml"));
+    let toml = toml.replace("\"firefox\",", "\"firefox\",\n  \"gimp\",");
+    fs::write(old.profile().join("doma.toml"), toml).unwrap();
+    let shared = old.folder.path().join("shared");
+    image::shared(&shared);
+    let new = New::start(&shared, Some((&old.home(), None)));
+    new.installer.open_files(None, &Job::quiet()).unwrap();
+    let versions = new.installer.versions(&address, &Job::quiet()).unwrap();
+    let wanted = Wanted {
+        desktop: Desktop::Repository {
+            address,
+            version: versions[0].id.clone(),
+        },
+        which: known("thinkpad"),
+    };
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    let installed = new.install(new.order(&wanted, None));
+    // The repository counts. What was only on the old computer is there until the first restart, and then cleared away.
+    assert!(!read(new.kept(".config/doma/doma.toml")).contains("gimp"));
+    assert!(read(new.cleared(".config/doma/doma.toml")).contains("gimp"));
+    assert!(installed.temporary.contains(&"~/.config/doma".to_owned()));
+}
+
+#[test]
 fn an_earlier_version_of_the_repository() {
     let old = Old::new();
     let address = host(&old);

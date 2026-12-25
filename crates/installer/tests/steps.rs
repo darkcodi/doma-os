@@ -455,7 +455,8 @@ fn another_disk_than_the_one_that_was_confirmed_stays_as_it_is() {
     let confirmed = it.installer.confirm(it.order(new("thinkpad"))).unwrap();
     it.computer.mount("sda", Path::new("/media/x"), "ext4");
     let error = it.installer.install(confirmed, &quiet()).unwrap_err();
-    assert!(error.message.contains("in use"), "{error}");
+    assert_eq!(error.kind, Kind::Busy);
+    assert!(error.fix.contains("eject the drive"), "{error}");
     assert!(it.untouched());
 }
 
