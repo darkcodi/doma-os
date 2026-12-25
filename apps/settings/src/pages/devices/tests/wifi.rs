@@ -1,0 +1,758 @@
+use std::collections::BTreeMap;
+
+use doma_profile::Computers;
+
+use super::Mood;
+use crate::pages::devices::wifi::{
+    Ask, CONNECT, DISCONNECT, Details, FORGET, Link, Listed, Lock, Network, Saved, Seen, Wifi,
+};
+use crate::pages::devices::{Body, Failure, Password, Radio, Switch, Ticket};
+
+/// NetworkManager, the profile service and the neighbours, without any of them.
+struct System {
+    seen: Seen,
+    /// What each network really wants to hear.
+    right: BTreeMap<String, String>,
+    saved: BTreeMap<String, String>,
+    /// `secrets/`.
+    repository: BTreeMap<String, String>,
+    listed: Vec<Listed>,
+    mood: Mood,
+    waiting: Vec<Ask>,
+    /// Every request, by its first word.
+    heard: Vec<&'static str>,
+}
+
+fn network(name: &str, bars: u8, lock: Lock) -> Network {
+    Network {
+        id: format!("{lock:?}:{name}"),
+        name: name.into(),
+        listed_as: Some(name.into()),
+        bars,
+        lock,
+        saved: false,
+        in_range: true,
+        link: Link::None,
+    }
+}
+
+fn wrong() -> Failure {
+    Failure::WrongPassword("That password didn't work. Check it and try again.".into())
+}
+
+fn connected() -> Link {
+    Link::Connected {
+        address: Some("192.168.1.24".into()),
+        speed: Some(866),
+    }
+}
+
+impl System {
+    /// The networks of the mock.
+    fn new() -> Self {
+        let mut networks = vec![
+            network("Printer-7F20", 1, Lock::Open),
+            network("Lindqvist", 2, Lock::Password),
+            network("Atelier Guests", 4, Lock::Password),
+            network("Harbor Cafe", 2, Lock::Open),
+            network("Atelier", 4, Lock::Password),
+        ];
+        networks[4].saved = true;
+        networks[4].link = connected();
+        let pairs = |list: &[(&str, &str)]| {
+            list.iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect()
+        };
+        System {
+            seen: Seen {
+                radio: Radio::On,
+                networks,
+            },
+            right: pairs(&[
+                ("Atelier", "in the drawer"),
+                ("Atelier Guests", "welcome in"),
+                ("Lindqvist", "no idea at all"),
+            ]),
+            saved: pairs(&[("Atelier", "in the drawer")]),
+            repository: BTreeMap::new(),
+            listed: Vec::new(),
+            mood: Mood::Prompt,
+            waiting: Vec::new(),
+            heard: Vec::new(),
+        }
+    }
+
+    fn network(&mut self, name: &str) -> &mut Network {
+        self.seen
+            .networks
+            .iter_mut()
+            .find(|network| network.id == name || network.name == name)
+            .expect("a network")
+    }
+
+    fn hear(&mut self, page: &mut Wifi, asks: Vec<Ask>) {
+        for ask in asks {
+            self.heard.push(match ask {
+                Ask::Look(_) => "look",
+                Ask::Switch { .. } => "switch",
+                Ask::Connect { .. } => "connect",
+                Ask::Disconnect { .. } => "disconnect",
+                Ask::Forget { .. } => "forget",
+                Ask::Encrypt { .. } => "encrypt",
+                Ask::Change(_) => "change",
+            });
+            if let Ask::Change(changes) = &ask {
+                self.apply(changes);
+                page.profile(self.listed.clone());
+                continue;
+            }
+            match self.mood {
+                Mood::Late => self.waiting.push(ask),
+                Mood::Silent => {}
+                Mood::Refusing(why) => {
+                    let asks = page.done(ticket(&ask), Err(Failure::said(why)));
+                    self.hear(page, asks);
+                }
+                Mood::Prompt => self.answer(page, ask),
+            }
+        }
+    }
+
+    /// Everything that was late comes now.
+    fn catch_up(&mut self, page: &mut Wifi) {
+        self.mood = Mood::Prompt;
+        for ask in std::mem::take(&mut self.waiting) {
+            self.answer(page, ask);
+        }
+    }
+
+    fn show(&mut self, page: &mut Wifi) {
+        let key = |n: &Network| (n.link == Link::None, !n.in_range, n.name.clone());
+        self.seen.networks.sort_by_key(key);
+        let asks = page.seen(self.seen.clone());
+        self.hear(page, asks);
+    }
+
+    fn answer(&mut self, page: &mut Wifi, ask: Ask) {
+        let number = ticket(&ask);
+        let result = self.carry_out(ask);
+        let asks = page.done(number, result);
+        self.hear(page, asks);
+        self.show(page);
+    }
+
+    fn carry_out(&mut self, ask: Ask) -> Result<(), Failure> {
+        match ask {
+            Ask::Look(_) => {}
+            Ask::Switch { on, .. } => {
+                self.seen.radio = if on { Radio::On } else { Radio::Off };
+                for network in &mut self.seen.networks {
+                    network.link = Link::None;
+                }
+            }
+            Ask::Connect {
+                network, password, ..
+            } => {
+                let network = self.network(&network).name.clone();
+                let given = password
+                    .map(|password| password.reveal().to_owned())
+                    .or_else(|| self.saved.get(&network).cloned());
+                if self.right.get(&network) != given.as_ref() {
+                    return Err(wrong());
+                }
+                for other in &mut self.seen.networks {
+                    other.link = Link::None;
+                }
+                self.saved
+                    .extend(given.map(|given| (network.clone(), given)));
+                let network = self.network(&network);
+                network.link = connected();
+                network.saved = true;
+            }
+            Ask::Disconnect { network, .. } => self.network(&network).link = Link::None,
+            Ask::Forget { network, .. } => {
+                let name = self.network(&network).name.clone();
+                self.saved.remove(&name);
+                let network = self.network(&network);
+                network.link = Link::None;
+                network.saved = false;
+            }
+            Ask::Encrypt {
+                network, secret, ..
+            } => {
+                let name = self.network(&network).name.clone();
+                let password = self.saved.get(&name).cloned();
+                self.repository
+                    .insert(secret, password.expect("a saved password"));
+            }
+            Ask::Change(_) => {}
+        }
+        Ok(())
+    }
+
+    fn apply(&mut self, changes: &[doma_profile::Change]) {
+        for change in changes {
+            match change {
+                doma_profile::Change::Set {
+                    key,
+                    value,
+                    computers,
+                } => {
+                    let entry: doma_profile::Wifi =
+                        serde_json::from_value(value.clone()).expect("an entry");
+                    assert_eq!(*key, format!("wifi.{}", entry.name));
+                    let secret = entry.password.as_ref().expect("a password");
+                    assert!(self.repository.contains_key(secret), "it is there first");
+                    self.listed.retain(|other| other.name != entry.name);
+                    self.listed.push(Listed {
+                        name: entry.name,
+                        password: entry.password,
+                        computers: computers.clone(),
+                    });
+                }
+                doma_profile::Change::Unset { key, computers } => {
+                    let name = key.strip_prefix("wifi.").expect("a network");
+                    let own = |other: &Listed| other.name == name && other.computers == *computers;
+                    self.listed.retain(|other| !own(other));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+}
+
+fn ticket(ask: &Ask) -> Ticket {
+    match ask {
+        Ask::Look(ticket)
+        | Ask::Switch { ticket, .. }
+        | Ask::Connect { ticket, .. }
+        | Ask::Disconnect { ticket, .. }
+        | Ask::Forget { ticket, .. }
+        | Ask::Encrypt { ticket, .. } => *ticket,
+        Ask::Change(_) => panic!("nobody answers a change"),
+    }
+}
+
+fn page(system: &mut System) -> Wifi {
+    let mut page = Wifi::new(Saved::default());
+    let asks = page.open();
+    system.hear(&mut page, asks);
+    page.profile(system.listed.clone());
+    system.show(&mut page);
+    page
+}
+
+fn rows(page: &Wifi) -> Vec<(String, &'static str)> {
+    match page.body() {
+        Body::Rows(rows) => rows.into_iter().map(|row| (row.name, row.status)).collect(),
+        Body::Words { text, .. } => panic!("{text}"),
+    }
+}
+
+fn words(page: &Wifi) -> (String, bool) {
+    match page.body() {
+        Body::Words { text, again } => (text, again),
+        Body::Rows(rows) => panic!("{rows:?}"),
+    }
+}
+
+fn status(page: &Wifi, name: &str) -> &'static str {
+    let rows = rows(page);
+    rows.iter().find(|row| row.0 == name).expect("a row").1
+}
+
+fn pick(page: &mut Wifi, name: &str) {
+    page.select(page.row_of(name).expect("a row"));
+}
+
+fn details(page: &Wifi) -> Details {
+    page.details().expect("a selected network")
+}
+
+fn buttons(page: &Wifi) -> Vec<(&'static str, &'static str, bool)> {
+    let buttons = details(page).buttons;
+    buttons
+        .iter()
+        .map(|button| (button.id, button.text, button.enabled))
+        .collect()
+}
+
+#[test]
+fn shows_what_the_mock_shows() {
+    let mut system = System::new();
+    let page = page(&mut system);
+    assert_eq!(
+        rows(&page),
+        [
+            ("Atelier".into(), "Connected"),
+            ("Atelier Guests".into(), "Needs a password"),
+            ("Harbor Cafe".into(), "Open"),
+            ("Lindqvist".into(), "Needs a password"),
+            ("Printer-7F20".into(), "Open"),
+        ]
+    );
+    let Body::Rows(list) = page.body() else {
+        panic!("rows")
+    };
+    let ids: Vec<&str> = list.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "settings.wifi.network.atelier",
+            "settings.wifi.network.atelier-guests",
+            "settings.wifi.network.harbor-cafe",
+            "settings.wifi.network.lindqvist",
+            "settings.wifi.network.printer-7f20",
+        ]
+    );
+    assert!(list[0].selected);
+    let details = details(&page);
+    assert_eq!(details.title, "Atelier");
+    assert_eq!(
+        details.facts,
+        [
+            ("Address", "192.168.1.24".into()),
+            ("Speed", "866 Mbit/s".into())
+        ]
+    );
+    let off = Switch {
+        on: false,
+        enabled: true,
+    };
+    assert_eq!(details.include, Some(off));
+    assert_eq!(
+        buttons(&page),
+        [(FORGET, "Forget", true), (DISCONNECT, "Disconnect", true)]
+    );
+}
+
+#[test]
+fn opens_before_anybody_has_answered() {
+    let page = Wifi::new(Saved::default());
+    assert_eq!(words(&page), ("Looking for networks…".into(), false));
+    assert_eq!(
+        page.switched(),
+        Switch {
+            on: false,
+            enabled: false
+        }
+    );
+    assert_eq!(page.details(), None);
+}
+
+#[test]
+fn says_why_there_is_nothing_to_see() {
+    let mut page = Wifi::new(Saved::default());
+    for (radio, text) in [
+        (Radio::Missing, "This computer has no Wi-Fi."),
+        (
+            Radio::Blocked,
+            "Wi-Fi is switched off by a key or a switch on this computer.",
+        ),
+        (Radio::Off, "Wi-Fi is off."),
+        (Radio::On, "No networks in range."),
+    ] {
+        page.seen(Seen {
+            radio,
+            networks: Vec::new(),
+        });
+        assert_eq!(words(&page).0, text);
+        assert_eq!(page.details(), None);
+    }
+}
+
+#[test]
+fn connects_with_a_password() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    pick(&mut page, "Atelier Guests");
+    assert!(details(&page).password);
+    assert_eq!(buttons(&page), [(CONNECT, "Connect", false)]);
+    page.type_password(Password::new("welcome in"));
+    assert_eq!(buttons(&page), [(CONNECT, "Connect", true)]);
+
+    system.mood = Mood::Late;
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    assert_eq!(status(&page, "Atelier Guests"), "Connecting…");
+    assert_eq!(buttons(&page), [(DISCONNECT, "Cancel", true)]);
+    assert_eq!(page.connect(), [], "once is enough");
+
+    system.catch_up(&mut page);
+    assert_eq!(status(&page, "Atelier Guests"), "Connected");
+    assert_eq!(status(&page, "Atelier"), "Saved");
+    assert!(page.password().is_empty(), "nobody needs it any more");
+    // The rows stay where they were, under the pointer.
+    assert_eq!(rows(&page)[0].0, "Atelier");
+}
+
+#[test]
+fn a_wrong_password_can_be_mended() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    pick(&mut page, "Lindqvist");
+    page.type_password(Password::new("just a guess"));
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    let shown = details(&page);
+    assert!(shown.password);
+    assert_eq!(
+        shown.trouble.as_deref(),
+        Some("That password didn't work. Check it and try again.")
+    );
+    assert_eq!(page.password().reveal(), "just a guess");
+    assert_eq!(status(&page, "Lindqvist"), "Needs a password");
+
+    page.type_password(Password::new("no idea at all"));
+    assert_eq!(details(&page).trouble, None);
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    assert_eq!(status(&page, "Lindqvist"), "Connected");
+}
+
+#[test]
+fn a_saved_password_that_stopped_working_is_asked_for_again() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    let asks = page.disconnect();
+    system.hear(&mut page, asks);
+    assert_eq!(status(&page, "Atelier"), "Saved");
+    assert_eq!(details(&page).text, Some("The password is saved."));
+    system
+        .right
+        .insert("Atelier".into(), "a new password".into());
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    assert!(details(&page).password);
+    assert_eq!(status(&page, "Atelier"), "Needs a password");
+    page.type_password(Password::new("a new password"));
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    assert_eq!(status(&page, "Atelier"), "Connected");
+}
+
+#[test]
+fn a_late_answer_belongs_to_its_own_question() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    system.mood = Mood::Late;
+    pick(&mut page, "Lindqvist");
+    page.type_password(Password::new("just a guess"));
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    pick(&mut page, "Harbor Cafe");
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    // The first attempt fails now. Nobody waits for it any more.
+    let first = system.waiting.remove(0);
+    page.done(ticket(&first), Err(wrong()));
+    assert_eq!(status(&page, "Harbor Cafe"), "Connecting…");
+    assert_eq!(details(&page).trouble, None);
+    assert_eq!(page.trouble(), None);
+}
+
+#[test]
+fn an_attempt_can_be_given_up() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    system.mood = Mood::Silent;
+    pick(&mut page, "Harbor Cafe");
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    system.mood = Mood::Prompt;
+    let asks = page.disconnect();
+    system.hear(&mut page, asks);
+    assert_eq!(status(&page, "Harbor Cafe"), "Open");
+    assert_eq!(buttons(&page), [(CONNECT, "Connect", true)]);
+}
+
+#[test]
+fn the_list_can_know_before_the_answer_comes() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    system.mood = Mood::Silent;
+    pick(&mut page, "Harbor Cafe");
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    system.network("Harbor Cafe").link = connected();
+    system.show(&mut page);
+    assert_eq!(status(&page, "Harbor Cafe"), "Connected");
+    assert!(buttons(&page).contains(&(DISCONNECT, "Disconnect", true)));
+}
+
+#[test]
+fn a_password_goes_into_the_repository_and_out_again() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    let asks = page.include(true);
+    assert!(details(&page).include.expect("a tick box").on, "at once");
+    system.hear(&mut page, asks);
+    assert_eq!(system.repository["wifi-atelier"], "in the drawer");
+    assert_eq!(system.listed[0].password.as_deref(), Some("wifi-atelier"));
+    assert!(details(&page).include.expect("a tick box").on);
+
+    let asks = page.include(false);
+    system.hear(&mut page, asks);
+    assert!(system.listed.is_empty());
+    assert!(!details(&page).include.expect("a tick box").on);
+}
+
+#[test]
+fn a_new_password_replaces_the_one_in_the_repository() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    let asks = page.include(true);
+    system.hear(&mut page, asks);
+    let asks = page.disconnect();
+    system.hear(&mut page, asks);
+    system
+        .right
+        .insert("Atelier".into(), "a new password".into());
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    page.type_password(Password::new("a new password"));
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    assert_eq!(system.repository["wifi-atelier"], "a new password");
+    assert_eq!(system.repository.len(), 1);
+}
+
+#[test]
+fn forgetting_here_shows_that_the_repository_still_has_it() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    let asks = page.include(true);
+    system.hear(&mut page, asks);
+    let asks = page.forget();
+    system.hear(&mut page, asks);
+    assert_eq!(status(&page, "Atelier"), "Needs a password");
+    assert!(details(&page).include.expect("a tick box").on);
+    assert_eq!(system.listed.len(), 1);
+}
+
+#[test]
+fn names_of_passwords_never_collide() {
+    let mut system = System::new();
+    for name in ["Atelier!", "家", "Über Uns"] {
+        let mut new = network(name, 3, Lock::Password);
+        new.saved = true;
+        system.saved.insert(name.into(), "correct horse".into());
+        system.seen.networks.push(new);
+    }
+    let mut page = page(&mut system);
+    for name in ["Atelier", "Atelier!", "家", "Über Uns"] {
+        pick(&mut page, name);
+        let asks = page.include(true);
+        system.hear(&mut page, asks);
+    }
+    let names: Vec<&str> = system.repository.keys().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        ["wifi", "wifi-atelier", "wifi-atelier-2", "wifi-ber-uns"]
+    );
+}
+
+#[test]
+fn a_refusal_puts_everything_back_and_says_why() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    system.mood = Mood::Refusing("The profile service isn't running.");
+    let asks = page.include(true);
+    system.hear(&mut page, asks);
+    let shown = details(&page);
+    assert!(!shown.include.expect("a tick box").on);
+    assert_eq!(
+        shown.trouble.as_deref(),
+        Some("The profile service isn't running.")
+    );
+
+    system.mood = Mood::Refusing("You may not switch Wi-Fi off.");
+    let asks = page.switch(false);
+    assert!(!page.switched().on, "at once");
+    system.hear(&mut page, asks);
+    assert!(page.switched().on);
+    assert_eq!(page.trouble(), Some("You may not switch Wi-Fi off."));
+}
+
+#[test]
+fn off_dims_the_list_and_on_looks_around_again() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    let asks = page.switch(false);
+    system.hear(&mut page, asks);
+    assert!(page.is_dimmed());
+    assert_eq!(status(&page, "Atelier"), "Saved");
+    assert_eq!(
+        buttons(&page),
+        [(FORGET, "Forget", true), (CONNECT, "Connect", false)]
+    );
+    system.heard.clear();
+    let asks = page.switch(true);
+    system.hear(&mut page, asks);
+    assert_eq!(system.heard, ["switch", "look"]);
+    assert!(!page.is_dimmed());
+}
+
+#[test]
+fn the_service_can_vanish_and_come_back() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    system.mood = Mood::Silent;
+    pick(&mut page, "Harbor Cafe");
+    let asks = page.connect();
+    system.hear(&mut page, asks);
+    page.gone("Wi-Fi can't be reached, because NetworkManager isn't running.".into());
+    assert_eq!(
+        words(&page),
+        (
+            "Wi-Fi can't be reached, because NetworkManager isn't running.".into(),
+            true
+        )
+    );
+    assert!(!page.switched().enabled);
+    assert_eq!(page.details(), None);
+
+    system.mood = Mood::Prompt;
+    let asks = page.again();
+    assert_eq!(words(&page).0, "Looking for networks…");
+    system.hear(&mut page, asks);
+    assert_eq!(status(&page, "Harbor Cafe"), "Open");
+}
+
+#[test]
+fn a_network_stays_while_its_password_is_typed() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    pick(&mut page, "Lindqvist");
+    page.type_password(Password::new("no idea at a"));
+    system.seen.networks.retain(|n| n.name != "Lindqvist");
+    system.show(&mut page);
+    assert_eq!(status(&page, "Lindqvist"), "Out of range");
+    assert_eq!(page.password().reveal(), "no idea at a");
+    assert_eq!(buttons(&page), [(CONNECT, "Connect", false)]);
+    // Without anything typed, it goes.
+    page.type_password(Password::default());
+    system.show(&mut page);
+    assert_eq!(page.row_of("Lindqvist"), None);
+    assert_eq!(details(&page).title, "Atelier");
+}
+
+#[test]
+fn saved_networks_out_of_range_come_last_and_can_be_forgotten() {
+    let mut system = System::new();
+    let mut far = network("Grandma", 0, Lock::Password);
+    far.saved = true;
+    far.in_range = false;
+    system.seen.networks.insert(0, far);
+    let mut page = page(&mut system);
+    assert_eq!(rows(&page)[5], ("Grandma".into(), "Out of range"));
+    pick(&mut page, "Grandma");
+    assert_eq!(
+        buttons(&page),
+        [(FORGET, "Forget", true), (CONNECT, "Connect", false)]
+    );
+}
+
+#[test]
+fn networks_that_want_a_user_name_are_left_alone() {
+    let mut system = System::new();
+    system
+        .seen
+        .networks
+        .push(network("eduroam", 3, Lock::Account));
+    let mut page = page(&mut system);
+    pick(&mut page, "eduroam");
+    assert_eq!(status(&page, "eduroam"), "Needs a user name");
+    assert_eq!(buttons(&page), [(CONNECT, "Connect", false)]);
+    assert_eq!(page.connect(), []);
+}
+
+#[test]
+fn names_that_look_alike_get_ids_of_their_own() {
+    let mut system = System::new();
+    system.seen.networks = vec![
+        network("Café", 1, Lock::Open),
+        network("Cafè", 4, Lock::Open),
+        network("a\nb", 2, Lock::Open),
+    ];
+    let page = page(&mut system);
+    let Body::Rows(rows) = page.body() else {
+        panic!("rows")
+    };
+    let mut ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        [
+            "settings.wifi.network.a-b",
+            "settings.wifi.network.caf-",
+            "settings.wifi.network.caf-.2",
+        ]
+    );
+    assert!(rows.iter().all(|row| !row.name.contains('\n')));
+}
+
+#[test]
+fn leaving_the_page_wipes_the_password() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    pick(&mut page, "Lindqvist");
+    page.type_password(Password::new("no idea at all"));
+    page.leave();
+    assert!(page.password().is_empty());
+    let saved = serde_json::to_string(&page.save()).expect("JSON");
+    assert_eq!(saved, r#"{"selected":"Password:Lindqvist"}"#);
+    let again = Wifi::new(serde_json::from_str(&saved).expect("what was saved"));
+    assert_eq!(again.save(), page.save());
+}
+
+#[test]
+fn a_network_of_this_computer_alone_is_changed_only_here() {
+    let mut system = System::new();
+    let here = Computers::Only(vec!["desktop".into()]);
+    system.listed = vec![Listed {
+        name: "Atelier".into(),
+        password: Some("studio".into()),
+        computers: here,
+    }];
+    let mut page = page(&mut system);
+    let asks = page.include(false);
+    system.hear(&mut page, asks);
+    assert!(system.listed.is_empty());
+}
+
+#[test]
+fn an_open_network_that_borrows_a_name_is_another_one() {
+    let mut system = System::new();
+    system.seen.networks.push(network("Atelier", 4, Lock::Open));
+    let mut page = page(&mut system);
+    let Body::Rows(rows) = page.body() else {
+        panic!("rows")
+    };
+    let alike: Vec<(&str, &str)> = rows
+        .iter()
+        .filter(|row| row.name == "Atelier")
+        .map(|row| (row.id.as_str(), row.status))
+        .collect();
+    assert_eq!(
+        alike,
+        [
+            ("settings.wifi.network.atelier.2", "Connected"),
+            ("settings.wifi.network.atelier", "Open")
+        ]
+    );
+    let asks = page.include(true);
+    system.hear(&mut page, asks);
+    page.select(1);
+    assert_eq!(details(&page).include, None, "it has no password");
+}
+
+#[test]
+fn a_name_that_isnt_text_stays_out_of_the_profile() {
+    let mut system = System::new();
+    system.network("Atelier").listed_as = None;
+    let mut page = page(&mut system);
+    assert_eq!(details(&page).include, None);
+    assert!(page.include(true).is_empty());
+}
