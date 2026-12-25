@@ -30,6 +30,8 @@ pub struct WifiPage {
     starting: bool,
     visible: bool,
     watch: Option<Watch>,
+    /// The network that somebody asked for, such as the tray, until it is in the list.
+    wanted: Option<String>,
 }
 
 impl WifiPage {
@@ -41,6 +43,7 @@ impl WifiPage {
             starting: false,
             visible: false,
             watch: None,
+            wanted: None,
         }
     }
 
@@ -144,6 +147,19 @@ impl WifiPage {
                 .model
                 .gone("Wi-Fi isn't available, because the network service isn't running.".into()),
         }
+        self.pick_wanted(cx);
+    }
+
+    /// Selects the network that was asked for, and puts the cursor where its password goes.
+    fn pick_wanted(&mut self, cx: &mut Cx<Msg>) {
+        let Some(name) = self.wanted.take() else {
+            return;
+        };
+        if !self.model.select_named(&name) {
+            self.wanted = Some(name);
+        } else if self.model.details().is_some_and(|details| details.password) {
+            cx.focus(wifi::PASSWORD);
+        }
     }
 
     fn read(&mut self, desk: &Desk) {
@@ -178,6 +194,7 @@ impl Page for WifiPage {
         self.watch = None;
         // Out of sight, nobody follows the network. What was asked for still goes on.
         self.network = None;
+        self.wanted = None;
         self.model.leave();
     }
 
@@ -210,7 +227,12 @@ impl Page for WifiPage {
         }
     }
 
-    fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<Msg>) -> Option<String> {
+    fn go_to(&mut self, place: &str, _: &Desk, cx: &mut Cx<Msg>) -> Option<String> {
+        if let Some(name) = place.strip_prefix("network/") {
+            self.wanted = Some(decoded(name));
+            self.pick_wanted(cx);
+            return None;
+        }
         ["on", "networks", "password", "password-in-repo"]
             .contains(&place)
             .then(|| format!("settings.wifi.{place}"))
@@ -238,6 +260,27 @@ impl Page for WifiPage {
             self.model = Wifi::new(saved);
         }
     }
+}
+
+/// `Atelier%20Guests` as the network is called.
+fn decoded(name: &str) -> String {
+    let mut bytes = Vec::with_capacity(name.len());
+    let mut rest = name.as_bytes();
+    while let [first, after @ ..] = rest {
+        let digit = |at: usize| char::from(*after.get(at)?).to_digit(16);
+        let code = (*first == b'%').then(|| Some(digit(0)? * 16 + digit(1)?));
+        match code.flatten() {
+            Some(code) => {
+                bytes.push(code as u8);
+                rest = &after[2..];
+            }
+            None => {
+                bytes.push(*first);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 async fn encrypt(

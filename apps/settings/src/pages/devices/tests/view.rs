@@ -216,6 +216,20 @@ impl Settings {
     }
 }
 
+/// The tray leads here when a network needs a password.
+#[test]
+fn an_address_leads_to_the_password_of_a_network() {
+    let mut settings = Settings::open("wifi/network/Lindqvist%20%C3%B6");
+    settings.until("the networks", "settings.wifi.network.atelier", |_| true);
+    assert!(
+        !settings.app.has("settings.wifi.password"),
+        "nobody has that name"
+    );
+    let mut settings = Settings::open("wifi/network/%4Cindqvist");
+    settings.until("the field", "settings.wifi.password", |_| true);
+    assert!(settings.app.node("settings.wifi.password").focused);
+}
+
 #[test]
 fn connects_to_a_network_by_mouse_and_keyboard() {
     let mut settings = Settings::open("wifi");

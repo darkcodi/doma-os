@@ -251,6 +251,18 @@ impl Wifi {
         }
     }
 
+    /// Picks the network with this name. False if it isn't in the list.
+    pub fn select_named(&mut self, name: &str) -> bool {
+        let row = self
+            .order
+            .iter()
+            .position(|id| self.network(id).is_some_and(|network| network.name == name));
+        if let Some(row) = row {
+            self.select(row);
+        }
+        row.is_some()
+    }
+
     pub fn type_password(&mut self, password: Password) {
         // From now on the page stays with this network, whatever connects meanwhile.
         self.picked = self.selected().map(|network| network.id.clone());
