@@ -1,0 +1,17 @@
+{
+  "comment": "Made by update.sh. The package list belongs to the nixpkgs in flake.lock.",
+  "nixpkgs": {
+    "revision": "a70507a5bf7d2cf17e49402ec3da4471a4d2867d",
+    "time": 1797992934,
+    "packages": {
+      "url": "https://releases.nixos.org/nixos/26.11/nixos-26.11.3468.a70507a5bf7d/packages.json.br",
+      "hash": "sha256-IXBuZrjI6kxOEcfjQHQhJ2pyPuh9XsrqCJJ26SPJ7Gk="
+    }
+  },
+  "appstream": {
+    "owner": "snowfallorg",
+    "repo": "nixos-appstream-data",
+    "rev": "df1a03d7d838026f3c70ca18b1d8867f605ed51c",
+    "hash": "sha256-uXNpJv687gJMITVYsfuGOywoElKxEcZMRd6HYVHFu24="
+  }
+}
