@@ -75,6 +75,8 @@ pub mod op {
     pub const PRIMARY_SET_SELECTION: u16 = 0;
     pub const PRIMARY_SELECTION: u16 = 1;
     pub const PRIMARY_SOURCE_CANCELLED: u16 = 1;
+    pub const CONTROL_SET_SELECTION: u16 = 0;
+    pub const CONTROL_SET_PRIMARY: u16 = 2;
     pub const CONTROL_SELECTION: u16 = 1;
     pub const CONTROL_PRIMARY_SELECTION: u16 = 3;
     pub const CONTROL_SOURCE_CANCELLED: u16 = 1;
@@ -85,6 +87,7 @@ pub mod op {
     pub const ICON_DESTROY: u16 = 0;
     pub const ICON_SET_NAME: u16 = 1;
     pub const ICON_ADD_BUFFER: u16 = 2;
+    pub const CALLBACK_DONE: u16 = 0;
     pub const FEEDBACK_DISCARDED: u16 = 2;
     pub const TEXT_INPUT_LEAVE: u16 = 1;
     pub const INPUT_METHOD_DEACTIVATE: u16 = 1;
@@ -105,6 +108,7 @@ pub mod op {
     pub const OWN_SET_PROCESS: u16 = 1;
     pub const OWN_SET_WINDOW: u16 = 2;
     pub const OWN_RESTORE_SELECTION: u16 = 3;
+    pub const OWN_RESTORE_PRIMARY: u16 = 4;
 }
 
 /// What the proxy does with a request besides passing it on.
@@ -950,6 +954,26 @@ mod tests {
                 "zwp_primary_selection_device_v1",
                 "set_selection",
             ),
+            (
+                op::CONTROL_SET_SELECTION,
+                "ext_data_control_device_v1",
+                "set_selection",
+            ),
+            (
+                op::CONTROL_SET_SELECTION,
+                "zwlr_data_control_device_v1",
+                "set_selection",
+            ),
+            (
+                op::CONTROL_SET_PRIMARY,
+                "ext_data_control_device_v1",
+                "set_primary_selection",
+            ),
+            (
+                op::CONTROL_SET_PRIMARY,
+                "zwlr_data_control_device_v1",
+                "set_primary_selection",
+            ),
             (op::TOKEN_COMMIT, "xdg_activation_token_v1", "commit"),
             (
                 op::ICON_MANAGER_CREATE_ICON,
@@ -1025,6 +1049,7 @@ mod tests {
                 "zwlr_data_control_source_v1",
                 "cancelled",
             ),
+            (op::CALLBACK_DONE, "wl_callback", "done"),
             (op::TOKEN_DONE, "xdg_activation_token_v1", "done"),
             (
                 op::FEEDBACK_DISCARDED,

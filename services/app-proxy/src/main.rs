@@ -1,1 +1,124 @@
-fn main() {}
+//! The program itself. The session manager starts it with the socket that apps connect to.
+
+use std::fs::File;
+use std::io::{IsTerminal, Write};
+use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use anyhow::{Context, Result, bail};
+use clap::{ArgGroup, Parser};
+use doma_app_proxy::proxy::Proxy;
+use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
+use rustix::net::sockopt::socket_acceptconn;
+
+/// Keeps third-party apps connected while Doma's compositor is replaced
+#[derive(Debug, Parser)]
+#[command(version, group(ArgGroup::new("apps").required(true)))]
+struct Arguments {
+    /// The listening socket for apps, as the number of an open descriptor
+    #[arg(long, value_name = "NUMBER", group = "apps")]
+    listen_fd: Option<RawFd>,
+    /// Makes the socket for apps at this path. For trying things out
+    #[arg(long, value_name = "PATH", group = "apps")]
+    listen: Option<PathBuf>,
+    /// Where the compositor listens
+    #[arg(long, value_name = "PATH")]
+    compositor: PathBuf,
+    /// Takes one line as soon as apps can connect
+    #[arg(long, value_name = "NUMBER")]
+    ready_fd: Option<RawFd>,
+}
+
+fn main() -> ExitCode {
+    let arguments = Arguments::parse();
+    let filter = tracing_subscriber::EnvFilter::try_from_env("DOMA_LOG")
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(std::io::stderr().is_terminal())
+        .with_writer(std::io::stderr)
+        .init();
+
+    let error = match serve(&arguments) {
+        Ok(()) => return ExitCode::SUCCESS,
+        Err(error) => error,
+    };
+    eprintln!("{error:#}");
+    ExitCode::FAILURE
+}
+
+fn serve(arguments: &Arguments) -> Result<()> {
+    if arguments.listen_fd.is_some() && arguments.listen_fd == arguments.ready_fd {
+        bail!("--listen-fd and --ready-fd have to be different descriptors.");
+    }
+    // Before anything else opens a file, so that the numbers still mean what the session manager meant.
+    let ready = arguments.ready_fd.map(take).transpose()?.map(File::from);
+    let started = listener(arguments).and_then(|listener| {
+        Proxy::new(listener, arguments.compositor.clone()).context("The sockets can't be watched.")
+    });
+    let line = match &started {
+        Ok(_) => serde_json::json!({ "pid": std::process::id() }),
+        Err(error) => serde_json::json!({ "failed": format!("{error:#}") }),
+    };
+    if let Some(mut ready) = ready
+        && let Err(error) = writeln!(ready, "{line}")
+    {
+        tracing::warn!("The session manager didn't get the news: {error}");
+    }
+    started?.run().context("Apps can't be served any more.")
+}
+
+fn listener(arguments: &Arguments) -> Result<UnixListener> {
+    let listener = match (arguments.listen_fd, &arguments.listen) {
+        (Some(number), _) => {
+            let socket = take(number)?;
+            if !matches!(socket_acceptconn(&socket), Ok(true)) {
+                bail!(
+                    "Descriptor {number} isn't a listening socket. The session manager has to pass one that is."
+                );
+            }
+            UnixListener::from(socket)
+        }
+        (None, Some(path)) => bind(path)?,
+        (None, None) => bail!("Name the socket for apps, with --listen-fd or --listen."),
+    };
+    // Waiting for one app would stop all others.
+    listener
+        .set_nonblocking(true)
+        .context("The socket for apps can't be used.")?;
+    Ok(listener)
+}
+
+/// Makes a socket for apps, and clears away one that nobody listens to any more.
+fn bind(path: &Path) -> Result<UnixListener> {
+    if UnixStream::connect(path)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionRefused)
+    {
+        // If this fails, the next step says what is wrong.
+        let _ = std::fs::remove_file(path);
+    }
+    UnixListener::bind(path).with_context(|| {
+        format!(
+            "The socket {} can't be made. Choose a path that isn't in use.",
+            path.display()
+        )
+    })
+}
+
+/// Takes over a descriptor that this program was started with.
+fn take(number: RawFd) -> Result<OwnedFd> {
+    let problem =
+        || format!("Descriptor {number} isn't open. The session manager has to pass one that is.");
+    if number <= 2 {
+        bail!(problem());
+    }
+    // SAFETY: only borrowed to ask whether it is open. If it isn't, the kernel says so.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(number) };
+    fcntl_getfd(borrowed).with_context(problem)?;
+    fcntl_setfd(borrowed, FdFlags::CLOEXEC).with_context(problem)?;
+    // SAFETY: it is open, as just checked, and was passed to this program for this purpose. Each argument is taken once
+    // and before this program opens anything itself, so nobody else owns the number.
+    Ok(unsafe { OwnedFd::from_raw_fd(number) })
+}

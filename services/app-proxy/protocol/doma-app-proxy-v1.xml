@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="doma_app_proxy_v1">
+  <copyright>
+    SPDX-License-Identifier: MIT
+  </copyright>
+
+  <interface name="doma_app_proxy_v1" version="1">
+    <description summary="what the app proxy knows about an app">
+      Doma's app proxy opens one connection to the compositor for each app. When the compositor is replaced, the proxy
+      makes the app's objects again on the next one. This interface tells the compositor what it can't see for itself.
+
+      Only the app proxy may see this global: it lets a program speak for another process. The compositor offers it on the
+      socket for the proxy, to the process that runs doma-app-proxy.
+
+      Everything works without it, only less well: apps look as if they were all one process, windows don't return to their
+      place, and the clipboard is empty until its owner has the keyboard again.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="forget this object">What it was told stays as it is.</description>
+    </request>
+
+    <request name="set_process">
+      <description summary="the app behind this connection">
+        Sent right after the global was bound, before any window is made.
+      </description>
+      <arg name="process" type="int" summary="process ID as the kernel told the proxy, or 0 if it isn't known"/>
+    </request>
+
+    <request name="set_window">
+      <description summary="which window this is">
+        Sent right after a window was made. The proxy gives every window of all apps a number of its own and keeps it until
+        the window is destroyed. A compositor that has saved the place of a window under its number can put it back there
+        before the first configure event.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="number" type="uint" summary="never used for another window"/>
+      <arg name="again" type="uint" summary="1 if it was there on an earlier compositor, 0 if it is new"/>
+    </request>
+
+    <request name="restore_selection">
+      <description summary="put back what was on the clipboard">
+        The app owned the clipboard when the last compositor went away. Unlike wl_data_device.set_selection, this needs no
+        keyboard focus and no serial. If anything has been copied since this compositor started, the compositor sends
+        wl_data_source.cancelled instead.
+      </description>
+      <arg name="device" type="object" interface="wl_data_device"/>
+      <arg name="source" type="object" interface="wl_data_source"/>
+    </request>
+
+    <request name="restore_primary_selection">
+      <description summary="put back the primary selection">The same for the primary selection.</description>
+      <arg name="device" type="object" interface="zwp_primary_selection_device_v1"/>
+      <arg name="source" type="object" interface="zwp_primary_selection_source_v1"/>
+    </request>
+  </interface>
+</protocol>
