@@ -7,8 +7,12 @@
 //! | Module | Job |
 //! | --- | --- |
 //! | [`flake`] | The small flake that Nix evaluates. Also for the profile service, the preview and the installer |
+//! | [`nix`] | Works out and builds a system, at low priority and with a memory limit |
 
 pub mod error;
 mod files;
 pub mod flake;
 mod nar;
+pub mod nix;
+pub mod places;
+mod program;

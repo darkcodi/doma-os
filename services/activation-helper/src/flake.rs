@@ -131,7 +131,7 @@ impl Flake {
     }
 
     /// The source of the Doma build, if the snapshot brings it. It has to be in the Nix store before the flake is
-    /// evaluated, under the name `source`. `Nix` takes care of that.
+    /// evaluated, under the name `source`. [`crate::nix::Nix`] takes care of that.
     pub fn source(&self) -> Option<&Path> {
         self.source.as_deref()
     }
