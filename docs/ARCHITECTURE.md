@@ -76,7 +76,7 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 | An X server, for older apps | [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite), which needs only basic Wayland support from the compositor |
 | Notifications | Doma's own, through the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) |
 | A tray icon | A place in the Deskbar, through [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) |
-| Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE and is [being evaluated](DECISIONS.md#to-evaluate) |
+| Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it [on trial](DECISIONS.md#to-evaluate) |
 | An input method, for languages such as Japanese | The Wayland protocols that existing input methods use |
 
 Apps made for one particular desktop, such as GNOME's or KDE's own, get no special support. If they run, good.
@@ -202,7 +202,7 @@ Three rules come with it ([proposed](DECISIONS.md#filled-in-by-these-docs)):
 - A locked session stays covered. A new compositor starts locked if the old one was.
 - Saved state works in both directions, because History also goes back. A version ignores what it can't read. It may forget where a window was, but never unsaved work.
 
-The app proxy comes in [M7](ROADMAP.md#m7-real-hardware). Until then, a new desktop waits for the next sign-in, because replacing it would close third-party apps. The session manager and the proxy themselves are always replaced at a sign-in.
+The session manager and the proxy themselves are always replaced at a sign-in.
 
 ## What survives a reboot
 
