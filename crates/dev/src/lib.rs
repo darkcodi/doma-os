@@ -6,12 +6,15 @@
 //! Two sides never mix. Everything that comes from a task, such as its code, its tests and its build, runs in a
 //! sandbox. Git's own files are only touched from the outside, by this crate.
 
+mod changes;
 mod error;
+mod git;
 mod places;
 mod process;
 mod result;
 mod sandbox;
 
+pub use changes::Selection;
 pub use error::{Error, Result};
 pub use places::Places;
 pub use process::Cancel;
