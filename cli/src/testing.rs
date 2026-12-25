@@ -1075,8 +1075,13 @@ mod tests {
         let place = |name: &str| folder.path().join(name);
         let script = |path: &Path, text: &str| {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, text).unwrap();
-            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+            // Another program makes the file that is started. If this one wrote to it while another test starts something,
+            // that would have it open for writing too, and nobody can start such a file.
+            let text_file = path.with_extension("text");
+            fs::write(&text_file, text).unwrap();
+            fs::set_permissions(&text_file, fs::Permissions::from_mode(0o755)).unwrap();
+            let copied = Command::new("cp").arg(&text_file).arg(path).status();
+            assert!(copied.unwrap().success());
         };
         script(&place("package/bin/doma-compositor"), "#!/bin/sh\n");
         // Stands for Nix: fails for a source with "broken" in it.
