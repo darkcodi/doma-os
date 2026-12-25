@@ -1,0 +1,474 @@
+//! Every line on `desktop.sock`.
+
+use doma_profile::Display;
+use doma_screens::protocol::{Node, Window};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Lines from a program to the compositor.
+///
+/// `window` is the program's own key for one of its windows: a folder path in Files, the namespace for a layer. The program
+/// sets the same key as `xdg_toplevel_tag_v1`, and the compositor joins the two by process and key. `id` is the compositor's
+/// number for a window, as in [`Window`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "kebab-case",
+    rename_all_fields = "kebab-case"
+)]
+pub enum ToCompositor {
+    /// The first line. The session manager calls itself `session`.
+    Hello {
+        version: u32,
+        app: String,
+        build: String,
+    },
+    /// The whole tree of one window. Only after [`ToProgram::Describe`], and at most once per wake-up.
+    Tree { window: String, root: Node },
+    /// The answer to a question of the compositor.
+    Done(Done),
+
+    /// Send the present state of these, then every change.
+    Watch { what: Vec<Topic> },
+    /// Does something to a window of any program. Nothing answers.
+    Window {
+        id: u64,
+        #[serde(flatten)]
+        action: WindowAction,
+    },
+    /// Counted from 1.
+    ShowWorkspace { workspace: u32 },
+    /// Shows a layout for a while. The compositor counts down and goes back by itself, also when the asker is gone.
+    TryDisplays {
+        request: u64,
+        displays: Vec<Display>,
+        seconds: u32,
+    },
+    /// The layout on trial stays. Whoever asked for it then writes it to the profile.
+    KeepDisplays { request: u64 },
+    /// Goes back to the layout before the trial at once.
+    DropDisplays { request: u64 },
+    /// The frame around a window, for example the colored one of a preview.
+    Frame {
+        /// A window of the program that sends this.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<String>,
+        /// Instead of `window`: all windows of another process.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pid: Option<u32>,
+        /// `preview`, or `window` for the ordinary one.
+        style: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
+
+    /// Replaces the list. Only from the session manager, see [`ToCompositor::is_for_session`].
+    SetShortcuts { list: Vec<Shortcut> },
+    /// Applies a layout that was confirmed before. Only from the session manager.
+    SetDisplays {
+        request: u64,
+        displays: Vec<Display>,
+    },
+    /// Asks for an `XDG_ACTIVATION_TOKEN` for an app that is about to start. Answered with [`Token`]. Only from the session
+    /// manager.
+    Token { request: u64, app: String },
+    /// Covers every display at once, without waiting for a lock screen. The answer is a [`ToProgram::Lock`]. Only from the
+    /// session manager.
+    Lock { request: u64 },
+    /// The one process that may lock and unlock from now on. Only from the session manager.
+    LockScreen { pid: u32 },
+
+    /// A line from a newer program.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ToCompositor {
+    /// The number to answer with, if this is a question.
+    pub fn request(&self) -> Option<u64> {
+        match self {
+            ToCompositor::TryDisplays { request, .. }
+            | ToCompositor::KeepDisplays { request }
+            | ToCompositor::DropDisplays { request }
+            | ToCompositor::SetDisplays { request, .. }
+            | ToCompositor::Token { request, .. }
+            | ToCompositor::Lock { request } => Some(*request),
+            ToCompositor::Hello { .. }
+            | ToCompositor::Tree { .. }
+            | ToCompositor::Done(_)
+            | ToCompositor::Watch { .. }
+            | ToCompositor::Window { .. }
+            | ToCompositor::ShowWorkspace { .. }
+            | ToCompositor::Frame { .. }
+            | ToCompositor::SetShortcuts { .. }
+            | ToCompositor::LockScreen { .. }
+            | ToCompositor::Unknown => None,
+        }
+    }
+
+    /// Whether the compositor may obey this only if it comes from the process that started it. The name in `hello` proves
+    /// nothing. The process on the other end of the socket does.
+    pub fn is_for_session(&self) -> bool {
+        matches!(
+            self,
+            ToCompositor::SetShortcuts { .. }
+                | ToCompositor::SetDisplays { .. }
+                | ToCompositor::Token { .. }
+                | ToCompositor::Lock { .. }
+                | ToCompositor::LockScreen { .. }
+        )
+    }
+}
+
+/// Lines from the compositor to a program.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "kebab-case",
+    rename_all_fields = "kebab-case"
+)]
+pub enum ToProgram {
+    /// The answer to `hello`.
+    Welcome {
+        version: u32,
+        build: String,
+        /// The name of the virtual screen. `None` in a live session.
+        #[serde(default)]
+        screen: Option<String>,
+    },
+    /// Send a [`ToCompositor::Tree`] for every window now and after every change, or stop doing so. Off at first.
+    Describe {
+        on: bool,
+    },
+    /// `done` once all input sent before has been handled, trees are sent and the picture is committed. Input and pictures
+    /// travel on the Wayland socket, so the program needs a round trip there before and after.
+    Sync {
+        request: u64,
+    },
+    /// Like `sync`, and no background work is running either.
+    Idle {
+        request: u64,
+    },
+    /// Does what a click or a key would do. `done`, or `not-found`, `disabled` or `unsupported`.
+    Invoke {
+        request: u64,
+        window: String,
+        id: String,
+        /// One of the `actions` of the [`Node`].
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+    /// Draws the whole window again and compares it with what it shows. Answered with [`Repaint`].
+    Repaint {
+        request: u64,
+        window: String,
+    },
+    /// What the program did so far. Answered with [`Counts`].
+    Counts {
+        request: u64,
+    },
+    /// `done` once everything worth keeping is on disk.
+    Save {
+        request: u64,
+    },
+    /// `done` once the new look shows, or `failed` with the bad line. The old look then stays.
+    ReloadLook {
+        request: u64,
+    },
+    /// The answer to a question of the program.
+    Done(Done),
+
+    /// To those who watch [`Topic::Windows`]: all of them, once.
+    Windows {
+        list: Vec<Window>,
+    },
+    /// A window is new or different.
+    WindowChanged {
+        window: Window,
+    },
+    WindowClosed {
+        id: u64,
+    },
+    /// Counted from 1.
+    Workspaces {
+        current: u32,
+        count: u32,
+    },
+    /// `Super` was tapped: pressed and released, and nothing else in between.
+    Super,
+    /// A shortcut was pressed. Only to the session manager.
+    Shortcut {
+        id: String,
+    },
+    /// What the compositor shows. On `watch`, on every change, and as the answer to `lock`.
+    Lock {
+        state: LockState,
+    },
+    /// The displays, and again when a trial begins and when it ends. Whoever shows the seconds counts them itself.
+    Displays {
+        list: Vec<Display>,
+        /// A layout is on trial.
+        #[serde(default)]
+        unconfirmed: bool,
+        /// How long the trial lasts from now on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seconds: Option<u32>,
+        /// What is plugged in, whether it is on or not.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        screens: Vec<Screen>,
+    },
+    /// The session should end, for example because the outer window was closed. Same values as `Leave` on the bus. Only to the
+    /// session manager.
+    Leave {
+        how: String,
+    },
+
+    /// A line from a newer compositor.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ToProgram {
+    /// The number to answer with, if this is a question.
+    pub fn request(&self) -> Option<u64> {
+        match self {
+            ToProgram::Sync { request }
+            | ToProgram::Idle { request }
+            | ToProgram::Invoke { request, .. }
+            | ToProgram::Repaint { request, .. }
+            | ToProgram::Counts { request }
+            | ToProgram::Save { request }
+            | ToProgram::ReloadLook { request } => Some(*request),
+            ToProgram::Welcome { .. }
+            | ToProgram::Describe { .. }
+            | ToProgram::Done(_)
+            | ToProgram::Windows { .. }
+            | ToProgram::WindowChanged { .. }
+            | ToProgram::WindowClosed { .. }
+            | ToProgram::Workspaces { .. }
+            | ToProgram::Super
+            | ToProgram::Shortcut { .. }
+            | ToProgram::Lock { .. }
+            | ToProgram::Displays { .. }
+            | ToProgram::Leave { .. }
+            | ToProgram::Unknown => None,
+        }
+    }
+}
+
+/// The answer to every question, in both directions. Made with [`Done::new`], read with [`Done::into_result`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Done {
+    /// The number of the question.
+    pub request: u64,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+impl Done {
+    /// The answer with a result, or with nothing to say but that it is done: `Done::new(4, Ok(()))`.
+    pub fn new(request: u64, answer: Result<impl Serialize, Refusal>) -> Done {
+        let answer = answer.and_then(|result| {
+            serde_json::to_value(result).map_err(|error| {
+                Refusal::new(
+                    code::FAILED,
+                    format!("The answer can't be written: {error}"),
+                )
+            })
+        });
+        match answer {
+            Ok(result) => Done {
+                request,
+                ok: true,
+                result: (!result.is_null()).then_some(result),
+                code: None,
+                message: None,
+            },
+            Err(refusal) => Done {
+                request,
+                ok: false,
+                result: None,
+                code: Some(refusal.code),
+                message: Some(refusal.message),
+            },
+        }
+    }
+
+    /// The result, `null` if there is none, or why it wasn't done.
+    pub fn into_result(self) -> Result<Value, Refusal> {
+        if self.ok {
+            return Ok(self.result.unwrap_or_default());
+        }
+        Err(Refusal {
+            code: self.code.unwrap_or_else(|| code::FAILED.into()),
+            message: self
+                .message
+                .unwrap_or_else(|| "The other program didn't say why it failed.".into()),
+        })
+    }
+}
+
+/// Why something wasn't done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// One of [`code`].
+    pub code: String,
+    /// A plain sentence.
+    pub message: String,
+}
+
+impl Refusal {
+    pub fn new(code: &str, message: impl Into<String>) -> Refusal {
+        Refusal {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+/// The codes that travel on this socket. They mean the same everywhere in Doma.
+pub mod code {
+    /// There is no such window or control.
+    pub const NOT_FOUND: &str = "not-found";
+    /// It is there and turned off at the moment.
+    pub const DISABLED: &str = "disabled";
+    /// The other side doesn't know this line, or this control doesn't have this action.
+    pub const UNSUPPORTED: &str = "unsupported";
+    /// Not now, or not like this.
+    pub const REFUSED: &str = "refused";
+    /// This program may not ask for that.
+    pub const DENIED: &str = "denied";
+    pub const TIMEOUT: &str = "timeout";
+    /// The other side is gone.
+    pub const UNAVAILABLE: &str = "unavailable";
+    pub const FAILED: &str = "failed";
+}
+
+/// What can be watched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Topic {
+    Windows,
+    Workspaces,
+    /// Taps on `Super`. There is no present state.
+    Super,
+    /// Only for the session manager. There is no present state.
+    Shortcuts,
+    Lock,
+    Displays,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// What to do to a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "kebab-case")]
+pub enum WindowAction {
+    /// Show it, raise it and give it the keyboard.
+    Activate,
+    /// Ask it to close. It may ask back first.
+    Close,
+    Hide,
+    Zoom,
+    /// Counted from 1.
+    ToWorkspace {
+        workspace: u32,
+    },
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// One keyboard shortcut. `keys` is written as in the profile, and `id` comes back when it is pressed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Shortcut {
+    pub id: String,
+    pub keys: String,
+}
+
+/// What the compositor shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockState {
+    /// Windows.
+    Open,
+    /// A plain color, while the lock screen is on its way.
+    Covered,
+    /// The lock screen.
+    Locked,
+    /// A plain color, and no lock screen is running.
+    Abandoned,
+    /// A state that only a newer compositor knows. Whatever it is, it isn't `open`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LockState {
+    /// Whether windows are out of sight.
+    pub fn is_covered(self) -> bool {
+        self != LockState::Open
+    }
+}
+
+/// A screen that is plugged in, and what it can do.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Screen {
+    /// As in [`Display`].
+    pub name: String,
+    /// What is printed on it, such as `Studio 27`.
+    pub title: String,
+    /// Empty if nobody knows.
+    pub modes: Vec<Mode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Mode {
+    pub width: u32,
+    pub height: u32,
+    /// Millihertz.
+    pub refresh: u32,
+}
+
+/// The answer to [`ToProgram::Repaint`]. Anything but zeros means that a change was drawn too small.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Repaint {
+    pub differing_pixels: u64,
+    /// Of one color channel, 0 to 255.
+    pub largest_difference: u8,
+}
+
+/// The answer to [`ToProgram::Counts`], since the program started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Counts {
+    pub wakeups: u64,
+    pub views: u64,
+    pub layouts: u64,
+    pub frames: u64,
+    pub damaged_pixels: u64,
+}
+
+/// The answer to [`ToCompositor::Token`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Token {
+    pub token: String,
+}

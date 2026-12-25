@@ -11,3 +11,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-profile.workspace = true
+# Only the types of windows and trees. The feature `cases` would bring in all of `doma test`.
+doma-screens = { workspace = true, default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# Its copy of a few of these lines outlives builds, so both have to read the same.
+doma-session-manager = { path = "../../services/session-manager", default-features = false }

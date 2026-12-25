@@ -1031,6 +1031,18 @@ version = "0.1.0"
 [[package]]
 name = "doma-preview"
 version = "0.1.0"
+dependencies = [
+ "doma-profile",
+ "doma-snapshot",
+ "jiff",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+]
 
 [[package]]
 name = "doma-profile"
@@ -1048,6 +1060,28 @@ dependencies = [
 [[package]]
 name = "doma-profile-service"
 version = "0.1.0"
+dependencies = [
+ "clap",
+ "doma-activation-helper",
+ "doma-bus",
+ "doma-history",
+ "doma-profile",
+ "doma-secrets",
+ "doma-snapshot",
+ "futures-util",
+ "hex",
+ "jiff",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+]
 
 [[package]]
 name = "doma-screens"
