@@ -160,7 +160,7 @@ pub struct Answer {
 pub struct Job {
     pub id: String,
     /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `try-app`, `look-for-updates`, `update`,
-    /// `share`.
+    /// `share`, `use`.
     pub kind: String,
     pub state: JobState,
     pub text: String,
