@@ -57,6 +57,10 @@ pub struct Note {
     /// The owner changed their mind after the copy was mounted. The folder stays until the next reboot.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopped: bool,
+    /// The folder is in the list that somebody edited, and nobody has clicked on anything. If it leaves the list again,
+    /// the note goes too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub listed: bool,
     /// The file's name without `.json`, and the name of the folder for the copy.
     #[serde(skip)]
     pub id: String,
@@ -103,6 +107,15 @@ pub fn remove_copy(moves: &OwnedFd, id: &str) {
     if let Err(e) = removed {
         tracing::warn!("A copy that isn't needed any more can't be removed: {e}");
     }
+}
+
+/// The notes about keeping exactly this folder.
+pub fn about(moves: &OwnedFd, user: &str, path: &HomePath) -> Result<Vec<Note>> {
+    let mut notes = all(moves)?;
+    notes.retain(|n| {
+        n.kind == Kind::Keep && n.user == user && n.path().is_ok_and(|other| other == *path)
+    });
+    Ok(notes)
 }
 
 /// All notes, the oldest first. One that can't be read is left where it is, together with its copy.
@@ -161,6 +174,7 @@ mod tests {
             started: started.into(),
             root: "abc".into(),
             stopped: false,
+            listed: false,
             id: id.into(),
         }
     }

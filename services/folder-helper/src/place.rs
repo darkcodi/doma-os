@@ -75,7 +75,11 @@ fn merge_at(
     };
     if new.is_folder() && present.is_folder() {
         let source = disk::open_folder(from.folder, from.name.to_bytes(), Mounts::Refuse)?;
-        let target = disk::open_folder(to.folder, to.name.to_bytes(), Mounts::Refuse)?;
+        let target = match disk::open_folder(to.folder, to.name.to_bytes(), Mounts::Refuse) {
+            // Something is mounted here, such as a drive. Nothing can be moved into it, and the rest must still arrive.
+            Err(Errno::XDEV) if conflict == Conflict::Leave => return Ok(()),
+            target => target?,
+        };
         for name in disk::names(&source)? {
             merge_at(
                 Spot::new(&source, &name),

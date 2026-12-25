@@ -5,7 +5,7 @@ use crate::disk::{self, Mounts, Skip};
 use crate::error::{Error, Result, Say};
 use crate::helper::{Helper, deep};
 use crate::job::{Cancel, Job, Quiet, Step};
-use crate::keep::{Original, Task};
+use crate::keep::{Original, Task, Use};
 use crate::list::{List, topmost};
 use crate::notes::{self, Kind, Note, Stage};
 use crate::path::HomePath;
@@ -15,6 +15,7 @@ use crate::roots::{self, Marker};
 use rustix::fd::{AsFd, OwnedFd};
 use rustix::fs::Mode;
 use rustix::io::Errno;
+use std::collections::HashSet;
 
 impl Helper {
     /// Finishes moves, mounts the kept folders and clears away the others. Goes on after every problem, and returns
@@ -82,21 +83,25 @@ impl Helper {
                     for path in shown {
                         note(self.show(&person, &path));
                     }
-                    let mut complete = true;
+                    let mut missing = Vec::new();
                     for path in &list.carried {
                         let result = self.carry(&person, path, &list, job);
-                        complete &= result.is_ok();
+                        if result.is_err() {
+                            missing.push(path.to_string());
+                        }
                         note(result);
                     }
-                    if complete {
-                        note(self.root().and_then(|root| {
-                            self.change_marker(&root, |m| {
-                                if !m.ready.contains(&person.name) {
-                                    m.ready.push(person.name.clone());
-                                }
-                            })
-                        }));
-                    }
+                    note(self.root().and_then(|root| {
+                        self.change_marker(&root, |m| {
+                            if !m.ready.contains(&person.name) {
+                                m.ready.push(person.name.clone());
+                            }
+                            m.missing.remove(&person.name);
+                            if !missing.is_empty() {
+                                m.missing.insert(person.name.clone(), missing);
+                            }
+                        })
+                    }));
                 }
                 Err(e) => note(Err(e)),
             }
@@ -105,7 +110,7 @@ impl Helper {
     }
 
     /// Whether the root of the boot before is in use again. Nothing is mounted in it, whatever its marker says. The
-    /// marker starts over but keeps its ID, because notes refer to it.
+    /// marker keeps its ID, because notes refer to it, and what has arrived there is still there.
     fn is_root_reused(&self, job: Job<'_>) -> Result<bool> {
         let root = self.root()?;
         let Some(mut marker) = Marker::read(&root)?.filter(|m| !self.is_this_boot(m)) else {
@@ -113,13 +118,12 @@ impl Helper {
         };
         tracing::warn!("The root wasn't replaced at this boot, so nothing was cleared away.");
         marker.boot = self.clock.boot();
-        marker.ready.clear();
         marker.write(&root, job.steps)?;
         Ok(true)
     }
 
     /// Everybody whose folders this computer keeps: the owner, and whoever has a list.
-    fn people_here(&self) -> Result<Vec<Person>> {
+    pub(crate) fn people_here(&self) -> Result<Vec<Person>> {
         let root = self.root()?;
         let owner = people::system(&root)?;
         let lists = List::users(self.folders()?)?;
@@ -148,7 +152,13 @@ impl Helper {
     }
 
     /// Goes on with a move that a power cut interrupted.
-    fn resume(&self, note: &mut Note, moves: &OwnedFd, reused: bool, job: Job<'_>) -> Result<()> {
+    pub(crate) fn resume(
+        &self,
+        note: &mut Note,
+        moves: &OwnedFd,
+        reused: bool,
+        job: Job<'_>,
+    ) -> Result<()> {
         if !reused && note.root == self.marker()?.id {
             // It began in this boot, so this isn't the start of the computer. The service goes on with it.
             return Ok(());
@@ -210,7 +220,7 @@ impl Helper {
             (Stage::Noted, Some(folder)) => {
                 // What is there may be half of a file. Btrfs shares the data, so starting over costs next to nothing.
                 notes::remove_copy(moves, &note.id);
-                self.copy_in(task, folder, note, moves, false)?
+                self.copy_in(task, folder, note, moves, Use::Nobody)?
             }
             (Stage::Compared, _) => Default::default(),
             _ => self.read_manifest(note)?,
@@ -223,7 +233,7 @@ impl Helper {
     }
 
     /// Finds the root with this ID: usually the newest of the previous ones, or the one in use if it wasn't replaced.
-    fn root_with(&self, id: &str) -> Result<Option<OwnedFd>> {
+    pub(crate) fn root_with(&self, id: &str) -> Result<Option<OwnedFd>> {
         let here = self.root()?;
         if Marker::read(&here)?.is_some_and(|m| m.id == id) {
             return Ok(Some(here));
@@ -278,6 +288,11 @@ impl Helper {
             self.change_list(person, done)?;
             return Ok(());
         }
+        let list = self.list_to_be(person)?;
+        if list.keeps(path) {
+            // It is on its way back, and that isn't finished yet.
+            return Ok(());
+        }
         let storage = self.storage(person)?;
         let from = match disk::open_folder(&storage, path.relative().as_bytes(), Mounts::Refuse) {
             Ok(from) => from,
@@ -308,6 +323,7 @@ impl Helper {
             started: self.clock.now().to_string(),
             root: newest.name.clone(),
             stopped: false,
+            listed: false,
             id: disk::fresh_id().or_say(|| "No random number can be read".into())?,
         };
         note.save(&moves, job.steps)?;
@@ -328,6 +344,18 @@ impl Helper {
         self.finish_clearing(person, path, &mut note, &moves, job)
     }
 
+    /// The list as it will be when every move is done. Files that are on their way are in persistent storage before their
+    /// folder has a rule, and must not be cleared away because of that.
+    fn list_to_be(&self, person: &Person) -> Result<List> {
+        let mut list = self.list(person)?;
+        for note in notes::all(&self.moves()?)? {
+            if note.kind == Kind::Keep && note.user == person.name && note.uid == person.uid {
+                list.folders.extend(note.path());
+            }
+        }
+        Ok(list)
+    }
+
     fn resume_clearing(
         &self,
         person: &Person,
@@ -339,6 +367,14 @@ impl Helper {
         let old = self
             .old_roots()?
             .and_then(|folder| roots::open(&folder, &note.root).ok());
+        if self.list_to_be(person)?.keeps(path) {
+            // Its owner has kept it again since the clearing went wrong. What is in persistent storage now is theirs. If some
+            // of it was removed already, it is complete in the previous root, under **Cleared away**.
+            if let Some(old) = old {
+                self.clean_desk(&old, &note.id);
+            }
+            return note.remove(moves);
+        }
         match (note.step, old) {
             // Nothing has left persistent storage yet, so clearing starts over with the newest root.
             (Stage::Noted, old) => {
@@ -379,7 +415,7 @@ impl Helper {
             note.advance(Stage::Mounted, moves, job.steps)?;
             job.steps.at(Step::Cleared).or_say(say)?;
         }
-        let list = self.list(person)?;
+        let list = self.list_to_be(person)?;
         let (folder, name) = self.storage_for(person, path, None)?;
         let name = disk::c_name(name.as_bytes()).or_say(say)?;
         disk::remove_except(&folder, &name, &rules_below(&list, path), job.steps).or_say(say)?;
@@ -434,69 +470,134 @@ impl Helper {
 
     /// Brings one file or folder over from the previous root. It is in the owner's repository, so it has to survive,
     /// although nothing keeps the folder it is in.
+    ///
+    /// An error means that not everything has arrived. The root before stays until it has.
     fn carry(&self, person: &Person, path: &HomePath, list: &List, job: Job<'_>) -> Result<()> {
-        if list.keeps(path) {
+        let root = self.root()?;
+        if list.keeps(path) || self.marker()?.has_all(&person.name, path) {
             return Ok(());
+        }
+        let not_cleared = |stopped: &HomePath| {
+            Error::failed(format!(
+                "{path} can't be brought over completely, because {stopped} isn't cleared away yet."
+            ))
+        };
+        // What the previous root has there is from before the folder was kept.
+        if let Some(stopped) = list.stopped.iter().find(|s| s.covers(path)) {
+            return Err(not_cleared(stopped));
         }
         let say = || format!("{path} can't be brought over from the previous root");
         let Some((folder, all)) = self.previous()? else {
             return Ok(());
         };
-        let Some((above, name)) = path.split() else {
-            return Ok(());
-        };
-        let name = disk::c_name(name.as_bytes()).or_say(say)?;
+        let mut brought = Vec::new();
         for old in all {
             let old = roots::open(&folder, &old.name).or_say(say)?;
-            let marker = Marker::read(&old)?;
-            let found = person.open_home(&old).ok().and_then(|home| {
-                let above = disk::open_folder(home, above.relative().as_bytes(), Mounts::Refuse);
-                let above = above.ok()?;
-                let stat = disk::look(&above, &name).ok()??;
-                Some((above, stat))
-            });
-            let Some((from, stat)) = found else {
-                // If everything had arrived in that root, its owner has deleted the file since. If not, the power went
-                // out before it could arrive, and an older root has it. Without a marker, the helper never got to work.
-                if marker.is_some_and(|m| m.ready.contains(&person.name)) {
-                    return Ok(());
-                }
-                continue;
-            };
-            let root = self.root()?;
-            let id = disk::fresh_id().or_say(say)?;
-            let desk = self.desk(&root, &id)?;
-            let brought = (|| -> Result<()> {
-                self.copy_to_desk(&from, &name, &stat, &desk, &Skip::default(), path, job)?;
-                job.steps.at(Step::Returning).or_say(say)?;
-                let home = person.open_home(&root)?;
-                let model = person.open_home(&old).ok();
-                let to = folders_like(
-                    &home,
-                    above.relative().as_bytes(),
-                    model.as_ref(),
-                    (person.uid, person.gid),
-                    false,
-                )
-                .or_say(say)?;
-                merge(
-                    Spot::new(&desk, &name),
-                    Spot::new(&to, &name),
-                    Conflict::Leave,
-                    &Default::default(),
-                    job.steps,
-                )
-                .or_say(say)?;
-                self.sync(&root)?;
-                // It has moved on, so it isn't something that was cleared away.
-                self.change_marker(&old, |marker| {
-                    marker.add(&person.name, path);
-                })
-            })();
-            self.clean_desk(&root, &id);
-            return brought;
+            let marker = Marker::read(&old)?.unwrap_or_default();
+            // Kept folders inside this one are in persistent storage and mounted already.
+            let elsewhere = list.rules().into_iter().chain(list.stopped.iter().cloned());
+            let skip = Skip::new(
+                elsewhere
+                    .filter_map(|p| Some(path.below(&p)?.as_bytes().to_vec()))
+                    .chain(marker.kept_below(&person.name, path)),
+            );
+            if self.carry_from(&old, &root, person, path, &skip, job)? {
+                brought.push(old);
+            }
+            // If everything had arrived in that root, its owner has deleted since what isn't there. If not, the power went
+            // out before it could arrive, or something went wrong, and an older root has the rest.
+            if marker.has_all(&person.name, path) {
+                break;
+            }
+        }
+        if !brought.is_empty() {
+            self.sync(&root)?;
+        }
+        if let Some(stopped) = list.stopped.iter().find(|s| path.covers(s)) {
+            return Err(not_cleared(stopped));
+        }
+        // It has moved on, so it isn't something that was cleared away.
+        for old in brought {
+            self.change_marker(&old, |marker| {
+                marker.add(&person.name, path);
+            })?;
         }
         Ok(())
+    }
+
+    /// Adds what one previous root has at this path. What is there already is newer and stays. Returns whether that root
+    /// had anything.
+    fn carry_from(
+        &self,
+        old: &OwnedFd,
+        root: &OwnedFd,
+        person: &Person,
+        path: &HomePath,
+        skip: &Skip,
+        job: Job<'_>,
+    ) -> Result<bool> {
+        let say = || format!("{path} can't be brought over from the previous root");
+        let Some((above, name)) = path.split() else {
+            return Ok(false);
+        };
+        let above = above.relative().as_bytes();
+        let name = disk::c_name(name.as_bytes()).or_say(say)?;
+        // A root that lost power early has no home folder yet.
+        let Ok(model) = person.open_home(old) else {
+            return Ok(false);
+        };
+        let from = match disk::open_folder(&model, above, Mounts::Refuse) {
+            Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => return Ok(false),
+            from => from.or_say(say)?,
+        };
+        let Some(stat) = disk::look(&from, &name).or_say(say)? else {
+            return Ok(false);
+        };
+        let id = disk::fresh_id().or_say(say)?;
+        let desk = self.desk(root, &id)?;
+        let result = (|| -> Result<()> {
+            self.copy_to_desk(&from, &name, &stat, &desk, skip, path, job)?;
+            job.steps.at(Step::Returning).or_say(say)?;
+            let home = person.open_home(root)?;
+            let owner = (person.uid, person.gid);
+            let to = folders_like(&home, above, Some(&model), owner, false).or_say(say)?;
+            merge(
+                Spot::new(&desk, &name),
+                Spot::new(&to, &name),
+                Conflict::Leave,
+                &Default::default(),
+                job.steps,
+            )
+            .or_say(say)
+        })();
+        self.clean_desk(root, &id);
+        result.map(|()| true)
+    }
+
+    /// Previous roots with included files that haven't all arrived in this one. They stay, whatever the days say.
+    pub(crate) fn still_to_come(
+        &self,
+        folder: &OwnedFd,
+        all: &[roots::OldRoot],
+    ) -> Result<HashSet<String>> {
+        let mut names = HashSet::new();
+        let here = self.marker()?;
+        for person in self.people_here()? {
+            let list = self.list(&person)?;
+            for path in list.carried.iter().filter(|p| !list.keeps(p)) {
+                let mut arrived = here.has_all(&person.name, path);
+                for old in all {
+                    if arrived {
+                        break;
+                    }
+                    names.insert(old.name.clone());
+                    let root = roots::open(folder, &old.name)
+                        .or_say(|| format!("The previous root {} can't be opened", old.name))?;
+                    arrived = Marker::read(&root)?.is_some_and(|m| m.has_all(&person.name, path));
+                }
+            }
+        }
+        Ok(names)
     }
 
     /// Copies a file or folder with everything in it to a place where only root can see it.

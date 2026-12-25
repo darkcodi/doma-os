@@ -6,7 +6,7 @@
 
 use doma_folder_helper::disk;
 use doma_folder_helper::error::{Error, Result};
-use doma_folder_helper::job::{Cancel, NoSteps, Quiet, Steps};
+use doma_folder_helper::job::{Cancel, NoSteps, Quiet, Step, Steps};
 use doma_folder_helper::mounter::{Kernel, Mounter};
 use doma_folder_helper::path::HomePath;
 use doma_folder_helper::people::Person;
@@ -43,7 +43,9 @@ fn namespaces_work() -> bool {
 fn unshare(command: &[&str]) -> Command {
     let mut c = Command::new("unshare");
     c.args(["--map-root-user", "--map-auto", "--mount"]);
-    c.args(["--propagation", "private", "--"]);
+    // Programs outside see this test's files too, and must not count as programs that use them.
+    c.args(["--propagation", "private", "--pid", "--fork"]);
+    c.args(["--kill-child", "--mount-proc", "--"]);
     c.args(command);
     c
 }
@@ -413,6 +415,18 @@ impl World {
         helper.boot()
     }
 
+    /// Starts the computer like [`World::start`], with this time on its clock.
+    pub fn start_at(&self, time: &str) {
+        self.power_cut();
+        let (boot, ..) = self.clock.read();
+        let name = time.replace(':', "-");
+        fs::rename(self.root(), self.base.join("old-roots").join(name)).unwrap();
+        subvolume(&self.root());
+        let now = time.parse().unwrap();
+        self.clock.write(boot + 1, now, now);
+        self.furnish();
+    }
+
     /// The newest previous root.
     pub fn previous(&self) -> PathBuf {
         let mut all: Vec<_> = fs::read_dir(self.base.join("old-roots"))
@@ -459,6 +473,18 @@ impl World {
 pub fn is_killed(status: std::process::ExitStatus) -> bool {
     use std::os::unix::process::ExitStatusExt;
     status.signal() == Some(9)
+}
+
+/// Reports an error at every time it comes to this step.
+pub struct FailAt(pub Step);
+
+impl Steps for FailAt {
+    fn at(&self, step: Step) -> io::Result<()> {
+        match step == self.0 {
+            true => Err(io::Errno::NOSPC),
+            false => Ok(()),
+        }
+    }
 }
 
 /// A Btrfs subvolume, or a folder where there is no Btrfs.

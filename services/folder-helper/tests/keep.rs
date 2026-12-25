@@ -5,7 +5,7 @@ mod common;
 
 use common::{path, tree, world};
 use doma_folder_helper::error::Code;
-use doma_folder_helper::job::{Cancel, Phase, Quiet, Report, Why};
+use doma_folder_helper::job::{Cancel, Phase, Quiet, Report, Step, Steps, Why};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
@@ -285,11 +285,24 @@ fn domas_own_profile_is_always_kept() {
                 "Doma's own profile is in this folder, so it is always kept."
             );
         }
+        // The key that opens the owner's passwords is in here, and no rule of the profile says so.
+        w.put("~/.local/state/doma/key", "AGE-SECRET-KEY-1");
+        w.put("~/.local/state/other", "x");
         // Keeping and losing its parent doesn't touch it.
         w.put("~/.config/app/x", "x");
         w.keep("~/.config").unwrap();
         w.reboot();
         assert_eq!(w.read("~/.config/app/x"), "x");
+        assert_eq!(w.read("~/.local/state/doma/key"), "AGE-SECRET-KEY-1");
+        assert!(!w.exists("~/.local/state/other"));
+        // It can have a rule, and it needs none.
+        w.set_list(&["~/.config", "~/.local/state/doma"]).unwrap();
+        w.set_list(&["~/.config"]).unwrap();
+        let e = w
+            .helper()
+            .stop_keeping(&w.person, &path("~/.local/state/doma"))
+            .unwrap_err();
+        assert!(e.message.ends_with("so it is always kept."), "{e}");
         w.helper()
             .stop_keeping(&w.person, &path("~/.config"))
             .unwrap();
@@ -529,6 +542,296 @@ fn the_way_to_a_kept_folder_looks_the_same_after_an_interruption() {
             }
         },
     );
+}
+
+/// A shell that works in this folder until it is dropped.
+struct Shell(std::process::Child);
+
+impl Shell {
+    fn in_folder(w: &common::World, folder: &str) -> Self {
+        let mut shell = Command::new("bash")
+            .args(["-c", "echo ready; read"])
+            .current_dir(w.at(folder))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(shell.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        Shell(shell)
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Sends a list, and does something once it waits for a program.
+fn list_while_waiting(
+    w: &common::World,
+    list: &[&str],
+    then: impl FnOnce(&str, &Cancel),
+) -> doma_folder_helper::error::Result<()> {
+    let (sender, signals) = channel();
+    let listener = Listener(Mutex::new(sender));
+    let helper = w.helper();
+    let cancel = Arc::new(Cancel::new().unwrap());
+    let list: Vec<_> = list.iter().map(|p| path(p)).collect();
+    std::thread::scope(|scope| {
+        let moving = scope.spawn(|| helper.set_list(&w.person, &list, &listener, &cancel));
+        let programs = loop {
+            let (phase, detail) = signals.recv_timeout(PATIENCE).unwrap();
+            if phase == Phase::Waiting {
+                break detail;
+            }
+        };
+        then(&programs, &cancel);
+        moving.join().unwrap()
+    })
+}
+
+#[test]
+fn a_folder_in_use_holds_up_only_itself() {
+    world("a_folder_in_use_holds_up_only_itself", |w| {
+        for p in ["~/Music/song", "~/Videos/film", "~/Pictures/photo"] {
+            w.put(p, "x");
+        }
+        let mut shell = Some(Shell::in_folder(w, "~/Music"));
+        let list = ["~/Music", "~/Videos", "~/Pictures"];
+        list_while_waiting(w, &list, |programs, _| {
+            assert_eq!(programs, "bash");
+            assert_eq!(w.list(), ["~/Videos", "~/Pictures"]);
+            drop(shell.take());
+        })
+        .unwrap();
+        assert_eq!(w.list(), list);
+        w.assert_tidy();
+    });
+}
+
+#[test]
+fn a_restart_finishes_a_whole_list() {
+    world("a_restart_finishes_a_whole_list", |w| {
+        w.put("~/Music/song", "song");
+        w.put("~/Videos/film", "film");
+        let list = ["~/Music", "~/Videos", "~/Not there"];
+        {
+            let _shells = (
+                Shell::in_folder(w, "~/Music"),
+                Shell::in_folder(w, "~/Videos"),
+            );
+            let interrupted = |_: &str, cancel: &Cancel| cancel.cancel(Why::Interrupted);
+            let e = list_while_waiting(w, &list, interrupted).unwrap_err();
+            assert_eq!(
+                e.message,
+                "~/Music isn't kept yet. Restart the computer to finish it.\n~/Videos isn't kept yet. Restart the computer to finish it."
+            );
+        }
+        w.put("~/Videos/film", "changed since");
+        w.reboot();
+        assert_eq!(w.read("~/Music/song"), "song");
+        assert_eq!(w.read("~/Videos/film"), "changed since");
+        w.assert_tidy();
+        // At sign-in, the profile service sends the list again.
+        w.set_list(&list).unwrap();
+        assert_eq!(w.list(), list);
+        assert_eq!(w.read("~/Videos/film"), "changed since");
+    });
+}
+
+#[test]
+fn a_folder_that_leaves_the_list_before_its_turn_stays_temporary() {
+    world(
+        "a_folder_that_leaves_the_list_before_its_turn_stays_temporary",
+        |w| {
+            w.put("~/Music/song", "song");
+            let shell = Shell::in_folder(w, "~/Music");
+            let interrupted = |_: &str, cancel: &Cancel| cancel.cancel(Why::Interrupted);
+            list_while_waiting(w, &["~/Music"], interrupted).unwrap_err();
+            drop(shell);
+            w.set_list(&[]).unwrap();
+            w.assert_tidy();
+            w.reboot();
+            assert!(w.list().is_empty() && !w.exists("~/Music"));
+        },
+    );
+}
+
+#[test]
+fn a_list_never_keeps_an_empty_folder_instead_of_an_unfinished_one() {
+    world(
+        "a_list_never_keeps_an_empty_folder_instead_of_an_unfinished_one",
+        |w| {
+            for by_click in [false, true] {
+                w.renew(false);
+                w.put("~/Sample/a", "a");
+                fs::set_permissions(w.at("~/Sample"), fs::Permissions::from_mode(0o750)).unwrap();
+                while_waiting(w, |_, cancel| cancel.cancel(Why::Interrupted));
+                // The next start can't finish it, and neither can the session at first.
+                let full = || w.helper_with(Arc::new(common::FailAt(Step::Copying)));
+                assert_eq!(w.reboot_with(&full()).len(), 1);
+                assert!(!w.exists("~/Sample"));
+                let e = w.keep_with(&full(), "~/Sample").unwrap_err();
+                assert!(e.message.ends_with("Doma finishes this."), "{e}");
+                assert!(w.list().is_empty());
+                if by_click {
+                    // Its owner has made a new one meanwhile.
+                    w.put("~/Sample/new", "new");
+                    w.keep("~/Sample").unwrap();
+                    assert_eq!(w.read("~/Sample/new"), "new");
+                } else {
+                    w.set_list(&["~/Sample"]).unwrap();
+                    let mode = fs::metadata(w.at("~/Sample")).unwrap().mode();
+                    assert_eq!(mode & 0o777, 0o750);
+                }
+                for _ in 0..2 {
+                    assert_eq!(w.read("~/Sample/a"), "a");
+                    assert_eq!(w.list(), ["~/Sample"]);
+                    w.assert_tidy();
+                    w.reboot();
+                }
+            }
+        },
+    );
+}
+
+#[test]
+fn a_container_with_the_folder_is_a_program_that_uses_it() {
+    world(
+        "a_container_with_the_folder_is_a_program_that_uses_it",
+        |w| {
+            if !w.real {
+                return;
+            }
+            // The folder itself, a part of it, and one above it.
+            for (shown, below) in [
+                ("~/Sample", "a"),
+                ("~/Sample/in", "../a"),
+                ("~/", "Sample/a"),
+            ] {
+                w.renew(false);
+                w.put("~/Sample/a", "a");
+                w.folder("~/Sample/in");
+                let volume = w.base.join("volume");
+                fs::create_dir(&volume).unwrap();
+                // As `podman run -v` does it. It has no file open, and its working folder is somewhere else.
+                let mut container = Command::new("unshare")
+                    .args(["--mount", "--propagation", "private", "bash", "-c"])
+                    .arg(r#"mount --bind "$0" "$1"; cd /; echo ready; read; echo late > "$1/$2""#)
+                    .arg(w.at(shown))
+                    .arg(&volume)
+                    .arg(if below == "../a" { "late" } else { below })
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let mut line = String::new();
+                BufReader::new(container.stdout.take().unwrap())
+                    .read_line(&mut line)
+                    .unwrap();
+                let (sender, signals) = channel();
+                let listener = Listener(Mutex::new(sender));
+                std::thread::scope(|scope| {
+                    let moving = scope.spawn(|| {
+                        let cancel = Arc::new(Cancel::new().unwrap());
+                        w.helper()
+                            .keep(&w.person, &path("~/Sample"), &listener, &cancel)
+                    });
+                    loop {
+                        let (phase, detail) = signals.recv_timeout(PATIENCE).unwrap();
+                        assert_ne!(phase, Phase::Switching, "{shown}: too early");
+                        if phase == Phase::Waiting {
+                            assert_eq!(detail, "bash", "{shown}");
+                            break;
+                        }
+                    }
+                    writeln!(container.stdin.as_mut().unwrap()).unwrap();
+                    container.wait().unwrap();
+                    moving.join().unwrap().unwrap();
+                });
+                let late = if below == "../a" {
+                    "~/Sample/in/late"
+                } else {
+                    "~/Sample/a"
+                };
+                assert_eq!(w.read(late), "late\n", "{shown}");
+            }
+        },
+    );
+}
+
+/// Saves a file in the original while it is compared for the last time: when the comparison opens `~/Sample/many`, it
+/// has seen the names in `~/Sample` already.
+struct SavesLate {
+    folder: std::path::PathBuf,
+    /// Whether the file was saved before anything else happened.
+    in_time: Arc<Mutex<Option<bool>>>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl Steps for SavesLate {
+    fn at(&self, step: Step) -> rustix::io::Result<()> {
+        use rustix::fs::inotify;
+        if step != Step::Switching {
+            return Ok(());
+        }
+        let folder = doma_folder_helper::disk::open_own(&self.folder)?;
+        let watch = inotify::init(inotify::CreateFlags::CLOEXEC)?;
+        let many = self.folder.join("many");
+        inotify::add_watch(&watch, &many, inotify::WatchFlags::OPEN)?;
+        let in_time = self.in_time.clone();
+        let opened = move |watch: &rustix::fd::OwnedFd| {
+            let mut buffer = [std::mem::MaybeUninit::uninit(); 4096];
+            inotify::Reader::new(watch, &mut buffer).next().is_ok()
+        };
+        *self.thread.lock().unwrap() = Some(std::thread::spawn(move || {
+            assert!(opened(&watch));
+            let flags = rustix::fs::OFlags::CREATE | rustix::fs::OFlags::WRONLY;
+            let file = rustix::fs::openat(&folder, "last", flags, 0o644.into()).unwrap();
+            rustix::io::write(&file, b"last").unwrap();
+            // Another comparison may have begun if this thread had to wait for its turn.
+            rustix::io::ioctl_fionbio(&watch, true).unwrap();
+            *in_time.lock().unwrap() = Some(!opened(&watch));
+        }));
+        Ok(())
+    }
+}
+
+#[test]
+fn a_file_saved_during_the_last_comparison_is_not_lost() {
+    world("a_file_saved_during_the_last_comparison_is_not_lost", |w| {
+        if !w.real {
+            // Without being root, a mapped file of any program counts if its number is one of these 2000.
+            return;
+        }
+        for _ in 0..20 {
+            w.renew(true);
+            w.folder("~/Sample/many");
+            for n in 0..2000 {
+                fs::write(w.at("~/Sample/many").join(n.to_string()), "").unwrap();
+            }
+            let saves = Arc::new(SavesLate {
+                folder: w.at("~/Sample"),
+                in_time: Arc::default(),
+                thread: Mutex::default(),
+            });
+            w.keep_with(&w.helper_with(saves.clone()), "~/Sample")
+                .unwrap();
+            let thread = saves.thread.lock().unwrap().take();
+            thread.unwrap().join().unwrap();
+            let in_time = saves.in_time.lock().unwrap().unwrap();
+            if in_time {
+                assert_eq!(w.read("~/Sample/last"), "last");
+                return;
+            }
+        }
+        panic!("this computer is too busy to save a file in time");
+    });
 }
 
 #[test]

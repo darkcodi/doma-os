@@ -10,8 +10,12 @@ use crate::path::HomePath;
 use rustix::fd::{AsFd, OwnedFd};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Doma's own profile is always kept, without a rule.
-pub const ALWAYS: &str = ".config/doma";
+/// Doma's own profile. It is always kept, without a rule.
+pub const PROFILE: &str = "~/.config/doma";
+
+/// What Doma remembers about this computer. It is always kept too, because the key is in it that opens the owner's
+/// passwords and encrypted files.
+pub const STATE: &str = "~/.local/state/doma";
 
 /// Days that cleared files stay, unless the owner says otherwise.
 pub const CLEARED_DAYS: u32 = 7;
@@ -133,7 +137,7 @@ impl List {
             .collect())
     }
 
-    /// Everything that is kept: the folders in the list and Doma's own.
+    /// Everything that is kept: the folders in the list and Doma's own ones.
     pub fn rules(&self) -> Vec<HomePath> {
         let mut rules = self.folders.clone();
         rules.extend(always());
@@ -181,9 +185,10 @@ impl List {
     }
 }
 
-/// Doma's own folder, as a path.
-pub fn always() -> Option<HomePath> {
-    HomePath::parse(&format!("~/{ALWAYS}")).ok()
+/// Doma's own folders.
+pub fn always() -> Vec<HomePath> {
+    let own = [PROFILE, STATE].into_iter();
+    own.filter_map(|p| HomePath::parse(p).ok()).collect()
 }
 
 /// Leaves out every path that another one covers, and repetitions. Parents come first.
@@ -272,15 +277,19 @@ mod tests {
             list.keep(&path(folder));
         }
         let top: Vec<_> = list.top_rules().iter().map(ToString::to_string).collect();
-        assert_eq!(top, ["~/.config", "~/Sam", "~/Sample"]);
+        assert_eq!(
+            top,
+            ["~/.config", "~/Sam", "~/Sample", "~/.local/state/doma"]
+        );
         list.keep(&path("~/"));
         assert_eq!(list.top_rules(), [path("~/")]);
     }
 
     #[test]
-    fn dotmas_own_folder_is_always_kept() {
+    fn domas_own_folders_are_always_kept() {
         let list = List::new("amber", 1000);
-        assert_eq!(list.top_rules(), [path("~/.config/doma")]);
+        let own = [path("~/.config/doma"), path("~/.local/state/doma")];
+        assert_eq!(list.top_rules(), own);
         assert!(list.keeps(&path("~/.config/doma/assets")));
         assert!(!list.keeps(&path("~/.config")));
     }

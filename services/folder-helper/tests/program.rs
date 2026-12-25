@@ -75,7 +75,10 @@ struct Bus(Child, String);
 
 impl Bus {
     fn start(w: &World) -> Bus {
-        let address = format!("unix:abstract=doma-program-{}", std::process::id());
+        let address = format!(
+            "unix:abstract=doma-program-{}",
+            w.base.file_name().unwrap().display()
+        );
         // Without the folders of a session, or the services of this computer could start here.
         let config = w.base.join("bus.conf");
         let text = format!(

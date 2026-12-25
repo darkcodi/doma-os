@@ -3,11 +3,15 @@
 
 mod common;
 
-use common::{World, path, world};
+use common::{FailAt, World, path, world};
 use doma_bus::types::Cleared;
 use doma_folder_helper::error::Code;
+use doma_folder_helper::job::{Step, Steps};
+use rustix::io::{self, Errno};
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -318,6 +322,146 @@ fn included_files_survive_a_boot_that_was_cut_short() {
         w.start();
         w.reboot();
         assert_eq!(w.read("~/test.txt"), "1");
+    });
+}
+
+#[test]
+fn an_included_folder_with_a_kept_one_inside() {
+    world("an_included_folder_with_a_kept_one_inside", |w| {
+        w.put("~/Sample/A.txt", "a");
+        w.put("~/Sample/z.txt", "z");
+        w.put("~/Sample/Projects/film", "film");
+        w.set_list(&["~/Sample/Projects"]).unwrap();
+        w.helper()
+            .set_carried(&w.person, vec![path("~/Sample")])
+            .unwrap();
+        for day in 0..10 {
+            w.reboot();
+            w.clock.pass(DAY);
+            assert_eq!(w.read("~/Sample/A.txt"), "a", "day {day}");
+            assert_eq!(w.read("~/Sample/z.txt"), "z", "day {day}");
+            assert_eq!(w.read("~/Sample/Projects/film"), "film", "day {day}");
+        }
+        // Without its rule, the inner folder is an ordinary part of the included one.
+        w.put("~/Sample/Projects/film", "changed");
+        w.set_list(&[]).unwrap();
+        for _ in 0..2 {
+            w.reboot();
+            assert_eq!(w.read("~/Sample/Projects/film"), "changed");
+            assert_eq!(w.read("~/Sample/z.txt"), "z");
+        }
+        w.assert_tidy();
+    });
+}
+
+#[test]
+fn a_drive_inside_an_included_folder_is_left_out() {
+    world("a_drive_inside_an_included_folder_is_left_out", |w| {
+        if !w.real {
+            return;
+        }
+        w.put("~/Sample/Drive/x", "from before there was a drive");
+        w.put("~/Sample/z.txt", "z");
+        w.helper()
+            .set_carried(&w.person, vec![path("~/Sample")])
+            .unwrap();
+        w.power_cut();
+        w.start();
+        w.folder("~/Sample/Drive");
+        let mounted = std::process::Command::new("mount")
+            .args(["-t", "tmpfs", "none"])
+            .arg(w.at("~/Sample/Drive"))
+            .status();
+        assert!(mounted.unwrap().success());
+        assert!(w.helper().boot().is_empty());
+        assert_eq!(w.read("~/Sample/z.txt"), "z");
+        assert!(!w.exists("~/Sample/Drive/x"));
+    });
+}
+
+#[test]
+fn an_included_folder_that_arrived_only_in_part() {
+    /// Fails when the second file gets its place.
+    struct Second(AtomicU32);
+    impl Steps for Second {
+        fn at(&self, step: Step) -> io::Result<()> {
+            match step == Step::Placing && self.0.fetch_add(1, Ordering::SeqCst) == 1 {
+                true => Err(Errno::NOSPC),
+                false => Ok(()),
+            }
+        }
+    }
+    world("an_included_folder_that_arrived_only_in_part", |w| {
+        for file in ["a", "b", "c"] {
+            w.put(&format!("~/Sample/{file}"), file);
+        }
+        // The kept folder is made first, so the others arrive one by one.
+        w.put("~/Sample/Kept/x", "x");
+        w.set_list(&["~/Sample/Kept"]).unwrap();
+        w.put("~/other", "other");
+        let carried = vec![path("~/Sample"), path("~/other")];
+        w.helper().set_carried(&w.person, carried).unwrap();
+        // Even without days for cleared files, the only copy of these isn't one of them.
+        w.helper().tidy(&w.person, 0).unwrap();
+        let problems = w.reboot_with(&w.helper_with(Arc::new(Second(AtomicU32::new(0)))));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(!w.exists("~/Sample/c"));
+        assert_eq!(w.read("~/other"), "other");
+        // The session goes on with what is there.
+        w.put("~/Sample/a", "newer");
+        fs::remove_file(w.at("~/other")).unwrap();
+        w.helper().tidy(&w.person, 0).unwrap();
+        w.reboot();
+        assert_eq!(w.read("~/Sample/a"), "newer");
+        assert_eq!(w.read("~/Sample/b"), "b");
+        assert_eq!(w.read("~/Sample/c"), "c");
+        assert!(!w.exists("~/other"), "deleted is deleted");
+        // Everything has arrived now, so the older roots have done their duty.
+        assert_eq!(fs::read_dir(w.base.join("old-roots")).unwrap().count(), 0);
+        w.assert_tidy();
+    });
+}
+
+#[test]
+fn an_included_file_that_cant_arrive_is_not_erased() {
+    world("an_included_file_that_cant_arrive_is_not_erased", |w| {
+        w.put("~/test.txt", "1");
+        w.helper()
+            .set_carried(&w.person, vec![path("~/test.txt")])
+            .unwrap();
+        w.helper().tidy(&w.person, 0).unwrap();
+        for _ in 0..3 {
+            let problems = w.reboot_with(&w.helper_with(Arc::new(FailAt(Step::Returning))));
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(!w.exists("~/test.txt"));
+        }
+        w.reboot();
+        assert_eq!(w.read("~/test.txt"), "1");
+        assert_eq!(fs::read_dir(w.base.join("old-roots")).unwrap().count(), 0);
+    });
+}
+
+#[test]
+fn a_clock_that_is_behind_mixes_nothing_up() {
+    world("a_clock_that_is_behind_mixes_nothing_up", |w| {
+        w.put("~/test.txt", "1");
+        w.put("~/Sample/a", "a");
+        w.keep("~/Sample").unwrap();
+        w.helper()
+            .set_carried(&w.person, vec![path("~/test.txt")])
+            .unwrap();
+        w.reboot();
+        w.put("~/test.txt", "2");
+        w.helper()
+            .stop_keeping(&w.person, &path("~/Sample"))
+            .unwrap();
+        w.start_at("2026-12-24T11:00:00Z");
+        assert!(w.helper().boot().is_empty());
+        assert_eq!(w.read("~/test.txt"), "2");
+        // What was cleared away just now went to the root that was in use just now.
+        let sample = cleared(w, "~/").into_iter().find(|c| c.path == "~/Sample");
+        let id = sample.unwrap().id;
+        assert!(id.starts_with("2026-12-24T11-00-00Z/"), "{id}");
     });
 }
 

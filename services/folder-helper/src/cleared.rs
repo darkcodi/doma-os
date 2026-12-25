@@ -299,8 +299,16 @@ impl Helper {
         let Some((all, roots)) = self.previous()? else {
             return Ok(());
         };
+        let needed = self.still_to_come(&all, &roots)?;
         let mut problem = None;
         for old in roots.iter().filter(|r| r.is_due(days)) {
+            if needed.contains(&old.name) {
+                tracing::warn!(
+                    "The previous root {} stays, because included files haven't arrived from it yet.",
+                    old.name
+                );
+                continue;
+            }
             if let Err(e) = self.erase_root(&all, &old.name) {
                 tracing::error!("{e}");
                 problem.get_or_insert(e);

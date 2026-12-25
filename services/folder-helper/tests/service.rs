@@ -27,7 +27,10 @@ impl Bus {
         let me = rustix::process::geteuid().as_raw();
         let config = w.base.join("bus.conf");
         // An abstract address, because Amber can't get into the folder of this test.
-        let address = format!("unix:abstract=doma-test-{}", std::process::id());
+        let address = format!(
+            "unix:abstract=doma-test-{}",
+            w.base.file_name().unwrap().display()
+        );
         std::fs::write(
             &config,
             format!(

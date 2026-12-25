@@ -436,6 +436,96 @@ fn a_power_cut_at_every_step_of_clearing() {
 }
 
 #[test]
+fn an_error_at_every_step_of_clearing_and_kept_again() {
+    // The start goes on after a problem, so there is a whole session before the next one tries again.
+    world("an_error_at_every_step_of_clearing_and_kept_again", |w| {
+        w.renew(true);
+        fill(w);
+        child_ends(w, "child_keeps", 0, "");
+        let all = steps(w);
+        let place = |name: &str| all.iter().position(|s| s == name).unwrap() as u32 + 1;
+        // The power stays on, or goes out while the folder is on its way back.
+        let cuts = [0, place("copied"), place("switching"), place("compared")];
+        for at in 1.. {
+            let mut was_reached = false;
+            for cut in cuts {
+                w.renew(true);
+                fill(w);
+                w.keep("~/Sample").unwrap();
+                w.helper()
+                    .stop_keeping(&w.person, &path("~/Sample"))
+                    .unwrap();
+                w.power_cut();
+                w.start();
+                let failing = Arc::new(Counting::new(w, at, End::Fail, None));
+                let problems = w.helper_with(failing.clone()).boot();
+                was_reached |= failing.count.load(Ordering::SeqCst) >= at;
+                let what = format!("step {at}, {:?}, then {cut}: {problems:?}", steps(w).last());
+                w.put("~/Sample/new work", "weeks of it");
+                w.folder("~/Sample/new folder");
+                child_ends(w, "child_keeps", cut, "");
+                for _ in 0..2 {
+                    w.reboot();
+                    assert_eq!(w.list(), ["~/Sample"], "{what}");
+                    assert_eq!(w.read("~/Sample/new work"), "weeks of it", "{what}");
+                }
+                w.assert_tidy();
+                // What was there before is in one of the two places.
+                let mut places = vec![w.at("~/Sample")];
+                for root in fs::read_dir(w.base.join("old-roots")).unwrap() {
+                    places.push(root.unwrap().path().join("home/amber/Sample"));
+                }
+                let is_there = places
+                    .iter()
+                    .any(|p| fs::read_to_string(p.join("notes")).is_ok_and(|text| text == "notes"));
+                assert!(is_there, "{what}");
+            }
+            if !was_reached {
+                break;
+            }
+        }
+    });
+}
+
+#[test]
+fn an_error_at_every_step_of_the_repair_and_a_session_after_it() {
+    world(
+        "an_error_at_every_step_of_the_repair_and_a_session_after_it",
+        |w| {
+            w.renew(true);
+            fill(w);
+            child_ends(w, "child_keeps", 0, "");
+            let all = steps(w);
+            let place = |name: &str| all.iter().position(|s| s == name).unwrap() as u32 + 1;
+            for first in ["noted", "copied", "switching", "mounted", "compared"].map(place) {
+                for at in 1.. {
+                    w.renew(true);
+                    fill(w);
+                    let expected = files(tree(&w.at("~/Sample")));
+                    assert!(child_ends(w, "child_keeps", first, ""));
+                    w.power_cut();
+                    w.start();
+                    let failing = Arc::new(Counting::new(w, at, End::Fail, None));
+                    let problems = w.helper_with(failing.clone()).boot();
+                    let what = format!("cut at {first}, error at {at}: {problems:?}");
+                    // Signing in: the profile service sends its list.
+                    w.set_list(&["~/Sample"])
+                        .unwrap_or_else(|e| panic!("{what}, the list: {e}"));
+                    assert_eq!(files(tree(&w.at("~/Sample"))), expected, "{what}");
+                    w.reboot();
+                    assert_eq!(w.list(), ["~/Sample"], "{what}");
+                    assert_eq!(files(tree(&w.at("~/Sample"))), expected, "{what}, later");
+                    w.assert_tidy();
+                    if failing.count.load(Ordering::SeqCst) < at {
+                        break;
+                    }
+                }
+            }
+        },
+    );
+}
+
+#[test]
 fn a_full_disk_hides_no_folder() {
     world("a_full_disk_hides_no_folder", |w| {
         struct Full;
