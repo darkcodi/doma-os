@@ -110,7 +110,6 @@ pub mod op {
     pub const OWN_SET_PROCESS: u16 = 1;
     pub const OWN_SET_WINDOW: u16 = 2;
     pub const OWN_RESTORE_SELECTION: u16 = 3;
-    pub const OWN_RESTORE_PRIMARY: u16 = 4;
 }
 
 /// What the proxy does with a request besides passing it on.

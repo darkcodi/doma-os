@@ -197,6 +197,10 @@ impl App {
         for one in &all {
             self.set_up(*one);
         }
+        // By now the compositor knows what kinds of data each source has.
+        for device in self.selections.clone() {
+            self.restore_selection(device);
+        }
         for surface in self.innermost_first(&all) {
             self.show_again(surface);
         }
@@ -248,18 +252,25 @@ impl App {
 
     /// Doma's compositor takes back what was on the clipboard at once, if nobody has copied anything since. Any other
     /// one does so only once the app has the keyboard, see [`App::offer_selection`].
-    fn restore_selection(&mut self, device: Ref, to: u32, primary: bool, source: Option<Ref>) {
-        let Some(source) = source.and_then(|source| self.up_id(source)) else {
+    fn restore_selection(&mut self, device: Ref) {
+        let Some(Kind::DataDevice {
+            primary: false,
+            selection,
+            ..
+        }) = self.objects.find(device).map(|device| &device.kind)
+        else {
+            return;
+        };
+        let (Some(source), true) = (selection.own, selection.owed) else {
+            return;
+        };
+        let (Some(to), Some(source)) = (self.up_id(device), self.up_id(source)) else {
             return;
         };
         let Some(link) = &mut self.link else { return };
         let Some(own) = link.own else { return };
-        let opcode = if primary {
-            op::OWN_RESTORE_PRIMARY
-        } else {
-            op::OWN_RESTORE_SELECTION
-        };
-        link.out.message(own, opcode, &[to, source]);
+        link.out
+            .message(own, op::OWN_RESTORE_SELECTION, &[to, source]);
         if let Some(Kind::DataDevice { selection, .. }) =
             self.objects.find_mut(device).map(|device| &mut device.kind)
         {
@@ -664,12 +675,6 @@ impl App {
                         link.out.message(to, opcode, &[source]);
                     }
                 }
-            }
-            Kind::DataDevice {
-                primary, selection, ..
-            } if selection.owed => {
-                let (primary, source) = (*primary, selection.own);
-                self.restore_selection(one, to, primary, source);
             }
             _ => {}
         }

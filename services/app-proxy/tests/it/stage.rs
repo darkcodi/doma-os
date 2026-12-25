@@ -615,10 +615,6 @@ fn own_protocol() -> Interface {
         has_fd: false,
         plain: false,
     };
-    let primary = [
-        object("zwp_primary_selection_device_v1"),
-        object("zwp_primary_selection_source_v1"),
-    ];
     Interface {
         name: OWN_PROTOCOL,
         version: 1,
@@ -634,7 +630,6 @@ fn own_protocol() -> Interface {
                 "restore_selection",
                 vec![object("wl_data_device"), object("wl_data_source")],
             ),
-            request("restore_primary_selection", primary.into()),
         ]),
         events: Box::new([]),
         global: true,

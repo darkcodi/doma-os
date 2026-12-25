@@ -43,15 +43,11 @@
         The app owned the clipboard when the last compositor went away. Unlike wl_data_device.set_selection, this needs no
         keyboard focus and no serial. If anything has been copied since this compositor started, the compositor sends
         wl_data_source.cancelled instead.
+
+        The primary selection isn't worth a request: it comes back with the keyboard, like both on any other compositor.
       </description>
       <arg name="device" type="object" interface="wl_data_device"/>
       <arg name="source" type="object" interface="wl_data_source"/>
-    </request>
-
-    <request name="restore_primary_selection">
-      <description summary="put back the primary selection">The same for the primary selection.</description>
-      <arg name="device" type="object" interface="zwp_primary_selection_device_v1"/>
-      <arg name="source" type="object" interface="zwp_primary_selection_source_v1"/>
     </request>
   </interface>
 </protocol>
