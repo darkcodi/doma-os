@@ -196,6 +196,15 @@ impl Work {
         self.asks.push(ask);
     }
 
+    /// The change with this key isn't committed yet, so it can be taken back without a trace.
+    pub fn is_uncommitted(&self, key: &str) -> bool {
+        let mut uncommitted = self
+            .state
+            .iter()
+            .flat_map(|state| &state.status.uncommitted);
+        uncommitted.any(|change| change.difference.key == key)
+    }
+
     /// Takes a change back, through the way that is there: before it is committed by its ID, later by the opposite.
     pub fn undo(&mut self, key: &str, opposite: Ask) {
         if self.doing.is_some() {

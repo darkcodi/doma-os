@@ -10,8 +10,21 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[dependencies]
+[lib]
+name = "doma_updates_app"
+path = "src/lib.rs"
 
 [[bin]]
 name = "doma-updates"
 path = "src/main.rs"
+
+[dependencies]
+doma-bus.workspace = true
+# How an app talks to the profile service, and how a change becomes a part of the running system.
+doma-software = { path = "../software" }
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+doma-profile.workspace = true

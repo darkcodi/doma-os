@@ -891,10 +891,14 @@ name = "doma-deskbar"
 version = "0.1.0"
 dependencies = [
  "doma-bus",
+ "doma-desktop",
  "doma-look",
+ "doma-platform",
  "doma-profile",
+ "doma-screens",
  "futures-util",
  "jiff",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -946,6 +950,7 @@ dependencies = [
  "doma-activation-helper",
  "doma-bus",
  "doma-profile",
+ "doma-screens",
  "doma-snapshot",
  "futures-util",
  "jiff",
@@ -999,11 +1004,17 @@ dependencies = [
 name = "doma-greeter"
 version = "0.1.0"
 dependencies = [
+ "doma-desktop",
  "doma-lock",
+ "doma-look",
+ "doma-platform",
+ "doma-toolkit",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing",
+ "zbus",
  "zeroize",
 ]
 
