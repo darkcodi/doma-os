@@ -240,18 +240,22 @@ impl Helper {
         };
         tell(look("Working out what changes"));
         let number = self.next.fetch_add(1, Ordering::Relaxed);
-        let work = WorkFolder(
-            self.places
-                .state
-                .join("work")
-                .join(format!("{id}-{number}")),
-        );
-        let (folder, name) = (work.0.clone(), claimed.to_owned());
-        let flake = apart(move || take_over(&snapshot, &name, &machine, &folder)).await?;
+        let folder = self
+            .places
+            .state
+            .join("work")
+            .join(format!("{id}-{number}"));
+        // Copying goes on to its end even if nobody waits for it any more. So it has a share in the folder: whoever is
+        // done last clears it away, and nothing is written there afterwards.
+        let folder = Arc::new(WorkFolder(folder));
+        let work = Share(Some(Arc::clone(&folder)));
+        let name = claimed.to_owned();
+        let flake = apart(move || take_over(&snapshot, &name, &machine, &folder.0)).await?;
         let plan = {
             let _only = self.evaluating.lock().await;
             self.nix.evaluate(&flake).await?
         };
+        drop(work);
         let link = self.places.state.join("prepared").join(id);
         let system = self.nix.build(&plan, Some(&link), tell).await?;
 
@@ -476,6 +480,20 @@ impl Drop for WorkFolder {
     fn drop(&mut self) {
         if let Err(error) = remove_folder(&self.0) {
             tracing::warn!("{error}");
+        }
+    }
+}
+
+/// Lets go of a folder beside everything else. Removing thousands of files takes a moment, and no other request should
+/// have to wait for that.
+struct Share(Option<Arc<WorkFolder>>);
+
+impl Drop for Share {
+    fn drop(&mut self) {
+        let folder = self.0.take();
+        // If the helper is about to end, no other thread starts any more. Then it goes away right here.
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn_blocking(move || drop(folder));
         }
     }
 }

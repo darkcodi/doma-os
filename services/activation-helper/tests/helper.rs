@@ -395,6 +395,36 @@ async fn strangers_cant_keep_the_space_from_being_freed() {
 }
 
 #[tokio::test]
+async fn a_caller_who_leaves_while_files_are_copied_leaves_nothing_behind() {
+    let mut computer = Computer::new().await;
+    // Large enough that copying it takes longer than hanging up.
+    let picture = computer.path("profile/assets/picture.jpg");
+    fs::create_dir(picture.parent().unwrap()).unwrap();
+    File::create(&picture).unwrap().set_len(64 << 20).unwrap();
+    let toml = computer.read("profile/doma.toml");
+    let wallpaper = "[appearance]\nwallpaper = { file = \"assets/picture.jpg\", fit = \"fill\" }\n";
+    computer.write("profile/doma.toml", &format!("{toml}\n{wallpaper}"));
+    let snapshot = computer.snapshot();
+
+    computer.start(1).await;
+    let other = computer.other_caller().await;
+    let mut progress = proxy(&other).await.receive_preparing().await.unwrap();
+    let calling = {
+        let other = other.clone();
+        tokio::spawn(async move { prepare(&other, &snapshot).await })
+    };
+    in_time(progress.next()).await.unwrap();
+    calling.abort();
+    drop(progress);
+    other.close().await.unwrap();
+    // It ends by itself soon, and not before everything is done.
+    assert!(computer.ended().await);
+    let left = fs::read_dir(computer.path("state/work")).unwrap().count();
+    assert_eq!(left, 0);
+    assert!(computer.calls().is_empty(), "{:?}", computer.calls());
+}
+
+#[tokio::test]
 async fn progress_goes_to_the_caller_only() {
     let computer = Computer::started().await;
     let snapshot = computer.snapshot();
