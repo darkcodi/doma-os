@@ -1,0 +1,38 @@
+[package]
+name = "doma-installer"
+description = "Checks, partition plan and installation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+age.workspace = true
+# The folder that Nix evaluates. The installer has to write the same bytes as everybody else who builds a system.
+doma-activation-helper = { path = "../../services/activation-helper" }
+doma-history.workspace = true
+doma-profile.workspace = true
+doma-secrets.workspace = true
+doma-snapshot.workspace = true
+hex.workspace = true
+rustix = { workspace = true, features = ["rand"] }
+# Only to choose the cryptography behind ureq, as in doma-snapshot.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+walkdir.workspace = true
+# How NixOS stores passwords.
+yescrypt = { version = "0.1", default-features = false, features = ["password-hash"] }
+zeroize = { version = "1.9", features = ["std"] }
+
+[dev-dependencies]
+tempfile.workspace = true
