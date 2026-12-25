@@ -177,6 +177,7 @@ mod tests {
             text: None,
             latin: Some('1'),
             repeat: false,
+            code: None,
         };
         assert_eq!(super::written(&shifted).as_deref(), Some("Shift+Super+1"));
         let of_layout = |letter: char, latin: Option<char>| {
@@ -186,6 +187,7 @@ mod tests {
                 text: None,
                 latin,
                 repeat: false,
+                code: None,
             })
         };
         assert_eq!(of_layout('щ', Some('o')).as_deref(), Some("Ctrl+O"));

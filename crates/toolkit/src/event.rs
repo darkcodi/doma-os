@@ -56,12 +56,18 @@ pub enum What {
     PickUp,
     /// Something was dropped here.
     Drop(Dropped),
+    /// Icons that can be put [anywhere](crate::Icons::free) were moved within their group: which, and how far each of
+    /// them is from the corner of the group now, in logical pixels.
+    Placed(Vec<(usize, (f32, f32))>),
     /// The close box of the window. The window closes when [`App::windows`](crate::App::windows) stops listing it.
     Close,
     /// The window has a new size in logical pixels.
     Resized { width: f32, height: f32 },
     /// The window became the one with the keyboard, or stopped being it.
     Active(bool),
+    /// The keyboard went from this field to another control or another window. Only fields that ask for it with
+    /// [`View::tells_leave`](crate::View::tells_leave) say so.
+    Leave,
     /// The text from the clipboard, asked for with [`Cx::paste`](crate::Cx::paste).
     Paste(String),
     /// A key combination was recorded, text was dropped, or whatever else a control of its own kind reports.
@@ -273,6 +279,9 @@ pub struct KeyPress {
     pub latin: Option<char>,
     /// Sent because the key is held.
     pub repeat: bool,
+    /// The place of the key on the keyboard, as Linux numbers them. For a control that passes keys on to another
+    /// computer. None if there is no real key behind it.
+    pub code: Option<u32>,
 }
 
 impl KeyPress {
@@ -294,6 +303,7 @@ impl KeyPress {
                 _ => None,
             },
             repeat: false,
+            code: None,
         }
     }
 
@@ -472,6 +482,7 @@ mod tests {
             text: None,
             latin: Some('o'),
             repeat: false,
+            code: None,
         };
         assert!(open.matches(&press));
     }

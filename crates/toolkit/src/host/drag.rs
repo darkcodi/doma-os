@@ -19,6 +19,8 @@ use crate::{
 pub(crate) struct Drag {
     /// If it comes from this program.
     pub carried: Option<Carried>,
+    /// The control it came out of, then.
+    pub from: Option<(WinId, u64)>,
     /// The forms it has.
     pub kinds: Vec<String>,
     /// The control it is over, if that would take it.
@@ -41,6 +43,7 @@ impl Host {
         self.drag = Some(Drag {
             kinds: carried.forms.iter().map(|(form, _)| form.clone()).collect(),
             carried: Some(carried),
+            from: self.wins[at].held.map(|held| (id, held.key)),
             over: None,
             accepted: None,
         });
@@ -65,6 +68,7 @@ impl Host {
             _ => {
                 self.drag = Some(Drag {
                     carried: None,
+                    from: None,
                     kinds,
                     over: None,
                     accepted: None,

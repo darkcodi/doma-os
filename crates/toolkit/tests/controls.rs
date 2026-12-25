@@ -197,6 +197,22 @@ fn a_scroll_bar_can_be_pulled_and_its_arrows_repeat() {
     assert!(app.has("gallery.item.199"));
 }
 
+/// Two fingers on a touchpad that move slowly send less than a pixel at a time.
+#[test]
+fn slow_fingers_scroll_too() {
+    let mut app = gallery();
+    let top = |app: &Harness<Gallery>| app.node("gallery.item.2").bounds.y;
+    let before = top(&app);
+    for _ in 0..10 {
+        app.scroll("gallery.list", 0.3);
+    }
+    assert_eq!(top(&app), before - 3.0);
+    for _ in 0..5 {
+        app.scroll("gallery.list", -0.4);
+    }
+    assert_eq!(top(&app), before - 1.0);
+}
+
 #[test]
 fn a_menu_bar_works_with_the_pointer() {
     let mut app = gallery();

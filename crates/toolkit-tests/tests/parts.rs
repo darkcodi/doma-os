@@ -37,6 +37,18 @@ fn a_bar_sits_at_its_corner_and_is_as_high_as_its_content() {
 }
 
 #[test]
+fn a_bar_moves_even_if_it_looks_the_same() {
+    let stage = Stage::new("1000x700");
+    let bar = stage.start_part("two", "bar");
+    // Below the first one, which begins at 4, is the second one at 240.
+    let lowest = |stage: &Stage| stage.lit().map_or(0, |(.., bottom)| bottom);
+    stage.wait_for("both show", || lowest(&stage) > 240);
+    let before = lowest(&stage);
+    click(&stage, &bar, "part.more");
+    stage.wait_for("the second one has moved", || lowest(&stage) == before + 20);
+}
+
+#[test]
 fn a_menu_opens_from_a_bar_and_stays_on_the_display() {
     let stage = Stage::new("1000x700");
     let bar = stage.start_part("bar", "bar");
@@ -51,6 +63,52 @@ fn a_menu_opens_from_a_bar_and_stays_on_the_display() {
     assert_eq!(after, right);
     // Two buttons and five rows of 20.
     assert!(bottom - top > 140 && bottom - top < 170);
+}
+
+/// As when the tray finds another network while its list is open.
+#[test]
+fn a_popup_that_grows_stays_on_the_display() {
+    let stage = Stage::new("1000x700");
+    let bar = stage.start_part("low", "bar");
+    let alone = stage.lit().expect("the bar shows");
+    let place = (alone.0 + 10, (alone.1 + alone.3) / 2);
+    stage.click_at(f64::from(place.0), f64::from(place.1));
+    bar.sync();
+    stage.wait_for("the popup shows above", || {
+        stage.lit().is_some_and(|(_, top, ..)| top < alone.1 - 40)
+    });
+    let before = stage.lit().expect("both show");
+    assert_eq!(before.3, alone.3);
+    for more in 1..=3 {
+        // Its first line is the button.
+        let top = stage.lit().expect("both show").1;
+        stage.click_at(f64::from(place.0), f64::from(top + 10));
+        bar.sync();
+        stage.wait_for("it is larger", || {
+            stage.lit().map(|(_, top, ..)| top) == Some(before.1 - 20 * more)
+        });
+        assert_eq!(stage.lit().map(|lit| lit.3), Some(alone.3));
+    }
+    assert!(bar.repaint("popup").largest_difference <= 2);
+}
+
+/// A preview hands on every key as it is, and has to know when one is let go.
+#[test]
+fn a_control_with_all_keys_hears_when_they_are_let_go() {
+    let stage = Stage::new("1000x700");
+    let bar = stage.start_part("keys", "keys");
+    let typed = |expected: &str| {
+        stage.wait_for("the keys have arrived", || {
+            bar.sync();
+            bar.node("part.typed").name.trim() == expected
+        });
+    };
+    // A key that no layout has a letter for on a US keyboard: the one beside the left Shift.
+    stage.press(&[86]);
+    typed("+86 -86");
+    // The way out needs both, and nothing else.
+    stage.press(&[29, 56]);
+    typed("+86 -86 +29 +56 out -56 -29");
 }
 
 #[test]

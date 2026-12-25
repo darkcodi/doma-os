@@ -332,7 +332,17 @@ impl Host {
             return;
         };
         let scale = f64::from(self.wins[win].scale);
-        let (dx, dy) = ((dx * scale).round() as i32, (dy * scale).round() as i32);
+        // Slow fingers send many parts of a pixel. None of them is lost.
+        let whole = |far: f64, rest: &mut f64| {
+            let all = far * scale + *rest;
+            *rest = all - all.round();
+            all.round() as i32
+        };
+        let rest = &mut self.wins[win].scroll_rest;
+        let (dx, dy) = (whole(dx, &mut rest.0), whole(dy, &mut rest.1));
+        if (dx, dy) == (0, 0) {
+            return;
+        }
         let chain = self.chain_at(win, at);
         if self
             .dispatch(win, &chain, |at| Input::Wheel { dx, dy, at }, at)
@@ -551,6 +561,10 @@ impl Host {
             text_style: own.text_style,
             scrolled: own.scroll,
             menu_of,
+            own_drag: self
+                .drag
+                .as_ref()
+                .is_some_and(|drag| drag.from == Some((window.id, own.key))),
             asks: Vec::new(),
         };
         let result = work(&mut cx);

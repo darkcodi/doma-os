@@ -24,7 +24,7 @@ use wayland_client::{
 use super::Shell;
 use crate::{
     app::Keyboard,
-    control::Cursor,
+    control::{Cursor, Input},
     event::{Key, KeyPress, Mods, MouseButton},
     host::WinId,
 };
@@ -288,8 +288,14 @@ impl KeyboardHandler for Shell {
         _: &QueueHandle<Self>,
         _: &WlKeyboard,
         _: u32,
-        _: KeyEvent,
+        event: KeyEvent,
     ) {
+        if let Some(id) = self.keyboard_on
+            && self.shown(id).is_some_and(|at| self.shown[at].all_keys)
+        {
+            self.host.catch_up(id);
+            self.host.tell_focused(id, &Input::KeyUp(event.raw_code));
+        }
     }
 
     fn update_modifiers(
@@ -373,6 +379,15 @@ impl Shell {
 
 pub(super) fn translate(event: &KeyEvent, mods: Mods, repeat: bool) -> KeyPress {
     let symbol = event.keysym;
+    let mut mods = mods;
+    // Wayland tells what is held only after the key that changes it.
+    match symbol {
+        Keysym::Shift_L | Keysym::Shift_R => mods.shift = true,
+        Keysym::Control_L | Keysym::Control_R => mods.ctrl = true,
+        Keysym::Alt_L | Keysym::Alt_R | Keysym::Meta_L | Keysym::Meta_R => mods.alt = true,
+        Keysym::Super_L | Keysym::Super_R => mods.logo = true,
+        _ => {}
+    }
     let key = match symbol {
         Keysym::Return | Keysym::KP_Enter => Key::Return,
         Keysym::Escape => Key::Escape,
@@ -429,6 +444,7 @@ pub(super) fn translate(event: &KeyEvent, mods: Mods, repeat: bool) -> KeyPress 
         text,
         latin: us_layout(event.raw_code),
         repeat,
+        code: Some(event.raw_code),
     }
 }
 
@@ -564,6 +580,15 @@ mod tests {
         let command = translate(&event(Keysym::o, 24, Some("\u{f}")), Mods::CTRL, false);
         assert_eq!(command.text, None);
         assert_eq!(command.latin, Some('o'));
+    }
+
+    #[test]
+    fn a_modifier_counts_itself() {
+        let alt = translate(&event(Keysym::Alt_L, 56, None), Mods::CTRL, false);
+        assert_eq!((alt.key, alt.code), (Key::Modifier, Some(56)));
+        assert!(alt.mods.ctrl && alt.mods.alt && !alt.mods.shift && !alt.mods.logo);
+        let logo = translate(&event(Keysym::Super_L, 125, None), Mods::NONE, false);
+        assert!(logo.mods.logo);
     }
 
     #[test]

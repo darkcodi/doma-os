@@ -117,6 +117,12 @@ pub trait Control: Debug + Same + 'static {
         None
     }
 
+    /// The same from the left: `(left, width)`. For lists whose content is wider than they are.
+    fn place_across(&self, item: usize) -> Option<(i32, i32)> {
+        let _ = item;
+        None
+    }
+
     /// The menu this control opens, so that its shortcuts work while it is closed. For menu bars and drop-downs.
     fn menu(&self) -> Option<&Menu> {
         None
@@ -263,6 +269,9 @@ pub enum Input {
         at: Point,
     },
     Key(KeyPress),
+    /// The key with this [`KeyPress::code`] was let go. Only a control that asked for [all keys](InputCx::all_keys) hears
+    /// that. Keys that are still held when it gets [`Input::Blur`] are let go somewhere else.
+    KeyUp(u32),
     /// `Return` or `Esc`, after no button of the window wanted it. A field tells the app then.
     Unused(KeyPress),
     /// It has the keyboard now.
@@ -398,6 +407,8 @@ pub struct InputCx<'a> {
     pub(crate) scrolled: Option<Scrolled>,
     /// The control whose menu is open.
     pub(crate) menu_of: Option<&'a str>,
+    /// What is dragged came out of this control.
+    pub(crate) own_drag: bool,
     pub(crate) asks: Vec<Ask>,
 }
 
@@ -555,6 +566,11 @@ impl InputCx<'_> {
     /// Sends [`Input::Wake`] once, after this time. Asking again replaces the earlier wish.
     pub fn wake_after(&mut self, time: Duration) {
         self.asks.push(Ask::Wake(time));
+    }
+
+    /// Whether what is dragged at the moment came out of this control.
+    pub fn is_own_drag(&self) -> bool {
+        self.own_drag
     }
 
     /// Would take what is dragged over it, in this form.

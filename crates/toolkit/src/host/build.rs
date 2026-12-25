@@ -129,6 +129,7 @@ impl Host {
                     now: self.clock.time(),
                     scrolled,
                     told: RefCell::default(),
+                    made: (win.id, self.counts.views),
                 };
                 let view = self.app.view(&win.spec.key, &cx);
                 (view, cx.told.into_inner())
@@ -275,19 +276,19 @@ impl Host {
             let control = win.elements[element].view.control.clone();
             let place = control.and_then(|control| {
                 let (element, scale) = (&win.elements[element], win.scale);
-                control.place_of(
-                    row,
-                    &mut MeasureCx {
-                        look: &self.look,
-                        texts: &mut self.texts,
-                        art: &mut self.art,
-                        scale,
-                        text_style: element.text_style,
-                    },
-                )
+                let mut cx = MeasureCx {
+                    look: &self.look,
+                    texts: &mut self.texts,
+                    art: &mut self.art,
+                    scale,
+                    text_style: element.text_style,
+                };
+                let (top, height) = control.place_of(row, &mut cx)?;
+                let (left, width) = control.place_across(row).unwrap_or((0, 1));
+                Some(Rect::new(left, top, width, height))
             });
-            if let Some((top, height)) = place
-                && self.scroll_until(at, element, Rect::new(0, top, 1, height))
+            if let Some(place) = place
+                && self.scroll_until(at, element, place)
             {
                 self.lay_out(at);
                 if !self.view_knows_enough(at) {

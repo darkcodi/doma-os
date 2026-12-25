@@ -44,6 +44,8 @@ pub struct Harness<A: App> {
     all_keys: bool,
     quit: bool,
     active: Option<WinId>,
+    /// What comes from another program, in its forms.
+    dragged_in: Vec<(String, Vec<u8>)>,
 }
 
 /// Rings when a message from slow work has arrived.
@@ -139,6 +141,7 @@ impl<A: App> Harness<A> {
             all_keys: false,
             quit: false,
             active: None,
+            dragged_in: Vec::new(),
         };
         harness.settle();
         harness
@@ -534,6 +537,16 @@ impl<A: App> Harness<A> {
     }
 
     pub fn release_button(&mut self, button: MouseButton) {
+        let dragged_in = std::mem::take(&mut self.dragged_in);
+        if !dragged_in.is_empty() {
+            if let Some(landing) = self.host.drag_dropped()
+                && let Some((_, data)) = dragged_in.iter().find(|(form, _)| *form == landing.kind)
+            {
+                self.host.land(&landing, data);
+            }
+            self.settle();
+            return;
+        }
         if let Some(id) = self.pointed() {
             self.host.pointer_released(id, button);
             self.settle();
@@ -583,6 +596,16 @@ impl<A: App> Harness<A> {
             height: size.height as u32,
             pixels: pixels.as_chunks::<4>().0.to_vec(),
         })
+    }
+
+    /// Drags something in from another program, that has these forms. Go on with [`Harness::hover`] and
+    /// [`Harness::release_button`].
+    pub fn drag_in(&mut self, forms: &[(&str, &[u8])]) {
+        let own = |(form, data): &(&str, &[u8])| (form.to_string(), data.to_vec());
+        self.dragged_in = forms.iter().map(own).collect();
+        let kinds = forms.iter().map(|(form, _)| form.to_string()).collect();
+        self.host.drag_enters(kinds);
+        self.settle();
     }
 
     /// Takes hold of a control and begins to drag it. Go on with [`Harness::hover`] over another one, and let go with
@@ -644,6 +667,7 @@ impl<A: App> Harness<A> {
                 text: (!letter.is_control()).then(|| letter.to_string()),
                 latin: letter.is_ascii().then_some(lower),
                 repeat: false,
+                code: None,
             });
         }
     }

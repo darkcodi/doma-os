@@ -480,6 +480,8 @@ pub struct ViewCx<'a> {
     pub(crate) scrolled: HashMap<String, (i32, Size)>,
     /// What the view was told, so that it is asked again when that isn't enough any more.
     pub(crate) told: RefCell<Vec<Told>>,
+    /// The window, and a number that is higher for each view.
+    pub(crate) made: (crate::host::WinId, u64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -641,7 +643,7 @@ impl<M> Mailbox<M> {
 }
 
 /// Counts work as running until it is dropped, also when the work panics.
-struct Running<M>(Arc<Mailbox<M>>);
+pub(crate) struct Running<M>(Arc<Mailbox<M>>);
 
 impl<M> Running<M> {
     fn new(mailbox: &Arc<Mailbox<M>>) -> Running<M> {
@@ -754,6 +756,12 @@ impl<M: Send + 'static> Cx<'_, M> {
         F: Future<Output = ()> + Send + 'static,
     {
         runtime().spawn(listen(self.sender()));
+    }
+
+    /// Makes something that counts as running work for as long as it is kept.
+    pub(crate) fn work_counter(&self) -> impl Fn() -> Running<M> + Send + Sync + 'static {
+        let mailbox = self.mailbox.clone();
+        move || Running::new(&mailbox)
     }
 
     /// For threads and callbacks of your own.

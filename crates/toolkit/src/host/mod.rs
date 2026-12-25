@@ -5,12 +5,12 @@ mod build;
 mod drag;
 mod input;
 mod menus;
+mod records;
 mod tips;
 mod tree;
 mod windows;
 
 use std::{
-    collections::HashMap,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -18,6 +18,8 @@ use std::{
 use doma_desktop::{ToCompositor, WindowAction};
 use doma_look::LookPlace;
 use serde_json::{Value, json};
+
+use records::Records;
 
 use crate::{
     app::{App, AppInfo, Cx, Extent, Keyboard, Kind, MenuItem, Start, Told, Waker, WindowSpec},
@@ -146,6 +148,8 @@ pub(crate) struct Win {
     pub hover: Vec<u64>,
     pub held: Option<Held>,
     pub last_press: Option<Press>,
+    /// How far two fingers went that was less than a pixel.
+    pub scroll_rest: (f64, f64),
     pub focus: Option<u64>,
     /// The ID that should get the keyboard once it exists.
     pub wants_focus: Option<String>,
@@ -274,7 +278,7 @@ pub(crate) struct Host {
     keyboard: Keyboard,
     others: windows::Others,
     /// What is known of windows that are closed now.
-    records: HashMap<String, Value>,
+    records: Records,
     last_saved: Value,
     pub counts: Counts,
     /// Somebody wants to read the trees.
@@ -313,13 +317,7 @@ impl Host {
             args,
         };
         let (app, wanted) = Runner::start(make, start, clock.time());
-        let records = saved
-            .get("windows")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|window| Some((window.get("key")?.as_str()?.to_string(), window.clone())))
-            .collect();
+        let records = Records::read(&saved);
         let mut host = Host {
             info,
             app: Box::new(app),
@@ -508,7 +506,8 @@ impl Host {
                         self.wins[at].wish_shown = false;
                         self.wins[at].mark = self.wins[at].mark.max(Mark::Paint);
                     } else {
-                        self.record_focus(&window, id);
+                        // It gets the keyboard when it opens.
+                        self.records.focus(&window, id);
                     }
                 }
                 Wanted::Reveal { window, list, row } => {
@@ -568,17 +567,6 @@ impl Host {
             self.quitting = true;
             self.requests.push(Request::Save);
             self.requests.push(Request::Quit);
-        }
-    }
-
-    /// A window that isn't open yet should have the keyboard there when it opens.
-    fn record_focus(&mut self, window: &str, id: String) {
-        let record = self
-            .records
-            .entry(window.to_string())
-            .or_insert_with(|| json!({ "key": window }));
-        if let Some(record) = record.as_object_mut() {
-            record.insert("focus".into(), Value::String(id));
         }
     }
 
@@ -646,7 +634,7 @@ impl Host {
     }
 
     fn open(&mut self, spec: WindowSpec) -> WinId {
-        let record = self.records.remove(&spec.key).unwrap_or_default();
+        let record = self.records.take(&spec.key).unwrap_or_default();
         let controls = record.get("controls").cloned().unwrap_or_default();
         let mut win = self.new_win(spec, Content::App, Memory::restored(&controls));
         win.wants_focus = record
@@ -725,6 +713,7 @@ impl Host {
             hover: Vec::new(),
             held: None,
             last_press: None,
+            scroll_rest: (0.0, 0.0),
             focus: None,
             wants_focus: None,
             wish_shown: false,
@@ -745,7 +734,7 @@ impl Host {
         let Some(at) = self.at(id) else { return };
         let win = self.wins.remove(at);
         if matches!(win.content, Content::App) {
-            self.records.insert(win.spec.key.clone(), record_of(&win));
+            self.records.put(win.spec.key.clone(), record_of(&win));
         }
         self.alarms.retain(
             |(_, alarm)| !matches!(alarm, Alarm::Control(win, _) | Alarm::Bar(win) if *win == id),
@@ -755,22 +744,12 @@ impl Host {
 
     /// Everything worth keeping, as it goes into the app's file.
     pub fn saved(&mut self) -> Value {
-        const CLOSED_WINDOWS: usize = 500;
-        let open: Vec<Value> = self
+        let open = self
             .wins
             .iter()
             .filter(|win| matches!(win.content, Content::App))
-            .map(record_of)
-            .collect();
-        let mut closed: Vec<(&String, &Value)> = self.records.iter().collect();
-        closed.sort_by(|a, b| a.0.cmp(b.0));
-        let mut windows = open;
-        windows.extend(
-            closed
-                .into_iter()
-                .take(CLOSED_WINDOWS)
-                .map(|(_, record)| record.clone()),
-        );
+            .map(record_of);
+        let windows: Vec<Value> = open.chain(self.records.newest_first().cloned()).collect();
         json!({
             "saved-by": env!("CARGO_PKG_VERSION"),
             "windows": windows,
