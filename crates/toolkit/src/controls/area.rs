@@ -1,9 +1,12 @@
 //! A box that reacts, whatever is in it: a wallpaper to choose, a display to drag, a part of the Deskbar.
 
 use crate::{
+    collections::Dropped,
     control::{Control, Cursor, Input, InputCx},
+    draw::DrawCx,
     event::{Key, KeyPress, MouseButton, Phase, What},
     geometry::Point,
+    look::Part,
     view::View,
 };
 
@@ -16,6 +19,8 @@ pub struct Area {
     pub scroll: bool,
     pub hover: bool,
     pub link: bool,
+    /// The forms in which something can be dropped here.
+    pub accepts: Vec<String>,
 }
 
 impl View {
@@ -50,6 +55,12 @@ impl View {
         self.area(|area| area.hover = true)
     }
 
+    /// Something can be dropped here, if it has one of these forms, the best first. Tells the app
+    /// [`What::Drop`]. See [`FILES`](crate::FILES).
+    pub fn accepts(self, forms: &[&str]) -> View {
+        self.area(|area| area.accepts = forms.iter().map(|form| form.to_string()).collect())
+    }
+
     fn area(mut self, change: impl FnOnce(&mut Area)) -> View {
         let own = self
             .control
@@ -76,6 +87,10 @@ struct Pull {
     moved: bool,
     over: bool,
 }
+
+/// Whether something is dragged over it that it would take.
+#[derive(Default)]
+struct Landing(bool);
 
 /// A press becomes a drag after this many logical pixels, as for windows.
 fn far_enough(cx: &InputCx) -> i32 {
@@ -144,6 +159,39 @@ impl Area {
         }
     }
 
+    /// Something is dragged over it, or let go there. `None` if it is about something else.
+    fn dropped(&self, input: &Input, cx: &mut InputCx) -> Option<bool> {
+        match input {
+            Input::DragOver { kinds, .. } => {
+                let kind = self.accepts.iter().find(|kind| kinds.contains(kind));
+                cx.state::<Landing>().0 = kind.is_some();
+                if let Some(kind) = kind {
+                    cx.accept(kind.as_str());
+                }
+                Some(kind.is_some())
+            }
+            Input::DragLeave => {
+                cx.state::<Landing>().0 = false;
+                Some(true)
+            }
+            Input::Drop { at, kind, data } => {
+                cx.state::<Landing>().0 = false;
+                let scale = cx.scale();
+                let copy = cx.mods().ctrl;
+                cx.tell(What::Drop(Dropped {
+                    kind: kind.clone(),
+                    data: data.clone(),
+                    row: None,
+                    group: None,
+                    at: (at.x as f32 / scale, at.y as f32 / scale),
+                    copy,
+                }));
+                Some(true)
+            }
+            _ => None,
+        }
+    }
+
     fn give_up(&self, cx: &mut InputCx) -> bool {
         let pull = std::mem::take(cx.state::<Pull>());
         if pull.moved {
@@ -179,6 +227,11 @@ impl Control for Area {
             });
             return true;
         }
+        if !self.accepts.is_empty()
+            && let Some(taken) = self.dropped(input, cx)
+        {
+            return taken;
+        }
         let dragged = self.drag && self.drag(input, cx);
         if !self.click {
             return dragged;
@@ -211,6 +264,13 @@ impl Control for Area {
                 true
             }
             _ => dragged,
+        }
+    }
+
+    fn draw_over(&self, cx: &mut DrawCx) {
+        if !self.accepts.is_empty() && cx.state::<Landing>().0 {
+            let place = cx.rect();
+            cx.focus_ring(Part::Row, place);
         }
     }
 

@@ -70,9 +70,12 @@ impl Art {
         known.picture.clone()
     }
 
+    /// Call it after each picture. A thumbnail is used again when something else in its window changes, so it stays for
+    /// a while.
     pub fn next_round(&mut self) {
-        let round = self.round;
-        self.scaled.retain(|_, scaled| scaled.used + 1 >= round);
+        const ROUNDS: u32 = 120;
+        let since = self.round.saturating_sub(ROUNDS);
+        self.scaled.retain(|_, scaled| scaled.used >= since);
         self.round += 1;
     }
 }

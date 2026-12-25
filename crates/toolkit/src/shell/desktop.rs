@@ -4,11 +4,16 @@ use std::collections::HashSet;
 
 use calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic};
 use doma_desktop::{
-    Client, ClientEvent, Commands, Counts, Refusal, Repaint, ToCompositor, ToProgram, code,
+    Client, ClientEvent, Commands, Counts, Refusal, Repaint, ToCompositor, ToProgram, WindowAction,
+    code,
 };
+use doma_screens::protocol::Node;
 
-use super::Shell;
-use crate::host::Mark;
+use super::{Shell, surfaces::Role};
+use crate::{
+    app::Kind,
+    host::{Mark, WinId},
+};
 
 pub(super) struct Desktop {
     pub client: Client,
@@ -96,7 +101,7 @@ impl Shell {
                 ClientEvent::Gone => {
                     // The session manager starts the app again once there is another compositor.
                     let _ = self.save_now();
-                    self.exit.get_or_insert(std::process::ExitCode::SUCCESS);
+                    self.exit.get_or_insert(0);
                 }
             }
         }
@@ -185,6 +190,28 @@ impl Shell {
         }
     }
 
+    /// Zooms, hides, raises or stacks a window of this app.
+    pub(super) fn act_on(&mut self, id: WinId, action: WindowAction) {
+        let Some(win) = self.host.win(id) else { return };
+        if let Some(desktop) = &mut self.desktop {
+            desktop.client.send(&ToCompositor::OwnWindow {
+                window: win.spec.key.clone(),
+                action,
+            });
+            return;
+        }
+        // On another desktop, for development. It knows nothing of stacks.
+        let Some(at) = self.shown(id) else { return };
+        let Role::Window(window) = &self.shown[at].role else {
+            return;
+        };
+        match action {
+            WindowAction::Zoom => window.set_maximized(),
+            WindowAction::Hide => window.set_minimized(),
+            _ => tracing::debug!("only Doma's desktop does this to a window: {action:?}"),
+        }
+    }
+
     fn answer(&mut self, request: u64, answer: Result<impl serde::Serialize, Refusal>) {
         if let Some(desktop) = &mut self.desktop {
             desktop.client.answer(request, answer);
@@ -245,7 +272,14 @@ impl Shell {
                     continue;
                 };
                 let window = win.spec.key.clone();
-                if let (Some(root), Some(desktop)) = (self.host.tree(id), &mut self.desktop) {
+                // The compositor knows where the content of a window begins. For a bar, it only knows the surface, and that
+                // begins with the room for the shadow.
+                let [above, _, _, beside] = match win.spec.kind {
+                    Kind::Bar(_) => win.around,
+                    _ => [0; 4],
+                };
+                if let (Some(mut root), Some(desktop)) = (self.host.tree(id), &mut self.desktop) {
+                    move_by(&mut root.children, beside.into(), above.into());
                     desktop.client.send(&ToCompositor::Tree { window, root });
                 }
             }
@@ -264,13 +298,23 @@ impl Shell {
         }
     }
 
-    /// Whether everything that is known has been handled and shown, as far as somebody can see it.
+    /// Whether everything that is known has been handled and shown, as far as somebody can see it. A menu that was just
+    /// opened isn't there before the compositor has said how large it may be.
     fn is_settled(&self) -> bool {
         self.host.is_settled_but(|win| {
             self.shown(win.id).is_none_or(|at| {
                 let shown = &self.shown[at];
-                shown.hidden || !shown.configured
-            }) || win.mark == Mark::Nothing && win.damage.is_empty()
+                let is_shown = win.mark == Mark::Nothing && win.damage.is_empty();
+                shown.hidden || shown.configured && is_shown
+            })
         })
+    }
+}
+
+fn move_by(nodes: &mut [Node], x: f64, y: f64) {
+    for node in nodes {
+        node.bounds.x += x;
+        node.bounds.y += y;
+        move_by(&mut node.children, x, y);
     }
 }

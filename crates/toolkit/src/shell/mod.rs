@@ -6,14 +6,20 @@
 mod buffers;
 mod clipboard;
 mod desktop;
+mod drag;
 mod handlers;
 mod input;
+mod once;
 mod surfaces;
+mod writing;
 
 use std::{
     path::PathBuf,
     process::ExitCode,
-    sync::Arc,
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -55,6 +61,7 @@ use crate::{
     paint::Painter,
 };
 
+pub use once::run_once;
 use surfaces::Shown;
 
 /// Why an app can't start or go on.
@@ -99,8 +106,20 @@ impl Problem {
 /// }
 /// ```
 pub fn run<A: App>(info: AppInfo, make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A) -> ExitCode {
+    run_with(info, make, |_| Ok(()))
+}
+
+/// With something else that the loop listens to.
+fn run_with<A: App>(
+    info: AppInfo,
+    make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A,
+    listen: impl FnOnce(&LoopHandle<'static, Shell>) -> Result<(), String>,
+) -> ExitCode {
     match start(info, make) {
         Ok((mut events, mut shell)) => {
+            if let Err(error) = listen(&shell.events) {
+                tracing::warn!("Nobody can ask this app to open something: {error}");
+            }
             shell.settle();
             if shell.exit.is_none() {
                 let run = events.run(None, &mut shell, Shell::settle);
@@ -152,6 +171,8 @@ pub(crate) struct Shell {
     /// Whether a person caused what is being handled right now.
     by_person: bool,
     clipboard: clipboard::Clipboard,
+    dragging: drag::Dragging,
+    method: writing::Method,
     desktop: Option<desktop::Desktop>,
     alarm: Option<(Instant, RegistrationToken)>,
     /// Lets the first window come to the front, from whoever started this program.
@@ -159,7 +180,8 @@ pub(crate) struct Shell {
     state_file: Option<PathBuf>,
     /// Ends the loop.
     stop: LoopSignal,
-    exit: Option<ExitCode>,
+    /// What the program ends with, once it is over.
+    exit: Option<u8>,
 }
 
 fn start<A: App>(
@@ -187,7 +209,7 @@ fn start<A: App>(
         info,
         place.clone(),
         Painter::new(),
-        Clock::Real,
+        Clock::of(|name| std::env::var(name).ok()),
         Vec::new(),
         saved,
         std::env::args().skip(1).collect(),
@@ -220,6 +242,8 @@ fn start<A: App>(
         serial: None,
         by_person: false,
         clipboard: clipboard::Clipboard::default(),
+        dragging: drag::Dragging::default(),
+        method: writing::Method::bind(&globals, &qh),
         desktop: None,
         alarm: None,
         start_token: std::env::var("XDG_ACTIVATION_TOKEN")
@@ -239,7 +263,7 @@ fn start<A: App>(
             handle
                 .insert_source(signals, |_, _, shell: &mut Shell| {
                     let _ = shell.save_now();
-                    shell.exit = Some(ExitCode::SUCCESS);
+                    shell.exit.get_or_insert(0);
                 })
                 .map_err(|error| failed(&error))?;
         }
@@ -339,6 +363,7 @@ impl Shell {
             Request::Paste => self.paste(),
             Request::Token(asked) => self.ask_token(asked),
             Request::AllKeys(id, all) => self.all_keys(id, all),
+            Request::Window(id, action) => self.act_on(id, action),
             Request::Desktop(line) => {
                 if let Some(desktop) = &mut self.desktop {
                     desktop.client.send(&line);
@@ -347,10 +372,12 @@ impl Shell {
             Request::Save => self.save_later(),
             Request::Quit => {
                 let _ = self.save_now();
-                self.exit.get_or_insert(ExitCode::SUCCESS);
+                self.exit.get_or_insert(0);
             }
-            // Input methods and dragging between windows belong to the text fields and collections.
-            Request::TextArea(..) | Request::Accept(..) => {}
+            Request::TextArea(id, area) => self.write_in(id, area),
+            Request::Drag(id) => self.drag(id),
+            Request::DragOver => self.stop_dragging(),
+            Request::Accept(_, form) => self.answer_drag(form),
         }
     }
 
@@ -382,8 +409,9 @@ impl Shell {
             return;
         };
         if let Some(state) = self.host.to_save() {
+            let turn = SAVES.next();
             std::thread::spawn(move || {
-                if let Err(error) = write_state(&file, &state) {
+                if let Err(error) = SAVES.write(turn, &file, &state) {
                     tracing::warn!("{} can't be written: {error}", file.display());
                 }
             });
@@ -396,9 +424,11 @@ impl Shell {
             return Ok(());
         };
         let state = self.host.saved();
-        write_state(file, &state).inspect_err(|error| {
-            tracing::warn!("{} can't be written: {error}", file.display());
-        })
+        SAVES
+            .write(SAVES.next(), file, &state)
+            .inspect_err(|error| {
+                tracing::warn!("{} can't be written: {error}", file.display());
+            })
     }
 
     fn end(mut self) -> ExitCode {
@@ -417,12 +447,12 @@ impl Shell {
             // Whoever ends without unlocking leaves the session covered. Destroying the lock would be a mistake that
             // the compositor answers by cutting the connection, so just go.
             let _ = self.conn.flush();
-            std::process::exit(if self.exit.is_some() { 0 } else { 1 });
+            std::process::exit(self.exit.unwrap_or(1).into());
         }
         self.shown.clear();
         // Or the last requests may be lost.
         let _ = self.conn.roundtrip();
-        self.exit.unwrap_or(ExitCode::SUCCESS)
+        self.exit.unwrap_or(0).into()
     }
 }
 
@@ -456,6 +486,33 @@ fn read_state(file: &std::path::Path) -> Value {
         let _ = std::fs::rename(file, &aside);
         Value::Null
     })
+}
+
+/// Keeps a slow thread from putting an old state over a new one.
+struct Saves {
+    given: AtomicU64,
+    /// The newest one on the disk.
+    written: Mutex<u64>,
+}
+
+static SAVES: Saves = Saves {
+    given: AtomicU64::new(0),
+    written: Mutex::new(0),
+};
+
+impl Saves {
+    fn next(&self) -> u64 {
+        self.given.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn write(&self, turn: u64, file: &std::path::Path, state: &Value) -> std::io::Result<()> {
+        let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        if turn > *written {
+            write_state(file, state)?;
+            *written = turn;
+        }
+        Ok(())
+    }
 }
 
 /// All of it or nothing, also when the power fails.
@@ -498,6 +555,20 @@ mod tests {
             std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
             1
         );
+    }
+
+    #[test]
+    fn an_old_state_never_replaces_a_new_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("files.json");
+        let saves = Saves {
+            given: AtomicU64::new(0),
+            written: Mutex::new(0),
+        };
+        let (old, new) = (saves.next(), saves.next());
+        saves.write(new, &file, &json!("new")).unwrap();
+        saves.write(old, &file, &json!("old")).unwrap();
+        assert_eq!(read_state(&file), json!("new"));
     }
 
     #[test]

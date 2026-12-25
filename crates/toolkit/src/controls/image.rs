@@ -163,23 +163,30 @@ impl Control for Image {
         if place.is_empty() || own.0 < 1.0 || own.1 < 1.0 {
             return;
         }
-        let (across, down) = (place.width as f32 / own.0, place.height as f32 / own.1);
-        let by = match self.fit {
-            Fit::Whole => across.min(down),
-            Fit::Fill => across.max(down),
-            Fit::Stretch => {
-                cx.picture(self.picture.clone(), place);
-                return;
+        let rect = match self.fit {
+            Fit::Whole => whole_in(&self.picture, place),
+            Fit::Fill => {
+                let by = (place.width as f32 / own.0).max(place.height as f32 / own.1);
+                place.centered(Size::new(
+                    (own.0 * by).round() as i32,
+                    (own.1 * by).round() as i32,
+                ))
             }
+            Fit::Stretch => place,
         };
-        let size = Size::new(
-            (own.0 * by).round().max(1.0) as i32,
-            (own.1 * by).round().max(1.0) as i32,
-        );
-        let rect: Rect = place.centered(size);
         cx.clip(place);
         cx.picture(self.picture.clone(), rect);
     }
+}
+
+/// The place of a picture that shows as a whole, in the middle of another place.
+pub(crate) fn whole_in(picture: &Picture, place: Rect) -> Rect {
+    let own = (picture.width.max(1) as f32, picture.height.max(1) as f32);
+    let by = (place.width as f32 / own.0).min(place.height as f32 / own.1);
+    place.centered(Size::new(
+        (own.0 * by).round().max(1.0) as i32,
+        (own.1 * by).round().max(1.0) as i32,
+    ))
 }
 
 /// One color as a picture, for tests and examples.

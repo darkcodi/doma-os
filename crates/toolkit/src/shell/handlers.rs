@@ -361,11 +361,13 @@ impl DataSourceHandler for Shell {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &WlDataSource,
-        _: String,
+        source: &WlDataSource,
+        form: String,
         pipe: WritePipe,
     ) {
-        self.give(pipe);
+        if let Some(pipe) = self.give_dragged(source, &form, pipe) {
+            self.give(pipe);
+        }
     }
 
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
@@ -374,11 +376,14 @@ impl DataSourceHandler for Shell {
         if own.is_some_and(|(own, _)| own.inner() == source) {
             self.clipboard.own = None;
         }
+        self.drag_is_over(source);
     }
 
     fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
 
-    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        self.drag_is_over(source);
+    }
 
     fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
 }
@@ -389,20 +394,27 @@ impl DataDeviceHandler for Shell {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &WlDataDevice,
-        _: f64,
-        _: f64,
-        _: &WlSurface,
+        x: f64,
+        y: f64,
+        surface: &WlSurface,
     ) {
+        self.drag_enters(surface, x, y);
     }
 
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
+        self.drag_leaves();
+    }
 
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, x: f64, y: f64) {
+        self.drag_moves(x, y);
+    }
 
     // Read only when somebody pastes, not whenever something is copied.
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 
-    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
+        self.drag_drops();
+    }
 }
 
 impl DataOfferHandler for Shell {

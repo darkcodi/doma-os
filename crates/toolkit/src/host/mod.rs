@@ -2,9 +2,12 @@
 //! pictures. The harness does the same in memory.
 
 mod build;
+mod drag;
 mod input;
 mod menus;
+mod tips;
 mod tree;
+mod windows;
 
 use std::{
     collections::HashMap,
@@ -12,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use doma_desktop::{ToCompositor, ToProgram};
+use doma_desktop::{ToCompositor, WindowAction};
 use doma_look::LookPlace;
 use serde_json::{Value, json};
 
@@ -48,11 +51,18 @@ pub(crate) enum Request {
     /// Answer with [`Host::pasted`].
     Paste,
     TextArea(WinId, Option<TextArea>),
+    /// The control that something is dragged over would take it in this form, or wouldn't.
     Accept(WinId, Option<String>),
+    /// Something is dragged out of this window. See [`Host::drag`].
+    Drag(WinId),
+    /// The person thought better of it.
+    DragOver,
     /// Answer with [`Host::token`].
     Token(u64),
     /// This window wants every key, also those of the desktop, or doesn't want them any more.
     AllKeys(WinId, bool),
+    /// Do this to a window on the desktop.
+    Window(WinId, WindowAction),
     Desktop(Box<ToCompositor>),
     /// Write [`Host::saved`] to the disk.
     Save,
@@ -95,6 +105,8 @@ pub(crate) enum Content {
     App,
     /// An open menu. What it shows is in [`Host::menus`].
     Menu,
+    /// The words of a tooltip.
+    Tip(String),
 }
 
 /// A window, or a menu.
@@ -121,6 +133,8 @@ pub(crate) struct Win {
     /// Different from what was shown last.
     pub damage: Region,
     pub mark: Mark,
+    /// Sizes or places are different, whether or not the app shows something else now.
+    pub unlaid: bool,
     pub told: Vec<Told>,
     pub memory: Memory,
     /// The person chose the size.
@@ -139,6 +153,8 @@ pub(crate) struct Win {
     pub ring: bool,
     pub cursor: Cursor,
     pub reveal: Vec<(String, usize)>,
+    /// Parts of controls that should show after the next layout, by the key of the control.
+    pub reveal_parts: Vec<(u64, Rect)>,
     /// Somebody reads the tree, and it is different.
     pub tree_changed: bool,
     pub opened: bool,
@@ -188,6 +204,7 @@ enum Alarm {
     App(u64),
     Control(WinId, u64),
     Bar(WinId),
+    Tip,
     Save,
 }
 
@@ -195,6 +212,8 @@ enum Alarm {
 #[derive(Debug, Clone)]
 pub(crate) enum Clock {
     Real,
+    /// For a virtual screen: it is always the same time of day, so that pictures repeat, and everything else goes on.
+    Screen(jiff::ZonedDateTime),
     Still {
         at: Instant,
         time: jiff::ZonedDateTime,
@@ -202,9 +221,20 @@ pub(crate) enum Clock {
 }
 
 impl Clock {
+    /// What `DOMA_CLOCK` says on a virtual screen, and the real one everywhere else.
+    pub fn of(get: impl Fn(&str) -> Option<String>) -> Clock {
+        let screen = get("DOMA_SCREEN").is_some_and(|name| !name.is_empty());
+        let fixed = get("DOMA_CLOCK").filter(|_| screen).and_then(|text| {
+            text.parse()
+                .or_else(|_| jiff::ZonedDateTime::strptime("%Y-%m-%dT%H:%M:%S%:z", &text))
+                .ok()
+        });
+        fixed.map_or(Clock::Real, Clock::Screen)
+    }
+
     pub fn now(&self) -> Instant {
         match self {
-            Clock::Real => Instant::now(),
+            Clock::Real | Clock::Screen(_) => Instant::now(),
             Clock::Still { at, .. } => *at,
         }
     }
@@ -212,7 +242,7 @@ impl Clock {
     pub fn time(&self) -> jiff::ZonedDateTime {
         match self {
             Clock::Real => jiff::ZonedDateTime::now(),
-            Clock::Still { time, .. } => time.clone(),
+            Clock::Screen(time) | Clock::Still { time, .. } => time.clone(),
         }
     }
 }
@@ -228,6 +258,7 @@ pub(crate) struct Host {
     pub clock: Clock,
     pub wins: Vec<Win>,
     menus: Vec<OpenMenu>,
+    tip: Option<tips::Tip>,
     alarms: Vec<(Instant, Alarm)>,
     requests: Vec<Request>,
     next_id: WinId,
@@ -239,6 +270,7 @@ pub(crate) struct Host {
     /// Names and sizes in logical pixels.
     displays: Vec<Display>,
     keyboard: Keyboard,
+    others: windows::Others,
     /// What is known of windows that are closed now.
     records: HashMap<String, Value>,
     last_saved: Value,
@@ -248,6 +280,7 @@ pub(crate) struct Host {
     wants_lock: bool,
     /// Bars whose display is gone.
     homeless: Vec<WinId>,
+    drag: Option<drag::Drag>,
     quitting: bool,
 }
 
@@ -294,6 +327,7 @@ impl Host {
             clock,
             wins: Vec::new(),
             menus: Vec::new(),
+            tip: None,
             alarms: Vec::new(),
             requests: Vec::new(),
             next_id: 1,
@@ -302,12 +336,14 @@ impl Host {
             pasting: Vec::new(),
             displays,
             keyboard: Keyboard::default(),
+            others: windows::Others::default(),
             records,
             last_saved: saved,
             counts: Counts::default(),
             describing: false,
             wants_lock: false,
             homeless: Vec::new(),
+            drag: None,
             quitting: false,
         };
         host.grant(wanted);
@@ -357,11 +393,6 @@ impl Host {
         self.alarms.iter().map(|(at, _)| *at).min()
     }
 
-    /// Whether any alarm is set that isn't about saving.
-    pub fn is_waiting_for_time(&self) -> bool {
-        self.alarms.iter().any(|(_, alarm)| *alarm != Alarm::Save)
-    }
-
     fn alarm(&mut self, after: Duration, alarm: Alarm) {
         self.alarms.retain(|(_, other)| *other != alarm);
         self.alarms.push((self.clock.now() + after, alarm));
@@ -405,6 +436,7 @@ impl Host {
             Alarm::App(token) => self.app.due(token),
             Alarm::Control(win, key) => self.wake_control(win, key),
             Alarm::Bar(win) => self.repeat_bar(win),
+            Alarm::Tip => self.show_tip(),
             Alarm::Save => self.requests.push(Request::Save),
         }
     }
@@ -436,14 +468,6 @@ impl Host {
         self.grant(wanted);
     }
 
-    /// A line from the compositor for the app.
-    pub fn from_desktop(&mut self, line: &ToProgram) {
-        let time = self.clock.time();
-        let wanted = self.app.desktop(line, time);
-        self.changed();
-        self.grant(wanted);
-    }
-
     fn grant(&mut self, wanted: Vec<Wanted>) {
         for wish in wanted {
             match wish {
@@ -471,7 +495,7 @@ impl Host {
                 Wanted::Reveal { window, list, row } => {
                     if let Some(at) = self.with_key(&window) {
                         self.wins[at].reveal.push((list, row));
-                        self.wins[at].mark = self.wins[at].mark.max(Mark::Layout);
+                        self.wins[at].needs(Mark::Layout);
                     }
                 }
                 Wanted::OpenMenu { window, id } => {
@@ -482,8 +506,15 @@ impl Host {
                     }
                 }
                 Wanted::CloseMenus => self.close_menus(),
+                Wanted::Carry(carried) => self.carry(carried),
                 Wanted::Token { token } => self.requests.push(Request::Token(token)),
-                Wanted::Desktop(line) => self.requests.push(Request::Desktop(line)),
+                Wanted::Window { window, action } => {
+                    if let Some(at) = self.with_key(&window) {
+                        let id = self.wins[at].id;
+                        self.requests.push(Request::Window(id, action));
+                    }
+                }
+                Wanted::Desktop(line) => self.to_desktop(line),
                 Wanted::Quit => self.quit(),
             }
         }
@@ -492,6 +523,10 @@ impl Host {
     /// The activation token somebody asked for.
     pub fn token(&mut self, asked: u64, token: String) {
         self.app.token(asked, token);
+    }
+
+    pub fn keyboard(&self) -> &Keyboard {
+        &self.keyboard
     }
 
     /// Caps Lock or the keyboard layout is different.
@@ -648,6 +683,7 @@ impl Host {
             drawn: Vec::new(),
             damage: Region::new(),
             mark: Mark::State,
+            unlaid: true,
             told: Vec::new(),
             memory,
             resized: false,
@@ -661,6 +697,7 @@ impl Host {
             ring: false,
             cursor: Cursor::Default,
             reveal: Vec::new(),
+            reveal_parts: Vec::new(),
             tree_changed: true,
             opened: false,
         }
@@ -670,6 +707,7 @@ impl Host {
         if self.menus.iter().any(|menu| menu.owner == id) {
             self.close_menus();
         }
+        self.tip_loses(id);
         let Some(at) = self.at(id) else { return };
         let win = self.wins.remove(at);
         if matches!(win.content, Content::App) {
@@ -866,7 +904,7 @@ impl Win {
 
     /// Whether something can show through around its content.
     pub fn is_see_through(&self) -> bool {
-        matches!(self.content, Content::Menu)
+        !matches!(self.content, Content::App)
             || matches!(self.spec.kind, Kind::Bar(_) | Kind::Popup { .. })
     }
 
@@ -880,6 +918,31 @@ impl Win {
     }
 
     pub(crate) fn needs(&mut self, mark: Mark) {
+        self.unlaid |= mark == Mark::Layout;
         self.mark = self.mark.max(mark);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_time_stands_still_only_on_a_virtual_screen() {
+        let clock = |screen: &'static str, time: &'static str| {
+            Clock::of(move |name| match name {
+                "DOMA_SCREEN" => Some(screen.into()),
+                "DOMA_CLOCK" => Some(time.into()),
+                _ => None,
+            })
+        };
+        let noon = "2026-12-24T14:05:00+01:00";
+        let Clock::Screen(time) = clock("files-test", noon) else {
+            panic!("the time moves");
+        };
+        assert_eq!((time.hour(), time.minute(), time.day()), (14, 5, 24));
+        for (screen, time) in [("", noon), ("files-test", "noon")] {
+            assert!(matches!(clock(screen, time), Clock::Real));
+        }
     }
 }

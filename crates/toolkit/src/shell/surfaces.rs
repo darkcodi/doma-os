@@ -1,7 +1,5 @@
 //! Windows, menus, bars and lock screens as Wayland knows them.
 
-use std::process::ExitCode;
-
 use smithay_client_toolkit::{
     compositor::{FrameCallbackData, Region as SurfaceRegion},
     session_lock::{SessionLock, SessionLockSurface},
@@ -37,7 +35,8 @@ pub(super) enum Role {
     Window(Window),
     Popup(Popup),
     Bar(LayerSurface),
-    Lock(SessionLockSurface),
+    /// Only kept: when it goes, so does the surface.
+    Lock(#[allow(dead_code)] SessionLockSurface),
 }
 
 /// A window as it is shown.
@@ -100,7 +99,7 @@ impl Shell {
     pub(super) fn open(&mut self, id: WinId) {
         let Some(win) = self.host.win(id) else { return };
         let spec = win.spec.clone();
-        let is_menu = matches!(win.content, Content::Menu);
+        let is_menu = !matches!(win.content, Content::App);
         // Menus are drawn at the scale of their window from the start, so that they don't jump.
         let parent = win.parent.or_else(|| match &spec.kind {
             Kind::Popup { parent, .. } | Kind::Dialog { parent } => {
@@ -273,7 +272,8 @@ impl Shell {
         }
         // Holding the keyboard and the pointer needs the number of a click or key. A test that opens a menu by name
         // has none. Before the first commit, or the compositor ends the connection.
-        let grabs = parent.grabs || self.by_person;
+        // A tooltip takes nothing.
+        let grabs = (parent.grabs || self.by_person) && !matches!(win.content, Content::Tip(_));
         match (&self.seat, self.serial) {
             (Some(seat), Some(serial)) if grabs => popup.xdg_popup().grab(&seat.seat, serial),
             _ => return Some((popup, false)),
@@ -393,7 +393,7 @@ impl Shell {
     /// Something the program can't do without is missing.
     pub(super) fn fail(&mut self, why: &str) {
         eprintln!("{}: {why}", self.host.info.name);
-        self.exit = Some(ExitCode::FAILURE);
+        self.exit = Some(1);
     }
 
     /// The title, or something else that isn't in the picture.

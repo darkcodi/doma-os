@@ -16,6 +16,7 @@ use crate::{
     art::Art,
     control::{MeasureCx, px},
     geometry::{Point, Rect, Region},
+    layout::Scrolled,
     look::{Color, IconState, Light, Look, Paint, Part, Picture, State, Type},
     memory::Memory,
     text::{TextEngine, TextLayout, TextSpec},
@@ -179,7 +180,7 @@ fn differing_ops(old: &Drawn, new: &Drawn, region: &mut Region) {
 }
 
 /// The parts of `rect` outside of `other`.
-fn without(rect: Rect, other: Rect) -> Vec<Rect> {
+pub(crate) fn without(rect: Rect, other: Rect) -> Vec<Rect> {
     let both = rect.intersect(other);
     if both.is_empty() {
         return vec![rect];
@@ -244,6 +245,8 @@ pub struct DrawCx<'a> {
     pub(crate) rect: Rect,
     pub(crate) inner: Rect,
     pub(crate) clip: Rect,
+    /// For a control that scrolls its own content.
+    pub(crate) scrolled: Option<Scrolled>,
     pub(crate) mood: Mood,
     pub(crate) ink: Color,
     pub(crate) text_style: Type,
@@ -277,6 +280,16 @@ impl DrawCx<'_> {
 
     pub fn text_style(&self) -> Type {
         self.text_style
+    }
+
+    /// The part of the control that shows content, and where the content begins. For a control that scrolls its own.
+    pub fn content(&self) -> (Rect, Point) {
+        self.scrolled
+            .map_or((self.inner, self.inner.origin()), |scrolled| {
+                let Point { x, y } = scrolled.port.origin();
+                let origin = Point::new(x - scrolled.at.x, y - scrolled.at.y);
+                (scrolled.port, origin)
+            })
     }
 
     /// Whole pixels for a logical length.

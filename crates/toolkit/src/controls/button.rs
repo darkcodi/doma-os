@@ -119,7 +119,7 @@ impl Control for Button {
             (Some(_), 0) => icon,
             (Some(_), words) => icon + gap + words,
         };
-        let mut x = place.x + (place.width - wide).div_euclid(2);
+        let mut x = place.centered(Size::new(wide, 0)).x;
         if let Some(name) = &self.icon {
             let at = Rect::new(x, place.y, icon, place.height);
             cx.icon(name, cx.look.size.icon_small, IconState::default(), at);

@@ -209,10 +209,13 @@ pub(crate) fn lay_out(
             .collect();
         let mut style = style_of(elements, at, cx);
         if at == 0 {
-            style.size = taffy::Size {
-                width: width.map_or(auto(), |width| length(width as f32)),
-                height: height.map_or(auto(), |height| length(height as f32)),
-            };
+            // The window decides. A window that fits its content asks here what the content wants.
+            if let Some(width) = width {
+                style.size.width = length(width as f32);
+            }
+            if let Some(height) = height {
+                style.size.height = length(height as f32);
+            }
         }
         let node = if children.is_empty() {
             tree.new_leaf_with_context(style, at)
@@ -392,6 +395,8 @@ fn style_of(elements: &[Element], at: usize, cx: &LayoutCx) -> Style {
         },
         flex_grow: lay.grow.unwrap_or(0.0),
         flex_shrink: lay.shrink.unwrap_or(1.0),
+        // What is placed freely is placed in its own parent, not in the window.
+        position: Position::Relative,
         ..Style::default()
     };
     let (gap, line_gap) = (fixed(lay.gap), fixed(lay.line_gap));

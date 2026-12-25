@@ -6,11 +6,12 @@ use std::{
     time::Duration,
 };
 
-use doma_desktop::{ToCompositor, ToProgram};
+use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use serde_json::Value;
 
 use crate::{
     app::{App, Cx, Mailbox, MenuItem, Start, ViewCx, Waker, WindowSpec, Wish},
+    collections::Carried,
     event::Event,
     view::View,
 };
@@ -41,8 +42,13 @@ pub(crate) enum Wanted {
         id: String,
     },
     CloseMenus,
+    Carry(Carried),
     Token {
         token: u64,
+    },
+    Window {
+        window: String,
+        action: WindowAction,
     },
     Desktop(Box<ToCompositor>),
     Quit,
@@ -58,6 +64,8 @@ pub(crate) trait AnyApp {
     fn save(&self) -> Value;
     fn event(&mut self, event: Event, now: jiff::ZonedDateTime) -> Vec<Wanted>;
     fn desktop(&mut self, line: &ToProgram, now: jiff::ZonedDateTime) -> Vec<Wanted>;
+    #[cfg(feature = "shell")]
+    fn called(&mut self, files: Vec<String>, now: jiff::ZonedDateTime) -> Vec<Wanted>;
     /// Handles one message, if there is one.
     fn deliver(&mut self, now: jiff::ZonedDateTime) -> Option<Vec<Wanted>>;
     fn waiting(&self) -> usize;
@@ -134,12 +142,14 @@ impl<A: App> Runner<A> {
                 Wish::Reveal { window, list, row } => Wanted::Reveal { window, list, row },
                 Wish::OpenMenu { window, id } => Wanted::OpenMenu { window, id },
                 Wish::CloseMenus => Wanted::CloseMenus,
+                Wish::Carry(carried) => Wanted::Carry(carried),
                 Wish::Token(make) => {
                     let token = self.next;
                     self.next += 1;
                     self.tokens.insert(token, make);
                     Wanted::Token { token }
                 }
+                Wish::Window { window, action } => Wanted::Window { window, action },
                 Wish::Desktop(line) => Wanted::Desktop(line),
                 Wish::Quit => Wanted::Quit,
             })
@@ -178,6 +188,11 @@ impl<A: App> AnyApp for Runner<A> {
 
     fn desktop(&mut self, line: &ToProgram, now: jiff::ZonedDateTime) -> Vec<Wanted> {
         self.with(now, |app, cx| app.desktop(line, cx))
+    }
+
+    #[cfg(feature = "shell")]
+    fn called(&mut self, files: Vec<String>, now: jiff::ZonedDateTime) -> Vec<Wanted> {
+        self.with(now, |app, cx| app.called(files, cx))
     }
 
     fn deliver(&mut self, now: jiff::ZonedDateTime) -> Option<Vec<Wanted>> {

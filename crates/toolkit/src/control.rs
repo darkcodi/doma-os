@@ -69,6 +69,11 @@ pub trait Control: Debug + Same + 'static {
         false
     }
 
+    /// Whether a click on it, or in it, gives it the keyboard. Otherwise that goes to what is around it.
+    fn focus_by_click(&self) -> bool {
+        self.focusable()
+    }
+
     /// Whether the ring around it shows as soon as it has the keyboard, and not only after `Tab`.
     fn always_shows_focus(&self) -> bool {
         false
@@ -258,6 +263,8 @@ pub enum Input {
         at: Point,
     },
     Key(KeyPress),
+    /// `Return` or `Esc`, after no button of the window wanted it. A field tells the app then.
+    Unused(KeyPress),
     /// It has the keyboard now.
     Focus,
     /// It doesn't have the keyboard any more.
@@ -277,6 +284,8 @@ pub enum Input {
     },
     /// The time asked for with [`InputCx::wake_after`] is over.
     Wake,
+    /// The item with this number of a menu it opened was chosen. If it doesn't take this, the app is told.
+    Chosen(usize),
     /// A menu it opened is gone.
     MenuClosed,
     /// Something is dragged over it. Take it with [`InputCx::accept`].
@@ -325,6 +334,7 @@ pub(crate) enum Ask {
     /// The control with this ID in the same window gets it instead.
     TellFor(String, What),
     Focus,
+    FocusOn(String),
     OpenMenu {
         /// `None` asks the app.
         items: Option<Vec<MenuItem>>,
@@ -381,6 +391,8 @@ pub struct InputCx<'a> {
     pub(crate) rect: Rect,
     pub(crate) mods: Mods,
     pub(crate) focused: bool,
+    /// Its window is the one with the keyboard.
+    pub(crate) active: bool,
     pub(crate) disabled: bool,
     pub(crate) text_style: Type,
     pub(crate) scrolled: Option<Scrolled>,
@@ -428,6 +440,11 @@ impl InputCx<'_> {
         self.focused
     }
 
+    /// Whether its window has the keyboard, whichever control it goes to.
+    pub fn window_is_active(&self) -> bool {
+        self.active
+    }
+
     pub fn is_disabled(&self) -> bool {
         self.disabled
     }
@@ -435,6 +452,11 @@ impl InputCx<'_> {
     /// Takes the keyboard.
     pub fn focus(&mut self) {
         self.asks.push(Ask::Focus);
+    }
+
+    /// Gives the keyboard to another control of the window, such as the next radio button.
+    pub fn focus_on(&mut self, id: impl Into<String>) {
+        self.asks.push(Ask::FocusOn(id.into()));
     }
 
     /// Opens a menu. Choosing an item tells the app [`What::Activate`] with the item's ID and this control as target.
@@ -482,6 +504,35 @@ impl InputCx<'_> {
         let port = scrolled.port.translate(-self.rect.x, -self.rect.y);
         port.contains(at)
             .then(|| Point::new(at.x - port.x + scrolled.at.x, at.y - port.y + scrolled.at.y))
+    }
+
+    /// Whether it scrolls its own content.
+    pub fn scrolls(&self) -> bool {
+        self.scrolled.is_some()
+    }
+
+    /// Where the content begins, from the control's own corner. Above it if it is scrolled down.
+    pub fn content_origin(&self) -> Point {
+        self.scrolled.map_or(Point::default(), |scrolled| {
+            Point::new(
+                scrolled.port.x - self.rect.x - scrolled.at.x,
+                scrolled.port.y - self.rect.y - scrolled.at.y,
+            )
+        })
+    }
+
+    /// The part of the control that shows content, from its own corner.
+    pub fn shows(&self) -> Rect {
+        let port = self.scrolled.map_or(self.rect, |scrolled| scrolled.port);
+        port.translate(-self.rect.x, -self.rect.y)
+    }
+
+    /// Whether there is more of its content below, or above if this is less than 0.
+    pub fn can_scroll(&self, down: i32) -> bool {
+        self.scrolled.is_some_and(|scrolled| {
+            let to = (scrolled.at.y + down).clamp(0, scrolled.most().y);
+            to != scrolled.at.y
+        })
     }
 
     /// How much of the content shows at once.

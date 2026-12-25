@@ -1,12 +1,14 @@
 //! The pointer and the keyboard.
 
+use std::sync::Arc;
+
 use calloop::LoopHandle;
 use smithay_client_toolkit::{
     activation::RequestData,
     data_device_manager::data_device::DataDevice,
     seat::{
         Capability, SeatHandler, SeatState,
-        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        keyboard::{KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RawModifiers},
         pointer::{
             CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer,
         },
@@ -160,6 +162,7 @@ impl SeatHandler for Shell {
                     // Called while the library holds its own lock, so only note it.
                     Box::new(|shell: &mut Shell, _, event| shell.key_repeats(&event)),
                 );
+                self.method.use_seat(&seat, qh);
                 match keyboard {
                     Ok(keyboard) => own.keyboard = Some(keyboard),
                     Err(error) => tracing::error!("The keyboard doesn't work: {error}"),
@@ -311,8 +314,40 @@ impl KeyboardHandler for Shell {
         self.host.set_keyboard(Keyboard {
             caps_lock: modifiers.caps_lock,
             layout,
+            layouts: self.host.keyboard().layouts.clone(),
         });
     }
+
+    fn update_keymap(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        keymap: Keymap<'_>,
+    ) {
+        let layouts = layouts(&keymap.as_string());
+        self.host.set_keyboard(Keyboard {
+            layouts,
+            ..self.host.keyboard().clone()
+        });
+    }
+}
+
+/// The names of the layouts in a keymap. XKB writes them as `name[1]="English (US)";`, and some programs as
+/// `name[Group1]=`. Each has a line of its own.
+fn layouts(keymap: &str) -> Arc<[String]> {
+    keymap
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("name["))
+        .filter_map(|rest| {
+            let (group, rest) = rest.split_once(']')?;
+            let is_layout = group.trim_start_matches("Group").parse::<u32>().is_ok();
+            let name = rest.trim_start().strip_prefix('=')?;
+            let name = name.trim_start().strip_prefix('"')?;
+            let (name, _) = name.split_once('"')?;
+            is_layout.then(|| name.to_string())
+        })
+        .collect()
 }
 
 impl Shell {
@@ -526,6 +561,22 @@ mod tests {
         let command = translate(&event(Keysym::o, 24, Some("\u{f}")), Mods::CTRL, false);
         assert_eq!(command.text, None);
         assert_eq!(command.latin, Some('o'));
+    }
+
+    #[test]
+    fn layouts_are_read_from_the_keymap() {
+        let keymap = r#"xkb_symbols "pc_us_de" {
+            name[1]="English (US)";
+            name[2]="German (no dead keys)";
+            key <ESC> { [ Escape ] };
+        };
+        xkb_types "complete" {
+            type "ONE_LEVEL" {
+                level_name[1]= "Any";
+            };
+        };"#;
+        let names: Vec<_> = layouts(keymap).to_vec();
+        assert_eq!(names, ["English (US)", "German (no dead keys)"]);
     }
 
     #[test]

@@ -120,6 +120,14 @@ impl Shell {
 }
 
 fn read_text(pipe: ReadPipe) -> Option<String> {
+    let bytes = read_all(pipe)?;
+    let text = String::from_utf8_lossy(&bytes);
+    // Some programs count the zero at the end as text.
+    Some(text.trim_end_matches('\0').replace("\r\n", "\n"))
+}
+
+/// Everything another program writes, unless it stops half way or doesn't know an end.
+pub(super) fn read_all(pipe: ReadPipe) -> Option<Vec<u8>> {
     let fd = OwnedFd::from(pipe);
     let mut bytes = Vec::new();
     let mut file = std::fs::File::from(fd);
@@ -138,14 +146,16 @@ fn read_text(pipe: ReadPipe) -> Option<String> {
             return None;
         }
     }
-    let text = String::from_utf8_lossy(&bytes);
-    // Some programs count the zero at the end as text.
-    Some(text.trim_end_matches('\0').replace("\r\n", "\n"))
+    Some(bytes)
 }
 
 fn write_text(pipe: WritePipe, text: &str) {
+    write_all(pipe, text.as_bytes());
+}
+
+pub(super) fn write_all(pipe: WritePipe, bytes: &[u8]) {
     let mut file = std::fs::File::from(OwnedFd::from(pipe));
-    let mut rest = text.as_bytes();
+    let mut rest = bytes;
     while !rest.is_empty() && is_ready(&file, PollFlags::OUT) {
         match file.write(rest) {
             Ok(0) | Err(_) => return,

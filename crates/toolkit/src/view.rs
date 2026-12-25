@@ -111,6 +111,8 @@ pub struct View {
     pub scroll: Option<Scroll>,
     /// Stays at the top of the scroll view it is in. Has to come before what scrolls.
     pub sticky: bool,
+    /// Something can be dropped into it. See [`View::takes_drops`].
+    pub drop_target: bool,
     pub control: Option<Rc<dyn Control>>,
     pub children: Vec<View>,
     /// Where in the source it was made. Only in development builds.
@@ -147,6 +149,7 @@ impl View {
             && self.text == other.text
             && self.scroll == other.scroll
             && self.sticky == other.sticky
+            && self.drop_target == other.drop_target
             && match (&self.control, &other.control) {
                 (None, None) => true,
                 (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a.same(&**b),
@@ -158,7 +161,12 @@ impl View {
     #[track_caller]
     pub fn new() -> View {
         View {
-            source: cfg!(debug_assertions).then(Location::caller),
+            // Not as a function value: then the caller would be the standard library.
+            source: if cfg!(debug_assertions) {
+                Some(Location::caller())
+            } else {
+                None
+            },
             ..View::default()
         }
     }
@@ -454,6 +462,13 @@ impl View {
     /// Stays at the top of the scroll view it is in.
     pub fn sticky(mut self) -> View {
         self.sticky = true;
+        self
+    }
+
+    /// Something can be dropped into this item of a list or an icon view, such as a folder. The list says in which
+    /// forms, with [`List::accepts`](crate::List::accepts).
+    pub fn takes_drops(mut self) -> View {
+        self.drop_target = true;
         self
     }
 

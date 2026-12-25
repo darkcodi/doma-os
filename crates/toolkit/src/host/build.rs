@@ -71,8 +71,9 @@ impl Host {
             return !self.wins[at].damage.is_empty();
         }
         let mut mark = std::mem::take(&mut self.wins[at].mark);
+        let unlaid = std::mem::take(&mut self.wins[at].unlaid);
         if mark == Mark::State {
-            if self.make_view(at) {
+            if self.make_view(at) || unlaid {
                 mark = Mark::Layout;
             } else {
                 mark = Mark::Paint;
@@ -91,10 +92,16 @@ impl Host {
             }
             self.scroll_to_wishes(at);
         }
+        self.wins[at].reveal_parts.clear();
         self.settle_focus(at);
         self.under_pointer(at);
         self.draw(at);
-        self.wins[at].mark = Mark::Nothing;
+        // Giving somebody the keyboard may have scrolled there.
+        self.wins[at].mark = if self.wins[at].unlaid {
+            Mark::Layout
+        } else {
+            Mark::Nothing
+        };
         !self.wins[at].damage.is_empty()
     }
 
@@ -108,7 +115,7 @@ impl Host {
                     .iter()
                     .filter_map(|element| {
                         let scrolled = element.scroll?;
-                        let at = (scrolled.at.y, scrolled.port.height);
+                        let at = (scrolled.at.y, scrolled.port.size());
                         Some((element.view.id.clone(), at))
                     })
                     .collect();
@@ -117,7 +124,7 @@ impl Host {
                     scale: win.scale,
                     size: win.size,
                     active: win.active,
-                    keyboard: self.keyboard,
+                    keyboard: self.keyboard.clone(),
                     display: self.display_of(win),
                     now: self.clock.time(),
                     scrolled,
@@ -126,6 +133,7 @@ impl Host {
                 let view = self.app.view(&win.spec.key, &cx);
                 (view, cx.told.into_inner())
             }
+            Content::Tip(ref words) => (super::tips::tip_view(words, &self.look), Vec::new()),
             Content::Menu => {
                 let Some(menu) = self.menus.iter().find(|menu| menu.win == win.id) else {
                     return false;
@@ -172,16 +180,23 @@ impl Host {
         }
     }
 
-    fn lay_out(&mut self, at: usize) {
+    pub(super) fn lay_out(&mut self, at: usize) {
         let size = self.wins[at].content_size();
         self.arrange(at, Some(size.width), Some(size.height));
         self.counts.layouts += 1;
         let win = &mut self.wins[at];
+        win.unlaid = false;
         win.tree_changed = true;
         // The room for its shadow is around a menu or the Deskbar.
         let around = shadow_room(win, &self.look);
         if around != win.around {
+            let before = win.corner();
             win.around = around;
+            let after = win.corner();
+            // The pointer may have come in before its first picture. It stays over the same place of the content.
+            if let Some(at) = &mut win.pointer {
+                *at = at.offset(after.x - before.x, after.y - before.y);
+            }
             win.damage = Region::of(Rect::from_size(win.canvas_size()));
         }
         let Point { x: dx, y: dy } = win.corner();
@@ -200,7 +215,7 @@ impl Host {
         win.memory.retain(&alive);
     }
 
-    fn arrange(&mut self, at: usize, width: Option<i32>, height: Option<i32>) -> Size {
+    pub(super) fn arrange(&mut self, at: usize, width: Option<i32>, height: Option<i32>) -> Size {
         let win = &mut self.wins[at];
         let texts = self.texts.laid_out;
         let size = lay_out(
@@ -222,23 +237,32 @@ impl Host {
     /// Whether the rows the view made are enough for what shows.
     fn view_knows_enough(&self, at: usize) -> bool {
         let win = &self.wins[at];
-        win.told.iter().all(|told| {
-            let Told::Part { id, part } = told else {
-                return true;
-            };
-            win.elements
-                .iter()
-                .find(|element| element.view.id == *id)
-                .and_then(|element| element.scroll)
-                .is_none_or(|scrolled| {
-                    let from = scrolled.at.y;
-                    let to = (from + scrolled.port.height).min(scrolled.content.height);
-                    part.start <= from && to <= part.end
-                })
+        let scrolled = |id: &str| {
+            let element = win.elements.iter().find(|element| element.view.id == id)?;
+            element.scroll
+        };
+        win.told.iter().all(|told| match told {
+            Told::Part { id, part } => scrolled(id).is_none_or(|scrolled| {
+                let from = scrolled.at.y;
+                let to = (from + scrolled.port.height).min(scrolled.content.height);
+                part.start <= from && to <= part.end
+            }),
+            Told::Width { id, width } => {
+                scrolled(id).is_none_or(|scrolled| scrolled.port.width == *width)
+            }
+            _ => true,
         })
     }
 
     fn scroll_to_wishes(&mut self, at: usize) {
+        for (key, part) in std::mem::take(&mut self.wins[at].reveal_parts) {
+            if let Some(element) = self.wins[at].element(key) {
+                self.reveal_part(at, element, part);
+                if self.wins[at].mark == Mark::Layout {
+                    self.lay_out(at);
+                }
+            }
+        }
         for (list, row) in std::mem::take(&mut self.wins[at].reveal) {
             let win = &self.wins[at];
             let Some(element) = win
@@ -320,7 +344,7 @@ impl Host {
     }
 
     /// Makes the list of things to draw, and compares it with the last one.
-    fn draw(&mut self, at: usize) {
+    pub(super) fn draw(&mut self, at: usize) {
         let win = &mut self.wins[at];
         let open_menus: Vec<(u64, WinId)> = self
             .menus
@@ -390,6 +414,12 @@ impl Host {
                     && let Some(bar) = scrolled.bar
                 {
                     draw_bar(bar, scrolled, scroll.grip, &mut cx);
+                    // On its own, because a control may cut off what it draws next.
+                    list.push(Drawn {
+                        key: key_of((element.key, "bar")),
+                        clip: cx.clip,
+                        ops: std::mem::take(&mut cx.ops),
+                    });
                 }
                 if let Some(control) = &element.view.control {
                     control.draw_over(&mut cx);
@@ -493,6 +523,11 @@ impl Host {
     }
 
     /// Forgets texts and pictures that weren't needed lately. Call it after painting.
+    /// How many texts and letters are kept, so that they are only made once.
+    pub fn kept(&self) -> (usize, usize) {
+        (self.texts.kept(), self.painter.kept())
+    }
+
     pub fn tidy(&mut self) {
         self.texts.next_round();
         self.art.next_round();
@@ -580,6 +615,7 @@ fn cx_for<'a>(
         rect: element.rect,
         inner: element.inner,
         clip: element.clip,
+        scrolled: element.scroll,
         mood,
         ink,
         text_style: element.text_style,

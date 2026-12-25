@@ -150,10 +150,10 @@ impl Rect {
         )
     }
 
-    /// A box of this size in the middle.
+    /// A box of this size in the middle. With an odd pixel left, it is nearer to the right and to the top.
     pub fn centered(self, size: Size) -> Rect {
         Rect::new(
-            self.x + (self.width - size.width).div_euclid(2),
+            self.x + (self.width - size.width + 1).div_euclid(2),
             self.y + (self.height - size.height).div_euclid(2),
             size.width,
             size.height,

@@ -5,6 +5,7 @@ use accesskit::Role as Kit;
 use crate::{
     app::{Menu, MenuItem, MenuKind},
     control::{Control, Input, InputCx, MeasureCx, MenuPlace, Space},
+    controls::image::whole_in,
     draw::DrawCx,
     event::{Key, MouseButton},
     geometry::{Point, Rect, Size},
@@ -171,16 +172,16 @@ impl Control for MenuTitle {
 pub(crate) fn menu_view(items: &[MenuItem], hot: Option<usize>, look: &Look) -> View {
     let sizes = &look.size.menu;
     // A menu where everything has an icon shows large ones and needs no room for check marks.
-    let icons = items.iter().any(|item| item.icon.is_some())
-        && items.iter().all(|item| {
-            item.checked.is_none() && (item.kind != MenuKind::Item || item.icon.is_some())
-        });
+    let icons = items.iter().any(MenuItem::has_icon)
+        && items
+            .iter()
+            .all(|item| item.checked.is_none() && (item.kind != MenuKind::Item || item.has_icon()));
     let lines = items.iter().enumerate().map(|(at, item)| {
         let role = match (item.kind, item.checked) {
             (MenuKind::Item, None) => Kit::MenuItem.into(),
             (MenuKind::Item, Some(_)) => Kit::MenuItemCheckBox.into(),
             (MenuKind::Heading, _) => Kit::Label.into(),
-            (MenuKind::Line, _) => crate::view::Role::None,
+            (MenuKind::Line | MenuKind::OtherWindows, _) => crate::view::Role::None,
         };
         let mut view = View::of(
             item.id.clone(),
@@ -243,6 +244,7 @@ impl Control for MenuLine {
         let sizes = &look.size.menu;
         let (height, margin) = match self.item.kind {
             MenuKind::Line => (Some(sizes.separator), sizes.separator_side),
+            MenuKind::OtherWindows => (Some(0.0), 0.0),
             MenuKind::Heading => (None, 0.0),
             MenuKind::Item if self.icons => (Some(sizes.item_icons), 0.0),
             MenuKind::Item => (Some(sizes.item), 0.0),
@@ -268,7 +270,7 @@ impl Control for MenuLine {
     fn measure(&self, view: &View, _: Space, cx: &mut MeasureCx) -> Size {
         let look = cx.look;
         let style = match self.item.kind {
-            MenuKind::Line => return Size::ZERO,
+            MenuKind::Line | MenuKind::OtherWindows => return Size::ZERO,
             MenuKind::Heading => {
                 return cx
                     .text(&TextSpec::new(view.name.as_str(), Type::Small))
@@ -278,7 +280,7 @@ impl Control for MenuLine {
         };
         let words = cx.text(&TextSpec::new(view.name.as_str(), style)).size();
         let mut width = cx.px(self.left(look)) + words.width + cx.px(look.size.menu.item_right);
-        if self.item.icon.is_some() {
+        if self.item.has_icon() {
             width += cx.px(self.icon_size(look)) + cx.px(look.size.menu.icon_gap);
         }
         if let Some(keys) = &self.item.keys {
@@ -307,6 +309,7 @@ impl Control for MenuLine {
                 cx.text_in(&words, cx.inner().origin(), soft);
                 return;
             }
+            MenuKind::OtherWindows => return,
             MenuKind::Item => {}
         }
         let left = cx.px(look.size.menu.item_left);
@@ -321,10 +324,15 @@ impl Control for MenuLine {
             cx.glyph("check", 13.0, color, place);
         }
         let mut x = rect.x + cx.px(self.left(look));
-        if let Some(name) = &self.item.icon {
+        if self.item.has_icon() {
             let size = self.icon_size(look);
             let place = Rect::new(x, rect.y, cx.px(size), rect.height);
-            cx.icon(name, size, IconState::default(), place);
+            if let Some(picture) = &self.item.picture {
+                let place = place.centered(Size::new(place.width, place.width));
+                cx.picture(picture.clone(), whole_in(picture, place));
+            } else if let Some(name) = &self.item.icon {
+                cx.icon(name, size, IconState::default(), place);
+            }
             x += cx.px(size) + cx.px(look.size.menu.icon_gap);
         }
         let words = cx.lay_out(&self.item.text);
@@ -395,7 +403,7 @@ fn draw_cap(name: &str, rect: Rect, state: State, cx: &mut DrawCx) {
     let words = cx.lay_out_as(&TextSpec::new(name, Type::Key));
     let ink = cx.look.surface(Part::Key, state).ink;
     let line = cx.px(1.0);
-    let x = rect.x + (rect.width - words.size().width).div_euclid(2);
+    let x = rect.centered(words.size()).x;
     cx.text_in(&words, Point::new(x, rect.y + line), ink);
 }
 

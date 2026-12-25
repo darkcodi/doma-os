@@ -9,14 +9,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use doma_desktop::{ToCompositor, ToProgram};
+use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use doma_look::LookPlace;
 use doma_screens::protocol::Node;
 use serde_json::Value;
 
 use crate::{
     app::{App, AppInfo, Cx, Keyboard, Kind, MenuItem, Start, WindowSpec},
-    control::{Cursor, Refusal},
+    control::{Cursor, Input, Refusal},
     event::{Key, KeyPress, Mods, MouseButton, Shortcut},
     geometry::{Rect, Region, Size},
     host::{Clock, Content, Counts, Display, Host, Request, WinId},
@@ -154,10 +154,15 @@ impl<A: App> Harness<A> {
                 self.fulfill(request);
             }
             let ids: Vec<WinId> = self.host.wins.iter().map(|win| win.id).collect();
+            let mut painted = false;
             for id in ids {
                 if self.host.build(id) {
                     self.paint(id);
+                    painted = true;
                 }
+            }
+            if painted {
+                self.host.tidy();
             }
             if idle && self.host.is_settled() {
                 self.place_menus();
@@ -173,7 +178,7 @@ impl<A: App> Harness<A> {
         match request {
             Request::Open(id) => {
                 let Some(win) = self.host.win(id) else { return };
-                let is_menu = matches!(win.content, Content::Menu);
+                let is_menu = !matches!(win.content, Content::App);
                 if let Some(at) = self.host.at(id) {
                     self.host.wins[at].scale = self.scale;
                 }
@@ -209,12 +214,31 @@ impl<A: App> Harness<A> {
                 self.host.pasted(&text);
             }
             Request::Cursor(_, cursor) => self.cursor = cursor,
+            Request::Window(id, action) => {
+                let Some(win) = self.host.win(id) else { return };
+                self.told_desktop.push(ToCompositor::OwnWindow {
+                    window: win.spec.key.clone(),
+                    action,
+                });
+                match action {
+                    WindowAction::Activate => self.activate(id),
+                    WindowAction::Hide => self.leave(id),
+                    _ => {}
+                }
+            }
             Request::Desktop(line) => self.told_desktop.push(*line),
             Request::Token(asked) => self.host.token(asked, "a-token".into()),
             Request::AllKeys(_, all) => self.all_keys = all,
             Request::Quit => self.quit = true,
-            Request::Changed(_) | Request::Save | Request::TextArea(..) | Request::Accept(..) => {}
+            Request::Changed(_) | Request::Save | Request::TextArea(..) | Request::Accept(..) | Request::Drag(_) | Request::DragOver => {}
         }
+    }
+
+    fn leave(&mut self, id: WinId) {
+        if self.active == Some(id) {
+            self.active = None;
+        }
+        self.host.set_active(id, false);
     }
 
     fn activate(&mut self, id: WinId) {
@@ -346,6 +370,14 @@ impl<A: App> Harness<A> {
         self.settle();
     }
 
+    /// Takes the keyboard from a window without giving it to another one, as when somebody clicks on another program.
+    #[track_caller]
+    pub fn leave_window(&mut self, key: &str) {
+        let id = self.id_of(key);
+        self.leave(id);
+        self.settle();
+    }
+
     #[track_caller]
     fn id_of(&self, key: &str) -> WinId {
         match self.host.by_key(key) {
@@ -369,6 +401,15 @@ impl<A: App> Harness<A> {
 
     pub fn tree_of(&self, window: &str) -> Node {
         self.host.tree(self.id_of(window)).unwrap_or_default()
+    }
+
+    /// What a screen reader gets to know about a window.
+    #[track_caller]
+    pub fn accesskit(&self, window: &str) -> accesskit::TreeUpdate {
+        match self.host.describe(self.id_of(window)) {
+            Some(update) => update,
+            None => panic!("the window \"{window}\" has no content"),
+        }
     }
 
     /// The control with this ID in the window with the keyboard.
@@ -501,6 +542,35 @@ impl<A: App> Harness<A> {
         self.host.mods = Mods::NONE;
     }
 
+    /// What hangs on the pointer, as the app gave it to [`Cx::carry`].
+    pub fn carried(&self) -> Option<&crate::collections::Carried> {
+        self.host.drag()?.carried.as_ref()
+    }
+
+    /// How that looks.
+    pub fn carried_picture(&mut self) -> Option<Picture> {
+        let (size, pixels) = self.host.drag_picture(self.scale)?;
+        Some(Picture {
+            width: size.width as u32,
+            height: size.height as u32,
+            pixels: pixels.as_chunks::<4>().0.to_vec(),
+        })
+    }
+
+    /// Takes hold of a control and begins to drag it. Go on with [`Harness::hover`] over another one, and let go with
+    /// [`Harness::release_button`].
+    #[track_caller]
+    pub fn take_hold(&mut self, id: &str) {
+        self.clicks += 1000;
+        self.hover(id);
+        self.press_button(MouseButton::Left);
+        let at = self.node(id).bounds;
+        let (x, y) = (at.x + at.width / 2.0, at.y + at.height / 2.0);
+        for far in [3.0, 9.0] {
+            self.move_to(x + far, y);
+        }
+    }
+
     /// Turns the wheel over the control, in logical pixels. More than 0 goes down.
     #[track_caller]
     pub fn scroll(&mut self, id: &str, dy: f64) {
@@ -606,7 +676,22 @@ impl<A: App> Harness<A> {
 
     /// Turns Caps Lock on or off, and chooses one of the keyboard layouts.
     pub fn set_keyboard(&mut self, caps_lock: bool, layout: u32) {
-        self.host.set_keyboard(Keyboard { caps_lock, layout });
+        let layouts = self.host.keyboard().layouts.clone();
+        self.host.set_keyboard(Keyboard {
+            caps_lock,
+            layout,
+            layouts,
+        });
+        self.settle();
+    }
+
+    /// Sets the names of the keyboard layouts there are, such as `["English (US)", "German"]`.
+    pub fn set_keyboard_layouts(&mut self, names: &[&str]) {
+        let layouts = names.iter().map(|name| name.to_string()).collect();
+        self.host.set_keyboard(Keyboard {
+            layouts,
+            ..self.host.keyboard().clone()
+        });
         self.settle();
     }
 
@@ -614,6 +699,14 @@ impl<A: App> Harness<A> {
     pub fn from_desktop(&mut self, line: &ToProgram) {
         self.host.from_desktop(line);
         self.settle();
+    }
+
+    /// Gives the control with the keyboard what an input method writes: [`Input::Preedit`] and [`Input::Commit`].
+    pub fn write(&mut self, input: &Input) {
+        if let Some(id) = self.active {
+            self.host.to_focus(id, input);
+            self.settle();
+        }
     }
 
     /// The text on the clipboard of this test. The one of the computer isn't touched.
@@ -649,6 +742,11 @@ impl<A: App> Harness<A> {
     /// How often things happened.
     pub fn counts(&self) -> Counts {
         self.host.counts
+    }
+
+    /// What is kept so that work is done only once: how many texts and how many letters. It must not grow for ever.
+    pub fn kept(&self) -> (usize, usize) {
+        self.host.kept()
     }
 
     /// Stops the app and starts it again with what it saved.
@@ -748,6 +846,15 @@ impl<A: App> Harness<A> {
             .map(|(_, _, pixels)| pixels.as_slice())
             .unwrap_or_default();
         differences(shown, &all)
+    }
+
+    /// How long it takes to draw all of a window.
+    pub fn measure_repaint(&mut self, window: &str) -> Duration {
+        let id = self.id_of(window);
+        self.host.damage_all(id);
+        let start = Instant::now();
+        self.paint(id);
+        start.elapsed()
     }
 
     /// Writes the picture of the window with the keyboard as a PNG file.

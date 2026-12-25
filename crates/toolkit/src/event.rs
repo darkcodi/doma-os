@@ -2,6 +2,8 @@
 
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
+use crate::collections::{Columns, Dropped, Typed};
+
 /// Tells an app that something happened to one of its controls.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
@@ -42,6 +44,18 @@ pub enum What {
     Hover(bool),
     /// A column header was clicked, or a similar numbered part of a control.
     Part(usize),
+    /// The columns of a list should become these: another width, or another order. Put them into your state, and sort
+    /// the rows if [`Columns::sort`] is different.
+    Columns(Columns),
+    /// The beginning of a name was typed in a list. Find the row with [`Typed::pick`], and show it with
+    /// [`Cx::reveal`](crate::Cx::reveal).
+    Typed(Typed),
+    /// A row of a tree should be open, or closed.
+    Expand { row: usize, open: bool },
+    /// The selected rows are being dragged out. Say what they are with [`Cx::carry`](crate::Cx::carry), now or never.
+    PickUp,
+    /// Something was dropped here.
+    Drop(Dropped),
     /// The close box of the window. The window closes when [`App::windows`](crate::App::windows) stops listing it.
     Close,
     /// The window has a new size in logical pixels.

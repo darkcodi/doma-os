@@ -12,7 +12,6 @@ use crate::{
     app::MenuItem,
     control::{MenuPlace, Refusal},
     draw::key_of,
-    event::What,
     geometry::{Point, Rect},
     layout::{Element, children},
     view::Role,
@@ -42,6 +41,10 @@ impl Host {
             let from = self.offset_of(menu, id);
             self.add_node(menu, 0, from, &mut root.children);
         }
+        if let Some(tip) = self.tip_of(id).filter(|tip| !tip.elements.is_empty()) {
+            let from = self.offset_of(tip, id);
+            self.add_node(tip, 0, from, &mut root.children);
+        }
         Some(root)
     }
 
@@ -65,7 +68,10 @@ impl Host {
             self.add_node(win, child, from, &mut inside);
         }
         let view = &element.view;
-        let plain = view.id.is_empty() && (view.role == Role::None || view.name.is_empty());
+        // A menu reaches out of its window, and whoever clicks in it has to know that.
+        let menu = view.role == Role::Is(Kit::Menu);
+        let plain =
+            view.id.is_empty() && !menu && (view.role == Role::None || view.name.is_empty());
         if plain {
             into.append(&mut inside);
             return;
@@ -160,6 +166,7 @@ impl Host {
         let item = self.wins[win]
             .elements
             .iter()
+            .filter(|element| element.view.role == Role::Is(Kit::MenuItem))
             .filter_map(|element| element.view.control.as_ref()?.menu())
             .find_map(|menu| find(&menu.items, id))?;
         if !item.can_be_chosen() {
@@ -168,12 +175,12 @@ impl Host {
                 format!("\"{id}\" is turned off at the moment."),
             )));
         }
-        self.tell(win, id, "", What::Activate);
+        let item = item.clone();
+        self.use_item(win, &item, "");
         Some(Ok(()))
     }
 
     /// The same for screen readers.
-    #[allow(dead_code)]
     pub fn describe(&self, id: WinId) -> Option<TreeUpdate> {
         let win = self.win(id)?;
         let root = NodeId(key_of(("window", win.spec.key.as_str())));

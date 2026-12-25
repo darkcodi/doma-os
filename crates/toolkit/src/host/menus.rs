@@ -1,5 +1,7 @@
 //! Menus: opening, moving through them, choosing.
 
+use accesskit::Role as Kit;
+
 use super::{Content, Host, Mark, OpenMenu, Win, WinId};
 use crate::{
     app::{Extent, Kind, MenuItem, WindowSpec},
@@ -23,6 +25,7 @@ impl Host {
         let owner_id = owner.elements[element].view.id.clone();
         let from_app = items.is_none();
         let items = items.unwrap_or_else(|| self.app.menu(&owner.spec.key, &owner_id));
+        let items = self.fill_in(win, items);
         self.close_menus();
         if items.is_empty() {
             return;
@@ -57,6 +60,12 @@ impl Host {
         let above = &self.wins[parent];
         let (parent_id, scale, key) = (above.id, above.scale, above.spec.key.clone());
         let content = above.content_rect().origin();
+        // The menu of a drop-down is at least as wide as the drop-down.
+        let least = if menu.from_app || !self.menus.is_empty() {
+            0.0
+        } else {
+            anchor.width as f32 / scale
+        };
         let spec = WindowSpec {
             title: String::new(),
             kind: Kind::Popup {
@@ -64,7 +73,7 @@ impl Host {
                 anchor: menu.owner_id.clone(),
             },
             size: Extent::Fit,
-            min_size: (0.0, 0.0),
+            min_size: (least, 0.0),
             resizable: false,
             ..WindowSpec::new(key, "", 0.0, 0.0)
         };
@@ -93,9 +102,10 @@ impl Host {
         !self.menus.is_empty()
     }
 
-    /// The windows of the open menus, the innermost last.
+    /// The windows of the open menus, the innermost last, and that of a tooltip.
     pub fn menu_windows(&self) -> impl Iterator<Item = WinId> + '_ {
-        self.menus.iter().map(|menu| menu.win)
+        let tip = self.shown_tip();
+        self.menus.iter().map(|menu| menu.win).chain(tip)
     }
 
     /// The control whose menu is open, if it is in this window.
@@ -135,6 +145,8 @@ impl Host {
     pub fn menu_gone(&mut self, id: WinId) {
         if let Some(depth) = self.menus.iter().position(|menu| menu.win == id) {
             self.close_menus_from(depth);
+        } else if self.tip_loses(id) {
+            // Nobody has to know.
         } else if let Some(at) = self.at(id) {
             self.tell(at, "", "", What::Close);
         }
@@ -256,8 +268,8 @@ impl Host {
             self.open_submenu(depth, item);
             return;
         }
-        let id = chosen.id.clone();
-        let (owner, owner_id) = (menu.owner, menu.owner_id.clone());
+        let chosen = chosen.clone();
+        let (owner, owner_id, owner_key) = (menu.owner, menu.owner_id.clone(), menu.owner_key);
         // A menu bar is only a place to find commands. What they work on is the app's business.
         let from_bar = !menu.from_app
             && self.win(owner).is_some_and(|win| {
@@ -269,9 +281,17 @@ impl Host {
                 })
             });
         self.close_menus();
+        // A drop-down makes its own choice of it.
+        if depth == 0
+            && let Some(at) = self.at(owner)
+            && let Some(element) = self.wins[at].element(owner_key)
+            && self.dispatch_one(at, element, &Input::Chosen(item))
+        {
+            return;
+        }
         if let Some(at) = self.at(owner) {
             let target = if from_bar { "" } else { &owner_id };
-            self.tell(at, &id, target, What::Activate);
+            self.use_item(at, &chosen, target);
         }
     }
 
@@ -341,15 +361,21 @@ impl Host {
         }
     }
 
-    /// The first item of the innermost menu, after it was opened by a key.
+    /// The first item of the innermost menu, after it was opened by a key. In a drop-down, the one that is chosen.
     pub(super) fn mark_first(&mut self) {
         if let Some(depth) = self.menus.len().checked_sub(1)
             && self.menus[depth].hot.is_none()
         {
-            let first = self.menus[depth]
-                .items
+            let menu = &self.menus[depth];
+            let items = &menu.items;
+            let is_choice = self.win(menu.owner).is_some_and(|win| {
+                win.element(menu.owner_key)
+                    .is_some_and(|at| win.elements[at].view.role == Kit::ComboBox.into())
+            });
+            let first = items
                 .iter()
-                .position(MenuItem::can_be_chosen);
+                .position(|item| is_choice && item.checked == Some(true) && item.can_be_chosen())
+                .or_else(|| items.iter().position(MenuItem::can_be_chosen));
             self.set_hot(depth, first);
         }
     }

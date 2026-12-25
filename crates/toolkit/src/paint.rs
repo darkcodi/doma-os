@@ -1,23 +1,22 @@
 //! Puts the list of things to draw into pixels: premultiplied red, green, blue and alpha, a byte each.
 //!
-//! Text and shapes are drawn by Vello. Boxes, patterns and pictures begin and end on whole pixels, so they are simply
-//! copied, which is many times faster.
+//! Letters and shapes are drawn by Vello, each letter only once. Boxes, patterns and pictures begin and end on whole
+//! pixels, so they are simply copied, which is many times faster.
 
 use std::{collections::HashMap, sync::Arc};
 
 use doma_look::{Fill, Pattern};
-use parley::PositionedLayoutItem;
 use vello_cpu::{
-    Glyph, Level, PixmapMut, RasterizerSettings, RenderContext, RenderSettings, ResetOptions,
-    Resources, TargetInit,
+    Level, PixmapMut, RasterizerSettings, RenderContext, RenderSettings, ResetOptions, Resources,
+    TargetInit,
     color::{AlphaColor, Srgb},
     kurbo::{Affine, BezPath, Rect as Area, RoundedRect, Shape, Stroke},
-    peniko,
 };
 
 use crate::{
-    draw::{Drawn, Op},
-    geometry::{Point, Rect, Region, Size},
+    draw::{Drawn, Op, without},
+    geometry::{Rect, Region, Size},
+    glyphs::{Letters, Pen},
     look::{Color, Picture},
 };
 
@@ -25,6 +24,7 @@ use crate::{
 pub struct Painter {
     context: RenderContext,
     resources: Resources,
+    letters: Letters,
     tiles: HashMap<([u32; 4], u32), Option<Arc<Picture>>>,
 }
 
@@ -42,6 +42,11 @@ pub struct Canvas<'a> {
 }
 
 impl Painter {
+    /// How many letters are kept.
+    pub(crate) fn kept(&self) -> usize {
+        self.letters.kept()
+    }
+
     pub fn new() -> Painter {
         Painter::at_level(RenderSettings::default().level)
     }
@@ -62,6 +67,7 @@ impl Painter {
                 },
             ),
             resources: Resources::new(),
+            letters: Letters::default(),
             tiles: HashMap::new(),
         }
     }
@@ -83,32 +89,59 @@ impl Painter {
             if clear {
                 for_rows(canvas, part, |_, row| row.fill(0));
             }
-            // Vello's part of the picture is collected for as long as nothing has to be copied on top of it.
-            let mut waiting: Vec<(&Op, Rect)> = Vec::new();
+            let covers = covers(list, part);
+            let mut order = 0;
             for drawn in list {
                 let clip = drawn.clip.intersect(part);
-                if clip.is_empty() {
-                    continue;
-                }
                 for op in &drawn.ops {
+                    order += 1;
                     let bounds = op.bounds().intersect(clip);
                     if bounds.is_empty() {
                         continue;
                     }
-                    if matches!(
-                        op,
-                        Op::Text { .. } | Op::Outline { .. } | Op::Path { .. } | Op::Shadow { .. }
-                    ) {
-                        waiting.push((op, bounds));
-                    } else {
-                        if waiting.iter().any(|(_, other)| other.intersects(bounds)) {
-                            self.shapes(&mut waiting, canvas);
+                    let is_ground =
+                        matches!(op, Op::Fill { .. } | Op::Shade { .. } | Op::Tile { .. });
+                    if is_ground && bounds.area() >= WORTH_IT {
+                        for left in uncovered(bounds, &covers, order) {
+                            self.copy(op, left, canvas);
                         }
-                        self.copy(op, bounds, canvas);
+                    } else {
+                        self.draw(op, bounds, canvas);
                     }
                 }
             }
-            self.shapes(&mut waiting, canvas);
+        }
+    }
+
+    /// Draws one thing, and nothing of it outside of `bounds`.
+    fn draw(&mut self, op: &Op, bounds: Rect, canvas: &mut Canvas) {
+        match op {
+            Op::Text {
+                text,
+                at,
+                ink,
+                tones,
+            } => {
+                let mut pen = Pen {
+                    context: &mut self.context,
+                    resources: &mut self.resources,
+                };
+                self.letters
+                    .draw(text, *at, *ink, tones, bounds, canvas, &mut pen);
+            }
+            Op::Outline { .. } => {
+                // Only the corners are round. Everything between them is copied.
+                let (corners, straight) = corners(op);
+                for corner in corners {
+                    self.shape(op, corner.intersect(bounds), canvas);
+                }
+                for (rect, color) in straight {
+                    let color = color.premultiplied();
+                    for_rows(canvas, rect.intersect(bounds), |_, row| fill(row, color));
+                }
+            }
+            Op::Path { .. } | Op::Shadow { .. } => self.shape(op, bounds, canvas),
+            _ => self.copy(op, bounds, canvas),
         }
     }
 
@@ -220,30 +253,18 @@ impl Painter {
             .clone()
     }
 
-    /// Text and shapes, all at once.
-    fn shapes(&mut self, waiting: &mut Vec<(&Op, Rect)>, canvas: &mut Canvas) {
-        if waiting.is_empty() {
+    /// Has Vello draw a shape.
+    fn shape(&mut self, op: &Op, area: Rect, canvas: &mut Canvas) {
+        if area.is_empty() {
             return;
         }
-        let area = waiting
-            .iter()
-            .fold(Rect::EMPTY, |all, (_, bounds)| all.union(*bounds));
         let context = &mut self.context;
         context.reset_with(ResetOptions {
             size: Some((area.width as u16, area.height as u16)),
             shrink: false,
         });
         context.set_transform(Affine::translate((-f64::from(area.x), -f64::from(area.y))));
-        for (op, bounds) in waiting.drain(..) {
-            let cut = !bounds.contains_rect(op.bounds());
-            if cut {
-                context.push_clip_rect(&to_area(bounds));
-            }
-            draw(op, context, &mut self.resources);
-            if cut {
-                context.pop_clip();
-            }
-        }
+        draw(op, context);
         context.flush();
         let (width, height) = (canvas.size.width as u16, canvas.size.height as u16);
         if let Some(target) = PixmapMut::new(width, height, canvas.pixels) {
@@ -258,6 +279,80 @@ impl Painter {
             );
         }
     }
+}
+
+/// From this many pixels on, it pays to look for something that covers a box. On a large display, writing pixels that
+/// nobody sees would take most of the time.
+const WORTH_IT: i64 = 4096;
+
+/// Boxes that let nothing through, with their place in the order everything is drawn in.
+fn covers(list: &[Drawn], part: Rect) -> Vec<(usize, Rect)> {
+    let mut covers = Vec::new();
+    let mut order = 0;
+    for drawn in list {
+        let clip = drawn.clip.intersect(part);
+        for op in &drawn.ops {
+            order += 1;
+            if let Op::Fill { rect, color } = op {
+                let rect = rect.intersect(clip);
+                if color.a == 255 && rect.area() >= WORTH_IT {
+                    covers.push((order, rect));
+                }
+            }
+        }
+    }
+    covers
+}
+
+/// The parts of a box that nothing covers later.
+fn uncovered(bounds: Rect, covers: &[(usize, Rect)], order: usize) -> Vec<Rect> {
+    let mut left = vec![bounds];
+    for (_, cover) in covers.iter().filter(|(later, _)| *later > order) {
+        left = left
+            .into_iter()
+            .flat_map(|rect| without(rect, *cover))
+            .collect();
+        // Many small pieces cost more than a few pixels too many.
+        if left.len() > 24 {
+            return vec![bounds];
+        }
+    }
+    left
+}
+
+/// The four corners of an outline, and the straight lines between them.
+fn corners(op: &Op) -> ([Rect; 4], [(Rect, Color); 4]) {
+    let Op::Outline {
+        rect,
+        width,
+        radius,
+        color,
+    } = op
+    else {
+        return ([Rect::EMPTY; 4], [(Rect::EMPTY, Color::TRANSPARENT); 4]);
+    };
+    let size = (radius.ceil() as i32)
+        .max(*width)
+        .min(rect.width / 2)
+        .min(rect.height / 2);
+    let (left, right) = (rect.x + size, rect.right() - size);
+    let (top, bottom) = (rect.y + size, rect.bottom() - size);
+    let corner = |x, y| Rect::new(x, y, size, size);
+    let line = |x, y, to_x, to_y| (Rect::from_edges(x, y, to_x, to_y), *color);
+    (
+        [
+            corner(rect.x, rect.y),
+            corner(right, rect.y),
+            corner(rect.x, bottom),
+            corner(right, bottom),
+        ],
+        [
+            line(left, rect.y, right, rect.y + width),
+            line(left, rect.bottom() - width, right, rect.bottom()),
+            line(rect.x, top, rect.x + width, bottom),
+            line(rect.right() - width, top, rect.right(), bottom),
+        ],
+    )
 }
 
 fn middle(at: i32, length: i32) -> f32 {
@@ -278,7 +373,7 @@ fn to_color(color: Color) -> AlphaColor<Srgb> {
 }
 
 /// Calls `work` for each row of a part of the canvas, with its place from the top and its pixels.
-fn for_rows(canvas: &mut Canvas, part: Rect, mut work: impl FnMut(i32, &mut [u8])) {
+pub(crate) fn for_rows(canvas: &mut Canvas, part: Rect, mut work: impl FnMut(i32, &mut [u8])) {
     let line = canvas.size.width as usize * 4;
     let (from, to) = (part.x as usize * 4, part.right() as usize * 4);
     for y in part.y..part.bottom() {
@@ -313,7 +408,7 @@ fn blend(row: &mut [u8], line: &[[u8; 4]]) {
     }
 }
 
-fn over(pixel: &mut [u8; 4], color: [u8; 4]) {
+pub(crate) fn over(pixel: &mut [u8; 4], color: [u8; 4]) {
     let behind = 255 - u32::from(color[3]);
     for (own, new) in pixel.iter_mut().zip(color) {
         // Exactly divided by 255, rounded.
@@ -322,14 +417,8 @@ fn over(pixel: &mut [u8; 4], color: [u8; 4]) {
     }
 }
 
-fn draw(op: &Op, context: &mut RenderContext, resources: &mut Resources) {
+fn draw(op: &Op, context: &mut RenderContext) {
     match op {
-        Op::Text {
-            text,
-            at,
-            ink,
-            tones,
-        } => draw_text(text, *at, *ink, tones, context, resources),
         Op::Outline {
             rect,
             width,
@@ -372,63 +461,10 @@ fn draw_path(path: &BezPath, line: Option<f32>, context: &mut RenderContext) {
     }
 }
 
-fn draw_text(
-    text: &crate::text::TextLayout,
-    at: Point,
-    ink: Color,
-    tones: &[(crate::look::Paint, Color)],
-    context: &mut RenderContext,
-    resources: &mut Resources,
-) {
-    let (left, top) = (at.x as f32, at.y as f32);
-    for line in text.parley().lines() {
-        for item in line.items() {
-            let PositionedLayoutItem::GlyphRun(glyphs) = item else {
-                continue;
-            };
-            let color = glyphs
-                .style()
-                .brush
-                .and_then(|own| tones.iter().find(|(paint, _)| *paint == own))
-                .map_or(ink, |(_, color)| *color);
-            context.set_paint(to_color(color));
-            let run = glyphs.run();
-            let snap = text.snaps();
-            let placed = glyphs.positioned_glyphs().map(|glyph| Glyph {
-                id: glyph.id,
-                x: left + if snap { glyph.x.round() } else { glyph.x },
-                // Hinting rounds too, and at half a pixel it may go the other way in a part that is drawn again.
-                y: top + glyph.y.round(),
-            });
-            let font: &peniko::FontData = run.font();
-            let coords: &[i16] = bytemuck::cast_slice(run.normalized_coords());
-            let drawn = context
-                .glyph_run(resources, font)
-                .font_size(run.font_size())
-                .hint(true)
-                .normalized_coords(bytemuck::cast_slice(coords))
-                .fill_glyphs(placed);
-            if let Err(error) = drawn {
-                tracing::debug!("a letter can't be drawn: {error}");
-            }
-            if glyphs.style().underline.is_some() {
-                let metrics = run.font_metrics();
-                let thick = metrics.underline_size.round().max(1.0);
-                let y = top + (glyphs.baseline() - metrics.underline_offset).round();
-                context.fill_rect(&Area::new(
-                    f64::from(left + glyphs.offset()),
-                    f64::from(y),
-                    f64::from(left + glyphs.offset() + glyphs.advance()),
-                    f64::from(y + thick),
-                ));
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geometry::Point;
 
     const RED: Color = Color::new(200, 10, 0, 255);
     const GLASS: Color = Color::new(0, 0, 255, 128);

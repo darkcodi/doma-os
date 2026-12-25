@@ -12,12 +12,14 @@ use std::{
     time::Duration,
 };
 
-use doma_desktop::{ToCompositor, ToProgram};
+use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use serde_json::Value;
 
 use crate::{
+    collections::Carried,
     event::{Event, Shortcut},
-    look::Look,
+    geometry::Size,
+    look::{Look, Picture},
     style::Len,
     view::{View, parse},
 };
@@ -42,6 +44,12 @@ pub trait App: Sized + 'static {
     /// Slow work is done, or has something to say.
     fn message(&mut self, message: Self::Msg, cx: &mut Cx<Self::Msg>) {
         let _ = (message, cx);
+    }
+
+    /// Somebody has started the app again while it runs, or wants these files or addresses opened in it. Its main window
+    /// comes to the front by itself. Only for apps that begin with [`run_once`](crate::run_once).
+    fn called(&mut self, files: Vec<String>, cx: &mut Cx<Self::Msg>) {
+        let _ = (files, cx);
     }
 
     /// The compositor said something, after [`Cx::desktop`] asked for it. For parts of the desktop such as the
@@ -298,6 +306,10 @@ pub struct MenuItem {
     pub checked: Option<bool>,
     /// The name of an icon from the look.
     pub icon: Option<String>,
+    /// Instead of `icon`: the icon of a program that isn't part of Doma.
+    pub picture: Option<Arc<Picture>>,
+    /// What the toolkit does to the window itself. The app isn't told.
+    pub does: Option<WindowAction>,
     pub children: Vec<MenuItem>,
     pub profile_key: Option<String>,
 }
@@ -310,6 +322,9 @@ pub enum MenuKind {
     Line,
     /// Words that can't be chosen.
     Heading,
+    /// Stands for the other windows this one can be stacked with. They are filled in when the menu opens, below `text`
+    /// as a heading.
+    OtherWindows,
 }
 
 impl MenuItem {
@@ -374,6 +389,22 @@ impl MenuItem {
         self
     }
 
+    /// A picture as the icon, such as the one of a program that isn't part of Doma. It is made to fit.
+    pub fn picture(mut self, picture: Arc<Picture>) -> MenuItem {
+        self.picture = Some(picture);
+        self
+    }
+
+    /// Choosing it does this to the window, and the app isn't told. See [`Menu::window`].
+    pub fn does(mut self, action: WindowAction) -> MenuItem {
+        self.does = Some(action);
+        self
+    }
+
+    pub(crate) fn has_icon(&self) -> bool {
+        self.icon.is_some() || self.picture.is_some()
+    }
+
     pub fn profile_key(mut self, key: impl Into<String>) -> MenuItem {
         self.profile_key = Some(key.into());
         self
@@ -404,6 +435,36 @@ impl Menu {
             items: items.into_iter().collect(),
         }
     }
+
+    /// The menu "Window", the last one in every menu bar: zoom, hide, and stacks. The toolkit does all of it, so the app
+    /// gets no events. `app` is the first part of the app's IDs, such as `files`.
+    ///
+    /// ```
+    /// # use doma_toolkit::{Menu, MenuItem, menu_bar};
+    /// menu_bar([
+    ///     Menu::new("files.menu.file", "File", [MenuItem::new("files.close", "Close").keys("Alt+W")]),
+    ///     Menu::window("files"),
+    /// ]);
+    /// ```
+    pub fn window(app: &str) -> Menu {
+        let id = |name: &str| format!("{app}.window.{name}");
+        Menu::new(
+            format!("{app}.menu.window"),
+            "Window",
+            [
+                MenuItem::new(id("zoom"), "Zoom").does(WindowAction::Zoom),
+                MenuItem::new(id("hide"), "Hide in Deskbar")
+                    .keys("Alt+M")
+                    .does(WindowAction::Hide),
+                MenuItem::line(),
+                MenuItem::new(id("unstack"), "Take out of the stack").does(WindowAction::Unstack),
+                MenuItem {
+                    kind: MenuKind::OtherWindows,
+                    ..MenuItem::new(id("stack-with"), "Stack with")
+                },
+            ],
+        )
+    }
 }
 
 /// What a view may depend on besides the app's state.
@@ -415,8 +476,8 @@ pub struct ViewCx<'a> {
     pub(crate) keyboard: Keyboard,
     pub(crate) display: (f32, f32),
     pub(crate) now: jiff::ZonedDateTime,
-    /// For each scroll view: where it is and how high, in physical pixels.
-    pub(crate) scrolled: HashMap<String, (i32, i32)>,
+    /// For each scroll view: how far it is scrolled down, and how much of its content shows, in physical pixels.
+    pub(crate) scrolled: HashMap<String, (i32, Size)>,
     /// What the view was told, so that it is asked again when that isn't enough any more.
     pub(crate) told: RefCell<Vec<Told>>,
 }
@@ -424,16 +485,19 @@ pub struct ViewCx<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Told {
     Part { id: String, part: Range<i32> },
+    Width { id: String, width: i32 },
     Size,
     Active,
     Keyboard,
 }
 
 /// What the keyboard is set to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Keyboard {
     pub caps_lock: bool,
     pub layout: u32,
+    /// Such as "English (US)".
+    pub layouts: Arc<[String]>,
 }
 
 impl ViewCx<'_> {
@@ -466,6 +530,13 @@ impl ViewCx<'_> {
         self.keyboard.layout
     }
 
+    /// The names of the keyboard layouts that are set, such as "English (US)", in the order [`ViewCx::keyboard_layout`]
+    /// counts them.
+    pub fn keyboard_layouts(&self) -> &[String] {
+        self.told.borrow_mut().push(Told::Keyboard);
+        &self.keyboard.layouts
+    }
+
     /// The size of the display the window is on, in logical pixels.
     pub fn display_size(&self) -> (f32, f32) {
         self.told.borrow_mut().push(Told::Size);
@@ -492,8 +563,7 @@ impl ViewCx<'_> {
         let (at, height) = self
             .scrolled
             .get(scroll_id)
-            .copied()
-            .unwrap_or((0, self.px(self.size.1)));
+            .map_or((0, self.px(self.size.1)), |(at, port)| (*at, port.height));
         let more = self.px(120.0);
         let part = (at - more).max(0)..at + height + more;
         self.told.borrow_mut().push(Told::Part {
@@ -501,6 +571,19 @@ impl ViewCx<'_> {
             part: part.clone(),
         });
         part
+    }
+
+    /// How wide the content of a scroll view shows, in physical pixels. The view is made again when that is different.
+    pub fn visible_width(&self, scroll_id: &str) -> i32 {
+        let width = self.scrolled.get(scroll_id).map_or_else(
+            || self.px(self.size.0) - self.px(self.look.size.scroll.width),
+            |(_, port)| port.width,
+        );
+        self.told.borrow_mut().push(Told::Width {
+            id: scroll_id.to_string(),
+            width,
+        });
+        width
     }
 }
 
@@ -615,7 +698,12 @@ pub(crate) enum Wish<M> {
         id: String,
     },
     CloseMenus,
+    Carry(Carried),
     Token(Box<dyn FnOnce(String) -> M>),
+    Window {
+        window: String,
+        action: WindowAction,
+    },
     Desktop(Box<ToCompositor>),
     Quit,
 }
@@ -725,10 +813,37 @@ impl<M: Send + 'static> Cx<'_, M> {
         self.wishes.push(Wish::CloseMenus);
     }
 
+    /// Hangs this on the pointer, until the button is let go. The answer to [`What::PickUp`](crate::What::PickUp).
+    pub fn carry(&mut self, what: Carried) {
+        self.wishes.push(Wish::Carry(what));
+    }
+
     /// Asks for a token that lets another program come to the front, because of what the person just did. Pass it on
     /// with the request to open something. It is empty if the compositor doesn't give one.
     pub fn activation_token(&mut self, make: impl FnOnce(String) -> M + 'static) {
         self.wishes.push(Wish::Token(Box::new(make)));
+    }
+
+    /// Brings a window of this app to the front, also from another workspace, and gives it the keyboard.
+    pub fn raise(&mut self, window: impl Into<String>) {
+        self.act_on(window, WindowAction::Activate);
+    }
+
+    /// Makes a window as large as useful, or as it was before.
+    pub fn zoom(&mut self, window: impl Into<String>) {
+        self.act_on(window, WindowAction::Zoom);
+    }
+
+    /// Only the Deskbar shows the window then.
+    pub fn hide(&mut self, window: impl Into<String>) {
+        self.act_on(window, WindowAction::Hide);
+    }
+
+    fn act_on(&mut self, window: impl Into<String>, action: WindowAction) {
+        self.wishes.push(Wish::Window {
+            window: window.into(),
+            action,
+        });
     }
 
     /// Says something to the compositor. Answers and news come to [`App::desktop`]. For parts of the desktop.
@@ -744,7 +859,7 @@ impl<M: Send + 'static> Cx<'_, M> {
 
 /// One background thread for everything that waits, started by the first who needs it. It sleeps while nothing
 /// happens.
-fn runtime() -> &'static tokio::runtime::Handle {
+pub(crate) fn runtime() -> &'static tokio::runtime::Handle {
     static RUNTIME: OnceLock<tokio::runtime::Handle> = OnceLock::new();
     RUNTIME.get_or_init(|| {
         let runtime = tokio::runtime::Builder::new_current_thread()

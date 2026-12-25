@@ -83,7 +83,7 @@ impl Host {
     }
 
     /// The controls at a place, the innermost first.
-    fn chain_at(&self, win: usize, at: Point) -> Vec<usize> {
+    pub(super) fn chain_at(&self, win: usize, at: Point) -> Vec<usize> {
         let elements = &self.wins[win].elements;
         let mut chain = Vec::new();
         let mut inside = (!elements.is_empty()).then_some(0);
@@ -101,7 +101,7 @@ impl Host {
         chain
     }
 
-    fn to_canvas(&self, win: usize, x: f64, y: f64) -> Point {
+    pub(super) fn to_canvas(&self, win: usize, x: f64, y: f64) -> Point {
         let scale = f64::from(self.wins[win].scale);
         let corner = self.wins[win].corner();
         Point::new(
@@ -118,6 +118,10 @@ impl Host {
             return;
         }
         self.wins[win].pointer = Some(at);
+        if self.drag.is_some() {
+            self.drag_is_at(id, at);
+            return;
+        }
         if let Some(depth) = self.menu_depth(id) {
             self.menu_moved(depth, at);
             return;
@@ -145,7 +149,7 @@ impl Host {
 
     /// Finds out again which controls are under the pointer, because it moved or they did.
     pub(super) fn under_pointer(&mut self, win: usize) {
-        if matches!(self.wins[win].content, Content::Menu) || self.wins[win].held.is_some() {
+        if !matches!(self.wins[win].content, Content::App) || self.wins[win].held.is_some() {
             return;
         }
         let chain = match self.wins[win].pointer {
@@ -171,6 +175,7 @@ impl Host {
             return;
         }
         self.wins[win].needs(Mark::Paint);
+        self.follow_tip(win);
         for key in old.into_iter().filter(|key| !keys.contains(key)) {
             if let Some(element) = self.wins[win].element(key) {
                 self.dispatch_one(win, element, &Input::Leave);
@@ -189,6 +194,7 @@ impl Host {
     }
 
     pub fn pointer_pressed(&mut self, id: WinId, button: MouseButton, time: u32) {
+        self.hide_tip();
         let Some(win) = self.at(id) else { return };
         let Some(at) = self.wins[win].pointer else {
             return;
@@ -241,7 +247,7 @@ impl Host {
                     .view
                     .control
                     .as_ref()
-                    .is_some_and(|control| control.focusable())
+                    .is_some_and(|control| control.focusable() && control.focus_by_click())
         });
         if let Some(element) = focus {
             self.focus(win, Some(element), false);
@@ -277,6 +283,10 @@ impl Host {
     }
 
     pub fn pointer_released(&mut self, id: WinId, button: MouseButton) {
+        if self.drag.is_some() {
+            self.drop_here();
+            return;
+        }
         if let Some(depth) = self.menu_depth(id) {
             // The press may have been on the title of the menu, in another window.
             for win in &mut self.wins {
@@ -315,6 +325,7 @@ impl Host {
 
     /// The wheel or two fingers, in logical pixels.
     pub fn scrolled(&mut self, id: WinId, dx: f64, dy: f64) {
+        self.hide_tip();
         let Some(win) = self.at(id) else { return };
         let Some(at) = self.wins[win].pointer else {
             return;
@@ -465,7 +476,7 @@ impl Host {
     }
 
     /// Gives input to the innermost control that wants it. Returns the key of the one that took it.
-    fn dispatch(
+    pub(super) fn dispatch(
         &mut self,
         win: usize,
         chain: &[usize],
@@ -534,6 +545,7 @@ impl Host {
             rect: own.rect,
             mods: self.mods,
             focused: window.active && window.focus == Some(own.key),
+            active: window.active,
             disabled: own.disabled,
             text_style: own.text_style,
             scrolled: own.scroll,
@@ -558,6 +570,10 @@ impl Host {
                 }
                 Ask::TellFor(other, what) => self.tell(win, &other, "", what),
                 Ask::Focus => self.focus(win, Some(element), self.wins[win].ring),
+                Ask::FocusOn(other) => {
+                    self.wins[win].wants_focus = Some(other);
+                    self.wins[win].needs(Mark::Paint);
+                }
                 Ask::OpenMenu { items, at } => self.open_menu(win, element, items, at),
                 Ask::OpenMenuOf(other) => {
                     let found = self.wins[win]
@@ -576,6 +592,8 @@ impl Host {
                 }
                 Ask::Reveal(part) => {
                     self.reveal_part(win, element, part);
+                    // What it wrote may have made it larger. That is known after the next layout.
+                    self.wins[win].reveal_parts.push((key, part));
                 }
                 Ask::ScrollBy { dx, dy } => {
                     let mut around = Some(element);
@@ -587,7 +605,11 @@ impl Host {
                     }
                 }
                 Ask::Wake(after) => self.alarm(after, Alarm::Control(id, key)),
-                Ask::Accept(kind) => self.requests.push(Request::Accept(id, Some(kind))),
+                Ask::Accept(kind) => {
+                    if let Some(drag) = &mut self.drag {
+                        drag.accepted = Some(kind);
+                    }
+                }
                 Ask::AllKeys(all) => self.requests.push(Request::AllKeys(id, all)),
                 Ask::TextArea(area) => {
                     let origin = self.wins[win].elements[element].rect.origin();
@@ -709,7 +731,7 @@ impl Host {
 
     /// After a layout: gives the keyboard to who should have it, and takes it from who is gone.
     pub(super) fn settle_focus(&mut self, win: usize) {
-        if matches!(self.wins[win].content, Content::Menu) {
+        if !matches!(self.wins[win].content, Content::App) {
             return;
         }
         let window = &self.wins[win];
@@ -767,7 +789,15 @@ impl Host {
 
     /// A key was pressed or repeats, while this window has the keyboard.
     pub fn key(&mut self, id: WinId, press: &KeyPress) {
+        self.hide_tip();
         self.mods = press.mods;
+        if self.drag.is_some() {
+            if press.is(Key::Escape) {
+                self.drag_ended();
+                self.requests.push(Request::DragOver);
+            }
+            return;
+        }
         if self.menus_open() {
             self.menu_key(press);
             return;
@@ -790,6 +820,10 @@ impl Host {
             .dispatch(win, &chain, |_| Input::Key(press.clone()), Point::default())
             .is_some()
         {
+            // Who opens a menu with a key goes on with keys.
+            if self.menus_open() {
+                self.mark_first();
+            }
             return;
         }
         let Some(win) = self.at(id) else { return };
@@ -815,12 +849,16 @@ impl Host {
                 return;
             }
             Key::Return if press.mods.is_none() && !press.repeat => {
-                if self.use_first(win, |view| view.is_default) {
+                if self.use_first(win, |view| view.is_default)
+                    || self.to_focus(id, &Input::Unused(press.clone()))
+                {
                     return;
                 }
             }
             Key::Escape if press.mods.is_none() && !press.repeat => {
-                if !self.use_first(win, |view| view.is_cancel) {
+                if !self.use_first(win, |view| view.is_cancel)
+                    && !self.to_focus(id, &Input::Unused(press.clone()))
+                {
                     self.tell(win, "", "", What::Cancel);
                 }
                 return;
@@ -937,8 +975,8 @@ impl Host {
         let Some(item) = item else { return false };
         // A shortcut of an item that is turned off does nothing, but it isn't free for others.
         if !item.disabled {
-            let id = item.id.clone();
-            self.tell(win, &id, "", What::Activate);
+            let item = item.clone();
+            self.use_item(win, &item, "");
         }
         true
     }

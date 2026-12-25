@@ -185,6 +185,9 @@ impl TextLayout {
     }
 }
 
+/// Texts that are kept in any case. Each takes one or two kilobytes.
+const MOST_TEXTS: usize = 1500;
+
 /// Lays out text and remembers it.
 pub struct TextEngine {
     fonts: FontContext,
@@ -192,6 +195,8 @@ pub struct TextEngine {
     /// The family that stands in for a font at one size, with letters that are whole pixels wide.
     fitted: HashMap<(String, u32, u16), Option<String>>,
     cache: HashMap<u64, Remembered>,
+    /// Look for texts to forget once there are more than this.
+    most: usize,
     round: u32,
     /// How many texts were really laid out. Asking again for the same text doesn't count.
     pub(crate) laid_out: u64,
@@ -239,6 +244,7 @@ impl TextEngine {
             layouts: LayoutContext::new(),
             fitted: HashMap::new(),
             cache: HashMap::new(),
+            most: MOST_TEXTS,
             round: 0,
             laid_out: 0,
         })
@@ -258,17 +264,23 @@ impl TextEngine {
         (&mut self.fonts, &mut self.layouts)
     }
 
-    /// Forgets everything that depends on the look.
-    pub(crate) fn forget(&mut self) {
-        self.cache.clear();
+    /// How many texts are kept.
+    pub(crate) fn kept(&self) -> usize {
+        self.cache.len()
     }
 
-    /// Call it now and then: forgets texts nobody asked for in the last two rounds.
-    pub(crate) fn next_round(&mut self) {
-        let round = self.round;
-        self.cache
-            .retain(|_, known| known.used + 2 > round || known.used == round);
+    /// Call it after each picture: forgets texts that nobody asked for lately, once there are many. Scrolling through a
+    /// long list makes more than a hundred new ones for each picture.
+    pub fn next_round(&mut self) {
+        /// A window that something changes in again and again asks for all of its texts each time.
+        const LATELY: u32 = 16;
         self.round += 1;
+        if self.cache.len() > self.most {
+            let since = self.round.saturating_sub(LATELY);
+            self.cache.retain(|_, known| known.used >= since);
+            // With so many in use, looking through them after every picture would be in vain.
+            self.most = (self.cache.len() * 2).max(MOST_TEXTS);
+        }
     }
 
     /// What Parley needs to know for a named style at this scale. For controls that edit text with Parley themselves.
@@ -342,17 +354,20 @@ impl TextEngine {
                 };
                 layout.set_alignment(align, AlignmentOptions::default());
             }
-            // The last bit of a letter may not be rounded away.
-            let size = Size::new(
-                (layout.width() - 0.01).ceil() as i32,
-                layout.height().round() as i32,
-            );
+            let snap = scale < FREE_FROM;
+            // Fitted letters add up to whole pixels but for tiny errors. Of others, the last bit may not be cut off.
+            let width = if snap {
+                layout.width().round()
+            } else {
+                (layout.width() - 0.01).ceil()
+            };
+            let size = Size::new(width as i32, layout.height().round() as i32);
             Laid {
                 key,
                 layout,
                 size,
                 cut,
-                snap: scale < FREE_FROM,
+                snap,
             }
         };
         let laid = done(whole, false);

@@ -154,9 +154,10 @@ impl View {
         self.label_with(|label| label.overflow = Overflow::Middle)
     }
 
-    /// The text of a label goes on in the next line.
+    /// The text of a label goes on in the next line, and so do long lines of a [`long_text`](crate::long_text).
     pub fn wrapped(self) -> View {
         self.label_with(|label| label.overflow = Overflow::Wrap)
+            .wrap_area(true)
     }
 }
 
@@ -223,7 +224,7 @@ fn placed(text: &TextLayout, place: Rect, align: TextAlign, overflow: Overflow) 
     let x = match align {
         TextAlign::Start => 0,
         _ if overflow == Overflow::Wrap => 0,
-        TextAlign::Center => room.div_euclid(2),
+        TextAlign::Center => (room + 1).div_euclid(2),
         TextAlign::End => room,
     };
     Point::new(place.x + x.max(0), y)
