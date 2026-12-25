@@ -10,9 +10,14 @@
 //! **Old and new programs meet on this socket** while the desktop is replaced. So lines, fields and values may be added and
 //! never renamed or removed, and both sides ignore what they don't know.
 
+mod client;
 mod lines;
+mod link;
+mod server;
 
+pub use client::*;
 pub use lines::*;
+pub use server::*;
 
 /// The version in `hello` and `welcome`. It goes up only for a change that the other side can't ignore.
 pub const VERSION: u32 = 1;

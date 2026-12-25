@@ -14,9 +14,13 @@ workspace = true
 doma-profile.workspace = true
 # Only the types of windows and trees. The feature `cases` would bring in all of `doma test`.
 doma-screens = { workspace = true, default-features = false }
+rustix = { workspace = true, features = ["event", "net"] }
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 # Its copy of a few of these lines outlives builds, so both have to read the same.
 doma-session-manager = { path = "../../services/session-manager", default-features = false }
+tempfile.workspace = true

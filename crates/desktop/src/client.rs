@@ -1,0 +1,198 @@
+//! A program's end of `desktop.sock`.
+
+use crate::link::Link;
+use crate::{Done, Refusal, ToCompositor, ToProgram, VERSION, code};
+use rustix::event::epoll;
+use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+use serde::Serialize;
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+
+/// Why there is no connection.
+#[derive(Debug, thiserror::Error)]
+pub enum ConnectError {
+    #[error(
+        "Doma's desktop can't be found, because XDG_RUNTIME_DIR isn't set. Start this program inside Doma, or set \
+         DOMA_FOREIGN=1 to try it on another desktop."
+    )]
+    NoRuntimeFolder,
+    #[error(
+        "Doma's desktop doesn't answer on {path}: {source}. Start this program inside Doma, or set DOMA_FOREIGN=1 to try it on \
+         another desktop."
+    )]
+    Unavailable { path: PathBuf, source: io::Error },
+}
+
+impl ConnectError {
+    /// The code for `doma screen` and the exit code 9.
+    pub fn code(&self) -> &'static str {
+        code::UNAVAILABLE
+    }
+}
+
+/// What [`Client::dispatch`] found.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ClientEvent {
+    /// Never [`ToProgram::Unknown`]. If the line is a question, the program has to answer it, also when it can't do that:
+    /// see [`ToProgram::request`] and [`Client::answer`].
+    Line(ToProgram),
+    /// The compositor has gone. This is the last event. Save and exit with 0: the session manager starts the program again
+    /// once there is a compositor.
+    Gone,
+}
+
+/// The connection of a program to Doma's compositor. It has no thread and never waits.
+///
+/// Watch its descriptor for reading, whatever the event loop is, and call [`Client::dispatch`] when it is readable. Nothing
+/// else is needed: the same descriptor also wakes the program when something is left to be sent.
+///
+/// ```no_run
+/// use doma_desktop::{Client, ClientEvent, Refusal, ToProgram, code};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let Some(mut client) = Client::connect("files", "3f2a")? else {
+///     return Ok(()); // On another desktop.
+/// };
+/// // … when the descriptor is readable:
+/// for event in client.dispatch() {
+///     match event {
+///         ClientEvent::Line(ToProgram::Save { request }) => client.answer(request, Ok(())),
+///         ClientEvent::Line(line) => {
+///             if let Some(request) = line.request() {
+///                 let refusal = Refusal::new(code::UNSUPPORTED, "Files can't do that.");
+///                 client.answer(request, Err::<(), _>(refusal));
+///             }
+///         }
+///         ClientEvent::Gone => std::process::exit(0),
+///     }
+/// }
+/// # Ok(())
+/// # }
+/// ```
+pub struct Client {
+    epoll: OwnedFd,
+    /// `None` once the compositor has gone.
+    link: Option<Link>,
+    last: u64,
+}
+
+impl Client {
+    /// Connects to the desktop this program was started in and says hello. `app` is the short name, such as `files`.
+    ///
+    /// `None` with `DOMA_FOREIGN=1`: the program runs on another desktop, on purpose. In every other case, a program without
+    /// a connection has to stop, so that no test ever opens a window on somebody's desktop.
+    ///
+    /// Works before the compositor is ready. The connection then waits in line.
+    pub fn connect(app: &str, build: &str) -> Result<Option<Client>, ConnectError> {
+        if std::env::var_os("DOMA_FOREIGN").is_some_and(|value| value == "1") {
+            return Ok(None);
+        }
+        let path = socket_path().ok_or(ConnectError::NoRuntimeFolder)?;
+        Client::connect_to(&path, app, build).map(Some)
+    }
+
+    /// The same with a socket of your choice.
+    pub fn connect_to(path: &Path, app: &str, build: &str) -> Result<Client, ConnectError> {
+        open(path)
+            .and_then(|stream| Client::new(stream, app, build))
+            .map_err(|source| ConnectError::Unavailable {
+                path: path.to_owned(),
+                source,
+            })
+    }
+
+    /// Says hello on a connection that exists already.
+    pub fn new(stream: UnixStream, app: &str, build: &str) -> io::Result<Client> {
+        let epoll = epoll::create(epoll::CreateFlags::CLOEXEC)?;
+        let link = Link::new(stream, &epoll, 0)?;
+        let mut client = Client {
+            epoll,
+            link: Some(link),
+            last: 0,
+        };
+        client.send(&ToCompositor::Hello {
+            version: VERSION,
+            app: app.into(),
+            build: build.into(),
+        });
+        Ok(client)
+    }
+
+    /// Sends what is waiting and returns everything that has arrived.
+    pub fn dispatch(&mut self) -> Vec<ClientEvent> {
+        let Some(link) = &mut self.link else {
+            return Vec::new();
+        };
+        link.flush();
+        let mut lines = Vec::new();
+        let there = link.receive(usize::MAX, &mut lines);
+        link.watch(&self.epoll, 0);
+        let mut events: Vec<_> = lines.into_iter().map(ClientEvent::Line).collect();
+        if !there {
+            // Closing the socket also takes it out of the descriptor, which is never readable again.
+            self.link = None;
+            events.push(ClientEvent::Gone);
+        }
+        events
+    }
+
+    /// Sends a line. Does nothing if the compositor has gone, which [`Client::dispatch`] reports.
+    pub fn send(&mut self, line: &ToCompositor) {
+        if let Some(link) = &mut self.link {
+            link.send(line);
+            link.watch(&self.epoll, 0);
+        }
+    }
+
+    /// Asks a question and returns its number. The answer is a [`ToProgram::Done`] with the same one.
+    ///
+    /// ```no_run
+    /// # fn keep(client: &mut doma_desktop::Client) {
+    /// let number = client.ask(|request| doma_desktop::ToCompositor::KeepDisplays { request });
+    /// # }
+    /// ```
+    pub fn ask(&mut self, question: impl FnOnce(u64) -> ToCompositor) -> u64 {
+        self.last += 1;
+        self.send(&question(self.last));
+        self.last
+    }
+
+    /// Answers a question: `Ok(())`, `Ok` with a result such as [`Counts`](crate::Counts), or why not.
+    pub fn answer(&mut self, request: u64, answer: Result<impl Serialize, Refusal>) {
+        self.send(&ToCompositor::Done(Done::new(request, answer)));
+    }
+
+    /// Whether the compositor is still there, as far as [`Client::dispatch`] has seen.
+    pub fn is_connected(&self) -> bool {
+        self.link.is_some()
+    }
+}
+
+/// Readable when [`Client::dispatch`] has something to do.
+impl AsFd for Client {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.epoll.as_fd()
+    }
+}
+
+/// Where the compositor of this session listens. `None` if `XDG_RUNTIME_DIR` isn't set.
+pub fn socket_path() -> Option<PathBuf> {
+    let folder = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    folder
+        .is_absolute()
+        .then(|| folder.join("doma/desktop.sock"))
+}
+
+/// The standard library would wait if too many others are in line already.
+fn open(path: &Path) -> io::Result<UnixStream> {
+    let socket = rustix::net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )?;
+    rustix::net::connect(&socket, &SocketAddrUnix::new(path)?)?;
+    Ok(socket.into())
+}
