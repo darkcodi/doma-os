@@ -225,8 +225,48 @@ fn cases(args: &Test) -> Result<Vec<Case>> {
             ));
             chosen.retain(|name, _| !vm.contains(name));
         }
+        if args.profile.is_some() {
+            leave_out_those_with_a_profile(&mut chosen, &folder.with_file_name("fixtures"))?;
+        }
     }
     Ok(chosen.into_values().collect())
+}
+
+/// A case may count on what the profile of its fixture says, such as a folder that is kept already. With somebody else's
+/// profile, it would fail without a defect anywhere.
+fn leave_out_those_with_a_profile(
+    chosen: &mut BTreeMap<String, Case>,
+    fixtures: &Path,
+) -> Result<()> {
+    let mut own = Vec::new();
+    for case in chosen.values() {
+        if says_something(&Fixture::named(fixtures, &case.fixture)?.folder.join("profile")) {
+            own.push(case.name.clone());
+        }
+    }
+    if own.is_empty() {
+        return Ok(());
+    }
+    if own.len() == chosen.len() {
+        return Err(Error::refused(
+            "All of these cases need the profile of their own fixture. Leave out the profile, or choose other cases.",
+        ));
+    }
+    note(&format!(
+        "These need the profile of their own fixture and are left out: {}.",
+        own.join(", ")
+    ));
+    chosen.retain(|name, _| !own.contains(name));
+    Ok(())
+}
+
+/// Whether the profile in this folder has more than a name, or is missing on purpose.
+fn says_something(profile: &Path) -> bool {
+    let more = fs::read_dir(profile).map_or(0, |files| files.count()) > 1;
+    let text = fs::read_to_string(profile.join("doma.toml")).unwrap_or_default();
+    let table: toml::Table = text.parse().unwrap_or_default();
+    let plain = |key: &String| ["schema", "name", "build"].contains(&key.as_str());
+    more || table.is_empty() || !table.keys().all(plain)
 }
 
 /// Builds, freezes and runs, once.
@@ -953,7 +993,8 @@ pub fn replay(args: &Again) -> Result<Said> {
     };
     let runner = runner_for(build, &args.options, args.keep)?;
     let again = replay.run_with(&runner, &mut Desktop)?;
-    if !again.same_build {
+    // Compiled in another folder, the same source makes programs that differ in a few names.
+    if !again.same_build && !args.rebuild {
         note(
             "These aren't the programs that failed. With --rebuild, those are compiled from the source in the bundle.",
         );
@@ -995,6 +1036,17 @@ fn runner_for(build: Build, options: &builds::Options, keep: bool) -> Result<Run
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_with_only_a_name_can_make_way_for_another() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("doma.toml");
+        assert!(says_something(folder.path()));
+        fs::write(&file, "schema = 1\nname = \"Home\"\nbuild = \"1.0\"\n").unwrap();
+        assert!(!says_something(folder.path()));
+        fs::write(&file, "schema = 1\n\n[keep]\nfolders = [\"~/Sample\"]\n").unwrap();
+        assert!(says_something(folder.path()));
+    }
 
     #[test]
     fn what_builds_write_is_no_edit() {
