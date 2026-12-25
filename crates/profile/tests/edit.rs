@@ -494,6 +494,52 @@ mod several_computers {
     }
 
     #[test]
+    fn a_shortcut_removed_only_here_comes_back_from_the_others() {
+        let files = "[[shortcut]]\n# the big one\nkeys = \"Super+E\"\nopen = \"files\" # why\n";
+        let mut three = Fixture::new(&[
+            ("doma.toml", &format!("\n{files}")),
+            ("hosts/a/doma.toml", ""),
+            ("hosts/b/doma.toml", ""),
+            ("hosts/c/doma.toml", ""),
+        ]);
+        let before = three.shared();
+        let unset = |computer: &str| Change::Unset {
+            key: "shortcut.Super+E".into(),
+            computers: only(&[computer]),
+        };
+        assert!(!three.click(unset("a")).changed);
+        three.click(Change::RemoveShortcut {
+            keys: "Super+E".into(),
+            computers: only(&["a"]),
+        });
+        assert_eq!(three.profile.left_out("a"), ["Super+E"]);
+        assert!(three.profile.left_out("b").is_empty());
+        three.click(unset("a"));
+        assert_eq!(three.shared(), before);
+        assert_eq!(three.read("hosts/b/doma.toml").trim(), "");
+        assert!(three.profile.left_out("a").is_empty());
+
+        // One of its own instead of it gives way to theirs too.
+        three.click(Change::RemoveShortcut {
+            keys: "Super+E".into(),
+            computers: only(&["a"]),
+        });
+        three.click(opens("Super+E", "firefox", only(&["a"])));
+        assert!(three.profile.left_out("a").is_empty());
+        three.click(unset("a"));
+        assert_eq!(three.shared(), before);
+
+        // The others don't agree, so there is no "same".
+        three.click(Change::RemoveShortcut {
+            keys: "Super+E".into(),
+            computers: only(&["a"]),
+        });
+        three.click(opens("Super+E", "gimp", only(&["b"])));
+        assert!(three.profile.left_out("a").is_empty());
+        assert!(!three.click(unset("a")).changed);
+    }
+
+    #[test]
     fn of_three_computers_two_have_it() {
         let mut three = Fixture::new(&[
             ("doma.toml", "\n[software]\napps = [\n  \"blender\",\n]\n"),
@@ -1044,7 +1090,7 @@ mod any_setting {
         ] {
             let mut two = Fixture::two(&all, "", "");
             two.click(change);
-            assert_eq!(runs(&two, "desktop"), [second.clone()]);
+            assert_eq!(runs(&two, "desktop"), std::slice::from_ref(&second));
             assert_eq!(runs(&two, "thinkpad"), [first.clone(), second.clone()]);
             assert_eq!(
                 two.read("hosts/thinkpad/doma.toml"),
@@ -2387,6 +2433,9 @@ mod generated {
         }
         assert!(reported > 20, "{reported}");
     }
+    /// What a change should do to the list of one computer.
+    type Edit<'a> = Box<dyn Fn(&mut Vec<String>) + 'a>;
+
     #[test]
     fn every_computer_asks_its_servers_in_the_wanted_order() {
         let some = |dice: &mut Dice| -> Vec<String> {
@@ -2421,7 +2470,7 @@ mod generated {
                 let computers = computers(dice, known);
                 let server = format!("10.0.0.{}", dice.roll(6));
                 let key = format!("network.dns.{server}");
-                let (change, wanted): (_, Box<dyn Fn(&mut Vec<String>)>) = match dice.roll(3) {
+                let (change, wanted): (_, Edit) = match dice.roll(3) {
                     0 => (
                         unset(&key, computers.clone()),
                         Box::new(|list| list.retain(|s| *s != server)),

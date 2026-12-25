@@ -798,9 +798,70 @@ impl Profile {
                 for layer in layers {
                     self.drop_item(&layer, entry, &id)?;
                 }
+                // What was taken away only here has moved into the files of the others, so it comes back from there.
+                if let Reach::Only(names) = reach
+                    && let Some(theirs) = self.only_elsewhere(entry, &id, names)?
+                {
+                    self.put_keyed(entry, &id, &theirs, &Reach::Every)?;
+                }
                 Ok(())
             }
         }
+    }
+
+    /// The value of a shortcut that every computer but these has, the same on each. `None` if these have it too, or if the
+    /// others don't agree.
+    ///
+    /// Only for shortcuts: they can be taken away from a single computer. Whoever unsets another setting, such as a
+    /// network, wants it gone from there.
+    fn only_elsewhere(
+        &self,
+        entry: &Entry,
+        id: &str,
+        names: &[String],
+    ) -> Result<Option<Json>, Problem> {
+        if entry.key != "shortcut" || self.find(&Layer::Shared, entry, id)?.is_some() {
+            return Ok(None);
+        }
+        let mut theirs: Option<Json> = None;
+        for computer in self.computers() {
+            let there = self.find(&Layer::Own(computer.clone()), entry, id)?;
+            match (names.contains(&computer), there) {
+                (true, None) => {}
+                (false, Some(found))
+                    if theirs
+                        .as_ref()
+                        .is_none_or(|value| text::same(value, &found.value)) =>
+                {
+                    theirs = Some(found.value);
+                }
+                _ => return Ok(None),
+            }
+        }
+        Ok(theirs)
+    }
+
+    /// The keys of the shortcuts that all other computers have and this one hasn't, because they were removed only there.
+    /// [`Change::Unset`] for this computer brings each of them back.
+    pub fn left_out(&self, computer: &str) -> Vec<String> {
+        let names = [computer.to_owned()];
+        let found = || -> Result<Vec<String>, Problem> {
+            let entry = entry("shortcut")?;
+            let Some(other) = self.computers().into_iter().find(|name| name != computer) else {
+                return Ok(Vec::new());
+            };
+            let mut keys = Vec::new();
+            for item in self.items(&Layer::Own(other), entry)? {
+                if self.only_elsewhere(entry, &item.id, &names)?.is_some()
+                    && !keys.contains(&item.id)
+                {
+                    keys.push(item.id);
+                }
+            }
+            Ok(keys)
+        };
+        // A file that can't be read is said elsewhere.
+        found().unwrap_or_default()
     }
 
     /// Sets or, without a value, unsets a setting or one field of it.

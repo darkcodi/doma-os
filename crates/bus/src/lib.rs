@@ -161,7 +161,8 @@ pub trait Profile {
 
     /// The settings for which this computer has a value of its own, as dotted keys with the item where there is one:
     /// `appearance.wallpaper`, `shortcut.Super+B`. Leaves out what always belongs to one computer, such as displays.
-    /// Empty if the profile has a single computer.
+    /// A shortcut that was removed only on this computer is among them too: `Unset` makes any of them the same as on the
+    /// others again. Empty if the profile has a single computer.
     fn own(&self) -> zbus::Result<Vec<String>>;
     /// The computers in the profile and what is different on each. Returns a list of [`types::Computer`].
     fn computers(&self) -> zbus::Result<String>;
