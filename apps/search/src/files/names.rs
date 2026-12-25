@@ -1,7 +1,7 @@
 //! Names and what they are in, packed tightly: twelve bytes for each, and one long text for all of them.
 
 use super::Hit;
-use crate::rank::{Fit, Query, Scratch, file_points};
+use crate::rank::{Fit, Fitting, Query, Scratch, file_points};
 use std::collections::HashMap;
 
 /// A file or folder. The home folder is 0, and a folder always comes before what is in it.
@@ -172,16 +172,30 @@ impl Names {
     /// The names that fit, the best first.
     pub fn search(&self, query: &Query, most: usize, chosen: &HashMap<String, i32>) -> Vec<Hit> {
         let mut scratch = Scratch::default();
+        let mut place = Scratch::default();
+        let mut place_of = None;
         let mut fitting: Vec<(i32, Id)> = Vec::new();
         for (id, entry) in self.all() {
             let name = self.name(id);
             if !query.may_fit(name) {
                 continue;
             }
-            let place = || self.below_home(entry.parent);
-            if let Some(fit) = query.fit_with(&mut scratch, name, place) {
-                fitting.push((self.points(id, fit, chosen), id));
-            }
+            let fit = match query.fit_name(&mut scratch, name) {
+                Fitting::Fits(fit) => fit,
+                Fitting::No => continue,
+                Fitting::Partly => {
+                    // What is in one folder comes in a row, so its place is worked out once.
+                    if place_of != Some(entry.parent) {
+                        place_of = Some(entry.parent);
+                        place.set(&self.below_home(entry.parent));
+                    }
+                    if !query.fits_place(&scratch, &place) {
+                        continue;
+                    }
+                    Fit::Place
+                }
+            };
+            fitting.push((self.points(id, fit, chosen), id));
         }
         let order = |a: &(i32, Id), b: &(i32, Id)| {
             b.0.cmp(&a.0)

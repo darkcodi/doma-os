@@ -47,6 +47,15 @@ impl Fit {
     }
 }
 
+/// What a name alone can say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fitting {
+    Fits(Fit),
+    /// Some of the words are in it. It fits if the others are in its place.
+    Partly,
+    No,
+}
+
 /// What was typed, made ready to be compared with many names.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Query {
@@ -79,52 +88,40 @@ impl Query {
     /// Whether a name fits. `place` is where the thing is, such as the folder or the page.
     pub fn fit(&self, name: &str, place: &str) -> Option<Fit> {
         let mut scratch = Scratch::default();
-        self.fit_with(&mut scratch, name, || place.into())
+        match self.fit_name(&mut scratch, name) {
+            Fitting::Partly => {
+                let mut place_of = Scratch::default();
+                place_of.set(place);
+                self.fits_place(&scratch, &place_of).then_some(Fit::Place)
+            }
+            Fitting::Fits(fit) => Some(fit),
+            Fitting::No => None,
+        }
     }
 
-    /// Like [`fit`](Query::fit), for very many names: it reuses its memory, and asks for the place only if it matters.
-    pub fn fit_with(
-        &self,
-        scratch: &mut Scratch,
-        name: &str,
-        place: impl FnOnce() -> String,
-    ) -> Option<Fit> {
+    /// Like [`fit`](Query::fit), for very many names: it reuses its memory, and says when the place matters.
+    pub fn fit_name(&self, scratch: &mut Scratch, name: &str) -> Fitting {
         if self.is_empty() || !scratch.set(name) {
-            return None;
+            return Fitting::No;
         }
         let name = &scratch.name;
         if name.starts_with(&self.text) {
             if name.len() == self.text.len() {
-                return Some(Fit::Exact);
+                return Fitting::Fits(Fit::Exact);
             }
             // `budget` is budget.ods. The ending has no spaces, or it would be part of a sentence.
             let rest = &name[self.text.len()..];
             if rest[0] == '.' && rest.len() <= 6 && rest[1..].iter().all(|c| c.is_alphanumeric()) {
-                return Some(Fit::Stem);
+                return Fitting::Fits(Fit::Stem);
             }
-            return Some(Fit::Start);
+            return Fitting::Fits(Fit::Start);
         }
-        let in_name = |word: &Vec<char>| {
-            scratch
-                .starts
-                .iter()
-                .any(|at| name[*at..].starts_with(word))
-        };
-        let found = self.words.iter().filter(|word| in_name(word)).count();
+        let found = self.words.iter().filter(|word| scratch.has(word)).count();
         if found == self.words.len() {
-            return Some(Fit::Words);
+            return Fitting::Fits(Fit::Words);
         }
         if found > 0 {
-            let mut place_of = Scratch::default();
-            if place_of.set(&place()) {
-                let in_place = |word: &Vec<char>| {
-                    let starts = &mut place_of.starts.iter();
-                    starts.any(|at| place_of.name[*at..].starts_with(word))
-                };
-                if self.words.iter().all(|w| in_name(w) || in_place(w)) {
-                    return Some(Fit::Place);
-                }
-            }
+            return Fitting::Partly;
         }
         if let [word] = &self.words[..] {
             if (2..=scratch.starts.len()).contains(&word.len())
@@ -133,26 +130,40 @@ impl Query {
                     .zip(&scratch.starts)
                     .all(|(c, at)| *c == name[*at])
             {
-                return Some(Fit::Initials);
+                return Fitting::Fits(Fit::Initials);
             }
             // Two letters are inside of nearly everything.
             if word.len() >= 3 && name.windows(word.len()).any(|part| part == &word[..]) {
-                return Some(Fit::Inside);
+                return Fitting::Fits(Fit::Inside);
             }
         }
-        None
+        Fitting::No
+    }
+
+    /// Whether the words that aren't in the name are in its place.
+    pub fn fits_place(&self, name: &Scratch, place: &Scratch) -> bool {
+        let mut words = self.words.iter();
+        words.all(|word| name.has(word) || place.has(word))
     }
 
     /// Rules out most names without taking them apart. `true` promises nothing.
     pub fn may_fit(&self, name: &str) -> bool {
-        match (&self.words[..], self.text.first()) {
-            // Without its first letter, a single word is nowhere in the name.
-            ([_], Some(first)) if first.is_ascii() && name.is_ascii() => {
-                let first = *first as u8;
-                name.bytes().any(|b| b.to_ascii_lowercase() == first)
-            }
-            _ => true,
+        if !name.is_ascii() || !self.text.iter().all(char::is_ascii) {
+            return true;
         }
+        let name = name.as_bytes();
+        let same = |letter: char, byte: u8| byte.to_ascii_lowercase() == letter as u8;
+        let contains = |word: &Vec<char>| {
+            name.windows(word.len())
+                .any(|part| word.iter().zip(part).all(|(letter, byte)| same(*letter, *byte)))
+        };
+        // Whatever fits has one of the words in it, or begins like the first of the initials.
+        self.words.iter().any(contains)
+            || (self.words.len() == 1
+                && name
+                    .iter()
+                    .find(|byte| byte.is_ascii_alphanumeric())
+                    .is_some_and(|byte| same(self.text[0], *byte)))
     }
 
     /// Whether another word for the thing begins with the text. With two letters, too many of them would.
@@ -253,7 +264,15 @@ pub struct Scratch {
 }
 
 impl Scratch {
-    fn set(&mut self, name: &str) -> bool {
+    /// Whether one of its words begins like this.
+    fn has(&self, word: &[char]) -> bool {
+        self.starts
+            .iter()
+            .any(|at| self.name[*at..].starts_with(word))
+    }
+
+    /// Takes this name apart. `false` if it is too long to fit anything.
+    pub fn set(&mut self, name: &str) -> bool {
         self.name.clear();
         self.starts.clear();
         if name.len() > LONGEST {
@@ -449,6 +468,26 @@ mod tests {
         assert!(!near("bln", "Blender"));
         assert!(!near("gimp", "Blender"));
         assert!(!near("studio-notes", "Blender"));
+    }
+
+    #[test]
+    fn ruling_out_never_rules_out_what_fits() {
+        let names = [
+            "Blender", "robot.blend", "Visual Studio Code", "invoice-114.pdf", "Über uns.txt", ".env",
+            "IMG2041.jpg", "budget.ods", "_private notes", "x",
+        ];
+        let typed = [
+            "b", "bl", "BLEND", "vsc", "code vis", "114", "uber", ".env", "env", "ods", "2041",
+            "notes proj", "ü", "x", "ivate",
+        ];
+        for name in names {
+            for typed in typed.map(Query::new) {
+                let fits = typed.fit(name, "Projects/film").is_some();
+                assert!(!fits || typed.may_fit(name), "{name} {typed:?}");
+            }
+        }
+        assert!(!Query::new("bl").may_fit("notes.txt"));
+        assert!(!Query::new("bl").may_fit(""));
     }
 
     #[test]
