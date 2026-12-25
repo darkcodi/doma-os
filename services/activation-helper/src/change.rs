@@ -11,6 +11,7 @@
 
 use crate::error::{Error, Kind, Result};
 use crate::generations::{self, Generation};
+use crate::journal::Journal;
 use crate::machine;
 use crate::places::Places;
 use jiff::Timestamp;
@@ -131,6 +132,8 @@ impl<'a> Changer<'a> {
         }
 
         let all = generations::all(self.places)?;
+        let mut journal = self.look(&all);
+        let ran = generations::running(self.places, &all, &self.places.running);
         let before = Before {
             boot: this_boot(),
             default: generations::default(self.places),
@@ -147,6 +150,16 @@ impl<'a> Changer<'a> {
         match self.step(target, &system, when, &broken_before, &mut activated) {
             Ok(number) => {
                 self.remove_note();
+                if number > before.newest {
+                    let noted = generations::all(self.places).and_then(|all| {
+                        journal.made(&all, number, ran);
+                        journal.write(self.places)
+                    });
+                    // The switch has worked. Without the note, the numbers in the list have to do.
+                    if let Err(error) = noted {
+                        tracing::warn!("{error}");
+                    }
+                }
                 Ok(Outcome::Switched(number))
             }
             Err(why) => {
@@ -162,6 +175,16 @@ impl<'a> Changer<'a> {
                 }))
             }
         }
+    }
+
+    /// Notes what runs, before anything changes.
+    fn look(&self, all: &[Generation]) -> Journal {
+        let mut journal = Journal::read(self.places);
+        journal.look(self.places, all, Timestamp::now());
+        if let Err(error) = journal.write(self.places) {
+            tracing::warn!("{error}");
+        }
+        journal
     }
 
     fn step(
@@ -270,7 +293,8 @@ impl<'a> Changer<'a> {
         let _lock = self.lock()?;
         self.finish_interrupted();
         let all = generations::all(self.places)?;
-        let old = generations::too_old(self.places, &all, days, Timestamp::now());
+        let journal = self.look(&all);
+        let old = generations::too_old(self.places, &all, &journal, days, Timestamp::now());
 
         let place = self.places.state.join("not-in-boot-menu.json");
         let left: Option<Vec<PathBuf>> =

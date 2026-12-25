@@ -368,6 +368,24 @@ async fn tidying_keeps_the_way_back() {
 }
 
 #[tokio::test]
+async fn going_back_doesnt_make_the_version_in_use_an_old_one() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    for name in ["Three", "Four", "Bad update"] {
+        computer.new_version(name).await;
+    }
+    computer.reboot();
+    // The owner goes back to version 3 in History, keeps it, and installs an app some time later.
+    proxy.go_to(3, "now").await.unwrap();
+    computer.reboot();
+    computer.new_version("One more app").await;
+    computer.reboot();
+    proxy.tidy(0).await.unwrap();
+    // The way back leads to what ran until a moment ago, and not to the update that was rejected.
+    assert_eq!(computer.numbers().await, [6, 3]);
+}
+
+#[tokio::test]
 async fn a_boot_menu_that_couldnt_be_written_is_written_the_next_time() {
     let computer = Computer::started().await;
     let proxy = computer.proxy().await;

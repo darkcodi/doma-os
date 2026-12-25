@@ -10,6 +10,7 @@
 //! | [`nix`] | Works out and builds a system, at low priority and with a memory limit |
 //! | [`machine`] | What a switch would do, without doing it |
 //! | [`generations`] | The versions on the disk |
+//! | `journal` | Which of them ran until when |
 //! | [`change`] | The switch itself, and the way back when it fails |
 //! | [`helper`] | The interface on the system bus |
 
@@ -19,6 +20,7 @@ mod files;
 pub mod flake;
 pub mod generations;
 pub mod helper;
+mod journal;
 pub mod machine;
 mod nar;
 pub mod nix;

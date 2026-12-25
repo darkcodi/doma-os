@@ -5,6 +5,7 @@
 
 use crate::error::{Error, Result};
 use crate::files::MOST_LIST;
+use crate::journal::Journal;
 use crate::machine::{resolved, text_up_to};
 use crate::places::Places;
 use doma_bus::types;
@@ -114,11 +115,19 @@ pub fn snapshot_of(system: &Path) -> Option<String> {
 /// The generations to remove, so that earlier versions stay for this many days.
 ///
 /// Never the running one, the one the computer was started with, the default one, or the newest one, which is where a
-/// visit in History came from. Never the one before any of the first three either, so that there is always a way back.
+/// visit in History came from. Never the one before any of the first three either, so that there is always a way back:
+/// the one that ran when it was made, and the one that ran last, wherever those are in the list. The next lower number
+/// could be an update that the owner went back from.
 ///
 /// The days count from when a version was replaced, not from when it was made. Otherwise a version that ran for weeks
 /// would go away together with the update that replaced it.
-pub fn too_old(places: &Places, all: &[Generation], days: u32, now: Timestamp) -> Vec<u64> {
+pub fn too_old(
+    places: &Places,
+    all: &[Generation],
+    journal: &Journal,
+    days: u32,
+    now: Timestamp,
+) -> Vec<u64> {
     let mut keep: BTreeSet<u64> = all.last().map(|newest| newest.number).into_iter().collect();
     let in_use = [
         running(places, all, &places.running),
@@ -129,15 +138,22 @@ pub fn too_old(places: &Places, all: &[Generation], days: u32, now: Timestamp) -
         // Without knowing what runs, nothing is safe to remove.
         return Vec::new();
     }
+    keep.extend(journal.left_last(in_use[0]));
     for number in in_use.into_iter().flatten() {
         keep.insert(number);
-        let before = all.iter().rev().find(|other| other.number < number);
-        keep.extend(before.map(|before| before.number));
+        let known = journal
+            .before(number)
+            .filter(|before| all.iter().any(|other| other.number == *before));
+        let lower = || all.iter().rev().find(|other| other.number < number);
+        keep.extend(known.or_else(|| lower().map(|before| before.number)));
     }
     let age = i64::from(days) * 24 * 60 * 60;
     let replaced = |index: usize| {
-        all.get(index + 1)
-            .map(|next| next.made.max(all[index].made))
+        let one = &all[index];
+        // Without a better source, it was replaced when the next one was made.
+        let next = || all.get(index + 1).map(|next| next.made);
+        let when = journal.ran(one.number).or_else(next)?;
+        Some(when.max(one.made))
     };
     all.iter()
         .enumerate()
@@ -210,8 +226,15 @@ mod tests {
     }
 
     fn removed(places: &Places, days: u32) -> Vec<u64> {
-        let now = Timestamp::from_second(NOW).unwrap();
-        too_old(places, &all(places).unwrap(), days, now)
+        removed_with(places, &Journal::default(), days)
+    }
+
+    fn removed_with(places: &Places, journal: &Journal, days: u32) -> Vec<u64> {
+        too_old(places, &all(places).unwrap(), journal, days, ago(0))
+    }
+
+    fn ago(days: i64) -> Timestamp {
+        Timestamp::from_second(NOW - days * DAY).unwrap()
     }
 
     #[test]
@@ -326,6 +349,53 @@ mod tests {
         );
         uses(&places, 4, 'd', 'd');
         assert_eq!(removed(&places, 7), [0u64; 0]);
+    }
+
+    #[test]
+    fn a_version_that_ran_until_today_isnt_old() {
+        let folder = tempfile::tempdir().unwrap();
+        // Number 5 was a bad update. The owner went back to number 3, used it for 20 days, and installs an app today.
+        let places = computer(
+            folder.path(),
+            &[
+                (1, 'a', 40),
+                (2, 'b', 30),
+                (3, 'c', 22),
+                (4, 'd', 21),
+                (5, 'f', 20),
+                (6, 'g', 0),
+            ],
+        );
+        let mut journal = Journal::default();
+        let all = all(&places).unwrap();
+        uses(&places, 5, 'f', 'f');
+        journal.look(&places, &all, ago(20));
+        uses(&places, 3, 'c', 'c');
+        journal.look(&places, &all, ago(0));
+        journal.made(&all, 6, Some(3));
+        uses(&places, 6, 'g', 'g');
+        // The bad update has been out of use for 20 days, although number 6 is from today.
+        assert_eq!(removed_with(&places, &journal, 7), [1, 2, 4, 5]);
+        assert_eq!(removed_with(&places, &journal, 21), [1, 2]);
+        // However little is kept, there is a way back to what ran before.
+        assert_eq!(removed_with(&places, &journal, 0), [1, 2, 4, 5]);
+    }
+
+    #[test]
+    fn a_visit_keeps_the_version_before_and_the_visited_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let places = computer(
+            folder.path(),
+            &[(1, 'a', 40), (2, 'b', 30), (3, 'c', 20), (4, 'd', 10)],
+        );
+        let all = all(&places).unwrap();
+        let mut journal = Journal::default();
+        journal.made(&all, 4, Some(3));
+        // A visit to number 2, and back again.
+        uses(&places, 2, 'b', 'd');
+        journal.look(&places, &all, ago(0));
+        uses(&places, 4, 'd', 'd');
+        assert_eq!(removed_with(&places, &journal, 0), [1]);
     }
 
     #[test]
