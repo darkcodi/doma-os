@@ -850,6 +850,17 @@ impl App {
         })
     }
 
+    /// Asks for what is on the clipboard, without waiting for it.
+    #[allow(dead_code)]
+    pub fn pastes(&mut self) -> OwnedFd {
+        let (reader, writer) = rustix::pipe::pipe().expect("a pipe");
+        let offer = self.notes.clipboard.clone().expect("something to paste");
+        offer.receive("text/plain".into(), writer.as_fd());
+        drop(writer);
+        self.roundtrip();
+        reader
+    }
+
     pub fn paste_primary(&mut self, from: &mut App) -> String {
         let offer = self.notes.primary.clone().expect("something to paste");
         self.read(from, |writer| {

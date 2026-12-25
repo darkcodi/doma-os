@@ -191,7 +191,7 @@ impl Format {
 }
 
 /// What a person does in the window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Say {
     /// A Linux key code.
     Press(u32),
@@ -210,6 +210,8 @@ pub enum Say {
         dx: i32,
         dy: i32,
     },
+    /// The owner has this on the clipboard.
+    Copied(String),
     /// The window has a new size in physical pixels, and the desktop inside follows.
     Size {
         width: u32,
@@ -245,6 +247,8 @@ pub enum Told {
     Changed,
     /// The picture is on the graphics card, where this window can't read it.
     OnTheCard,
+    /// Somebody inside has copied this.
+    Copied(String),
     /// The conversation is over. The machine is gone, or never came.
     Over(String),
 }
@@ -471,6 +475,93 @@ impl SharedListener {
     }
 }
 
+const CLIPBOARD: &str = "/org/qemu/Display1/Clipboard";
+/// What QEMU calls a text.
+const TEXT: &str = "text/plain;charset=utf-8";
+
+#[zbus::proxy(interface = "org.qemu.Display1.Clipboard", assume_defaults = false)]
+trait Clipboard {
+    fn register(&self) -> zbus::Result<()>;
+    fn grab(&self, selection: u32, serial: u32, formats: &[&str]) -> zbus::Result<()>;
+    fn request(&self, selection: u32, formats: &[&str]) -> zbus::Result<(String, Vec<u8>)>;
+}
+
+/// The owner's clipboard, as QEMU sees it. Only the text for `Ctrl+V`, and not what the middle button pastes.
+#[derive(Clone)]
+struct Board {
+    now: Arc<Mutex<Copied>>,
+    news: mpsc::UnboundedSender<Clip>,
+}
+
+#[derive(Default)]
+struct Copied {
+    /// What was copied outside, unless something was copied inside since.
+    text: Option<String>,
+    /// Of the last copy on either side. The next one has a higher number.
+    number: u32,
+}
+
+/// Something about the clipboard that needs an answer, but not before the call from QEMU is over.
+enum Clip {
+    /// QEMU counts from the start again, and has forgotten what was copied outside.
+    Again,
+    /// Something was copied inside.
+    Inside,
+}
+
+impl Board {
+    fn now(&self) -> MutexGuard<'_, Copied> {
+        self.now.lock().unwrap_or_else(|broken| broken.into_inner())
+    }
+
+    /// Tells QEMU that something was copied outside. The text goes there once somebody pastes it.
+    async fn announce(&self, machine: &ClipboardProxy<'_>) -> zbus::Result<()> {
+        let number = {
+            let mut now = self.now();
+            if now.text.is_none() {
+                return Ok(());
+            }
+            now.number += 1;
+            now.number
+        };
+        machine.grab(0, number, &[TEXT]).await
+    }
+}
+
+#[zbus::interface(name = "org.qemu.Display1.Clipboard")]
+impl Board {
+    fn register(&self) {
+        self.now().number = 0;
+        let _ = self.news.send(Clip::Again);
+    }
+
+    fn unregister(&self) {}
+
+    fn grab(&self, selection: u32, serial: u32, formats: Vec<String>) {
+        if selection != 0 {
+            return;
+        }
+        let mut now = self.now();
+        now.number = serial;
+        now.text = None;
+        if formats.iter().any(|format| format == TEXT) {
+            let _ = self.news.send(Clip::Inside);
+        }
+    }
+
+    fn release(&self, _selection: u32) {}
+
+    fn request(
+        &self,
+        selection: u32,
+        _formats: Vec<String>,
+    ) -> zbus::fdo::Result<(String, Vec<u8>)> {
+        let text = self.now().text.clone().filter(|_| selection == 0);
+        text.map(|text| (TEXT.into(), text.into_bytes()))
+            .ok_or_else(|| zbus::fdo::Error::Failed("Nothing was copied.".into()))
+    }
+}
+
 /// Shows the display behind this socket until the machine is gone or nobody has anything to say any more.
 pub async fn show(
     socket: PathBuf,
@@ -494,7 +585,13 @@ async fn talk(
 ) -> zbus::Result<()> {
     let io = |e: std::io::Error| zbus::Error::InputOutput(Arc::new(e));
     let peer = |stream| zbus::connection::Builder::unix_stream(stream).p2p();
+    let (news, mut clips) = mpsc::unbounded_channel();
+    let board = Board {
+        now: Arc::default(),
+        news,
+    };
     let machine = peer(UnixStream::connect(socket).map_err(io)?)
+        .serve_at(CLIPBOARD, board.clone())
         .build()
         .await?;
     let console = ConsoleProxy::builder(&machine)
@@ -510,6 +607,12 @@ async fn talk(
     let mouse = MouseProxy::builder(&machine)
         .destination(MACHINE)
         .path(CONSOLE)
+        .build()
+        .await?;
+
+    let clipboard = ClipboardProxy::builder(&machine)
+        .destination(MACHINE)
+        .path(CLIPBOARD)
         .build()
         .await?;
 
@@ -533,10 +636,33 @@ async fn talk(
     registered?;
     let answers = answers?;
 
+    // A preview without a shared clipboard is still a preview.
+    if let Err(error) = clipboard.register().await {
+        tracing::info!("The preview has a clipboard of its own: {error}");
+    }
+
     let mut inside = std::pin::pin!(gone(&answers));
     loop {
         let what = tokio::select! {
             what = say.recv() => what,
+            Some(clip) = clips.recv() => {
+                // The system inside may be too busy to answer. It must not hold up the keys.
+                let (clipboard, board, tell) = (clipboard.clone(), board.clone(), tell.clone());
+                tokio::spawn(async move {
+                    match clip {
+                        Clip::Again => drop(board.announce(&clipboard).await),
+                        Clip::Inside => {
+                            if let Ok((_, text)) = clipboard.request(0, &[TEXT]).await
+                                && let Ok(text) = String::from_utf8(text)
+                                && !text.is_empty()
+                            {
+                                tell(Told::Copied(text));
+                            }
+                        }
+                    }
+                });
+                continue;
+            }
             () = &mut inside => return Ok(()),
         };
         let Some(what) = what else {
@@ -567,6 +693,10 @@ async fn talk(
                     }
                 }
                 Ok(())
+            }
+            Say::Copied(text) => {
+                board.now().text = Some(text);
+                board.announce(&clipboard).await
             }
             Say::Size { width, height } => console.set_ui_info(0, 0, 0, 0, width, height).await,
         };

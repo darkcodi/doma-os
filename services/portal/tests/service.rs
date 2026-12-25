@@ -1164,3 +1164,79 @@ async fn the_owner_allows_a_picture_and_picks_what_is_in_it() {
     assert_eq!(picture.dimensions(), (320, 240));
     assert_eq!(picture.get_pixel(160, 120).0, GREEN);
 }
+
+/// Reads one message of SPICE's agent protocol, on QEMU's side. All of these fit into one chunk.
+fn agent_says(port: &mut std::os::unix::net::UnixStream) -> (u32, Vec<u8>) {
+    use std::io::Read;
+    let mut head = [0; 28];
+    port.read_exact(&mut head).unwrap();
+    let number = |at: usize| u32::from_le_bytes(head[at * 4..at * 4 + 4].try_into().unwrap());
+    let mut content = vec![0; number(6) as usize];
+    port.read_exact(&mut content).unwrap();
+    (number(3), content)
+}
+
+fn agent_hears(port: &mut std::os::unix::net::UnixStream, kind: u32, content: &[u8]) {
+    use std::io::Write;
+    let size = content.len() as u32;
+    let mut message: Vec<u8> = [1, 20 + size, 1, kind, 0, 0, size]
+        .iter()
+        .flat_map(|n: &u32| n.to_le_bytes())
+        .collect();
+    message.extend(content);
+    // In two pieces, as it can happen.
+    let (one, two) = message.split_at(11);
+    port.write_all(one).unwrap();
+    port.write_all(two).unwrap();
+}
+
+#[tokio::test]
+async fn a_preview_shares_its_clipboard() {
+    use std::os::unix::net::UnixStream;
+    let desk = Desk::new(&["300x200"]).await;
+    let desktop = UnixStream::connect(desk.folder.path().join("doma/wayland-shell")).unwrap();
+    let (mut qemu, port) = UnixStream::pair().unwrap();
+    qemu.set_read_timeout(Some(PATIENCE)).unwrap();
+    port.set_nonblocking(true).unwrap();
+    let mut port = Some(port);
+    std::thread::spawn(move || {
+        doma_portal::clipboard::run(desktop, || {
+            port.take()
+                .map(Into::into)
+                .ok_or_else(|| std::io::ErrorKind::NotFound.into())
+        })
+    });
+    let words =
+        |numbers: &[u32]| -> Vec<u8> { numbers.iter().flat_map(|n| n.to_le_bytes()).collect() };
+    assert_eq!(agent_says(&mut qemu), (6, words(&[0, 1 << 5 | 1 << 17])));
+
+    // Copied inside, pasted outside.
+    let mut app = desk.app();
+    app.window("Letter", (100, 60), RED);
+    desk.does(vec![Action::Press { keys: "a".into() }]).await;
+    app.until("a key", |app| app.notes.key != 0);
+    let serial = app.notes.key;
+    app.copy("made inside", serial);
+    assert_eq!(agent_says(&mut qemu), (7, words(&[1, 1])));
+    agent_hears(&mut qemu, 8, &words(&[1]));
+    app.until("somebody asks for the data", |app| {
+        app.count(|seen| matches!(seen, app::Seen::Asked(_))) > 0
+    });
+    let (kind, content) = agent_says(&mut qemu);
+    assert_eq!((kind, &content[4..]), (4, b"made inside".as_slice()));
+
+    // And the other way round. That isn't told back to where it came from.
+    agent_hears(&mut qemu, 7, &words(&[4, 1]));
+    app.until("the other clipboard", |app| {
+        app.count(|seen| matches!(seen, app::Seen::Clipboard(Some(_)))) > 1
+    });
+    let reader = app.pastes();
+    assert_eq!(agent_says(&mut qemu), (8, words(&[1])));
+    let mut content = words(&[1]);
+    content.extend(b"made outside");
+    agent_hears(&mut qemu, 4, &content);
+    let mut text = String::new();
+    assert!(readable(&reader, Instant::now() + PATIENCE));
+    std::io::Read::read_to_string(&mut std::fs::File::from(reader), &mut text).unwrap();
+    assert_eq!(text, "made outside");
+}

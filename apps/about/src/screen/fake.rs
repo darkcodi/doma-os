@@ -1,6 +1,6 @@
 //! A machine that speaks like QEMU, on sockets of its own.
 
-use super::{CONSOLE, LISTENER};
+use super::{CLIPBOARD, CONSOLE, LISTENER, TEXT};
 use std::os::unix::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 
@@ -32,6 +32,21 @@ impl Pointer {
     }
     fn set_abs_position(&self, x: u32, y: u32) {
         let _ = self.0.send(format!("at {x},{y}"));
+    }
+}
+
+/// The clipboard inside, with a text in it.
+struct Clipboard(Heard);
+#[zbus::interface(name = "org.qemu.Display1.Clipboard")]
+impl Clipboard {
+    fn register(&self) {
+        let _ = self.0.send("the clipboard".into());
+    }
+    fn grab(&self, _selection: u32, serial: u32, formats: Vec<String>) {
+        let _ = self.0.send(format!("copied {serial} {formats:?}"));
+    }
+    fn request(&self, _selection: u32, _formats: Vec<String>) -> (String, Vec<u8>) {
+        (TEXT.into(), b"made inside".into())
     }
 }
 
@@ -80,15 +95,21 @@ impl FakeMachine {
             .p2p()
             .serve_at(CONSOLE, console)
             .serve_at(CONSOLE, Keys(heard_by.clone()))
-            .serve_at(CONSOLE, Pointer(heard_by))
+            .serve_at(CONSOLE, Pointer(heard_by.clone()))
+            .serve_at(CLIPBOARD, Clipboard(heard_by))
             .build()
             .await?;
+        let mut heard = heard;
         let stream = arrived.recv().await.ok_or_else(|| failed("no listener"))?;
         let draw = zbus::connection::Builder::unix_stream(stream)
             .server(zbus::Guid::generate())
             .p2p()
             .build()
             .await?;
+        // The window takes part in the clipboard before anything else.
+        if heard.recv().await.as_deref() != Some("the clipboard") {
+            return Err(failed("nobody shares the clipboard"));
+        }
         Ok(FakeMachine {
             draw: Some(draw),
             machine: Some(machine),

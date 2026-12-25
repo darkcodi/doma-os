@@ -3,13 +3,15 @@
 //! `doma-portal dialog` shows one dialog instead: see [`doma_portal::dialogs`]. The service starts itself like that for every
 //! question.
 //!
+//! `doma-portal clipboard` runs in a preview: see [`doma_portal::clipboard`].
+//!
 //! `doma-portal picture` takes a picture of the screen for the owner. The session manager starts it for that shortcut.
 
 use std::{process::ExitCode, time::Duration};
 
 use doma_portal::{
     cast::Places,
-    dialogs,
+    clipboard, dialogs,
     service::{NAME, Portal, Windows, screenshot::for_the_owner},
 };
 
@@ -19,6 +21,7 @@ const REST: Duration = Duration::from_secs(30);
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some(dialogs::DIALOG) => return dialogs::view::run(),
+        Some("clipboard") => return clipboard(),
         Some("picture") => return picture(),
         Some(other) => {
             eprintln!(
@@ -42,6 +45,26 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Shares the clipboard of a preview with the desktop around it, for as long as this one runs.
+fn clipboard() -> ExitCode {
+    if clipboard::port().is_none() {
+        eprintln!("Only a preview has a clipboard to share.");
+        return ExitCode::from(2);
+    }
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
+    let desktop = std::path::Path::new(&runtime).join("doma/wayland-shell");
+    let shared = std::os::unix::net::UnixStream::connect(&desktop)
+        .map_err(|error| format!("{} doesn't answer: {error}", desktop.display()))
+        .and_then(|desktop| clipboard::run(desktop, clipboard::open_port));
+    match shared {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
             ExitCode::FAILURE
         }
     }

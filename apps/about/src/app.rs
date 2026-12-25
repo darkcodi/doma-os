@@ -303,8 +303,16 @@ impl App for AboutApp {
                 return;
             }
             (What::Custom(did), ids::PREVIEW_SCREEN) => {
+                if let Some(viewer) = self.beside.viewers.get_mut(&key)
+                    && viewer.did(did)
+                {
+                    cx.paste(event.window.as_str(), ids::PREVIEW_SCREEN);
+                }
+                return;
+            }
+            (What::Paste(text), ids::PREVIEW_SCREEN) => {
                 if let Some(viewer) = self.beside.viewers.get_mut(&key) {
-                    viewer.did(did);
+                    viewer.copied_outside(text);
                 }
                 return;
             }
@@ -352,8 +360,10 @@ impl App for AboutApp {
                 }
             }
             Msg::Screen(key, told) => {
-                if let Some(viewer) = self.beside.viewers.get_mut(&key) {
-                    viewer.told(told);
+                if let Some(viewer) = self.beside.viewers.get_mut(&key)
+                    && let Some(text) = viewer.told(told)
+                {
+                    cx.copy(text);
                 }
                 return;
             }

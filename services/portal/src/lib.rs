@@ -22,6 +22,7 @@
 
 pub mod apps;
 pub mod cast;
+pub mod clipboard;
 pub mod dialogs;
 pub mod screen;
 pub mod service;

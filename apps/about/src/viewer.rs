@@ -16,6 +16,8 @@ pub struct Viewer {
     keys: Keys,
     picture: Option<Arc<Picture>>,
     trouble: Option<&'static str>,
+    /// On both clipboards.
+    copied: Option<String>,
     /// The size the desktop inside was asked to have.
     asked: Cell<(u32, u32)>,
 }
@@ -54,6 +56,7 @@ impl Viewer {
             keys: Keys::default(),
             picture: None,
             trouble: None,
+            copied: None,
             asked: Cell::default(),
         }
     }
@@ -68,7 +71,16 @@ impl Viewer {
         let _ = self.say.send(what);
     }
 
-    pub fn told(&mut self, told: Told) {
+    /// The owner's clipboard, read when they go inside.
+    pub fn copied_outside(&mut self, text: &str) {
+        if !text.is_empty() && self.copied.as_deref() != Some(text) {
+            self.copied = Some(text.to_owned());
+            self.say(Say::Copied(text.to_owned()));
+        }
+    }
+
+    /// Returns what belongs on the owner's clipboard, if somebody has copied something inside.
+    pub fn told(&mut self, told: Told) -> Option<String> {
         match told {
             Told::Changed => {
                 let mut frame = self.screen.frame();
@@ -87,16 +99,24 @@ impl Viewer {
                     "The graphics card draws this preview, and this window can’t show that yet.",
                 );
             }
+            Told::Copied(text) => {
+                self.copied = Some(text.clone());
+                // Something inside may do this at any time, but only while the owner is in there too.
+                return self.has_the_keys().then_some(text);
+            }
             // The service says what became of the machine.
             Told::Over(_) => self.leave(),
         }
+        None
     }
 
     /// Something happened to the control of this viewer.
-    pub fn did(&mut self, what: &serde_json::Value) {
+    /// Returns whether the owner went inside just now, so that their clipboard has to come along.
+    pub fn did(&mut self, what: &serde_json::Value) -> bool {
         let Ok(did) = serde_json::from_value(what.clone()) else {
-            return;
+            return false;
         };
+        let enters = did == Did::Enter;
         match did {
             Did::Enter => self.keys.enter(),
             Did::Leave => self.leave(),
@@ -113,12 +133,13 @@ impl Viewer {
                     0x112 => Pressed::Middle,
                     0x113 => Pressed::Back,
                     0x114 => Pressed::Forward,
-                    _ => return,
+                    _ => return false,
                 };
                 self.say(Say::Button { button, down });
             }
             Did::Wheel(dx, dy) => self.say(Say::Wheel { dx, dy }),
         }
+        enters
     }
 
     fn pass(&self, out: Out) {

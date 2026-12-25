@@ -198,3 +198,58 @@ fn sixteen_bits_become_full_colors() {
     Format::Rgb565.convert(&[0xff, 0xff, 0x00, 0xf8], &mut out);
     assert_eq!(out, [255, 255, 255, 255, 255, 0, 0, 255]);
 }
+
+#[tokio::test]
+async fn both_desktops_share_a_clipboard() {
+    let mut preview = Preview::start().await;
+    let machine = preview.machine.machine.clone().unwrap();
+    let ask = async |method: &str, body: &(dyn Fn(&mut Vec<String>) + Sync)| {
+        let mut formats = Vec::new();
+        body(&mut formats);
+        let none = None::<&str>;
+        let name = Some("org.qemu.Display1.Clipboard");
+        match method {
+            "Register" => {
+                machine
+                    .call_method(none, CLIPBOARD, name, method, &())
+                    .await
+            }
+            "Grab" => {
+                let body = (0_u32, 7_u32, formats);
+                machine
+                    .call_method(none, CLIPBOARD, name, method, &body)
+                    .await
+            }
+            _ => {
+                let body = (0_u32, formats);
+                machine
+                    .call_method(none, CLIPBOARD, name, method, &body)
+                    .await
+            }
+        }
+    };
+    let text = |formats: &mut Vec<String>| formats.push(TEXT.into());
+    assert!(ask("Request", &text).await.is_err(), "nothing was copied");
+
+    let copied = |number: u32| format!("copied {number} [\"{TEXT}\"]");
+    preview
+        .say
+        .send(Say::Copied("made outside".into()))
+        .unwrap();
+    assert_eq!(within(preview.machine.heard.recv()).await, copied(1));
+    // The agent inside came later, and QEMU counts from the start.
+    ask("Register", &|_| {}).await.unwrap();
+    assert_eq!(within(preview.machine.heard.recv()).await, copied(1));
+    let reply = ask("Request", &text).await.unwrap();
+    let (_, content): (String, Vec<u8>) = reply.body().deserialize().unwrap();
+    assert_eq!(content, b"made outside");
+
+    ask("Grab", &text).await.unwrap();
+    assert_eq!(
+        within(preview.told.recv()).await,
+        Told::Copied("made inside".into())
+    );
+    assert!(ask("Request", &text).await.is_err(), "it is inside now");
+    preview.say.send(Say::Copied("again".into())).unwrap();
+    assert_eq!(within(preview.machine.heard.recv()).await, copied(8));
+}
