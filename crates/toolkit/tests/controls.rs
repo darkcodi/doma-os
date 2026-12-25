@@ -154,7 +154,8 @@ fn a_right_click_keeps_a_selection_it_is_in() {
 fn only_the_rows_that_show_exist() {
     let mut app = gallery();
     let count = |app: &Harness<Gallery>| app.node("gallery.list").children.len();
-    assert!(count(&app) < 30, "{}", count(&app));
+    // The first picture has as many as fit into the whole window, and a few more.
+    assert!(count(&app) < 40, "{}", count(&app));
     app.scroll("gallery.list", 2000.0);
     assert!(app.has("gallery.item.104"));
     assert!(!app.has("gallery.item.0"));

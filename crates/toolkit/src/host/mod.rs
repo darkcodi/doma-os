@@ -376,6 +376,11 @@ impl Host {
         std::mem::take(&mut self.requests)
     }
 
+    /// Whether there are requests to take.
+    pub fn wants_something(&self) -> bool {
+        !self.requests.is_empty()
+    }
+
     /// How much slow work runs.
     pub fn running(&self) -> usize {
         self.app.running()

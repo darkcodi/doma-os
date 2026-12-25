@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::{
     app::{App, AppInfo, Cx, Keyboard, Kind, MenuItem, Start, WindowSpec},
-    control::{Cursor, Input, Refusal},
+    control::{Cursor, Input, Refusal, TextArea},
     event::{Key, KeyPress, Mods, MouseButton, Shortcut},
     geometry::{Rect, Region, Size},
     host::{Clock, Content, Counts, Display, Host, Request, WinId},
@@ -42,6 +42,7 @@ pub struct Harness<A: App> {
     clicks: u32,
     cursor: Cursor,
     all_keys: bool,
+    text_area: Option<TextArea>,
     quit: bool,
     active: Option<WinId>,
     /// What comes from another program, in its forms.
@@ -139,6 +140,7 @@ impl<A: App> Harness<A> {
             clicks: 0,
             cursor: Cursor::Default,
             all_keys: false,
+            text_area: None,
             quit: false,
             active: None,
             dragged_in: Vec::new(),
@@ -152,9 +154,13 @@ impl<A: App> Harness<A> {
         for _ in 0..100 {
             self.host.settle();
             let requests = self.host.take_requests();
-            let idle = requests.is_empty();
-            for request in requests {
-                self.fulfill(request);
+            if !requests.is_empty() {
+                // What was asked for can change the app, such as a text from the clipboard. A picture of the state
+                // before that would show nobody anything, and a field would take what was pasted back.
+                for request in requests {
+                    self.fulfill(request);
+                }
+                continue;
             }
             let ids: Vec<WinId> = self.host.wins.iter().map(|win| win.id).collect();
             let mut painted = false;
@@ -167,7 +173,7 @@ impl<A: App> Harness<A> {
             if painted {
                 self.host.tidy();
             }
-            if idle && self.host.is_settled() {
+            if self.host.is_settled() && !self.host.wants_something() {
                 self.place_menus();
                 return;
             }
@@ -199,6 +205,8 @@ impl<A: App> Harness<A> {
                 self.canvases.retain(|(other, ..)| *other != id);
                 if self.active == Some(id) {
                     self.active = None;
+                    self.all_keys = false;
+                    self.text_area = None;
                     let last = self
                         .host
                         .wins
@@ -232,10 +240,10 @@ impl<A: App> Harness<A> {
             Request::Desktop(line) => self.told_desktop.push(*line),
             Request::Token(asked) => self.host.token(asked, "a-token".into()),
             Request::AllKeys(_, all) => self.all_keys = all,
+            Request::TextArea(_, area) => self.text_area = area,
             Request::Quit => self.quit = true,
             Request::Changed(_)
             | Request::Save
-            | Request::TextArea(..)
             | Request::Accept(..)
             | Request::Drag(_)
             | Request::DragOver => {}
@@ -773,6 +781,11 @@ impl<A: App> Harness<A> {
     /// Whether a control asked for every key, also those of the desktop.
     pub fn wants_all_keys(&self) -> bool {
         self.all_keys
+    }
+
+    /// What an input method knows about the field with the keyboard: its cursor, in pixels of the window, and its text.
+    pub fn input_method(&self) -> Option<&TextArea> {
+        self.text_area.as_ref()
     }
 
     pub fn has_quit(&self) -> bool {
