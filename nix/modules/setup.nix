@@ -16,7 +16,9 @@ let
     "remote-sign-in"
     "tailscale"
   ];
-  unknown = lib.subtractLists switches (lib.attrNames setup.services);
+  # And those that the session reads itself, so that they need no build.
+  forTheSession = [ "search-index" ];
+  unknown = lib.subtractLists (switches ++ forTheSession) (lib.attrNames setup.services);
   service =
     name:
     if unknown != [ ] then

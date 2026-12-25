@@ -162,6 +162,10 @@ let
       expr = refused (configWith { setup.services.telnet = true; }).services.printing.enable;
       expected = true;
     };
+    a-switch-that-the-session-reads-itself = {
+      expr = (configWith { setup.services.search-index = true; }).services.printing.enable;
+      expected = false;
+    };
     sign-ins-of-services-are-kept = {
       expr = lib.subtractLists (kept plain) (kept full);
       expected = [
