@@ -650,7 +650,10 @@ impl Share {
             Form::Image => "image",
             Form::SingleFile => "single-file",
         };
-        let extra = extra.then(|| self.extra.paths.clone()).unwrap_or_default();
+        let extra = match extra {
+            true => self.extra.paths.clone(),
+            false => Vec::new(),
+        };
         ShareRequest {
             form: form.into(),
             target: self.target.clone(),

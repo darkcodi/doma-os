@@ -17,13 +17,16 @@ fake = []
 [dependencies]
 doma-bus.workspace = true
 doma-profile.workspace = true
-rustix.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
-tracing.workspace = true
 zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[[test]]
+name = "bus"
+required-features = ["fake"]

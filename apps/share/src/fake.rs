@@ -3,6 +3,8 @@
 //! It answers a question when it is asked to, and not before. What makes a test hard is up to the test: it can hold an
 //! answer back, give a later one first, or let the service vanish.
 
+pub mod bus;
+
 use crate::ask::{Answer, Ask, Code, Entry, Failure, Reply};
 use doma_bus::types::{
     Applied, Drive, ImageFacts, Job, JobState, Opened, Reach, ShareRequest, ShareReview,
