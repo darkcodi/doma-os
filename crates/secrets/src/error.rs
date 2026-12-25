@@ -36,6 +36,12 @@ pub enum Error {
         "secrets/keys.toml was written by a newer Doma. Update this computer before you change its secrets."
     )]
     Newer,
+    /// Another computer has stored a version that this one can't open. It may be the newer one.
+    #[error(
+        "Your repository has a version of {0} that this computer can't open yet, so it wasn't replaced. Allow this \
+         computer from another of yours, or use your recovery key."
+    )]
+    Unseen(String),
     #[error("{0} is being written to by a program right now. Try again once the program is done.")]
     BeingWritten(String),
     #[error("{path}: {error}")]

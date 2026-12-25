@@ -282,3 +282,76 @@ fn an_older_version_of_a_file_can_be_read() {
     assert_eq!(*content, b"old");
     assert_eq!(*a.secrets.read_file("~/note").unwrap(), b"new");
 }
+
+#[test]
+fn a_version_that_this_computer_cant_open_is_never_replaced_by_the_older_one() {
+    let mut host = Host::default();
+    let (mut desktop, recovery) = Computer::first("desktop");
+    desktop.push(&mut host);
+    let mut laptop = Computer::new("laptop");
+    desktop.let_in(&mut laptop, &mut host);
+    let path = "~/.aws/credentials";
+    let store = |c: &Computer| c.secrets.encrypt_file(&c.home(), path, &For::All);
+    laptop.write(path, "v1");
+    store(&laptop).unwrap();
+    laptop.secrets.remove_computer("desktop").unwrap();
+    laptop.push(&mut host);
+
+    // The recovery key can't vouch for the laptop now, because only the desktop has let it in.
+    let mut new = Computer::new("new");
+    new.get_changes(&host);
+    new.secrets.recover("new", &recovery).unwrap();
+    assert_eq!(new.request().computer, "laptop");
+    new.write(path, "v2");
+    assert!(store(&new).unwrap());
+    new.push(&mut host);
+
+    // The laptop still has the old one, and stores its files as before every commit.
+    laptop.get_changes(&host);
+    let error = store(&laptop).unwrap_err();
+    assert!(matches!(&error, Error::Unseen(name) if name == path));
+    assert!(error.to_string().contains("wasn't replaced"), "{error}");
+    // Nor by a link in its place.
+    std::fs::remove_file(laptop.home().join(".aws/credentials")).unwrap();
+    std::os::unix::fs::symlink("/x", laptop.home().join(".aws/credentials")).unwrap();
+    assert!(matches!(store(&laptop), Err(Error::Unseen(_))));
+    assert_eq!(laptop.repository(), host.files);
+    assert_eq!(*new.secrets.read_file(path).unwrap(), b"v2");
+
+    // Once it is allowed, everything goes on.
+    new.secrets.allow(&new.request()).unwrap();
+    new.push(&mut host);
+    laptop.get_changes(&host);
+    std::fs::remove_file(laptop.home().join(".aws/credentials")).unwrap();
+    laptop.write(path, "v3");
+    assert!(store(&laptop).unwrap());
+    assert_eq!(*new.secrets.read_file(path).unwrap(), b"v2");
+}
+
+#[test]
+fn what_the_owner_means_to_replace_is_replaced() {
+    let mut host = Host::default();
+    let (mut desktop, _) = Computer::first("desktop");
+    desktop.push(&mut host);
+    let mut laptop = Computer::new("laptop");
+    desktop.let_in(&mut laptop, &mut host);
+    // A file for the laptop alone, which the desktop never gets to see.
+    for content in ["one", "two"] {
+        desktop.write("~/note", content);
+        desktop
+            .secrets
+            .encrypt_file(&desktop.home(), "~/note", &only("laptop"))
+            .unwrap();
+        desktop.push(&mut host);
+        laptop.get_changes(&host);
+        let found = laptop.secrets.read_file("~/note").unwrap();
+        assert_eq!(*found, content.as_bytes());
+    }
+    // A password that somebody typed just now, over one that only opens elsewhere.
+    let other = Computer::first("other").0;
+    let typed = |c: &Computer, text: &[u8]| c.secrets.encrypt_password("wifi", text, &For::All);
+    typed(&other, b"old").unwrap();
+    laptop.put("secrets/wifi.age", &other.repository()["secrets/wifi.age"]);
+    assert!(typed(&laptop, b"new").unwrap());
+    assert_eq!(laptop.password("wifi").unwrap(), b"new");
+}

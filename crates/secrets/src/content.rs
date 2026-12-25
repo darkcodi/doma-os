@@ -226,7 +226,29 @@ impl Secrets {
         Err(Error::BeingWritten(place.name()))
     }
 
+    /// What another computer has stored may be newer than what is here. If this computer should be able to open it and
+    /// can't, it doesn't know, and leaves it alone.
+    fn check_seen(&self, belief: &Belief, to: &For, kinds: &[&Kind], title: &str) -> Result<()> {
+        if let For::Computer(name) = to
+            && self.name(belief).as_ref() != Some(name)
+        {
+            // It is only for that computer, so nobody else ever sees what was there.
+            return Ok(());
+        }
+        for kind in kinds {
+            let path = Place::new(to, (*kind).clone())?.path();
+            if let Found::File(file) = self.root.look(&path)?
+                && let Err(Closed::ForOthers) = cipher::open(&[&self.me], BufReader::new(file))
+            {
+                return Err(Error::Unseen(title.to_owned()));
+            }
+        }
+        Ok(())
+    }
+
     /// Encrypts a password. Returns false if the repository had the same one already.
+    ///
+    /// Replaces what is there, even if this computer can't open it. The owner has just typed the new one.
     ///
     /// The name is a file name in `secrets/`. [`password_name`](Secrets::password_name) makes one out of anything.
     /// NixOS decrypts passwords when it activates a system, so a change needs a build.
@@ -247,32 +269,28 @@ impl Secrets {
     ///
     /// A symbolic link stays a link: only where it points is stored, and that is encrypted too. A folder has to be taken
     /// apart by the caller, who knows which files in it are excluded.
+    ///
+    /// If the repository has a version that this computer should be able to open and can't, this fails with
+    /// [`Error::Unseen`] and changes nothing. That version may be the newer one, and the owner may not even know that
+    /// there are two. [`remove_file`](Secrets::remove_file) takes it out if the one here is the right one.
     pub fn encrypt_file(&self, home: &Path, path: &str, to: &For) -> Result<bool> {
         let below = below_home(path)?;
         let belief = self.allowed(path)?.belief;
+        let (file, link) = (Kind::File(below.to_owned()), Kind::Link(below.to_owned()));
+        self.check_seen(&belief, to, &[&file, &link], path)?;
         let (kind, other, from, run) = match Folder::open(home)?.look(below)? {
             Found::Nothing => return Err(Error::Other(format!("There is no file {path}."))),
-            Found::File(file) => {
-                let mode = file
+            Found::File(from) => {
+                let mode = from
                     .metadata()
                     .map_err(|e| Error::io(&home.join(below), e))?
                     .mode();
-                (
-                    Kind::File(below.to_owned()),
-                    Kind::Link(below.to_owned()),
-                    Source::File(file),
-                    mode & 0o100 != 0,
-                )
+                (file, link, Source::File(from), mode & 0o100 != 0)
             }
             Found::Link(target) => {
-                let changed = self.put(
-                    &belief,
-                    to,
-                    Kind::Link(below.to_owned()),
-                    Source::Bytes(target.as_bytes()),
-                    false,
-                )?;
-                return Ok(self.take_out(to, Kind::File(below.to_owned()))? || changed);
+                let target = Source::Bytes(target.as_bytes());
+                let changed = self.put(&belief, to, link, target, false)?;
+                return Ok(self.take_out(to, file)? || changed);
             }
             Found::Folder => {
                 return Err(Error::Other(format!(
