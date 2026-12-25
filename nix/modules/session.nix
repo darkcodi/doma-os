@@ -110,6 +110,7 @@ in
     # Not part of the target: the session manager asks for it first, because it knows the shortcuts and displays.
     doma-profile-service = {
       description = "Reads, checks and changes the profile";
+      partOf = [ "doma-session.target" ];
       restartIfChanged = false;
       # It works out versions with Nix, and asks Git for changes.
       path = [ "/run/current-system/sw" ];
@@ -118,6 +119,9 @@ in
         BusName = "os.doma.Profile";
         ExecStart = "${package}/bin/doma-profile-service";
         Slice = "session.slice";
+        Restart = "on-failure";
+        # Builds run in units of their own, with limits of their own.
+        MemoryHigh = "512M";
       };
     };
     doma-confirm =
@@ -144,6 +148,8 @@ in
   services.upower.enable = true;
   services.udisks2.enable = true;
   programs.dconf.enable = true;
+  # Voices to read texts out take 700 MB, and nothing in Doma speaks yet.
+  services.speechd.enable = false;
   fonts.enableDefaultPackages = true;
   # Older apps talk to an X server. This one is a client of Doma's compositor.
   environment.systemPackages = [ pkgs.xwayland-satellite ];
