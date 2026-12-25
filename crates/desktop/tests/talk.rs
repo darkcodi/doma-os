@@ -262,6 +262,28 @@ fn nothing_wakes_a_program_at_rest() {
     assert!(!is_readable(&client, Duration::ZERO));
 }
 
+/// Tokio's `AsyncFd` only hears of changes. `dispatch` leaves nothing behind that it would have to hear of twice.
+#[test]
+fn a_loop_that_only_hears_of_changes_misses_nothing() {
+    use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
+    let (mut client, mut server, id) = both();
+    let outer = epoll::create(CreateFlags::CLOEXEC).unwrap();
+    let changes = EventFlags::IN | EventFlags::ET;
+    epoll::add(&outer, &client, EventData::new_u64(1), changes).unwrap();
+    for workspace in 1..=20 {
+        let line = ToProgram::Workspaces {
+            current: workspace,
+            count: 20,
+        };
+        server.send(id, &line);
+        assert!(is_readable(&outer, PATIENCE), "line {workspace} was missed");
+        let mut events = Vec::with_capacity(1);
+        let buffer = rustix::buffer::spare_capacity(&mut events);
+        epoll::wait(&outer, buffer, Some(&PATIENCE.try_into().unwrap())).unwrap();
+        assert_eq!(client.dispatch(), [ClientEvent::Line(line)]);
+    }
+}
+
 /// Neither side waits for the other, and the one descriptor is enough to get everything across.
 #[test]
 fn more_than_a_socket_holds_arrives_whole_and_in_order() {

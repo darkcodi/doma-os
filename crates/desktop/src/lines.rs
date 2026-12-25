@@ -194,7 +194,7 @@ pub enum ToProgram {
     /// The answer to a question of the program.
     Done(Done),
 
-    /// To those who watch [`Topic::Windows`]: all of them, once.
+    /// To those who watch [`Topic::Windows`]: all of them, once, the oldest first.
     Windows {
         list: Vec<Window>,
     },

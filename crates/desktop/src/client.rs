@@ -5,6 +5,7 @@ use crate::{Done, Refusal, ToCompositor, ToProgram, VERSION, code};
 use rustix::event::epoll;
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 use serde::Serialize;
+use std::ffi::OsString;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
@@ -14,7 +15,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
     #[error(
-        "Doma's desktop can't be found, because XDG_RUNTIME_DIR isn't set. Start this program inside Doma, or set \
+        "Doma's desktop can't be found, because XDG_RUNTIME_DIR isn't set to a folder. Start this program inside Doma, or set \
          DOMA_FOREIGN=1 to try it on another desktop."
     )]
     NoRuntimeFolder,
@@ -46,7 +47,8 @@ pub enum ClientEvent {
 /// The connection of a program to Doma's compositor. It has no thread and never waits.
 ///
 /// Watch its descriptor for reading, whatever the event loop is, and call [`Client::dispatch`] when it is readable. Nothing
-/// else is needed: the same descriptor also wakes the program when something is left to be sent.
+/// else is needed: the same descriptor also wakes the program when something is left to be sent. It fits into calloop's
+/// `Generic`, tokio's `AsyncFd` and a plain `poll`.
 ///
 /// ```no_run
 /// use doma_desktop::{Client, ClientEvent, Refusal, ToProgram, code};
@@ -86,11 +88,11 @@ impl Client {
     ///
     /// Works before the compositor is ready. The connection then waits in line.
     pub fn connect(app: &str, build: &str) -> Result<Option<Client>, ConnectError> {
-        if std::env::var_os("DOMA_FOREIGN").is_some_and(|value| value == "1") {
-            return Ok(None);
+        let foreign = std::env::var_os("DOMA_FOREIGN");
+        match find(foreign, std::env::var_os("XDG_RUNTIME_DIR"))? {
+            Some(path) => Client::connect_to(&path, app, build).map(Some),
+            None => Ok(None),
         }
-        let path = socket_path().ok_or(ConnectError::NoRuntimeFolder)?;
-        Client::connect_to(&path, app, build).map(Some)
     }
 
     /// The same with a socket of your choice.
@@ -177,12 +179,19 @@ impl AsFd for Client {
     }
 }
 
-/// Where the compositor of this session listens. `None` if `XDG_RUNTIME_DIR` isn't set.
-pub fn socket_path() -> Option<PathBuf> {
-    let folder = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
-    folder
-        .is_absolute()
-        .then(|| folder.join("doma/desktop.sock"))
+/// Where the compositor listens, from the two variables. `None` on another desktop.
+fn find(
+    foreign: Option<OsString>,
+    runtime_folder: Option<OsString>,
+) -> Result<Option<PathBuf>, ConnectError> {
+    if foreign.is_some_and(|value| value == "1") {
+        return Ok(None);
+    }
+    let folder = runtime_folder
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute());
+    let folder = folder.ok_or(ConnectError::NoRuntimeFolder)?;
+    Ok(Some(folder.join("doma/desktop.sock")))
 }
 
 /// The standard library would wait if too many others are in line already.
@@ -195,4 +204,29 @@ fn open(path: &Path) -> io::Result<UnixStream> {
     )?;
     rustix::net::connect(&socket, &SocketAddrUnix::new(path)?)?;
     Ok(socket.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_clear_word_lets_a_program_run_on_another_desktop() {
+        let find = |foreign: Option<&str>, folder: Option<&str>| {
+            find(foreign.map(Into::into), folder.map(Into::into))
+        };
+        let socket = PathBuf::from("/run/user/1000/doma/desktop.sock");
+        for foreign in [None, Some(""), Some("0")] {
+            assert_eq!(
+                find(foreign, Some("/run/user/1000")).unwrap(),
+                Some(socket.clone())
+            );
+        }
+        assert_eq!(find(Some("1"), Some("/run/user/1000")).unwrap(), None);
+        assert_eq!(find(Some("1"), None).unwrap(), None);
+        for folder in [None, Some(""), Some("run")] {
+            let error = find(None, folder).unwrap_err();
+            assert_eq!(error.code(), code::UNAVAILABLE);
+        }
+    }
 }
