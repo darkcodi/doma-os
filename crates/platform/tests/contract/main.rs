@@ -10,6 +10,7 @@ mod login;
 mod mock;
 mod network;
 mod power;
+mod region;
 
 use std::fmt::Debug;
 use std::time::Duration;

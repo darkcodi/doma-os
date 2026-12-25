@@ -11,6 +11,7 @@
 //! | [`login::Login`] | logind | [`login::FakeLogin`] |
 //! | [`backlight::Backlight`] | The kernel and logind | [`backlight::FakeBacklight`] |
 //! | [`power::Power`] | UPower | [`power::FakePower`] |
+//! | [`region::Region`] | timedated and localed | [`region::FakeRegion`] |
 //!
 //! They all work alike:
 //!
@@ -37,6 +38,7 @@ pub mod login;
 mod mirror;
 pub mod network;
 pub mod power;
+pub mod region;
 mod text;
 
 pub use client::PATIENCE;
