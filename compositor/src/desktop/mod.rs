@@ -10,6 +10,7 @@
 //! | `layers.rs` | A place on the desktop for each part |
 //! | `lock.rs` | Who may cover the session, and who may open it again |
 //! | `lines.rs` | `desktop.sock`: windows, workspaces, `Super`, shortcuts, menus, tokens |
+//! | `early.rs` | Letters that are typed before Search is there |
 //! | `displays.rs` | Layouts in the words of the profile. Trying one is in [`crate::backend`] |
 //! | `saved.rs` | Windows and places that outlive the compositor |
 //!
@@ -19,6 +20,7 @@
 //! lock screen's surfaces are the cover of [`crate::cover`].
 
 mod displays;
+mod early;
 mod layers;
 mod lines;
 mod lock;
@@ -33,6 +35,7 @@ use crate::{
     options::{Listen, Options},
     run::StartError,
     state::State,
+    wm::WindowId,
 };
 
 /// What this module remembers.
@@ -42,6 +45,7 @@ pub struct Desktop {
     lock: lock::Lock,
     lines: lines::Lines,
     saved: saved::Saved,
+    early: early::Early,
 }
 
 impl Desktop {
@@ -63,6 +67,7 @@ pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), StartErr
         lock: lock::announce(&state.display_handle, options.locked),
         lines: lines::Lines::new(),
         saved: saved::Saved::default(),
+        early: early::Early::default(),
     };
     saved::start(state, options.state.clone());
     Ok(())
@@ -100,6 +105,11 @@ pub(crate) fn notice(state: &mut State, notice: &Notice) {
         Notice::Stopping => state.save_now(),
         _ => {}
     }
+}
+
+/// A window is about to go, whatever the reason is.
+pub(crate) fn window_closes(state: &mut State, id: WindowId) {
+    state.keep_for_a_moment(id);
 }
 
 /// The end of a turn.

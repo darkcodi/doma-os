@@ -17,7 +17,10 @@ use crate::{notice::Notice, options::Keyboard, scene::Item, state::State};
 const OFFSET: u32 = 8;
 
 impl State {
-    pub(super) fn key(&mut self, key: u32, pressed: bool, time: InputTime) {
+    pub(crate) fn key(&mut self, key: u32, pressed: bool, time: InputTime) {
+        if self.is_early(key, pressed, time) {
+            return;
+        }
         let Some(code) = key.checked_add(OFFSET).map(Keycode::new) else {
             return;
         };
@@ -40,6 +43,7 @@ impl State {
         }
         if std::mem::take(&mut self.seat.tapped) {
             self.tell(Notice::SuperTapped);
+            self.expect_search();
         }
         if !pressed && !keyboard.modifier_state().logo {
             self.end_window_switch();
@@ -170,6 +174,7 @@ impl State {
     pub fn focus_layer(&mut self, surface: Option<WlSurface>) {
         self.focused_layer = surface.filter(IsAlive::alive);
         self.update_keyboard_focus(SERIAL_COUNTER.next_serial());
+        self.search_is_ready();
     }
 }
 

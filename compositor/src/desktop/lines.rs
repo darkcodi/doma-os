@@ -134,7 +134,7 @@ impl Lines {
             .is_some_and(|program| program.pid == self.session)
     }
 
-    fn is_watched(&self, topic: Topic) -> bool {
+    pub(super) fn is_watched(&self, topic: Topic) -> bool {
         self.programs
             .values()
             .any(|program| program.watches.contains(&topic))

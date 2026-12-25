@@ -1085,6 +1085,46 @@ mod lines {
     }
 
     #[test]
+    fn letters_after_a_tap_on_super_wait_for_search() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        app.until("the window has the keyboard", |app| {
+            app.saw(&Seen::KeyboardEnter("One".into()))
+        });
+        let mut desk = Desk::of(&session, "search");
+        desk.watch(&[Topic::Super]);
+        session.tap(keys::SUPER);
+        session.tap(keys::B);
+        desk.until("the tap arrives", |line| {
+            (*line == ToProgram::Super).then_some(())
+        });
+        let mut search = Part::connect(&session.shell_socket());
+        search.layer("search", overlay().with_keys(), GREEN);
+        search.until("Search gets the letter", |search| {
+            search.saw(&Seen::Key(keys::B, true)) && search.saw(&Seen::Key(keys::B, false))
+        });
+        app.roundtrip();
+        assert!(!app.saw(&Seen::Key(keys::B, true)), "it was for Search");
+
+        // It closes on the next tap, and what is typed then is for the window again.
+        session.tap(keys::SUPER);
+        session.tap(keys::B);
+        search.close_layer("search");
+        app.until("the window gets the letter", |app| {
+            app.saw(&Seen::Key(keys::B, true))
+        });
+
+        // And if nothing opens, it isn't lost either.
+        app.take();
+        session.tap(keys::SUPER);
+        session.tap(keys::B);
+        app.until("the window gets the letter in the end", |app| {
+            app.saw(&Seen::Key(keys::B, true))
+        });
+    }
+
+    #[test]
     fn windows_come_as_a_list_and_then_as_changes() {
         let session = start(&["800x600"]);
         let mut app = session.app();
@@ -1717,8 +1757,10 @@ mod handover {
         }
         desk.sync();
         let before = know(&mut desk);
-        session.stop();
+        // As the session manager does it: first the apps end, so that they can save, and then the compositor.
         drop(app);
+        while !know(&mut desk).is_empty() {}
+        session.stop();
 
         session.start(&[]);
         let mut desk = session.desk();
