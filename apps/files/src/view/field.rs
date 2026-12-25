@@ -525,36 +525,3 @@ fn outline(rect: Rect, width: i32, color: Color, cx: &mut DrawCx) {
         });
     }
 }
-
-/// How far something has got, in the bar of the design.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bar(pub u8);
-
-pub fn bar(id: impl Into<String>, percent: u8) -> View {
-    View::of(id, Kit::ProgressIndicator, Bar(percent.min(100))).value(percent.min(100).to_string())
-}
-
-impl Control for Bar {
-    fn lay(&self, _: &View, look: &Look) -> Lay {
-        Lay {
-            height: Some(Len::Px(look.size.progress.height)),
-            shrink: Some(0.0),
-            ..Lay::default()
-        }
-    }
-
-    fn surface(&self, _: &View) -> Option<Part> {
-        Some(Part::Progress)
-    }
-
-    fn draw(&self, cx: &mut DrawCx) {
-        let line = cx.px(1.0);
-        let inside = cx.rect().inset(line);
-        let done = i64::from(inside.width) * i64::from(self.0) / 100;
-        cx.surface_as(
-            Part::ProgressBar,
-            State::Rest,
-            Rect::new(inside.x, inside.y, done as i32, inside.height),
-        );
-    }
-}

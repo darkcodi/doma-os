@@ -1,9 +1,7 @@
 //! Draws [`Files`] with Doma's toolkit, and carries what happens on screen to it.
 
-mod check;
 mod desk;
 mod dialogs;
-mod entry;
 mod field;
 mod folder;
 mod lists;

@@ -1,6 +1,6 @@
 //! A folder's window: menus, the files on their ground, and the status line.
 
-use super::field::{Dragged, Field, bar};
+use super::field::{Dragged, Field};
 use super::places::{CellSizes, Group, Places, RowSizes, Zone};
 use crate::disk::read::Entry;
 use crate::kinds::Kind;
@@ -404,7 +404,8 @@ fn list_row(row_: &Row, columns: &Columns, selected: bool, cx: &ViewCx) -> View 
     let mut cells = vec![name];
     if let Some(width) = columns.kept {
         let cell = match row_.percent {
-            Some(percent) => row([bar("", percent).grow()]).paddings(0.0, pad + 12.0, 0.0, pad),
+            Some(percent) => row([progress("", "Copying", f64::from(percent) / 100.0).grow()])
+                .paddings(0.0, pad + 12.0, 0.0, pad),
             None => row(peg(row_.value, selected, cx))
                 .child(
                     text(row_.lasting.as_str())
@@ -521,7 +522,9 @@ fn cell(row_: &Row, selected: bool, cx: &ViewCx) -> View {
     })
     .selected(selected);
     let name = match row_.percent {
-        Some(percent) => bar("", percent).width(sizes.cell[0] - 16.0),
+        Some(percent) => {
+            progress("", "Copying", f64::from(percent) / 100.0).width(sizes.cell[0] - 16.0)
+        }
         None => text(row_.name.as_str())
             .cut_middle()
             .surface(label_part)

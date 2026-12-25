@@ -1,8 +1,5 @@
 //! Questions, messages, progress and Properties. All with the strip on the left that BeOS had.
 
-use super::check::check;
-use super::entry::{field, password};
-use super::field::bar;
 use super::folder::{icon_of, peg};
 use crate::disk::transfer::Question;
 use crate::home::name_of;
@@ -121,14 +118,14 @@ fn message(alert: &Alert, cx: &ViewCx) -> View {
 
 fn rename_view(files: &Files, rename: &Rename, cx: &ViewCx) -> View {
     let (kind, temporary) = files.kind_of(&rename.path);
+    let problem = files.name_problem(rename);
     let body = column([
-        field("rename.name", &rename.name, stem_end(&rename.path)),
-        label("rename.problem", files.name_problem(rename))
-            .ink(Paint::Warn)
-            .text(Type::Small)
-            .height(18.0)
-            .paddings(4.0, 0.0, 0.0, 0.0)
-            .rigid(),
+        text_field("rename.name", rename.name.as_str())
+            .name("Name")
+            .select(0..stem_end(&rename.path))
+            .invalid(!problem.is_empty())
+            .first_focus(),
+        field_note("rename.problem", problem),
         spacer(),
         foot(
             [
@@ -153,12 +150,13 @@ fn include_view(include: &Include, cx: &ViewCx) -> View {
     if !include.computers.is_empty() {
         parts.push(text("On which computers?").strong());
         let computers = include.computers.iter().map(|computer| {
-            check(
-                format!("include.computer.{}", computer.name),
-                &computer.name,
-                if computer.this { "This one" } else { "" },
-                computer.ticked,
-            )
+            let name = RichText::new().plain(computer.name.as_str());
+            let words = match computer.this {
+                true => name.soft("  This one"),
+                false => name,
+            };
+            let id = format!("include.computer.{}", computer.name);
+            check_box(id, words, computer.ticked).name(computer.name.as_str())
         });
         parts.push(column(computers).paddings(1.0, 0.0, 2.0, 0.0));
         parts.push(separator());
@@ -166,10 +164,9 @@ fn include_view(include: &Include, cx: &ViewCx) -> View {
     for (at, hint) in include.hints().iter().enumerate() {
         parts.push(label(format!("include.hint.{at}"), hint.as_str()).wrapped());
     }
-    parts.push(check(
+    parts.push(check_box(
         "include.encrypted",
         "Encrypted: only your own computers can read it",
-        "",
         include.encrypted,
     ));
     let inside = include.found_inside().len();
@@ -178,10 +175,9 @@ fn include_view(include: &Include, cx: &ViewCx) -> View {
             1 => "Encrypt that one file".to_string(),
             _ => format!("Encrypt these {inside} files"),
         };
-        parts.push(check(
+        parts.push(check_box(
             "include.encrypt-found",
-            &words,
-            "",
+            words.as_str(),
             include.encrypt_found,
         ));
     }
@@ -274,7 +270,9 @@ fn earlier_view(earlier: &Earlier, cx: &ViewCx) -> View {
 fn unlock_view(unlock: &Unlock, cx: &ViewCx) -> View {
     let body = column([
         sentence_view("unlock.text", &format!("{} is encrypted.", unlock.title)),
-        password("unlock.password", unlock.password.reveal(), "Password")
+        password_field("unlock.password", unlock.password.reveal())
+            .hint("Password")
+            .first_focus()
             .margins(7.0, 0.0, 0.0, 0.0),
         label("unlock.problem", unlock.problem.clone().unwrap_or_default())
             .ink(Paint::Warn)
@@ -299,7 +297,12 @@ fn unlock_view(unlock: &Unlock, cx: &ViewCx) -> View {
 fn progress(work: &Work, cx: &ViewCx) -> View {
     let body = column([
         label("work.doing", work.doing()).cut_middle(),
-        bar("work.progress", work.percent()).margins(7.0, 1.0, 7.0, 1.0),
+        doma_toolkit::progress(
+            "work.progress",
+            "Copying",
+            f64::from(work.percent()) / 100.0,
+        )
+        .margins(7.0, 1.0, 7.0, 1.0),
         label("work.amount", work.amount()).soft().text(Type::Small),
         foot(
             [button("work.stop", "Stop")
@@ -392,10 +395,9 @@ fn question(work: &Work, cx: &ViewCx) -> View {
     }
     if work.several {
         parts.push(
-            check(
+            check_box(
                 "question.for-all",
                 "Do the same for all others",
-                "",
                 work.for_all,
             )
             .margins(7.0, 0.0, 0.0, 0.0),
@@ -502,8 +504,8 @@ fn properties_view(files: &Files, properties: &Properties, cx: &ViewCx) -> View 
         parts.push(
             column([
                 separator().margins(8.0, 0.0, 6.0, 0.0),
-                check("properties.change", "Can be changed", "", facts.change),
-                check("properties.run", "Can run as a program", "", facts.run),
+                check_box("properties.change", "Can be changed", facts.change),
+                check_box("properties.run", "Can run as a program", facts.run),
             ])
             .rigid(),
         );
