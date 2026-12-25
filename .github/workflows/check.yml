@@ -23,6 +23,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # A build of everything with its tests needs about 15 GB, and the runner has only that much to spare. What is removed
+      # here are tools for Android, .NET and Haskell that came with it.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+
       # Turns on KVM as well, which the tests in virtual machines need.
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
