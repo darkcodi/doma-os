@@ -79,12 +79,12 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 
 1. **The design.** Done: the owner chose [Workshop](../design/README.md) from five [clickable mocks](DESIGN.md#first-the-design-gets-chosen) on 24 December 2026.
 2. Set up the pinned Nix development environment and the [Cargo workspace](ARCHITECTURE.md#where-the-code-goes).
-3. Run the same check on your own computer and in CI.
+3. One command that checks everything, on your own computer.
 4. Try out [the toolkit's libraries](DECISIONS.md#what-the-toolkit-is-built-from), with one window in a headless compositor, and measure what they cost.
 5. Write `AGENTS.md`: which commands and tests belong to which component.
 6. Add an example profile, `profiles/amber`.
 
-**Done when** the owner has approved the design, a fresh clone passes its check with one command, on your own computer and in CI, and the trial has confirmed the libraries.
+**Done when** the owner has approved the design, a fresh clone passes its check with one command, and the trial has confirmed the libraries.
 
 ### M1: One window
 
@@ -217,11 +217,10 @@ Smaller gaps:
 
 Proof outside of virtual machines and stand-ins:
 
-8. The check runs on GitHub.
-9. An official release with a tag, so that a review can tell it from a fork, and its images with full compression.
-10. Pushing, sharing and **Get changes** with a real Git host, and updates from the real internet.
-11. A build for ARM processors (`aarch64-linux`).
-12. The [acceptance tests](STATUS.md#the-acceptance-tests) that pass only in part.
+8. An official release with a tag, so that a review can tell it from a fork, and its images with full compression.
+9. Pushing, sharing and **Get changes** with a real Git host, and updates from the real internet.
+10. A build for ARM processors (`aarch64-linux`).
+11. The [acceptance tests](STATUS.md#the-acceptance-tests) that pass only in part.
 
 **Done when** every acceptance test passes in full, an agent sees the one window it was given until the time is up and nothing else, and a second computer opens a profile from a real Git host and reviews its build as an official release.
 

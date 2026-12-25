@@ -83,6 +83,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | A shared image may contain unfree software, after a warning that passing it on means redistributing it | [Installer](INSTALLER.md#making-an-image) |
 | Any Linux with Nix can be used to develop Doma. It is a workbench, not a supported platform | [Development](DEVELOPMENT.md#what-you-need) |
 | The first thing built is a Files window on a virtual screen, together with its tests | [Roadmap](ROADMAP.md#m1-one-window) |
+| No CI on GitHub. `nix run .#check` on your own computer checks everything | [Roadmap](ROADMAP.md#the-milestones) |
 
 ## Reasons and details
 
@@ -213,7 +214,7 @@ These details needed a first value before anyone could write code. Nobody has re
 
 | Candidate | For | When |
 | --- | --- | --- |
-| [Crane](https://github.com/ipetkov/crane) | Building Doma's programs, and reusing compiled dependencies in CI | On trial |
+| [Crane](https://github.com/ipetkov/crane) | Building Doma's programs, and reusing compiled dependencies | On trial |
 | [greetd](https://git.sr.ht/~kennylevinsen/greetd) | The login service beneath Doma's greeter | On trial |
 | [AT-SPI](https://gnome.pages.gitlab.gnome.org/gtk/atspi2/index.html) | Reading the controls of third-party apps | M9 |
 | [oo7](https://github.com/linux-credentials/oo7) | Storing the passwords of third-party apps | On trial |

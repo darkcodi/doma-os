@@ -2,7 +2,7 @@
 
 What works on 25 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
 
-**Doma runs in virtual machines, from the installer to the desktop. It has never started on a real computer.** There is no release, and `.github/workflows/check.yml` has never run on GitHub.
+**Doma runs in virtual machines, from the installer to the desktop. It has never started on a real computer.** There is no release.
 
 ## What works
 
@@ -65,7 +65,7 @@ Three more tests failed now and then during the night, and nobody has found out 
 
 | [Milestone](ROADMAP.md#the-milestones) | State |
 | --- | --- |
-| M0: Design and foundations | Done, except that the check has never run in CI |
+| M0: Design and foundations | Done |
 | M1: One window | Done |
 | M2: One regression | Works. Test 13 is open in part |
 | M3: Two agents | Works. Test 1 needs a person at a real desktop |

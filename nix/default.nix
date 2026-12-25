@@ -186,7 +186,7 @@ in
     }
   );
 
-  # `nix run .#check` in the folder of the source does the same as `nix flake check`, and is what CI runs. It takes one check
+  # `nix run .#check` in the folder of the source does the same as `nix flake check`. It takes one check
   # after the other, each in a Nix of its own. A single Nix holds on to every system that it has worked out, and all of
   # them together are more than 16 GB. Options go to `nix build`.
   apps = forEach (system: {

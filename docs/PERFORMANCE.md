@@ -46,7 +46,7 @@ Doma has one cost that Olo doesn't: Nix. At rest it costs next to nothing, becau
 
 ## How it is measured
 
-- **Counts decide in CI.** Frames, wakeups and memory on a virtual screen hardly vary between runs. A change that raises them fails its check.
+- **Counts decide in the check.** Frames, wakeups and memory on a virtual screen hardly vary between runs. A change that raises them fails its check.
 - **Times decide on real hardware.** Frame times, input delay, start-up time and power depend on the computer. They are measured on both of the first ones before every release.
 - **Before and after.** A change that is meant to make something faster has both numbers in its commit message, for the same case.
 

@@ -249,7 +249,7 @@ flowchart LR
     snapshot --> image["Bootable image"]
 ```
 
-The GUI, the `doma` command, agents and CI all share this code. Two details matter when building it:
+The GUI, the `doma` command and agents all share this code. Two details matter when building it:
 
 - **Local edits count.** The resolver takes edits and chosen new files without staging, committing or pushing them.
 - **Build from the snapshot, never from the Git folder.** Nix copies only [files that Git tracks](https://wiki.nixos.org/wiki/Flakes) out of a repository, so a new wallpaper would silently go missing.
