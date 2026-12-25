@@ -42,7 +42,7 @@ const MOST_ASKED: usize = 16;
 
 impl Opener {
     /// Reads a profile from a file, folder, bundle, repository or link. With several computers in it and none chosen,
-    /// the result has no snapshot and lists them.
+    /// the result has no snapshot and lists them. The source can also be a snapshot that is open already.
     ///
     /// `build` puts it together with another Doma build than the one it names.
     pub fn open(
@@ -53,6 +53,10 @@ impl Opener {
         build: Option<&str>,
     ) -> Result<Opened> {
         let argument = source.trim();
+        if argument.starts_with("sha256-") {
+            let snapshot = Snapshot::open(&here.places.snapshots(), argument)?;
+            return self.open_again(here, &snapshot, build);
+        }
         let mut asked = hold(&self.asked);
         let known = asked.iter().position(|(name, _)| name == argument);
         let pinned = match (computer, known) {
@@ -107,6 +111,53 @@ impl Opener {
             }
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// What was opened before, put together with another Doma build. A branch or link leads to what it was then. A file or
+    /// folder has to be unchanged, because the owner has seen it as it was.
+    fn open_again(&self, here: Here, snapshot: &Snapshot, build: Option<&str>) -> Result<Opened> {
+        let Some(build) = build else {
+            return describe(here, snapshot);
+        };
+        let computer = snapshot.computer.as_deref();
+        let source = snapshot.pinned_source();
+        let with = |build: Option<&str>| {
+            let options = Options {
+                computer: computer.map_or(Computer::Common, Computer::Named),
+                build,
+                ssh_key: here.ssh_key,
+                along: Some(true),
+                ..Options::default()
+            };
+            with_versions(
+                here,
+                resolve_with(&source, &here.places.snapshots(), &options)?,
+            )
+        };
+        let before = match snapshot.manifest()?.build {
+            Build::Folder => Some(
+                self.build_folder(&snapshot.id)
+                    .ok_or_else(|| copies::lost_build(snapshot))?,
+            ),
+            _ => {
+                let build = chosen_setup(snapshot)?.build;
+                (build != snapshot.setup.build).then_some(build)
+            }
+        };
+        if with(before.as_deref())?.reference() != snapshot.reference() {
+            return Err(Failure::new(
+                "changed",
+                format!(
+                    "{} has changed since you opened it. Open it again.",
+                    Origin::of(here.places, snapshot).source
+                ),
+            ));
+        }
+        let snapshot = with(Some(build))?;
+        if snapshot.manifest()?.build == Build::Folder {
+            self.remember_build(&snapshot.id, build);
+        }
+        describe(here, &snapshot)
     }
 
     pub fn remember_build(&self, snapshot: &str, folder: &str) {

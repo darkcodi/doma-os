@@ -693,6 +693,30 @@ fn a_single_file_is_saved_without_its_neighbors() {
     }
 }
 
+/// "Run it on yours", in the review of About Doma: it knows the snapshot and nothing else.
+#[test]
+fn what_is_open_can_change_its_build_until_somebody_changes_its_file() {
+    let me = mine();
+    let theirs = me.at("Downloads/doma.toml");
+    let text = "schema = 1\nname = \"Theirs\"\nbuild = \"0.9\"\n";
+    write(&theirs, text);
+    let opener = open::Opener::default();
+    let open = |source: &str, build| opener.open(me.here(), source, None, build);
+    let first = open(theirs.to_str().unwrap(), None).unwrap();
+    let on_mine = open(&first.snapshot, Some("1.0")).unwrap();
+    assert_eq!(
+        (on_mine.name.as_str(), on_mine.build.as_str()),
+        ("Theirs", "1.0")
+    );
+    assert_ne!(on_mine.snapshot, first.snapshot);
+    let back = open(&on_mine.snapshot, Some("0.9")).unwrap();
+    assert_eq!(back.build, "0.9");
+
+    write(&theirs, &text.replace("Theirs", "Something else"));
+    let error = open(&first.snapshot, Some("1.0")).unwrap_err();
+    assert_eq!(error.code, "changed", "{error:?}");
+}
+
 /// As in `profiles/amber`, which says whose it is.
 #[test]
 fn a_profile_with_an_account_opens_for_somebody_without_one() {
