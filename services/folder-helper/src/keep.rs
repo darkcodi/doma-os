@@ -1,0 +1,878 @@
+//! **Keep after reboot**, **Stop keeping**, and the list as a whole.
+//!
+//! The steps are those in docs/ARCHITECTURE.md, "What survives a reboot":
+//!
+//! 1. Write a note.
+//! 2. Copy, compare, and copy again whatever changed in the meantime.
+//! 3. Wait until no program has files open in the folder.
+//! 4. Mount the copy in place of the original.
+//! 5. Compare with the hidden original once more.
+//! 6. Write the rule and remove the note.
+//!
+//! Until the note says that the copy is complete, nothing refers to the copy, and undoing means removing it. From then
+//! on there is no way back, only forward: whatever goes wrong, the note stays, and the next boot does the rest.
+
+use crate::copy::{Copier, Manifest};
+use crate::disk::{self, Mounts, Skip};
+use crate::error::{Error, Result, Say};
+use crate::helper::{Helper, deep};
+use crate::holders::{self, Held, Target, Watch, Woken};
+use crate::job::{Cancel, Job, Phase, Report, Step, Why};
+use crate::late::Late;
+use crate::list::{ALWAYS, always, topmost};
+use crate::notes::{self, Kind, Note, Stage};
+use crate::path::HomePath;
+use crate::people::Person;
+use crate::place::{Conflict, Spot, merge};
+use crate::roots::Marker;
+use rustix::fd::{AsFd, OwnedFd};
+use rustix::io::Errno;
+use std::collections::HashSet;
+use std::sync::Arc;
+
+const MANIFEST: &str = "manifest";
+const FILES: &str = "files";
+
+/// Why a folder is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wish {
+    /// Somebody chose **Keep after reboot** for a folder they see.
+    Click,
+    /// It is in the list that somebody edited. The folder may not exist yet.
+    Entry,
+}
+
+/// Where the original of a move is.
+pub(crate) enum Original<'a> {
+    /// Under the mount, on the root in use. Programs may have files open in it.
+    Hidden(OwnedFd),
+    /// In a previous root, where nobody can change it. The marker of that root learns that the folder is kept.
+    Previous {
+        root: &'a OwnedFd,
+        folder: Option<OwnedFd>,
+    },
+}
+
+/// One folder on its way.
+#[derive(Clone, Copy)]
+pub(crate) struct Task<'a> {
+    pub person: &'a Person,
+    pub path: &'a HomePath,
+    /// What is in persistent storage already, below the folder.
+    pub skip: &'a Skip,
+    pub job: Job<'a>,
+}
+
+impl Task<'_> {
+    fn step(&self, step: Step, verb: &str) -> Result<()> {
+        self.job
+            .steps
+            .at(step)
+            .or_say(|| format!("{} can't be {verb}", self.path))
+    }
+}
+
+impl Helper {
+    /// Keeps a folder. Returns when every file in it is safe, which can take as long as a program has files open there.
+    pub fn keep(
+        &self,
+        person: &Person,
+        path: &HomePath,
+        report: &dyn Report,
+        cancel: &Arc<Cancel>,
+    ) -> Result<()> {
+        self.keep_as(person, path, Wish::Click, report, cancel)
+    }
+
+    fn keep_as(
+        &self,
+        person: &Person,
+        path: &HomePath,
+        wish: Wish,
+        report: &dyn Report,
+        cancel: &Arc<Cancel>,
+    ) -> Result<()> {
+        let turn = self.begin(person, path, cancel)?;
+        let result = self.keep_now(person, path, wish, report, cancel);
+        // Whoever changed their mind in the last moment was told that it worked, so it has to.
+        if turn.end() == Some(Why::Stopped) && result.is_ok() {
+            let _ = self.stop_keeping(person, path);
+            return Err(until_reboot(path));
+        }
+        result
+    }
+
+    fn keep_now(
+        &self,
+        person: &Person,
+        path: &HomePath,
+        wish: Wish,
+        report: &dyn Report,
+        cancel: &Cancel,
+    ) -> Result<()> {
+        let job = Job {
+            report,
+            cancel,
+            steps: &*self.steps,
+        };
+        // An earlier move of this folder that didn't get to its end.
+        let moves = self.moves()?;
+        for mut note in notes::all(&moves)? {
+            if note.user != person.name || note.kind != Kind::Keep || note.path()? != *path {
+                continue;
+            }
+            if note.step == Stage::Noted {
+                note.remove(&moves)?;
+            } else {
+                note.stopped = false;
+                return deep(|| self.finish_here(person, &mut note, job, true));
+            }
+        }
+        let list = self.list(person)?;
+        if let Some(top) = list.cover(path) {
+            if self.is_shown(person, &top)? {
+                // Its files are in persistent storage already. Without a rule it was about to be cleared.
+                if !list.keeps(path) {
+                    self.check_kept(person, path, wish)?;
+                }
+                // A folder that is kept with its parent needs no rule, unless somebody wrote one.
+                if !list.keeps(path) || wish == Wish::Entry {
+                    self.change_list(person, |list| list.keep(path))?;
+                }
+                return Ok(());
+            }
+            if top != *path && list.keeps(&top) {
+                return Err(Error::busy(format!(
+                    "{top} is kept, but something went wrong when the computer started. Restart it, then try again."
+                )));
+            }
+        }
+        deep(|| self.move_in(person, path, wish, job))
+    }
+
+    /// Looks at a folder that is in persistent storage, below a folder that has lost its rule.
+    fn check_kept(&self, person: &Person, path: &HomePath, wish: Wish) -> Result<()> {
+        let storage = self.storage(person)?;
+        let folder = disk::open_folder(&storage, path.relative().as_bytes(), Mounts::Refuse);
+        match folder {
+            Err(Errno::NOENT) if wish == Wish::Entry => {
+                let relative = path.relative().as_bytes();
+                disk::make_folders(&storage, relative, person.uid, person.gid)
+                    .map(|_| ())
+                    .or_say(|| format!("{path} can't be made"))
+            }
+            Err(e) => Err(self.not_a_folder(person, path, e)),
+            Ok(_) => Ok(()),
+        }
+    }
+
+    /// Says why a path can't be kept.
+    fn not_a_folder(&self, person: &Person, path: &HomePath, e: Errno) -> Error {
+        match e {
+            Errno::NOENT => Error::not_found(format!("{path} doesn't exist.")),
+            Errno::NOTDIR => Error::refused(format!("{path} is a file. Only folders can be kept.")),
+            Errno::LOOP => Error::refused(self.about_link(person, path)),
+            Errno::XDEV => Error::refused(format!(
+                "{path} is on a drive of its own, so a reboot doesn't touch it."
+            )),
+            e => Error::failed(format!(
+                "{path} can't be opened: {}.",
+                crate::error::reason(e)
+            )),
+        }
+    }
+
+    /// `~/Sample is a link. Keep the folder it leads to: ~/Real.`
+    fn about_link(&self, person: &Person, path: &HomePath) -> String {
+        let somewhere = format!("{path} goes through a link. Keep the folder it leads to instead.");
+        let Ok(home) = self.root().and_then(|root| person.open_home(root)) else {
+            return somewhere;
+        };
+        // Find the first part that is a link. This is only for the message, so nothing is opened through it.
+        let mut at = String::new();
+        for name in path.relative().split('/') {
+            let folder = disk::open_folder(&home, at.as_bytes(), Mounts::Refuse);
+            let link = if at.is_empty() {
+                name.to_string()
+            } else {
+                format!("{at}/{name}")
+            };
+            let target = folder.and_then(|folder| rustix::fs::readlinkat(folder, name, Vec::new()));
+            if let Ok(target) = target {
+                let Ok(target) = target.into_string() else {
+                    return somewhere;
+                };
+                let absolute = match target.strip_prefix('/') {
+                    Some(rest) => rest.to_string(),
+                    None if at.is_empty() => format!("{}/{target}", person.home),
+                    None => format!("{}/{at}/{target}", person.home),
+                };
+                let inside = absolute
+                    .strip_prefix(&format!("{}/", person.home))
+                    .and_then(|rest| HomePath::parse(&format!("~/{rest}")).ok());
+                return match inside {
+                    Some(real) => {
+                        format!("~/{link} is a link. Keep the folder it leads to: {real}.")
+                    }
+                    None => format!("~/{link} is a link that leads outside your home folder."),
+                };
+            }
+            at = link;
+        }
+        somewhere
+    }
+
+    /// Folders below this one that are in persistent storage already. Their files stay where they are.
+    fn stored_below(&self, person: &Person, path: &HomePath) -> Result<Skip> {
+        let mut skip = Vec::new();
+        for stored in topmost(&self.list(person)?.stored()) {
+            if let Some(below) = path.below(&stored)
+                && self.is_shown(person, &stored)?
+            {
+                skip.push(below.as_bytes().to_vec());
+            }
+        }
+        Ok(Skip::new(skip))
+    }
+
+    fn move_in(&self, person: &Person, path: &HomePath, wish: Wish, job: Job<'_>) -> Result<()> {
+        let root = self.root()?;
+        let moves = self.moves()?;
+        let home = person.open_home(&root)?;
+        let relative = path.relative().as_bytes();
+        let folder = match disk::open_folder(&home, relative, Mounts::Refuse) {
+            Err(Errno::NOENT) if wish == Wish::Entry => {
+                disk::make_folders(&home, relative, person.uid, person.gid)
+                    .or_say(|| format!("{path} can't be made"))?
+            }
+            Err(e) => return Err(self.not_a_folder(person, path, e)),
+            Ok(folder) => folder,
+        };
+        let stat = disk::stat_open(&folder).or_say(|| format!("{path} can't be read"))?;
+        if stat.uid != person.uid {
+            return Err(Error::denied(format!(
+                "{path} belongs to somebody else, so it can't be kept. Make it yours first."
+            )));
+        }
+        let skip = self.stored_below(person, path)?;
+
+        let mut note = Note {
+            version: 1,
+            kind: Kind::Keep,
+            user: person.name.clone(),
+            uid: person.uid,
+            path: path.to_string(),
+            step: Stage::Noted,
+            started: self.clock.now().to_string(),
+            root: self.marker()?.id,
+            stopped: false,
+            id: disk::fresh_id().or_say(|| "No random number can be read".into())?,
+        };
+        let task = Task {
+            person,
+            path,
+            skip: &skip,
+            job,
+        };
+        let copied = self.copy_in(task, &folder, &mut note, &moves, true);
+        let manifest = match copied {
+            Ok(manifest) => manifest,
+            Err(e) if note.step == Stage::Noted => {
+                if job.cancel.why() == Some(Why::Interrupted) {
+                    // The owner still wants it. The next boot starts over from the original.
+                    notes::remove_copy(&moves, &note.id);
+                } else if let Err(e) = note.remove(&moves) {
+                    // It would only keep the folder after all.
+                    tracing::error!("{e}");
+                }
+                return Err(e);
+            }
+            Err(e) => return Err(safe_but_unfinished(e)),
+        };
+        self.finish(task, &mut note, Original::Hidden(folder), manifest, true)
+            .map_err(|e| self.explain(e, job))
+    }
+
+    /// An error after the copy was complete. The owner has to know that nothing is lost and what happens next.
+    fn explain(&self, e: Error, job: Job<'_>) -> Error {
+        match job.cancel.why() {
+            Some(_) => e,
+            None => safe_but_unfinished(e),
+        }
+    }
+
+    /// Steps 1 to 3. When this returns, the complete copy is on the disk and the note says so.
+    ///
+    /// `in_use` is false for a previous root, where no program can have anything open.
+    pub(crate) fn copy_in(
+        &self,
+        task: Task<'_>,
+        folder: &OwnedFd,
+        note: &mut Note,
+        moves: &OwnedFd,
+        in_use: bool,
+    ) -> Result<Manifest> {
+        let Task {
+            person, path, job, ..
+        } = task;
+        note.save(moves, job.steps)?;
+        task.step(Step::Noted, "kept")?;
+        let copy = disk::own_folder(moves, &note.id, 0o700)
+            .and_then(|own| disk::own_folder(own, FILES, 0o700))
+            .or_say(|| format!("{path} can't be copied"))?;
+        let mut copier =
+            Copier::new(job, task.skip.clone(), path.to_string()).reporting(path.to_string());
+        copier.measure(folder.as_fd())?;
+        copier.copy(folder.as_fd(), copy.as_fd())?;
+
+        let mut absolute = format!("/{}", person.home);
+        if !path.is_home() {
+            absolute = format!("{absolute}/{}", path.relative());
+        }
+        let mut waiting = Waiting::new(path, job);
+        let mut rounds = 0;
+        loop {
+            let target = Target::new(copier.inodes(), Some(absolute.clone().into_bytes()));
+            let held = if in_use {
+                waiting.look(&target)?
+            } else {
+                Held::default()
+            };
+            if !held.is_empty() {
+                copier.doubt(&held.inodes);
+                if waiting.wait(&held)? == Woken::Cancelled {
+                    return Err(self.cancelled(path, job));
+                }
+                continue;
+            }
+            // Nobody has anything open, so this usually finds nothing to do. A program that saves again and again can
+            // go on for ever, and step 5 catches what it saves in the last moment.
+            if copier.round(folder.as_fd(), copy.as_fd())? || rounds >= 3 {
+                break;
+            }
+            rounds += 1;
+        }
+        task.step(Step::Checked, "kept")?;
+        if job.cancel.why().is_some() {
+            return Err(self.cancelled(path, job));
+        }
+        if in_use {
+            self.still_there(person, path, folder)?;
+        }
+
+        let own = disk::open_folder(moves, note.id.as_bytes(), Mounts::Refuse)
+            .or_say(|| format!("{path} can't be copied"))?;
+        disk::write_whole(&own, MANIFEST, &copier.manifest.to_bytes(), job.steps)
+            .or_say(|| format!("{path} can't be copied"))?;
+        // The note must never be ahead of the files.
+        self.sync(moves)?;
+        note.advance(Stage::Copied, moves, job.steps)?;
+        task.step(Step::Copied, "kept")?;
+        Ok(copier.manifest)
+    }
+
+    fn cancelled(&self, path: &HomePath, job: Job<'_>) -> Error {
+        Error::refused(match job.cancel.why() {
+            Some(Why::Interrupted) => {
+                format!("{path} isn't kept yet. Restart the computer to finish it.")
+            }
+            _ => format!("{path} isn't kept. Nothing was changed."),
+        })
+    }
+
+    /// Opens the folder at this path, and makes sure that it is still the one that was copied.
+    fn still_there(&self, person: &Person, path: &HomePath, copied: &OwnedFd) -> Result<OwnedFd> {
+        let home = person.open_home(self.root()?)?;
+        let copied = disk::stat_open(copied).or_say(|| format!("{path} can't be read"))?;
+        disk::open_folder(&home, path.relative().as_bytes(), Mounts::Refuse)
+            .ok()
+            .filter(|now| disk::stat_open(now).is_ok_and(|now| now.same_place(&copied)))
+            .ok_or_else(|| {
+                Error::refused(format!(
+                    "{path} was moved or removed while it was copied, so it isn't kept."
+                ))
+            })
+    }
+
+    /// Steps 4 to 6, from wherever the note says that they are.
+    ///
+    /// `wait` says whether to wait for programs that still write to a hidden original. Without it, the note stays for
+    /// the next boot.
+    pub(crate) fn finish(
+        &self,
+        task: Task<'_>,
+        note: &mut Note,
+        original: Original<'_>,
+        mut manifest: Manifest,
+        wait: bool,
+    ) -> Result<()> {
+        let Task {
+            person, path, job, ..
+        } = task;
+        let step = |step| task.step(step, "put in place");
+        let moves = self.moves()?;
+        job.report
+            .moving(&path.to_string(), Phase::Switching, 0, 0, "");
+        if note.step == Stage::Copied {
+            self.place(task, note, &moves, &manifest)?;
+            self.sync(&moves)?;
+            step(Step::Placed)?;
+            let root = self.root()?;
+            let used = match &original {
+                Original::Hidden(_) => &root,
+                Original::Previous { root, .. } => root,
+            };
+            self.change_marker(used, |marker| {
+                marker.add(&person.name, path);
+            })?;
+            note.advance(Stage::Mounted, &moves, job.steps)?;
+            step(Step::Switching)?;
+        }
+        if let Original::Hidden(folder) = &original
+            && !self.is_shown(person, path)?
+        {
+            let place = self.still_there(person, path, folder)?;
+            self.mount(person, path, &place)?;
+            step(Step::Mounted)?;
+        }
+        if note.step == Stage::Mounted {
+            let (folder, patience) = match &original {
+                Original::Hidden(folder) if wait => (Some(folder), Some(Patience::Wait)),
+                Original::Hidden(folder) => (Some(folder), Some(Patience::Leave)),
+                Original::Previous { folder, .. } => (folder.as_ref(), None),
+            };
+            if let Some(folder) = folder
+                && !self.catch_up(task, note, folder, &mut manifest, patience)?
+            {
+                // Only this boot knows which program still writes to the original. The next one compares again.
+                self.write_rule(person, path, note)?;
+                return Err(match note.stopped {
+                    true => until_reboot(path),
+                    false => Error::refused(format!(
+                        "{path} is kept, but a program still has files open in it. Restart the computer to finish."
+                    )),
+                });
+            }
+            self.sync(&moves)?;
+            note.advance(Stage::Compared, &moves, job.steps)?;
+            step(Step::Compared)?;
+        }
+        self.write_rule(person, path, note)?;
+        step(Step::Listed)?;
+        note.remove(&moves)?;
+        step(Step::Finished)
+    }
+
+    /// Step 6, or its opposite if the owner has changed their mind meanwhile.
+    fn write_rule(&self, person: &Person, path: &HomePath, note: &Note) -> Result<()> {
+        self.change_list(person, |list| match note.stopped {
+            true => list.stop(path),
+            false => list.keep(path),
+        })
+        .map(|_| ())
+    }
+
+    /// Gives the copy its final place in persistent storage.
+    fn place(
+        &self,
+        task: Task<'_>,
+        note: &Note,
+        moves: &OwnedFd,
+        manifest: &Manifest,
+    ) -> Result<()> {
+        let Task {
+            person, path, job, ..
+        } = task;
+        let say = || format!("{path} can't be put in place");
+        let own = disk::open_folder(moves, note.id.as_bytes(), Mounts::Refuse).or_say(say)?;
+        let home = person.open_home(self.root()?).ok();
+        let (folder, name) = self.storage_for(person, path, home.as_ref())?;
+        let name = disk::c_name(name.as_bytes()).or_say(say)?;
+        merge(
+            Spot::new(&own, c"files"),
+            Spot::new(&folder, &name),
+            Conflict::OwnName,
+            manifest,
+            job.steps,
+        )
+        .or_say(say)
+    }
+
+    /// Shows the kept copy in place of this folder, and makes sure that it is there and nowhere else.
+    pub(crate) fn mount(&self, person: &Person, path: &HomePath, place: &OwnedFd) -> Result<()> {
+        let say = || format!("{path} can't be mounted");
+        let kept = disk::open_folder(
+            self.storage(person)?,
+            path.relative().as_bytes(),
+            Mounts::Refuse,
+        )
+        .or_say(say)?;
+        let mounted = self
+            .mounter
+            .mount(kept.as_fd(), place.as_fd())
+            .or_say(say)?;
+        if self.is_shown(person, path)? {
+            return Ok(());
+        }
+        // Somebody renamed the folder in the very moment between the last look and the mount.
+        self.mounter.unmount(mounted).or_say(say)?;
+        Err(Error::failed(format!(
+            "{path} was moved while it was put in place."
+        )))
+    }
+
+    /// Step 5. Returns `false` if a program still has files of the original open and nobody waits for it.
+    /// `patience` is `None` for an original that no program can reach.
+    fn catch_up(
+        &self,
+        task: Task<'_>,
+        note: &mut Note,
+        original: &OwnedFd,
+        manifest: &mut Manifest,
+        patience: Option<Patience>,
+    ) -> Result<bool> {
+        let Task {
+            person, path, job, ..
+        } = task;
+        let say = || format!("{path} can't be compared once more");
+        let moves = self.moves()?;
+        let desk = disk::open_folder(&moves, note.id.as_bytes(), Mounts::Refuse)
+            .and_then(|own| disk::own_folder(own, "late", 0o700))
+            .or_say(say)?;
+        let kept = disk::open_folder(
+            self.storage(person)?,
+            path.relative().as_bytes(),
+            Mounts::Refuse,
+        )
+        .or_say(say)?;
+        let mut waiting = Waiting::new(path, job);
+        let mut doubted: HashSet<u64> = HashSet::new();
+        // From here on, stopping only means not to wait any longer. A late file is brought over in any case.
+        let calm = Cancel::new().or_say(say)?;
+        loop {
+            let mut late = Late {
+                job: Job {
+                    cancel: &calm,
+                    ..job
+                },
+                original,
+                kept: &kept,
+                desk: &desk,
+                manifest,
+                skip: task.skip,
+                shown: path.to_string(),
+                owner: (person.uid, person.gid),
+            };
+            let found = late.look()?;
+            let inodes = found.inodes.clone();
+            let count = late.apply(found.late)?;
+            if let Some(patience) = patience {
+                let held = waiting.look(&Target::new(inodes, None))?;
+                if !held.is_empty() {
+                    if patience == Patience::Leave {
+                        return Ok(false);
+                    }
+                    doubted.extend(held.inodes.iter().map(|i| i.1));
+                    if waiting.wait(&held)? == Woken::Cancelled {
+                        if job.cancel.why() == Some(Why::Stopped) {
+                            note.stopped = true;
+                            note.save(&moves, job.steps)?;
+                        }
+                        return Ok(false);
+                    }
+                    continue;
+                }
+            }
+            if count == 0 && doubted.is_empty() {
+                return Ok(true);
+            }
+            for known in manifest.0.values_mut() {
+                if !known.stat.is_folder() && doubted.contains(&known.stat.inode) {
+                    known.settled = false;
+                }
+            }
+            doubted.clear();
+        }
+    }
+
+    /// Reads what a move had copied before it was interrupted.
+    pub(crate) fn read_manifest(&self, note: &Note) -> Result<Manifest> {
+        let moves = self.moves()?;
+        let name = format!("{}/{MANIFEST}", note.id);
+        let text = disk::read_whole(&moves, &name, 1 << 32)
+            .or_say(|| format!("What was copied of {} can't be read", note.path))?;
+        text.and_then(|text| Manifest::from_bytes(&text))
+            .ok_or_else(|| {
+                Error::failed(format!(
+                    "What was copied of {} is damaged. The copy is in {}.",
+                    note.path,
+                    self.places
+                        .persistent
+                        .join("doma/moves")
+                        .join(&note.id)
+                        .display()
+                ))
+            })
+    }
+
+    /// Finishes a move whose original is on the root in use, after the helper ended in the middle.
+    fn finish_here(
+        &self,
+        person: &Person,
+        note: &mut Note,
+        job: Job<'_>,
+        wait: bool,
+    ) -> Result<()> {
+        let path = note.path()?;
+        if note.step == Stage::Compared {
+            self.write_rule(person, &path, note)?;
+            return note.remove(&self.moves()?);
+        }
+        let manifest = self.read_manifest(note)?;
+        let folder = self.hidden(person, &path)?;
+        let skip = self.stored_below(person, &path)?;
+        let task = Task {
+            person,
+            path: &path,
+            skip: &skip,
+            job,
+        };
+        self.finish(task, note, Original::Hidden(folder), manifest, wait)
+            .map_err(|e| self.explain(e, job))
+    }
+
+    /// Opens the original under the mount.
+    ///
+    /// The mount hides it from every path, but not from a second view of the root that has no mounts in it.
+    fn hidden(&self, person: &Person, path: &HomePath) -> Result<OwnedFd> {
+        let say = || format!("The original of {path} can't be opened");
+        let root = self.root()?;
+        let bare = self.mounter.without_mounts(root.as_fd()).or_say(say)?;
+        let home = person.open_home(&bare)?;
+        disk::open_folder(&home, path.relative().as_bytes(), Mounts::Refuse).or_say(say)
+    }
+
+    /// Goes on with moves that the helper left in the middle when it ended in this boot. Those that hadn't got far wait
+    /// for the next boot, because starting over needs somebody who listens.
+    pub fn go_on(&self) {
+        let work = || -> Result<()> {
+            let here = self.marker()?.id;
+            for mut note in notes::all(&self.moves()?)? {
+                if note.kind != Kind::Keep || note.root != here {
+                    continue;
+                }
+                if note.step == Stage::Noted {
+                    notes::remove_copy(&self.moves()?, &note.id);
+                    continue;
+                }
+                let cancel = Arc::new(Cancel::new().or_say(|| "Too many files are open".into())?);
+                let result = self.person_of(&note).and_then(|person| {
+                    let _turn = self.begin(&person, &note.path()?, &cancel)?;
+                    let job = Job {
+                        report: &crate::job::Quiet,
+                        cancel: &cancel,
+                        steps: &*self.steps,
+                    };
+                    deep(|| self.finish_here(&person, &mut note, job, false))
+                });
+                match result {
+                    Ok(()) => tracing::info!("Finished keeping {}", note.path),
+                    Err(e) => tracing::warn!("{} waits for the next reboot: {e}", note.path),
+                }
+            }
+            Ok(())
+        };
+        if let Err(e) = work() {
+            tracing::error!("Interrupted moves can't be finished: {e}");
+        }
+    }
+
+    /// Whose move this is. The name alone isn't enough, because an account can be made again.
+    pub(crate) fn person_of(&self, note: &Note) -> Result<Person> {
+        crate::people::all(&self.root()?)?
+            .into_iter()
+            .find(|p| p.name == note.user && p.uid == note.uid)
+            .ok_or_else(|| Error::denied(format!("There is no user {} here any more.", note.user)))
+    }
+
+    /// Takes away the rule of a folder. It stays as it is until the next boot, which clears it away.
+    pub fn stop_keeping(&self, person: &Person, path: &HomePath) -> Result<()> {
+        if always().is_some_and(|a| a.covers(path)) {
+            return Err(Error::refused(
+                "Doma's own profile is in this folder, so it is always kept.",
+            ));
+        }
+        if self.stop_move(person, path) {
+            return Ok(());
+        }
+        // A move that waits for the next boot.
+        let moves = self.moves()?;
+        let mut waited = false;
+        for mut note in notes::all(&moves)? {
+            if note.user != person.name || note.kind != Kind::Keep || note.path()? != *path {
+                continue;
+            }
+            waited = true;
+            if note.step == Stage::Noted {
+                note.remove(&moves)?;
+            } else {
+                note.stopped = true;
+                note.save(&moves, &*self.steps)?;
+            }
+        }
+        let list = self.list(person)?;
+        if !list.folders.contains(path) {
+            if waited {
+                return Ok(());
+            }
+            let parent = list.rules().into_iter().find(|rule| rule.covers(path));
+            return Err(match parent {
+                Some(parent) => Error::refused(format!(
+                    "{path} is kept with {parent}. Stop keeping {parent}, or leave it."
+                )),
+                None => Error::not_found(format!("{path} isn't kept.")),
+            });
+        }
+        self.change_list(person, |list| list.stop(path)).map(|_| ())
+    }
+
+    /// Makes the list say exactly this. New folders are moved, and missing ones are stopped.
+    pub fn set_list(
+        &self,
+        person: &Person,
+        paths: &[HomePath],
+        report: &dyn Report,
+        cancel: &Arc<Cancel>,
+    ) -> Result<()> {
+        // Doma's own folder is kept anyway, and has no entry.
+        let own = HomePath::parse(&format!("~/{ALWAYS}"))?;
+        let mut wanted: Vec<HomePath> = Vec::new();
+        for path in paths {
+            if *path != own && !wanted.contains(path) {
+                wanted.push(path.clone());
+            }
+        }
+        let mut new = wanted.clone();
+        new.sort_by_key(|p| p.relative().matches('/').count());
+        let present = self.list(person)?.folders;
+        let mut problems: Vec<Error> = Vec::new();
+        // First what is gained, then what is lost: a folder that moves to its parent's rule must never be without one.
+        for path in new.iter().filter(|p| !present.contains(p)) {
+            if let Err(e) = self.keep_as(person, path, Wish::Entry, report, cancel) {
+                problems.push(e);
+            }
+            if cancel.why().is_some() {
+                break;
+            }
+        }
+        for path in present.iter().filter(|p| !wanted.contains(p)) {
+            if let Err(e) = self.stop_keeping(person, path) {
+                problems.push(e);
+            }
+        }
+        self.change_list(person, |list| {
+            let place = |p: &HomePath| wanted.iter().position(|w| w == p);
+            list.folders.sort_by_key(|p| place(p).unwrap_or(usize::MAX));
+        })?;
+        match problems.len() {
+            0 => Ok(()),
+            1 => Err(problems.remove(0)),
+            _ => Err(Error {
+                code: problems[0].code,
+                message: problems
+                    .iter()
+                    .map(|p| p.message.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            }),
+        }
+    }
+
+    /// Remembers which files outside of kept folders come along to the next boot.
+    pub fn set_carried(&self, person: &Person, paths: Vec<HomePath>) -> Result<()> {
+        if let Some(home) = paths.iter().find(|p| p.is_home()) {
+            return Err(Error::refused(format!(
+                "{home} is the whole home folder. Keep it instead."
+            )));
+        }
+        self.change_list(person, |list| list.carried = paths)
+            .map(|_| ())
+    }
+
+    /// Whether the marker is about the boot that is going on. If not, the root wasn't replaced this time.
+    pub(crate) fn is_this_boot(&self, marker: &Marker) -> bool {
+        marker.boot == self.clock.boot()
+    }
+
+    /// Whether something is still to be done with the files of this root.
+    pub(crate) fn is_needed(&self, marker: Option<&Marker>, name: &str) -> Result<bool> {
+        Ok(notes::all(&self.moves()?)?
+            .iter()
+            .any(|note| match note.kind {
+                Kind::Keep => marker.is_some_and(|m| m.id == note.root),
+                Kind::Clear => note.root == name,
+            }))
+    }
+}
+
+/// What to do about programs that have files of a hidden original open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Patience {
+    Wait,
+    Leave,
+}
+
+fn until_reboot(path: &HomePath) -> Error {
+    Error::refused(format!(
+        "{path} isn't kept. It stays as it is until the next reboot."
+    ))
+}
+
+fn safe_but_unfinished(e: Error) -> Error {
+    Error {
+        code: e.code,
+        message: format!(
+            "{} Every file is safe. Restart the computer, and Doma finishes this.",
+            e.message
+        ),
+    }
+}
+
+/// Asks the owner to close programs, and sleeps until something changes.
+struct Waiting<'a> {
+    path: String,
+    job: Job<'a>,
+    watch: Option<Watch>,
+    said: String,
+}
+
+impl<'a> Waiting<'a> {
+    fn new(path: &HomePath, job: Job<'a>) -> Self {
+        Waiting {
+            path: path.to_string(),
+            job,
+            watch: None,
+            said: String::new(),
+        }
+    }
+
+    fn look(&self, target: &Target) -> Result<Held> {
+        holders::find(target).or_say(|| "Open files can't be looked up".into())
+    }
+
+    fn wait(&mut self, held: &Held) -> Result<Woken> {
+        let say = || format!("{} can't be watched", self.path);
+        let names = held.names();
+        if names != self.said {
+            self.job
+                .report
+                .moving(&self.path, Phase::Waiting, 0, 0, &names);
+            self.said = names;
+        }
+        let watch = match &mut self.watch {
+            Some(watch) => watch,
+            none => none.insert(Watch::new().or_say(say)?),
+        };
+        watch.wait(held, self.job.cancel).or_say(say)
+    }
+}

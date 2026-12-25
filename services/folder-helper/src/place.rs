@@ -211,7 +211,12 @@ fn make_like(
     let model = model.and_then(|m| disk::open_folder(m, relative, Mounts::Refuse).ok());
     match model {
         Some(model) => {
-            let stat = disk::stat_open(&model)?;
+            let mut stat = disk::stat_open(&model)?;
+            // An installer or a restored backup may have made the way to a kept folder as root. In a home folder, that
+            // would lock its owner out of everything next to it.
+            if stat.uid == 0 {
+                (stat.uid, stat.gid) = (uid, gid);
+            }
             meta::copy(Thing::Open(model.as_fd()), Thing::Open(made.as_fd()), &stat)?;
         }
         None => disk::chown(&made, uid, gid)?,

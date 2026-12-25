@@ -29,12 +29,16 @@
 //! namespace of its own, such as `ProtectSystem=` or `PrivateTmp=`: nobody else would see the mounted folders. The
 //! program checks that and refuses to start.
 
+mod boot;
 pub mod btrfs;
+mod cleared;
 pub mod copy;
 pub mod disk;
 pub mod error;
+mod helper;
 pub mod holders;
 pub mod job;
+mod keep;
 pub mod late;
 pub mod list;
 pub mod meta;
@@ -43,3 +47,6 @@ pub mod notes;
 pub mod path;
 pub mod people;
 pub mod place;
+pub mod roots;
+
+pub use helper::{Helper, Places};

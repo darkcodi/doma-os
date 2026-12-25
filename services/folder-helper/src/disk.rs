@@ -233,10 +233,17 @@ pub fn write_whole(
         Mode::from_raw_mode(0o600),
     )?;
     let mut file = std::fs::File::from(file);
-    file.write_all(content).map_err(errno)?;
-    file.sync_all().map_err(errno)?;
-    steps.at(Step::Saving)?;
-    rustix::fs::renameat(&folder, &*new, &folder, &*name)?;
+    let written = file
+        .write_all(content)
+        .and_then(|()| file.sync_all())
+        .map_err(errno)
+        .and_then(|()| steps.at(Step::Saving))
+        .and_then(|()| rustix::fs::renameat(&folder, &*new, &folder, &*name));
+    if let Err(e) = written {
+        // The old file is untouched. Half of a new one is of no use to anybody.
+        let _ = rustix::fs::unlinkat(&folder, &*new, AtFlags::empty());
+        return Err(e);
+    }
     rustix::fs::fsync(&folder)?;
     steps.at(Step::Saved)
 }

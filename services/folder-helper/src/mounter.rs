@@ -18,6 +18,11 @@ pub trait Mounter: Send + Sync {
         Ok(place)
     }
 
+    /// A view of a folder in which nothing is mounted, for the helper alone. Shows what mounts hide.
+    fn without_mounts(&self, folder: BorrowedFd<'_>) -> io::Result<OwnedFd> {
+        folder.try_clone_to_owned().map_err(crate::disk::errno)
+    }
+
     /// A view of a folder that can be written to, for the helper alone. The previous roots are mounted read-only, so
     /// that nothing else changes them.
     fn writable(&self, folder: OwnedFd) -> io::Result<OwnedFd> {
@@ -44,6 +49,10 @@ impl Mounter for Kernel {
     fn unmount(&self, mounted: OwnedFd) -> io::Result<()> {
         let path = format!("/proc/self/fd/{}", mounted.as_raw_fd());
         rustix::mount::unmount(path, UnmountFlags::DETACH)
+    }
+
+    fn without_mounts(&self, folder: BorrowedFd<'_>) -> io::Result<OwnedFd> {
+        detached(folder)
     }
 
     fn writable(&self, folder: OwnedFd) -> io::Result<OwnedFd> {
