@@ -8,6 +8,7 @@ use crate::repository::{Repository, Turn};
 use crate::step::Step;
 use crate::tree::{Entry, Kind, Name, Store, Tree, differing};
 use doma_bus::types::Uncommitted;
+use doma_profile::Setup;
 use doma_profile::{
     Activation, Difference, Setups, app_title, differences_everywhere, setting_for,
 };
@@ -39,6 +40,9 @@ pub(crate) struct Changes<'t> {
     after: Layers,
     changes: Vec<Change>,
 }
+
+/// What every profile needs.
+const FIRST: &[&str] = &["schema", "name", "build"];
 
 /// 16 digits that stay the same for as long as the change is there, whatever else changes.
 fn id(parts: &[&str]) -> String {
@@ -248,6 +252,8 @@ impl<'t> Changes<'t> {
                 }
                 let key = address.key();
                 let id = match (&layer, &address.item) {
+                    // Without these, there is no profile yet.
+                    _ if !has_profile(self.old) && FIRST.contains(&key.as_str()) => id(&["new"]),
                     (Layer::Hardware(name), _) if key == "display" => id(&["display", name]),
                     (Layer::Hardware(name), _) => id(&["hardware", name]),
                     (_, Some(item)) => id(&["item", &key, item]),
@@ -327,6 +333,9 @@ impl<'t> Changes<'t> {
             };
         }
         let key = address.to_string();
+        if !has_profile(self.old) && FIRST.contains(&key.as_str()) {
+            return difference("name", "A new profile", Activation::Live);
+        }
         let same: Vec<&Difference> = said.iter().filter(|d| d.key == key).collect();
         let fits = |d: &&&Difference| match layer {
             // A computer's own value, and the others follow the shared one.
@@ -583,6 +592,27 @@ impl<'t> Changes<'t> {
     }
 }
 
+fn has_profile(tree: &Tree) -> bool {
+    tree.contains_key(&Name::from(layers::ENTRY))
+}
+
+/// What a new profile is compared with: the same computers with nothing set up.
+fn nothing(new: &Setups) -> Option<Setups> {
+    let empty = serde_json::json!({
+        "schema": new.common.schema,
+        "name": new.common.name,
+        "build": new.common.build,
+    });
+    let empty: Setup = serde_json::from_value(empty).ok()?;
+    let computers = new.computers.keys();
+    Some(Setups {
+        computers: computers
+            .map(|name| (name.clone(), empty.clone()))
+            .collect(),
+        common: empty,
+    })
+}
+
 /// Whether a value names this file, seen from the file that the value is in.
 fn names_file(value: &Json, from: &Name, file: &Name) -> bool {
     match value {
@@ -612,7 +642,13 @@ impl Turn<'_> {
         old: &'t Tree,
         new: &'t Tree,
     ) -> Result<Changes<'t>> {
-        let (before, after) = (self.load(store, old)?, self.load(store, new)?);
+        let after = self.load(store, new)?;
+        if let (false, Ok(after)) = (has_profile(old), &after)
+            && let Some(nothing) = nothing(&after.setups)
+        {
+            return Changes::between(store, old, new, Some((&nothing, &after.setups)));
+        }
+        let before = self.load(store, old)?;
         match (&before, &after) {
             (Ok(before), Ok(after)) => {
                 Changes::between(store, old, new, Some((&before.setups, &after.setups)))
@@ -730,7 +766,7 @@ impl Repository {
             return Err(Error::NothingToCommit);
         }
         // A broken version would be broken on every computer.
-        turn.load(&store, &disk.tree)?.map_err(Error::Broken)?;
+        turn.load(&store, &disk.tree)?.map_err(Error::broken)?;
         let all = turn.between(&store, &old, &disk.tree)?;
         let mut new = all.with(&store, changes)?;
         if new != disk.tree {

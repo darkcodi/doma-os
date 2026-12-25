@@ -522,3 +522,32 @@ fn a_message_is_only_words() {
     );
     assert_eq!(computer.versions().len(), 2);
 }
+
+#[test]
+fn a_new_profile_is_in_plain_words_too() {
+    let computer = Computer::empty("desktop");
+    assert!(computer.uncommitted().is_empty());
+    computer.write("doma.toml", PROFILE);
+    computer.write("assets/default.jpg", "a picture");
+    let mut said = computer.said();
+    said.sort();
+    assert_eq!(
+        said,
+        [
+            "A new profile",
+            "Firefox installed",
+            "Printing on",
+            "Wallpaper: default.jpg",
+            "~/Documents is kept",
+            "~/Projects is kept",
+        ]
+    );
+    // An app alone is no profile.
+    let refused = computer
+        .repository
+        .commit("x", &[computer.change("Firefox")]);
+    assert!(matches!(refused, Err(Error::Needs(_))), "{refused:?}");
+    let first = [computer.change("A new profile"), computer.change("Firefox")];
+    computer.repository.commit("First", &first).unwrap();
+    assert_eq!(computer.uncommitted().len(), 4);
+}

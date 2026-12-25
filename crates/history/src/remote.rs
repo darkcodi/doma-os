@@ -170,7 +170,7 @@ fn explain(repository: &Repository, doing: &str, address: &Address, output: &Out
 
 impl Repository {
     /// Everything on the network goes one after the other, without taking the repository from anybody else.
-    fn network(&self) -> Result<File> {
+    pub(crate) fn network(&self) -> Result<File> {
         let path = self.own.join("network");
         let lock = File::options()
             .create(true)

@@ -496,3 +496,39 @@ fn earlier_versions_of_a_file() {
             .is_empty()
     );
 }
+
+#[test]
+fn an_older_doma_can_return_to_a_newer_profile() {
+    let computer = Computer::with_profile("desktop");
+    let start = computer.head();
+    // Seen from this Doma, somebody updated it, committed the new format and then went back.
+    computer.edit("doma.toml", "schema = 1", "schema = 2");
+    computer.git(&["commit", "--quiet", "-a", "-m", "New format"]);
+    let newer = computer.head();
+    let before = computer.files();
+    computer.repository.visit(&start).unwrap();
+    assert!(computer.read("doma.toml").contains("schema = 1"));
+    let refused = computer.repository.compare(&newer).unwrap_err();
+    assert_eq!(refused.code(), "newer-schema");
+    computer.repository.end_visit().unwrap();
+    assert_eq!(computer.files(), before);
+    // It changes nothing else.
+    computer.edit("doma.toml", "printing = true", "printing = false");
+    assert_eq!(
+        computer.repository.commit("x", &[]).unwrap_err().code(),
+        "newer-schema"
+    );
+}
+
+#[test]
+fn tidying_up_loses_nothing() {
+    let Timeline {
+        computer, start, ..
+    } = timeline();
+    let before = computer.files();
+    computer.repository.visit(&start).unwrap();
+    computer.repository.tidy().unwrap();
+    assert!(computer.said().is_empty());
+    computer.repository.end_visit().unwrap();
+    assert_eq!(computer.files(), before);
+}

@@ -247,9 +247,9 @@ impl Repository {
         let id = turn.find(version)?;
         let (base, disk) = turn.whole_disk(&store)?;
         let there = store.tree(&id)?;
-        turn.load(&store, &there)?.map_err(Error::BrokenVersion)?;
+        turn.load(&store, &there)?.map_err(Error::broken_version)?;
         let placed = turn.place(&store, &there, &disk.tree, &base)?;
-        let after = turn.load(&store, &placed)?.map_err(Error::BrokenVersion)?;
+        let after = turn.load(&store, &placed)?.map_err(Error::broken_version)?;
 
         let differences = turn.on_the_way(&store, &disk.tree, &placed)?;
         let build = differences
@@ -285,7 +285,7 @@ impl Repository {
         let there = store.tree(&turn.find(version)?)?;
         let (base, disk) = turn.whole_disk(&store)?;
         let placed = turn.place(&store, &there, &disk.tree, &base)?;
-        turn.load(&store, &placed)?.map_err(Error::BrokenVersion)?;
+        turn.load(&store, &placed)?.map_err(Error::broken_version)?;
         crate::setups::write_out(&store, &placed, folder)
     }
 
@@ -318,9 +318,9 @@ impl Repository {
         }
         let there = store.tree(&id)?;
         // Said with the names of the files in that version, before anything is put together.
-        turn.load(&store, &there)?.map_err(Error::BrokenVersion)?;
+        turn.load(&store, &there)?.map_err(Error::broken_version)?;
         let placed = turn.place(&store, &there, &disk.tree, &base)?;
-        turn.load(&store, &placed)?.map_err(Error::BrokenVersion)?;
+        turn.load(&store, &placed)?.map_err(Error::broken_version)?;
 
         let (saved, step) = if disk.tree == base {
             (None, Step::default())
@@ -416,7 +416,7 @@ impl Repository {
         let store = turn.lasting()?;
         let last = store.tree(&head)?;
         let new = turn.place(&store, &store.tree(&visited)?, &last, &last)?;
-        turn.load(&store, &new)?.map_err(Error::BrokenVersion)?;
+        turn.load(&store, &new)?.map_err(Error::broken_version)?;
         let mut step = Step::default()
             .point(refs::VISITED, Some(visited.clone()), None)
             .point(refs::RETURN, turn.commit_at(refs::RETURN)?, None)

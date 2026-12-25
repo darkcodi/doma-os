@@ -97,7 +97,30 @@ pub enum Error {
     Cancelled,
 }
 
+/// Whether a newer Doma made the profile. Then all other problems would be guesses.
+pub(crate) fn is_newer(problems: &Problems) -> bool {
+    problems.0.iter().any(|p| p.code == "newer-schema")
+}
+
 impl Error {
+    /// The profile in the folder can't be used.
+    pub(crate) fn broken(problems: Problems) -> Error {
+        if is_newer(&problems) {
+            let what = "Your profile".into();
+            return Error::NewerSchema { what };
+        }
+        Error::Broken(problems)
+    }
+
+    /// A version that somebody asked for can't be used.
+    pub(crate) fn broken_version(problems: Problems) -> Error {
+        if is_newer(&problems) {
+            let what = "That version".into();
+            return Error::NewerSchema { what };
+        }
+        Error::BrokenVersion(problems)
+    }
+
     /// The code that travels over the bus. The same words as everywhere in Doma.
     pub fn code(&self) -> &'static str {
         match self {

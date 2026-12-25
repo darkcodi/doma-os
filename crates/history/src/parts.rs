@@ -36,7 +36,6 @@ impl Address {
         self.path.join(".")
     }
 
-    #[allow(dead_code)] // Only until **Get changes** is here.
     pub(crate) fn item(key: &str, item: &str) -> Address {
         Address {
             path: key.split('.').map(str::to_owned).collect(),
@@ -126,6 +125,8 @@ fn unknown(table: &dyn TableLike, path: &mut Vec<String>, parts: &mut Parts) {
             // A section such as `[night-light]` leads to settings that are known, and may hold others.
             match item.as_table_like() {
                 Some(table) if !table.is_empty() => unknown(table, path, parts),
+                // A header with nothing below it says nothing.
+                Some(_) if item.is_table() => {}
                 _ => {
                     let address = Address {
                         path: path.clone(),
@@ -606,4 +607,127 @@ fn remove(to: &mut DocumentMut, from: &DocumentMut, address: &Address) -> Option
         }
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The same file before and after, in the ways people write TOML.
+    const PAIRS: &[(&str, &str)] = &[
+        // One entry per line, as Doma writes it, with comments.
+        (
+            "# top\nname = \"a\"\n\n[software]\n# mine\napps = [\n  \"a\", # about a\n  # about b\n  \"b\",\n  \"c\", # about c\n]\n\n[services]\nprinting = true # yes\n",
+            "# top\nname = \"b\"\n\n[software]\n# mine\napps = [\n  \"a\", # about a\n  \"x\", # about x\n  \"c\", # about c\n  \"d\",\n]\n\n[services]\nbluetooth = false\n",
+        ),
+        // On one line, and without a comma at the end.
+        (
+            "[software]\napps = [\"a\", \"b\"]\n",
+            "[software]\napps = [\"z\", \"b\", \"c\"]\n[keep]\nfolders = [\n  \"~/a\",\n  \"~/b\"\n]\n",
+        ),
+        // Shortcuts, written as sections, with others around them.
+        (
+            "[[shortcut]]\nkeys = \"Super+A\"\nopen = \"a\"\n\n[night-light]\non = true\n",
+            "[appearance]\nwallpaper = { file = \"b.jpg\" }\n\n[[shortcut]]\nkeys = \"Super+B\"\nopen = \"b\"\n\n# about a\n[[shortcut]]\nkeys = \"Super+A\"\nrun = \"a\"\n\n[[shortcut]]\nkeys = \"Super+C\"\nopen = \"c\"\n\n[night-light]\non = true\nwarmth = 3000\n",
+        ),
+        // The same settings in other spellings.
+        (
+            "software.apps = [\"a\"]\nshortcut = [{ keys = \"Super+A\", open = \"a\" }]\nservices.printing = true\n",
+            "[software]\napps = [\n  \"a\",\n  \"b\",\n]\n\n[[shortcut]]\nkeys = \"Super+A\"\nopen = \"b\"\n\n[[shortcut]]\nkeys = \"Super+B\"\nopen = \"b\"\n",
+        ),
+        (
+            "[appearance.wallpaper]\nfile = \"a.jpg\"\nfit = \"tile\"\n\n[files.\"~/a.b\"]\ninclude = true\n",
+            "[appearance]\nwallpaper = { file = \"a.jpg\", fit = \"fill\" }\n\n[files]\n\"~/a.b\" = { include = false }\n\"~/c\" = { include = true, encrypted = true }\n",
+        ),
+        // Something that only a newer Doma knows, and nothing at all.
+        (
+            "",
+            "[new-things]\nvalue = 1\nmore = { deep = [1, 2.5] }\n\n[new-things.sub]\nx = 1979-05-27\n",
+        ),
+        (
+            "[storage]\nversions-days = 7\ncleared-days = 7\n\n[[wifi]]\nname = \"Home\"\n",
+            "",
+        ),
+    ];
+
+    #[test]
+    fn any_selection_of_changes_can_be_taken() {
+        for (old, new) in PAIRS {
+            for (old, new) in [(old, new), (new, old)] {
+                let (before, after) = (parts(old).unwrap(), parts(new).unwrap());
+                let all: BTreeSet<&Address> = before.keys().chain(after.keys()).collect();
+                let changed: Vec<&Address> = all
+                    .into_iter()
+                    .filter(|a| before.get(a) != after.get(a))
+                    .collect();
+                assert!((1..12).contains(&changed.len()), "{}", changed.len());
+                for selection in 0..1u32 << changed.len() {
+                    let picked = changed.iter().enumerate();
+                    let picked: Vec<&Address> = picked
+                        .filter(|(at, _)| selection & (1 << at) != 0)
+                        .map(|(_, address)| *address)
+                        .collect();
+                    // `take` compares by itself and says `None` if it went wrong.
+                    let text = take(old, new, picked.iter().copied());
+                    let text = text.unwrap_or_else(|| panic!("{picked:#?} of\n{old}\nto\n{new}"));
+                    let left = parts(&text).unwrap();
+                    let open = changed
+                        .iter()
+                        .filter(|a| left.get(a) != after.get(a))
+                        .count();
+                    assert_eq!(open, changed.len() - picked.len());
+                }
+            }
+        }
+    }
+
+    fn some(old: &str, new: &str, items: &[&str]) -> String {
+        let addresses: Vec<Address> = items
+            .iter()
+            .map(|item| Address::item("software.apps", item))
+            .collect();
+        take(old, new, &addresses).unwrap()
+    }
+
+    #[test]
+    fn comments_stay_with_what_they_are_about() {
+        let old = "[software]\napps = [\n  \"a\", # about a\n  \"b\", # about b\n  \"c\",\n]\n";
+        let new = "[software]\napps = [\n  \"a\", # about a\n  \"c\",\n  \"d\",\n  \"e\",\n]\n";
+        assert_eq!(
+            some(old, new, &["b"]),
+            "[software]\napps = [\n  \"a\", # about a\n  \"c\",\n]\n"
+        );
+        assert_eq!(
+            some(old, new, &["e"]),
+            "[software]\napps = [\n  \"a\", # about a\n  \"b\", # about b\n  \"c\",\n  \"e\",\n]\n"
+        );
+        assert_eq!(some(old, new, &["b", "d", "e"]), new);
+        let one_line = "[software]\napps = [\"a\", \"b\"]\n";
+        assert_eq!(
+            some(one_line, "[software]\napps = [\"b\"]\n", &["a"]),
+            "[software]\napps = [\"b\"]\n"
+        );
+        assert_eq!(some(one_line, "", &["a", "b"]), "");
+    }
+
+    #[test]
+    fn a_new_section_goes_where_it_was() {
+        let old = "[a]\nx = 1\n\n[c]\nx = 1\n";
+        let new = "[a]\nx = 1\n\n[b]\nx = 1\n\n[c]\nx = 2\n";
+        let b = Address {
+            path: vec!["b".into(), "x".into()],
+            item: None,
+        };
+        assert_eq!(
+            take(old, new, [&b]).unwrap(),
+            "[a]\nx = 1\n\n[b]\nx = 1\n\n[c]\nx = 1\n"
+        );
+    }
+
+    #[test]
+    fn what_is_no_toml_has_no_parts() {
+        assert_eq!(parts("a = = b"), None);
+        assert_eq!(take("a = = b", "", []), None);
+        assert_eq!(take("", "[x", []), None);
+    }
 }

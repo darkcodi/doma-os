@@ -366,9 +366,11 @@ impl Repository {
     }
 
     /// Makes Git's own files smaller. For a quiet moment, such as after a push. Never needed for anything to work.
+    ///
+    /// Everything else goes on in the meantime. Git takes care that nothing gets lost that is just being written.
     pub fn tidy(&self) -> Result<()> {
-        let turn = self.turn()?;
-        turn.git()
+        let _alone = self.network()?;
+        self.git
             .call("tidy up the repository of your profile")
             .args(["gc", "--quiet", "--prune=2.weeks.ago"])
             .run()?;
