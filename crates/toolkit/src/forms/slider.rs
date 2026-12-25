@@ -168,7 +168,8 @@ impl Control for Slider {
             rect.x,
             rect.y + cx.px(sizes.track_top),
             rect.width,
-            cx.px(sizes.track),
+            // The design counts what is inside its border.
+            cx.px(sizes.track) + 2 * line,
         );
         cx.surface_as(Part::Slider, state, track);
         if state != State::Disabled {
