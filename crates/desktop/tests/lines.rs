@@ -22,6 +22,8 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"window","id":7,"do":"hide"}"#,
         r#"{"type":"window","id":7,"do":"zoom"}"#,
         r#"{"type":"window","id":7,"do":"to-workspace","workspace":2}"#,
+        r#"{"type":"window","id":7,"do":"stack-onto","onto":3}"#,
+        r#"{"type":"own-window","window":"~","do":"unstack"}"#,
         r#"{"type":"show-workspace","workspace":2}"#,
         r#"{"type":"set-layout","layout":1}"#,
         r#"{"type":"commands","request":5,"id":7}"#,
@@ -34,6 +36,8 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"token","request":5,"app":"blender"}"#,
         r#"{"type":"lock","request":3}"#,
         r#"{"type":"lock-screen","pid":4711}"#,
+        r#"{"type":"night-light","warmth":3400}"#,
+        r#"{"type":"night-light"}"#,
     ]
     .map(str::to_owned)
     .into();
@@ -281,7 +285,7 @@ fn the_session_manager_speaks_the_same() {
     assert!(theirs >= 7, "only {theirs} of its lines are known here");
 }
 
-/// What only the process that started the compositor may send, as `HANDOVER.md` marks it, and `set-displays`.
+/// What only the process that started the compositor may send: as `HANDOVER.md` marks it, and what comes from the profile.
 #[test]
 fn some_lines_are_only_for_the_session_manager() {
     for line in to_compositor() {
@@ -296,6 +300,7 @@ fn some_lines_are_only_for_the_session_manager() {
             "lock",
             "lock-screen",
             "token",
+            "night-light",
         ];
         assert_eq!(read.is_for_session(), starred.contains(&&*kind), "{line}");
     }

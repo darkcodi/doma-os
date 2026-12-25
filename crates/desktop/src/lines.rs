@@ -36,6 +36,12 @@ pub enum ToCompositor {
         #[serde(flatten)]
         action: WindowAction,
     },
+    /// The same for a window of the program that sends this, which knows its own key and not the number.
+    OwnWindow {
+        window: String,
+        #[serde(flatten)]
+        action: WindowAction,
+    },
     /// Counted from 1.
     ShowWorkspace { workspace: u32 },
     /// Use this one of the keyboard layouts that are set, counted from 0. Also works while the session is covered.
@@ -84,6 +90,12 @@ pub enum ToCompositor {
     Lock { request: u64 },
     /// The one process that may lock and unlock from now on. Only from the session manager.
     LockScreen { pid: u32 },
+    /// Colors all displays as warm as this, in kelvin. Without `warmth`, they are as usual. The compositor knows no times of
+    /// day: whoever sends this does. Only from the session manager.
+    NightLight {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warmth: Option<u32>,
+    },
 
     /// A line from a newer program.
     #[serde(other, skip_serializing)]
@@ -106,12 +118,14 @@ impl ToCompositor {
             | ToCompositor::Done(_)
             | ToCompositor::Watch { .. }
             | ToCompositor::Window { .. }
+            | ToCompositor::OwnWindow { .. }
             | ToCompositor::ShowWorkspace { .. }
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
             | ToCompositor::SetShortcuts { .. }
             | ToCompositor::LockScreen { .. }
+            | ToCompositor::NightLight { .. }
             | ToCompositor::Unknown => None,
         }
     }
@@ -126,6 +140,7 @@ impl ToCompositor {
                 | ToCompositor::Token { .. }
                 | ToCompositor::Lock { .. }
                 | ToCompositor::LockScreen { .. }
+                | ToCompositor::NightLight { .. }
         )
     }
 }
@@ -405,6 +420,12 @@ pub enum WindowAction {
     ToWorkspace {
         workspace: u32,
     },
+    /// Make it the last tab of the stack that the other window is in.
+    StackOnto {
+        onto: u64,
+    },
+    /// Take it out of its stack.
+    Unstack,
     #[serde(other, skip_serializing)]
     Unknown,
 }

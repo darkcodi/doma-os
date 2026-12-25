@@ -412,6 +412,8 @@ impl State {
             }
             ToCompositor::Watch { what } => self.watch(id, what),
             ToCompositor::Window { id, action } => self.act(id, action),
+            // Its three windows belong to nobody who could send this.
+            ToCompositor::OwnWindow { .. } => {}
             ToCompositor::ShowWorkspace { workspace } => self.show_workspace(workspace),
             ToCompositor::Commands {
                 request,
@@ -468,6 +470,7 @@ impl State {
             | ToCompositor::Frame { .. }
             | ToCompositor::SetShortcuts { .. }
             | ToCompositor::LockScreen { .. }
+            | ToCompositor::NightLight { .. }
             | ToCompositor::Unknown => {}
         }
     }
@@ -622,6 +625,22 @@ impl State {
                 window.visible = workspace == self.workspace;
                 window.active &= window.visible;
             }
+            WindowAction::StackOnto { onto } => {
+                let Some(mut other) = self
+                    .windows
+                    .iter()
+                    .find(|it| it.id == onto && onto != id)
+                    .cloned()
+                else {
+                    return;
+                };
+                other.stack = other.stack.or(Some(onto));
+                window.stack = other.stack;
+                window.workspace = other.workspace;
+                window.bounds = other.bounds;
+                self.set_window(other);
+            }
+            WindowAction::Unstack => window.stack = None,
             WindowAction::Unknown => return,
         }
         self.set_window(window);

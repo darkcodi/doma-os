@@ -4,6 +4,16 @@
 //! own programs may see or ask for goes over `$XDG_RUNTIME_DIR/doma/desktop.sock`: one JSON object per line, named by its
 //! `type`.
 //!
+//! **Why a socket beside Wayland, and not an extension of it?** The session manager and the command line talk to the
+//! compositor too, and show nothing. An older session manager has to understand a newer compositor and the other way round,
+//! which lines with optional fields do by themselves. And a line can be read, written down and sent again by a person or a
+//! test. Wayland keeps what it is good at. Places on the desktop come from `zwlr_layer_shell_v1` and the lock screen from
+//! `ext_session_lock_v1`, both on a second Wayland socket, `doma/wayland-shell`, that offers them to nobody else.
+//!
+//! **Who gets in?** Whoever reaches a socket, and nobody by its name. Both are in a folder that only the owner can open, so an
+//! app in a sandbox never sees them, and the session manager gives the compositor the two listening descriptors at its start.
+//! What only the session manager may do depends on the process at the other end, as the kernel reports it.
+//!
 //! [`ToCompositor`] has the lines that programs send, [`ToProgram`] the ones that the compositor sends. Both sides ask
 //! questions. The asker picks the number in `request`, and the answer is always a [`Done`] with the same number.
 //!
