@@ -15,7 +15,9 @@ def screen(*steps: Any, user: str = "amber", patience: int = 2 * SOON) -> list[d
     request = shlex.quote(json.dumps({"version": 1, "id": 1, "steps": steps}))
     command = f"echo {request} | runuser -u {user} -- ask-screen"
     answer = json.loads(machine.succeed(command, timeout=timedelta(seconds=patience)))
-    assert answer["ok"], json.dumps(answer["failure"], indent=1)[:4000]
+    if not answer["ok"]:
+        machine.screenshot("99-what-was-wrong")
+        raise AssertionError(json.dumps(answer["failure"], indent=1)[:4000])
     return answer["results"]
 
 
@@ -54,11 +56,24 @@ def wait_for_window(app: str, user: str = "amber") -> dict[str, Any]:
 
 
 def where(window: str, user: str = "amber", **target: Any) -> tuple[float, float]:
-    """The middle of a control, on the display."""
-    bounds = shows(window, user=user, **target)["bounds"]
-    frames = [found for found in windows(user) if found["app"] == window and found["visible"]]
-    assert frames, f"{window} has no window"
-    frame = next((found for found in frames if found["active"]), frames[0])["bounds"]
+    """The middle of a control, on the display, once it isn't gray any more."""
+    bounds = shows(window, {"disabled": False}, user=user, **target)["bounds"]
+    end = time.monotonic() + SOON
+    while True:
+        shown = [found for found in windows(user) if found["visible"]]
+        # Another window could be in the way, and get the click. Bars are always in front, and have no tab.
+        active = [found for found in shown if found["active"] and found["tab"]["width"]]
+        front = [
+            found
+            for found in shown
+            if found["app"] == window and (found in active or not active or not found["tab"]["width"])
+        ]
+        if front:
+            break
+        titles = [found["title"] for found in active]
+        assert time.monotonic() < end, f"{window} doesn't come to the front. {titles} is there."
+        time.sleep(0.2)
+    frame = front[0]["bounds"]
     return (
         frame["x"] + bounds["x"] + bounds["width"] / 2,
         frame["y"] + bounds["y"] + bounds["height"] / 2,

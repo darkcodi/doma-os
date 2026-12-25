@@ -89,6 +89,17 @@
           assert "~/Sample" in amber("cat .config/doma/*.toml")
           same(sample, look("/home/amber/Sample")[0], "right after the click")
 
+      with subtest("Lock covers everything, and only the password opens it"):
+          click("deskbar", id="deskbar.menu")
+          click("deskbar", id="deskbar.menu.lock")
+          shows("lock", {"focused": True}, id="lock.password")
+          photo("07-locked")
+          machine.send_chars("ember\n")
+          shows("lock", {"value": "wrong"}, id="lock.message")
+          machine.send_chars("amber\n")
+          shows("lock", {"gone": True}, id="lock.password")
+          shows("files", id="files.list")
+
       with subtest("After a restart, amber signs in and finds it, and the other one is gone"):
           first = restart()
           sign_in()
@@ -99,6 +110,6 @@
           click("files", role="folder", name="Sample")
           shows("files", {"value": "persistent"}, id="files.persistence")
           assert "welcome" not in [window["app"] for window in windows()]
-          photo("07-after-the-restart")
+          photo("08-after-the-restart")
     '';
 }
