@@ -18,6 +18,10 @@ struct Options {
     #[arg(long)]
     boot: bool,
 
+    /// Erase what was cleared away longer ago than the days that are set, and end. For a timer
+    #[arg(long, conflicts_with = "boot")]
+    tidy: bool,
+
     /// Where persistent storage is
     #[arg(long, default_value = "/persistent")]
     persistent: PathBuf,
@@ -99,6 +103,9 @@ fn run(options: Options) -> Result<(), String> {
                 "There were {n} problems with kept folders. See above."
             )),
         };
+    }
+    if options.tidy {
+        return helper.tidy_up().map_err(|e| e.to_string());
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

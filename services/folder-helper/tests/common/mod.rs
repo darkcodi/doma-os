@@ -30,7 +30,9 @@ const REAL: &str = "DOMA_TEST_REAL";
 fn namespaces_work() -> bool {
     static WORKS: OnceLock<bool> = OnceLock::new();
     *WORKS.get_or_init(|| {
-        let works = unshare(&["true"]).status().is_ok_and(|s| s.success());
+        // `DOMA_TEST_FAKE_MOUNTS=1` shows what the tests do on a system without namespaces.
+        let works = std::env::var_os("DOMA_TEST_FAKE_MOUNTS").is_none()
+            && unshare(&["true"]).status().is_ok_and(|s| s.success());
         if !works {
             eprintln!("No user namespaces here, so these tests run without real mounts.");
         }
@@ -55,15 +57,19 @@ pub fn world(name: &str, test: impl FnOnce(&World)) {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let arguments = ["--exact", name, "--nocapture", "--test-threads=1"];
+    World::create(dir.path());
+    // Without namespaces too, every test has a process of its own. The helper looks for open files in all others.
     if !namespaces_work() {
-        World::create(dir.path(), false);
-        test(&World::open(dir.path(), false));
+        let status = Command::new(exe)
+            .args(arguments)
+            .env(WORLD, dir.path())
+            .status();
+        assert!(status.unwrap().success(), "see above");
         return;
     }
-    let exe = std::env::current_exe().unwrap();
-    let exe = exe.to_str().unwrap();
-    World::create_outside(dir.path());
-    let status = unshare(&[exe, "--exact", name, "--nocapture", "--test-threads=1"])
+    let status = unshare(&[&[exe.to_str().unwrap()], &arguments[..]].concat())
         .env(WORLD, dir.path())
         .env(REAL, "1")
         .status()
@@ -170,16 +176,12 @@ pub fn path(text: &str) -> HomePath {
 
 impl World {
     /// Makes the parts of the disk. Subvolumes can be made without rights, but not in every kind of sandbox.
-    fn create_outside(base: &Path) {
+    fn create(base: &Path) {
         for part in ["root", "persistent"] {
             subvolume(&base.join(part));
         }
         fs::create_dir(base.join("old-roots")).unwrap();
         fs::set_permissions(base, fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    fn create(base: &Path, _real: bool) {
-        World::create_outside(base);
     }
 
     pub fn open(base: &Path, real: bool) -> World {
@@ -251,7 +253,7 @@ impl World {
                 .status();
             assert!(mounted.unwrap().success());
         }
-        World::create_outside(&self.base);
+        World::create(&self.base);
         let start = "2026-12-24T12:00:00Z".parse().unwrap();
         self.clock.write(1, start, start);
         self.furnish();

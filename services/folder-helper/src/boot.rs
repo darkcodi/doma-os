@@ -181,6 +181,10 @@ impl Helper {
         let kept = Marker::read(&root)?
             .map(|m| m.kept(&person.name))
             .unwrap_or_default();
+        if note.step == Stage::Noted && kept.iter().any(|k| k.covers(&path)) {
+            // It was kept in another way since, such as together with its parent. The original is old by now.
+            return note.remove(moves);
+        }
         // Folders that were mounted below this one. What is under them in the root is old.
         let skip = Skip::new(
             kept.iter()

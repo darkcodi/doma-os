@@ -315,6 +315,10 @@ fn a_second_cut_while_the_first_one_is_repaired() {
 fn only_the_helper_dies() {
     // The computer goes on, so programs may have the folder open and go on writing. The next helper takes over.
     world("only_the_helper_dies", |w| {
+        if !w.real {
+            // What stands in for mounts would die with the helper.
+            return;
+        }
         for at in 1.. {
             w.renew(true);
             fill(w);

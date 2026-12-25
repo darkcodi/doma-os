@@ -278,6 +278,11 @@ impl Helper {
     /// Sets how many days cleared files stay, and erases those whose days are over.
     pub fn tidy(&self, person: &Person, days: u32) -> Result<()> {
         self.change_list(person, |list| list.cleared_days = days)?;
+        self.tidy_up()
+    }
+
+    /// Erases what is due by the number of days that is set. For a timer, because a computer can run for weeks.
+    pub fn tidy_up(&self) -> Result<()> {
         deep(|| self.erase_old_roots())
     }
 

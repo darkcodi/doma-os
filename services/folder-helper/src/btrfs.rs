@@ -1,4 +1,4 @@
-//! The three requests that only Btrfs understands. This and [`crate::mounter`] hold all of the crate's unsafe code.
+//! The three requests that only Btrfs understands.
 
 use rustix::fd::BorrowedFd;
 use rustix::io::{self, Errno};
@@ -55,4 +55,29 @@ pub fn make_writable(folder: BorrowedFd<'_>) -> io::Result<()> {
         }?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustix::fd::AsFd;
+
+    #[test]
+    fn the_numbers_are_those_of_the_kernel() {
+        // From linux/btrfs.h, as `strace` prints them.
+        assert_eq!(SNAP_DESTROY, 0x5000_940f);
+        assert_eq!(SUBVOL_GETFLAGS, 0x8008_9419);
+        assert_eq!(SUBVOL_SETFLAGS, 0x4008_941a);
+    }
+
+    #[test]
+    fn an_ordinary_folder_is_no_subvolume() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("folder")).unwrap();
+        let fd = crate::disk::open_own(dir.path()).unwrap();
+        assert!(remove_subvolume(fd.as_fd(), c"folder").is_err());
+        assert!(remove_subvolume(fd.as_fd(), c"a/b").is_err());
+        assert!(dir.path().join("folder").exists());
+        make_writable(fd.as_fd()).unwrap();
+    }
 }

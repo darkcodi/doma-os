@@ -414,14 +414,14 @@ impl Helper {
         job.report
             .moving(&path.to_string(), Phase::Switching, 0, 0, "");
         if note.step == Stage::Copied {
-            self.place(task, note, &moves, &manifest)?;
-            self.sync(&moves)?;
-            step(Step::Placed)?;
             let root = self.root()?;
             let used = match &original {
                 Original::Hidden(_) => &root,
                 Original::Previous { root, .. } => root,
             };
+            self.place(task, note, &moves, &manifest, used)?;
+            self.sync(&moves)?;
+            step(Step::Placed)?;
             self.change_marker(used, |marker| {
                 marker.add(&person.name, path);
             })?;
@@ -479,13 +479,15 @@ impl Helper {
         note: &Note,
         moves: &OwnedFd,
         manifest: &Manifest,
+        root: &OwnedFd,
     ) -> Result<()> {
         let Task {
             person, path, job, ..
         } = task;
         let say = || format!("{path} can't be put in place");
         let own = disk::open_folder(moves, note.id.as_bytes(), Mounts::Refuse).or_say(say)?;
-        let home = person.open_home(self.root()?).ok();
+        // The folders on the way look as they did in the root that had the original.
+        let home = person.open_home(root).ok();
         let (folder, name) = self.storage_for(person, path, home.as_ref())?;
         let name = disk::c_name(name.as_bytes()).or_say(say)?;
         merge(
@@ -657,26 +659,14 @@ impl Helper {
     pub fn go_on(&self) {
         let work = || -> Result<()> {
             let here = self.marker()?.id;
-            for mut note in notes::all(&self.moves()?)? {
+            let moves = self.moves()?;
+            for note in notes::all(&moves)? {
                 if note.kind != Kind::Keep || note.root != here {
                     continue;
                 }
-                if note.step == Stage::Noted {
-                    notes::remove_copy(&self.moves()?, &note.id);
-                    continue;
-                }
-                let cancel = Arc::new(Cancel::new().or_say(|| "Too many files are open".into())?);
-                let result = self.person_of(&note).and_then(|person| {
-                    let _turn = self.begin(&person, &note.path()?, &cancel)?;
-                    let job = Job {
-                        report: &crate::job::Quiet,
-                        cancel: &cancel,
-                        steps: &*self.steps,
-                    };
-                    deep(|| self.finish_here(&person, &mut note, job, false))
-                });
-                match result {
-                    Ok(()) => tracing::info!("Finished keeping {}", note.path),
+                match self.go_on_with(&note, &moves) {
+                    Ok(true) => tracing::info!("Finished keeping {}", note.path),
+                    Ok(false) => {}
                     Err(e) => tracing::warn!("{} waits for the next reboot: {e}", note.path),
                 }
             }
@@ -685,6 +675,29 @@ impl Helper {
         if let Err(e) = work() {
             tracing::error!("Interrupted moves can't be finished: {e}");
         }
+    }
+
+    /// Returns whether the move is finished now.
+    fn go_on_with(&self, note: &Note, moves: &OwnedFd) -> Result<bool> {
+        let person = self.person_of(note)?;
+        let cancel = Arc::new(Cancel::new().or_say(|| "Too many files are open".into())?);
+        // Requests are answered already. If one of them is about this folder, the note is its own or it has seen to it.
+        let Ok(_turn) = self.begin(&person, &note.path()?, &cancel) else {
+            return Ok(false);
+        };
+        let Some(mut note) = notes::all(moves)?.into_iter().find(|n| n.id == note.id) else {
+            return Ok(false);
+        };
+        if note.step == Stage::Noted {
+            notes::remove_copy(moves, &note.id);
+            return Ok(false);
+        }
+        let job = Job {
+            report: &crate::job::Quiet,
+            cancel: &cancel,
+            steps: &*self.steps,
+        };
+        deep(|| self.finish_here(&person, &mut note, job, false)).map(|()| true)
     }
 
     /// Whose move this is. The name alone isn't enough, because an account can be made again.

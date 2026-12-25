@@ -458,6 +458,42 @@ fn stopping_while_it_waits_leaves_no_trace() {
 }
 
 #[test]
+fn a_new_helper_leaves_a_running_move_alone() {
+    // The bus starts the helper for a request. While that is answered, the helper looks for what the one before it left.
+    world("a_new_helper_leaves_a_running_move_alone", |w| {
+        w.put("~/Sample/a", "a");
+        let copies = || {
+            let moves = fs::read_dir(w.base.join("persistent/doma/moves")).unwrap();
+            moves.flatten().filter(|e| e.path().is_dir()).count()
+        };
+        while_waiting(w, |helper, _| {
+            assert_eq!(copies(), 1);
+            helper.go_on();
+            assert_eq!(copies(), 1);
+            helper.stop_keeping(&w.person, &path("~/Sample")).unwrap();
+        });
+    });
+}
+
+#[test]
+fn an_interrupted_move_of_a_folder_that_is_kept_with_its_parent_now() {
+    world(
+        "an_interrupted_move_of_a_folder_that_is_kept_with_its_parent_now",
+        |w| {
+            w.put("~/Sample/a", "a");
+            while_waiting(w, |_, cancel| cancel.cancel(Why::Interrupted));
+            w.keep("~/").unwrap();
+            w.put("~/Sample/a", "changed since");
+            w.reboot();
+            assert_eq!(w.read("~/Sample/a"), "changed since");
+            assert!(!w.exists("~/Sample/a 2"));
+            assert_eq!(w.list(), ["~/"]);
+            w.assert_tidy();
+        },
+    );
+}
+
+#[test]
 fn a_restart_while_it_waits_finishes_the_move() {
     world("a_restart_while_it_waits_finishes_the_move", |w| {
         w.put("~/Sample/a", "a");
@@ -469,6 +505,30 @@ fn a_restart_while_it_waits_finishes_the_move() {
         assert_eq!(w.list(), ["~/Sample"]);
         w.assert_tidy();
     });
+}
+
+#[test]
+fn the_way_to_a_kept_folder_looks_the_same_after_an_interruption() {
+    world(
+        "the_way_to_a_kept_folder_looks_the_same_after_an_interruption",
+        |w| {
+            w.put("~/Work/Projects/a", "a");
+            fs::set_permissions(w.at("~/Work"), fs::Permissions::from_mode(0o751)).unwrap();
+            // The computer goes off as soon as the note is written.
+            let cancel = Arc::new(Cancel::new().unwrap());
+            cancel.cancel(Why::Interrupted);
+            let projects = path("~/Work/Projects");
+            w.helper()
+                .keep(&w.person, &projects, &Quiet, &cancel)
+                .unwrap_err();
+            for _ in 0..2 {
+                w.reboot();
+                assert_eq!(w.read("~/Work/Projects/a"), "a");
+                let work = fs::metadata(w.at("~/Work")).unwrap();
+                assert_eq!((work.mode() & 0o777, work.uid()), (0o751, w.person.uid));
+            }
+        },
+    );
 }
 
 #[test]

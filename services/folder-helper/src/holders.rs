@@ -391,7 +391,7 @@ pub fn everything_open() -> io::Result<HashSet<(Device, u64)>> {
     Ok(open)
 }
 
-/// Sleeps until something may have changed. Nothing runs in between, except for one case that has no event.
+/// Sleeps until something may have changed.
 pub struct Watch {
     changes: OwnedFd,
     programs: BTreeMap<i32, OwnedFd>,
@@ -432,9 +432,10 @@ impl Watch {
         }
         let mut wake: Vec<BorrowedFd<'_>> = vec![cancel.as_fd(), self.changes.as_fd()];
         wake.extend(self.programs.values().map(AsFd::as_fd));
-        // Only while the owner is asked to leave a folder in a terminal, and never at rest.
-        let blind = self.blind.then_some(Duration::from_secs(1));
-        sleep(&wake, blind)?;
+        // This runs only while the owner is asked to close something, and never at rest. A terminal that leaves the folder
+        // gives no sign at all. For the others, a look now and then makes sure that one missed sign isn't the end of it.
+        let most = Duration::from_secs(if self.blind { 1 } else { 30 });
+        sleep(&wake, Some(most))?;
         self.drain()?;
         self.last = Instant::now();
         Ok(match cancel.why() {
