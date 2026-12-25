@@ -843,6 +843,12 @@ dependencies = [
 [[package]]
 name = "doma-desktop"
 version = "0.1.0"
+dependencies = [
+ "doma-profile",
+ "doma-screens",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "doma-dev"

@@ -1,0 +1,24 @@
+//! What the lock screen knows and decides, without a window, a clock or a process.
+//!
+//! | Module | What it does |
+//! | --- | --- |
+//! | [`card`] | The conversation about a password. The greeter has the same one |
+//! | [`lock`] | The lock screen around it: when the session may open, and when not |
+//! | [`checker`] | Runs `doma-check-password`, the only program here that talks to PAM |
+//! | [`talk`] | The lines between that program and this one |
+//! | [`known`] | What Doma keeps for the time before anybody has signed in: names, the wallpaper, the keyboard |
+//! | [`clock`], [`person`], [`layouts`], [`secret`] | Small things that the greeter and the welcome window use too |
+//!
+//! **What keeps the session covered is the compositor, not this program.** It shows the session again after one request, which
+//! is sent in one place, once [`lock::Do::Open`] has come out of [`lock::Lock`]. Whatever else ends this program, a crash, a
+//! signal or an update, sends no such request.
+
+pub mod card;
+pub mod checker;
+pub mod clock;
+pub mod known;
+pub mod layouts;
+pub mod lock;
+pub mod person;
+pub mod secret;
+pub mod talk;

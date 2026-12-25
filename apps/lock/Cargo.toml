@@ -11,3 +11,27 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+jiff.workspace = true
+libc.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tracing.workspace = true
+zeroize = "1.9"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bin]]
+name = "doma-lock"
+path = "src/main.rs"
+
+# Asks PAM whether a password is right, and does nothing else. Links libpam.
+[[bin]]
+name = "doma-check-password"
+path = "src/bin/doma-check-password/main.rs"
+
+# Accepts the password `amber`. For tests and virtual screens, never part of a build.
+[[example]]
+name = "fake-checker"
