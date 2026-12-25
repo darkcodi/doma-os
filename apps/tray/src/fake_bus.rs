@@ -35,6 +35,12 @@ impl Shared {
         self.0.news.notify_one();
         result
     }
+
+    /// Without news, or whoever waits for a job would hear of it again and again, and never get to its next step.
+    fn is_idle(&self) -> bool {
+        let world = self.0.world.lock();
+        world.unwrap_or_else(PoisonError::into_inner).is_idle()
+    }
 }
 
 struct Profile(Shared);
@@ -64,7 +70,7 @@ pub async fn live(
     loop {
         speak(&connection, &world).await?;
         let step = async {
-            match pause.filter(|_| !world.with(|world| world.is_idle())) {
+            match pause.filter(|_| !world.is_idle()) {
                 Some(pause) => tokio::time::sleep(pause).await,
                 None => std::future::pending().await,
             }
