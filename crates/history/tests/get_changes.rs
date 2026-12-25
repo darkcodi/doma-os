@@ -737,3 +737,23 @@ fn a_file_that_is_encrypted_from_now_on_is_still_the_same_file() {
     );
     assert!(got.files[0].encrypted);
 }
+
+#[test]
+fn an_edit_in_the_home_folder_that_nobody_copied_yet() {
+    let (shared, desktop, thinkpad) = two_computers();
+    desktop.write("doma.toml", desktop.read("doma.toml") + FILES);
+    desktop.write("home/notes.txt", "one");
+    desktop.commit("One");
+    desktop.push(&shared);
+    thinkpad.get(&shared);
+    thinkpad.write_home("notes.txt", "one");
+    desktop.write("home/notes.txt", "two");
+    desktop.commit("Two");
+    desktop.push(&shared);
+    assert_eq!(thinkpad.get(&shared).files[0].place, Place::Put);
+    thinkpad.write_home("notes.txt", "two, and something of mine");
+    desktop.write("home/notes.txt", "three");
+    desktop.commit("Three");
+    desktop.push(&shared);
+    assert_eq!(thinkpad.questions(&shared)[0].about, "~/notes.txt");
+}

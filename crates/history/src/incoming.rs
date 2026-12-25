@@ -374,10 +374,16 @@ impl HomeFiles<'_> {
         questions: &mut Vec<Question>,
     ) -> Result<Vec<FileChange>> {
         // A file that is encrypted from now on is in another place, but it is still the same file.
-        let paths = |tree: &Tree| -> BTreeSet<String> {
-            tree.keys().filter_map(|name| self.path(name)).collect()
-        };
-        let (before, after) = (paths(self.before), paths(self.after));
+        let before: BTreeMap<String, (&Name, &Entry)> = self
+            .before
+            .iter()
+            .filter_map(|(name, entry)| Some((self.path(name)?, (name, entry))))
+            .collect();
+        let after: BTreeSet<String> = self
+            .after
+            .keys()
+            .filter_map(|name| self.path(name))
+            .collect();
         let mut found = Vec::new();
         for (name, _, entry) in differing(self.before, self.after) {
             let Some(path) = self.path(name) else {
@@ -386,7 +392,12 @@ impl HomeFiles<'_> {
             let place = match entry {
                 None if after.contains(&path) => continue,
                 None => Place::LeftOut,
-                Some(_) if before.contains(&path) => Place::Put,
+                Some(_)
+                    if let Some(&(old, entry)) = before.get(&path)
+                        && self.is_as_stored(old, entry)? =>
+                {
+                    Place::Put
+                }
                 Some(entry) => match self.meet(name, &path, entry, questions)? {
                     Some(place) => place,
                     None => continue,
@@ -407,6 +418,32 @@ impl HomeFiles<'_> {
         Ok(found)
     }
 
+    /// The file in the home folder, if there is one.
+    fn in_home(&self, name: &Name) -> Option<PathBuf> {
+        let home = self.turn.repository.options.home.as_ref()?;
+        home_file(home, name).filter(|full| full.symlink_metadata().is_ok())
+    }
+
+    /// What a stored file holds. `None` if it is encrypted and this computer can't open it.
+    fn content(&self, name: &Name, entry: &Entry) -> Result<Option<Vec<u8>>> {
+        let stored = self.store.read(&[&entry.id])?.pop().unwrap_or_default();
+        Ok(if layers::is_secret(name) {
+            self.holder.open(&stored)
+        } else {
+            Some(stored)
+        })
+    }
+
+    /// Whether the file in the home folder is the one that this computer has stored, or missing. If not, somebody has
+    /// just edited it, and the edit isn't in the profile folder yet. It must not get lost.
+    fn is_as_stored(&self, name: &Name, entry: &Entry) -> Result<bool> {
+        let Some(full) = self.in_home(name) else {
+            return Ok(true);
+        };
+        let content = self.content(name, entry)?;
+        Ok(content.is_some() && content == content_of(&full))
+    }
+
     /// A new file, and maybe one that is there already. That one is never replaced without asking. `None` if there is
     /// nothing to do, or nothing yet.
     fn meet(
@@ -416,17 +453,10 @@ impl HomeFiles<'_> {
         entry: &Entry,
         questions: &mut Vec<Question>,
     ) -> Result<Option<Place>> {
-        let home = self.turn.repository.options.home.as_ref();
-        let full = home.and_then(|home| home_file(home, name));
-        let Some(full) = full.filter(|full| full.symlink_metadata().is_ok()) else {
+        let Some(full) = self.in_home(name) else {
             return Ok(Some(Place::Put));
         };
-        let stored = self.store.read(&[&entry.id])?.pop().unwrap_or_default();
-        let content = if layers::is_secret(name) {
-            self.holder.open(&stored)
-        } else {
-            Some(stored)
-        };
+        let content = self.content(name, entry)?;
         let here = content_of(&full);
         if content.is_some() && content == here {
             return Ok(None);
