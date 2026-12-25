@@ -132,6 +132,28 @@ fn small_icons_have_no_shadow_and_a_wider_outline() {
 }
 
 #[test]
+fn the_logo_has_windows_only_where_they_can_be_seen() {
+    let mut icons = icons();
+    let mut has = |size: f32, color: [i32; 3]| {
+        let picture = icons.icon("doma", size, 2.0, IconState::default());
+        picture
+            .pixels
+            .iter()
+            .any(|p| p[3] == 255 && (0..3).all(|i| (p[i] as i32 - color[i]).abs() < 8))
+    };
+    for size in [16.0, 20.0, 24.0, 32.0, 64.0] {
+        for (house, front) in [
+            ("blue", [0x4a, 0x84, 0xbd]),
+            ("yellow", [0xff, 0xc8, 0x1f]),
+            ("red", [0xd9, 0x55, 0x3a]),
+        ] {
+            assert!(has(size, front), "no {house} house at {size}");
+        }
+        assert_eq!(has(size, [0xff, 0xf3, 0xc4]), size >= 32.0, "at {size}");
+    }
+}
+
+#[test]
 fn folders_and_files_are_sharp_in_a_list() {
     let mut icons = icons();
     for name in [

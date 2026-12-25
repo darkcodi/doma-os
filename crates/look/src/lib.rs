@@ -30,7 +30,8 @@
 //!
 //! In the file, the shape is in `<defs>` and used twice: first with the class `outline`, which gives it a wide stroke,
 //! then plain on top. The shadow has the class `shadow`. [`Icons`] sets the width of the outline for each size, and
-//! leaves the shadow out of small icons. Folders and files also have a version for 16 pixels in `icons/16`, drawn pixel
+//! leaves the shadow out of small icons. The logo, `doma`, has a simpler drawing for those: `large` and `small` are the
+//! classes of the two. Folders and files also have a version for 16 pixels in `icons/16`, drawn pixel
 //! by pixel. A glyph in `assets/glyphs` has one color, `currentColor`.
 
 mod color;

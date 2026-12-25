@@ -166,6 +166,9 @@ impl Icons {
         if state.temporary || size < self.rules.shadow_from {
             style.push_str(".shadow{display:none}");
         }
+        if size < self.rules.shadow_from {
+            style.push_str(".large{display:none}.small{display:inline}");
+        }
         self.finish(&svg, Some(style), pixels, state, &self.rules.temporary)
     }
 

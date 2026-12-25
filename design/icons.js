@@ -152,11 +152,22 @@
     return [shade(pg([p(12, 0), p(12, 12), p(17, 9), p(16, -3)], '#000')), O(box(p, 0, 0, 0, 12, 12, 8.600, c)), face('T', p(0, 0, 8.600), r(4.500, 0, 3, 12, '#f4e6c8')), face('L', p(0, 12, 8.600), r(4.500, 0, 3, 3.600, '#e8d3a9')), edge(p, 0, 0, 0, 12, 12, 8.600, .6),
       O('<path d="M13 14.500C13 8.500 16.500 6 21 6V2l8.600 7L21 16v-4.200c-3 0-5.200.8-8 2.700z" fill="#3f79b0"/>'), '<path d="M14.200 12.500C15 9 17.500 7.200 21.800 7.200V4.300l5.500 4.500" stroke="#a9cdec" stroke-width="1" fill="none"/>'];
   };
-  I.doma = () => {            /* the Doma mark: a house whose roof is a yellow tab */
-    const p = at(15.800, 18), w = 12.500, dd = 12.500;
-    return [shade(pg([p(w, 0), p(w, dd), p(19, 8), p(18, -4)], '#000')), O(box(p, 0, 0, 0, w, dd, 9.500, ['#f6f3ea', '#ece8dc', '#b3ad9d'])),
-      face('L', p(0, dd, 9.500), r(4.400, 3.400, 3.900, 6.100, '#2f5c8f')), O(box(p, -1.200, -1.200, 9.500, w + 2.400, dd + 2.400, 4.200, ['#ffdc5e', '#ffc81f', '#c58f06'])), edge(p, -1.200, -1.200, 9.500, w + 2.400, dd + 2.400, 4.200, .9),
-      O(box(p, 7.600, 1.200, 13.700, 3, 3, 3.600, ['#ffe58c', '#ffc81f', '#c58f06']))];
+  /* An outline in the plane of a front, from y0 to y1 deep. Colors: front, roof, wall on the right. */
+  const prism = (p, out, y0, y1, [f, s, r]) => out.map((q, i) => { const e = out[(i + 1) % out.length], nx = e[1] - q[1], nz = q[0] - e[0]; return nx + .9 * nz > .01 ? pg([p(q[0], y1, q[1]), p(e[0], y1, e[1]), p(e[0], y0, e[1]), p(q[0], y0, q[1])], Math.abs(nz) < .01 ? r : s) : ''; }).join('') + pg(out.map(([x, z]) => p(x, y1, z)), f);
+  const gable = (x, w, h, k) => [[x, 0], [x + w, 0], [x + w, h], [x + w / 2, h + k], [x, h]];
+  const STREET = [['#4a84bd', '#33659a', '#254d7a', '#a9cdec'], ['#ffc81f', '#dda40f', '#b78304', '#ffeeb0'], ['#d9553a', '#b8402a', '#93301e', '#f5b3a2']];
+  I.doma = size => {          /* the logo: дома, three houses on one street. Small, they have no windows */
+    if (size < 28) {
+      const p = at(9.600, 15.200), d = 5;
+      return [[0, 7.700, 9, 5.200], [7.700, 8.600, 13.800, 5.800], [16.300, 7.700, 9, 5.200]].map(([x, w, h, k], i) => O(prism(p, gable(x, w, h, k), 0, d, STREET[i])));
+    }
+    const p = at(10.200, 15.400), d = 6.400, out = [shade(pg([p(22.200, 0), p(22.200, d), p(27, 3), p(26, -3)], '#000'))];
+    [[0, 7.200, 9.200, 4.200], [7.200, 7.800, 13.200, 4.600], [15, 7.200, 9.800, 4.200]].forEach(([x, w, h, k], i) => {
+      const panes = z => r(x + 1.500, -z, 1.700, 2.400, '#fff3c4') + r(x + w - 3.200, -z, 1.700, 2.400, '#fff3c4');
+      out.push(O(prism(p, gable(x, w, h, k), 0, d, STREET[i])), ln([p(x + .5, d, .6), p(x + .5, d, h - .1), p(x + w / 2, d, h + k - .6)], STREET[i][3], .8),
+        face('L', p(0, d), r(x + w / 2 - 1.200, -4, 2.400, 4, INK) + panes(h - .600) + (i === 1 ? panes(h - 4.600) : '')));
+    });
+    return out;
   };
   I.about = I.doma;
   I.editor = () => sheet(lines(2.400, 5, '#8a94a0', 5)).concat([O('<path d="M29.400 9.800L17.800 24.600l-4.200 2.600 1-4.800L26.200 7.600c1.500-1.500 4.600.7 3.200 2.200z" fill="#f2b930"/>'), '<path d="M26.400 7.500c1.500-1.300 4.400.8 3 2.300l-1.500 1.900-3.100-2.200z" fill="#d2492f"/><path d="M14.600 22.400l3.200 2.200-4.200 2.600z" fill="#f3dfbd"/><path d="M14.300 24.800l1.100 1.200-1.800 1.200z" fill="#2b2620"/><path d="M25 9.700L15.300 22" stroke="#ffe9a8" stroke-width="1.100"/>']);
@@ -256,7 +267,7 @@
     const sw = size <= 16 ? 2.900 : size <= 24 ? 2.500 : size < 48 ? 2.100 : 1.700;
     const px = size === 16 && tiny(name, loose);
     if (px) return cache[key] = `<svg class="ic${loose ? ' loose' : ''}" width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">${px}</svg>`;
-    const parts = (I[name] || I.text)();
+    const parts = (I[name] || I.text)(size);
     const body = parts.map(q => typeof q === 'string' ? q : q.sh !== undefined ? (size >= 28 && !loose ? `<g opacity=".2">${q.sh}</g>` : '')
       : `<g stroke="${loose ? '#5d5748' : INK}" stroke-width="${sw}" stroke-linejoin="round" ${loose ? 'stroke-dasharray="2.600 1.900"' : ''}>${q.s}</g>${q.s}`).join('');
     return cache[key] = `<svg class="ic${loose ? ' loose' : ''}" width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true">${body}</svg>`;

@@ -45,6 +45,7 @@ The greeter, lock screen, Deskbar and apps share one design.
 
 | Element | What makes it Doma |
 | --- | --- |
+| Logo | Three houses on one street: blue, yellow and red. *Дома* is Russian for "houses". Small, they have no windows |
 | Window tab | Yellow on the active window, and only as wide as its title. Third-party apps get one too |
 | Folders | Spatial. Each folder opens in its own window and remembers its place and size |
 | Deskbar | One small bar with the running apps, the tray and the clock |
