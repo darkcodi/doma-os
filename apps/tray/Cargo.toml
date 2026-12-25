@@ -10,4 +10,13 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A profile service in memory, for tests.
+fake = []
+
 [dependencies]
+doma-bus.workspace = true
+doma-profile.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
