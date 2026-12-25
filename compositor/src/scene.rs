@@ -292,20 +292,20 @@ impl State {
         }
         let windows = self.shown_windows();
         let outputs: Vec<&Output> = self.displays.outputs().collect();
-        let front = items.len();
+        let mut parts = Vec::new();
         for output in &outputs {
-            layers(output, Layer::Overlay, &mut items);
+            layers(output, Layer::Overlay, &mut parts);
         }
-        let mut bars = Vec::new();
         for output in &outputs {
             if self.windows.wm.covering(&output.name()).is_none() {
-                layers(output, Layer::Top, &mut bars);
+                layers(output, Layer::Top, &mut parts);
             }
         }
-        // A menu of the Deskbar isn't covered by the notifications beside it.
-        let (open, closed): (Vec<_>, Vec<_>) =
-            bars.into_iter().partition(|bar| !bar.popups().is_empty());
-        items.splice(front..front, open);
+        // A menu of the Deskbar isn't covered by the notifications beside it, wherever the Deskbar is.
+        let (open, closed): (Vec<_>, Vec<_>) = parts
+            .into_iter()
+            .partition(|part| !part.popups().is_empty());
+        items.extend(open);
         items.extend(closed);
         items.extend(
             windows

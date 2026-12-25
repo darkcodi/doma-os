@@ -13,7 +13,7 @@ use smithay::{
 
 use smithay::wayland::shell::wlr_layer::Layer;
 
-use crate::{scene::Item, state::State};
+use crate::{desktop::is_deskbar, scene::Item, state::State};
 
 impl State {
     pub(super) fn open_popup(&mut self, popup: PopupSurface) {
@@ -192,7 +192,7 @@ impl State {
         if let Some(bar) = self.focused_layer.clone()
             && self
                 .layer_of(&bar)
-                .is_some_and(|(_, bar)| bar.layer() == Layer::Top)
+                .is_some_and(|(_, bar)| bar.layer() == Layer::Top || is_deskbar(&bar))
         {
             self.focused_layer = None;
         }

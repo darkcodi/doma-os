@@ -401,19 +401,21 @@ mod places {
         });
 
         let corner = Anchor::Top | Anchor::Right;
-        parts.layer(
-            "deskbar",
-            Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
-            BLUE,
-        );
-        session.click(750.0, 10.0);
-        parts.until("the bar has the keyboard", |parts| {
-            parts.saw(&Seen::KeyboardEnter("deskbar".into()))
-        });
-        app.window("Next", (300, 200), RED);
-        app.until("the new window has the keyboard", |app| {
-            app.saw(&Seen::KeyboardEnter("Next".into()))
-        });
+        // It is in front of everything while somebody sees a window.
+        for (layer, next) in [(Layer::Top, "Next"), (Layer::Overlay, "Last")] {
+            let spot = Spot::new(layer, (100, 50)).at(corner).with_keys();
+            parts.layer("deskbar", spot, BLUE);
+            parts.take();
+            session.click(750.0, 10.0);
+            parts.until("the click arrives", |parts| {
+                parts.saw(&Seen::Button(LEFT, false))
+            });
+            app.window(next, (300, 200), RED);
+            app.until("the new window has the keyboard", |app| {
+                app.saw(&Seen::KeyboardEnter(next.into()))
+            });
+            parts.close_layer("deskbar");
+        }
     }
 
     #[test]
@@ -520,6 +522,13 @@ mod places {
 
     #[test]
     fn a_menu_of_the_deskbar_lies_over_notifications_and_gives_the_keyboard_back() {
+        // It is among them while somebody sees a window.
+        for layer in [Layer::Top, Layer::Overlay] {
+            menu_over_notifications(layer);
+        }
+    }
+
+    fn menu_over_notifications(layer: Layer) {
         let session = start(&["800x600"]);
         let mut app = session.app();
         app.window("One", (300, 200), RED);
@@ -527,7 +536,7 @@ mod places {
         let corner = Anchor::Top | Anchor::Right;
         parts.layer(
             "deskbar",
-            Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
+            Spot::new(layer, (100, 50)).at(corner).with_keys(),
             GREEN,
         );
         let beside = Spot::new(Layer::Overlay, (300, 200)).at(corner);

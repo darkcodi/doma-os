@@ -94,7 +94,7 @@ impl State {
     pub(crate) fn leave_layer_for_new_window(&mut self) {
         let layer = self.focused_layer.as_ref();
         let place = layer.and_then(|surface| self.layer_of(surface));
-        if place.is_none_or(|(_, layer)| layer.layer() != Layer::Overlay) {
+        if place.is_none_or(|(_, layer)| layer.layer() != Layer::Overlay || is_deskbar(&layer)) {
             self.focused_layer = None;
         }
     }
@@ -142,6 +142,12 @@ impl State {
         }
         true
     }
+}
+
+/// The Deskbar lies over everything while somebody sees a window. Unlike other parts there, it has the keyboard only for as
+/// long as it is used.
+pub(crate) fn is_deskbar(layer: &LayerSurface) -> bool {
+    layer.namespace() == "deskbar"
 }
 
 impl WlrLayerShellHandler for State {

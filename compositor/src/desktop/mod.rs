@@ -30,6 +30,8 @@ use std::path::Path;
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
+pub(crate) use layers::is_deskbar;
+
 use crate::{
     notice::Notice,
     options::{Listen, Options},
