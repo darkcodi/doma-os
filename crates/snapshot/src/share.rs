@@ -3207,7 +3207,7 @@ mod tests {
         );
     }
 
-    /// The hosts' own wording, as they document it.
+    /// Wording like that of the hosts, written from memory. It was never recorded from a real one.
     #[test]
     fn a_host_is_quoted_with_its_reason() {
         let says = |address: &str, said: &str| {
