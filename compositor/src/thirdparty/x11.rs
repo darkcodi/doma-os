@@ -28,11 +28,13 @@ use std::{
 
 use rustix::{
     net::{SocketAddrUnix, getsockname},
-    process::{Pid, PidfdFlags, pidfd_open},
+    process::{Pid, PidfdFlags, Signal, kill_process_group, pidfd_open},
 };
 use serde::{Deserialize, Serialize};
 use smithay::reexports::calloop::{
-    Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic,
+    Interest, LoopHandle, Mode, PostAction, RegistrationToken,
+    generic::Generic,
+    timer::{TimeoutAction, Timer},
 };
 
 use crate::{
@@ -48,6 +50,9 @@ const MOST: u32 = 64;
 
 /// If it ends sooner than this, whoever wanted it is turned away, instead of starting it again and again.
 const TOO_SOON: Duration = Duration::from_secs(5);
+
+/// How often a compositor looks whether the X server before is really gone, 20 milliseconds apart.
+const TRIES: u32 = 100;
 
 /// Where every X client looks.
 const FOLDER: &str = "/tmp";
@@ -286,6 +291,8 @@ impl Note {
 struct Running {
     /// `None` if a compositor before this one has started it.
     child: Option<Child>,
+    /// It leads a group of its own, with the real X server in it.
+    pid: Pid,
     since: Instant,
 }
 
@@ -314,7 +321,8 @@ impl Drop for Satellite {
             self.place.files.clear();
         } else if let Some(mut child) = running.child {
             // It ends by itself once its connection is gone. Asking is quicker, and collecting it can't wait long after a kill.
-            let _ = child.kill();
+            // All of the group, so that nothing removes the files of this number once they belong to somebody else.
+            let _ = kill_process_group(running.pid, Signal::KILL);
             let _ = child.wait();
         }
     }
@@ -338,6 +346,7 @@ pub(super) fn start(state: &mut State, options: &Options) {
     let note = proxy.as_ref().and_then(Proxy::read);
     let still_there = note.as_ref().and_then(Note::running);
     let folder = Path::new(FOLDER);
+    let pid = note.as_ref().and_then(|note| Pid::from_raw(note.pid));
     let before = note.map(|note| note.display);
     let place = match (before, &still_there) {
         (Some(number), Some(_)) => Place::of_running(folder, number),
@@ -358,12 +367,12 @@ pub(super) fn start(state: &mut State, options: &Options) {
         watching: Vec::new(),
         running: None,
     };
-    let Some(process) = still_there else {
+    let (Some(process), Some(pid)) = (still_there, pid) else {
         state.thirdparty.x11 = Some(satellite);
         return state.watch_for_x11_apps();
     };
     tracing::info!("The X server of the desktop before goes on");
-    satellite.runs(None, process);
+    satellite.runs(None, pid, process);
     state.thirdparty.x11 = Some(satellite);
 }
 
@@ -379,14 +388,15 @@ impl Satellite {
     }
 
     /// Remembers that the program runs, and waits for its end.
-    fn runs(&mut self, child: Option<Child>, process: OwnedFd) {
+    fn runs(&mut self, child: Option<Child>, pid: Pid, process: OwnedFd) {
         self.running = Some(Running {
             child,
+            pid,
             since: Instant::now(),
         });
         let source = Generic::new(process, Interest::READ, Mode::Level);
         let watched = self.event_loop.insert_source(source, |_, _, state| {
-            state.x11_ended();
+            state.x11_ended(TRIES);
             Ok(PostAction::Remove)
         });
         if let Err(error) = watched {
@@ -504,10 +514,10 @@ impl State {
             return satellite.turn_away();
         };
         let started = satellite.spawn(&wayland).and_then(|child| {
-            let process = pidfd_open(Pid::from_child(&child), PidfdFlags::NONBLOCK)?;
-            Ok((child, process))
+            let pid = Pid::from_child(&child);
+            Ok((child, pid, pidfd_open(pid, PidfdFlags::NONBLOCK)?))
         });
-        let (child, process) = match started {
+        let (child, pid, process) = match started {
             Ok(started) => started,
             Err(error) => {
                 tracing::warn!("{} doesn't start: {error}", satellite.program.display());
@@ -524,23 +534,42 @@ impl State {
         if let Err(error) = satellite.write_down(&child) {
             tracing::warn!("X11 apps will close when the desktop is replaced: {error}");
         }
-        satellite.runs(Some(child), process);
+        satellite.runs(Some(child), pid, process);
     }
 
-    fn x11_ended(&mut self) {
+    /// `tries`: how often its number may still belong to somebody else.
+    fn x11_ended(&mut self, tries: u32) {
         let Some(satellite) = &mut self.thirdparty.x11 else {
             return;
         };
-        if let Some(running) = satellite.running.take() {
-            let status = running.child.map(|mut child| child.wait());
-            tracing::info!("The X server has ended: {status:?}");
-            if let Err(error) = satellite.take_back() {
-                tracing::warn!(
+        if let Some(running) = &mut satellite.running {
+            // If the program was killed, the real X server beside it ends a moment later. Until then it has the number.
+            let _ = kill_process_group(running.pid, Signal::KILL);
+            if let Some(mut child) = running.child.take() {
+                tracing::info!("The X server has ended: {:?}", child.wait());
+            }
+            let ended_soon = running.since.elapsed() < TOO_SOON;
+            match satellite.take_back() {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AddrInUse && tries > 0 => {
+                    let again = satellite.event_loop.insert_source(
+                        Timer::from_duration(Duration::from_millis(20)),
+                        move |_, _, state| {
+                            state.x11_ended(tries - 1);
+                            TimeoutAction::Drop
+                        },
+                    );
+                    if again.is_ok() {
+                        return;
+                    }
+                }
+                Err(error) => tracing::warn!(
                     "X11 apps can't be shown until the next sign-in: display {} is gone: {error}",
                     satellite.display()
-                );
+                ),
             }
-            if running.since.elapsed() < TOO_SOON {
+            satellite.running = None;
+            if ended_soon {
                 satellite.turn_away();
             }
         }

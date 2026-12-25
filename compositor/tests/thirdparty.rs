@@ -1276,7 +1276,9 @@ mod real {
             let note = serde_json::from_slice::<serde_json::Value>(&note).unwrap_or_default();
             let pid = note["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
             if let Some(pid) = pid.and_then(rustix::process::Pid::from_raw) {
-                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+                // Together with the real X server, which would otherwise remove the files a moment later, when they may belong
+                // to another desktop already.
+                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
                 let number = &note["display"];
                 let _ = std::fs::remove_file(format!("/tmp/.X{number}-lock"));
                 let _ = std::fs::remove_file(format!("/tmp/.X11-unix/X{number}"));
