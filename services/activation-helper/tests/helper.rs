@@ -368,6 +368,43 @@ async fn tidying_keeps_the_way_back() {
 }
 
 #[tokio::test]
+async fn a_boot_menu_that_couldnt_be_written_is_written_the_next_time() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    for name in ["Three", "Four"] {
+        computer.new_version(name).await;
+    }
+    computer.reboot();
+    let menu = computer.read("boot-menu");
+    computer.write("run/current-system/ends-boot", "1");
+    computer.write("run/current-system/says", "No space left on device\n");
+    let (name, text) = error(proxy.tidy(0).await);
+    assert_eq!(name, "Failed");
+    assert_eq!(
+        text,
+        "The boot menu couldn't be written, so it still offers versions that were removed: No space left on device. \
+         Doma tries again the next time it removes old versions."
+    );
+    assert_eq!(computer.read("boot-menu"), menu);
+    // Their files stay for as long as somebody can pick them.
+    assert!(!computer.calls().contains(&"nix store gc".to_owned()));
+
+    fs::remove_file(computer.path("run/current-system/ends-boot")).unwrap();
+    let cleared = computer.pipe("gc-ended");
+    assert_eq!(proxy.tidy(0).await.unwrap(), 2);
+    assert_eq!(
+        computer.read("boot-menu"),
+        "system-4-link\nsystem-3-link\nsystem-4-link\n"
+    );
+    let cleared = tokio::task::spawn_blocking(|| fs::read_to_string(cleared).unwrap());
+    assert_eq!(in_time(cleared).await.unwrap(), "yes\n");
+    // Once is enough.
+    let calls = computer.calls().len();
+    assert_eq!(proxy.tidy(0).await.unwrap(), 0);
+    assert_eq!(computer.calls().len(), calls);
+}
+
+#[tokio::test]
 async fn strangers_cant_keep_the_space_from_being_freed() {
     let computer = Computer::started().await;
     for name in ["Three", "Four"] {

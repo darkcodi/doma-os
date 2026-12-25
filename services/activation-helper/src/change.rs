@@ -10,7 +10,7 @@
 //! or the one from before, and the answer says which.
 
 use crate::error::{Error, Kind, Result};
-use crate::generations;
+use crate::generations::{self, Generation};
 use crate::machine;
 use crate::places::Places;
 use jiff::Timestamp;
@@ -247,7 +247,10 @@ impl<'a> Changer<'a> {
                 tracing::warn!("After going back: {}", ended.said.join("\n"));
                 Ok(())
             }
-            _ => ended.judge(&BTreeSet::new()),
+            _ => match ended.trouble(&BTreeSet::new()) {
+                Some(why) => Err(Error::failed(why)),
+                None => Ok(()),
+            },
         }
     }
 
@@ -259,23 +262,45 @@ impl<'a> Changer<'a> {
     }
 
     /// Removes versions that have been replaced for more than this many days.
+    ///
+    /// The boot menu goes on naming them until it is written again, and whoever picks one finds its files gone. So a
+    /// note stays until that has worked, with the systems whose files still have to be there. The next time finishes it,
+    /// and only then are they reported as removed.
     pub fn tidy(&self, days: u32) -> Result<Outcome> {
         let _lock = self.lock()?;
         self.finish_interrupted();
         let all = generations::all(self.places)?;
         let old = generations::too_old(self.places, &all, days, Timestamp::now());
-        if old.is_empty() {
+
+        let place = self.places.state.join("not-in-boot-menu.json");
+        let left: Option<Vec<PathBuf>> =
+            machine::text(&place).map(|text| serde_json::from_str(&text).unwrap_or_default());
+        if old.is_empty() && left.is_none() {
             return Ok(Outcome::Removed(Vec::new()));
         }
-        self.remove(&old)?;
-        // The boot menu still names them. Whoever picked one would find its files gone.
+        let (removed, stay): (Vec<Generation>, Vec<Generation>) =
+            all.into_iter().partition(|one| old.contains(&one.number));
+        let mut gone = left.unwrap_or_default();
+        // Something went wrong before these were removed, or they have been built again.
+        gone.retain(|system| !stay.iter().any(|one| one.system == *system));
+        gone.extend(removed.into_iter().map(|one| one.system));
+        write_whole(&place, &gone)?;
+        if !old.is_empty() {
+            self.remove(&old)?;
+        }
+
         let default = generations::default(self.places)
             .ok_or_else(|| Error::failed("It isn't known which version starts by default."))?;
         let default = generations::find(self.places, default)?;
-        self.activate(&default.system, When::NextBoot.action())?
-            .judge(&BTreeSet::new())?;
-        let removed = all.into_iter().filter(|one| old.contains(&one.number));
-        Ok(Outcome::Removed(removed.map(|one| one.system).collect()))
+        let ended = self.activate(&default.system, When::NextBoot.action())?;
+        if let Some(why) = ended.trouble(&BTreeSet::new()) {
+            return Err(Error::failed(format!(
+                "The boot menu couldn't be written, so it still offers versions that were removed: {why} Doma tries \
+                 again the next time it removes old versions."
+            )));
+        }
+        std::fs::remove_file(&place).map_err(|error| Error::io(&place, error))?;
+        Ok(Outcome::Removed(gone))
     }
 
     /// Finishes what a program that was killed has left half done. Once, and then the way is free again.
@@ -462,13 +487,23 @@ struct Ended {
 
 impl Ended {
     /// Decides whether a switch has worked.
+    fn judge(&self, broken_before: &BTreeSet<String>) -> Result<()> {
+        match self.trouble(broken_before) {
+            None => Ok(()),
+            Some(why) => Err(Error::failed(format!(
+                "The new version couldn't be activated: {why}"
+            ))),
+        }
+    }
+
+    /// What went wrong, as a sentence.
     ///
     /// NixOS also reports a failure when a unit has been broken for weeks and has nothing to do with the change. If
     /// that counted, one broken printer service would keep the owner from ever activating anything again. So only
     /// units count that worked before.
-    fn judge(&self, broken_before: &BTreeSet<String>) -> Result<()> {
-        let why = match self.code {
-            Some(0) => return Ok(()),
+    fn trouble(&self, broken_before: &BTreeSet<String>) -> Option<String> {
+        match self.code {
+            Some(0) => None,
             Some(SOME_UNITS_FAILED) => {
                 let failed = self.failed_units();
                 let new: Vec<&str> = failed
@@ -478,19 +513,16 @@ impl Ended {
                     .collect();
                 if !failed.is_empty() && new.is_empty() {
                     tracing::warn!("Broken before and still broken: {failed:?}");
-                    return Ok(());
+                    return None;
                 }
-                match &new[..] {
+                Some(match &new[..] {
                     [] => self.last_line(),
                     [one] => format!("{one} didn't start."),
                     more => format!("{} didn't start.", more.join(", ")),
-                }
+                })
             }
-            _ => self.last_line(),
-        };
-        Err(Error::failed(format!(
-            "The new version couldn't be activated: {why}"
-        )))
+            _ => Some(self.last_line()),
+        }
     }
 
     /// Every unit that NixOS names as failed. If it reports a failure without a unit, that is in the set as a line of
