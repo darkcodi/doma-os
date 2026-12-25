@@ -14,7 +14,8 @@ mod surfaces;
 mod writing;
 
 use std::{
-    path::PathBuf,
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
     process::ExitCode,
     sync::{
         Arc, Mutex, PoisonError,
@@ -199,7 +200,7 @@ fn start<A: App>(
     let client = doma_desktop::Client::connect(info.id, env!("CARGO_PKG_VERSION"))?;
     let failed = |error: &dyn std::fmt::Display| Problem::Loop(error.to_string());
 
-    let conn = Connection::connect_to_env()?;
+    let conn = connect()?;
     let (globals, queue) =
         registry_queue_init(&conn).map_err(|error| Problem::Global(error.to_string()))?;
     let qh: QueueHandle<Shell> = queue.handle();
@@ -483,6 +484,22 @@ impl Shell {
         let _ = self.conn.roundtrip();
         self.exit.unwrap_or(0).into()
     }
+}
+
+/// Doma's own programs talk to the desktop itself. `WAYLAND_DISPLAY` names the socket for apps, and the app proxy may stand
+/// behind that one: the desktop would take this program for a stranger. The session manager says the right one to the
+/// programs it starts, but not to those that the bus starts, such as the confirmation prompt.
+fn connect() -> Result<Connection, wayland_client::ConnectError> {
+    let is = |name: &str, value: &str| std::env::var_os(name).is_some_and(|is| is == value);
+    if std::env::var_os("WAYLAND_SOCKET").is_none()
+        && is("WAYLAND_DISPLAY", "wayland-doma-0")
+        && let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+        && let Ok(direct) = UnixStream::connect(Path::new(&runtime).join("doma/wayland-direct"))
+    {
+        return Connection::from_socket(direct)
+            .map_err(|_| wayland_client::ConnectError::NoCompositor);
+    }
+    Connection::connect_to_env()
 }
 
 /// `~/.local/state/doma/apps/files.json`, or below `DOMA_STATE`.
