@@ -4,17 +4,17 @@
 //! sandbox and keeps the result. Doma's source is frozen first, so that edits and chosen new files count without a commit.
 
 use crate::error::{Error, Result};
+use crate::nix;
 use crate::output::{Said, note};
 use crate::paths;
 use crate::testing::{freeze, from, new_run, runs};
 use doma_snapshot::{Computer, DOMA_SOURCE, Source};
 use serde_json::json;
 use std::collections::{BTreeSet, VecDeque};
-use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Instant;
 
 /// The last lines of a failed run. They say what was expected, and the whole log is in a file.
@@ -143,19 +143,8 @@ fn bare_profile() -> Result<PathBuf> {
 /// Builds the result of one case, which means running it. `None` if it passed, and the last lines of its log if not.
 fn boot(source: &Path, case: &str, setup: Option<&Path>, log: &Path) -> Result<Option<String>> {
     let system = format!("{}-linux", std::env::consts::ARCH);
-    let nix = std::env::var_os("DOMA_NIX").filter(|nix| !nix.is_empty());
-    let nix = nix.unwrap_or_else(|| OsString::from("nix"));
-    let flake = format!("path:{}", source.display());
-    let mut command = Command::new(&nix);
-    command.args([
-        "build",
-        "--no-link",
-        "--print-build-logs",
-        "--no-write-lock-file",
-    ]);
-    command.args(["--extra-experimental-features", "nix-command flakes"]);
-    // A flake may ask for settings of its own, and this one is whatever somebody has edited.
-    command.args(["--option", "accept-flake-config", "false"]);
+    let flake = nix::flake(source);
+    let mut command = nix::build(&nix::program());
     match setup {
         None => {
             command.arg(format!("{flake}#checks.{system}.vm-{case}"));
@@ -174,17 +163,11 @@ fn boot(source: &Path, case: &str, setup: Option<&Path>, log: &Path) -> Result<O
     note(&format!(
         "Booting a VM for {case}. The first time, this builds a whole system."
     ));
-    let mut child = command
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            Error::new(
-                "unavailable",
-                format!("Nix can't be started: {e}. Tests in a VM need it. DOMA_NIX names another command."),
-            )
-        })?;
+        .stderr(Stdio::piped());
+    let mut child = nix::start(&mut command, "Tests in a VM need it.")?;
     let mut file = fs::File::create(log).map_err(Error::writing(log))?;
     let mut last = VecDeque::new();
     for text in child

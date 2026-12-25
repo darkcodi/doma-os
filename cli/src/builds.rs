@@ -39,6 +39,22 @@ pub struct Build {
 }
 
 impl Options {
+    /// A whole build in this folder, and nothing else that anybody asked for.
+    pub fn of(build: PathBuf) -> Options {
+        Options {
+            build: Some(build),
+            tests: None,
+            network: false,
+            compositor_only: false,
+            no_sandbox: false,
+        }
+    }
+
+    /// Somebody has named a build, with --build or DOMA_BUILD.
+    pub fn is_chosen(&self) -> bool {
+        self.build.is_some() || std::env::var_os("DOMA_BUILD").is_some_and(|set| !set.is_empty())
+    }
+
     pub fn sandbox(&self) -> SandboxMode {
         match self.no_sandbox {
             true => SandboxMode::Off,

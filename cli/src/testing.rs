@@ -2,6 +2,7 @@
 
 use crate::builds::{self, Build};
 use crate::error::{Error, Result};
+use crate::nix;
 use crate::output::{Said, line, note};
 use crate::paths;
 use doma_bus::SessionProxy;
@@ -11,11 +12,13 @@ use doma_screens::{
     Case, Cases, Check, Code, Fixture, Frozen, Keep, LiveScreen, Outside, Refusal, RunDifference,
     RunResult, Runner, RunsOn, Screens, compare_runs,
 };
-use doma_snapshot::{Computer, Options, Snapshot, Source, parse_source, resolve_with};
+use doma_snapshot::{Computer, DOMA_SOURCE, Options, Snapshot, Source, parse_source, resolve_with};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
+use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -28,7 +31,7 @@ use tempfile::TempDir;
 pub struct Test {
     /// The profile: a file, folder, bundle, repository or link. The one of each fixture, unless given
     profile: Option<String>,
-    /// Compile Doma from this folder, with edits that aren't committed. Otherwise a finished build runs
+    /// Compile Doma from this folder, with edits that aren't committed. Otherwise the build that the profile names runs
     #[arg(long, value_name = "FOLDER")]
     source: Option<PathBuf>,
     /// A new file in that folder that Git doesn't track yet
@@ -234,9 +237,29 @@ fn once(
     stop: &Stop,
 ) -> Result<RunResult> {
     let source = args.source.as_deref().map(paths::absolute).transpose()?;
-    let build = match &source {
-        Some(source) => compile(source, stop)?,
-        None => args.options.build()?,
+    let given = match &args.profile {
+        Some(profile) => {
+            let computer = args
+                .host
+                .as_deref()
+                .map_or(Computer::Common, Computer::Named);
+            let profile = from(profile)?;
+            Some(freeze(
+                &profile,
+                computer,
+                source.as_deref(),
+                &args.include,
+            )?)
+        }
+        None => None,
+    };
+    // A release brings no source along. It is what this command belongs to.
+    let named = given.as_ref().map(|given| given.folder.join(DOMA_SOURCE));
+    let named = named.filter(|named| named.is_dir() && !args.options.is_chosen());
+    let build = match (&source, named) {
+        (Some(source), _) => compile(source, stop)?,
+        (None, Some(named)) => built_by_nix(&nix::program(), &named, stop)?,
+        (None, None) => args.options.build()?,
     };
     if stop.is_set() {
         return Err(cancelled());
@@ -245,13 +268,8 @@ fn once(
     let mut fixtures = tests.join("fixtures");
     let names: BTreeSet<&str> = cases.iter().map(|case| case.fixture.as_str()).collect();
     let scratch = tempfile::tempdir().map_err(Error::writing(&std::env::temp_dir()))?;
-    let snapshot = match (&args.profile, names.first()) {
-        (Some(profile), _) => {
-            let computer = args
-                .host
-                .as_deref()
-                .map_or(Computer::Common, Computer::Named);
-            let snapshot = freeze(&from(profile)?, computer, source.as_deref(), &args.include)?;
+    let snapshot = match (given, names.first()) {
+        (Some(snapshot), _) => {
             fixtures = with_profile(&fixtures, &names, &snapshot, &scratch)?;
             Some(snapshot)
         }
@@ -485,14 +503,40 @@ fn compile(source: &Path, stop: &Stop) -> Result<Build> {
             ),
         ));
     }
-    builds::Options {
-        build: Some(stage),
-        tests: None,
-        network: false,
-        compositor_only: false,
-        no_sandbox: false,
+    builds::Options::of(stage).build()
+}
+
+/// The programs of a fork that a profile names. Somebody else wrote it, so only Nix compiles it, in its sandbox.
+fn built_by_nix(nix: &OsString, source: &Path, stop: &Stop) -> Result<Build> {
+    note("Building the Doma that this profile names. The first time, that takes a while.");
+    let mut command = nix::build(nix);
+    command
+        .arg("--print-out-paths")
+        .arg(format!("{}#doma", nix::flake(source)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .process_group(0);
+    let what = "The profile names a Doma build of its own, and only Nix can make that. Take another one with --build or --source.";
+    let mut child = nix::start(&mut command, what)?;
+    // One line, which has room in the pipe until Nix has ended.
+    let status = stop
+        .wait(&mut child)
+        .map_err(|e| Error::failed(e.to_string()))?;
+    if stop.is_set() {
+        return Err(cancelled());
     }
-    .build()
+    let mut place = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        out.read_to_string(&mut place)
+            .map_err(|e| Error::failed(e.to_string()))?;
+    }
+    match place.lines().next() {
+        Some(place) if status.success() => builds::Options::of(place.into()).build(),
+        _ => Err(Error::new(
+            "build-failed",
+            "The Doma that this profile names can't be built. Nix has said why.",
+        )),
+    }
 }
 
 /// What only the session of a screen can do.
@@ -966,6 +1010,38 @@ mod tests {
         for edit in ["/d/apps/files/src/view.rs", "/d/profiles/amber/doma.toml"] {
             assert!(!is_noise(Path::new(edit)), "{edit}");
         }
+    }
+
+    #[test]
+    fn the_build_a_profile_names_comes_from_nix() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let place = |name: &str| folder.path().join(name);
+        let script = |path: &Path, text: &str| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        script(&place("package/bin/doma-compositor"), "#!/bin/sh\n");
+        // Stands for Nix: fails for a source with "broken" in it.
+        script(
+            &place("nix"),
+            &format!(
+                "#!/bin/sh\nfor last; do :; done\nsource=${{last#path:}}\n[ ! -e \"${{source%#doma}}/broken\" ] && echo '{}'\n",
+                place("package").display()
+            ),
+        );
+        let nix = place("nix").into_os_string();
+        fs::create_dir(place("source")).unwrap();
+        let build = built_by_nix(&nix, &place("source"), &Stop::default()).unwrap();
+        assert_eq!(build.programs, place("package/bin"));
+        fs::write(place("source/broken"), "").unwrap();
+        let error = built_by_nix(&nix, &place("source"), &Stop::default()).unwrap_err();
+        assert_eq!(error.code, "build-failed");
+        let nowhere = place("nowhere").into_os_string();
+        let error = built_by_nix(&nowhere, &place("source"), &Stop::default()).unwrap_err();
+        assert_eq!(error.code, "unavailable");
+        assert!(error.message.contains("--build"), "{}", error.message);
     }
 
     #[test]

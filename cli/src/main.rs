@@ -5,6 +5,7 @@ mod dev;
 mod error;
 mod files;
 mod mcp;
+mod nix;
 mod output;
 mod paths;
 mod profile;
