@@ -956,10 +956,40 @@ dependencies = [
 [[package]]
 name = "doma-history-app"
 version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-profile",
+ "doma-tray",
+ "jiff",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "doma-installer"
 version = "0.1.0"
+dependencies = [
+ "age",
+ "doma-activation-helper",
+ "doma-history",
+ "doma-profile",
+ "doma-secrets",
+ "doma-snapshot",
+ "hex",
+ "rustix",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.24",
+ "toml 1.2.3+spec-1.1.0",
+ "ureq",
+ "walkdir",
+ "yescrypt",
+ "zeroize",
+]
 
 [[package]]
 name = "doma-installer-app"
@@ -1195,7 +1225,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "tracing",
  "zbus",
  "zeroize",
 ]
@@ -2490,6 +2519,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcf"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2044bdbade272ded4a1529324f4f30ca7b0c5b496541f2a9095bbd1c9d03cb06"
+dependencies = [
+ "base64ct",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2860,6 +2898,12 @@ dependencies = [
  "parley_data",
  "parley_emoji",
 ]
+
+[[package]]
+name = "password-hash"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aab41826031698d6ffcd9cff78ef56ef998e39dc7e5067cdfebe373842d4723b"
 
 [[package]]
 name = "paste"
@@ -4882,6 +4926,21 @@ name = "xxhash-rust"
 version = "0.8.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
+
+[[package]]
+name = "yescrypt"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f02bbacd58fdb2f95e4f18bb76819d9a9bfa9b2df0774ae294428652782862a6"
+dependencies = [
+ "ctutils",
+ "hmac",
+ "mcf",
+ "password-hash",
+ "pbkdf2",
+ "salsa20",
+ "sha2",
+]
 
 [[package]]
 name = "yoke"

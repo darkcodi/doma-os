@@ -2,4 +2,6 @@
 //!
 //! [`model`] knows and decides, and nothing in it draws, waits or talks to anyone.
 
+pub mod installed;
 pub mod model;
+pub mod sni;
