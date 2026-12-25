@@ -1,0 +1,13 @@
+# The shortcut `do = "screenshot"` starts this program. The picture goes to a folder of the owner's, and a notification says so.
+schema = 1
+title = "A picture of the screen is in Pictures"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-portal picture && file ~/Pictures/Screen*.png | grep -q 'PNG image'"]
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", id = "notifications.item.1" }
+timeout-ms = 20000
