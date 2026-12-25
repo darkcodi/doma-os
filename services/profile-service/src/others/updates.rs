@@ -11,11 +11,19 @@ use doma_bus::types::Updates;
 use doma_updates::Catalog;
 use doma_updates::updates::trial::{self, Bench};
 use doma_updates::updates::{self, Error, Found, Inside, Internet, Now as Versions, Watch};
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 const LOCK: &str = "flake.lock";
+
+/// After signing in or waking up, the computer belongs to its owner for a while. Trying out new versions is a lot of work.
+const FIRST: Duration = Duration::from_secs(10 * 60);
+
+/// How long a computer that stays on waits until it asks again whether a look is due.
+const AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
 
 impl From<Error> for Failure {
     fn from(error: Error) -> Failure {
@@ -84,6 +92,78 @@ pub fn settle(places: &Places) {
     };
     if let Err(failure) = settle() {
         tracing::warn!("The app catalog stays as it was: {failure}");
+    }
+}
+
+/// Once a day, and some time after the computer wakes up: looks for updates if the last look was long ago, and clears away
+/// versions whose days are over. Whoever never signs out has old versions, too. Never ends.
+pub async fn follow(service: Arc<Service>) {
+    let sleeps = match service.system_bus().await.cloned() {
+        Some(bus) => crate::arrivals::sleeps(&bus)
+            .await
+            .inspect_err(|error| tracing::warn!("Nobody says when the computer wakes up: {error}"))
+            .ok(),
+        None => None,
+    };
+    let woke = Woke(sleeps);
+    now_and_then(woke, || async {
+        if let Err(failure) = crate::upkeep::tidy(&service).await {
+            tracing::warn!("Old versions are still on the disk: {failure}");
+        }
+        if let Err(failure) = look_if_due(&service).await {
+            tracing::info!("Doma didn't look for updates: {failure}");
+        }
+    })
+    .await;
+}
+
+async fn look_if_due(service: &Arc<Service>) -> Result<()> {
+    if !matches!(service.now(), Now::Good(_)) || nix::nix(&service.places).is_err() {
+        // Without Nix there is nothing that an update could change.
+        return Ok(());
+    }
+    let is_due =
+        |service: &Arc<Service>| {
+            let found = Found::load(&folders(&service.places));
+            // On a visit, the versions are those of another day.
+            Ok(service.visiting()?.is_none()
+                && updates::is_due(found.as_ref(), jiff::Timestamp::now()))
+        };
+    if service.apart(is_due).await? {
+        look(service).await?;
+    }
+    Ok(())
+}
+
+/// Tells when the computer has woken up.
+struct Woke(Option<zbus::MessageStream>);
+
+impl Woke {
+    async fn next(&mut self) {
+        while let Some(Some(message)) = match &mut self.0 {
+            Some(sleeps) => Some(sleeps.next().await),
+            None => None,
+        } {
+            let begins = message.and_then(|message| message.body().deserialize::<bool>());
+            if begins.is_ok_and(|begins| !begins) {
+                return;
+            }
+        }
+        std::future::pending().await
+    }
+}
+
+async fn now_and_then<Work: Future<Output = ()>>(mut woke: Woke, work: impl Fn() -> Work) {
+    let mut wait = FIRST;
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep(wait) => {
+                work().await;
+                wait = AGAIN;
+            }
+            // By then, there is a network again, too.
+            () = woke.next() => wait = FIRST,
+        }
     }
 }
 
@@ -227,4 +307,29 @@ pub async fn take(service: &Arc<Service>) -> Result<String> {
         service.tell(News::Status);
         Ok::<Value, Failure>(json!({"files": files}))
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_look_waits_until_the_owner_has_settled_in_and_comes_back_every_day() {
+        let begun = tokio::time::Instant::now();
+        let looks = Cell::new(0);
+        let work = || async { looks.set(looks.get() + 1) };
+        let days = |days: u32| begun + FIRST + AGAIN * days + Duration::from_secs(1);
+        tokio::select! {
+            () = now_and_then(Woke(None), work) => unreachable!(),
+            () = async {
+                tokio::time::sleep_until(begun + FIRST - Duration::from_secs(1)).await;
+                assert_eq!(looks.get(), 0);
+                tokio::time::sleep_until(days(0)).await;
+                assert_eq!(looks.get(), 1);
+                tokio::time::sleep_until(days(2)).await;
+                assert_eq!(looks.get(), 3);
+            } => {}
+        }
+    }
 }

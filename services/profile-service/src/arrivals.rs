@@ -307,7 +307,7 @@ pub async fn follow(service: Arc<Service>) {
         return;
     };
     let streams = tokio::try_join!(
-        signals(&bus, "org.freedesktop.login1", "Manager", "PrepareForSleep"),
+        sleeps(&bus),
         signals(&bus, "org.freedesktop.NetworkManager", "", "StateChanged"),
     );
     let (mut sleeps, mut networks) = match streams {
@@ -333,6 +333,11 @@ pub async fn follow(service: Arc<Service>) {
             else => return,
         }
     }
+}
+
+/// Says `true` before the computer goes to sleep, and `false` once it is awake again.
+pub async fn sleeps(bus: &zbus::Connection) -> zbus::Result<zbus::MessageStream> {
+    signals(bus, "org.freedesktop.login1", "Manager", "PrepareForSleep").await
 }
 
 /// What a service of the system says with one of its signals.
