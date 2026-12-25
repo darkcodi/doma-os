@@ -1,3 +1,3 @@
-//! Signs you in, before any session exists
+//! Signs you in, before any session exists.
 
 fn main() {}

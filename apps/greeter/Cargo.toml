@@ -11,3 +11,16 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# The card with the password, the clock and the names: the lock screen has the same ones.
+doma-lock = { path = "../lock" }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+zeroize = "1.9"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# Speaks greetd's protocol and signs in anybody whose password is `amber`. For tests and virtual screens.
+[[example]]
+name = "fake-greetd"
