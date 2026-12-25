@@ -12,6 +12,8 @@
 //! agreed to erase. Its name, number, size, model and serial number, and the number that the kernel gives to every disk
 //! that appears, are then compared with the disk that is there right now. And nobody else may be using it.
 //!
+//! Before a disk is erased, [`partition`] also closes the storage pools and encrypted partitions that are open on it.
+//!
 //! [`make_room`] takes no disk at all. It finds the drive that Doma runs from by itself, and stays behind its image.
 
 use crate::disks::{self, Disk, Identity, Refusal};
@@ -74,22 +76,27 @@ pub struct Claim {
     purpose: Purpose,
 }
 
+/// The disk that the owner has agreed to erase, if it is still that one and nobody uses it.
+fn agreed(places: &Places, consent: &Consent) -> Result<Disk> {
+    let disk = disks::again(places, &consent.disk)?;
+    // Too small for Doma isn't too small for an image.
+    let fine = consent.purpose == Purpose::WriteImage && disk.refused == Some(Refusal::TooSmall);
+    if let Some(why) = disk.refused.filter(|_| !fine) {
+        return Err(match why {
+            Refusal::InUse => in_use(&disk),
+            why => Error::refused(
+                format!("Doma doesn't write to {}. {why}.", disk.model),
+                "Choose another one.",
+            ),
+        });
+    }
+    Ok(disk)
+}
+
 impl Claim {
     pub fn new(places: &Places, consent: &Consent) -> Result<Claim> {
         let wanted = &consent.disk;
-        let disk = disks::again(places, wanted)?;
-        // Too small for Doma isn't too small for an image.
-        let fine =
-            consent.purpose == Purpose::WriteImage && disk.refused == Some(Refusal::TooSmall);
-        if let Some(why) = disk.refused.filter(|_| !fine) {
-            return Err(match why {
-                Refusal::InUse => in_use(&disk),
-                why => Error::refused(
-                    format!("Doma doesn't write to {}. {why}.", disk.model),
-                    "Choose another one.",
-                ),
-            });
-        }
+        let disk = agreed(places, consent)?;
         let path = places.device(&wanted.exact_path());
         // The link says which disk it is, and the disk itself is opened without following another one.
         let path = path.canonicalize().map_err(at(&path))?;
@@ -206,6 +213,7 @@ pub fn partition(
     std::fs::create_dir_all(&places.target).map_err(at(&places.target))?;
 
     clear_leftovers(places, &consent.disk, job)?;
+    close_old(places, consent, job)?;
     let claim = Claim::new(places, consent)?;
     job.check()?;
     job.report(Report::DiskChanged);
@@ -268,6 +276,29 @@ fn clear_leftovers(places: &Places, disk: &Identity, job: &Job) -> Result<()> {
             "Remove that disk, or restart from the drive without opening it.",
         )),
     }
+}
+
+/// Closes storage pools and encrypted partitions of the system that was on the disk before. The live system opens the pools
+/// by itself as soon as it sees them, and the kernel keeps the disk for them, although nobody uses them. This writes
+/// nothing to the disk, and refuses if something on it is mounted.
+fn close_old(places: &Places, consent: &Consent, job: &Job) -> Result<()> {
+    let disk = agreed(places, consent)?;
+    for old in disks::opened_on(places, &disk.identity.name) {
+        let call = match &old {
+            disks::Opened::Mapped(name) => {
+                Call::new("dmsetup").args(["remove", "--retry", "--", name])
+            }
+            disks::Opened::Other(name) => Call::new("mdadm")
+                .arg("--stop")
+                .arg(Path::new("/dev").join(name)),
+        };
+        call.run(places, job, "close what was on this disk")
+            .map_err(|error| match error.is_cancelled() {
+                true => error,
+                false => in_use(&disk).with_details(error.details),
+            })?;
+    }
+    Ok(())
 }
 
 fn unmount(places: &Places, place: &Path, job: &Job) -> Result<()> {

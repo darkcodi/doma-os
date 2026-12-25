@@ -190,6 +190,30 @@ impl Computer {
         self.register(&name, &folder, minor);
     }
 
+    /// Something that the live system has opened on another device, such as a volume of a storage pool.
+    pub fn open(&self, at: u32, name: &str, below: &[&str]) {
+        let device = format!("dm-{at}");
+        let folder = format!("sys/devices/{device}");
+        self.write(&format!("{folder}/dm/name"), format!("{name}\n"));
+        self.write(&format!("{folder}/dev"), format!("253:{at}\n"));
+        for list in ["slaves", "holders"] {
+            fs::create_dir_all(self.path(&folder).join(list)).unwrap();
+        }
+        for below in below {
+            let real = self.path("sys/class/block").join(below).canonicalize();
+            let real = real.unwrap();
+            symlink(&real, self.path(&folder).join("slaves").join(below)).unwrap();
+            fs::create_dir_all(real.join("holders")).unwrap();
+            symlink(self.path(&folder), real.join("holders").join(&device)).unwrap();
+        }
+        for place in [
+            format!("class/block/{device}"),
+            format!("dev/block/253:{at}"),
+        ] {
+            symlink(self.path(&folder), self.path("sys").join(place)).unwrap();
+        }
+    }
+
     pub fn mount(&self, device: &str, at: &Path, kind: &str) {
         let number = match kind {
             "btrfs" => "0:45".to_owned(),
@@ -401,8 +425,20 @@ mkdir -p "$root/target/nix/store" "$root/target/etc"; echo installed > "$root/ta
 echo leftover > "$root/target/etc/NIXOS"
 # Accounts are made here, so the password has to be there by now.
 ls "$root/target/persistent/doma/accounts/" > "$root/accounts-at-install"
+cp "$root/target/etc/machine-id" "$root/machine-id-at-install"
 echo "installing the boot loader..." >&2
 "#,
     ),
     ("systemctl", ""),
+    (
+        "dmsetup",
+        r#"
+for dm in "$root"/sys/devices/dm-*; do
+  [ "$(cat "$dm/dm/name")" = "$last" ] || continue
+  [ -z "$(ls "$dm/holders")" ] || { echo "Device or resource busy" >&2; exit 1; }
+  number=$(basename "$dm"); find "$root/sys" -name "$number" -type l -delete; rm -r "$dm"; exit 0
+done
+exit 1
+"#,
+    ),
 ];

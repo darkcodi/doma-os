@@ -437,6 +437,48 @@ fn disks_below(places: &Places, number: &str) -> BTreeSet<String> {
     found
 }
 
+/// What the kernel has opened on a disk by itself or for somebody: storage pools and encrypted partitions, whatever lies on
+/// top first.
+pub(crate) fn opened_on(places: &Places, disk: &str) -> Vec<Opened> {
+    let folder = places.sys.join("block").join(disk);
+    let mut below = vec![folder.clone()];
+    below.extend(
+        names(&folder)
+            .iter()
+            .map(|name| folder.join(name))
+            .filter(|part| part.join("partition").is_file()),
+    );
+    let mut found = Vec::new();
+    for device in below {
+        opened_above(places, &device, &mut found);
+    }
+    found
+        .into_iter()
+        .map(|device| match line(&device.join("dm/name")) {
+            Some(name) => Opened::Mapped(name),
+            None => Opened::Other(device.file_name().unwrap_or_default().into()),
+        })
+        .collect()
+}
+
+pub(crate) enum Opened {
+    /// The name below `/dev/mapper`.
+    Mapped(String),
+    /// The name below `/dev`, such as `md127`.
+    Other(std::ffi::OsString),
+}
+
+fn opened_above(places: &Places, device: &Path, found: &mut Vec<PathBuf>) {
+    for name in names(&device.join("holders")) {
+        let above = places.sys.join("class/block").join(name);
+        // One volume can lie on several partitions.
+        if !found.contains(&above) {
+            opened_above(places, &above, found);
+            found.push(above);
+        }
+    }
+}
+
 /// Whether a path such as `/dev/disk/by-uuid/x` leads to this disk or to a part of it.
 pub(crate) fn lies_on(places: &Places, path: &str, disk: &str) -> bool {
     let Ok(device) = places.device(path).canonicalize() else {
