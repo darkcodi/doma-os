@@ -776,3 +776,9 @@ fn a_state_from_another_version_is_no_problem() {
     let saved: Saved = serde_json::from_str(r#"{"windows": 3, "about-closed": false}"#).unwrap();
     assert!(About::new(Some(saved), None).is_about_open());
 }
+
+#[test]
+fn it_opens_again_after_its_last_window_was_closed() {
+    let saved: Saved = serde_json::from_str(r#"{"about-closed": true}"#).unwrap();
+    assert!(About::new(Some(saved), None).is_about_open());
+}

@@ -401,7 +401,8 @@ impl About {
         match (address, saved.dialog) {
             (Some(address), _) => about.show_dialog(Kind::Profile, address),
             (None, Some((kind, address))) => about.show_dialog(kind, address),
-            (None, None) => {}
+            // Whoever closed the last window and opens the app again wants to see it.
+            (None, None) => about.about_open |= about.desktops.is_empty(),
         }
         about
     }
