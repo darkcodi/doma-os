@@ -1,0 +1,42 @@
+# docs/PROFILES.md, "Folders to keep": a folder without its own rule is inherited when a folder above it has one.
+schema = 1
+title = "A folder in a kept folder is kept with it, without a rule of its own"
+fixture = "kept-parent"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Sample" }
+
+[[step]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "persistent" }
+timeout-ms = 10000
+
+[[step]]
+do = "open"
+target = { role = "folder", name = "Sample" }
+
+[[step]]
+do = "wait"
+target = { window = "files", role = "folder", name = "Projects" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Projects" }
+
+[[expect]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "inherited" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+changed = []

@@ -1,0 +1,8 @@
+schema = 1
+name = "Similar name"
+build = "1.0"
+
+[keep]
+folders = [
+  "~/Samp",
+]

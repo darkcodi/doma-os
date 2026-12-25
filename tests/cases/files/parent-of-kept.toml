@@ -1,0 +1,60 @@
+# docs/PROFILES.md, "Folders to keep": keeping a parent of a kept folder leaves the first rule alone.
+schema = 1
+title = "Keeping the folder around a kept one leaves both rules"
+fixture = "kept-child"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Sample" }
+
+[[step]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "temporary" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Sample" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "files.keep-after-reboot" }
+
+[[step]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "persistent" }
+timeout-ms = 10000
+
+[[step]]
+do = "open"
+target = { role = "folder", name = "Sample" }
+
+[[step]]
+do = "wait"
+target = { window = "files", role = "folder", name = "Projects" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Projects" }
+
+# It has a rule itself, so it isn't inherited.
+[[expect]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "persistent" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "keep.folders"
+is = ["~/Sample/Projects", "~/Sample"]
+timeout-ms = 10000

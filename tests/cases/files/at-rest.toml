@@ -1,0 +1,29 @@
+# Acceptance test 24 for one window, as docs/ROADMAP.md asks for in M1. The limits are the budgets in
+# docs/PERFORMANCE.md: an app keeps at most 20 MiB for itself, and the compositor 50 MiB with one display.
+schema = 1
+title = "A window that nobody touches costs nothing"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "settle"
+quiet-ms = 1000
+timeout-ms = 20000
+
+[[expect]]
+do = "stats"
+for-ms = 60000
+frames = 0
+wakeups = 0
+# 0.1% of one core.
+cpu-ms = 60
+
+[[expect]]
+do = "stats"
+for-ms = 1000
+program = "files"
+private-kib = 20480

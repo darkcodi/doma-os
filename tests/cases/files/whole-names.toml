@@ -1,0 +1,33 @@
+# docs/PROFILES.md, "Folders to keep": a rule for ~/Samp says nothing about ~/Sample.
+schema = 1
+title = "A rule matches whole folder names"
+fixture = "similar-name"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Samp" }
+
+[[step]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "persistent" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Sample" }
+
+[[expect]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "temporary" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+changed = []

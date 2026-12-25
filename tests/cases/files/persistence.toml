@@ -1,0 +1,64 @@
+# The example from docs/TESTING.md, "Virtual screens". Done for M1 and M2 in docs/ROADMAP.md.
+schema = 1
+title = "Files shows that a folder is kept, and that the folders in it are kept with it"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Sample" }
+
+[[step]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "temporary" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Sample" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "files.keep-after-reboot" }
+
+[[step]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "persistent" }
+timeout-ms = 10000
+
+[[step]]
+do = "open"
+target = { role = "folder", name = "Sample" }
+
+[[step]]
+do = "wait"
+target = { window = "files", role = "folder", name = "Projects" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Projects" }
+
+[[expect]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "inherited" }
+timeout-ms = 10000
+
+# Projects got no rule of its own.
+[[expect]]
+do = "profile"
+key = "keep.folders"
+is = ["~/Sample"]
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+changed = ["keep.folders"]

@@ -1,0 +1,6 @@
+schema = 1
+title = "A rule for ~/Samp, next to a folder named Sample"
+folders = [
+  "~/Samp",
+  "~/Sample/Projects",
+]

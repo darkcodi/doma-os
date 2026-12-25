@@ -1,0 +1,36 @@
+# docs/DESIGN.md, "Files": Stop keeping removes the rule. There is no rule for "temporary".
+schema = 1
+title = "Stop keeping removes the rule and nothing else"
+fixture = "kept-parent"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { role = "folder", name = "Sample" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { role = "menu-item", name = "Stop keeping" }
+
+[[expect]]
+do = "wait"
+target = { id = "files.persistence" }
+until = { value = "temporary" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "keep.folders"
+is = []
+timeout-ms = 10000
+
+# The folder stays until the next reboot.
+[[expect]]
+do = "file"
+path = "~/Sample/Projects"
+exists = true

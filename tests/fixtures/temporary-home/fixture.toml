@@ -1,0 +1,12 @@
+# The home folder from docs/TESTING.md: a folder named Sample, which contains Projects. Nothing in it is kept.
+schema = 1
+title = "A home folder with Sample, which contains Projects"
+clock = "2026-12-24T14:05:00+01:00"
+language = "en_US.UTF-8"
+seed = 1
+size = "1440x900"
+scale = 1.0
+computer = "desktop"
+folders = [
+  "~/Sample/Projects",
+]
