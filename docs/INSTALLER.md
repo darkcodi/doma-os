@@ -23,7 +23,7 @@ Before building, Doma shows:
 
 Both modes come from the same reviewed export. Personal files, keys and sign-ins are on the image only if you included them or [added them](SHARING.md#5-share). Host keys and other machine identities never are.
 
-An image may contain unfree software. Doma warns you first, because whoever passes the image on redistributes what is in it.
+An image may contain unfree software, such as an app or the firmware for a Wi-Fi card. Doma warns you first and names the apps, because whoever passes the image on redistributes what is in it. It never stops you.
 
 Before it finishes an offline image, Doma verifies that everything needed for the live desktop, the installation and the first boot is on it, for the hardware you chose. If a pinned package is no longer available, Doma names it. It never silently substitutes a newer version.
 

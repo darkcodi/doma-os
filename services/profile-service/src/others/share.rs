@@ -136,20 +136,24 @@ pub fn review(
             })
             .collect()
     };
+    let mut warnings: Vec<_> = reviewed
+        .warnings
+        .iter()
+        .map(|warning| types::Warning {
+            kind: warning.kind.clone(),
+            path: warning.path.clone(),
+            text: warning.text.clone(),
+        })
+        .collect();
+    if form == Form::Image {
+        super::unfree::warn(here.places, &reviewed.toml, lightweight, &mut warnings);
+    }
     let shown = ShareReview {
         id: reviewed.id.clone(),
         snapshot: snapshot.clone(),
         setup: reviewed.setup.clone(),
         files: files(&reviewed.files),
-        warnings: reviewed
-            .warnings
-            .iter()
-            .map(|warning| types::Warning {
-                kind: warning.kind.clone(),
-                path: warning.path.clone(),
-                text: warning.text.clone(),
-            })
-            .collect(),
+        warnings,
         gone: reviewed.gone.clone(),
         missing: reviewed.missing.clone(),
         settings: settings(&reviewed.toml),

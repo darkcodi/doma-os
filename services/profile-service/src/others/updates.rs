@@ -47,7 +47,7 @@ impl Watch for Handle {
     }
 }
 
-fn folders(places: &Places) -> updates::Places {
+pub(super) fn folders(places: &Places) -> updates::Places {
     let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from);
     let cache = cache.filter(|cache| cache.is_absolute());
     updates::Places {

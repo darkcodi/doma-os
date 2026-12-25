@@ -160,7 +160,7 @@ impl Caution {
                 "Whoever gets this can read them.".into(),
             ),
             ("unfree", ..) => (
-                "Some of the software isn’t free".into(),
+                "Some of the software is unfree".into(),
                 plain(&warning.text),
             ),
             (_, Some(name), _) => (name, plain(&warning.text)),

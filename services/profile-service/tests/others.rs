@@ -1240,3 +1240,45 @@ fn a_takeover_that_was_interrupted_is_taken_back_as_a_whole() {
     assert!(!use_here::take_back_interrupted(&me.places).unwrap());
     assert_eq!(everything(&me.places.profile), after);
 }
+
+/// docs/INSTALLER.md, "Making an image": whoever passes an image on redistributes what is in it.
+#[test]
+fn the_review_of_an_image_names_unfree_apps_and_stops_nobody() {
+    use doma_updates::catalog::make::{Listings, Maker, Package};
+    let me = mine();
+    let mut maker = Maker::new(Listings::new()).unwrap();
+    for (name, unfree) in [("firefox", false), ("gimp", true), ("steam", true)] {
+        maker.add(Package {
+            name: name.into(),
+            unfree,
+            ..Package::default()
+        });
+    }
+    let catalog = maker.finish(&"a".repeat(40), 1).unwrap().file;
+    write(me.at("build/share/doma/catalog.bin"), catalog);
+
+    let warnings = |form: &str, mode: Option<&str>| {
+        let request = ShareRequest {
+            form: form.into(),
+            mode: mode.map(Into::into),
+            target: Some(me.at("my.iso").display().to_string()),
+            ..ShareRequest::default()
+        };
+        let (shown, _) = share::review(me.here(), &request, None).unwrap();
+        let unfree = shown.warnings.into_iter().filter(|w| w.kind == "unfree");
+        unfree.map(|warning| warning.text).collect::<Vec<_>>()
+    };
+    let said = warnings("image", None);
+    assert_eq!(said.len(), 1);
+    assert!(said[0].contains("GIMP"), "{said:?}");
+    assert!(said[0].contains("redistributes"), "{said:?}");
+    assert!(
+        !said[0].contains("Steam"),
+        "it isn't in the setup: {said:?}"
+    );
+    // It has firmware on it and no apps. Any other share has only their names.
+    let light = warnings("image", Some("lightweight"));
+    assert!(light[0].contains("firmware"), "{light:?}");
+    assert!(!light[0].contains("GIMP"), "{light:?}");
+    assert!(warnings("bundle", None).is_empty());
+}

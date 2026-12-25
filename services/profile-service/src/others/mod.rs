@@ -11,6 +11,7 @@
 //! | [`use_here`](mod@use_here) | **Use on This Machine**: the author's setup, the owner's own things |
 //! | [`share`](mod@share) | Review what goes along, and hand over exactly that |
 //! | `image` | Bootable images, as a file or on a drive |
+//! | `unfree` | What on an image is unfree software, for the review |
 //! | [`drives`](mod@drives) | USB drives for an image |
 //! | [`updates`](mod@updates) | Newer versions: look for them, try them out, take them |
 //! | [`secrets`] | Passwords and encrypted files, letting a computer in, the recovery key |
@@ -34,6 +35,7 @@ pub mod save_as;
 pub mod secrets;
 pub mod share;
 mod try_app;
+mod unfree;
 pub mod updates;
 pub mod use_here;
 

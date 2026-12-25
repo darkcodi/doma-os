@@ -548,6 +548,30 @@ fn a_drive_is_named_and_confirmed_before_it_is_erased() {
 }
 
 #[test]
+fn unfree_software_on_an_image_is_named_and_stops_nobody() {
+    let mut fake = Fake::default();
+    let text =
+        "The image contains unfree software: Steam. Whoever passes the image on redistributes it.";
+    fake.warnings.push(doma_bus::types::Warning {
+        path: None,
+        ..warning("unfree", "", text)
+    });
+    let mut desktop = Desktop::slow(fake, None);
+    desktop.act(Act::Form(Form::Image));
+    let rows = desktop.share.rows();
+    let caution = rows.iter().find_map(|row| match row {
+        Row::Warning(caution) if caution.kind == "unfree" => Some(caution),
+        _ => None,
+    });
+    let caution = caution.expect("a warning");
+    assert_eq!(caution.title, "Some of the software is unfree");
+    assert_eq!(caution.detail, text);
+    assert!(!caution.can_be_left_out);
+    desktop.act(Act::Save);
+    assert!(matches!(desktop.share.dialog(), Some(Dialog::Image)));
+}
+
+#[test]
 fn closing_the_question_writes_nothing() {
     let mut desktop = Desktop::new();
     at_the_drives(&mut desktop);
