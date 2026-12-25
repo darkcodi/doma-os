@@ -71,9 +71,14 @@ impl Rules {
                 .is_some_and(|rest| rest.starts_with('/'))
         };
         let included = self.files.iter().filter(|(_, rule)| rule.include);
-        self.folders.iter().any(|rule| below(rule)) || included.into_iter().any(|(p, _)| below(p))
+        below(PROFILE)
+            || self.folders.iter().any(|rule| below(rule))
+            || included.into_iter().any(|(path, _)| below(path))
     }
 }
+
+/// The profile itself. It is kept without a rule.
+const PROFILE: &str = "~/.config/doma";
 
 /// How often a count that goes on says how far it is. It is only a number that grows.
 const EVERY: Duration = Duration::from_millis(250);
@@ -266,6 +271,19 @@ mod tests {
         assert_eq!(names(&counted), ["Sample"]);
         assert!(counted.items[0].size < 2 * 65536);
         assert!(counted.kept >= 8 * 65536);
+    }
+
+    #[test]
+    fn the_profile_is_kept_without_a_rule() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path();
+        write(&root.join(".config/doma/doma.toml"), 2);
+        assert!(names(&counted(root, &[], &[])).is_empty());
+        write(&root.join(".config/other/settings"), 1);
+        let counted = counted(root, &[], &[]);
+        assert_eq!(names(&counted), [".config"]);
+        assert_eq!(counted.items[0].size, 65536);
+        assert_eq!(counted.kept, 2 * 65536);
     }
 
     #[test]
