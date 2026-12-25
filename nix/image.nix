@@ -52,7 +52,7 @@ in
               echo ${lib.escapeShellArg cfg.password} |
                 ${lib.getExe config.disko.imageBuilder.pkgs.mkpasswd} --stdin --method=yescrypt \
                 > /mnt/persistent/doma/accounts/${config.doma.owner}.hash
-              chmod 600 /mnt/persistent/doma/accounts/*
+              chmod 600 /mnt/persistent/doma/accounts/${config.doma.owner}.hash
             '';
           };
     };
