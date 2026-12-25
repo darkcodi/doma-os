@@ -1,0 +1,108 @@
+# Status
+
+What works on 25 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
+
+**Doma runs in virtual machines, from the installer to the desktop. It has never started on a real computer.** There is no release, and `.github/workflows/check.yml` has never run on GitHub.
+
+## What works
+
+- **The README's example.** Install an app, give it a shortcut, change the wallpaper, activate, commit and push. A second computer builds the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
+- **A clean start at every boot,** with kept folders that survive restarts and power cuts.
+- **History,** there and back while the desktop runs. A version that doesn't start gives way to the one before.
+- **Opening, trying, saving, using and sharing a profile,** as a file, folder, bundle, Git repository or link. **Try** boots a real second system.
+- **Two computers with one profile,** encrypted files, letting in a third computer, and the recovery key.
+- **Installing** from an offline and from a lightweight image, with an encrypted disk, and a complete move to a new computer.
+- **Third-party apps:** Firefox, GTK 4 apps and X11 apps, with file dialogs, notifications and sharing one window.
+
+To see it, run `nix run .#vm`, or [a session without a monitor](../AGENTS.md#see-it-run).
+
+## The checks
+
+`nix run .#check` runs them all: format, clippy, more than 4,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. The 111 cases on virtual screens are extra, with `doma test`.
+
+## The acceptance tests
+
+**Passes** means that everything in the [test](TESTING.md#acceptance-tests) was seen working, in a VM or on a virtual screen. The last column names the check that repeats it. Where there is none, somebody did it once by hand.
+
+| Test | Result | What was seen, and what wasn't | Repeated by |
+| --- | --- | --- | --- |
+| 1. Two agents, one owner | In part | Two tasks saw only their own screens, and taking over stopped the agent at once. A virtual screen played the owner. Nobody checked the pointer and clipboard of a person at work | |
+| 2. Kept and temporary | Passes | | `vm-kept` |
+| 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story` |
+| 4. One shared window | Passes | It also ends when the window closes or the screen locks | `vm-third-party` |
+| 5. One profile, three sources | Passes | The link led to a local server | |
+| 6. Someone else's failure | Passes | | |
+| 7. A branch that moved | Passes | On a virtual screen, where a stand-in switches the system | |
+| 8. Install offline | Passes | | `vm-install` |
+| 9. Install lightweight | Passes | Not repeated since the last fixes to the installer | |
+| 10. Late results | Passes | The older build was cancelled. That one finishes last happened only in a test of `crates/dev` | |
+| 11. Edit after passing | Passes | | |
+| 12. Fine alone, broken together | Passes | | |
+| 13. Only a color | In part | The color showed after 2.5 seconds, without compiling. For the schema, only the list of tests to run was checked | |
+| 14. Bad update | Passes | | `vm-bad-update`, `vm-updates` |
+| 15. Back past a kept folder | Passes | | `vm-bad-update` |
+| 16. Power cut | Passes | | `vm-power-cut`, `vm-root-reset` |
+| 17. A display you can't see | In part | A layout that nobody confirmed went back. A layout that leaves no display visible wasn't tried | `vm-replace` |
+| 18. Nothing personal in a share | In part | Passes for a repository, folder, bundle and single file. Nobody searched an image for all of the planted files | |
+| 19. Hostile profile | Passes | On a virtual screen | `doma test --case about` |
+| 20. Secrets on a new computer | In part | With the key, secrets open and the host key is new. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
+| 21. Locked stays locked | Passes | | `vm-replace` |
+| 22. There and back | Passes | | `vm-going-back` |
+| 23. A new desktop under open windows | In part | Files and a terminal with unsent text stayed, there and back, also while locked. History did it only with stand-ins for the systems | `vm-replace` |
+| 24. Nothing at rest | Passes | No frame and no wakeup in a minute with four windows, at 1440 × 900 and 5120 × 2160. The clock's change of minute wasn't seen | `doma test --case session.at-rest` |
+| 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. Only averages were within the budget for certain | |
+| 26. No creep | In part | 200 rounds instead of a thousand, for eight apps. Threads and files stayed level. The compositor grew by up to 1 MiB each time | |
+| 27. A preview sees only what you included | Passes | No recovery key was set up, so an encrypted file was only a rule | |
+| 28. Everything comes along | In part | Files, SSH key and Wi-Fi password arrived. The signed-in app was a plain file, and no radio used the password | |
+| 29. One profile, two computers | Passes | | `vm-two-computers` |
+| 30. Files that follow you | Passes | | `vm-two-computers` |
+
+## The milestones
+
+| [Milestone](ROADMAP.md#the-milestones) | State |
+| --- | --- |
+| M0: Design and foundations | Done, except that the check has never run in CI |
+| M1: One window | Done |
+| M2: One regression | Works. Test 13 is open in part |
+| M3: Two agents | Works. Test 1 needs a person at a real desktop |
+| M4: First boot | Done, in a VM |
+| M5: Clicks become a commit | Works in a VM. Tests 13, 25 and 26 are open in part |
+| M6: A desktop from a link | Works. Test 18 is done for everything but images |
+| M7: Real hardware | Only what a VM can show. No real graphics card, sleep, dock, radio or battery was tried |
+| M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
+
+The first measurements, with a release build on a virtual screen of 5120 × 2160: all of Doma's programs together keep 11 MiB after sign-in and 24 MiB with four windows, and the compositor 4.5 MiB. The [budgets](PERFORMANCE.md#budgets) are 200 and 50.
+
+## What is missing
+
+- **An official release.** Until there is one, every review says that Doma couldn't check the build.
+- **A real Git host.** Pushing and getting changes used local servers without a sign-in, and updates a made-up internet.
+- **Final images.** With quick compression, an offline one had 2.8 GB. The release build with full compression was never made.
+- **Other people's apps come at their versions.** The review says that Doma can't tell whether that version of nixpkgs is an official one.
+- **Previews:** the clipboard, sound, USB and graphics card weren't tried, and no app can be installed in one.
+- **Sharing a window doesn't end by itself after a while,** though [Security](SECURITY.md#showing-an-agent-one-live-window) promises it.
+- **Dragging** between an X11 app and a Wayland app does nothing. Files takes only files, not text or pictures from other apps.
+- **Middle-click paste** doesn't work in Doma's own fields, and Settings can't change the hours of the night light.
+- **After Doma's desktop was replaced,** the middle-click selection comes back only once its app has the keyboard again.
+- **Computers with ARM processors** were never built for. Images start only with UEFI.
+
+## What only the owner can check
+
+On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer erases the disk it is given, so back up first.
+
+1. Write an image to a real USB drive, start from it and choose **Try Doma**. The disk isn't touched.
+2. Graphics: both displays at their full size and rate, scaling, unplugging and plugging in, and OpenGL apps.
+3. Sleep and waking up, the lid, docking and the battery.
+4. Wi-Fi, Bluetooth, sound, brightness and removable drives.
+5. Install, restart without the drive, and use it for a day. In a VM, the boot menu took about 25 seconds to appear, and nobody knows why.
+6. Speed: frame times, input delay and power. A virtual screen can't show them.
+7. Test 1: work on the desktop while two agents run.
+8. Push to your own Git host, and get the changes on the other computer.
+
+## What the owner has to decide
+
+- When does sharing a window end by itself? A limit would also cut calls short.
+- Should displays switch off, and the session lock, when nobody is there? They never do now, and the docs don't mention it.
+- Are these words right: "Doma couldn't check whether this is an official release"? Such builds come first in a review and aren't blocked.
+- Icons for devices, kinds of files and some apps go beyond the approved design. Are they right?
+- [What these docs filled in](DECISIONS.md#filled-in-by-these-docs) still needs a look.
