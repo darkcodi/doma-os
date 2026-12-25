@@ -8,7 +8,7 @@ Install an app, arrange your displays or choose which folders survive a reboot. 
 
 **Rebuild from Git. Roll back a bad update. Share your entire setup with one link.**
 
-*Doma OS is being built, and there is nothing to install yet. [The design](design/README.md) opens in any browser, and the [roadmap](docs/ROADMAP.md) shows what gets built first.*
+*Doma OS is being built. It runs in virtual machines and hasn't been tried on a real computer yet, so there is no release to install. [Status](docs/STATUS.md) says what works today, and [the design](design/README.md) opens in any browser.*
 
 ## A desktop you can boot from a link
 
