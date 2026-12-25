@@ -301,7 +301,10 @@ impl Running {
             return Ok(running);
         }
         let running = Running::of(places, &places.profile, loaded);
-        running.write(places)?;
+        // On a full disk, the tray still has to say what it can.
+        if let Err(failure) = running.write(places) {
+            tracing::warn!("{failure}");
+        }
         Ok(running)
     }
 

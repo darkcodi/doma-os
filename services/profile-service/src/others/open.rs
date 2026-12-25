@@ -192,7 +192,8 @@ pub fn describe(here: Here, snapshot: &Snapshot) -> Result<Opened> {
     let origin = Origin::of(here.places, snapshot);
     let wallpaper = &snapshot.setup.appearance.wallpaper;
     Ok(Opened {
-        snapshot: snapshot.id.clone(),
+        // With the files that came along. The ID alone doesn't cover them.
+        snapshot: snapshot.reference(),
         name: theirs.name.clone(),
         source: origin.source,
         revision: origin.revision,

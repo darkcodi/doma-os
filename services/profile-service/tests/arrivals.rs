@@ -150,7 +150,11 @@ async fn both_sides_come_together_and_ask_where_they_differ() {
     let end = two.get(&mut listener, &[theirs]).await;
     assert_eq!(end.state, JobState::Done, "{end:?}");
     let version = two.computer.git(&["rev-parse", "HEAD"]);
-    assert_eq!(end.result, Some(json!({"version": version})));
+    let notes = ["thinkpad stopped keeping ~/Documents. This computer goes on keeping it."];
+    assert_eq!(
+        end.result,
+        Some(json!({"version": version, "notes": notes}))
+    );
     let setup = two.computer.setup().await;
     assert_eq!(setup.night_light.warmth, 2700);
     assert!(setup.software.apps.contains(&"krita".into()));
@@ -327,4 +331,178 @@ async fn getting_changes_waits_for_the_end_of_a_visit() {
     assert_eq!(error(profile.incoming().await).0, "Refused");
     let end = two.get(&mut listener, &[]).await;
     assert_eq!(end.code.as_deref(), Some("on-a-visit"));
+}
+
+const NOTES: &str = "[files]\n\"~/notes\" = { include = true }\n";
+
+/// Both computers have `~/notes` with two files, and the service runs.
+async fn with_notes(keep: &str) -> Two {
+    let text = format!("schema = 1\nname = \"Mine\"\nbuild = \"1.0\"\n{keep}\n{NOTES}");
+    let mut two = Two::with(&text).await;
+    two.computer.write("notes/a.txt", "first");
+    two.computer.write("notes/b.txt", "second");
+    two.computer.start().await;
+    in_time(two.computer.proxy().await.commit("Notes", &[]))
+        .await
+        .unwrap();
+    two.computer.git(&["push", "--quiet", "origin", "main"]);
+    git(&two.thinkpad, &["pull", "--quiet"]);
+    two
+}
+
+fn allow_writing(folder: &std::path::Path, allowed: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = if allowed { 0o755 } else { 0o555 };
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[tokio::test]
+async fn a_file_that_cant_be_written_yet_is_named_and_never_overwritten() {
+    let two = with_notes("").await;
+    std::fs::write(two.thinkpad.join("home/notes/a.txt"), "from the thinkpad").unwrap();
+    two.push("Notes");
+    let mut listener = two.computer.listen().await;
+    let notes = two.computer.home("notes");
+    allow_writing(&notes, false);
+    two.look(&mut listener).await;
+    let job = two.get(&mut listener, &[]).await;
+    assert_eq!(job.state, JobState::Done);
+    let told = job.result.unwrap()["notes"].clone();
+    let status = two.computer.status().await;
+    let notice = status.notice.unwrap();
+    assert_eq!(told, json!([notice]));
+    assert!(
+        notice.starts_with("~/notes/a.txt from your other computer isn't here yet."),
+        "{notice}"
+    );
+    assert!(notice.contains("isn't allowed to write"), "{notice}");
+    assert!(status.uncommitted.is_empty(), "{:?}", status.uncommitted);
+
+    // The owner goes on with the older file, and gets changes once more.
+    two.computer.write("notes/a.txt", "first, and more");
+    two.look(&mut listener).await;
+    assert_eq!(two.get(&mut listener, &[]).await.state, JobState::Done);
+    assert!(two.computer.status().await.notice.is_some());
+    let stored = |file: &str| {
+        two.computer
+            .git(&["show", &format!("HEAD:home/notes/{file}")])
+    };
+    let app = Change::AddApp {
+        app: "krita".into(),
+        computers: Computers::All,
+    };
+    two.computer.apply(&[app]).await.unwrap();
+    let profile = two.computer.proxy().await;
+    in_time(profile.commit("Everything", &[])).await.unwrap();
+    assert_eq!(stored("a.txt"), "from the thinkpad");
+
+    // As soon as it can be written, both are there.
+    allow_writing(&notes, true);
+    let status = two
+        .computer
+        .status_until(|status| status.notice.is_none())
+        .await;
+    assert_eq!(status.uncommitted.len(), 2, "{:?}", status.uncommitted);
+    let beside = "a (from your other computer).txt";
+    assert_eq!(two.computer.read("notes/a.txt"), "first, and more");
+    assert_eq!(
+        two.computer.read(&format!("notes/{beside}")),
+        "from the thinkpad"
+    );
+    in_time(profile.commit("Both", &[])).await.unwrap();
+    assert_eq!(stored("a.txt"), "first, and more");
+    assert_eq!(stored(beside), "from the thinkpad");
+}
+
+#[tokio::test]
+async fn files_that_a_crash_kept_from_arriving_come_with_the_next_start() {
+    let mut two = with_notes("").await;
+    for number in 0..40 {
+        let name = format!("home/notes/{number}.txt");
+        std::fs::write(two.thinkpad.join(name), format!("note {number}")).unwrap();
+    }
+    std::fs::write(two.thinkpad.join("home/notes/a.txt"), "from the thinkpad").unwrap();
+    two.push("Many notes");
+    let mut listener = two.computer.listen().await;
+    let notes = two.computer.home("notes");
+    allow_writing(&notes, false);
+    two.look(&mut listener).await;
+    assert_eq!(two.get(&mut listener, &[]).await.state, JobState::Done);
+    two.computer.stop().await;
+    allow_writing(&notes, true);
+    two.computer.start().await;
+    let status = two.computer.status().await;
+    assert_eq!((status.notice, status.uncommitted.len()), (None, 0));
+    assert_eq!(two.computer.read("notes/a.txt"), "from the thinkpad");
+    assert_eq!(two.computer.read("notes/39.txt"), "note 39");
+}
+
+#[tokio::test]
+async fn a_file_that_was_deleted_elsewhere_stays_out_until_the_owner_changes_it() {
+    let two = with_notes("").await;
+    std::fs::remove_file(two.thinkpad.join("home/notes/b.txt")).unwrap();
+    two.push("Without b");
+    let mut listener = two.computer.listen().await;
+    two.look(&mut listener).await;
+    assert_eq!(two.get(&mut listener, &[]).await.state, JobState::Done);
+    let status = two.computer.status().await;
+    assert!(status.uncommitted.is_empty(), "{:?}", status.uncommitted);
+    assert_eq!(status.notice, None, "its folder is still included");
+    assert_eq!(
+        two.computer.read("notes/b.txt"),
+        "second",
+        "nothing deletes it here"
+    );
+    two.computer.write("notes/c.txt", "third");
+    let profile = two.computer.proxy().await;
+    in_time(profile.commit("Third", &[])).await.unwrap();
+    let files = || two.computer.git(&["ls-files", "home"]);
+    assert_eq!(files(), "home/notes/a.txt\nhome/notes/c.txt");
+
+    two.computer
+        .write("notes/b.txt", "second, and still needed");
+    let status = two
+        .computer
+        .status_until(|s| !s.uncommitted.is_empty())
+        .await;
+    assert_eq!(status.uncommitted[0].files, ["home/notes/b.txt"]);
+    in_time(profile.commit("Again", &[])).await.unwrap();
+    assert_eq!(
+        files(),
+        "home/notes/a.txt\nhome/notes/b.txt\nhome/notes/c.txt"
+    );
+}
+
+#[tokio::test]
+async fn the_owner_hears_which_files_the_next_restart_takes() {
+    let two = with_notes("[keep]\nfolders = [\"~/Documents\"]\n").await;
+    std::fs::remove_dir_all(two.thinkpad.join("home")).unwrap();
+    let place = two.thinkpad.join("doma.toml");
+    let text = std::fs::read_to_string(&place).unwrap();
+    let text = text.replace(NOTES, "").replace("\"~/Documents\"", "");
+    std::fs::write(&place, text).unwrap();
+    two.push("Tidied up");
+    let mut listener = two.computer.listen().await;
+    two.look(&mut listener).await;
+    let job = two.get(&mut listener, &[]).await;
+    let result = job.result.unwrap();
+    let notes: Vec<String> = serde_json::from_value(result["notes"].clone()).unwrap();
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes[0].contains("the next restart clears them away"));
+    assert!(notes[1].contains("goes on keeping"));
+    let notice = two.computer.status().await.notice.unwrap();
+    assert_eq!(
+        notice,
+        "Another computer left ~/notes/a.txt and ~/notes/b.txt out of your repository. They are still here, but the \
+         next restart clears them away. To keep them, include them again or move them to a folder you keep."
+    );
+    // It goes once there is nothing to lose.
+    let keep = Change::Keep {
+        folder: "~/notes".into(),
+        computers: Computers::All,
+    };
+    two.computer.apply(&[keep]).await.unwrap();
+    assert_eq!(two.computer.status().await.notice, None);
+    let result = json!(result["version"]);
+    assert_eq!(result, json!(two.computer.git(&["rev-parse", "HEAD"])));
 }

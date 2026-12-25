@@ -1,15 +1,15 @@
 //! **Get changes**: what the owner's other computers pushed (docs/ARCHITECTURE.md, "Getting changes from your other
 //! computers").
 
-use crate::builds::{self, Running, build_now, not_active, switch};
+use crate::builds::{self, Running, build_present, not_active, switch};
 use crate::changes::{address, gather, look_now};
 use crate::error::{Failure, Result};
-use crate::included;
+use crate::included::{self, Seen, Waiting};
 use crate::jobs::{Handle, Order};
 use crate::others::place::{Content, Home, Placed};
 use crate::others::{self, Here, secrets};
 use crate::places::Places;
-use crate::service::{News, Now, Service};
+use crate::service::{News, Now, Service, Writer};
 use doma_bus::types::{Answer, Incoming};
 use doma_history::{FileChange, Outcome, Place, Repository};
 use doma_secrets::Replace;
@@ -43,23 +43,25 @@ pub async fn get_changes(service: &Arc<Service>, answers: &str) -> Result<String
         job.keeps_going(
             "Doma is putting the changes together, and that can't be stopped halfway.",
         )?;
-        let version = service.apart(move |service| get(service, &answers)).await?;
+        let result = service.apart(move |service| get(service, &answers)).await?;
         service.tell(News::Status);
         build_the_rest(&service).await;
-        Ok(json!({"version": version}))
+        Ok(result)
     }))
 }
 
-/// Returns the last version there is now.
-fn get(service: &Arc<Service>, answers: &[Answer]) -> Result<Option<String>> {
+/// Returns the job's result: `version`, the last one there is now, and `notes`, what the owner should know about it.
+fn get(service: &Arc<Service>, answers: &[Answer]) -> Result<Value> {
     let writer = service.write()?;
     let loaded = writer.loaded()?;
     gather(&writer, &loaded)?;
     let repository = service.repository()?;
-    let got = match repository.get_changes(answers, &*others::key_holder(service))? {
+    let (version, mut notes) = match repository
+        .get_changes(answers, &*others::key_holder(service))?
+    {
         Outcome::Nothing => {
             let last = repository.versions(1)?.into_iter().next();
-            return Ok(last.map(|version| version.id));
+            (last.map(|version| version.id), Vec::new())
         }
         Outcome::Questions(questions) => {
             let about: Vec<&str> = questions.iter().map(|question| &*question.about).collect();
@@ -71,38 +73,115 @@ fn get(service: &Arc<Service>, answers: &[Answer]) -> Result<Option<String>> {
                 ),
             ));
         }
-        Outcome::Got(got) => got,
+        Outcome::Got(got) => (Some(got.version), got.notes),
     };
-    for note in &got.notes {
-        tracing::info!("{note}");
-    }
+    // Before anything that can fail. A newer Doma may have made these versions.
+    let (seen, _) = bring_in(&writer)?;
     writer.reload();
     let after = service.loaded()?;
     let computers = after.profile.computers();
-    let here = Here {
+    included::open_secrets(Here {
         places: &service.places,
         profile: Some(&after.profile),
         setup: &after.setup,
         computer: &after.computer,
         computers: &computers,
         ssh_key: None,
+    });
+    notes.extend(not_here_yet(&seen));
+    for note in &notes {
+        tracing::info!("{note}");
+    }
+    Ok(json!({"version": version, "notes": notes}))
+}
+
+/// Says which files from other computers can't be written here, if there are any.
+pub fn not_here_yet(seen: &Seen) -> Option<String> {
+    let (path, first) = seen.waiting.first_key_value()?;
+    let which = match seen.waiting.len() {
+        1 => format!("{path} from your other computer isn't here yet."),
+        more => format!("{more} files from your other computers aren't here yet, such as {path}."),
     };
-    let mut arrived = Vec::new();
-    for file in &got.files {
-        match receive(here, &repository, file) {
-            Ok(true) if !file.encrypted => arrived.push(file.path.clone()),
-            Ok(_) => {}
+    let says = |words: &[&str]| words.iter().any(|words| first.why.contains(words));
+    let why = if says(&["Permission denied", "Read-only file system"]) {
+        "Doma isn't allowed to write there."
+    } else if says(&["No space left", "Disk quota exceeded"]) {
+        "The disk is full."
+    } else {
+        &first.why
+    };
+    Some(format!(
+        "{which} {why} Doma tries again whenever it looks at your changes."
+    ))
+}
+
+/// Writes the files into the home folder that **Get changes** has brought and that aren't there yet: right afterwards,
+/// when the service starts, and before every look at the home folder. So it goes on after a crash, and as soon as there is
+/// room again on a full disk. Returns what is known about files now, and whether anything is different.
+///
+/// What can't be written waits in [`Seen::waiting`].
+pub fn bring_in(writer: &Writer) -> Result<(Seen, bool)> {
+    let service = writer.service;
+    let places = &service.places;
+    if !places.profile.join(".git").exists() || service.visiting()?.is_some() {
+        return Ok((Seen::read(places), false));
+    }
+    let repository = service.repository()?;
+    // Those whose older file is still in their place. `Repository::arrived` isn't needed for them: the repository sees
+    // for itself that there is another file now.
+    let arriving = repository.arriving()?;
+    let mut seen = Seen::read(places);
+    if arriving.is_empty() && seen.waiting.is_empty() {
+        return Ok((seen, false));
+    }
+    let before = seen.clone();
+    // The owner has changed the older file since the last try. Nobody has asked them which one they want, so theirs
+    // stays, and the other one goes beside it.
+    let late = std::mem::take(&mut seen.waiting).into_values();
+    let late = late
+        .map(|waiting| waiting.change)
+        .filter(|late| !arriving.iter().any(|file| file.path == late.path))
+        .map(|late| FileChange {
+            place: match late.place {
+                Place::Put => Place::Beside(late.path.clone()),
+                place => place,
+            },
+            ..late
+        });
+    let mut wrote = false;
+    for change in late.chain(arriving.iter().cloned()) {
+        match receive(places, &repository, &change) {
+            Ok(at_its_place) => {
+                wrote = true;
+                if at_its_place && !change.encrypted {
+                    seen.is_here(&change.path);
+                }
+            }
             // The version is here, and so is every other file. This one is still in the repository.
-            Err(failure) => tracing::warn!("{} isn't here yet: {failure}", file.path),
+            Err(failure) => {
+                let waiting = Waiting {
+                    why: failure.text,
+                    change,
+                };
+                if before.waiting.get(&waiting.change.path) != Some(&waiting) {
+                    tracing::warn!("{} isn't here yet: {}", waiting.change.path, waiting.why);
+                }
+                seen.waiting.insert(waiting.change.path.clone(), waiting);
+            }
         }
     }
-    included::are_here(&service.places, arrived)?;
-    included::open_secrets(here);
-    Ok(Some(got.version))
+    if seen != before
+        && let Err(failure) = seen.write(places)
+    {
+        // On a full disk, too. The repository has a note of its own.
+        tracing::warn!("{failure}");
+    }
+    let news = wrote || seen.waiting != before.waiting;
+    Ok((seen, news))
 }
 
 /// Puts one file from another computer into the home folder. Returns whether it is at its own place now.
-fn receive(here: Here, repository: &Repository, file: &FileChange) -> Result<bool> {
+fn receive(places: &Places, repository: &Repository, file: &FileChange) -> Result<bool> {
     let replace = matches!(file.place, Place::Put);
     let to = match &file.place {
         Place::Put => file.path.as_str(),
@@ -110,8 +189,8 @@ fn receive(here: Here, repository: &Repository, file: &FileChange) -> Result<boo
         Place::Leave | Place::LeftOut => return Ok(false),
     };
     if replace && file.encrypted {
-        secrets::open(here)?
-            .open_file(&here.places.home, to, Replace::Always)
+        secrets::open_at(places)?
+            .open_file(&places.home, to, Replace::Always)
             .map_err(secrets::failure)?;
         return Ok(true);
     }
@@ -120,13 +199,13 @@ fn receive(here: Here, repository: &Repository, file: &FileChange) -> Result<boo
         .read(&file.version, &file.stored)?
         .ok_or_else(gone)?;
     let bytes = match file.encrypted {
-        true => secrets::open(here)?
+        true => secrets::open_at(places)?
             .decrypt(&file.stored, &bytes)
             .map_err(secrets::failure)?,
         false => Zeroizing::new(bytes),
     };
     // Whether it is a link or a program is known from the copy next to the profile.
-    let copy = here.places.profile.join(&file.stored);
+    let copy = places.profile.join(&file.stored);
     let about = std::fs::symlink_metadata(&copy).ok();
     let is_link = about.as_ref().is_some_and(|about| about.is_symlink())
         || file.stored.contains("secrets/links/");
@@ -146,10 +225,11 @@ fn receive(here: Here, repository: &Repository, file: &FileChange) -> Result<boo
         }
     };
     if replace {
-        put(here.places, to, content)
-    } else {
-        Home::open(&here.places.home)?.put(to, content, "from your other computer")?;
-        Ok(false)
+        return put(places, to, content);
+    }
+    match Home::open(&places.home)?.put(to, content, "from your other computer")? {
+        Placed::InTheWay => Err(in_the_way(to)),
+        placed => Ok(to == file.path && matches!(placed, Placed::There | Placed::Same)),
     }
 }
 
@@ -165,7 +245,8 @@ fn put(places: &Places, path: &str, content: Content) -> Result<bool> {
     }
     // First under another name in the same folder, so that there is the old one or the new one, and never a part.
     let (folder, name) = path.rsplit_once('/').unwrap_or(("~", path));
-    let draft = format!("{folder}/.doma-{}-{name}", std::process::id());
+    // It has the same name every time, so that nothing stays behind for good if this is interrupted.
+    let draft = format!("{folder}/.doma-arriving-{name}");
     let _ = std::fs::remove_file(places.at_home(&draft));
     match home.put(&draft, content, "new")? {
         Placed::InTheWay => Err(in_the_way(path)),
@@ -291,22 +372,20 @@ async fn without_a_click(service: &Arc<Service>, job: &Handle) -> Result<Value> 
     if service.apart(|service| service.visiting()).await?.is_some() {
         return Ok(Value::Null);
     }
-    let version = match service.apart(|service| get(service, &[])).await {
-        Ok(version) => version,
+    let result = match service.apart(|service| get(service, &[])).await {
+        Ok(result) => result,
         // They wait in the tray.
         Err(failure) if failure.code == "needs-answer" => return Ok(Value::Null),
         Err(failure) => return Err(failure),
     };
     service.tell(News::Status);
-    let result = json!({"version": version});
     let needed = service
         .apart(|service| Ok(!not_active(&service.places, &*service.loaded()?)?.is_empty()))
         .await?;
     if !needed || service.helper(doma_bus::ACTIVATION).await?.is_none() {
         return Ok(result);
     }
-    let (wanted, prepared) = build_now(service, job, None).await?;
-    service.tell(News::Status);
+    let (wanted, prepared) = build_present(service, job).await?;
     if prepared.needs_restart {
         return Ok(result);
     }

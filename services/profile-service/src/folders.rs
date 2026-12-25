@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What this module remembers in `folders.json`, for after a restart of the service or the computer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -139,18 +140,16 @@ pub async fn keep(service: &Arc<Service>, path: &str) -> Result<String> {
             .jobs
             .done("keep", &format!("{path} is kept"), result));
     }
+    let ring = Arc::clone(service);
     let order = Order::new("keep", format!("Keeping {path}"))
         .about(path.clone())
-        .keeps_going("Doma is moving the files of this folder, and stops only once they are safe.");
+        .keeps_going("Doma is moving the files of this folder, and stops only once they are safe.")
+        // The helper hears of nothing else while a folder is moved. It may also have to forget this one again.
+        .then(move || ring.folders_changed.notify_one());
     let service = Arc::clone(service);
     let jobs = Arc::clone(&service.jobs);
     Ok(jobs.start(order, move |job| async move {
-        let done = move_and_keep(&service, &path, &job).await;
-        if done.is_err() {
-            // The helper may have to forget the folder again.
-            service.folders_changed.notify_one();
-        }
-        done.map(|()| result)
+        move_and_keep(&service, &path, &job).await.map(|()| result)
     }))
 }
 
@@ -290,8 +289,9 @@ pub async fn follow(service: Arc<Service>) {
     if let Err(failure) = go_on(&service).await {
         tracing::warn!("An interrupted move can't be finished: {failure}");
     }
+    let missed = Arc::new(AtomicBool::new(false));
     loop {
-        if let Err(failure) = tell_helper(&service).await {
+        if let Err(failure) = tell_helper(&service, &missed).await {
             tracing::warn!("The folder helper doesn't take the list: {failure}");
         }
         service.folders_changed.notified().await;
@@ -325,20 +325,28 @@ async fn go_on(service: &Arc<Service>) -> Result<()> {
         .await
 }
 
-/// Gives the folder helper the list in the profile, if its own is another one.
-async fn tell_helper(service: &Arc<Service>) -> Result<()> {
+/// Gives the folder helper the list in the profile, if its own is another one. If that has to wait because folders are
+/// being moved, it says so in `missed`.
+async fn tell_helper(service: &Arc<Service>, missed: &Arc<AtomicBool>) -> Result<()> {
     // A broken profile says nothing about folders, so nothing is stopped because of it.
     let Now::Good(loaded) = service.now() else {
         return Ok(());
     };
-    // A folder that is being moved is on the helper's list, and has no rule yet. When it is done, this runs again.
-    if service.jobs.is_running("keep") {
-        return Ok(());
-    }
     let Some(bus) = service.helper(doma_bus::FOLDERS).await? else {
         return Ok(());
     };
     let helper = FoldersProxy::new(&bus).await?;
+    // These don't have to wait for a folder that is being moved, which can take until somebody closes a program.
+    let carried = carried(&loaded.setup);
+    helper
+        .set_carried(&carried.iter().map(String::as_str).collect::<Vec<_>>())
+        .await?;
+    helper.tidy(loaded.setup.storage.cleared_days).await?;
+    // That folder is on the helper's list, and has no rule yet. When it is done, this runs again.
+    if service.jobs.is_running("keep") {
+        missed.store(true, Ordering::SeqCst);
+        return Ok(());
+    }
     let wanted: BTreeSet<String> = loaded.setup.keep.folders.iter().cloned().collect();
     let there: BTreeSet<String> = helper.list().await?.into_iter().collect();
     let stopped: Vec<String> = there.difference(&wanted).cloned().collect();
@@ -352,32 +360,27 @@ async fn tell_helper(service: &Arc<Service>) -> Result<()> {
             })
         })
         .await?;
-    let Now::Good(loaded) = service.now() else {
-        return Ok(());
-    };
-    let carried = carried(&loaded.setup);
-    helper
-        .set_carried(&carried.iter().map(String::as_str).collect::<Vec<_>>())
-        .await?;
-    helper.tidy(loaded.setup.storage.cleared_days).await?;
     if wanted == there {
         return Ok(());
     }
     // New folders have to be moved, which takes as long as with a click.
+    missed.store(false, Ordering::SeqCst);
+    let (ring, missed) = (Arc::clone(service), Arc::clone(missed));
     let order = Order::new("keep", "Keeping the folders of your profile")
         .about("the list")
         .keeps_going(
             "Doma is moving the files of these folders, and stops only once they are safe.",
-        );
-    let (service, jobs) = (Arc::clone(service), Arc::clone(&service.jobs));
-    jobs.start(order, move |job| async move {
+        )
+        // Without a change in the meantime, the same list would only fail or be right again.
+        .then(move || {
+            if missed.load(Ordering::SeqCst) {
+                ring.folders_changed.notify_one();
+            }
+        });
+    service.jobs.start(order, move |job| async move {
         let helper = FoldersProxy::new(&bus).await?;
         let list: Vec<&str> = wanted.iter().map(String::as_str).collect();
         let done = with_progress(&helper, &job, async { helper.set_list(&list).await }).await;
-        if done.is_ok() {
-            // Whatever has changed in the meantime.
-            service.folders_changed.notify_one();
-        }
         done.map(|()| Value::Null)
     });
     Ok(())

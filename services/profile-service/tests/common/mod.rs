@@ -98,8 +98,11 @@ impl Computer {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_doma-profile-service"));
+        // With the signal ignored, a write beyond the limit of [`Computer::disk_is_full`] fails like one to a full disk.
+        let mut command = Command::new("sh");
         command
+            .args(["-c", "trap '' XFSZ; exec \"$0\" \"$@\""])
+            .arg(env!("CARGO_BIN_EXE_doma-profile-service"))
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
             .env("HOME", self.home(""))
@@ -128,6 +131,38 @@ impl Computer {
 
     pub fn pid(&self) -> u32 {
         self.service.as_ref().unwrap().id()
+    }
+
+    /// From now on, the service and the programs that it starts can't write a byte to any file, or they can again.
+    pub fn disk_is_full(&self, full: bool) {
+        use rustix::process::{Pid, Resource, Rlimit, prlimit};
+        let limit = Rlimit {
+            current: full.then_some(0),
+            maximum: None,
+        };
+        let pid = Pid::from_raw(self.pid().try_into().unwrap());
+        prlimit(pid, Resource::Fsize, limit).unwrap();
+    }
+
+    /// Gives the profile a recovery key, which lets this computer in as well.
+    pub async fn set_up_secrets(&self) {
+        use std::io::Write;
+        let (_prompt, _bus) = Prompt::on(self, "yes").await;
+        let words = doma_secrets::RecoveryKey::generate();
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(words.words().as_bytes()).unwrap();
+        drop(writer);
+        let reader = std::os::fd::OwnedFd::from(reader);
+        let name = doma_bus::PROFILE;
+        let words = zbus::Fd::from(reader);
+        let done = self.connection.call_method(
+            Some(name.bus),
+            name.path,
+            Some(name.interface),
+            "SetRecoveryKey",
+            &words,
+        );
+        in_time(done).await.unwrap();
     }
 
     /// Another program of the same user.
@@ -455,6 +490,8 @@ pub struct Activation {
     pub tidied: Arc<Mutex<Vec<u32>>>,
     pub changed: Arc<Notify>,
     pub needs_restart: Arc<Mutex<bool>>,
+    /// The stored passwords that came along with each build that had any.
+    pub passwords: Arc<Mutex<Vec<serde_json::Value>>>,
     prepared: Arc<Mutex<Vec<types::Prepared>>>,
     generations: Arc<Mutex<Vec<types::Generation>>>,
 }
@@ -511,6 +548,22 @@ impl Activation {
         let text = serde_json::to_string(&prepared).unwrap();
         self.prepared.lock().unwrap().push(prepared);
         Ok(text)
+    }
+
+    async fn prepare_with_passwords(
+        &self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        snapshot: zbus::OwnedFd,
+        hardware: zbus::OwnedFd,
+        passwords: zbus::OwnedFd,
+    ) -> Result<String, doma_bus::Error> {
+        use std::os::fd::AsRawFd;
+        let text = fs::read(format!("/proc/self/fd/{}", passwords.as_raw_fd())).unwrap();
+        let passwords = doma_activation_helper::flake::Passwords::from_json(&text).unwrap();
+        assert!(!passwords.is_empty());
+        let list: serde_json::Value = serde_json::from_slice(&text).unwrap();
+        self.passwords.lock().unwrap().push(list);
+        self.prepare(emitter, snapshot, hardware).await
     }
 
     async fn switch(&self, prepared: String, when: String) -> Result<(), doma_bus::Error> {
@@ -608,6 +661,11 @@ impl Prompt {
         self.asked.lock().unwrap().push(ask);
         (*self.answer.lock().unwrap()).to_owned()
     }
+}
+
+/// The part of a snapshot's name that says which desktop it is. The rest is about the files that came along.
+pub fn id(snapshot: &str) -> &str {
+    snapshot.split('+').next().unwrap()
 }
 
 /// The name of an error on the bus without its beginning, and its text.

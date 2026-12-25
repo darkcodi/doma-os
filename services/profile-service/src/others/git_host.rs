@@ -363,9 +363,10 @@ fn reason(said: &str) -> &str {
         "Please make sure you have the correct access rights",
         "and the repository exists.",
     ];
-    let mut lines = said.lines().map(str::trim).filter(|line| {
-        !line.is_empty() && !advice.iter().any(|advice| line.contains(advice))
-    });
+    let mut lines = said
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !advice.iter().any(|advice| line.contains(advice)));
     lines.next_back().unwrap_or("it didn't say why")
 }
 

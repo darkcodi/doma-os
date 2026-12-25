@@ -5,7 +5,7 @@ use doma_profile_service::bus::{Interface, speak};
 use doma_profile_service::error::{Failure, Result};
 use doma_profile_service::places::Places;
 use doma_profile_service::service::Service;
-use doma_profile_service::{arrivals, folders, included, upkeep, watch};
+use doma_profile_service::{arrivals, builds, folders, included, upkeep, watch};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -68,7 +68,13 @@ fn serve(line: Line) -> Result<()> {
     runtime.block_on(async {
         let (service, mut news) = Service::new(places);
         // Whoever asks first gets a real answer.
-        service.apart(|service| service.reload()).await?;
+        let first = |service: &Arc<Service>| {
+            let writer = service.write()?;
+            included::sweep(&writer);
+            writer.reload();
+            Ok(())
+        };
+        service.apart(first).await?;
         // Nobody knew anything before, so nothing has changed.
         while news.try_recv().is_ok() {}
         let interface = Interface {
@@ -92,6 +98,7 @@ fn serve(line: Line) -> Result<()> {
         });
         tokio::spawn(arrivals::follow(Arc::clone(&service)));
         tokio::spawn(upkeep::follow(Arc::clone(&service)));
+        tokio::spawn(builds::follow(Arc::clone(&service)));
         let watching = tokio::spawn(watch::follow(Arc::clone(&service)));
         tokio::spawn(async move {
             if let Ok(Err(failure)) = watching.await {

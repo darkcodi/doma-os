@@ -5,7 +5,7 @@ use crate::changes::Keeper;
 use crate::error::{Failure, Result};
 use crate::jobs::Jobs;
 use crate::layers::{self, Layered};
-use crate::others::Others;
+use crate::others::{self, Others};
 use crate::places::Places;
 use doma_bus::types::{Job, Version};
 use doma_history::Repository;
@@ -98,6 +98,8 @@ pub struct Service {
     pub(crate) settings_changed: Notify,
     /// Rings when the folder helper may have another list than the profile.
     pub(crate) folders_changed: Notify,
+    /// Rings when the profile may lead to another system than before.
+    pub(crate) system_matters: Notify,
 }
 
 /// Something that takes a moment to find out, and is remembered then.
@@ -229,6 +231,7 @@ impl Service {
             files_changed: Notify::new(),
             settings_changed: Notify::new(),
             folders_changed: Notify::new(),
+            system_matters: Notify::new(),
         };
         (Arc::new(service), news)
     }
@@ -297,11 +300,16 @@ impl Service {
             }
             false => None,
         };
-        Ok(Writer {
+        let writer = Writer {
             service: self,
             _turn: turn,
             _lock: lock,
-        })
+        };
+        // Whoever holds the writer removes its note before it lets go. So this is about a program that was killed.
+        if others::use_here::take_back_interrupted(&self.places)? {
+            writer.reload();
+        }
+        Ok(writer)
     }
 
     /// Reads the profile again after somebody may have changed it, and tells what is different. Returns whether
@@ -375,6 +383,7 @@ impl Service {
     pub fn tell(&self, news: News) {
         if matches!(news, News::Status) {
             self.keeper.is_stale();
+            self.system_matters.notify_one();
         }
         self.tell.send(news);
     }

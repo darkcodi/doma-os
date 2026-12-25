@@ -188,6 +188,7 @@ pub struct Order {
     about: String,
     text: String,
     keeps_going: Option<&'static str>,
+    then: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl Order {
@@ -198,6 +199,7 @@ impl Order {
             about: String::new(),
             text: text.into(),
             keeps_going: None,
+            then: None,
         }
     }
 
@@ -210,6 +212,12 @@ impl Order {
     /// Cancelling is refused with this sentence.
     pub fn keeps_going(mut self, why: &'static str) -> Order {
         self.keeps_going = Some(why);
+        self
+    }
+
+    /// Does this once the job has ended, however it did. By then, it isn't running for anybody any more.
+    pub fn then(mut self, what: impl FnOnce() + Send + 'static) -> Order {
+        self.then = Some(Box::new(what));
         self
     }
 }
@@ -270,7 +278,7 @@ impl Jobs {
             jobs: Arc::clone(self),
         };
         let work = tokio::spawn(work(handle));
-        let (jobs, its_id) = (Arc::clone(self), id.clone());
+        let (jobs, its_id, then) = (Arc::clone(self), id.clone(), order.then);
         tokio::spawn(async move {
             let result = work.await.unwrap_or_else(|error| {
                 tracing::error!("A job broke: {error}");
@@ -279,6 +287,9 @@ impl Jobs {
                 ))
             });
             jobs.end(&its_id, result);
+            if let Some(then) = then {
+                then();
+            }
         });
         id
     }

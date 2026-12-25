@@ -1,12 +1,16 @@
 //! What isn't committed, pushed or active yet: the four questions of the tray, commits and pushes.
 
+use crate::arrivals;
 use crate::builds;
 use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
 use crate::others;
 use crate::places::{Places, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
-use crate::{included, others::git_host};
+use crate::{
+    included::{self, Found},
+    others::git_host,
+};
 use doma_bus::types::Status;
 use doma_history::{Cancel, Pushed};
 use serde::{Deserialize, Serialize};
@@ -102,12 +106,60 @@ async fn look(service: &Arc<Service>) -> Result<Status> {
     status
 }
 
-/// Brings everything in the repository folder up to date that comes from the home folder. Returns the entries whose
-/// file is gone.
-pub fn gather(writer: &Writer, loaded: &Loaded) -> Result<Vec<String>> {
-    let gone = included::collect(writer, loaded)?;
-    others::encrypt_files(writer, loaded)?;
-    Ok(gone)
+/// Brings everything in the repository folder up to date that comes from the home folder, and the other way round what
+/// has arrived and isn't there yet. Returns what the owner should know about these files.
+pub fn gather(writer: &Writer, loaded: &Loaded) -> Result<Found> {
+    let places = &writer.service.places;
+    let (mut seen, _) = arrivals::bring_in(writer)?;
+    let before = seen.clone();
+    let mut look = || -> Result<Found> {
+        let gone = included::collect(writer, loaded, &mut seen)?;
+        let not_encrypted = others::encrypt_files(writer, loaded, &mut seen)?;
+        Ok(Found {
+            gone,
+            not_encrypted,
+            cleared_soon: seen.cleared_soon(places, &loaded.setup),
+            waiting: arrivals::not_here_yet(&seen),
+        })
+    };
+    let found = look();
+    // Even if something failed: the rest was done.
+    if seen != before {
+        seen.write(places)?;
+    }
+    found
+}
+
+impl Found {
+    /// In sentences, the most important first.
+    fn notices(&self) -> Vec<String> {
+        let mut notices = Vec::from_iter(self.waiting.clone());
+        if let [first, more @ ..] = self.cleared_soon.as_slice() {
+            let (which, they, are) = match more.len() {
+                0 => (first.clone(), "It", "is"),
+                1 => (format!("{first} and {}", more[0]), "They", "are"),
+                more => (format!("{first} and {more} more files"), "They", "are"),
+            };
+            let them = if more.is_empty() { "it" } else { "them" };
+            notices.push(format!(
+                "Another computer left {which} out of your repository. {they} {are} still here, but the next restart \
+                 clears {them} away. To keep {them}, include {them} again or move {them} to a folder you keep."
+            ));
+        }
+        if let Some((path, why)) = self.not_encrypted.first() {
+            notices.push(not_encrypted(path, why));
+        }
+        let gone = self.gone.iter();
+        notices.extend(gone.map(|path| format!("{path} is in the profile, but the file is gone.")));
+        notices
+    }
+}
+
+fn not_encrypted(path: &str, why: &Failure) -> String {
+    match why.text.contains(path) {
+        true => why.text.clone(),
+        false => format!("{path} can't go into your repository yet. {}", why.text),
+    }
 }
 
 fn compute(service: &Arc<Service>) -> Result<Status> {
@@ -157,10 +209,7 @@ fn compute(service: &Arc<Service>) -> Result<Status> {
             let writer = service.write()?;
             if let Now::Good(loaded) = &now {
                 match gather(&writer, loaded) {
-                    Ok(gone) => notices
-                        .extend(gone.iter().map(|path| {
-                            format!("{path} is in the profile, but the file is gone.")
-                        })),
+                    Ok(found) => notices.extend(found.notices()),
                     Err(failure) => notices.push(failure.text),
                 }
             }
@@ -202,8 +251,33 @@ pub fn diff(service: &Service, changes: &[String]) -> Result<String> {
 pub fn commit(service: &Service, message: &str, changes: &[String]) -> Result<String> {
     let writer = service.write()?;
     let loaded = writer.loaded()?;
-    gather(&writer, &loaded)?;
-    let version = service.repository()?.commit(message, changes)?;
+    let found = gather(&writer, &loaded)?;
+    let repository = service.repository()?;
+    if !found.not_encrypted.is_empty() {
+        // An entry whose file isn't there yet would look on every other computer as if the owner had stored it.
+        for change in repository.uncommitted()? {
+            let picked = changes.is_empty() || changes.contains(&change.id);
+            let Some(entry) = change
+                .difference
+                .key
+                .strip_prefix("files.")
+                .filter(|_| picked)
+            else {
+                continue;
+            };
+            let of_this = |path: &str| {
+                path.strip_prefix(entry)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            };
+            if let Some((path, why)) = found.not_encrypted.iter().find(|(path, _)| of_this(path)) {
+                return Err(Failure {
+                    text: not_encrypted(path, why),
+                    ..why.clone()
+                });
+            }
+        }
+    }
+    let version = repository.commit(message, changes)?;
     service.tell(News::Status);
     Ok(version)
 }

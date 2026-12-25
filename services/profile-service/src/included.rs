@@ -4,15 +4,17 @@
 //! received, and everything that compares or commits brings these copies up to date first. Encrypted files are the
 //! business of [`crate::others`].
 
+use crate::arrivals;
 use crate::error::{Failure, Result};
 use crate::others::place::{Content, Home, Placed, copy, open, same_bytes};
 use crate::others::{Here, secrets};
 use crate::places::{Places, boot, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
-use doma_profile::{FileEntry, FileRule, FolderState, file_rule, folder_state};
+use doma_history::FileChange;
+use doma_profile::{FileEntry, FileRule, FolderState, Setup, file_rule, folder_state};
 use rustix::fs::{Timespec, Timestamps, futimens};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, Metadata};
 use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -25,26 +27,103 @@ const TRIES: usize = 3;
 /// Longer than any file system waits before the time moves on, in nanoseconds.
 const TICK: i128 = 50_000_000;
 
-/// `files.json`: every included file that has been here, by the start of the computer in which it was last seen.
-///
-/// On a new computer all included files are missing at first. Without this, that would look as if somebody had deleted
-/// them.
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(transparent)]
-struct Seen(BTreeMap<String, String>);
+/// `files.json`: what this computer remembers about files in the repository. Only whoever holds the writer changes it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Seen {
+    /// Every included file that has been here, by the start of the computer in which it was last seen.
+    ///
+    /// On a new computer all included files are missing at first. Without this, that would look as if somebody had
+    /// deleted them.
+    here: BTreeMap<String, String>,
+    /// What each file looked like when it was last copied into the repository. If it still does and the copy is gone,
+    /// another computer has left it out. It then goes back only once the owner changes it.
+    copied: BTreeMap<String, Stamp>,
+    /// The same for encrypted files.
+    encrypted: BTreeMap<String, Stamp>,
+    /// Files from other computers that can't be written here yet. What is in their place stays out of the repository,
+    /// or it would replace the work of the other computer there.
+    pub waiting: BTreeMap<String, Waiting>,
+}
+
+/// A file that has arrived in the repository and not in the home folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Waiting {
+    pub change: FileChange,
+    /// A sentence for the owner.
+    pub why: String,
+}
+
+/// Tells whether somebody has written to a file: its size, and when it last changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stamp(u64, i64, i64);
+
+impl Stamp {
+    /// `None` if there is no file or link.
+    pub fn of(path: &Path) -> Option<Stamp> {
+        let about = std::fs::symlink_metadata(path).ok()?;
+        let fits = about.is_file() || about.is_symlink();
+        fits.then(|| Stamp(about.len(), about.mtime(), about.mtime_nsec()))
+    }
+}
+
+/// What a look at the included files found that the owner should know.
+#[derive(Debug, Default)]
+pub struct Found {
+    /// Entries whose file is gone.
+    pub gone: Vec<String>,
+    /// Files that another computer left out of the repository. Nothing here keeps them, so the next start of the
+    /// computer clears them away.
+    pub cleared_soon: Vec<String>,
+    /// Encrypted files that can't go into the repository, and why.
+    pub not_encrypted: Vec<(String, Failure)>,
+    /// What the owner should know about files that can't be written here yet.
+    pub waiting: Option<String>,
+}
 
 impl Seen {
     fn path(places: &Places) -> PathBuf {
         places.state.join("files.json")
     }
 
-    fn read(places: &Places) -> Seen {
+    pub fn read(places: &Places) -> Seen {
         let text = std::fs::read(Seen::path(places)).unwrap_or_default();
         serde_json::from_slice(&text).unwrap_or_default()
     }
 
-    fn write(&self, places: &Places) -> Result<()> {
+    pub fn write(&self, places: &Places) -> Result<()> {
         write_whole(&Seen::path(places), &serde_json::to_vec(self)?)
+    }
+
+    /// This file is in the home folder now.
+    pub fn is_here(&mut self, path: &str) {
+        self.here.insert(path.to_owned(), boot());
+    }
+
+    /// Whether this encrypted file was in the repository as it is now. `None` if it isn't there.
+    pub fn was_encrypted(&self, path: &str, now: Option<Stamp>) -> bool {
+        now.is_some() && self.encrypted.get(path) == now.as_ref()
+    }
+
+    /// The encrypted copy of this file is the one of `now`, or there is none any more.
+    pub fn note_encrypted(&mut self, path: &str, now: Option<Stamp>) {
+        match now {
+            Some(now) => self.encrypted.insert(path.to_owned(), now),
+            None => self.encrypted.remove(path),
+        };
+    }
+
+    /// Files that were in the repository, still are in the home folder, and that no entry here covers any more. If the
+    /// owner had taken them out on this computer, nobody would remember them.
+    pub fn cleared_soon(&self, places: &Places, setup: &Setup) -> Vec<String> {
+        let paths: BTreeSet<&String> = self.copied.keys().chain(self.encrypted.keys()).collect();
+        let lost = paths.into_iter().filter(|path| {
+            !file_rule(&setup.files, path).is_some_and(|(_, rule)| rule.include)
+                && folder_state(&setup.keep.folders, path) == FolderState::Temporary
+                && std::fs::symlink_metadata(places.at_home(path)).is_ok()
+        });
+        lost.cloned().collect()
     }
 }
 
@@ -154,7 +233,7 @@ impl<'a> Included<'a> {
                 false => Fate::Goes,
             };
         }
-        let Some(last) = seen.0.get(path) else {
+        let Some(last) = seen.here.get(path) else {
             return Fate::IsMissing;
         };
         let kept = folder_state(&self.loaded.setup.keep.folders, path) != FolderState::Temporary;
@@ -170,11 +249,22 @@ impl<'a> Included<'a> {
         }
     }
 
+    /// Whether another computer has left this file out of the repository, and nobody has written to it here since. A
+    /// folder's entry still covers it, but doesn't bring it back. An entry of its own does.
+    fn was_left_out(&self, path: &str, now: Option<Stamp>, seen: &Seen) -> bool {
+        let below = path.trim_start_matches("~/");
+        let has_copy = |layer: &Layer| std::fs::symlink_metadata(layer.folder.join(below)).is_ok();
+        now.is_some()
+            && seen.copied.get(path) == now.as_ref()
+            && !self.layers.iter().any(has_copy)
+            && self.entry(path).is_some_and(|entry| entry.path != path)
+    }
+
     /// Entries whose file or folder was here and is gone.
     fn gone(&self, seen: &Seen) -> Vec<String> {
         let was_here = |entry: &FileEntry| {
             let inside = format!("{}/", entry.path);
-            seen.0
+            seen.here
                 .keys()
                 .any(|path| *path == entry.path || path.starts_with(&inside))
         };
@@ -225,41 +315,53 @@ fn walk(place: &Path, places: &Places) -> impl Iterator<Item = DirEntry> + use<>
 }
 
 /// Brings the copies in the repository up to date. Returns the entries whose file is gone.
-pub fn collect(writer: &Writer, loaded: &Loaded) -> Result<Vec<String>> {
+pub fn collect(writer: &Writer, loaded: &Loaded, seen: &mut Seen) -> Result<Vec<String>> {
     let places = &writer.service.places;
     let included = Included::of(places, loaded)?;
     let any_copies = included.layers.iter().any(|layer| layer.folder.is_dir());
-    if included.entries.is_empty() && !any_copies {
+    if included.entries.is_empty() && !any_copies && seen.copied.is_empty() {
         return Ok(Vec::new());
     }
-    let mut seen = Seen::read(places);
-    let before = seen.0.clone();
     let now = boot();
+    let mut there = BTreeSet::new();
     for layer in &included.layers {
         for (path, found) in included.files(layer) {
-            let below = path.trim_start_matches("~/");
-            match update(found.path(), &layer.folder, Path::new(below)) {
-                Ok(()) => {
-                    seen.0.insert(path, now.clone());
+            let stamp = Stamp::of(found.path());
+            let stays_out =
+                seen.waiting.contains_key(&path) || included.was_left_out(&path, stamp, seen);
+            if !stays_out {
+                let below = path.trim_start_matches("~/");
+                match update(found.path(), &layer.folder, Path::new(below)) {
+                    Ok(()) => {
+                        seen.here.insert(path.clone(), now.clone());
+                        seen.copied.extend(stamp.map(|stamp| (path.clone(), stamp)));
+                    }
+                    Err(error) => tracing::warn!("{path} can't go into the repository: {error}"),
                 }
-                Err(error) => tracing::warn!("{path} can't go into the repository: {error}"),
             }
+            there.insert(path);
         }
         for copy in walk(&layer.folder, places) {
             let Some(path) = name_of(&layer.folder, copy.path()) else {
                 continue;
             };
-            if included.fate(layer, &path, &seen, &now) == Fate::Goes {
+            if included.fate(layer, &path, seen, &now) == Fate::Goes {
                 remove(&layer.folder, copy.path()).map_err(Failure::io(copy.path()))?;
-                seen.0.remove(&path);
+                seen.here.remove(&path);
+                seen.copied.remove(&path);
             }
         }
     }
-    let gone = included.gone(&seen);
-    if seen.0 != before {
-        seen.write(places)?;
-    }
-    Ok(gone)
+    // What is neither here nor in the repository is nobody's business any more.
+    seen.copied.retain(|path, _| {
+        there.contains(path)
+            || std::fs::symlink_metadata(places.at_home(path)).is_ok()
+            || included.layers.iter().any(|layer| {
+                let copy = layer.folder.join(path.trim_start_matches("~/"));
+                std::fs::symlink_metadata(copy).is_ok()
+            })
+    });
+    Ok(included.gone(seen))
 }
 
 /// Writes included files into the home folder that aren't there yet: on a new computer, and those that a start of the
@@ -291,7 +393,7 @@ pub fn place(writer: &Writer, loaded: &Loaded) -> Result<Vec<String>> {
                     tracing::warn!("{path} has no place here, because something is in the way.");
                 }
                 Ok(_) => {
-                    seen.0.insert(path.clone(), now.clone());
+                    seen.here.insert(path.clone(), now.clone());
                     placed.push(path);
                 }
                 Err(failure) => tracing::warn!("{path} can't be written: {failure}"),
@@ -307,13 +409,33 @@ pub fn place(writer: &Writer, loaded: &Loaded) -> Result<Vec<String>> {
 /// When the service starts: everything that belongs in the home folder and isn't there.
 pub fn settle(service: &Service) -> Result<()> {
     let writer = service.write()?;
+    // First what the last Get changes didn't get to. That is known even if only a newer Doma can read the profile.
+    let (_, mut news) = arrivals::bring_in(&writer)?;
     if let Now::Good(loaded) = service.now() {
-        let placed = place(&writer, &loaded)?;
-        if !placed.is_empty() {
-            service.tell(News::Status);
-        }
+        news |= !place(&writer, &loaded)?.is_empty();
+    }
+    if news {
+        service.tell(News::Status);
     }
     Ok(())
+}
+
+/// Removes drafts from the profile folder. Doma gives a file its name once it is complete, so these are what is left of
+/// a program that was killed. Nobody else writes while this has the writer.
+pub fn sweep(writer: &Writer) {
+    let drafts = WalkDir::new(&writer.service.places.profile)
+        .into_iter()
+        .filter_entry(|found| found.depth() == 0 || found.file_name() != ".git")
+        .flatten()
+        .filter(|found| {
+            let name = found.file_name().as_encoded_bytes();
+            found.file_type().is_file() && name.starts_with(b".doma-")
+        });
+    for draft in drafts {
+        if let Err(error) = std::fs::remove_file(draft.path()) {
+            tracing::warn!("{}: {error}", draft.path().display());
+        }
+    }
 }
 
 /// Puts encrypted files that this computer can read and doesn't have into the home folder. Never replaces one.
@@ -340,11 +462,9 @@ pub fn open_secrets(here: Here) {
 /// Remembers that these files are here now, after something else than [`place`] has written them.
 pub fn are_here(places: &Places, paths: impl IntoIterator<Item = String>) -> Result<()> {
     let mut seen = Seen::read(places);
-    let now = boot();
-    let before = seen.0.len();
-    seen.0
-        .extend(paths.into_iter().map(|path| (path, now.clone())));
-    if seen.0.len() == before {
+    let before = seen.clone();
+    paths.into_iter().for_each(|path| seen.is_here(&path));
+    if seen == before {
         return Ok(());
     }
     seen.write(places)

@@ -492,3 +492,212 @@ async fn the_running_system_says_what_is_active() {
     let texts: Vec<&str> = pending.iter().map(|p| &*p.difference.text).collect();
     assert_eq!(texts, ["Firefox installed", "Krita removed"]);
 }
+
+#[tokio::test]
+async fn a_file_that_cant_be_encrypted_holds_up_nothing_else() {
+    let computer = committed(PROFILE).await;
+    let encrypt = |path: &str| Change::SetFile {
+        path: path.into(),
+        include: Some(true),
+        encrypted: Some(true),
+        computers: Computers::All,
+    };
+    computer.write(".aws/credentials", "secret");
+    computer
+        .apply(&[encrypt("~/.aws/credentials")])
+        .await
+        .unwrap();
+    computer.apply(&[add_app("blender")]).await.unwrap();
+    let status = computer.status().await;
+    let notice = status.notice.unwrap();
+    assert!(notice.starts_with("~/.aws/credentials can't go into your repository yet."));
+    assert!(notice.contains("recovery key"), "{notice}");
+    let id = |part: &str| {
+        let mut all = status.uncommitted.iter();
+        let found = all.find(|change| change.difference.key.contains(part));
+        found.unwrap().id.clone()
+    };
+    let profile = computer.proxy().await;
+    in_time(profile.diff(&[])).await.unwrap();
+    let first = computer.git(&["rev-parse", "HEAD"]);
+    in_time(profile.compare(&first)).await.unwrap();
+    // The entry alone would look as if the file were safe.
+    for changes in [vec![id("credentials")], Vec::new()] {
+        let changes: Vec<&str> = changes.iter().map(String::as_str).collect();
+        let refused = error(in_time(profile.commit("Keys", &changes)).await);
+        assert_eq!((refused.0.as_str(), refused.1), ("Refused", notice.clone()));
+    }
+    let blender = in_time(profile.commit("Blender", &[&id("blender")])).await;
+    assert_eq!(computer.git(&["rev-parse", "HEAD"]), blender.unwrap());
+    computer.apply(&[add_app("krita")]).await.unwrap();
+    in_time(profile.undo("software.apps.krita")).await.unwrap();
+
+    // With a key, it goes in like anything else.
+    computer.set_up_secrets().await;
+    in_time(profile.commit("Keys", &[])).await.unwrap();
+    let files = computer.git(&["ls-files", "secrets"]);
+    assert!(files.contains("credentials.age"), "{files}");
+    let status = computer.status().await;
+    assert_eq!((status.notice, status.uncommitted.len()), (None, 0));
+}
+
+#[tokio::test]
+async fn a_new_computer_can_commit_before_it_may_read_the_secrets() {
+    let mut computer = committed(PROFILE).await;
+    computer.set_up_secrets().await;
+    computer.write(".ssh/config", "Host a");
+    let include = Change::SetFile {
+        path: "~/.ssh/config".into(),
+        include: Some(true),
+        encrypted: Some(true),
+        computers: Computers::All,
+    };
+    computer.apply(&[include]).await.unwrap();
+    let profile = computer.proxy().await;
+    in_time(profile.commit("Encrypted", &[])).await.unwrap();
+    // From here on, this is another computer: it has another key, and a file of its own.
+    computer.stop().await;
+    std::fs::remove_file(computer.home(".local/state/doma/key")).unwrap();
+    computer.write(".ssh/config", "Host b");
+    computer.start().await;
+    computer.apply(&[add_app("blender")]).await.unwrap();
+    let notice = computer.status().await.notice.unwrap();
+    assert!(notice.contains("~/.ssh/config"), "{notice}");
+    let profile = computer.proxy().await;
+    in_time(profile.commit("Blender", &[])).await.unwrap();
+    let log = computer.git(&["log", "-1", "--format=%s", "--name-only"]);
+    assert_eq!(log, "Blender\n\ndoma.toml");
+    assert_eq!(computer.read(".ssh/config"), "Host b");
+}
+
+/// Builds the present profile and activates it.
+async fn activate(computer: &Computer, listener: &mut common::Listener) -> String {
+    let profile = computer.proxy().await;
+    let job = in_time(profile.build()).await.unwrap();
+    let end = listener.end_of(&job).await;
+    let snapshot = end.result.unwrap()["snapshot"].as_str().unwrap().to_owned();
+    let job = in_time(profile.activate(&snapshot)).await.unwrap();
+    assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+    snapshot
+}
+
+#[tokio::test]
+async fn a_kernel_that_was_taken_back_doesnt_start_the_next_time() {
+    let computer = committed(PROFILE).await;
+    let helper = Activation::default();
+    let _bus = helper.on(&computer).await;
+    let (_prompt, _prompt_bus) = Prompt::on(&computer, "yes").await;
+    let mut listener = computer.listen().await;
+    computer.status().await;
+    computer.apply(&[add_app("blender")]).await.unwrap();
+    activate(&computer, &mut listener).await;
+    let kernel = Change::Set {
+        key: "system.kernel".into(),
+        value: json!("latest"),
+        computers: Computers::All,
+    };
+    // With Undo, and by hand.
+    for by_hand in [false, true] {
+        let before = computer.doma_toml();
+        *helper.needs_restart.lock().unwrap() = true;
+        computer.apply(std::slice::from_ref(&kernel)).await.unwrap();
+        activate(&computer, &mut listener).await;
+        assert_eq!(helper.calls().last().unwrap(), "switch next-boot");
+        computer
+            .status_until(|status| {
+                let mut pending = status.pending.iter();
+                pending.any(|pending| pending.state == PendingState::NeedsRestart)
+            })
+            .await;
+        if by_hand {
+            computer.write(".config/doma/doma.toml", before);
+        } else {
+            let profile = computer.proxy().await;
+            in_time(profile.undo("system.kernel")).await.unwrap();
+        }
+        in_time(async {
+            while helper.calls().last().unwrap() != "go to 1 now" {
+                listener.next().await;
+            }
+        })
+        .await;
+        assert!(computer.status().await.pending.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn the_prompt_shows_what_a_built_version_changes_and_not_what_the_profile_says_by_now() {
+    let computer = committed(PROFILE).await;
+    let helper = Activation::default();
+    let _bus = helper.on(&computer).await;
+    let (prompt, _prompt_bus) = Prompt::on(&computer, "yes").await;
+    let mut listener = computer.listen().await;
+    computer.status().await;
+    let before = computer.doma_toml();
+    let port = Change::Set {
+        key: "network.open-ports".into(),
+        value: json!([22]),
+        computers: Computers::All,
+    };
+    computer.apply(&[port, add_app("blender")]).await.unwrap();
+    let profile = computer.proxy().await;
+    let job = in_time(profile.build()).await.unwrap();
+    let end = listener.end_of(&job).await;
+    let snapshot = end.result.unwrap()["snapshot"].as_str().unwrap().to_owned();
+    computer.write(".config/doma/doma.toml", before);
+    while !listener
+        .changed()
+        .await
+        .iter()
+        .any(|key| key.contains("blender"))
+    {}
+
+    *prompt.answer.lock().unwrap() = "no";
+    let refused = in_time(profile.activate(&snapshot)).await;
+    assert_eq!(error(refused).0, "Denied");
+    let asked = prompt.asked().pop().unwrap();
+    let texts: Vec<&str> = asked.differences.iter().map(|d| d.text.as_str()).collect();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert!(asked.differences.iter().any(|d| d.sensitive), "{texts:?}");
+    assert!(texts.contains(&"Blender installed"), "{texts:?}");
+}
+
+#[tokio::test]
+async fn stored_passwords_go_along_with_a_build() {
+    use std::io::Write;
+    let computer = committed(PROFILE).await;
+    let helper = Activation::default();
+    let _bus = helper.on(&computer).await;
+    let mut listener = computer.listen().await;
+    computer.status().await;
+    computer.set_up_secrets().await;
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    writer.write_all(b"correct horse").unwrap();
+    drop(writer);
+    let value = zbus::Fd::from(std::os::fd::OwnedFd::from(reader));
+    let name = doma_bus::PROFILE;
+    in_time(computer.connection.call_method(
+        Some(name.bus),
+        name.path,
+        Some(name.interface),
+        "SetSecret",
+        &("wifi-home", value),
+    ))
+    .await
+    .unwrap();
+    let wifi = Change::Set {
+        key: "wifi".into(),
+        value: json!([{"name": "Home", "password": "wifi-home"}]),
+        computers: Computers::All,
+    };
+    computer.apply(&[wifi]).await.unwrap();
+    let profile = computer.proxy().await;
+    let job = in_time(profile.build()).await.unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    let sent = helper.passwords.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0]["secrets"]["wifi-home"].is_string());
+    let key = sent[0]["identity"].as_str().unwrap();
+    assert!(key.starts_with("/persistent/") && key.ends_with("/.local/state/doma/key"));
+}

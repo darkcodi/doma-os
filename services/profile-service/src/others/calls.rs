@@ -18,7 +18,7 @@ use doma_bus::types::{
     Sources, Version,
 };
 use doma_history::{Cancel, KeyHolder, NoKey};
-use doma_profile::{Change, Profile, Setup, is_official_build};
+use doma_profile::{Change, Hardware, Profile, Setup, is_official_build};
 use doma_snapshot::{
     Build, Computer, Frozen, Options, Snapshot, Source, parse_source, resolve_with,
 };
@@ -297,7 +297,7 @@ async fn build_and_switch(service: &Arc<Service>, handle: &Handle) -> Result<Val
         // Without NixOS underneath, as in a test, there is nothing to switch.
         return Ok(nothing);
     }
-    let (wanted, prepared) = builds::build_now(service, handle, None).await?;
+    let (wanted, prepared) = builds::build_present(service, handle).await?;
     handle
         .keeps_going("Doma is switching to the new version, and that can't be stopped halfway.")?;
     handle.say("Switching to the new version", None);
@@ -352,6 +352,7 @@ fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<
     // The lock of the writer is in the folder that is being made, so it isn't held here. Nobody else can use a profile
     // that isn't there yet.
     doma_history::Repository::join(&places.profile, &address, options, &Cancel::new())?;
+    add_this_computer(places)?;
     service.forget_visit();
     writer.reload();
     let loaded = writer.loaded()?;
@@ -363,6 +364,30 @@ fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<
     }
     service.tell(News::Status);
     Ok(json!({"new-files": new_files, "snapshot": snapshot.id}))
+}
+
+/// Puts what this computer has inside into the profile it has just joined. With that, it is one of the owner's computers:
+/// the others can have something that this one doesn't, and it can have settings of its own.
+fn add_this_computer(places: &places::Places) -> Result<()> {
+    let Some(hardware) = crate::own::running_hardware(places) else {
+        return Ok(());
+    };
+    let name = crate::service::this_computer(places);
+    let file = format!("hosts/{name}/hardware.toml");
+    let path = places.profile.join(&file);
+    let known = std::fs::read_to_string(&path).ok();
+    let known = known.and_then(|text| toml::from_str::<Hardware>(&text).ok());
+    let same = known.is_some_and(|known| {
+        // How its displays stand is a wish of the owner, and no system records it.
+        let displays = hardware.displays.clone();
+        Hardware { displays, ..known } == hardware
+    });
+    if same {
+        return Ok(());
+    }
+    let text =
+        toml::to_string(&hardware).map_err(|error| Failure::failed(format!("{file}: {error}")))?;
+    places::write_whole(&path, text.as_bytes())
 }
 
 fn take_over(
@@ -409,6 +434,7 @@ fn take_over(
             Err(failure) => {
                 used.take_back(&places.profile)?;
                 set_local(places, "build", before.as_deref())?;
+                super::use_here::is_done(places);
                 writer.reload();
                 return Err(failure);
             }
@@ -417,6 +443,7 @@ fn take_over(
     if for_this_one {
         crate::included::are_here(places, used.new_files.iter().cloned())?;
     }
+    super::use_here::is_done(places);
     writer.reload();
     drop(writer);
     super::updates::settle(places);
@@ -671,9 +698,14 @@ pub fn key_holder(service: &Service) -> Box<dyn KeyHolder + Send + Sync> {
 }
 
 /// Encrypts included files whose content differs from the copy in the repository, before a commit or a comparison.
-pub fn encrypt_files(writer: &crate::service::Writer<'_>, loaded: &Loaded) -> Result<()> {
+/// Returns those that can't be, and why.
+pub fn encrypt_files(
+    writer: &crate::service::Writer<'_>,
+    loaded: &Loaded,
+    seen: &mut crate::included::Seen,
+) -> Result<Vec<(String, Failure)>> {
     let own = Own::from(writer.service, loaded);
-    secrets::encrypt_files(own.here(writer.service))
+    secrets::encrypt_files(own.here(writer.service), seen)
 }
 
 /// Runs an app in a temporary session.

@@ -75,7 +75,7 @@ pub async fn start(service: &Arc<Service>, snapshot: &str) -> Result<String> {
     })
     .await?;
     let title = snapshot.setup.name.clone();
-    let order = Order::new("try", format!("Getting {title} ready")).about(snapshot.id.clone());
+    let order = Order::new("try", format!("Getting {title} ready")).about(snapshot.reference());
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
         let system = make_system(&service, &snapshot, &handle).await?;
@@ -116,7 +116,7 @@ async fn run(
     handle.say("Starting the other desktop", None);
     let (tell, ended) = oneshot::channel::<Ended>();
     let progress = handle.clone();
-    let id = snapshot.id.clone();
+    let id = snapshot.reference();
     let machine = with_own(service, move |service, here| {
         let places = preview_places(&service.places)?;
         // Those in which nothing was made go away here. The others wait for their owner.
@@ -130,7 +130,7 @@ async fn run(
         let seen = yours.gone.iter().map(|gone| gone.path.clone()).collect();
         let mut tell = Some(tell);
         let request = Request {
-            snapshot: snapshot.id.clone(),
+            snapshot: snapshot.reference(),
             title,
             system,
             home: &here.places.home,
@@ -230,14 +230,14 @@ pub async fn setup(service: &Arc<Service>, job: &str) -> Result<String> {
         let folder = one.kept.profile().ok_or_else(|| {
             Failure::not_found("The preview has no profile any more, so there is nothing to save.")
         })?;
-        let build = service.others.opener.build_folder(&one.snapshot);
+        let build = service.others.opener.build_folder(&tried.id);
         let snapshot = copies::make(here, &tried, build.as_deref(), |copy| {
             save_as::copy_folder(&folder, copy)
         })?;
         if let (Some(build), Build::Folder) = (build, snapshot.manifest()?.build) {
             service.others.opener.remember_build(&snapshot.id, &build);
         }
-        Ok(snapshot.id)
+        Ok(snapshot.reference())
     })
     .await
 }

@@ -7,6 +7,7 @@
 use super::open::{chosen_setup, get, is_the_authors};
 use super::place::{Content, Home, Placed, same_bytes};
 use super::{Here, Work, short};
+use crate::places::{Places, set_local, write_whole};
 use crate::{Failure, Result};
 use doma_profile::{Change, Computers, Format, Kind, Place, Profile, Schema, Setup, file_rule};
 use doma_snapshot::{Along, Snapshot};
@@ -32,33 +33,85 @@ pub struct Used {
     pub left_out: Vec<String>,
     /// What was at these places of the profile before.
     #[serde(skip)]
-    before: Vec<(String, Option<Vec<u8>>)>,
+    before: Then,
 }
 
 impl Used {
     /// Puts the profile back as it was. The files in the home folder stay, because nobody can tell any more whether
     /// something was done with them.
     pub fn take_back(&self, profile: &Path) -> Result<()> {
-        for (path, bytes) in &self.before {
-            let path = profile.join(path);
-            match bytes {
-                Some(bytes) => write(&path, bytes)?,
-                None => match std::fs::remove_file(&path) {
-                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                        return Err(Failure::io(&path)(error));
-                    }
-                    _ => {}
-                },
-            }
-        }
-        Ok(())
+        put_back(profile, &self.before)
     }
+}
+
+/// Files of the profile as they were before, by their paths in it. `None` for one that wasn't there.
+type Then = Vec<(String, Option<Vec<u8>>)>;
+
+fn put_back(profile: &Path, before: &Then) -> Result<()> {
+    for (path, bytes) in before {
+        let path = profile.join(path);
+        match bytes {
+            Some(bytes) => write(&path, bytes)?,
+            None => match std::fs::remove_file(&path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(Failure::io(&path)(error));
+                }
+                _ => {}
+            },
+        }
+    }
+    Ok(())
+}
+
+/// `taking-over.json`, while somebody else's setup is written into the profile.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct Note {
+    before: Then,
+    /// The Doma build in a folder on this computer that was used until then.
+    build: Option<String>,
+}
+
+fn note(places: &Places) -> PathBuf {
+    places.state.join("taking-over.json")
+}
+
+/// The setup is the owner's now, or everything is as it was before.
+pub fn is_done(places: &Places) {
+    if let Err(error) = std::fs::remove_file(note(places))
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::error!("{}: {error}", note(places).display());
+    }
+}
+
+/// Puts the profile back as it was if a program was killed while it took over a setup. Returns whether it was. The caller
+/// holds the writer.
+pub fn take_back_interrupted(places: &Places) -> Result<bool> {
+    let path = note(places);
+    let text = match std::fs::read(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(Failure::io(&path)(error)),
+    };
+    let Ok(note) = serde_json::from_slice::<Note>(&text) else {
+        // It is written in one piece, so this isn't one of Doma's.
+        is_done(places);
+        return Ok(false);
+    };
+    tracing::warn!("Doma was interrupted while it took over a setup. Your own is back.");
+    put_back(&places.profile, &note.before)?;
+    set_local(places, "build", note.build.as_deref())?;
+    is_done(places);
+    Ok(true)
 }
 
 /// Puts the setup of a snapshot into the owner's profile, for these computers. Writes assets, the locked versions and
 /// the files that came along. Nothing is built or committed.
 ///
-/// The caller holds the writer. If this fails, the profile on the disk is what it was.
+/// The caller holds the writer. If this fails, the profile on the disk is what it was. If it works, a note about what
+/// was there stays on the disk until the caller says that [it is done](is_done): if the program is killed before that,
+/// [`take_back_interrupted`] puts everything back, so that no profile is ever half the owner's and half the author's.
 pub fn use_here(
     here: Here,
     profile: &mut Profile,
@@ -73,7 +126,11 @@ pub fn use_here(
     let theirs_json = assets.renamed(&theirs)?;
 
     work.say("Copying what the setup needs", None);
-    let mut undo = assets.copy(&here.places.profile, snapshot)?;
+    let mut undo = Undo::new(here.places);
+    let profile_folder = &here.places.profile;
+    let mut touched: Vec<String> = assets.new.iter().map(|(_, to)| to.clone()).collect();
+    undo.expect(&touched)?;
+    assets.copy(profile_folder, snapshot)?;
     let mut edited = profile.clone();
     let mut files = Vec::new();
     for change in changes(&before, &theirs_json, &theirs, &who)? {
@@ -91,7 +148,13 @@ pub fn use_here(
     let rules = if who.here {
         in_home(here, &along, &theirs, &label, &mut used)?
     } else {
-        in_repository(here, &along, &theirs, &who, &mut undo, &mut used)?
+        let (files, rules) = for_others(here, &along, &theirs, &who, &mut used);
+        touched.extend(files.iter().map(|(_, to)| to.clone()));
+        undo.expect(&touched)?;
+        for (from, to) in &files {
+            add(from, &profile_folder.join(to))?;
+        }
+        rules
     };
     for (path, include) in rules {
         let change = Change::SetFile {
@@ -106,16 +169,11 @@ pub fn use_here(
     files.push(LOCK.into());
     files.sort();
     files.dedup();
-    for path in &files {
-        used.before
-            .push((path.clone(), content(&here.places.profile.join(path))?));
-    }
-    let new = assets.new.iter().map(|(_, to)| to.clone());
-    used.before.extend(new.clone().map(|path| (path, None)));
-    files.extend(new);
-    undo.replace(&here.places.profile.join(LOCK), snapshot.folder.join(LOCK))?;
+    undo.expect(&files)?;
+    replace(&profile_folder.join(LOCK), &snapshot.folder.join(LOCK))?;
     edited.save()?;
-    undo.keep();
+    used.before = undo.keep();
+    files.extend(assets.new.iter().map(|(_, to)| to.clone()));
     used.files = files;
     *profile = edited;
     Ok(used)
@@ -415,12 +473,11 @@ impl Assets {
         Ok(value)
     }
 
-    fn copy(&self, profile: &Path, snapshot: &Snapshot) -> Result<Undo> {
-        let mut undo = Undo::default();
+    fn copy(&self, profile: &Path, snapshot: &Snapshot) -> Result<()> {
         for (from, to) in &self.new {
-            undo.add(&snapshot.folder.join(from), &profile.join(to))?;
+            add(&snapshot.folder.join(from), &profile.join(to))?;
         }
-        Ok(undo)
+        Ok(())
     }
 }
 
@@ -461,63 +518,79 @@ fn each_asset(setup: &mut Value, found: &mut dyn FnMut(&mut String)) {
     }
 }
 
-/// Files in the repository that were written before the profile was saved. They go away again unless it is.
-#[derive(Default)]
-struct Undo {
-    new: Vec<PathBuf>,
-    old: Vec<(PathBuf, Vec<u8>)>,
+/// What was in the repository before this wrote to it. Everything goes back to that unless it ends well.
+struct Undo<'a> {
+    places: &'a Places,
+    before: Then,
+    build: Option<String>,
 }
 
-impl Undo {
-    /// Copies a file to a place where nothing is.
-    fn add(&mut self, from: &Path, to: &Path) -> Result<()> {
-        let folder = to.parent().unwrap_or(Path::new("/"));
-        std::fs::create_dir_all(folder).map_err(Failure::io(folder))?;
-        let source = File::open(from).map_err(Failure::io(from))?;
-        let file = tempfile::Builder::new()
-            .prefix(".doma-")
-            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644))
-            .tempfile_in(folder)
-            .map_err(Failure::io(folder))?;
-        super::place::copy(source, file.as_file()).map_err(Failure::io(to))?;
-        file.as_file().sync_all().map_err(Failure::io(to))?;
-        file.persist_noclobber(to)
-            .map_err(|error| Failure::io(to)(error.error))?;
-        self.new.push(to.to_owned());
-        Ok(())
+impl<'a> Undo<'a> {
+    fn new(places: &'a Places) -> Undo<'a> {
+        Undo {
+            places,
+            before: Then::new(),
+            build: super::local_build(places),
+        }
     }
 
-    /// Makes `to` the same as `from`, which can also mean that it goes away. Returns whether anything changed.
-    fn replace(&mut self, to: &Path, from: PathBuf) -> Result<bool> {
-        let (old, new) = (content(to)?, content(&from)?);
-        if old == new {
-            return Ok(false);
+    /// These files are about to change. Afterwards, what is there now is safe, whatever happens to this program.
+    fn expect(&mut self, paths: &[String]) -> Result<()> {
+        for path in paths {
+            if !self.before.iter().any(|(known, _)| known == path) {
+                let now = content(&self.places.profile.join(path))?;
+                self.before.push((path.clone(), now));
+            }
         }
-        match (old, &new) {
-            (Some(old), _) => self.old.push((to.to_owned(), old)),
-            (None, _) => self.new.push(to.to_owned()),
-        }
-        match new {
-            Some(new) => write(to, &new)?,
-            None => std::fs::remove_file(to).map_err(Failure::io(to))?,
-        }
-        Ok(true)
+        let text = serde_json::to_vec(&Note {
+            before: self.before.clone(),
+            build: self.build.clone(),
+        })?;
+        write_whole(&note(self.places), &text)
     }
 
-    fn keep(mut self) {
-        self.new.clear();
-        self.old.clear();
+    fn keep(mut self) -> Then {
+        std::mem::take(&mut self.before)
     }
 }
 
-impl Drop for Undo {
+impl Drop for Undo<'_> {
     fn drop(&mut self) {
-        for path in self.new.drain(..) {
-            let _ = std::fs::remove_file(path);
+        if self.before.is_empty() {
+            return;
         }
-        for (path, bytes) in self.old.drain(..) {
-            let _ = write(&path, &bytes);
+        match put_back(&self.places.profile, &self.before) {
+            Ok(()) => is_done(self.places),
+            // The note stays, so whoever writes to the profile next tries again.
+            Err(failure) => tracing::error!("The profile isn't back as it was yet: {failure}"),
         }
+    }
+}
+
+/// Copies a file to a place where nothing is.
+fn add(from: &Path, to: &Path) -> Result<()> {
+    let folder = to.parent().unwrap_or(Path::new("/"));
+    std::fs::create_dir_all(folder).map_err(Failure::io(folder))?;
+    let source = File::open(from).map_err(Failure::io(from))?;
+    let file = tempfile::Builder::new()
+        .prefix(".doma-")
+        .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644))
+        .tempfile_in(folder)
+        .map_err(Failure::io(folder))?;
+    super::place::copy(source, file.as_file()).map_err(Failure::io(to))?;
+    file.as_file().sync_all().map_err(Failure::io(to))?;
+    file.persist_noclobber(to)
+        .map_err(|error| Failure::io(to)(error.error))?;
+    Ok(())
+}
+
+/// Makes `to` the same as `from`, which can also mean that it goes away.
+fn replace(to: &Path, from: &Path) -> Result<()> {
+    let (old, new) = (content(to)?, content(from)?);
+    match new {
+        _ if old == new => Ok(()),
+        Some(new) => write(to, &new),
+        None => std::fs::remove_file(to).map_err(Failure::io(to)),
     }
 }
 
@@ -618,30 +691,24 @@ fn needs_entry(mine: &Setup, path: &str) -> bool {
     !file_rule(&mine.files, path).is_some_and(|(_, rule)| rule.include)
 }
 
-/// Puts the files that came along into the repository alone, for computers that will get them with their next **Get
-/// changes**.
-fn in_repository(
+/// For computers that will get the files that came along with their next **Get changes**: which file goes where in the
+/// repository, and the entries for them.
+fn for_others(
     here: Here,
     along: &[Along],
     theirs: &Setup,
     who: &Who,
-    undo: &mut Undo,
     used: &mut Used,
-) -> Result<Rules> {
+) -> (Vec<(PathBuf, String)>, Rules) {
+    let mut files: Vec<(PathBuf, String)> = Vec::new();
     for file in along {
         let below = file.path.strip_prefix("~/").unwrap_or(&file.path);
         for name in &who.chosen {
-            let to = here
-                .places
-                .profile
-                .join("hosts")
-                .join(name)
-                .join("home")
-                .join(below);
+            let to = format!("hosts/{name}/home/{below}");
             // Links would have to be made here, and nobody could see what they lead to on the other computer.
-            let is_free = std::fs::symlink_metadata(&to).is_err();
+            let is_free = std::fs::symlink_metadata(here.places.profile.join(&to)).is_err();
             if file.link.is_none() && is_free {
-                undo.add(&file.file, &to)?;
+                files.push((file.file.clone(), to));
             } else if !used.left_out.contains(&file.path) {
                 used.left_out.push(file.path.clone());
             }
@@ -652,7 +719,8 @@ fn in_repository(
         .files
         .iter()
         .filter(|(path, rule)| !rule.encrypted && taken(path));
-    Ok(rules
+    let rules = rules
         .map(|(path, rule)| (path.clone(), rule.include))
-        .collect())
+        .collect();
+    (files, rules)
 }

@@ -2,6 +2,8 @@
 //! `doma-secrets`.
 
 use super::Here;
+use crate::included::{Seen, Stamp};
+use crate::places::Places;
 use crate::{Failure, Result};
 use doma_bus::types;
 use doma_history::{KeyHolder, NoKey, Side};
@@ -35,7 +37,11 @@ pub fn failure(error: doma_secrets::Error) -> Failure {
 }
 
 pub fn open(here: Here) -> Result<Secrets> {
-    Secrets::open(&here.places.profile, &here.places.key()).map_err(failure)
+    open_at(here.places)
+}
+
+pub fn open_at(places: &Places) -> Result<Secrets> {
+    Secrets::open(&places.profile, &places.key()).map_err(failure)
 }
 
 /// Reads a password or passphrase that somebody sent as a descriptor.
@@ -296,9 +302,13 @@ pub fn key_holder(here: Here) -> Box<dyn KeyHolder + Send + Sync> {
 
 /// Brings the encrypted files in the repository up to date with those in the home folder. A file that isn't there is
 /// left alone: it may not have arrived yet.
-pub fn encrypt_files(here: Here) -> Result<()> {
+///
+/// One that can't be encrypted is no reason to stop, because the rest of the profile has nothing to do with it. Returns
+/// these files, and why.
+pub fn encrypt_files(here: Here, seen: &mut Seen) -> Result<Vec<(String, Failure)>> {
+    let mut left = Vec::new();
     let Some(profile) = here.profile else {
-        return Ok(());
+        return Ok(left);
     };
     let known = here.computers.iter().any(|name| name == here.computer);
     let entries = profile.file_entries(known.then_some(here.computer))?;
@@ -324,17 +334,39 @@ pub fn encrypt_files(here: Here) -> Result<()> {
         .filter(|entry| entry.rule.include && entry.rule.encrypted);
     let wanted: Vec<&str> = wanted.map(|entry| entry.path.as_str()).collect();
     if wanted.is_empty() && !there {
-        return Ok(());
+        return Ok(left);
     }
-    let secrets = open(here)?;
+    let known = open(here).and_then(|secrets| {
+        let list = secrets.list().map_err(failure)?;
+        Ok((secrets, list))
+    });
+    let (secrets, stored) = match known {
+        Ok(known) => known,
+        Err(failure) => {
+            tracing::warn!("Nothing can be encrypted: {failure}");
+            let wanted = wanted.into_iter();
+            left.extend(wanted.map(|path| (path.to_owned(), failure.clone())));
+            return Ok(left);
+        }
+    };
+    let is_stored = |path: &str| {
+        let mine = |name: &Option<String>| name.as_deref().is_none_or(|name| name == here.computer);
+        stored
+            .iter()
+            .any(|secret| secret.is_file && secret.name == path && mine(&secret.computer))
+    };
     for entry in wanted {
         let walk = walkdir::WalkDir::new(here.places.at_home(entry))
             .follow_links(false)
             .follow_root_links(false)
             .sort_by_file_name()
             .into_iter()
-            // A repository in there comes without its history, as everywhere.
-            .filter_entry(|entry| !entry.file_name().eq_ignore_ascii_case(".git"));
+            // A repository in there comes without its history, as everywhere, and drafts are Doma's own.
+            .filter_entry(|entry| {
+                let name = entry.file_name();
+                !name.eq_ignore_ascii_case(".git")
+                    && !name.as_encoded_bytes().starts_with(b".doma-")
+            });
         for found in walk {
             let found = match found {
                 Ok(found) => found,
@@ -346,23 +378,32 @@ pub fn encrypt_files(here: Here) -> Result<()> {
                 {
                     continue;
                 }
-                Err(error) => return Err(Failure::failed(error.to_string())),
+                Err(error) => {
+                    left.push((entry.to_owned(), Failure::failed(error.to_string())));
+                    continue;
+                }
             };
             let kind = found.file_type();
             let Some(path) = here.places.from_home(found.path()) else {
                 continue;
             };
-            if (kind.is_file() || kind.is_symlink())
-                && let Some(to) = whose(&path)
-            {
-                secrets
-                    .encrypt_file(&here.places.home, &path, &to)
-                    .map_err(failure)?;
+            if !(kind.is_file() || kind.is_symlink()) || seen.waiting.contains_key(&path) {
+                continue;
+            }
+            let Some(to) = whose(&path) else { continue };
+            let stamp = Stamp::of(found.path());
+            // Another computer has left it out, and nobody has written to it here since.
+            if path != entry && seen.was_encrypted(&path, stamp) && !is_stored(&path) {
+                continue;
+            }
+            match secrets.encrypt_file(&here.places.home, &path, &to) {
+                Ok(_) => seen.note_encrypted(&path, stamp),
+                Err(error) => left.push((path, failure(error))),
             }
         }
     }
     // What the owner has opened up or left out since then doesn't stay behind, encrypted or not.
-    for secret in secrets.list().map_err(failure)? {
+    for secret in stored {
         let place = match &secret.computer {
             Some(name) if name != here.computer => continue,
             Some(name) => For::Computer(name.clone()),
@@ -378,10 +419,11 @@ pub fn encrypt_files(here: Here) -> Result<()> {
                 });
             if !still {
                 secrets.remove_file(&secret.name, &place).map_err(failure)?;
+                seen.note_encrypted(&secret.name, None);
             }
         }
     }
-    Ok(())
+    Ok(left)
 }
 
 #[cfg(test)]

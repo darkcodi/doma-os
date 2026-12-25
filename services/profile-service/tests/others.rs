@@ -253,6 +253,11 @@ fn friend(folder: &Path) -> PathBuf {
     profile
 }
 
+/// The part of a snapshot's name that says which desktop it is. The rest is about the files that came along.
+fn id(snapshot: &str) -> &str {
+    snapshot.split('+').next().unwrap()
+}
+
 fn mine() -> Computer {
     Computer::new(
         "desktop",
@@ -655,7 +660,7 @@ fn a_copy_of_somebodys_profile_is_theirs_to_the_letter() {
         assert_eq!(origin["source"].as_str(), theirs.to_str());
         assert_eq!(origin["id"].as_str(), Some(snapshot.id.as_str()));
         assert_eq!(
-            me.open(&into).snapshot,
+            id(&me.open(&into).snapshot),
             snapshot.id,
             "the copy is the same desktop"
         );
@@ -774,7 +779,7 @@ fn a_share_is_exactly_what_was_reviewed() {
     assert_eq!(result["path"], me.at("out").to_str().unwrap());
     assert_eq!(read(me.at("out/home/Films/film.txt")), "a film");
     assert_eq!(
-        me.open(&me.at("out")).snapshot,
+        id(&me.open(&me.at("out")).snapshot),
         shown.snapshot,
         "everybody gets the reviewed snapshot"
     );
@@ -903,7 +908,7 @@ fn a_share_through_git_leads_back_to_exactly_this_version() {
     let version = result["version"].as_str().unwrap();
     assert_eq!(git(&public, &["rev-parse", "main"]), version);
     let opened = me.open(&public);
-    assert_eq!(opened.snapshot, shown.snapshot);
+    assert_eq!(id(&opened.snapshot), shown.snapshot);
     assert_eq!(opened.revision.as_deref(), Some(version));
 
     // Never into the private one, whatever it is called here.
@@ -1122,4 +1127,29 @@ fn an_earlier_version_comes_back_beside_the_present_one() {
     let path = file_versions::bring_back(me.here(), &repository, "~/notes.txt", first).unwrap();
     assert_eq!(path, "~/notes.txt");
     assert!(file_versions::bring_back(me.here(), &repository, "~/notes.txt", "HEAD").is_err());
+}
+
+#[test]
+fn a_takeover_that_was_interrupted_is_taken_back_as_a_whole() {
+    let mut me = mine();
+    let theirs = friend(me.folder.path());
+    let before = everything(&me.places.profile);
+    let opened = me.open(&theirs);
+    let snapshot = me.snapshot(&opened.snapshot);
+    me.use_here(&snapshot, &[]).unwrap();
+    assert_ne!(everything(&me.places.profile), before);
+    // Killed here: nobody has said yet that it is done.
+    assert!(use_here::take_back_interrupted(&me.places).unwrap());
+    assert_eq!(everything(&me.places.profile), before);
+    assert!(!use_here::take_back_interrupted(&me.places).unwrap());
+
+    let mut me = mine();
+    let theirs = friend(me.folder.path());
+    let opened = me.open(&theirs);
+    let snapshot = me.snapshot(&opened.snapshot);
+    me.use_here(&snapshot, &[]).unwrap();
+    use_here::is_done(&me.places);
+    let after = everything(&me.places.profile);
+    assert!(!use_here::take_back_interrupted(&me.places).unwrap());
+    assert_eq!(everything(&me.places.profile), after);
 }
