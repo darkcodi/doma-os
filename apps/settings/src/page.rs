@@ -102,6 +102,8 @@ pub enum Wish<M> {
     Apply(Vec<Change>, Option<Sender<Result<(), Fault>>>),
     /// Opens an app, or shows it if it is running. The files are paths or `doma:` addresses.
     Open { app: String, files: Vec<String> },
+    /// Something didn't work. The window says so.
+    Report(Fault),
     /// Puts text on the clipboard.
     Copy(String),
     /// Gives a control the keyboard focus, and brings it into sight.
@@ -185,6 +187,11 @@ impl<M: Send + 'static> Cx<M> {
         });
     }
 
+    /// Says that something didn't work which has no place of its own on the page.
+    pub fn report(&mut self, fault: Fault) {
+        self.wishes.push(Wish::Report(fault));
+    }
+
     pub fn copy(&mut self, text: impl Into<String>) {
         self.wishes.push(Wish::Copy(text.into()));
     }
@@ -227,6 +234,7 @@ impl<M: Send + 'static> Cx<M> {
                 Wish::After(wait, message) => Wish::After(wait, wrap(message)),
                 Wish::Apply(changes, tell) => Wish::Apply(changes, tell),
                 Wish::Open { app, files } => Wish::Open { app, files },
+                Wish::Report(fault) => Wish::Report(fault),
                 Wish::Copy(text) => Wish::Copy(text),
                 Wish::Focus(id) => Wish::Focus(id),
             });

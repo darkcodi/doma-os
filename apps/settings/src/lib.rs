@@ -5,8 +5,10 @@
 
 pub mod chooser;
 pub mod desk;
+pub mod disk;
 pub mod folders;
 pub mod frame;
+pub mod keys;
 pub mod page;
 pub mod pages;
 pub mod places;

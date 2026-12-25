@@ -20,6 +20,7 @@ pub struct Frame {
     desk: Desk,
     pages: Vec<Box<dyn AnyPage>>,
     at: usize,
+    closed: bool,
 }
 
 impl Frame {
@@ -30,6 +31,7 @@ impl Frame {
             desk: Desk::new(service, clock),
             pages,
             at: 0,
+            closed: false,
         }
     }
 
@@ -182,6 +184,7 @@ impl Frame {
                     let answer = self.desk.service().open(app, files);
                     cx.ask(async move { Msg::Opened(answer.await) });
                 }
+                Wish::Report(fault) => self.desk.report(fault),
                 other => cx.wish(other),
             }
         }
@@ -197,6 +200,9 @@ impl Frame {
     }
 
     pub fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
+        if self.closed {
+            return;
+        }
         match message {
             Msg::Desk(message) => {
                 if cx.within(Msg::Desk, |cx| self.desk.message(message, cx)) {
@@ -217,6 +223,7 @@ impl Frame {
     pub fn close(&mut self) {
         self.pages[self.at].hide();
         self.desk.stop();
+        self.closed = true;
     }
 
     pub fn save(&self) -> Value {

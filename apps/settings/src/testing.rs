@@ -22,6 +22,9 @@ use zeroize::Zeroizing;
 /// The time in the approved mock.
 pub const NOW: &str = "2026-12-24T14:05:00+01:00";
 
+/// A key that opens nothing.
+pub const PUBLIC_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g amber@desktop";
+
 /// The profile of the approved mock, with two computers.
 pub const PROFILE: &str = r#"schema = 1
 name = "Animation studio"
@@ -48,8 +51,8 @@ folders = [
 ]
 
 [git]
-private = "ssh://git@codeberg.org/studio/doma-profile.git"
-public = "ssh://git@codeberg.org/studio/my-desktop.git"
+private = "git@codeberg.org:studio/doma-profile.git"
+public = "git@codeberg.org:studio/my-desktop.git"
 
 [[shortcut]]
 keys = "Super+E"
@@ -123,7 +126,12 @@ impl Fake {
                     name: name.to_string(),
                     this: **name == *here,
                     laptop: *name == "thinkpad",
-                    about: if *name == "thinkpad" { "Laptop" } else { "Studio tower" }.into(),
+                    about: if *name == "thinkpad" {
+                        "Laptop"
+                    } else {
+                        "Studio tower"
+                    }
+                    .into(),
                     seen: Some("2026-12-23T22:31:00+01:00".into()),
                     different: vec![
                         if *name == "thinkpad" {
@@ -145,7 +153,7 @@ impl Fake {
                 }),
                 shared: Some("2026-12-02T18:00:00+01:00".into()),
                 key: Some(GitKey {
-                    public: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDoma+settings+tests+need+a+key+here00000000 amber@desktop".into(),
+                    public: PUBLIC_KEY.into(),
                     path: "~/.ssh/doma_ed25519".into(),
                     made_by_doma: true,
                     made: Some("2026-11-30T14:05:00+01:00".into()),
@@ -410,6 +418,18 @@ impl Service for Fake {
         })
     }
 
+    fn git_key(&self) -> Answer<String> {
+        self.call("git_key", "", |world| {
+            let made = || GitKey {
+                public: PUBLIC_KEY.into(),
+                path: "~/.ssh/doma_ed25519".into(),
+                made_by_doma: true,
+                made: Some(NOW.into()),
+            };
+            Ok(world.git.key.get_or_insert_with(made).public.clone())
+        })
+    }
+
     fn cleared(&self) -> Answer<Vec<Cleared>> {
         self.call("cleared", "", |world| Ok(world.cleared.clone()))
     }
@@ -554,7 +574,9 @@ impl Bench {
                 Wish::After(wait, message) => self.timers.push((wait, message)),
                 Wish::Copy(text) => self.copied.push(text),
                 Wish::Focus(id) => self.focused = Some(id),
-                Wish::Apply(..) | Wish::Open { .. } => unreachable!("the frame does these itself"),
+                Wish::Apply(..) | Wish::Open { .. } | Wish::Report(_) => {
+                    unreachable!("the frame does these itself")
+                }
             }
         }
     }

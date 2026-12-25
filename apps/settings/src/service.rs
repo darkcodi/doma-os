@@ -99,6 +99,8 @@ pub trait Service: Send + Sync + 'static {
     /// Whether strangers can read a repository. Goes over the network.
     fn check_repository(&self, address: String) -> Answer<Repository>;
     fn choose_git_key(&self, path: String) -> Answer<()>;
+    /// The public half of the key, as one line. Makes the key if there is none yet.
+    fn git_key(&self) -> Answer<String>;
 
     /// Temporary files of earlier boots that are still on the disk.
     fn cleared(&self) -> Answer<Vec<Cleared>>;
