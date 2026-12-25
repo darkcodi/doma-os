@@ -26,6 +26,9 @@ pub struct Painter {
     resources: Resources,
     letters: Letters,
     tiles: HashMap<([u32; 4], u32), Option<Arc<Picture>>>,
+    level: Level,
+    /// Draw the other bands of a large picture. There are none until somebody has one.
+    helpers: Vec<Painter>,
 }
 
 impl Default for Painter {
@@ -40,6 +43,20 @@ pub struct Canvas<'a> {
     pub pixels: &'a mut [u8],
     pub size: Size,
 }
+
+/// Some rows of a canvas, all of them or a part for one thread.
+pub(crate) struct Band<'a> {
+    pixels: &'a mut [u8],
+    width: i32,
+    top: i32,
+    height: i32,
+}
+
+/// From this many pixels on, several threads draw. Most of the time goes into memory, which is faster for several
+/// processor cores than for one. Starting the threads takes about as long as filling a quarter of this.
+const MANY: i64 = 1_000_000;
+/// Always the same number, so that a picture doesn't depend on the computer.
+const BANDS: i32 = 4;
 
 impl Painter {
     /// How many letters are kept.
@@ -69,6 +86,8 @@ impl Painter {
             resources: Resources::new(),
             letters: Letters::default(),
             tiles: HashMap::new(),
+            level,
+            helpers: Vec::new(),
         }
     }
 
@@ -81,6 +100,56 @@ impl Painter {
             debug_assert!(whole.is_empty(), "the canvas has another size than it says");
             return;
         }
+        let many = region
+            .rects()
+            .iter()
+            .map(|part| part.intersect(whole).area())
+            .sum::<i64>()
+            >= MANY;
+        if !many {
+            self.paint_band(
+                list,
+                region,
+                &mut Band {
+                    pixels: canvas.pixels,
+                    width: whole.width,
+                    top: 0,
+                    height: whole.height,
+                },
+                clear,
+            );
+            return;
+        }
+        while self.helpers.len() + 1 < BANDS as usize {
+            self.helpers.push(Painter::at_level(self.level));
+        }
+        let mut helpers = std::mem::take(&mut self.helpers);
+        let rows = (whole.height as usize).div_ceil(BANDS as usize);
+        let line = whole.width as usize * 4;
+        let mut bands = canvas
+            .pixels
+            .chunks_mut(rows * line)
+            .enumerate()
+            .map(|(at, pixels)| Band {
+                height: (pixels.len() / line) as i32,
+                pixels,
+                width: whole.width,
+                top: (at * rows) as i32,
+            });
+        let own = bands.next();
+        std::thread::scope(|scope| {
+            for (mut band, helper) in bands.zip(&mut helpers) {
+                scope.spawn(move || helper.paint_band(list, region, &mut band, clear));
+            }
+            if let Some(mut band) = own {
+                self.paint_band(list, region, &mut band, clear);
+            }
+        });
+        self.helpers = helpers;
+    }
+
+    fn paint_band(&mut self, list: &[Drawn], region: &Region, canvas: &mut Band, clear: bool) {
+        let whole = Rect::new(0, canvas.top, canvas.width, canvas.height);
         for part in region.rects() {
             let part = part.intersect(whole);
             if part.is_empty() {
@@ -114,7 +183,7 @@ impl Painter {
     }
 
     /// Draws one thing, and nothing of it outside of `bounds`.
-    fn draw(&mut self, op: &Op, bounds: Rect, canvas: &mut Canvas) {
+    fn draw(&mut self, op: &Op, bounds: Rect, canvas: &mut Band) {
         match op {
             Op::Text {
                 text,
@@ -146,7 +215,7 @@ impl Painter {
     }
 
     /// Everything on whole pixels.
-    fn copy(&mut self, op: &Op, bounds: Rect, canvas: &mut Canvas) {
+    fn copy(&mut self, op: &Op, bounds: Rect, canvas: &mut Band) {
         match op {
             Op::Fill { color, .. } => {
                 let color = color.premultiplied();
@@ -254,7 +323,7 @@ impl Painter {
     }
 
     /// Has Vello draw a shape.
-    fn shape(&mut self, op: &Op, area: Rect, canvas: &mut Canvas) {
+    fn shape(&mut self, op: &Op, area: Rect, canvas: &mut Band) {
         if area.is_empty() {
             return;
         }
@@ -266,14 +335,14 @@ impl Painter {
         context.set_transform(Affine::translate((-f64::from(area.x), -f64::from(area.y))));
         draw(op, context);
         context.flush();
-        let (width, height) = (canvas.size.width as u16, canvas.size.height as u16);
+        let (width, height) = (canvas.width as u16, canvas.height as u16);
         if let Some(target) = PixmapMut::new(width, height, canvas.pixels) {
             context.render_with(
                 target,
                 &mut self.resources,
                 RasterizerSettings {
                     target_init: TargetInit::SrcOver,
-                    offset: (area.x, area.y),
+                    offset: (area.x, area.y - canvas.top),
                     ..RasterizerSettings::default()
                 },
             );
@@ -373,11 +442,11 @@ fn to_color(color: Color) -> AlphaColor<Srgb> {
 }
 
 /// Calls `work` for each row of a part of the canvas, with its place from the top and its pixels.
-pub(crate) fn for_rows(canvas: &mut Canvas, part: Rect, mut work: impl FnMut(i32, &mut [u8])) {
-    let line = canvas.size.width as usize * 4;
+pub(crate) fn for_rows(canvas: &mut Band, part: Rect, mut work: impl FnMut(i32, &mut [u8])) {
+    let line = canvas.width as usize * 4;
     let (from, to) = (part.x as usize * 4, part.right() as usize * 4);
     for y in part.y..part.bottom() {
-        let start = y as usize * line;
+        let start = (y - canvas.top) as usize * line;
         if let Some(row) = canvas.pixels.get_mut(start + from..start + to) {
             work(y, row);
         }
@@ -541,6 +610,55 @@ mod tests {
         let [r, g, b, a] = pixel(&pixels, 3, 3);
         assert_eq!(a, 255);
         assert!(r.abs_diff(100) <= 1 && g.abs_diff(5) <= 1 && b.abs_diff(128) <= 1);
+    }
+
+    #[test]
+    fn a_large_picture_is_the_same_as_its_parts() {
+        let size = Size::new(1500, 1001);
+        let all = Rect::from_size(size);
+        let mut ops = vec![Op::Fill {
+            rect: all,
+            color: RED,
+        }];
+        for at in 0..40 {
+            // Some of them lie across the borders between the bands.
+            let rect = Rect::new(at * 37, at * 24, 60, 90);
+            let mut circle = BezPath::new();
+            let middle = (f64::from(rect.x) + 30.0, f64::from(rect.y) + 45.0);
+            circle.extend(vello_cpu::kurbo::Circle::new(middle, 29.0).path_elements(0.1));
+            ops.push(Op::Outline {
+                rect,
+                width: 2,
+                radius: 5.0,
+                color: GLASS,
+            });
+            ops.push(Op::Shade {
+                rect: rect.inset(20),
+                fill: Fill::Down(vec![(RED, 0.0), (GLASS, 1.0)]),
+            });
+            ops.push(Op::Path {
+                path: Arc::new(circle),
+                line: None,
+                color: GLASS,
+                bounds: rect,
+            });
+        }
+        let list = [Drawn {
+            key: 1,
+            clip: all,
+            ops,
+        }];
+        let mut painter = Painter::repeatable();
+        let mut paint = |region: Region, pixels: &mut Vec<u8>| {
+            painter.paint(&list, &region, &mut Canvas { pixels, size }, true);
+        };
+        let (mut whole, mut parts) = (vec![0; 1500 * 1001 * 4], vec![0; 1500 * 1001 * 4]);
+        paint(Region::of(all), &mut whole);
+        for y in (0..1001).step_by(100) {
+            paint(Region::of(Rect::new(0, y, 1500, 100)), &mut parts);
+        }
+        let most = whole.iter().zip(&parts).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(most <= Some(1), "they differ by {most:?}");
     }
 
     #[test]

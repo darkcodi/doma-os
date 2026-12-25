@@ -14,7 +14,7 @@ use vello_cpu::{
 use crate::{
     geometry::{Point, Rect},
     look::{Color, Paint},
-    paint::{Canvas, for_rows, over},
+    paint::{Band, for_rows, over},
     text::TextLayout,
 };
 
@@ -71,7 +71,7 @@ impl Letters {
         at: Point,
         (ink, tones): (Color, &[(Paint, Color)]),
         clip: Rect,
-        canvas: &mut Canvas,
+        canvas: &mut Band,
         pen: &mut Pen,
     ) {
         if self.known.len() > MOST {
@@ -141,7 +141,7 @@ impl Letters {
 }
 
 impl Letter {
-    fn copy(&self, place: Rect, color: Color, clip: Rect, canvas: &mut Canvas) {
+    fn copy(&self, place: Rect, color: Color, clip: Rect, canvas: &mut Band) {
         let part = place.intersect(clip);
         if part.is_empty() {
             return;
