@@ -13,7 +13,7 @@ use std::sync::Arc;
 pub enum Msg {
     /// The setup, and the settings that this computer has for itself. Without the second, the last ones still count.
     Setup(u64, Result<(Box<Setup>, Option<Vec<String>>), Fault>),
-    Status(u64, Result<Status, Fault>),
+    Status(u64, Result<Box<Status>, Fault>),
     Applied(u64, Result<Applied, Fault>),
     /// The visited version is the current one now, so the change that waited for it can go on.
     Kept(Result<(), Fault>),
@@ -123,7 +123,7 @@ impl Desk {
 
     fn read_status(&mut self, cx: &mut Cx<Msg>) {
         let (asked, answer) = (self.statuses.next(), self.service.status());
-        cx.ask(async move { Msg::Status(asked, answer.await) });
+        cx.ask(async move { Msg::Status(asked, answer.await.map(Box::new)) });
     }
 
     /// The setup of this computer, with what was clicked. `None` until it has arrived.
@@ -288,10 +288,10 @@ impl Desk {
             }
             Msg::Status(asked, answer) => {
                 let Ok(status) = answer else { return false };
-                if !self.statuses.is(asked) || self.status == status {
+                if !self.statuses.is(asked) || self.status == *status {
                     return false;
                 }
-                self.status = status;
+                self.status = *status;
             }
             Msg::Applied(id, answer) => match answer {
                 Ok(applied) => {

@@ -874,7 +874,10 @@ mod tests {
             page.next(cx);
         });
         assert!(matches!(page(&bench).recovery(), Some(Recovery::Done)));
-        assert_eq!(bench.fake.sent("set_recovery_key"), [right.clone()]);
+        assert_eq!(
+            bench.fake.sent("set_recovery_key"),
+            std::slice::from_ref(&right)
+        );
         // It is nowhere in what gets saved or logged.
         assert!(!bench.frame.save().to_string().contains(&right));
     }
@@ -945,7 +948,7 @@ mod tests {
             page.next(cx);
         });
         assert!(matches!(page(&bench).recovery(), Some(Recovery::Done)));
-        assert_eq!(bench.fake.sent("recover"), [key.to_string()]);
+        assert_eq!(bench.fake.sent("recover"), std::slice::from_ref(&*key));
         assert_eq!(page(&bench).waiting_with(), None);
     }
 

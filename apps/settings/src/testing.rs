@@ -89,6 +89,12 @@ pub struct Fake {
     moved: Arc<Notify>,
 }
 
+impl Default for Fake {
+    fn default() -> Fake {
+        Fake::new()
+    }
+}
+
 impl Fake {
     /// Two computers. This one is the desktop.
     pub fn new() -> Fake {
