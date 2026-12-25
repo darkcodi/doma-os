@@ -38,6 +38,13 @@ pub enum ToCompositor {
     },
     /// Counted from 1.
     ShowWorkspace { workspace: u32 },
+    /// Use this one of the keyboard layouts that are set, counted from 0. Also works while the session is covered.
+    SetLayout { layout: u32 },
+    /// The commands in the menus of a window, for Search. Answered with [`Commands`]. The compositor asks the window's program
+    /// with [`ToProgram::Commands`], also in a live session. A program that describes nothing has none.
+    Commands { request: u64, id: u64 },
+    /// Chooses a command as if in the menu, also when the menu is closed. The program gets it as [`ToProgram::Invoke`].
+    RunCommand { id: u64, command: String },
     /// Shows a layout for a while. The compositor counts down and goes back by itself, also when the asker is gone.
     TryDisplays {
         request: u64,
@@ -90,6 +97,7 @@ impl ToCompositor {
             ToCompositor::TryDisplays { request, .. }
             | ToCompositor::KeepDisplays { request }
             | ToCompositor::DropDisplays { request }
+            | ToCompositor::Commands { request, .. }
             | ToCompositor::SetDisplays { request, .. }
             | ToCompositor::Token { request, .. }
             | ToCompositor::Lock { request } => Some(*request),
@@ -99,6 +107,8 @@ impl ToCompositor {
             | ToCompositor::Watch { .. }
             | ToCompositor::Window { .. }
             | ToCompositor::ShowWorkspace { .. }
+            | ToCompositor::SetLayout { .. }
+            | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
             | ToCompositor::SetShortcuts { .. }
             | ToCompositor::LockScreen { .. }
@@ -158,6 +168,11 @@ pub enum ToProgram {
         action: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<String>,
+    },
+    /// The commands in the menus of this window that aren't disabled. Answered with [`Commands`].
+    Commands {
+        request: u64,
+        window: String,
     },
     /// Draws the whole window again and compares it with what it shows. Answered with [`Repaint`].
     Repaint {
@@ -236,6 +251,7 @@ impl ToProgram {
             ToProgram::Sync { request }
             | ToProgram::Idle { request }
             | ToProgram::Invoke { request, .. }
+            | ToProgram::Commands { request, .. }
             | ToProgram::Repaint { request, .. }
             | ToProgram::Counts { request }
             | ToProgram::Save { request }
@@ -464,6 +480,27 @@ pub struct Counts {
     pub layouts: u64,
     pub frames: u64,
     pub damaged_pixels: u64,
+}
+
+/// The answer to [`ToCompositor::Commands`] and [`ToProgram::Commands`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Commands {
+    pub list: Vec<Command>,
+}
+
+/// One line of a menu.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Command {
+    /// `files.new-folder`
+    pub id: String,
+    pub name: String,
+    /// The menu it is in, such as `File`.
+    pub menu: String,
+    /// The keys that do the same, such as `Alt+N`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keys: Option<String>,
 }
 
 /// The answer to [`ToCompositor::Token`].

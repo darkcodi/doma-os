@@ -4,6 +4,7 @@ use doma_desktop::*;
 use doma_session_manager::handover;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use std::fmt::Debug;
 
 const TREE: &str = r#"{"id":"files.item.Sample","role":"folder","name":"Sample","bounds":{"x":8.0,"y":52.0,"width":120.0,"height":20.0},"focused":true,"disabled":false,"selected":true,"actions":["open","focus","show-context-menu"]}"#;
 const WINDOW: &str = r#"{"id":7,"app":"files","title":"Home","bounds":{"x":0.0,"y":24.0,"width":640.0,"height":420.0},"tab":{"x":0.0,"y":0.0,"width":90.0,"height":24.0},"active":true,"visible":true,"workspace":1,"stack":null,"pid":4711,"has-tree":true}"#;
@@ -22,6 +23,9 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"window","id":7,"do":"zoom"}"#,
         r#"{"type":"window","id":7,"do":"to-workspace","workspace":2}"#,
         r#"{"type":"show-workspace","workspace":2}"#,
+        r#"{"type":"set-layout","layout":1}"#,
+        r#"{"type":"commands","request":5,"id":7}"#,
+        r#"{"type":"run-command","id":7,"command":"files.new-folder"}"#,
         r#"{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}"#,
         r#"{"type":"keep-displays","request":4}"#,
         r#"{"type":"drop-displays","request":4}"#,
@@ -52,6 +56,8 @@ fn to_program() -> Vec<String> {
         r#"{"type":"idle","request":6}"#,
         r#"{"type":"invoke","request":5,"window":"~","id":"files.list","action":"scroll-into-view","value":"Sample"}"#,
         r#"{"type":"invoke","request":5,"window":"~","id":"files.back","action":"click"}"#,
+        r#"{"type":"commands","request":5,"window":"~"}"#,
+        r#"{"type":"done","request":5,"ok":true,"result":{"list":[{"id":"files.new-folder","name":"New folder","menu":"File","keys":"Alt+N"}]}}"#,
         r#"{"type":"repaint","request":7,"window":"~"}"#,
         r#"{"type":"counts","request":8}"#,
         r#"{"type":"save","request":10}"#,
@@ -80,11 +86,34 @@ fn to_program() -> Vec<String> {
     lines
 }
 
-/// Reads and writes a line, and compares the bytes.
-fn survives<T: Serialize + DeserializeOwned + PartialEq>(line: &str, unknown: &T) {
+/// Whether everything in `part` is also in `whole`. The types of windows and trees get new fields now and then.
+fn holds(whole: &Value, part: &Value) -> bool {
+    match (whole, part) {
+        (Value::Object(whole), Value::Object(part)) => part
+            .iter()
+            .all(|(key, part)| whole.get(key).is_some_and(|whole| holds(whole, part))),
+        (Value::Array(whole), Value::Array(part)) => {
+            whole.len() == part.len()
+                && whole
+                    .iter()
+                    .zip(part)
+                    .all(|(whole, part)| holds(whole, part))
+        }
+        _ => whole == part,
+    }
+}
+
+/// Reads a line, writes it, and looks whether anything got lost.
+fn survives<T: Serialize + DeserializeOwned + PartialEq + Debug>(line: &str, unknown: &T) {
     let read: T = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e} in {line}"));
-    assert!(read != *unknown, "nobody knows {line}");
-    assert_eq!(serde_json::to_string(&read).unwrap(), line);
+    assert_ne!(read, *unknown, "nobody knows {line}");
+    let written = serde_json::to_string(&read).unwrap();
+    let as_value = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+    assert!(
+        holds(&as_value(&written), &as_value(line)),
+        "{line}\nbecame\n{written}"
+    );
+    assert_eq!(serde_json::from_str::<T>(&written).unwrap(), read);
 }
 
 #[test]
