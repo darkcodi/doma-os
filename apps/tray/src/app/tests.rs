@@ -1,0 +1,303 @@
+//! Through real clicks and keys, against services on a bus of their own.
+
+use super::*;
+use crate::fake::World;
+use crate::fake_bus::Stage;
+use crate::service::Call;
+use doma_bus::types::{PendingState, Question};
+use doma_screens::protocol::Node;
+
+fn open(stage: &Stage) -> Harness<Tray> {
+    let bus = stage.address().to_owned();
+    let mut app = Harness::new(APP, move |start, cx| Tray::on(Some(bus.clone()), start, cx));
+    app.wait();
+    app
+}
+
+fn focus(app: &Harness<Tray>) -> String {
+    fn find(node: &Node) -> Option<String> {
+        let own = node.focused.then(|| node.id.clone());
+        own.or_else(|| node.children.iter().find_map(find))
+    }
+    find(&app.tree()).unwrap_or_default()
+}
+
+fn windows(app: &Harness<Tray>) -> Vec<String> {
+    app.windows()
+        .iter()
+        .map(|window| window.key.clone())
+        .collect()
+}
+
+/// Presses `Tab` until this control has the keyboard.
+fn tab_to(app: &mut Harness<Tray>, id: &str) {
+    for _ in 0..40 {
+        if focus(app) == id {
+            return;
+        }
+        app.press("Tab");
+    }
+    panic!(
+        "{id} can't be reached with Tab, only as far as {}",
+        focus(app)
+    );
+}
+
+/// Where pictures go for somebody to look at them.
+fn picture(app: &mut Harness<Tray>, name: &str) {
+    if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
+        let file = std::path::Path::new(&folder).join(format!("{name}.png"));
+        app.save_picture(&file).expect("a picture");
+    }
+}
+
+#[test]
+fn commit_and_push_by_clicking() {
+    let mut world = World::studio();
+    world.remote.clear();
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    app.click("tray.change.wallpaper");
+    app.click("tray.message");
+    app.type_text("Set up my animation studio");
+    assert_eq!(app.node("tray.change.wallpaper").checked, Some(false));
+    app.click("tray.commit");
+    app.wait_until("the version", |app| {
+        app.node("tray.not-pushed").name == "Set up my animation studio"
+    });
+    app.wait();
+    assert!(!app.has("tray.change.app-blender"));
+    assert_eq!(app.node("tray.change.wallpaper").checked, Some(false));
+    assert!(app.node("tray.commit").disabled);
+    app.click("tray.push");
+    app.wait_until("the push", |app| {
+        app.node("tray.not-pushed").name == "Nothing. Pushed just now"
+    });
+    picture(&mut app, "changes-pushed");
+    assert_eq!(stage.world.with(|world| world.pushed), 7);
+}
+
+#[test]
+fn it_looks_like_the_design() {
+    let stage = Stage::new(World::studio());
+    let mut app = open(&stage);
+    app.click("tray.message");
+    app.type_text("Set up my animation studio");
+    tab_to(&mut app, "tray.show-diff");
+    picture(&mut app, "changes");
+    app.click("tray.show-diff");
+    app.wait();
+    assert_eq!(
+        app.node("diff.footer").name,
+        "3 changes since “Warmer evenings”"
+    );
+    picture(&mut app, "diff");
+    app.close("diff");
+    app.click("tray.get-changes");
+    app.wait();
+    picture(&mut app, "merge");
+    app.click("merge.theirs");
+    app.click("merge.confirm");
+    app.wait_until("the changes", |app| windows(app) == ["main"]);
+    app.wait();
+    assert_eq!(app.node("tray.new").name, "Nothing. Checked just now");
+    assert_eq!(
+        stage
+            .world
+            .with(|world| world.work.common.night_light.warmth),
+        2700
+    );
+}
+
+#[test]
+fn everything_works_by_keyboard() {
+    let mut world = World::studio();
+    world.remote.clear();
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    tab_to(&mut app, "tray.change.wallpaper");
+    app.press("Space");
+    assert_eq!(app.node("tray.change.wallpaper").checked, Some(false));
+    tab_to(&mut app, "tray.message");
+    app.type_text("Studio");
+    // `Return` in the message commits.
+    app.press("Return");
+    app.wait_until("the version", |app| {
+        app.node("tray.not-pushed").name == "Studio"
+    });
+    app.wait();
+    tab_to(&mut app, "tray.push");
+    app.press("Space");
+    app.wait_until("the push", |app| {
+        app.node("tray.not-pushed").name.starts_with("Nothing.")
+    });
+    tab_to(&mut app, "tray.show-diff");
+    app.press("Return");
+    app.wait();
+    assert_eq!(windows(&app), ["main", "diff"]);
+    app.press("Escape");
+    assert_eq!(windows(&app), ["main"]);
+}
+
+#[test]
+fn a_build_fails_and_works_the_second_time() {
+    let mut world = World::studio();
+    let log = (0..40)
+        .map(|at| format!("building step {at} of a very long log with long lines in it\n"))
+        .collect();
+    world.breaks = Some((
+        "Blender couldn't be built, because the disk is full. Free some space, then try again."
+            .into(),
+        log,
+    ));
+    world.wait_for("software.apps.blender", PendingState::Waiting);
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    app.click("tray.build");
+    app.wait_until("the failure", |app| app.has("tray.retry"));
+    app.wait();
+    picture(&mut app, "changes-failed");
+    app.click("tray.details.software-apps-blender");
+    assert_eq!(windows(&app), ["main", "details"]);
+    picture(&mut app, "changes-failed-details");
+    app.press("Escape");
+    assert_eq!(windows(&app), ["main"]);
+    app.click("tray.retry");
+    app.wait_until("the build", |app| app.has("tray.activate"));
+    app.click("tray.activate");
+    app.wait_until("the switch", |app| app.has("tray.waiting"));
+    assert_eq!(app.node("tray.waiting").name, "Everything is active");
+}
+
+#[test]
+fn a_build_shows_how_far_it_is() {
+    let mut world = World::studio();
+    world.wait_for("software.apps.blender", PendingState::Waiting);
+    let stage = Stage::still(world);
+    let mut app = open(&stage);
+    app.click("tray.build");
+    app.wait_until("the build", |app| {
+        app.has("tray.progress.software-apps-blender")
+    });
+    // The look when the window opened comes first: both halves of it, and then the first half of the build.
+    stage
+        .world
+        .with(|world| (0..3).for_each(|_| assert!(world.step())));
+    app.wait_until("half of it", |app| {
+        app.has("tray.progress.software-apps-blender")
+            && app
+                .node("tray.progress.software-apps-blender")
+                .value
+                .as_deref()
+                == Some("50")
+    });
+    picture(&mut app, "changes-building");
+}
+
+#[test]
+fn a_visit_and_its_end() {
+    let mut world = World::studio();
+    let there = world.versions[1].version.id.clone();
+    let _ = world.answer(&Call::Visit(there));
+    while world.step() {}
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    assert_eq!(
+        app.node("tray.visiting").value.as_deref(),
+        Some("Firefox and printing")
+    );
+    picture(&mut app, "changes-visit");
+    app.click("tray.return");
+    app.wait_until("the return", |app| !app.has("tray.return"));
+}
+
+#[test]
+fn empty_and_loading_look_right() {
+    let stage = Stage::new(World::new());
+    let mut app = open(&stage);
+    picture(&mut app, "changes-empty");
+    assert_eq!(app.node("tray.waiting").name, "Everything is active");
+    app.click("tray.show-diff");
+    app.wait();
+    picture(&mut app, "diff-empty");
+
+    // Somebody is there and never says a word.
+    let folder = tempfile::tempdir().expect("a folder");
+    let socket = folder.path().join("bus");
+    let _silent = std::os::unix::net::UnixListener::bind(&socket).expect("a socket");
+    let address = format!("unix:path={}", socket.display());
+    let mut app = Harness::new(APP, move |start, cx| {
+        Tray::on(Some(address.clone()), start, cx)
+    });
+    assert_eq!(app.node("tray.nothing").name, "Reading your profile");
+    picture(&mut app, "changes-loading");
+
+    // Nobody answers on this bus.
+    let bus = crate::fake_bus::TestBus::start();
+    let address = bus.address().to_owned();
+    let mut app = Harness::new(APP, move |start, cx| {
+        Tray::on(Some(address.clone()), start, cx)
+    });
+    app.wait();
+    assert!(app.has("tray.notice"));
+    picture(&mut app, "changes-gone");
+}
+
+#[test]
+fn very_much_of_everything_still_fits() {
+    let mut world = World::studio();
+    world.pushed -= 1;
+    let long =
+        "a-name-that-somebody-made-much-longer-than-any-window-could-ever-be-wide-".repeat(3);
+    for at in 0..300 {
+        let app = format!("{long}{at}");
+        world.edit_all(|setup| setup.software.apps.push(app.clone()));
+        if at < 30 {
+            world.wait_for(&format!("software.apps.{app}"), PendingState::Built);
+        }
+    }
+    for at in 0..12 {
+        world.questions.push(Question {
+            id: format!("q{at}"),
+            about: format!("~/{long}"),
+            here: long.clone(),
+            there: long.clone(),
+            from: "thinkpad".into(),
+        });
+    }
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    picture(&mut app, "changes-long");
+    app.click("tray.push");
+    picture(&mut app, "alert-push");
+    app.click("alert.get-changes");
+    app.wait();
+    let (width, height) = app.size_of("merge");
+    assert!(width < 500.0 && height < 800.0, "{width} × {height}");
+    picture(&mut app, "merge-long");
+}
+
+#[test]
+fn the_message_survives_a_restart_and_nothing_is_drawn_twice() {
+    let stage = Stage::new(World::studio());
+    let mut app = open(&stage);
+    app.click("tray.message");
+    app.type_text("Half a sen");
+    app.restart();
+    app.wait();
+    assert_eq!(
+        app.node("tray.message").value.as_deref(),
+        Some("Half a sen")
+    );
+    assert!(app.repaint("main").1 <= 2);
+}
+
+#[test]
+fn at_rest_nothing_happens() {
+    let stage = Stage::new(World::studio());
+    let mut app = open(&stage);
+    app.pass(std::time::Duration::from_secs(120));
+    let before = app.counts();
+    app.pass(std::time::Duration::from_secs(3600));
+    assert_eq!(app.counts().frames, before.frames);
+}

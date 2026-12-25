@@ -4,6 +4,7 @@
 //! how to talk to the profile service ([`service`]), short questions ([`alert`]), diffs and words.
 
 pub mod alert;
+pub mod app;
 pub mod changes;
 pub mod desk;
 pub mod diff;
