@@ -294,8 +294,8 @@ impl Opener {
             Err(_) => theirs.clone(),
         };
         let mut said = differences(here.setup, &with_own_things(here.setup, &theirs_here)?);
-        let other = other_versions(here, snapshot, &theirs);
         let (official, unchecked) = self.standing(snapshot)?;
+        let other = other_versions(here, snapshot, &theirs, official, unchecked);
         let build = |difference: &Difference| difference.key == "build";
         // The same name with another lock file can still be other code.
         if !official
@@ -305,7 +305,12 @@ impl Opener {
             said.retain(|difference| !build(difference));
             said.insert(0, not_certain(&theirs.build, unchecked));
         }
-        said.extend(other);
+        // What could be harmful comes first, and the build before anything else.
+        let place = match &other {
+            Some(other) if other.sensitive => said.iter().take_while(|said| build(said)).count(),
+            _ => said.len(),
+        };
+        said.splice(place..place, other);
         let origin = Origin::of(here.places, snapshot);
         let wallpaper = &snapshot.setup.appearance.wallpaper;
         Ok(Opened {
@@ -573,8 +578,6 @@ fn release(snapshot: &Snapshot) -> Result<Option<Release>> {
     })
 }
 
-/// A build that is called like an official release and isn't one, or may not be one. It comes first, like any other
-/// build that isn't official (docs/SECURITY.md, "Sensitive settings").
 /// The lock files that say they are a release and turned out to be other code, one hash in each line. Once such a build
 /// runs, nobody has opened its profile any more, and it still isn't official.
 fn other_code(places: &Places) -> PathBuf {
@@ -602,6 +605,8 @@ pub(super) fn is_other_code(places: &Places, manifest: &Manifest) -> bool {
     known.lines().any(|line| line == sha256)
 }
 
+/// A build that is called like an official release and isn't one, or may not be one. It comes first, like any other
+/// build that isn't official (docs/SECURITY.md, "Sensitive settings").
 fn not_certain(build: &str, unchecked: Option<Unchecked>) -> Difference {
     let text = match unchecked {
         None => "Its lock file names other code, so this is not an official release",
@@ -729,21 +734,62 @@ pub(crate) fn is_the_authors(entry: &doma_profile::Entry) -> bool {
 }
 
 /// All computers of a profile use the same versions, so somebody else's come to all of them.
-fn other_versions(here: Here, snapshot: &Snapshot, theirs: &Setup) -> Option<Difference> {
+///
+/// GitHub hands out the commits of a fork of nixpkgs under the address of the original. Only the check of an `official`
+/// release asks NixOS about them, so with any other build the review says that nobody did.
+fn other_versions(
+    here: Here,
+    snapshot: &Snapshot,
+    theirs: &Setup,
+    official: bool,
+    unchecked: Option<Unchecked>,
+) -> Option<Difference> {
     let lock = |folder: &Path| std::fs::read(folder.join(LOCK)).ok();
     let there = lock(&snapshot.folder);
-    if there == lock(&here.places.profile) || (there.is_none() && theirs.build == here.setup.build)
-    {
+    let own = lock(&here.places.profile);
+    if there == own || (there.is_none() && theirs.build == here.setup.build) {
         return None;
+    }
+    let running = std::fs::read(here.places.recorded(LOCK)).ok();
+    let known: Vec<String> = [own, running]
+        .iter()
+        .flatten()
+        .flat_map(|lock| contents(lock))
+        .flatten()
+        .collect();
+    let is_known = |content: &Option<String>| content.as_ref().is_some_and(|c| known.contains(c));
+    let strange = !official && there.is_some_and(|lock| !contents(&lock).iter().all(is_known));
+    let mut text = String::from(match here.computers.len() {
+        0 | 1 => "Other versions of your apps",
+        _ => "Other versions of your apps, on all your computers",
+    });
+    if strange {
+        text.push_str(match unchecked {
+            Some(Unchecked::NotYet) => ". Doma hasn't checked yet whether they come from NixOS",
+            _ => ". Doma couldn't check whether they come from NixOS",
+        });
     }
     Some(Difference {
         key: "lock".into(),
-        text: match here.computers.len() {
-            0 | 1 => "Other versions of your apps".into(),
-            _ => "Other versions of your apps, on all your computers".into(),
-        },
+        text,
         activation: Activation::Rebuild,
-        sensitive: false,
+        sensitive: strange,
         computers: Vec::new(),
     })
+}
+
+/// The hash of everything that a lock file brings beside the Doma build, which the review names by itself. `None` for
+/// something without one.
+fn contents(lock: &[u8]) -> Vec<Option<String>> {
+    let lock: Value = serde_json::from_slice(lock).unwrap_or_default();
+    let root = lock["root"].as_str().unwrap_or("root");
+    let build = lock["nodes"][root]["inputs"]["doma"].as_str();
+    let nodes = lock["nodes"].as_object().into_iter().flatten();
+    nodes
+        .filter(|(name, _)| Some(name.as_str()) != build)
+        .filter_map(|(_, node)| node.get("locked"))
+        // A part of another one, which has the hash.
+        .filter(|locked| locked["type"] != "path")
+        .map(|locked| locked["narHash"].as_str().map(String::from))
+        .collect()
 }

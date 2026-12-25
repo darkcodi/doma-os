@@ -278,3 +278,40 @@ fn a_commit_replaces_another_one_of_the_same_repository() {
     let opened = me.open(&theirs, Some(&format!("{url}#{newer}")));
     me.all_run(&opened, "newer");
 }
+
+/// GitHub hands out the commits of a fork of nixpkgs under the address of the original, too. A build of the owner's still
+/// uses the versions that the author wrote down.
+#[test]
+fn the_review_says_that_nobody_checked_the_authors_versions() {
+    let me = Me::new();
+    let mine = me.build("src/doma", "my folder");
+    let versions = |opened: &Opened| {
+        let found = opened.differences.iter().find(|said| said.key == "lock");
+        found.map(|said| (said.text.clone(), said.sensitive))
+    };
+    let theirs = me.theirs("theirs", "1.0", &lock(official("1.0"), THEIRS));
+
+    let opened = me.open(&theirs, mine.to_str());
+    let text = "Other versions of your apps. Doma couldn't check whether they come from NixOS";
+    assert_eq!(versions(&opened), Some((text.into(), true)));
+    let place = |key: &str| opened.differences.iter().position(|said| said.key == key);
+    assert_eq!((place("build"), place("lock")), (Some(0), Some(1)));
+
+    // The check of a release asks about them as well, and it has only just begun.
+    let (text, sensitive) = versions(&me.open(&theirs, None)).unwrap();
+    assert!(text.ends_with("hasn't checked yet whether they come from NixOS"));
+    assert!(sensitive);
+
+    // The owner's own release comes with the owner's own versions.
+    assert_eq!(versions(&me.open(&theirs, Some("1.0"))), None);
+
+    // Another build, with the versions that this computer has already.
+    let mut same: Value = serde_json::from_str(&lock(official("1.0"), THEIRS)).unwrap();
+    same["nodes"]["nixpkgs"] = packages(RELEASED);
+    let same = me.theirs("same", "1.0", &same.to_string());
+    let text = "Other versions of your apps";
+    assert_eq!(
+        versions(&me.open(&same, mine.to_str())),
+        Some((text.into(), false))
+    );
+}

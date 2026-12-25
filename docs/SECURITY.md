@@ -50,6 +50,7 @@ Names can be private too. A list of apps or a folder called `~/Projects/secret-c
 A profile without a line of code can still do harm. When you choose **Use on This Machine**, the review lists these first: ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
 - A Doma build that isn't an official release, or that Doma couldn't check, because its code runs with full rights
+- Versions of apps that Doma couldn't check, because a commit of a fork can look like one of NixOS
 - Trusting another package cache or signing key
 - Allowing remote sign-in, or opening a network port
 - Running a command from a shortcut or at sign-in
@@ -115,7 +116,7 @@ By default an agent has no access to your live desktop. You can share a single w
 - A separate broker shares one window that you pick, read-only, through [ScreenCast and PipeWire](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).
 - The names and values of its controls need separate consent, and are filtered.
 - The lock screen and anything that asks you to authenticate can't be shared.
-- An indicator is visible the whole time.
+- An indicator is visible the whole time. The Deskbar has it, and stays in front of a window that fills the screen for as long as something is shared.
 - Sharing ends when you revoke it, on a timeout, and when the window closes or the screen locks.
 - Nothing from a live window is saved in test results.
 
