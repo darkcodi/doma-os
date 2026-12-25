@@ -37,6 +37,8 @@ pub struct Job {
     pub stopping: bool,
     /// It has taken long enough for a window, but a question is open. The progress shows once that is answered.
     late: bool,
+    /// What it takes was let go over the part of a window that stays, so it is kept where it gets to.
+    keeps: bool,
     /// The window it began in.
     parent: Option<String>,
     /// A kept folder that gets another place, from and to.
@@ -236,7 +238,7 @@ impl Files {
             free_names: false,
             hold: true,
         };
-        self.start(order, None, false);
+        self.start(order, None, false, false);
     }
 
     // Copying and moving.
@@ -260,7 +262,7 @@ impl Files {
             free_names: true,
             hold: false,
         };
-        self.start(order, Some(key), false);
+        self.start(order, Some(key), false, false);
     }
 
     pub(super) fn take(&mut self, key: &str, cut: bool) {
@@ -291,11 +293,19 @@ impl Files {
         };
         let into = folder.path.clone();
         let what = if clip.cut { What::Move } else { What::Copy };
-        self.transfer(clip.paths, into, what, Some(key), clip.cut);
+        self.transfer(clip.paths, into, what, Some(key), clip.cut, false);
     }
 
-    /// Files were dropped on a folder. Within Doma that moves them, and with `Ctrl` it copies them.
-    pub fn drop_into(&mut self, key: Option<&str>, paths: Vec<PathBuf>, into: &Path, copy: bool) {
+    /// Files were dropped on a folder. Within Doma that moves them, and with `Ctrl` it copies them. On the ground of what
+    /// is kept, they are kept as well.
+    pub fn drop_into(
+        &mut self,
+        key: Option<&str>,
+        paths: Vec<PathBuf>,
+        into: &Path,
+        copy: bool,
+        ground: Ground,
+    ) {
         // What is on a drive usually belongs there.
         let far = |path: &PathBuf| self.drive_at(path) != self.drive_at(into);
         let what = if copy || paths.iter().any(far) {
@@ -303,7 +313,8 @@ impl Files {
         } else {
             What::Move
         };
-        self.transfer(paths, into.to_owned(), what, key, false);
+        let keeps = ground == Ground::Kept;
+        self.transfer(paths, into.to_owned(), what, key, false, keeps);
     }
 
     /// The drive that a path is on. `None` is this computer's own.
@@ -334,6 +345,7 @@ impl Files {
         what: What,
         key: Option<&str>,
         clip: bool,
+        keeps: bool,
     ) {
         let here = |path: &PathBuf| path.parent() == Some(&*into);
         let items: Vec<(PathBuf, OsString)> = paths
@@ -361,6 +373,7 @@ impl Files {
             },
             key,
             clip,
+            keeps,
         );
     }
 
@@ -374,10 +387,10 @@ impl Files {
 
     /// Moves files into a folder, from a question.
     pub(super) fn move_into(&mut self, paths: Vec<PathBuf>, into: PathBuf) {
-        self.transfer(paths, into, What::Move, None, false);
+        self.transfer(paths, into, What::Move, None, false, false);
     }
 
-    fn start(&mut self, order: Order, key: Option<&str>, empties_clip: bool) {
+    fn start(&mut self, order: Order, key: Option<&str>, empties_clip: bool, keeps: bool) {
         if order.items.is_empty() {
             return;
         }
@@ -393,6 +406,7 @@ impl Files {
                     },
                     key,
                     empties_clip,
+                    keeps,
                 );
             }
             return;
@@ -418,6 +432,7 @@ impl Files {
                 hidden: false,
                 stopping: false,
                 late: false,
+                keeps,
                 parent: key.map(String::from),
                 relocates: order.hold,
                 empties_clip,
@@ -614,6 +629,9 @@ impl Files {
                 .map(|(_, to)| to.clone())
                 .filter(|to| to.parent() == Some(&*work.into))
                 .collect();
+            if work.keeps {
+                self.keep_next.extend(new.iter().cloned());
+            }
             self.all_appear(&new);
         }
         for source in sources {
@@ -671,6 +689,7 @@ impl Files {
                 hidden: false,
                 stopping: false,
                 late: false,
+                keeps: false,
                 parent: key.map(String::from),
                 relocates: false,
                 empties_clip: false,

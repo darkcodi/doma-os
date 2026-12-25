@@ -10,7 +10,7 @@ mod wallpaper;
 
 use crate::disk::watch::Changes;
 use crate::home::Home;
-use crate::model::{Ask, DESK, Files, Folder, News, Saved, Show, Thing, Window};
+use crate::model::{Ask, DESK, Files, Folder, Ground, News, Saved, Show, Thing, Window};
 use crate::outside::apps::Apps;
 use crate::outside::bus::{self, Call, Services};
 use crate::outside::{Hands, Work};
@@ -456,9 +456,12 @@ impl<W: World> FilesApp<W> {
         match ground.map(|zone| zone.ground) {
             // Across the line in the same window: only what happens to them is different.
             Some(ground) if at_home => self.files.drop_on(window, ground),
-            _ => self
-                .files
-                .drop_into(Some(window), paths, &into, dropped.copy),
+            ground => {
+                // In a folder on that ground, they are where that folder is.
+                let ground = ground.filter(|_| onto.is_none()).unwrap_or(Ground::Plain);
+                self.files
+                    .drop_into(Some(window), paths, &into, dropped.copy, ground);
+            }
         }
     }
 

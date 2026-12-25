@@ -114,6 +114,38 @@ impl Files {
         }
     }
 
+    /// Files that were let go over what is kept are in their folder now, so it is known what they are.
+    pub(super) fn keep_what_came(&mut self, path: &Path) {
+        let window = self.folders().find(|(_, folder)| folder.path == path);
+        let Some((key, folder)) = window.filter(|_| !self.keep_next.is_empty()) else {
+            return;
+        };
+        let key = key.to_owned();
+        let (mut folders, mut files, mut came) = (Vec::new(), Vec::new(), Vec::new());
+        for entry in &folder.entries {
+            let path = folder.path.join(&entry.name);
+            if !self.keep_next.contains(&path) {
+                continue;
+            }
+            came.push(path.clone());
+            if folder.state_of(&entry.name).0.is_temporary() {
+                match entry.folder {
+                    true => folders.extend(self.home.short(&path)),
+                    false => files.push(path),
+                }
+            }
+        }
+        for path in &came {
+            self.keep_next.remove(path);
+        }
+        for folder in folders {
+            self.start_keeping(folder);
+        }
+        if !files.is_empty() {
+            self.offer_for_files(&key, files);
+        }
+    }
+
     /// Only folders can be kept. For a file there are two other ways.
     fn offer_for_files(&mut self, key: &str, files: Vec<PathBuf>) {
         let names: Vec<String> = files.iter().map(|file| name_of(file)).collect();

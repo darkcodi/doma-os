@@ -108,6 +108,8 @@ pub struct Files {
     unchecked: Vec<(PathBuf, PathBuf)>,
     /// Copies that are about to be closed to others, by the name of the change.
     closing: Vec<(String, Vec<PathBuf>)>,
+    /// These are kept as soon as their folder shows them.
+    keep_next: BTreeSet<PathBuf>,
     clip: Option<Clip>,
     looks: saved::Looks,
     drives: Vec<Drive>,
@@ -151,6 +153,7 @@ impl Files {
             works: BTreeMap::new(),
             unchecked: Vec::new(),
             closing: Vec::new(),
+            keep_next: BTreeSet::new(),
             clip: None,
             looks: saved::Looks::default(),
             drives: Vec::new(),
@@ -1098,6 +1101,7 @@ impl Files {
         if read {
             self.count(path);
             self.look_for_lapsing(path);
+            self.keep_what_came(path);
         }
         if again {
             self.read_again(path);

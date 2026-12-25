@@ -884,6 +884,31 @@ fn at_the_end_of_files_a_copy_is_taken_back() {
 }
 
 #[test]
+fn what_is_let_go_over_the_kept_part_is_kept() {
+    let mut s = home();
+    s.open("~");
+    s.open("~/Scratch");
+    fs::create_dir(s.path("~/Scratch/scenes")).unwrap();
+    s.until("the folder shows", |s| s.names("~/Scratch").len() == 3);
+    let path = s.path("~/Scratch/scenes");
+    let home = s.path("~");
+    s.files
+        .drop_into(Some("~"), vec![path], &home, false, Ground::Kept);
+    s.settle();
+    assert_eq!(s.line("~", "scenes"), "scenes | Kept |  | 0 items");
+    assert_eq!(s.service.kept(), ["~/Documents", "~/Projects", "~/scenes"]);
+    // A file can't be kept by itself, so the usual question comes.
+    let path = s.path("~/Scratch/walk-01.mp4");
+    s.files
+        .drop_into(Some("~"), vec![path], &home, false, Ground::Kept);
+    s.settle();
+    assert_eq!(s.title(&s.last().key), "Keep walk-01.mp4");
+    let key = s.last().key.clone();
+    s.click(&key, "alert.move-to-documents");
+    assert!(s.exists("~/Documents/walk-01.mp4"));
+}
+
+#[test]
 fn new_folder_is_selected_where_it_appears() {
     let mut s = home();
     s.open("~");
