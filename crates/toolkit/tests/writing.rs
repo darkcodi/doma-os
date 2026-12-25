@@ -7,7 +7,7 @@ use doma_toolkit::*;
 use writing::{APP, LOUD, Writing, heard};
 
 fn page() -> Harness<Writing> {
-    let app = Harness::new(APP, Writing::new);
+    let app = Harness::new(APP, |_, _| Writing::default());
     heard();
     app
 }

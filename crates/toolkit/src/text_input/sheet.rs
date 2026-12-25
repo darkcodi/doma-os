@@ -62,7 +62,7 @@ impl Spot {
 
 impl Sheet {
     pub fn make(text: &str, hand: Hand, cx: &mut MeasureCx) -> Sheet {
-        let style = cx.look.text(hand.style).clone();
+        let style = cx.look.text(hand.style);
         let row = (style.line * cx.scale()).round() as i32;
         let em = style.size * cx.scale();
         let mut sheet = Sheet::default();

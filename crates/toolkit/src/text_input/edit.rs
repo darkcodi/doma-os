@@ -154,7 +154,7 @@ impl Edit {
         Spot { index, ..spot }
     }
 
-    fn from_shown(&self, spot: Spot, rules: Rules) -> Spot {
+    fn of_shown(&self, spot: Spot, rules: Rules) -> Spot {
         let index = if rules.secret {
             let letters = spot.index / DOT.len();
             self.text
@@ -235,7 +235,7 @@ impl Edit {
             },
             from,
         );
-        self.from_shown(found, rules)
+        self.of_shown(found, rules)
     }
 
     /// Puts a text in the place of another. Everything that changes the text goes through here.

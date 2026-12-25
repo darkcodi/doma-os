@@ -4,6 +4,8 @@ use std::cell::{Cell, RefCell};
 
 use doma_toolkit::*;
 
+// Only the tests of the fields use this page as an app of its own.
+#[allow(dead_code)]
 pub const APP: AppInfo = AppInfo {
     id: "writing",
     name: "Fields",
@@ -60,12 +62,13 @@ thread_local! {
 }
 
 /// What the app was told since the last time, without the news about its windows.
+#[allow(dead_code)]
 pub fn heard() -> Vec<(String, What)> {
     HEARD.take()
 }
 
-impl Writing {
-    pub fn new(_: Start, _: &mut Cx<()>) -> Writing {
+impl Default for Writing {
+    fn default() -> Writing {
         Writing {
             name: "studio-notes.txt".into(),
             password: String::new(),
@@ -78,7 +81,9 @@ impl Writing {
             days: 7.0,
         }
     }
+}
 
+impl Writing {
     fn fields(&self, cx: &ViewCx) -> View {
         let words = |name: &str| text(name).soft().text_right();
         let taken = self.name == "Projects";
@@ -175,6 +180,13 @@ impl App for Writing {
     }
 
     fn event(&mut self, event: Event, _: &mut Cx<()>) {
+        self.hear(event);
+    }
+}
+
+impl Writing {
+    /// Puts what was typed into the state, as every app does.
+    pub fn hear(&mut self, event: Event) {
         if let What::Change(Value::Text(text)) = &event.what {
             let field = match event.id.as_str() {
                 "writing.name" => &mut self.name,
