@@ -10,4 +10,20 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A stand-in for Doma's service, for tests of this app and of About Doma.
+fake = []
+
 [dependencies]
+doma-bus.workspace = true
+doma-profile.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+zeroize = "1.9"
+
+[dev-dependencies]
+tempfile.workspace = true
