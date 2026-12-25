@@ -1457,6 +1457,49 @@ key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
     ));
 }
 
+/// A private fork, opened with a token. The lock file names its address again, twice.
+#[test]
+fn passwords_in_the_lock_file_stay_behind_too() {
+    let ada = Computer::new(SIMPLE);
+    let rev = "0123456789abcdef0123456789abcdef01234567";
+    let lock = |fork: &str| {
+        serde_json::to_string_pretty(&serde_json::json!({
+            "nodes": {
+                "doma": {
+                    "locked": { "type": "git", "url": fork, "rev": rev },
+                    "original": { "type": "git", "url": fork }
+                },
+                "tools": {
+                    "locked": { "type": "git", "url": "ssh://git@example.org/tools", "rev": rev },
+                    "original": { "type": "git", "url": "ssh://git@example.org/tools" }
+                },
+                "root": { "inputs": { "doma": "doma", "tools": "tools" } }
+            },
+            "root": "root",
+            "version": 7
+        }))
+        .unwrap()
+            + "\n"
+    };
+    ada.profile("flake.lock", lock("https://amber:hunter2@example.org/doma"));
+    let ready = ada.review(Form::Folder);
+    assert_eq!(
+        ready.missing,
+        ["The sign-in to example.org, where a locked version comes from"]
+    );
+    ready.to_folder(&ada.path("folder"), &mut go_on).unwrap();
+    let without = lock("https://example.org/doma");
+    let shared =
+        |folder: &str| std::fs::read_to_string(ada.path(format!("{folder}/flake.lock"))).unwrap();
+    assert_eq!(shared("folder"), without);
+    // Without a password, nothing changes, not even a space.
+    let odd = without.replace("  ", "\t");
+    ada.profile("flake.lock", &odd);
+    let ready = ada.review(Form::Folder);
+    ready.to_folder(&ada.path("again"), &mut go_on).unwrap();
+    assert_eq!(shared("again"), odd);
+}
+
 #[test]
 fn a_wallpaper_of_your_own_is_pointed_out() {
     let ada = Computer::new(&format!(

@@ -732,6 +732,13 @@ fn list(request: &Request) -> Result<Listing, Error> {
     }
     if request.form.carries_files() {
         if let Some(text) = lock_file(&sources)? {
+            let (text, hosts) = without_sign_ins(text);
+            for host in hosts {
+                let need = format!("The sign-in to {host},");
+                if !left_out.iter().any(|known| known.starts_with(&need)) {
+                    left_out.push(format!("{need} where a locked version comes from"));
+                }
+            }
             // Whoever opens this would get the same error.
             if let Err(problems) = lock::Lock::parse(&text) {
                 stays.extend(problems.0.into_iter().map(|p| {
@@ -935,18 +942,13 @@ fn kept_back(before: &Json, after: &Json) -> Vec<String> {
     fn text<'a>(setup: &'a Json, place: &str) -> Option<&'a str> {
         setup.pointer(place).and_then(Json::as_str)
     }
-    // Everything up to the last @ can belong to the password.
-    let host = |address: &str| {
-        let host = address.rsplit('@').next().unwrap_or_default();
-        plain(host.split(['/', '?', '#']).next().unwrap_or_default())
-    };
     let mut kept_back = Vec::new();
     if let Some(build) = text(before, "/build")
         && text(after, "/build") != Some(build)
     {
         kept_back.push(format!(
             "The sign-in to {}, where the Doma build comes from",
-            host(build)
+            host_of(build)
         ));
     }
     if let Some(proxy) = text(before, "/network/proxy")
@@ -954,7 +956,7 @@ fn kept_back(before: &Json, after: &Json) -> Vec<String> {
     {
         kept_back.push(format!(
             "The proxy {}, because its address holds a password",
-            host(proxy)
+            host_of(proxy)
         ));
     }
     let caches = |setup: &Json| -> Vec<Json> {
@@ -966,11 +968,57 @@ fn kept_back(before: &Json, after: &Json) -> Vec<String> {
         if !still.contains(&cache) {
             kept_back.push(format!(
                 "The package cache {}, because its address holds a password",
-                host(text(&cache, "/url").unwrap_or_default())
+                host_of(text(&cache, "/url").unwrap_or_default())
             ));
         }
     }
     kept_back
+}
+
+/// The host in an address that somebody signs in to. Everything up to the last @ can belong to the password.
+fn host_of(address: &str) -> String {
+    let host = address.rsplit('@').next().unwrap_or_default();
+    plain(host.split(['/', '?', '#']).next().unwrap_or_default())
+}
+
+/// `flake.lock` names the address of a private fork once more, with the same token in it. Returns the text without, and
+/// the hosts it was for.
+fn without_sign_ins(text: Vec<u8>) -> (Vec<u8>, BTreeSet<String>) {
+    let mut hosts = BTreeSet::new();
+    // What can't be read is pointed out as such.
+    let Ok(mut lock) = serde_json::from_slice::<Json>(&text) else {
+        return (text, hosts);
+    };
+    let nodes = lock.get_mut("nodes").and_then(Json::as_object_mut);
+    for node in nodes.into_iter().flat_map(|nodes| nodes.values_mut()) {
+        for part in ["original", "locked"] {
+            let Some(Json::String(url)) = node.get_mut(part).and_then(|part| part.get_mut("url"))
+            else {
+                continue;
+            };
+            // The same rule as for the address of a Doma build, which knows that `git@` is no secret.
+            let (git, address) = match url.strip_prefix("git+") {
+                Some(address) => ("git+", address),
+                None => ("", url.as_str()),
+            };
+            let mut setup = serde_json::json!({ "build": address });
+            leave_out_passwords(&mut setup);
+            if let Some(without) = setup.get("build").and_then(Json::as_str)
+                && without != address
+            {
+                hosts.insert(host_of(address));
+                *url = format!("{git}{without}");
+            }
+        }
+    }
+    match serde_json::to_vec_pretty(&lock) {
+        // Whatever holds no password stays as it is, to the letter.
+        Ok(mut changed) if !hosts.is_empty() => {
+            changed.push(b'\n');
+            (changed, hosts)
+        }
+        _ => (text, hosts),
+    }
 }
 
 fn unreadable(error: toml::de::Error) -> Error {
