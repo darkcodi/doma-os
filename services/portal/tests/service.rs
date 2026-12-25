@@ -783,17 +783,19 @@ async fn a_shared_display_arrives_in_the_call() {
     watcher.until(|picture| *picture == ((300, 200), GREEN));
 
     // Nothing happens on the screen, so nothing is sent.
+    let mut more = 0;
     while watcher
         .pictures
-        .recv_timeout(Duration::from_millis(200))
+        .recv_timeout(Duration::from_millis(400))
         .is_ok()
-    {}
-    assert!(
-        watcher
-            .pictures
-            .recv_timeout(Duration::from_millis(200))
-            .is_err()
-    );
+    {
+        more += 1;
+        assert!(more <= 3, "it goes on and on");
+    }
+    // Whoever comes later sees something at once, too.
+    drop(watcher);
+    let watcher = Watcher::new(&desk, shared[0].0);
+    watcher.until(|picture| *picture == ((300, 200), GREEN));
 
     // The display gets another size in the middle of it.
     desk.desktop

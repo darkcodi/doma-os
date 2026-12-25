@@ -233,9 +233,18 @@ fn run(
                 news.failed = Some(error);
             }
         })
-        .param_changed(|_, news, id, param| {
-            if id == ParamType::Format.as_raw() {
-                news.borrow_mut().agreed = param.and_then(read_format);
+        .param_changed(|stream, news, id, param| {
+            if id != ParamType::Format.as_raw() {
+                return;
+            }
+            let agreed = param.and_then(read_format);
+            // This has to be said in here. A moment later, PipeWire may have made buffers of its own idea already, and no
+            // picture fits into those.
+            let told = agreed.map_or(Ok(()), |agreed| tell_buffers(stream, agreed.size));
+            let mut news = news.borrow_mut();
+            news.agreed = agreed;
+            if let Err(error) = told {
+                news.failed = Some(error.to_string());
             }
         })
         .register()
@@ -337,15 +346,7 @@ impl Work<'_> {
         watched: bool,
         agreed: Option<Agreed>,
     ) -> Result<Option<Instant>, CastError> {
-        if agreed != self.agreed {
-            self.agreed = agreed;
-            if let Some(agreed) = agreed {
-                let buffers = write(buffers(agreed.size))?;
-                stream
-                    .update_params(&mut [pod(&buffers)?])
-                    .map_err(pipewire)?;
-            }
-        }
+        self.agreed = agreed;
         if watched != std::mem::replace(&mut self.watched, watched) && watched {
             // Whoever begins to watch gets a picture right away, also of a screen on which nothing happens.
             screen.share(self.source, self.cursor)?;
@@ -401,6 +402,14 @@ impl Work<'_> {
         screen.ask(agreed.order)?;
         Ok(None)
     }
+}
+
+/// Says what the memory for the pictures has to be like.
+fn tell_buffers(stream: &Stream, size: (u32, u32)) -> Result<(), CastError> {
+    let buffers = write(buffers(size))?;
+    stream
+        .update_params(&mut [pod(&buffers)?])
+        .map_err(pipewire)
 }
 
 /// Puts a picture into the stream. Returns whether there was a place for it.
