@@ -257,6 +257,19 @@ fn somebody_elses_desktop_offline() {
 }
 
 #[test]
+fn a_check_that_was_stopped_before_its_turn_changes_nothing() {
+    let it = Try::offline();
+    it.installer.check_hardware(&quiet()).unwrap();
+    it.installer.verify(&new("thinkpad"), &quiet()).unwrap();
+    // The window asked for this one first, but its thread comes late.
+    let late = quiet();
+    late.stop();
+    let error = it.installer.verify(&new("laptop"), &late).unwrap_err();
+    assert!(error.is_cancelled());
+    assert!(it.installer.confirm(it.order(new("thinkpad"))).is_ok());
+}
+
+#[test]
 fn no_disk_changes_before_step_5() {
     let it = Try::offline();
     let wanted = new("thinkpad");

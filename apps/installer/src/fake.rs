@@ -135,6 +135,8 @@ pub struct FakeComputer {
     pub written: Mutex<Vec<String>>,
     /// What was verified last. Without it, nothing is installed.
     verified: Mutex<Option<Wanted>>,
+    /// As in the real installer, these steps take turns.
+    working: Mutex<()>,
 }
 
 impl FakeComputer {
@@ -214,15 +216,18 @@ impl Engine for FakeComputer {
         Ok(GIT_KEY.into())
     }
     fn versions(&self, _: &str, job: &Job) -> Result<Vec<Version>, Trouble> {
+        let _turn = lock(&self.working);
+        let script = self.call("versions", job)?;
         *lock(&self.verified) = None;
-        Ok(self.call("versions", job)?.versions)
+        Ok(script.versions)
     }
     fn read_version(&self, _: &str, _: &str, job: &Job) -> Result<Offer, Trouble> {
         Ok(self.call("read_version", job)?.repository)
     }
     fn verify(&self, wanted: &Wanted, job: &Job) -> Result<(), Trouble> {
-        *lock(&self.verified) = None;
+        let _turn = lock(&self.working);
         let script = self.call("verify", job)?;
+        *lock(&self.verified) = None;
         let far = script.drive.missing > 0 || matches!(wanted.desktop, Desktop::Repository { .. });
         let verb = if far { "Downloading" } else { "Checking" };
         let pieces: Vec<String> = [

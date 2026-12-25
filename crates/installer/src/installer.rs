@@ -284,6 +284,7 @@ impl Installer {
     /// The versions in the owner's repository, the newest first.
     pub fn versions(&self, address: &str, job: &Job) -> Result<Vec<Version>> {
         let _turn = lock(&self.working);
+        job.check()?;
         let address = address.trim();
         job.say("Reading your repository");
         let folder = self.repository_folder();
@@ -361,6 +362,8 @@ impl Installer {
     /// while the disk still has everything that was on it.
     pub fn verify(&self, wanted: &Wanted, job: &Job) -> Result<()> {
         let _turn = lock(&self.working);
+        // Stopped while it waited: what a newer check has found stays.
+        job.check()?;
         lock(&self.state).verified = None;
         let places = &self.places;
         let manifest = drive::Manifest::read(places)?;
