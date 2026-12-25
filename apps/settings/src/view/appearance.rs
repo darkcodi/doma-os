@@ -28,7 +28,9 @@ pub fn view(page: &Appearance, desk: &Desk, cx: &ViewCx) -> View {
     let window = &cx.look().size.window;
     let frame = 2.0 * (window.border + window.frame + window.well);
     let fits = width + frame >= usual[0] && height + frame >= usual[1];
-    let scrolls = pictures.len() > ROOM_FOR || !fits;
+    let problem = page.problem(desk);
+    // What went wrong needs a line, too.
+    let scrolls = pictures.len() > ROOM_FOR || !fits || problem.is_some();
     let all = if scrolls {
         // The scroll bar takes some of the room for two pictures beside each other.
         let closer = sizes.wallpaper_gap[0] - 2.0 * ring;
@@ -53,9 +55,7 @@ pub fn view(page: &Appearance, desk: &Desk, cx: &ViewCx) -> View {
     .gap(8.0)
     .margins(4.0, 0.0, 0.0, 0.0)
     .rigid();
-    let problem = page
-        .problem(desk)
-        .map(|problem| parts::warning("settings.wallpaper.problem", &problem));
+    let problem = problem.map(|words| parts::warning("settings.wallpaper.problem", &words));
     column(
         [heading("Wallpaper"), all, choices]
             .into_iter()
