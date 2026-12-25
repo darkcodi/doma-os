@@ -1,0 +1,46 @@
+# docs/DESIGN.md, "Search": apps, whether they are there or not. One that isn't installed opens in Software, by its name.
+schema = 1
+title = "An app that isn't installed is found, and Software shows it"
+fixture = "studio"
+
+# Search has to be there before the tap.
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "gimp"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "GIMP", value = "offer" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { window = "software", id = "software.title" }
+until = { name = "GIMP" }
+timeout-ms = 20000
