@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
-use store::{Freezer, Origin, Store};
+use store::{Files, Freezer, Origin, Store};
 
 /// Where a profile or a Doma build comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,9 +61,11 @@ pub enum Source {
         url: String,
         /// A commit, tag or branch, which `/` and a path to the entry file may follow: `main/profiles/amber`.
         revision: Option<String>,
+        /// The folder it is in counts as the profile, just as if that folder had been opened by itself.
         entry: Option<String>,
     },
-    /// HTTPS to a bundle, a repository or an entry file. Pinned to a hash of its content.
+    /// HTTPS to a bundle, a repository or an entry file. Pinned to a hash of its content, which can be part of the
+    /// address: `https://example.org/amber.doma#sha256-…` is refused if it has become something else.
     Link {
         url: String,
     },
@@ -95,6 +97,13 @@ pub struct Snapshot {
     /// The store of frozen files: `setup.json`, `assets/`, `flake.lock`, `snapshot.json` and, unless the build is a
     /// release, `doma-source/`. Paths in the setup are relative to it. [`Manifest`] describes `snapshot.json`.
     pub folder: PathBuf,
+    /// Tells apart where the same setup came from and which files [came along](Snapshot::along). The ID covers neither.
+    /// `None` for a snapshot that was copied here without them.
+    #[serde(default)]
+    pub beside: Option<String>,
+    /// See [`pinned_source`](Snapshot::pinned_source). `None` if the source can't be pinned.
+    #[serde(default)]
+    pub pinned: Option<Source>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -177,8 +186,8 @@ pub fn resolve(
 /// [`resolve`] with every [option](Options).
 pub fn resolve_with(source: &Source, store: &Path, options: &Options) -> Result<Snapshot, Error> {
     let store = Store::open(store)?;
-    let checkout = checkout::check_out(source, &store, options)?;
-    let profile = load(&checkout, source)?;
+    let mut checkout = checkout::check_out(source, &store, options)?;
+    let profile = load(&mut checkout, source)?;
     let computer = choose(&profile, options.computer)?;
     let known = computer
         .as_deref()
@@ -201,23 +210,29 @@ pub fn resolve_with(source: &Source, store: &Path, options: &Options) -> Result<
         store.remember_doma(commit, &manifest.id)?;
     }
 
-    let origin = Origin {
-        source: source.clone(),
+    let mut origin = Origin {
+        source: as_asked(source),
         revision: checkout.revision.clone(),
         computer: computer.clone(),
+        pinned: checkout.pinned.clone(),
+        files: Files::None,
     };
     let kept = match (options.along, checkout.fetched) {
         (Some(false), _) | (None, None) => None,
         // The download becomes what is kept.
-        (_, Some(staging)) => Some((staging, checkout.root)),
+        (_, Some(staging)) => {
+            origin.files = Files::Download;
+            Some((staging, checkout.root))
+        }
         (Some(true), None) => {
             let staging = store.staging()?;
             let into = staging.folder("source")?;
-            along::collect(&checkout.root, &setup, known, &into)?;
+            origin.files = Files::Collected(along::collect(&checkout.root, &setup, known, &into)?);
             Some((staging, into))
         }
     };
-    store.remember(&manifest.id, &origin, kept)?;
+    let source = kept.as_ref().map(|(_, source)| source.as_path());
+    let beside = store.remember(&manifest.id, &origin, source)?;
     Ok(Snapshot {
         folder: store.path_of(&manifest.id),
         id: manifest.id,
@@ -225,16 +240,30 @@ pub fn resolve_with(source: &Source, store: &Path, options: &Options) -> Result<
         computer: origin.computer,
         source: origin.source,
         revision: origin.revision,
+        beside: Some(beside),
+        pinned: origin.pinned,
     })
 }
 
-fn load(checkout: &Checkout, source: &Source) -> Result<Profile, Error> {
-    Profile::load(&checkout.root, Some(&checkout.entry)).map_err(|mut problems| {
+/// The source as somebody would write it, without the hash of a link that was pinned.
+fn as_asked(source: &Source) -> Source {
+    match source {
+        Source::Link { url } => Source::Link {
+            url: checkout::unpinned(url).0.to_owned(),
+        },
+        source => source.clone(),
+    }
+}
+
+fn load(checkout: &mut Checkout, source: &Source) -> Result<Profile, Error> {
+    checkout.load().map_err(|mut problems| {
         if checkout.fetched.is_some() {
             // Where Doma put a download means nothing to the owner, and is gone by the time this is read.
             let place = checkout.root.display().to_string();
             for problem in &mut problems.0 {
-                problem.message = problem.message.replace(&place, &source.to_string());
+                problem.message = problem
+                    .message
+                    .replace(&place, &as_asked(source).to_string());
             }
         }
         // A file from a submodule is missing for a reason that nobody would guess.
@@ -354,31 +383,54 @@ fn freeze_lock(
 }
 
 impl Snapshot {
-    /// Opens a snapshot by its ID, after checking every byte of it. It then counts as used.
-    pub fn open(store: &Path, id: &str) -> Result<Snapshot, Error> {
-        Snapshot::read(&Store::open(store)?, id)
+    /// Opens a snapshot by its ID or its [reference](Snapshot::reference), after checking every byte of it. It then
+    /// counts as used.
+    ///
+    /// The ID alone doesn't say where the snapshot came from. The same setup can have come from several places, or from
+    /// one place with other files along. Then it is the one that was resolved last. Whoever acts on what somebody has
+    /// looked at needs the reference.
+    pub fn open(store: &Path, name: &str) -> Result<Snapshot, Error> {
+        let (id, beside) = store::take_apart(name)?;
+        Snapshot::read(&Store::open(store)?, id, beside)
     }
 
-    fn read(store: &Store, id: &str) -> Result<Snapshot, Error> {
+    /// `<ID>+<hash>`: this snapshot, from this source, with just these files along. [`Snapshot::open`] takes it, and
+    /// finds the same again even if the author has changed a file since that the ID doesn't cover.
+    pub fn reference(&self) -> String {
+        match &self.beside {
+            Some(beside) => format!("{}+{beside}", self.id),
+            None => self.id.clone(),
+        }
+    }
+
+    fn read(store: &Store, id: &str, beside: Option<&str>) -> Result<Snapshot, Error> {
         let manifest = store.read(id)?;
         let folder = store.path_of(id);
         let setup = store::read_setup(&folder, id)?;
-        // A snapshot that was copied here without a word about its origin is its own source.
-        let origin = store.origin(id).unwrap_or_else(|| Origin {
+        let snapshot = Snapshot {
+            id: manifest.id,
+            setup,
+            computer: None,
+            // One that was copied here without a word about its origin is its own source.
             source: Source::Folder {
                 path: folder.clone(),
                 entry: None,
             },
             revision: None,
-            computer: None,
-        });
-        Ok(Snapshot {
-            id: manifest.id,
-            setup,
-            computer: origin.computer,
-            source: origin.source,
-            revision: origin.revision,
             folder,
+            beside: None,
+            pinned: None,
+        };
+        Ok(match store.origin(id, beside)? {
+            Some((beside, origin)) => Snapshot {
+                computer: origin.computer,
+                source: origin.source,
+                revision: origin.revision,
+                beside: Some(beside),
+                pinned: origin.pinned,
+                ..snapshot
+            },
+            None => snapshot,
         })
     }
 
@@ -393,7 +445,7 @@ impl Snapshot {
     pub fn copy(id: &str, from: &Path, store: &Path, limits: &Limits) -> Result<Snapshot, Error> {
         let store = Store::open(store)?;
         let manifest = store::copy(id, from, &store, limits)?;
-        Snapshot::read(&store, &manifest.id)
+        Snapshot::read(&store, &manifest.id, None)
     }
 
     /// A hash of everything the ID covers, except for the entry point and what belongs to a person and not to the
@@ -438,16 +490,11 @@ impl Snapshot {
         })))
     }
 
-    /// The source, pinned to what this snapshot was made from. A moved branch or a changed link no longer matters.
+    /// The source, pinned to what this snapshot was made from. Resolving it gives the same again, or an error if that
+    /// isn't there any more. A repository is pinned to its commit, also if a link led to it. Any other link is pinned to
+    /// the hash of its content. Files, folders and bundles of this computer are what they are now.
     pub fn pinned_source(&self) -> Source {
-        match (&self.source, &self.revision) {
-            (Source::Repository { url, entry, .. }, Some(commit)) => Source::Repository {
-                url: url.clone(),
-                revision: Some(commit.clone()),
-                entry: entry.clone(),
-            },
-            _ => self.source.clone(),
-        }
+        self.pinned.clone().unwrap_or_else(|| self.source.clone())
     }
 }
 

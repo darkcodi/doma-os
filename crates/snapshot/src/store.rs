@@ -9,13 +9,18 @@
 //!     doma-source/        the Doma source, unless the build is a release
 //!     snapshot.json       the list of all that with sizes and hashes, and the ID
 //!   .along/sha256-…/      what belongs to it and isn't covered by the ID
-//!     origin.json         where it came from. Its time says when it was last used
-//!     source/             the source as it was downloaded, or the files that were collected from a folder
+//!     latest              which of the following was resolved last. Its time says when the snapshot was last used
+//!     <hash>/             one place it came from, at one revision. Like a snapshot, it never changes
+//!       origin.json       where that is
+//!       source/           the source as it was downloaded, or the files that were collected from a folder
 //!   .builds/<commit>      which snapshot holds the Doma source of that commit
 //! ```
 //!
 //! The ID is a hash of `snapshot.json` without the ID itself. Whoever knows an ID can therefore check every file, and
 //! needs to trust neither the folder nor the program that wrote it.
+//!
+//! The same settings can come from several places, each with other files along, and at each place those files can change
+//! while the settings stay. All of them lead to one ID. `<ID>+<hash>` names one of them exactly.
 
 use crate::beneath::{Links, Root, Trouble, inside};
 use crate::limits::{Budget, sha256};
@@ -39,6 +44,9 @@ pub(crate) const MANIFEST: &str = "snapshot.json";
 pub const DOMA_SOURCE: &str = "doma-source";
 
 const ALONG: &str = ".along";
+const LATEST: &str = "latest";
+const ORIGIN: &str = "origin.json";
+const SOURCE: &str = "source";
 const BUILDS: &str = ".builds";
 const LOCK: &str = ".lock";
 /// Folders that aren't finished yet, and folders on their way out.
@@ -97,6 +105,27 @@ pub(crate) struct Origin {
     pub source: Source,
     pub revision: Option<String>,
     pub computer: Option<String>,
+    /// The source at just this revision, if it can be named.
+    pub pinned: Option<Source>,
+    pub files: Files,
+}
+
+/// Which files are kept in `source/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Files {
+    None,
+    /// The whole download. The revision says which one.
+    Download,
+    /// Those that were included in a folder of this computer. The hash changes with any of them.
+    Collected(String),
+}
+
+impl Origin {
+    /// Tells one origin from another. The same origin always has the same files.
+    fn key(&self) -> Result<String, Error> {
+        Ok(sha256(canonical(crate::as_json(self)?).as_bytes()))
+    }
 }
 
 /// What [`collect_garbage`] removed.
@@ -118,12 +147,30 @@ pub(crate) enum Unusable {
 }
 
 pub(crate) fn is_id(id: &str) -> bool {
-    id.strip_prefix("sha256-").is_some_and(|hash| {
-        hash.len() == 64
-            && hash
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    })
+    id.strip_prefix("sha256-").is_some_and(is_hash)
+}
+
+fn is_hash(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Takes `<ID>` or `<ID>+<hash>` apart.
+pub(crate) fn take_apart(name: &str) -> Result<(&str, Option<&str>), Error> {
+    let (id, beside) = match name.split_once('+') {
+        Some((id, beside)) => (id, Some(beside)),
+        None => (name, None),
+    };
+    match is_id(id) && beside.is_none_or(is_hash) {
+        true => Ok((id, beside)),
+        false => Err(not_an_id(name)),
+    }
+}
+
+fn not_an_id(name: &str) -> Error {
+    Error::Source(format!("\"{name}\" isn't the ID of a snapshot."))
 }
 
 /// JSON with sorted keys, so that the same content always has the same bytes.
@@ -454,18 +501,20 @@ impl Store {
 
     /// Notes that a snapshot was used just now. The lock must be held, or it could be gone a moment later.
     fn touch(&self, id: &str) -> std::io::Result<()> {
-        let origin = self.folder.join(ALONG).join(id).join("origin.json");
-        File::open(origin)
+        File::open(self.along(id).join(LATEST))
             .or_else(|_| File::open(self.path_of(id)))?
             .set_modified(SystemTime::now())
+    }
+
+    /// Everything that belongs to a snapshot and isn't covered by its ID.
+    fn along(&self, id: &str) -> PathBuf {
+        self.folder.join(ALONG).join(id)
     }
 
     /// Checks a snapshot and what it holds. It then counts as used.
     pub fn read(&self, id: &str) -> Result<Manifest, Error> {
         if !is_id(id) {
-            return Err(Error::Source(format!(
-                "\"{id}\" isn't the ID of a snapshot."
-            )));
+            return Err(not_an_id(id));
         }
         {
             let _lock = self.lock()?;
@@ -475,42 +524,94 @@ impl Store {
         verify(&self.path_of(id), id).map_err(|why| unusable(id, why))
     }
 
-    /// Remembers where a snapshot came from and which files came along, and that it was used just now.
+    /// Remembers where a snapshot came from and which files came along, and that it was used just now. Returns the hash
+    /// that names this origin among all others of the snapshot. `source` is the folder with the files, moved from where
+    /// it is.
+    ///
+    /// Nothing that was remembered before changes: somebody may be looking at it, or may have approved it already.
     pub fn remember(
         &self,
         id: &str,
         origin: &Origin,
-        source: Option<(Staging, PathBuf)>,
-    ) -> Result<(), Error> {
+        source: Option<&Path>,
+    ) -> Result<String, Error> {
+        let key = origin.key()?;
+        // Complete before it gets its name.
+        let new = self.staging()?;
+        write_whole(&new.path().join(ORIGIN), &readable(crate::as_json(origin)?))?;
+        if let Some(source) = source {
+            std::fs::rename(source, new.path().join(SOURCE)).map_err(Error::io(source))?;
+        }
+
         let _lock = self.lock()?;
-        let along = self.folder.join(ALONG).join(id);
-        let file = along.join("origin.json");
+        let along = self.along(id);
         std::fs::create_dir_all(&along).map_err(Error::io(&along))?;
-        let there = along.join("source");
-        if let Some((_, new)) = &source {
-            let old = there.exists().then(|| self.retire(&there)).transpose()?;
-            std::fs::rename(new, &there).map_err(Error::io(&there))?;
+        let place = along.join(&key);
+        let is_complete =
+            place.join(ORIGIN).is_file() && (source.is_none() || place.join(SOURCE).is_dir());
+        if is_complete {
+            touch_file(&place.join(ORIGIN)).map_err(Error::io(&place))?;
+        } else {
+            // Somebody has taken something out of it. The same files are right here.
+            let old = std::fs::symlink_metadata(&place)
+                .is_ok()
+                .then(|| self.retire(&place))
+                .transpose()?;
+            std::fs::rename(new.path(), &place).map_err(Error::io(&place))?;
             if let Some(old) = old.as_deref().and_then(Path::parent) {
                 let _ = remove(old);
             }
-        } else if there.exists() && file.exists() {
-            // The same setup was opened from elsewhere, together with files. Those stay with their origin.
-            return self.touch(id).map_err(Error::io(&file));
         }
-        let value = serde_json::to_value(origin).map_err(|error| {
-            Error::Source(format!("Doma can't write down the source: {error}."))
-        })?;
-        write_whole(&file, &readable(value))
+        // Whoever knows only the ID gets the files that came last, and not none because the same setup was looked at
+        // again without them.
+        let has_files = self
+            .latest(id)
+            .is_some_and(|key| along.join(key).join(SOURCE).is_dir());
+        match source.is_none() && has_files {
+            true => self.touch(id).map_err(Error::io(&along))?,
+            false => write_whole(&along.join(LATEST), key.as_bytes())?,
+        }
+        Ok(key)
     }
 
-    pub fn origin(&self, id: &str) -> Option<Origin> {
-        let file = File::open(self.folder.join(ALONG).join(id).join("origin.json")).ok()?;
-        serde_json::from_slice(&read_all(file, 1024 * 1024).ok()?).ok()
+    /// The origin of a snapshot that was resolved last.
+    fn latest(&self, id: &str) -> Option<String> {
+        let file = File::open(self.along(id).join(LATEST)).ok()?;
+        let key = String::from_utf8(read_all(file, 100).ok()?).ok()?;
+        is_hash(&key).then_some(key)
+    }
+
+    /// Where a snapshot came from, and the hash that names this origin: the given one, or else the latest. `None` if the
+    /// snapshot was copied here without a word about it. A given one that is gone is an error.
+    pub fn origin(
+        &self,
+        id: &str,
+        wanted: Option<&str>,
+    ) -> Result<Option<(String, Origin)>, Error> {
+        let Some(key) = wanted.map(str::to_owned).or_else(|| self.latest(id)) else {
+            return Ok(None);
+        };
+        let _lock = self.lock()?;
+        let path = self.along(id).join(&key).join(ORIGIN);
+        let read = || {
+            let origin = File::open(&path).ok()?;
+            let origin = serde_json::from_slice(&read_all(origin, 1024 * 1024).ok()?).ok()?;
+            // Used again, so it stays for a while longer.
+            let _ = touch_file(&path);
+            Some(origin)
+        };
+        match read() {
+            Some(origin) => Ok(Some((key, origin))),
+            None if wanted.is_none() => Ok(None),
+            None => Err(Error::Source(format!(
+                "The files that came along with the snapshot {id} aren't on this computer any more. Open its source again."
+            ))),
+        }
     }
 
     /// What was kept of the source of a snapshot.
-    pub fn source(&self, id: &str) -> PathBuf {
-        self.folder.join(ALONG).join(id).join("source")
+    pub fn source(&self, id: &str, key: &str) -> PathBuf {
+        self.along(id).join(key).join(SOURCE)
     }
 
     /// A snapshot that holds the Doma source of this commit.
@@ -527,6 +628,10 @@ impl Store {
         std::fs::create_dir_all(&folder).map_err(Error::io(&folder))?;
         write_whole(&folder.join(commit), id.as_bytes())
     }
+}
+
+fn touch_file(path: &Path) -> std::io::Result<()> {
+    File::open(path)?.set_modified(SystemTime::now())
 }
 
 /// Replaces a file in one step.
@@ -745,9 +850,7 @@ pub(crate) fn copy(
     limits: &Limits,
 ) -> Result<Manifest, Error> {
     if !is_id(id) {
-        return Err(Error::Source(format!(
-            "\"{id}\" isn't the ID of a snapshot."
-        )));
+        return Err(not_an_id(id));
     }
     let folder = from.join(id);
     let root = match Root::open(&folder) {
@@ -781,6 +884,9 @@ pub(crate) fn read_setup(folder: &Path, id: &str) -> Result<Setup, Error> {
 
 /// Removes snapshots that nobody has used for `unused_for`, except those in `keep`: the ones that generations on this
 /// computer were built from, and any that are open. Using means resolving or [opening](crate::Snapshot::open) one.
+/// `keep` takes IDs and [references](crate::Snapshot::reference).
+///
+/// Files that came along with an earlier version of a source go by the same rule, also if the snapshot itself stays.
 ///
 /// Also removes what an interrupted Doma left behind. Safe to run at any time: a snapshot that is being made isn't
 /// touched.
@@ -794,6 +900,12 @@ pub fn collect_garbage(
     }
     let store = Store::open(store)?;
     let now = SystemTime::now();
+    // A time in the future means that the clock was wrong once. It says nothing about the age.
+    let is_old = |used: SystemTime| now.duration_since(used).is_ok_and(|age| age >= unused_for);
+    let keep: Vec<(&str, Option<&str>)> = keep
+        .iter()
+        .filter_map(|name| take_apart(name).ok())
+        .collect();
     let mut garbage = Garbage::default();
     let mut old = Vec::new();
     {
@@ -825,22 +937,32 @@ pub fn collect_garbage(
                         Err(error) => return Err(error),
                     }
                 }
-            } else if is_id(&name) && !keep.contains(&name) {
-                let used =
-                    std::fs::metadata(store.folder.join(ALONG).join(&name).join("origin.json"))
-                        .or_else(|_| std::fs::metadata(&path))
-                        .and_then(|metadata| metadata.modified())
-                        .map_err(Error::io(&path))?;
-                // A time in the future means that the clock was wrong once. It says nothing about the age.
-                if now.duration_since(used).is_ok_and(|age| age >= unused_for) {
+            } else if is_id(&name) && !keep.iter().any(|(id, _)| *id == name) {
+                let used = std::fs::metadata(store.along(&name).join(LATEST))
+                    .or_else(|_| std::fs::metadata(&path))
+                    .and_then(|metadata| metadata.modified())
+                    .map_err(Error::io(&path))?;
+                if is_old(used) {
                     old.push(store.retire(&path)?);
                     garbage.snapshots.push(name);
                 }
             }
         }
-        for (name, path) in names(&store.folder.join(ALONG))? {
-            if !store.path_of(&name).exists() {
+        for (id, path) in names(&store.folder.join(ALONG))? {
+            if !store.path_of(&id).exists() {
                 old.push(store.retire(&path)?);
+                continue;
+            }
+            let latest = store.latest(&id);
+            for (key, path) in names(&path)? {
+                let stays = key == LATEST
+                    || latest.as_ref() == Some(&key)
+                    || keep.contains(&(id.as_str(), Some(key.as_str())));
+                let used = std::fs::metadata(path.join(ORIGIN)).and_then(|m| m.modified());
+                // Without an origin, nobody can ask for it.
+                if !stays && used.map_or(true, is_old) {
+                    old.push(store.retire(&path)?);
+                }
             }
         }
         for (_, path) in names(&store.folder.join(BUILDS))? {
@@ -893,6 +1015,18 @@ mod tests {
             &format!("sha256-{}/", "0a".repeat(32)),
         ] {
             assert!(!is_id(id), "{id}");
+        }
+        let (id, hash) = (format!("sha256-{}", "0a".repeat(32)), "1b".repeat(32));
+        assert_eq!(take_apart(&id).unwrap(), (id.as_str(), None));
+        let both = format!("{id}+{hash}");
+        assert_eq!(take_apart(&both).unwrap(), (id.as_str(), Some(&*hash)));
+        for name in [
+            format!("{id}+"),
+            format!("{id}+../../x"),
+            format!("{both}+{hash}"),
+            format!("+{hash}"),
+        ] {
+            assert!(take_apart(&name).is_err(), "{name}");
         }
     }
 

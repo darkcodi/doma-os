@@ -5,8 +5,10 @@ use crate::beneath::{Links, Root};
 use crate::store::Store;
 use crate::{Error, Snapshot, Source};
 use doma_profile::{Setup, check_computer_name, file_rule};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 /// A file that came along with a profile.
@@ -24,6 +26,9 @@ pub struct Along {
 
 impl Snapshot {
     /// The files that came along, by their path. Empty if the snapshot was made without them.
+    ///
+    /// They are those of this very snapshot, and stay what they are, whatever the author has changed since. To find them
+    /// again later, keep the [reference](Snapshot::reference): the ID alone doesn't cover them.
     pub fn along(&self) -> Result<Vec<Along>, Error> {
         let Some(source) = self.kept_source() else {
             return Ok(Vec::new());
@@ -59,7 +64,8 @@ impl Snapshot {
     }
 
     fn kept_source(&self) -> Option<PathBuf> {
-        let source = Store::open(self.folder.parent()?).ok()?.source(&self.id);
+        let store = Store::open(self.folder.parent()?).ok()?;
+        let source = store.source(&self.id, self.beside.as_deref()?);
         source.is_dir().then_some(source)
     }
 }
@@ -103,7 +109,7 @@ fn walk(folder: &Path) -> Result<Vec<(PathBuf, std::fs::Metadata)>, Error> {
 }
 
 /// Whether every folder on the way is a real one.
-fn no_links_on_the_way(root: &Path, path: &Path) -> bool {
+pub(crate) fn no_links_on_the_way(root: &Path, path: &Path) -> bool {
     path.ancestors()
         .filter(|above| !above.as_os_str().is_empty())
         .all(|above| {
@@ -140,14 +146,30 @@ fn select(root: &Path, setup: &Setup, computer: Option<&str>) -> Result<Vec<Foun
 }
 
 /// Copies the files for one computer from a folder that belongs to the owner, each to the same path in the copy.
+/// Returns a hash that is another one as soon as any of them has changed.
 pub(crate) fn collect(
     root: &Path,
     setup: &Setup,
     computer: Option<&str>,
     into: &Path,
-) -> Result<(), Error> {
+) -> Result<String, Error> {
     let source = Root::open(root).map_err(Error::io(root))?;
+    let mut hash = Sha256::new();
     for (_, inside, metadata) in select(root, setup, computer)? {
+        // Included files can be films, so they aren't read for this. No program can write to a file and leave the time
+        // of its last change as it was.
+        hash.update(inside.as_os_str().as_bytes());
+        for number in [
+            0,
+            metadata.dev(),
+            metadata.ino(),
+            metadata.len(),
+            metadata.mode().into(),
+            metadata.ctime().cast_unsigned(),
+            metadata.ctime_nsec().cast_unsigned(),
+        ] {
+            hash.update(number.to_le_bytes());
+        }
         let (from, to) = (root.join(&inside), into.join(&inside));
         if let Some(folder) = to.parent() {
             std::fs::create_dir_all(folder).map_err(Error::io(folder))?;
@@ -159,7 +181,7 @@ pub(crate) fn collect(
             copy(&source, &inside, &metadata, &to).map_err(Error::io(&from))?;
         }
     }
-    Ok(())
+    Ok(hex::encode(hash.finalize()))
 }
 
 /// Copies a file. On Btrfs, the copy shares its data with the original and takes no space.

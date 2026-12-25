@@ -8,7 +8,7 @@ use std::time::Duration;
 /// Generous for any real profile. Raise a limit if the owner asks for it: these are defaults, not rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limits {
-    /// Files in a source, and files in a snapshot.
+    /// Files in a source, and files in a snapshot. Not in a folder or bundle that is on this computer already.
     pub files: usize,
     /// Bytes altogether, both downloaded and unpacked.
     pub bytes: u64,

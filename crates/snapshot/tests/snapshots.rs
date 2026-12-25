@@ -319,7 +319,7 @@ fn many_at_once_make_one_snapshot() {
 
 /// Makes a snapshot look as if it had last been used some days ago.
 fn age(place: &Place, id: &str, days: u64) {
-    let file = place.store().join(".along").join(id).join("origin.json");
+    let file = place.store().join(".along").join(id).join("latest");
     std::fs::File::open(file)
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60))
@@ -395,7 +395,7 @@ fn collecting_never_disturbs_someone_at_work() {
 fn a_clock_that_was_wrong_deletes_nothing() {
     let place = Place::new();
     let id = place.resolve(&folder(place.profile("amber"))).unwrap().id;
-    let file = place.store().join(".along").join(&id).join("origin.json");
+    let file = place.store().join(".along").join(&id).join("latest");
     std::fs::File::open(file)
         .unwrap()
         .set_modified(SystemTime::now() + NEVER * 100)

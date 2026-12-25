@@ -134,6 +134,43 @@ impl Place {
     }
 }
 
+/// Writes a folder without its history into a bundle.
+pub fn pack(folder: &Path, to: &Path) {
+    use doma_snapshot::bundle::{self, Item, What};
+    use sha2::{Digest, Sha256};
+    let mut items = Vec::new();
+    let files = walkdir::WalkDir::new(folder).into_iter();
+    for entry in files.filter_entry(|entry| entry.file_name() != ".git") {
+        let entry = entry.unwrap();
+        if entry.file_type().is_file() {
+            let path = entry.path().strip_prefix(folder).unwrap();
+            let bytes = std::fs::read(entry.path()).unwrap();
+            items.push(Item {
+                path: path.as_os_str().as_encoded_bytes().to_vec(),
+                what: What::File {
+                    size: bytes.len() as u64,
+                    sha256: Sha256::digest(&bytes).into(),
+                },
+                mode: 0o644,
+                modified: None,
+            });
+        }
+    }
+    items.sort_by(|a, b| a.path.cmp(&b.path));
+    let folder = folder.to_owned();
+    bundle::write(
+        std::fs::File::create(to).unwrap(),
+        &items,
+        &mut |item: &Item| {
+            let name = std::str::from_utf8(&item.path).unwrap();
+            Ok(Box::new(std::fs::File::open(folder.join(name)).unwrap()))
+        },
+        None,
+        &mut |_| true,
+    )
+    .unwrap();
+}
+
 pub fn folder(path: impl Into<PathBuf>) -> Source {
     Source::Folder {
         path: path.into(),

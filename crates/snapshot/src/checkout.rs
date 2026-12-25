@@ -1,12 +1,14 @@
 //! Getting a source onto the disk: pinned, counted, and with nothing in it that could run or lead out.
 
 use crate::address::{self, HEAD, Kind, Remote, entry_in, kind_of, web_url};
+use crate::along::no_links_on_the_way;
 use crate::beneath::inside;
 use crate::git::{Git, Pin, Tree};
 use crate::limits::{Budget, sha256};
-use crate::store::{Staging, Store};
+use crate::store::{self, Staging, Store};
 use crate::web::{Answer, Download, Web};
-use crate::{Error, Options, Source, bundle, lock, settings};
+use crate::{Error, Limits, Options, Source, bundle, lock, settings};
+use doma_profile::{Problems, Profile};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -25,10 +27,59 @@ pub(crate) struct Checkout {
     pub entry: String,
     /// The commit or content hash it was pinned to.
     pub revision: Option<String>,
+    /// The source at just this revision, if it can be named.
+    pub pinned: Option<Source>,
     /// Submodules, which stay empty.
     pub submodules: Vec<String>,
     /// Where a download is until it isn't needed any more. `None` if the root belongs to the owner.
     pub fetched: Option<Staging>,
+}
+
+impl Checkout {
+    /// Reads the profile.
+    ///
+    /// An address can lead to a folder in a repository. That folder is then opened as if it had been opened by itself:
+    /// its lock file, its computers and its included files are next to its entry file. If its files need others that
+    /// are outside, the whole repository is the source, and what counts is at its root. A folder that has parts of its
+    /// own as well is refused then, because half of it would be left out without a word.
+    pub fn load(&mut self) -> Result<Profile, Problems> {
+        if let Some((folder, name)) = self.folder_in_a_repository() {
+            let root = self.root.join(&folder);
+            match Profile::load(&root, Some(&name)) {
+                Ok(profile) => {
+                    self.root = root;
+                    self.entry = name;
+                    return Ok(profile);
+                }
+                Err(mut problems) => {
+                    let leaves = problems.0.iter().any(|p| p.code == "escapes-root");
+                    let has_parts = [lock::FILE, "hosts", "home"]
+                        .iter()
+                        .any(|part| std::fs::symlink_metadata(root.join(part)).is_ok());
+                    if !leaves || has_parts {
+                        for problem in &mut problems.0 {
+                            if let Some(file) = &mut problem.file {
+                                *file = format!("{folder}/{file}");
+                            }
+                        }
+                        return Err(problems);
+                    }
+                }
+            }
+        }
+        Profile::load(&self.root, Some(&self.entry))
+    }
+
+    /// The folder and name of the entry file, unless it is at the root of a repository.
+    fn folder_in_a_repository(&self) -> Option<(String, String)> {
+        let Some(Source::Repository { .. }) = &self.pinned else {
+            return None;
+        };
+        let (folder, name) = self.entry.rsplit_once('/')?;
+        // Below a link, it could be a folder of this computer.
+        no_links_on_the_way(&self.root, Path::new(folder))
+            .then(|| (folder.to_owned(), name.to_owned()))
+    }
 }
 
 fn refused(message: impl Into<String>) -> Error {
@@ -51,13 +102,15 @@ pub(crate) fn check_out(
                 root,
                 entry: entry_name(entry.as_deref())?,
                 revision: None,
+                pinned: None,
                 submodules: Vec::new(),
                 fetched: None,
             })
         }
         Source::Bundle { path } => {
             let file = File::open(path).map_err(Error::io(path))?;
-            unpack(file, &path.display().to_string(), store.staging()?)
+            // It may have any size, because its owner put it there.
+            unpack(file, &path.display().to_string(), store.staging()?, None)
         }
         Source::Repository {
             url,
@@ -84,6 +137,7 @@ fn file(path: &Path) -> Result<Checkout, Error> {
         root: root.to_owned(),
         entry: address::path_as_text(name.as_ref())?.to_owned(),
         revision: None,
+        pinned: None,
         submodules: Vec::new(),
         fetched: None,
     })
@@ -117,14 +171,29 @@ impl<R: Read> Read for Hashing<R> {
     }
 }
 
-/// Unpacks a bundle. A bundle on this computer may have any size, because its owner put it there.
-fn unpack(file: File, name: &str, staging: Staging) -> Result<Checkout, Error> {
+/// Unpacks a bundle. With `limits`, it is refused before anything of it is written.
+fn unpack(
+    mut file: File,
+    name: &str,
+    staging: Staging,
+    limits: Option<&Limits>,
+) -> Result<Checkout, Error> {
+    let failed = |error: bundle::Error| refused(format!("{name} can't be opened. {error}"));
+    if let Some(limits) = limits {
+        // A download of a few megabytes can hold hundreds of thousands of files.
+        let list = bundle::read_manifest(BufReader::new(&file)).map_err(failed)?;
+        let mut budget = Budget::new(name, limits);
+        for item in &list.files {
+            budget.file()?;
+            budget.bytes(item.size())?;
+        }
+        file.rewind().map_err(Error::io(name))?;
+    }
     let into = staging.path().join("source");
     let mut reader = Hashing {
         inner: BufReader::with_capacity(128 * 1024, file),
         hash: Sha256::new(),
     };
-    let failed = |error: bundle::Error| refused(format!("{name} can't be opened. {error}"));
     bundle::unpack(&mut reader, &into, &mut |_| true).map_err(failed)?;
     // What comes after the end of the archive counts for the hash as well.
     std::io::copy(&mut reader, &mut std::io::sink()).map_err(Error::io(name))?;
@@ -132,6 +201,7 @@ fn unpack(file: File, name: &str, staging: Staging) -> Result<Checkout, Error> {
         root: into,
         entry: ENTRY.to_owned(),
         revision: Some(format!("sha256-{}", hex::encode(reader.hash.finalize()))),
+        pinned: None,
         submodules: Vec::new(),
         fetched: Some(staging),
     })
@@ -168,6 +238,12 @@ fn repository(
     };
     Ok(Checkout {
         root,
+        pinned: Some(Source::Repository {
+            url: url.to_owned(),
+            revision: Some(tree.commit.clone()),
+            // The commit says nothing about it, unlike a branch in an address: `main/profiles/amber`.
+            entry: (entry != ENTRY).then(|| entry.clone()),
+        }),
         entry,
         revision: Some(tree.commit),
         submodules: tree.submodules,
@@ -204,8 +280,43 @@ pub(crate) fn fetch_repository(
     Ok(Some((tree, path)))
 }
 
+/// `https://example.org/amber.doma#sha256-…` is a link that was pinned: without the hash, and the hash.
+pub(crate) fn unpinned(address: &str) -> (&str, Option<&str>) {
+    match address.rsplit_once('#') {
+        Some((address, hash)) if store::is_id(hash) => (address, Some(hash)),
+        _ => (address, None),
+    }
+}
+
 /// A link to a bundle, a repository or an entry file. What it is shows when it is opened.
 fn link(address: &str, store: &Store, options: &Options) -> Result<Checkout, Error> {
+    let (address, pin) = unpinned(address);
+    let mut checkout = open_link(address, pin.is_some(), store, options)?;
+    if pin.is_some() && pin != checkout.revision.as_deref() {
+        return Err(changed(address));
+    }
+    if let (None, Some(hash)) = (&checkout.pinned, &checkout.revision) {
+        // A server only ever has the present version. So the hash goes along, and another version is refused.
+        let mut url = web_url(address)?;
+        url.set_fragment(Some(hash));
+        checkout.pinned = Some(Source::Link { url: url.into() });
+    }
+    Ok(checkout)
+}
+
+fn changed(address: &str) -> Error {
+    refused(format!(
+        "{address} has changed since you looked at it. Open it again."
+    ))
+}
+
+/// `is_file`: it was a bundle or an entry file before.
+fn open_link(
+    address: &str,
+    is_file: bool,
+    store: &Store,
+    options: &Options,
+) -> Result<Checkout, Error> {
     let url = web_url(address)?;
     let web = Web::new(&options.limits);
     let answer = web.get(&url)?;
@@ -216,7 +327,7 @@ fn link(address: &str, store: &Store, options: &Options) -> Result<Checkout, Err
             Kind::Bundle => {
                 let staging = store.staging()?;
                 let file = save_bundle(*download, address, &staging, options)?;
-                return unpack(file, address, staging);
+                return unpack(file, address, staging, Some(&options.limits));
             }
             Kind::Text if toml || !download.is_page() => {
                 return entry_file(&web, *download, &url, store, options);
@@ -228,6 +339,9 @@ fn link(address: &str, store: &Store, options: &Options) -> Result<Checkout, Err
             Answer::Private => format!("{address} can't be opened without signing in."),
             _ => format!("There is nothing at {address}."),
         }));
+    }
+    if is_file {
+        return Err(changed(address));
     }
     // A web page, or an address that means nothing to a browser: what repositories look like.
     let (revision, entry) = address::asked_for(&url);
@@ -356,6 +470,7 @@ fn entry_file(
         root,
         entry: name,
         revision: Some(format!("sha256-{revision}")),
+        pinned: None,
         submodules: Vec::new(),
         fetched: Some(staging),
     })

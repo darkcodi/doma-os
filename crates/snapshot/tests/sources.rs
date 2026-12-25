@@ -6,39 +6,8 @@ use common::*;
 use doma_snapshot::{Computer, Error, Options, Snapshot, Source, resolve, resolve_with};
 
 fn make_bundle(place: &Place, profile: &std::path::Path) -> std::path::PathBuf {
-    use doma_snapshot::bundle::{self, Item, What};
-    use sha2::{Digest, Sha256};
-    let mut items = Vec::new();
-    for entry in walkdir::WalkDir::new(profile) {
-        let entry = entry.unwrap();
-        if entry.file_type().is_file() {
-            let path = entry.path().strip_prefix(profile).unwrap();
-            let bytes = std::fs::read(entry.path()).unwrap();
-            items.push(Item {
-                path: path.as_os_str().as_encoded_bytes().to_vec(),
-                what: What::File {
-                    size: bytes.len() as u64,
-                    sha256: Sha256::digest(&bytes).into(),
-                },
-                mode: 0o644,
-                modified: None,
-            });
-        }
-    }
-    items.sort_by(|a, b| a.path.cmp(&b.path));
     let path = place.path("amber.doma");
-    let profile = profile.to_owned();
-    bundle::write(
-        std::fs::File::create(&path).unwrap(),
-        &items,
-        &mut |item: &Item| {
-            let name = std::str::from_utf8(&item.path).unwrap();
-            Ok(Box::new(std::fs::File::open(profile.join(name)).unwrap()))
-        },
-        None,
-        &mut |_| true,
-    )
-    .unwrap();
+    pack(profile, &path);
     path
 }
 
@@ -268,11 +237,9 @@ fn an_address_can_lead_into_a_repository() {
     place.write("desktops/README.md", "Several profiles");
     let desktops = place.repository("desktops");
     git(&desktops, &["branch", "feature/x"]);
+    // The same as the folder that the address shows.
     let expected = place
-        .resolve(&Source::Folder {
-            path: desktops.clone(),
-            entry: Some("profiles/amber/doma.toml".into()),
-        })
+        .resolve(&folder(desktops.join("profiles/amber")))
         .unwrap();
     // As from https://github.com/ada/desktops/tree/feature/x/profiles/amber
     for revision in [
@@ -284,11 +251,165 @@ fn an_address_can_lead_into_a_repository() {
             .resolve(&repository(&desktops, Some(revision)))
             .unwrap();
         assert_eq!(snapshot.id, expected.id, "{revision}");
+        // Its included files are there, and the README isn't one of them.
+        let along = snapshot.along().unwrap();
+        assert_eq!(along.len(), 1, "{along:?}");
+        assert_eq!(along[0].path, "~/notes/film.txt");
+        let kept = snapshot.profile_folder().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(kept.join("doma.toml")).unwrap(),
+            PROFILE
+        );
+        // And once it is pinned, it is still this profile and not one at the root.
+        let again = place.resolve(&snapshot.pinned_source()).unwrap();
+        assert_eq!(again.id, expected.id, "{revision}");
     }
-    assert_eq!(
-        expected.manifest().unwrap().entry,
-        "profiles/amber/doma.toml"
+    let manifest = expected.manifest().unwrap();
+    assert_eq!(manifest.entry, "doma.toml");
+    assert!(manifest.files.contains_key("flake.lock"));
+}
+
+#[test]
+fn a_pinned_address_keeps_its_folder() {
+    let place = Place::new();
+    place.profile("desktops/profiles/amber");
+    place.write(
+        "desktops/doma.toml",
+        "schema = 1\nname = \"Another desktop\"\nbuild = \"1.0\"\n",
     );
+    let desktops = place.repository("desktops");
+    let commit_id = git(&desktops, &["rev-parse", "HEAD"]);
+    let snapshot = place
+        .resolve(&repository(&desktops, Some("main/profiles/amber")))
+        .unwrap();
+    assert_eq!(snapshot.setup.name, "Animation studio");
+    let pinned = snapshot.pinned_source();
+    assert_eq!(
+        pinned,
+        Source::Repository {
+            url: desktops.to_str().unwrap().into(),
+            revision: Some(commit_id),
+            entry: Some("profiles/amber/doma.toml".into()),
+        }
+    );
+    let again = place.resolve(&pinned).unwrap();
+    assert_eq!(again.id, snapshot.id);
+    assert_eq!(again.pinned_source(), pinned);
+}
+
+/// A profile in a folder of a repository is asked about like any other, and brings its own computers.
+#[test]
+fn a_folder_of_a_repository_can_hold_several_computers() {
+    let place = Place::new();
+    place.profile("desktops/amber");
+    let app = |app: &str| format!("[software]\napps = [\"{app}\"]\n");
+    place.write("desktops/amber/hosts/desktop/doma.toml", app("gimp"));
+    place.write("desktops/amber/hosts/thinkpad/doma.toml", app("kdenlive"));
+    let desktops = place.repository("desktops");
+    let source = repository(&desktops, Some("main/amber"));
+    match place.resolve(&source) {
+        Err(Error::ChooseComputer(computers)) => assert_eq!(computers, ["desktop", "thinkpad"]),
+        other => panic!("{other:?}"),
+    }
+    let snapshot = resolve(&source, Some("desktop"), None, &place.store()).unwrap();
+    let apps = &snapshot.setup.software.apps;
+    assert!(apps.contains(&"gimp".to_owned()), "{apps:?}");
+}
+
+#[test]
+fn profiles_of_a_repository_can_share_files() {
+    let place = Place::new();
+    place.write("desktops/shared/shortcuts.toml", SHORTCUTS);
+    place.write("desktops/flake.lock", LOCK);
+    place.write(
+        "desktops/amber/doma.toml",
+        "schema = 1\nname = \"Amber\"\nbuild = \"1.0\"\nimports = [\"../shared/shortcuts.toml\"]\n",
+    );
+    let desktops = place.repository("desktops");
+    let source = repository(&desktops, Some("main/amber"));
+    // What counts is at the root then.
+    let snapshot = place.resolve(&source).unwrap();
+    let manifest = snapshot.manifest().unwrap();
+    assert_eq!(manifest.entry, "amber/doma.toml");
+    assert!(manifest.files.contains_key("flake.lock"));
+    assert_eq!(
+        place.resolve(&snapshot.pinned_source()).unwrap().id,
+        snapshot.id
+    );
+
+    // It can't be both. Nothing is left out without a word.
+    place.write("desktops/amber/flake.lock", LOCK);
+    commit(&desktops, "Second");
+    let error = place.resolve(&source).unwrap_err().to_string();
+    assert!(
+        error.starts_with("amber/doma.toml:4: ") && error.contains("leads outside the profile"),
+        "{error}"
+    );
+}
+
+/// Whoever chooses one of several computers gets it from the version that was shown.
+#[test]
+fn a_pinned_link_stays_what_it_was() {
+    let place = Place::new();
+    let profile = place.profile("repos/amber");
+    place.repository("repos/amber");
+    let server = Server::with_repositories(Some(place.path("repos")));
+    // Nothing in the address says that it is a repository.
+    let before = place.resolve(&link(server.url("/git/amber/.git"))).unwrap();
+    let pinned = before.pinned_source();
+    assert!(
+        matches!(&pinned, Source::Repository { revision, .. } if *revision == before.revision),
+        "{pinned:?}"
+    );
+    place.write(
+        "repos/amber/doma.toml",
+        PROFILE.replace("Animation studio", "Changed"),
+    );
+    commit(&profile, "Second");
+    let again = place.resolve(&pinned).unwrap();
+    assert_eq!((&again.id, &again.revision), (&before.id, &before.revision));
+
+    // A server has no earlier versions of a file, but it can't show another one without anybody noticing.
+    let bundle = std::fs::read(make_bundle(&place, &profile)).unwrap();
+    server.put("/amber.doma", Page::File(bundle));
+    server.put_folder("/amber", &profile);
+    for address in ["/amber.doma", "/amber/doma.toml"] {
+        let address = server.url(address);
+        let before = place.resolve(&link(&address)).unwrap();
+        let pinned = before.pinned_source();
+        assert_eq!(
+            pinned,
+            link(format!("{address}#{}", before.revision.as_ref().unwrap()))
+        );
+        let again = place.resolve(&pinned).unwrap();
+        assert_eq!(again, before);
+        // The owner sees the address as they know it.
+        assert_eq!(again.source.to_string(), address);
+        assert_eq!(again.pinned_source(), pinned);
+    }
+    let pinned = |address: &str| {
+        let snapshot = place.resolve(&link(server.url(address))).unwrap();
+        snapshot.pinned_source()
+    };
+    let (file, entry) = (pinned("/amber.doma"), pinned("/amber/doma.toml"));
+    place.write("repos/amber/assets/harbor.jpg", "another harbor");
+    let bundle = std::fs::read(make_bundle(&place, &profile)).unwrap();
+    server.put("/amber.doma", Page::File(bundle));
+    server.put_folder("/amber", &profile);
+    for (source, address) in [(&file, "/amber.doma"), (&entry, "/amber/doma.toml")] {
+        assert_eq!(
+            place.resolve(source).unwrap_err().to_string(),
+            format!(
+                "{} has changed since you looked at it. Open it again.",
+                server.url(address)
+            )
+        );
+    }
+    // Not even if it is something else altogether now.
+    server.put("/amber.doma", Page::Html("<html></html>"));
+    let error = place.resolve(&file).unwrap_err().to_string();
+    assert!(error.contains("has changed since"), "{error}");
+    assert_eq!(place.leftovers(), [""; 0]);
 }
 
 #[test]
