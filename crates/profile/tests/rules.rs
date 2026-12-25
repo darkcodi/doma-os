@@ -1136,14 +1136,22 @@ mod differences_in_plain_words {
                 &encrypted,
                 "~/film/contract.pdf is in the repo, encrypted",
             ),
+            // It never was in there, so nobody can find it in the history either.
             (
                 &with("[files]\n\"~/a\" = { include = false }"),
                 &setup(),
-                "~/a is no longer in the repo",
+                "~/a stays out of the repo, without an entry of its own",
             ),
         ] {
             assert_eq!(only(from, to).text, text);
         }
+        assert_eq!(
+            texts(&excluded, &setup()),
+            [
+                "~/film is no longer in the repo",
+                "~/film/contract.pdf stays out of the repo, without an entry of its own",
+            ]
+        );
     }
 
     #[test]

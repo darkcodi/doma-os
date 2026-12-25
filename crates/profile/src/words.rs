@@ -793,6 +793,11 @@ fn files(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             Repo::Out if own.is_some() => {
                 Said::new(key, rank::FILE, format!("{shown} is left out of the repo"))
             }
+            // It was the entry that kept it out, and nothing above lets it in now.
+            Repo::Out if before == Repo::Out => {
+                Said::new(key, rank::FILE, format!("{shown} stays out of the repo"))
+                    .then(", ", "without an entry of its own")
+            }
             Repo::Out => Said::new(key, rank::FILE, format!("{shown} is no longer in the repo")),
         });
     }
