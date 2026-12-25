@@ -155,12 +155,21 @@ pub fn address(address: &str) -> String {
 
 /// The first digits of a commit, as Git shows them.
 pub fn short_revision(revision: &str) -> &str {
+    // A bundle or file has the hash of its content, and every one of those begins the same way.
+    let revision = revision.strip_prefix("sha256-").unwrap_or(revision);
     revision.get(..7).unwrap_or(revision)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_revision_is_as_short_as_git_shows_it() {
+        assert_eq!(short_revision("4c1d9e2f00"), "4c1d9e2");
+        assert_eq!(short_revision("sha256-0a1b2c3d4e"), "0a1b2c3");
+        assert_eq!(short_revision("one"), "one");
+    }
 
     #[test]
     fn sizes_read_like_in_the_mock() {
