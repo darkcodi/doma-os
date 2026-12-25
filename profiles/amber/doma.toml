@@ -1,0 +1,37 @@
+# Amber's animation studio: what her computers have in common.
+# What is different on one of them is in hosts/.
+schema = 1
+name = "Animation studio"
+build = "1.0"
+imports = ["shortcuts.toml", "folders.toml"]
+
+[account]
+name = "amber"
+full-name = "Amber"
+
+[appearance]
+wallpaper = { file = "assets/harbor.jpg", fit = "fill" }
+
+[night-light]
+on = true
+warmth = 3600
+from = "21:00"
+to = "06:30"
+
+[software]
+apps = [
+  "firefox",
+  "krita",      # painting and storyboards
+  "inkscape",   # titles and props
+  "audacity",   # voices
+  "mpv",
+]
+
+[services]
+printing = true
+
+[system]
+time-zone = "Europe/Lisbon"
+
+[storage]
+versions-days = 14

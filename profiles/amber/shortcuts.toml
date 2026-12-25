@@ -1,0 +1,21 @@
+# The same keys on every computer. Blender is only on the desktop, so Super + B has nothing to open on the laptop.
+
+[[shortcut]]
+keys = "Super+B"
+open = "blender"
+
+[[shortcut]]
+keys = "Super+K"
+open = "krita"
+
+[[shortcut]]
+keys = "Super+W"
+open = "firefox"
+
+[[shortcut]]
+keys = "Super+E"
+open = "files"
+
+[[shortcut]]
+keys = "Ctrl+Alt+S"
+open = "settings"

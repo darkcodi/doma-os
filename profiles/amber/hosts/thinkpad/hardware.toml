@@ -1,0 +1,19 @@
+# Written by Doma for this computer. Never shared.
+platform = "x86_64-linux"
+firmware = true
+microcode = "intel"
+kernel-modules = ["kvm-intel"]
+initrd-modules = ["nvme", "xhci_pci", "usb_storage", "sd_mod"]
+graphics = ["i915"]
+
+[[disk]]
+device = "/dev/disk/by-id/nvme-EXAMPLE_SSD_512GB_0000000002"
+encrypted = true
+
+[[display]]
+name = "eDP-1"
+x = 0
+y = 0
+width = 1920
+height = 1080
+refresh = 60000

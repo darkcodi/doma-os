@@ -1,0 +1,23 @@
+# What survives a reboot, and what is in this repository.
+
+[keep]
+folders = [
+  # Every new profile starts with these.
+  "~/Desktop",
+  "~/Documents",
+  "~/Downloads",
+  "~/Music",
+  "~/Pictures",
+  "~/Videos",
+  "~/.config",
+  "~/.local/share",
+  "~/.local/state",
+  "~/.ssh",
+  "~/.gnupg",
+  # The films. Renders go to ~/Scratch, which is cleared.
+  "~/Projects",
+]
+
+[files]
+"~/Projects/harbor" = { include = true }
+"~/Projects/harbor/contract.pdf" = { include = false }

@@ -1,0 +1,28 @@
+# Written by Doma for this computer. Never shared.
+platform = "x86_64-linux"
+firmware = true
+microcode = "amd"
+kernel-modules = ["kvm-amd"]
+initrd-modules = ["nvme", "xhci_pci", "ahci", "usbhid", "sd_mod"]
+graphics = ["amdgpu"]
+
+[[disk]]
+device = "/dev/disk/by-id/nvme-EXAMPLE_SSD_2TB_0000000001"
+encrypted = true
+
+[[display]]
+name = "Example Displays Studio 32 0001"
+x = 0
+y = 0
+width = 3840
+height = 2160
+refresh = 60000
+scale = 1.25
+
+[[display]]
+name = "Example Displays Sketch 24 0002"
+x = 3072
+y = 0
+width = 1920
+height = 1200
+refresh = 59950

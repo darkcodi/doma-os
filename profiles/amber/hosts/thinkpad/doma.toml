@@ -1,0 +1,15 @@
+# For sketching on the train. Too slow for Blender, and its screen needs no large picture.
+
+[appearance]
+wallpaper = { file = "assets/harbor-small.jpg", fit = "fill" }
+
+[software]
+apps = [
+  "xournalpp",
+]
+
+[services]
+bluetooth = true
+
+[changes]
+automatic = true

@@ -1,0 +1,17 @@
+# The fast one, with the big screen. Films are made here.
+
+[software]
+apps = [
+  "blender",
+  "kdePackages.kdenlive",
+]
+
+[keep]
+folders = [
+  "~/.cache/cycles",  # what Blender prepares for the graphics card, once and slowly
+]
+
+# Plays the last render in a loop.
+[[shortcut]]
+keys = "Super+R"
+run = "mpv --loop ~/Scratch/render/latest.mp4"
