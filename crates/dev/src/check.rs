@@ -792,6 +792,18 @@ pub(crate) struct CaseOutcome {
     pub(crate) result: RunResult,
 }
 
+/// `{"error":{"code":"not-found","message":"…"}}`
+#[derive(Deserialize)]
+struct Refused {
+    error: Said,
+}
+
+#[derive(Deserialize)]
+struct Said {
+    code: String,
+    message: String,
+}
+
 /// Reads what the command for a case printed. Its exit code has the last word: 0 means that the case passed.
 pub(crate) fn case_outcome(
     map: &Map,
@@ -837,6 +849,11 @@ pub(crate) fn case_outcome(
                 message: said[said.len().saturating_sub(5)..].join("\n"),
                 ..Failure::default()
             };
+            // `doma test` says it in one sentence if it couldn't even begin.
+            if let Ok(Refused { error }) = serde_json::from_str(last) {
+                failure.code = error.code;
+                failure.message = error.message;
+            }
             if err.contains("error: could not compile") {
                 failure = from_compiler(case, err);
             }
@@ -985,5 +1002,42 @@ pub(crate) fn names_to_repeat(result: &RunResult) -> Vec<String> {
     match one_by_one(&tests) {
         Some(_) => tests.into_iter().chain(cases).collect(),
         None => cases.collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::process::ExitStatusExt;
+
+    #[test]
+    fn a_case_that_fails_says_why() {
+        let read = |code: i32, out: &str, err: &str| {
+            let status = ExitStatus::from_raw(code << 8);
+            case_outcome(&Map::default(), "files.open", status, out, err).found
+        };
+        assert!(read(0, "{\"passed\":true}", "").passed);
+        // The exit code has the last word.
+        assert!(!read(1, "{\"passed\":true}", "").passed);
+
+        let refused =
+            "{\"error\":{\"code\":\"not-found\",\"message\":\"There is no fixture x.\"}}\n";
+        let failure = read(4, refused, "noise\n").failure.unwrap();
+        assert_eq!(
+            (failure.code.as_str(), failure.message.as_str()),
+            ("not-found", "There is no fixture x.")
+        );
+        assert_eq!(failure.at.as_deref(), Some("tests/cases/files/open.toml"));
+
+        let compiler = "error[E0425]: cannot find value `x`\n --> apps/files/src/a.rs:3:1\nerror: could not compile `files`\n";
+        let failure = read(8, refused, compiler).failure.unwrap();
+        assert_eq!(
+            (failure.code.as_str(), failure.at.as_deref()),
+            ("build-failed", Some("apps/files/src/a.rs:3:1"))
+        );
+
+        let failure = read(5, "", "").failure.unwrap();
+        assert_eq!(failure.code, "timeout");
+        assert!(!failure.message.is_empty());
     }
 }
