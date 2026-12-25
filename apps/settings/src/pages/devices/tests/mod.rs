@@ -2,7 +2,9 @@
 
 mod bluetooth;
 mod displays;
+mod system;
 mod wifi;
+mod wifi_page;
 
 /// How a system behind a page answers.
 #[derive(Debug, Clone, PartialEq)]

@@ -1,0 +1,263 @@
+//! Wi-Fi, connected to the network and the profile.
+
+use std::sync::Arc;
+
+use doma_platform::Error;
+use doma_platform::network::{self, NetworkState, Security};
+use serde_json::Value;
+use zeroize::Zeroizing;
+
+use super::system::System;
+use super::wifi::{self, Ask, Link, Listed, Lock, Network, Seen, Wifi};
+use super::{Failure, Radio, Ticket};
+use crate::desk::{Desk, Reach};
+use crate::page::{Cx, Page, Watch};
+use crate::service::Fault;
+
+pub enum Msg {
+    /// The network can be asked from now on.
+    Ready(Result<Arc<dyn network::Network>, Fault>),
+    Seen(NetworkState),
+    Done(Ticket, Result<(), Failure>),
+}
+
+pub struct WifiPage {
+    pub model: Wifi,
+    system: Arc<dyn System>,
+    network: Option<Arc<dyn network::Network>>,
+    /// The network was asked for, and hasn't answered yet.
+    starting: bool,
+    watch: Option<Watch>,
+}
+
+impl WifiPage {
+    pub fn new(system: Arc<dyn System>) -> WifiPage {
+        WifiPage {
+            model: Wifi::new(wifi::Saved::default()),
+            system,
+            network: None,
+            starting: false,
+            watch: None,
+        }
+    }
+
+    /// Does something on the page, such as `page.act(cx, Wifi::connect)`.
+    pub fn act(&mut self, cx: &mut Cx<Msg>, run: impl FnOnce(&mut Wifi) -> Vec<Ask>) {
+        let asks = run(&mut self.model);
+        self.carry_out(asks, cx);
+    }
+
+    fn carry_out(&mut self, asks: Vec<Ask>, cx: &mut Cx<Msg>) {
+        for ask in asks {
+            if let Ask::Change(changes) = ask {
+                cx.apply(changes);
+                continue;
+            }
+            let Some(network) = self.network.clone() else {
+                // It is on its way, and the page looks around once it is there.
+                self.start(cx);
+                continue;
+            };
+            let system = self.system.clone();
+            cx.ask(async move {
+                let (ticket, result) = match ask {
+                    Ask::Look(ticket) => (ticket, network.scan().await),
+                    Ask::Switch { ticket, on } => (ticket, network.set_wifi(on).await),
+                    Ask::Connect {
+                        ticket,
+                        network: id,
+                        password,
+                    } => {
+                        let password = password.as_ref().map(|password| password.reveal());
+                        (ticket, network.join(&id, password).await)
+                    }
+                    Ask::Disconnect {
+                        ticket,
+                        network: id,
+                    } => (ticket, network.disconnect(&id).await),
+                    Ask::Forget {
+                        ticket,
+                        network: id,
+                    } => (ticket, network.forget(&id).await),
+                    Ask::Encrypt {
+                        ticket,
+                        network: id,
+                        secret,
+                    } => {
+                        let done = encrypt(&*network, &*system, &id, secret).await;
+                        return Msg::Done(ticket, done);
+                    }
+                    Ask::Change(_) => unreachable!("the profile takes care of it"),
+                };
+                Msg::Done(ticket, result.map_err(failure))
+            });
+        }
+    }
+
+    fn start(&mut self, cx: &mut Cx<Msg>) {
+        if !std::mem::replace(&mut self.starting, true) {
+            let network = self.system.network();
+            cx.ask(async move { Msg::Ready(network.await) });
+        }
+    }
+
+    fn follow(&mut self, cx: &mut Cx<Msg>) {
+        let Some(network) = &self.network else {
+            return self.start(cx);
+        };
+        let mut state = network.state();
+        // What is known already is there with the first picture.
+        let now = state.borrow_and_update().clone();
+        self.watch = Some(cx.watch(|tell| async move {
+            while state.changed().await.is_ok() {
+                let now = state.borrow_and_update().clone();
+                tell.send(Msg::Seen(now));
+            }
+        }));
+        self.take(now, cx);
+        self.act(cx, Wifi::open);
+    }
+
+    fn take(&mut self, state: NetworkState, cx: &mut Cx<Msg>) {
+        match seen(state) {
+            Some(seen) => self.act(cx, |wifi| wifi.seen(seen)),
+            None => self
+                .model
+                .gone("Wi-Fi isn't available, because the network service isn't running.".into()),
+        }
+    }
+
+    fn read(&mut self, desk: &Desk) {
+        let Some(setup) = desk.setup() else { return };
+        let listed = setup.wifi.iter().map(|entry| {
+            let own = desk.is_own(&format!("wifi.{}", entry.name));
+            Listed {
+                name: entry.name.clone(),
+                password: entry.password.clone(),
+                computers: desk.reach(if own { Reach::Here } else { Reach::All }),
+            }
+        });
+        self.model.profile(listed.collect());
+    }
+}
+
+impl Page for WifiPage {
+    type Msg = Msg;
+
+    fn key(&self) -> &'static str {
+        "wifi"
+    }
+
+    fn show(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.read(desk);
+        self.follow(cx);
+    }
+
+    fn hide(&mut self) {
+        self.watch = None;
+        self.model.leave();
+    }
+
+    fn desk_changed(&mut self, desk: &Desk, _: &mut Cx<Msg>) {
+        self.read(desk);
+    }
+
+    fn message(&mut self, message: Msg, _: &Desk, cx: &mut Cx<Msg>) {
+        match message {
+            Msg::Ready(Ok(network)) => {
+                self.starting = false;
+                self.network = Some(network);
+                self.follow(cx);
+            }
+            Msg::Ready(Err(fault)) => {
+                self.starting = false;
+                self.model.gone(fault.text);
+            }
+            Msg::Seen(state) => self.take(state, cx),
+            Msg::Done(ticket, result) => self.act(cx, |wifi| wifi.done(ticket, result)),
+        }
+    }
+
+    fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<Msg>) -> Option<String> {
+        ["on", "networks", "password", "password-in-repo"]
+            .contains(&place)
+            .then(|| format!("settings.wifi.{place}"))
+    }
+
+    fn save(&self) -> Value {
+        serde_json::to_value(self.model.save()).unwrap_or_default()
+    }
+
+    fn restore(&mut self, saved: &Value) {
+        if let Ok(saved) = serde_json::from_value(saved.clone()) {
+            self.model = Wifi::new(saved);
+        }
+    }
+}
+
+async fn encrypt(
+    network: &dyn network::Network,
+    system: &dyn System,
+    id: &str,
+    secret: String,
+) -> Result<(), Failure> {
+    let password = network.password(id).await.map_err(failure)?;
+    let Some(password) = password.map(Zeroizing::new) else {
+        return Err(Failure::said("No password is saved for this network."));
+    };
+    let put = system.put_password(secret, password).await;
+    put.map_err(|fault| Failure::Said(fault.text))
+}
+
+fn failure(error: Error) -> Failure {
+    match error {
+        Error::WrongPassword(text) => Failure::WrongPassword(text),
+        other => Failure::Said(other.to_string()),
+    }
+}
+
+/// `None` while there is no service that would know.
+fn seen(state: NetworkState) -> Option<Seen> {
+    if !state.available {
+        return None;
+    }
+    let Some(wifi) = state.wifi else {
+        return Some(Seen {
+            radio: Radio::Missing,
+            networks: Vec::new(),
+        });
+    };
+    let networks = wifi.networks.into_iter().map(|network| Network {
+        // The part behind the kind of security is the name as the profile needs it: complete, and nothing replaced.
+        listed_as: ["password:", "open:", "login:"]
+            .iter()
+            .find_map(|kind| network.id.strip_prefix(kind))
+            .map(str::to_owned),
+        id: network.id,
+        name: network.name,
+        bars: network.bars.unwrap_or(0),
+        in_range: network.bars.is_some(),
+        lock: match network.security {
+            Security::Open => Lock::Open,
+            Security::Password => Lock::Password,
+            Security::Login => Lock::Account,
+        },
+        saved: network.saved,
+        link: match network.link {
+            network::Link::Off => Link::None,
+            network::Link::Connecting => Link::Connecting,
+            network::Link::On => Link::Connected {
+                address: None,
+                speed: None,
+            },
+        },
+    });
+    Some(Seen {
+        radio: match (wifi.blocked, wifi.on) {
+            (true, _) => Radio::Blocked,
+            (_, true) => Radio::On,
+            (_, false) => Radio::Off,
+        },
+        networks: networks.collect(),
+    })
+}

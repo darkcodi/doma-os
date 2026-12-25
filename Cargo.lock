@@ -1136,9 +1136,11 @@ dependencies = [
 name = "doma-search"
 version = "0.1.0"
 dependencies = [
+ "doma-bus",
  "doma-files",
  "doma-profile",
  "doma-settings",
+ "futures-util",
  "num-bigint",
  "num-integer",
  "num-rational",
@@ -1148,7 +1150,9 @@ dependencies = [
  "serde_json",
  "strsim",
  "tempfile",
+ "tokio",
  "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -1198,6 +1202,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "doma-bus",
+ "doma-platform",
  "doma-profile",
  "doma-secrets",
  "jiff",
@@ -1309,6 +1314,14 @@ version = "0.1.0"
 [[package]]
 name = "doma-updates-app"
 version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-profile",
+ "doma-software",
+ "jiff",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "doma-welcome"
