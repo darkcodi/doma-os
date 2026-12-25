@@ -1,0 +1,425 @@
+//! What each control does with the pointer, with keys and by name.
+
+#[path = "gallery/show.rs"]
+mod show;
+
+use doma_toolkit::*;
+use show::{APP, Gallery};
+
+fn gallery() -> Harness<Gallery> {
+    let mut app = Harness::new(APP, Gallery::new);
+    app.activate_window("controls");
+    app
+}
+
+fn clicks(app: &Harness<Gallery>) -> String {
+    app.node("gallery.clicks").name
+}
+
+fn selected(app: &Harness<Gallery>) -> Vec<String> {
+    let list = app.node("gallery.list");
+    list.children
+        .iter()
+        .filter(|row| row.selected)
+        .map(|row| row.name.clone())
+        .collect()
+}
+
+#[test]
+fn a_button_is_used_by_click_by_key_and_by_name() {
+    let mut app = gallery();
+    app.click("gallery.plain");
+    assert_eq!(clicks(&app), "1 clicks");
+    app.press("Space");
+    app.press("Return");
+    assert_eq!(clicks(&app), "3 clicks");
+    app.invoke("controls", "gallery.plain", "click", None)
+        .unwrap();
+    assert_eq!(clicks(&app), "4 clicks");
+}
+
+#[test]
+fn a_button_is_only_used_if_the_pointer_is_still_on_it() {
+    let mut app = gallery();
+    app.hover("gallery.plain");
+    app.press_button(MouseButton::Left);
+    app.hover("gallery.compact");
+    app.release_button(MouseButton::Left);
+    assert_eq!(clicks(&app), "0 clicks");
+}
+
+#[test]
+fn a_button_that_is_off_does_nothing_and_says_why() {
+    let mut app = gallery();
+    app.click("gallery.disabled");
+    assert_eq!(clicks(&app), "0 clicks");
+    let refusal = app
+        .invoke("controls", "gallery.disabled", "click", None)
+        .unwrap_err();
+    assert_eq!(refusal.code, "disabled");
+    let refusal = app
+        .invoke("controls", "gallery.nowhere", "click", None)
+        .unwrap_err();
+    assert_eq!(refusal.code, "not-found");
+    let refusal = app
+        .invoke("controls", "gallery.words", "click", None)
+        .unwrap_err();
+    assert_eq!(refusal.code, "unsupported");
+}
+
+#[test]
+fn return_uses_the_default_button_from_anywhere() {
+    let mut app = gallery();
+    app.press("Return");
+    assert_eq!(clicks(&app), "1 clicks");
+}
+
+#[test]
+fn tab_goes_around_and_skips_what_is_off() {
+    let mut app = gallery();
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        app.press("Tab");
+        let tree = app.tree();
+        seen.push(focused(&tree).expect("something has the keyboard"));
+    }
+    assert_eq!(seen[0], "gallery.plain");
+    assert!(!seen.contains(&"gallery.disabled".to_string()));
+    assert!(seen.contains(&"gallery.list".to_string()));
+    assert_eq!(seen.iter().filter(|id| *id == "gallery.plain").count(), 2);
+    app.press("Shift+Tab");
+    assert_eq!(focused(&app.tree()), seen.get(10).cloned());
+}
+
+fn focused(node: &doma_screens::protocol::Node) -> Option<String> {
+    if node.focused {
+        return Some(node.id.clone());
+    }
+    node.children.iter().find_map(focused)
+}
+
+#[test]
+fn keys_move_the_selection_and_the_list_follows() {
+    let mut app = gallery();
+    app.click("gallery.item.0");
+    app.press("Down");
+    app.press("Down");
+    assert_eq!(selected(&app), ["Item 2"]);
+    app.press("Shift+Down");
+    app.press("Shift+Down");
+    assert_eq!(selected(&app), ["Item 2", "Item 3", "Item 4"]);
+    app.press("End");
+    assert_eq!(selected(&app), ["Item 199"]);
+    let list = app.node("gallery.list").bounds;
+    let row = app.node("gallery.item.199").bounds;
+    assert!(
+        row.y + row.height <= list.y + list.height,
+        "the last row shows"
+    );
+    app.press("Home");
+    assert_eq!(selected(&app), ["Item 0"]);
+    app.press("Ctrl+A");
+    assert!(selected(&app).len() > 5);
+}
+
+#[test]
+fn clicks_select_one_more_or_a_range() {
+    let mut app = gallery();
+    app.click("gallery.item.1");
+    app.click_with("gallery.item.3", MouseButton::Left, Mods::CTRL);
+    assert_eq!(selected(&app), ["Item 1", "Item 3"]);
+    app.click_with("gallery.item.5", MouseButton::Left, Mods::SHIFT);
+    assert_eq!(selected(&app), ["Item 3", "Item 4", "Item 5"]);
+    app.click_with("gallery.item.4", MouseButton::Left, Mods::CTRL);
+    assert_eq!(selected(&app), ["Item 3", "Item 5"]);
+    // A click on one of them leaves only that one, once the button is let go.
+    app.click("gallery.item.3");
+    assert_eq!(selected(&app), ["Item 3"]);
+}
+
+#[test]
+fn a_right_click_keeps_a_selection_it_is_in() {
+    let mut app = gallery();
+    app.click("gallery.item.1");
+    app.click_with("gallery.item.3", MouseButton::Left, Mods::SHIFT);
+    app.right_click("gallery.item.2");
+    assert_eq!(selected(&app).len(), 3);
+    assert_eq!(app.open_menu().len(), 3);
+    app.press("Esc");
+    app.right_click("gallery.item.5");
+    assert_eq!(selected(&app), ["Item 5"]);
+}
+
+#[test]
+fn only_the_rows_that_show_exist() {
+    let mut app = gallery();
+    let count = |app: &Harness<Gallery>| app.node("gallery.list").children.len();
+    assert!(count(&app) < 30, "{}", count(&app));
+    app.scroll("gallery.list", 2000.0);
+    assert!(app.has("gallery.item.104"));
+    assert!(!app.has("gallery.item.0"));
+    assert!(count(&app) < 30);
+}
+
+#[test]
+fn a_scroll_bar_can_be_pulled_and_its_arrows_repeat() {
+    let mut app = gallery();
+    let first = |app: &Harness<Gallery>| {
+        let list = app.node("gallery.list").bounds;
+        app.node("gallery.list")
+            .children
+            .iter()
+            .filter(|row| row.bounds.y >= list.y && !row.id.is_empty())
+            .map(|row| row.id.clone())
+            .next()
+    };
+    let before = first(&app);
+    // The arrow at the lower end.
+    let list = app.node("gallery.list").bounds;
+    app.move_to(list.x + list.width - 8.0, list.y + list.height - 8.0);
+    app.press_button(MouseButton::Left);
+    let once = first(&app);
+    assert_ne!(once, before);
+    app.pass(std::time::Duration::from_millis(600));
+    assert_ne!(first(&app), once);
+    app.release_button(MouseButton::Left);
+    let there = first(&app);
+    app.pass(std::time::Duration::from_secs(1));
+    assert_eq!(first(&app), there, "it stops with the button");
+
+    // The thumb, all the way down and further.
+    app.press("Tab");
+    app.scroll("gallery.list", -10_000.0);
+    app.move_to(list.x + list.width - 8.0, list.y + 20.0);
+    app.press_button(MouseButton::Left);
+    app.move_to(list.x + list.width - 8.0, list.y + 900.0);
+    app.release_button(MouseButton::Left);
+    assert!(app.has("gallery.item.199"));
+}
+
+#[test]
+fn a_menu_bar_works_with_the_pointer() {
+    let mut app = gallery();
+    app.click("gallery.menu.edit");
+    assert!(app.has("gallery.copy"));
+    // With one menu open, the others open under the pointer.
+    app.hover("gallery.menu.file");
+    assert!(app.has("gallery.new") && !app.has("gallery.copy"));
+    app.click("gallery.menu.file");
+    assert!(!app.has("gallery.new"), "a second click closes it");
+    // Press, pull to an item, let go.
+    app.hover("gallery.menu.edit");
+    app.press_button(MouseButton::Left);
+    app.hover("gallery.copy");
+    app.release_button(MouseButton::Left);
+    assert_eq!(clicks(&app), "1 clicks");
+    assert!(!app.has("gallery.copy"));
+}
+
+#[test]
+fn a_menu_bar_works_with_keys() {
+    let mut app = gallery();
+    app.press("F10");
+    assert!(app.has("gallery.new"));
+    app.press("Right");
+    assert!(app.has("gallery.copy"));
+    app.press("Left");
+    app.press("Left");
+    assert!(app.has("gallery.software"), "it goes around");
+    app.press("Right");
+    // The first letter goes to an item, here to the one with a menu behind it.
+    app.press("Down");
+    app.press("Down");
+    app.press("Right");
+    assert!(app.has("gallery.recent.1"));
+    app.press("Down");
+    app.press("Return");
+    assert_eq!(clicks(&app), "1 clicks");
+    assert!(app.open_menu().is_empty());
+}
+
+#[test]
+fn what_is_off_in_a_menu_is_skipped_and_its_keys_do_nothing() {
+    let mut app = gallery();
+    app.click("gallery.menu.edit");
+    app.click("gallery.cut");
+    assert!(app.has("gallery.cut"), "the menu stays");
+    app.press("Down");
+    assert!(app.node("gallery.copy").selected);
+    app.press("Esc");
+    app.press("Alt+X");
+    assert_eq!(clicks(&app), "0 clicks");
+    app.press("Alt+C");
+    assert_eq!(clicks(&app), "1 clicks");
+}
+
+#[test]
+fn a_check_mark_in_a_menu_follows_the_state() {
+    let mut app = gallery();
+    app.click("gallery.menu.edit");
+    assert_eq!(app.node("gallery.wrap").checked, Some(true));
+    assert_eq!(app.node("gallery.wrap").role, "menu-item-check-box");
+    app.click("gallery.wrap");
+    app.click("gallery.menu.edit");
+    assert_eq!(app.node("gallery.wrap").checked, Some(false));
+}
+
+#[test]
+fn a_click_elsewhere_only_closes_the_menu() {
+    let mut app = gallery();
+    app.click("gallery.menu.file");
+    app.click("gallery.plain");
+    assert_eq!(clicks(&app), "0 clicks");
+    assert!(app.open_menu().is_empty());
+    app.click("gallery.plain");
+    assert_eq!(clicks(&app), "1 clicks");
+}
+
+#[test]
+fn a_box_can_be_pulled_and_escape_puts_it_back() {
+    let mut app = gallery();
+    let place = |app: &Harness<Gallery>| {
+        let bounds = app.node("gallery.pull").bounds;
+        (bounds.x, bounds.y)
+    };
+    let before = place(&app);
+    app.hover("gallery.pull");
+    app.press_button(MouseButton::Left);
+    app.move_to(300.0, 290.0);
+    let there = place(&app);
+    assert_ne!(there, before);
+    app.release_button(MouseButton::Left);
+    assert_eq!(place(&app), there);
+
+    app.hover("gallery.pull");
+    app.press_button(MouseButton::Left);
+    app.move_to(400.0, 290.0);
+    assert_ne!(place(&app), there);
+    app.press("Esc");
+    assert_eq!(place(&app), there);
+}
+
+#[test]
+fn long_names_are_shortened_where_it_hurts_least() {
+    let app = gallery();
+    // The tree has all of it, whatever fits.
+    assert!(app.node("gallery.file").name.ends_with("2026-12-24.blend"));
+    assert!(app.node("gallery.long").bounds.width <= 640.0);
+}
+
+mod window_menu {
+    use doma_desktop::{ToCompositor, ToProgram, Topic};
+    use doma_screens::protocol::Window;
+
+    use super::*;
+
+    struct Plain;
+
+    impl App for Plain {
+        type Msg = ();
+
+        fn windows(&self) -> Vec<WindowSpec> {
+            vec![WindowSpec::new("main", "Plain", 300.0, 200.0)]
+        }
+
+        fn view(&self, _: &str, _: &ViewCx) -> View {
+            column([
+                menu_bar([Menu::window("plain")]),
+                button("plain.raise", "Raise"),
+            ])
+        }
+
+        fn event(&mut self, event: Event, cx: &mut Cx<()>) {
+            assert!(!event.id.starts_with("plain.window"), "{event:?}");
+            if event.what == What::Activate {
+                cx.raise("main");
+            }
+        }
+    }
+
+    fn window(id: u64, app: &str, title: &str, stack: Option<u64>) -> Window {
+        Window {
+            id,
+            app: app.into(),
+            title: title.into(),
+            workspace: 1,
+            visible: true,
+            stack,
+            ..serde_json::from_str(
+                r#"{"id":0,"app":"","title":"","bounds":{"x":0,"y":0,"width":0,"height":0},
+                    "tab":{"x":0,"y":0,"width":0,"height":0},"active":false,"visible":true,"workspace":1,
+                    "stack":null,"pid":null,"has-tree":true}"#,
+            )
+            .expect("a window")
+        }
+    }
+
+    fn names(app: &Harness<Plain>) -> Vec<String> {
+        app.open_menu().into_iter().map(|item| item.text).collect()
+    }
+
+    #[test]
+    fn the_window_menu_does_its_work_without_the_app() {
+        let mut app = Harness::new(
+            AppInfo {
+                id: "plain",
+                name: "Plain",
+            },
+            |_, _| Plain,
+        );
+        app.click("plain.menu.window");
+        assert_eq!(names(&app), ["Zoom", "Hide in Deskbar"]);
+        let watch = ToCompositor::Watch {
+            what: vec![Topic::Windows],
+        };
+        assert_eq!(std::mem::take(&mut app.told_desktop), [watch]);
+
+        // The answer comes while the menu is open.
+        let list = vec![
+            window(1, "plain", "Plain", None),
+            window(2, "files", "Documents", Some(7)),
+            window(3, "files", "Pictures", Some(7)),
+        ];
+        app.from_desktop(&ToProgram::Windows { list });
+        assert_eq!(
+            names(&app),
+            ["Zoom", "Hide in Deskbar", "", "Stack with", "Documents"]
+        );
+        app.click("plain.window.stack-with.2");
+        let stack = ToCompositor::OwnWindow {
+            window: "main".into(),
+            action: WindowAction::StackOnto { onto: 2 },
+        };
+        assert_eq!(std::mem::take(&mut app.told_desktop), [stack]);
+
+        let own = window(1, "plain", "Plain", Some(7));
+        let views = app.counts().views;
+        app.from_desktop(&ToProgram::WindowChanged { window: own });
+        assert_eq!(app.counts().views, views, "the app never asked for windows");
+        app.click("plain.menu.window");
+        assert_eq!(
+            names(&app),
+            ["Zoom", "Hide in Deskbar", "", "Take out of the stack"]
+        );
+        app.press("Esc");
+
+        app.press("Alt+M");
+        let hide = ToCompositor::OwnWindow {
+            window: "main".into(),
+            action: WindowAction::Hide,
+        };
+        assert_eq!(std::mem::take(&mut app.told_desktop), [hide]);
+        app.activate_window("main");
+        app.click("plain.raise");
+        assert_eq!(app.told_desktop.len(), 1);
+    }
+}
+
+#[test]
+fn a_window_can_lose_the_keyboard_to_another_program() {
+    let mut app = gallery();
+    app.leave_window("controls");
+    // The gallery shows the last event.
+    let tree = format!("{:?}", app.tree_of("controls"));
+    assert!(tree.contains("Active(false)"), "the app is told");
+}
