@@ -154,7 +154,8 @@ impl Sandbox {
 
     /// Says what is wrong if programs can't be kept apart on this computer.
     pub(crate) fn works(&self) -> Result<()> {
-        let output = self.command("true", None::<&str>).output();
+        // By its full path: on NixOS, this is the only program outside of the store.
+        let output = self.command("/bin/sh", ["-c", ":"]).output();
         match output {
             Ok(output) if output.status.success() => Ok(()),
             Ok(output) => Err(Error::Unavailable(format!(
