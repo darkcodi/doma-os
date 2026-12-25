@@ -1,0 +1,482 @@
+//! What the fields promise: typing, selecting, the clipboard, undo, passwords, numbers, shortcuts, long texts and diffs.
+
+#[path = "gallery/writing.rs"]
+mod writing;
+
+use doma_toolkit::*;
+use writing::{APP, LOUD, Writing, heard};
+
+fn page() -> Harness<Writing> {
+    let app = Harness::new(APP, Writing::new);
+    heard();
+    app
+}
+
+/// The page with the keyboard in a field and the cursor at its end.
+fn writing_in(id: &str) -> Harness<Writing> {
+    let mut app = page();
+    app.click(id);
+    app.press("End");
+    heard();
+    app
+}
+
+fn text_of(app: &Harness<Writing>, id: &str) -> String {
+    app.node(id).value.unwrap_or_default()
+}
+
+fn copied(app: &mut Harness<Writing>) -> String {
+    std::mem::take(app.clipboard())
+}
+
+/// What a person sees doesn't depend on how the picture came to be.
+#[track_caller]
+fn is_drawn_well(app: &mut Harness<Writing>, window: &str) {
+    let (pixels, worst) = app.repaint(window);
+    assert!(worst <= 2, "{pixels} pixels weren't drawn again");
+}
+
+#[test]
+fn letters_arrive_one_by_one() {
+    let mut app = writing_in("writing.search");
+    app.type_text("Blé");
+    assert_eq!(text_of(&app, "writing.search"), "Blé");
+    let told: Vec<_> = heard().into_iter().map(|(_, what)| what).collect();
+    assert_eq!(
+        told,
+        ["B", "Bl", "Blé"].map(|text| What::Change(Value::Text(text.into())))
+    );
+    is_drawn_well(&mut app, "fields");
+}
+
+#[test]
+fn the_app_has_the_last_word_about_the_text() {
+    LOUD.set(true);
+    let mut app = writing_in("writing.search");
+    app.type_text("abc");
+    assert_eq!(text_of(&app, "writing.search"), "ABC");
+    app.press("Left");
+    app.type_text("x");
+    app.type_text("y");
+    assert_eq!(text_of(&app, "writing.search"), "ABXYC");
+    LOUD.set(false);
+}
+
+#[test]
+fn keys_move_the_cursor_and_select() {
+    let mut app = writing_in("writing.name");
+    app.press("Home");
+    app.press("Shift+Ctrl+Right");
+    app.press("Ctrl+C");
+    let first = copied(&mut app);
+    assert!(
+        "studio-notes.txt".starts_with(&first) && !first.is_empty(),
+        "{first}"
+    );
+    app.press("End");
+    app.press("Shift+Left");
+    app.press("Shift+Left");
+    app.press("Shift+Left");
+    app.press("Shift+Left");
+    app.press("Alt+X");
+    assert_eq!(copied(&mut app), ".txt");
+    assert_eq!(text_of(&app, "writing.name"), "studio-notes");
+    app.press("Ctrl+Backspace");
+    assert_eq!(text_of(&app, "writing.name"), "studio-");
+    app.press("Home");
+    app.press("Delete");
+    app.press("Ctrl+V");
+    assert_eq!(
+        text_of(&app, "writing.name"),
+        "tudio-",
+        "the clipboard is empty"
+    );
+    *app.clipboard() = ".txt\n".into();
+    app.press("Ctrl+V");
+    assert_eq!(text_of(&app, "writing.name"), ".txttudio-");
+    app.press("Ctrl+A");
+    app.type_text("x");
+    assert_eq!(text_of(&app, "writing.name"), "x");
+}
+
+#[test]
+fn a_letter_made_of_several_parts_is_one_step() {
+    let mut app = writing_in("writing.search");
+    *app.clipboard() = "ae\u{301}👩‍🚀b".into();
+    app.press("Ctrl+V");
+    for _ in 0..4 {
+        app.press("Left");
+    }
+    app.type_text("!");
+    assert_eq!(text_of(&app, "writing.search"), "!ae\u{301}👩‍🚀b");
+    app.press("Right");
+    app.press("Delete");
+    assert_eq!(text_of(&app, "writing.search"), "!a👩‍🚀b");
+    app.press("Delete");
+    assert_eq!(text_of(&app, "writing.search"), "!ab");
+}
+
+#[test]
+fn undo_takes_back_words_and_redo_brings_them() {
+    let mut app = writing_in("writing.search");
+    app.type_text("one two");
+    app.press("Backspace");
+    app.press("Backspace");
+    assert_eq!(text_of(&app, "writing.search"), "one t");
+    app.press("Ctrl+Z");
+    assert_eq!(text_of(&app, "writing.search"), "one two");
+    app.press("Alt+Z");
+    assert_eq!(text_of(&app, "writing.search"), "one ");
+    app.press("Ctrl+Z");
+    assert_eq!(text_of(&app, "writing.search"), "");
+    app.press("Ctrl+Shift+Z");
+    app.press("Ctrl+Y");
+    assert_eq!(text_of(&app, "writing.search"), "one two");
+    app.press("Shift+Home");
+    app.press("Ctrl+X");
+    app.press("Ctrl+Z");
+    app.press("Ctrl+C");
+    assert_eq!(
+        copied(&mut app),
+        "one two",
+        "what was selected is selected again"
+    );
+}
+
+#[test]
+fn the_mouse_selects_letters_words_and_everything() {
+    let mut app = page();
+    app.point_at("writing.address", 0.0, 0.5);
+    app.press_button(MouseButton::Left);
+    app.point_at("writing.address", 0.3, 0.5);
+    app.release_button(MouseButton::Left);
+    app.press("Ctrl+C");
+    let part = copied(&mut app);
+    let whole = text_of(&app, "writing.address");
+    assert!(
+        whole.starts_with(&part) && part.len() > 4 && part.len() < whole.len(),
+        "{part}"
+    );
+    is_drawn_well(&mut app, "fields");
+    // After the button is let go, the pointer only passes by.
+    app.point_at("writing.address", 0.6, 0.5);
+    app.press("Ctrl+C");
+    assert_eq!(copied(&mut app), part);
+
+    app.double_click("writing.notes");
+    app.press("Ctrl+C");
+    let word = copied(&mut app);
+    assert!(
+        !word.is_empty() && !word.contains('\n') && word.split(' ').count() <= 2,
+        "{word:?}"
+    );
+}
+
+#[test]
+fn a_field_that_gets_the_keyboard_by_tab_is_selected_and_typed_over() {
+    let mut app = page();
+    app.click("writing.name");
+    app.press("Tab");
+    assert!(app.node("writing.password").focused);
+    app.press("Tab");
+    app.press("Tab");
+    assert!(app.node("writing.address").focused);
+    app.type_text("x");
+    assert_eq!(text_of(&app, "writing.address"), "x");
+}
+
+#[test]
+fn a_new_name_is_typed_over_without_its_ending() {
+    let mut app = page();
+    app.press("Tab");
+    app.press("Tab");
+    assert!(app.node("writing.name").focused);
+    app.type_text("harbor");
+    assert_eq!(text_of(&app, "writing.name"), "harbor.txt");
+}
+
+#[test]
+fn another_window_doesnt_change_what_is_selected() {
+    let mut app = writing_in("writing.name");
+    app.press("Home");
+    app.press("Shift+Right");
+    app.activate_window("diff");
+    app.activate_window("fields");
+    app.press("Ctrl+C");
+    assert_eq!(copied(&mut app), "s");
+}
+
+#[test]
+fn return_and_esc_reach_the_app() {
+    let mut app = writing_in("writing.name");
+    app.press("Return");
+    app.press("Esc");
+    let field = "writing.name".to_string();
+    assert_eq!(
+        heard(),
+        [(field.clone(), What::Submit), (field, What::Cancel)]
+    );
+}
+
+#[test]
+fn a_password_stays_where_it_is() {
+    let mut app = writing_in("writing.password");
+    assert_eq!(text_of(&app, "writing.password"), "");
+    app.type_text("Grün");
+    let told = heard().pop().map(|(_, what)| what);
+    assert_eq!(told, Some(What::Change(Value::Text("Grün".into()))));
+    assert_eq!(text_of(&app, "writing.password"), "hidden");
+    let tree = format!("{:?}{:?}", app.tree(), app.accesskit("fields"));
+    assert!(!tree.contains("Grün"));
+    app.press("Ctrl+A");
+    app.press("Ctrl+C");
+    app.press("Ctrl+X");
+    assert_eq!(copied(&mut app), "");
+    app.press("End");
+    app.press("Backspace");
+    app.press("Left");
+    app.press("Backspace");
+    let told = heard().pop().map(|(_, what)| what);
+    assert_eq!(told, Some(What::Change(Value::Text("Gü".into()))));
+    app.press("Ctrl+Z");
+    assert!(heard().is_empty(), "no list of steps holds a password");
+    is_drawn_well(&mut app, "fields");
+}
+
+#[test]
+fn the_menu_of_a_field_works_on_its_text() {
+    let mut app = writing_in("writing.name");
+    app.press("Ctrl+A");
+    app.right_click("writing.name");
+    let names: Vec<String> = app.open_menu().into_iter().map(|item| item.text).collect();
+    assert_eq!(
+        names,
+        ["Undo", "", "Cut", "Copy", "Paste", "", "Select all"]
+    );
+    app.click("text.cut");
+    assert_eq!(copied(&mut app), "studio-notes.txt");
+    assert_eq!(text_of(&app, "writing.name"), "");
+    *app.clipboard() = "new".into();
+    app.right_click("writing.name");
+    app.click("text.paste");
+    assert_eq!(text_of(&app, "writing.name"), "new");
+    assert!(
+        heard().iter().all(|(id, _)| id == "writing.name"),
+        "the app only hears about the text"
+    );
+}
+
+#[test]
+fn a_text_that_is_only_shown_can_be_copied_and_not_changed() {
+    let mut app = page();
+    app.click("writing.fixed");
+    app.type_text("x");
+    app.press("Backspace");
+    *app.clipboard() = "y".into();
+    app.press("Ctrl+V");
+    app.press("Ctrl+A");
+    app.press("Ctrl+C");
+    assert_eq!(copied(&mut app), "SHA256:m3Yt9wQa");
+    assert!(
+        heard()
+            .iter()
+            .all(|(_, what)| !matches!(what, What::Change(_)))
+    );
+    let refusal = app
+        .invoke("fields", "writing.off", "set-value", Some("x"))
+        .unwrap_err();
+    assert_eq!(refusal.code, "disabled");
+    assert!(
+        app.invoke("fields", "writing.fixed", "set-value", Some("x"))
+            .is_err()
+    );
+}
+
+#[test]
+fn tests_can_set_a_text_at_once() {
+    let mut app = page();
+    app.invoke("fields", "writing.name", "set-value", Some("Projects"))
+        .unwrap();
+    assert_eq!(text_of(&app, "writing.name"), "Projects");
+    assert_eq!(
+        app.node("writing.name.problem").name,
+        "There is one by that name already."
+    );
+    is_drawn_well(&mut app, "fields");
+}
+
+#[test]
+fn a_combination_is_recorded_and_does_nothing_else() {
+    let mut app = writing_in("writing.keys");
+    assert!(app.wants_all_keys());
+    app.press("Super+E");
+    assert_eq!(text_of(&app, "writing.keys"), "Super+E");
+    app.press("Ctrl+Shift+Page Up");
+    app.press("Ctrl+A");
+    app.press("F5");
+    let told: Vec<_> = heard().into_iter().map(|(_, what)| what).collect();
+    assert_eq!(
+        told,
+        ["Super+E", "Ctrl+Shift+Page_Up", "Ctrl+A", "F5"].map(|keys| What::Custom(keys.into()))
+    );
+    // Letters are typed as in any field.
+    app.press("Backspace");
+    app.type_text("6");
+    assert_eq!(text_of(&app, "writing.keys"), "F6");
+    app.press("Tab");
+    assert!(!app.wants_all_keys(), "the desktop has its keys back");
+}
+
+#[test]
+fn a_number_is_typed_or_stepped_and_stays_in_its_range() {
+    let mut app = writing_in("writing.days");
+    let numbers = || -> Vec<f64> {
+        heard()
+            .into_iter()
+            .filter_map(|(_, what)| match what {
+                What::Change(Value::Number(number)) => Some(number),
+                _ => None,
+            })
+            .collect()
+    };
+    app.press("Up");
+    app.press("Page Up");
+    app.press("Down");
+    assert_eq!(numbers(), [8.0, 18.0, 17.0]);
+    app.press("Ctrl+A");
+    app.type_text("4x00");
+    assert_eq!(numbers(), [4.0, 40.0], "400 is too much, and x is no digit");
+    is_drawn_well(&mut app, "fields");
+    app.press("Tab");
+    assert_eq!(text_of(&app, "writing.days"), "40");
+    assert!(
+        app.invoke("fields", "writing.days", "set-value", Some("0"))
+            .is_err()
+    );
+    app.invoke("fields", "writing.days", "set-value", Some("30"))
+        .unwrap();
+    assert_eq!(text_of(&app, "writing.days"), "30");
+}
+
+#[test]
+fn a_text_of_many_lines_is_written_and_follows_the_cursor() {
+    let mut app = writing_in("writing.notes");
+    app.press("Ctrl+End");
+    for line in 0..30 {
+        app.type_text(&format!("line {line}\n"));
+    }
+    assert!(text_of(&app, "writing.notes").ends_with("line 29\n"));
+    is_drawn_well(&mut app, "fields");
+    app.press("Up");
+    app.press("Shift+End");
+    app.press("Ctrl+C");
+    assert_eq!(copied(&mut app), "line 29");
+    app.press("Home");
+    app.press("Shift+Page Up");
+    app.press("Ctrl+C");
+    assert!(copied(&mut app).lines().count() > 3);
+    app.press("Ctrl+Home");
+    app.press("Down");
+    app.press("Down");
+    app.press("Shift+Right");
+    app.press("Ctrl+C");
+    assert_eq!(copied(&mut app), "O");
+    is_drawn_well(&mut app, "fields");
+}
+
+#[test]
+fn a_diff_is_readable_and_can_be_copied() {
+    let mut app = page();
+    app.activate_window("diff");
+    let shown = text_of(&app, "writing.diff");
+    assert!(shown.starts_with("profile.toml\n  schema = 1\n"), "{shown}");
+    assert!(shown.contains("\n+ blender = {}\n"));
+    assert!(shown.contains("\n  ...\n"));
+    assert!(shown.contains("\ncomputers/thinkpad.toml   (new file)\n+ [displays.eDP-1]\n"));
+    assert!(!shown.contains("index ") && !shown.contains("No newline"));
+    app.click("writing.diff");
+    app.press("Ctrl+A");
+    app.press("Ctrl+C");
+    assert_eq!(copied(&mut app), shown);
+    is_drawn_well(&mut app, "diff");
+}
+
+#[test]
+fn a_long_text_costs_no_more_than_what_shows_of_it() {
+    let mut app = page();
+    app.activate_window("log");
+    app.click("writing.log");
+    let before = app.counts().texts;
+    app.press("Ctrl+End");
+    assert!(app.counts().texts - before < 100);
+    app.press("Shift+Home");
+    app.press("Ctrl+C");
+    assert_eq!(copied(&mut app), " 4999 a line of the log");
+    is_drawn_well(&mut app, "log");
+}
+
+#[test]
+fn an_input_method_shows_what_it_has_until_it_is_finished() {
+    let unfinished = |text: &str| Input::Preedit {
+        text: text.into(),
+        cursor: Some((text.len(), text.len())),
+    };
+    let mut app = writing_in("writing.name");
+    app.press("Home");
+    app.press("Shift+Right");
+    app.write(&unfinished("に"));
+    app.write(&unfinished("にほん"));
+    assert_eq!(
+        text_of(&app, "writing.name"),
+        "tudio-notes.txt",
+        "it isn't part of the text yet"
+    );
+    is_drawn_well(&mut app, "fields");
+    app.write(&Input::Commit {
+        text: "日本".into(),
+        delete_before: 0,
+        delete_after: 0,
+    });
+    assert_eq!(text_of(&app, "writing.name"), "日本tudio-notes.txt");
+    app.write(&unfinished("x"));
+    app.press("Tab");
+    assert_eq!(text_of(&app, "writing.name"), "日本tudio-notes.txt");
+    is_drawn_well(&mut app, "fields");
+}
+
+#[test]
+fn every_scale_shows_the_same() {
+    for scale in [1.25, 1.5, 2.0] {
+        let mut app = writing_in("writing.name");
+        app.set_scale(scale);
+        app.press("Shift+Home");
+        app.type_text("Bl");
+        assert_eq!(text_of(&app, "writing.name"), "Bl");
+        app.click("writing.notes");
+        app.press("Ctrl+End");
+        app.type_text("x\ny");
+        is_drawn_well(&mut app, "fields");
+        is_drawn_well(&mut app, "diff");
+    }
+}
+
+/// Writes pictures for a look beside the design: `DOMA_PICTURES=folder cargo test -p doma-toolkit --test writing`.
+#[test]
+fn pictures() {
+    let Some(folder) = std::env::var_os("DOMA_PICTURES").map(std::path::PathBuf::from) else {
+        return;
+    };
+    for scale in [1.0, 2.0] {
+        let mut app = page();
+        app.set_scale(scale);
+        app.click("writing.name");
+        app.press("Home");
+        app.press("Shift+Ctrl+Right");
+        app.invoke("fields", "writing.password", "set-value", Some("amber"))
+            .unwrap();
+        for window in ["fields", "diff", "log"] {
+            let picture = app.picture_of(window);
+            write_png(&picture, folder.join(format!("{window}@{scale}.png"))).unwrap();
+        }
+    }
+}
