@@ -221,10 +221,13 @@ pattern = { diagonal = 6, color = "@hatch-strong" }
 border = "#a19b8e"
 fill = { corner = [["#f7f5f0", 0.0], ["#cfcac0", 1.0]] }
 inner = { start = "#ffffff" }
+hover = { border = "#a9a395", fill = { corner = [["#fffffc", 0.0], ["#d9d4ca", 1.0]] } }
+pressed = { fill = "#b98600" }
 [surface.tab-box-front]
 border = "#8d6a08"
 fill = { corner = [["#fff3bd", 0.0], ["#f0b000", 1.0]] }
 inner = { start = "#fffbe6" }
+hover = { border = "#946f08", fill = { corner = [["#ffffc6", 0.0], ["#fcb900", 1.0]] }, inner = { start = "#fffff2" } }
 pressed = { fill = "#b98600" }
 
 # Menus
@@ -606,8 +609,8 @@ title-max = 230
 close = 11
 zoom-width = 13
 zoom-height = 11
-zoom-back = [9, 8]        # at the lower right
-zoom-front = [7, 6]       # at the upper left
+zoom-back = [11, 10]      # at the lower right
+zoom-front = [9, 8]       # at the upper left
 box-behind = 0.75         # how opaque the boxes are on a tab behind another
 
 [size.menu]

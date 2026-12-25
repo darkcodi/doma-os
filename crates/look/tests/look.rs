@@ -215,7 +215,7 @@ fn mistakes_are_named_with_their_line() {
         problem("control = 22", "control = -22"),
         "look.toml: size.control is -22. Sizes go from 0 to 10000"
     );
-    assert!(problem("zoom-back = [9, 8]", "zoom-back = [9]").contains("look.toml:"));
+    assert!(problem("zoom-back = [11, 10]", "zoom-back = [11]").contains("look.toml:"));
     assert!(
         problem("like = \"button\"", "like = \"buton\"")
             .contains("is like \"buton\", which doesn't exist")
