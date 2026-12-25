@@ -122,6 +122,15 @@ impl Computer {
         command
     }
 
+    /// Waits until the service ends by itself.
+    pub async fn ends(&mut self) -> std::process::ExitStatus {
+        let mut service = self.service.take().unwrap();
+        in_time(tokio::task::spawn_blocking(move || service.wait()))
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
     pub async fn stop(&mut self) {
         if let Some(mut service) = self.service.take() {
             service.kill().unwrap();

@@ -100,6 +100,8 @@ pub struct Service {
     pub(crate) folders_changed: Notify,
     /// Rings when the profile may lead to another system than before.
     pub(crate) system_matters: Notify,
+    /// Another system runs now.
+    pub(crate) switched: Notify,
 }
 
 /// Something that takes a moment to find out, and is remembered then.
@@ -232,6 +234,7 @@ impl Service {
             settings_changed: Notify::new(),
             folders_changed: Notify::new(),
             system_matters: Notify::new(),
+            switched: Notify::new(),
         };
         (Arc::new(service), news)
     }

@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 /// The least time between two reports about progress. Changes of state are told at once.
 const PAUSE: Duration = Duration::from_millis(250);
@@ -20,6 +20,8 @@ const REMEMBERED: usize = 100;
 pub struct Jobs {
     list: Mutex<List>,
     tell: Teller,
+    /// One has ended.
+    ended: Notify,
 }
 
 #[derive(Default)]
@@ -227,6 +229,7 @@ impl Jobs {
         Arc::new(Jobs {
             list: Mutex::default(),
             tell,
+            ended: Notify::new(),
         })
     }
 
@@ -287,6 +290,7 @@ impl Jobs {
                 ))
             });
             jobs.end(&its_id, result);
+            jobs.ended.notify_waiters();
             if let Some(then) = then {
                 then();
             }
@@ -357,6 +361,24 @@ impl Jobs {
         list.jobs
             .iter()
             .any(|record| record.job.kind == kind && !ended(record.job.state))
+    }
+
+    /// Waits until no job of these kinds is going on, or none at all if none is named.
+    pub async fn over(&self, kinds: &[&str]) {
+        loop {
+            let ended = self.ended.notified();
+            let mut ended = std::pin::pin!(ended);
+            // From here on it hears of every end, also of one before the first wait.
+            ended.as_mut().enable();
+            let busy = self.list().jobs.iter().any(|record| {
+                !self::ended(record.job.state)
+                    && (kinds.is_empty() || kinds.contains(&&*record.job.kind))
+            });
+            if !busy {
+                return;
+            }
+            ended.await;
+        }
     }
 
     fn end(&self, id: &str, result: Result<Value>) {

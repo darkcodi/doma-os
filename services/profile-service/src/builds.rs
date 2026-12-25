@@ -754,6 +754,9 @@ pub async fn switch(
             Ok(())
         })
         .await?;
+    if !prepared.needs_restart {
+        service.switched.notify_one();
+    }
     service.tell(News::Status);
     Ok(switched)
 }

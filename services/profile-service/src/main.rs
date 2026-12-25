@@ -5,10 +5,14 @@ use doma_profile_service::bus::{Interface, speak};
 use doma_profile_service::error::{Failure, Result};
 use doma_profile_service::places::Places;
 use doma_profile_service::service::Service;
-use doma_profile_service::{arrivals, builds, folders, included, upkeep, watch};
+use doma_profile_service::{arrivals, builds, desktop, folders, included, upkeep, watch};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
+
+/// How long the last answers may take before this service makes room for the next one.
+const LAST_ANSWERS: Duration = Duration::from_secs(5);
 
 /// The only program that writes your profile. Started by the session.
 #[derive(Parser)]
@@ -107,7 +111,14 @@ fn serve(line: Line) -> Result<()> {
                 tracing::error!("{failure}");
             }
         });
-        bus.closed().await;
-        Err(Failure::failed("The session bus is gone."))
+        tokio::select! {
+            () = bus.closed() => Err(Failure::failed("The session bus is gone.")),
+            () = desktop::follow(Arc::clone(&service)) => {
+                // Whoever asks from now on starts the next one. Those who asked before still get their answer.
+                bus.release_name(name.bus).await?;
+                let _ = tokio::time::timeout(LAST_ANSWERS, bus.graceful_shutdown()).await;
+                Ok(())
+            }
+        }
     })
 }

@@ -6,6 +6,7 @@ use common::{Activation, Computer, Listener, PROFILE, Prompt, error, in_time};
 use doma_bus::types::{JobState, Reach, Version, Visit};
 use doma_profile::{Change, Computers, Difference};
 use serde_json::json;
+use std::sync::Mutex;
 
 fn set(key: &str, value: serde_json::Value) -> Change {
     Change::Set {
@@ -345,4 +346,65 @@ async fn another_program_cant_send_the_owner_back_in_time() {
     session.computer.stop().await;
     session.computer.start().await;
     assert!(session.computer.status().await.visiting.is_some());
+}
+
+/// The session manager, as far as it matters for a switch.
+struct Desktop {
+    build: Mutex<String>,
+    replaced: tokio::sync::mpsc::UnboundedSender<String>,
+}
+
+#[zbus::interface(name = "os.doma.Session1")]
+impl Desktop {
+    #[zbus(property)]
+    fn build(&self) -> String {
+        self.build.lock().unwrap().clone()
+    }
+
+    fn replace(&self, build: String) {
+        *self.build.lock().unwrap() = build.clone();
+        self.replaced.send(build).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn another_build_of_the_desktop_takes_over_and_this_service_makes_room() {
+    let mut session = Session::new().await;
+    let builds = ["a", "b"].map(|name| {
+        let program = session
+            .computer
+            .outside(&format!("{name}/bin/doma-compositor"));
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, "").unwrap();
+        let build = program.parent().unwrap().parent().unwrap();
+        build.canonicalize().unwrap()
+    });
+    let (replaced, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    let desktop = Desktop {
+        build: Mutex::new(builds[0].display().to_string()),
+        replaced,
+    };
+    let bus = session.computer.other().await;
+    let server = bus.object_server();
+    server.at("/os/doma/Session", desktop).await.unwrap();
+    bus.request_name("os.doma.Session").await.unwrap();
+    let packages = session.computer.outside("system/sw");
+    let has = |build: &std::path::Path| {
+        let _ = std::fs::remove_file(&packages);
+        std::os::unix::fs::symlink(build, &packages).unwrap();
+    };
+
+    // The same desktop: only the system is another one.
+    has(&builds[0]);
+    session.activate().await;
+    session.computer.apply(&[add_app("gimp")]).await.unwrap();
+    // Another one. The answer for the window that waits for it comes first.
+    has(&builds[1]);
+    session.activate().await;
+    assert_eq!(
+        in_time(heard.recv()).await.unwrap(),
+        builds[1].display().to_string()
+    );
+    assert!(heard.try_recv().is_err(), "once is enough");
+    assert!(session.computer.ends().await.success());
 }
