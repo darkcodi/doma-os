@@ -8,7 +8,7 @@
 
 use crate::change::{Outcome, When};
 use crate::error::{Error, Kind, Result};
-use crate::flake::{Flake, Machine};
+use crate::flake::{Flake, Machine, Passwords};
 use crate::nix::{Nix, Progress};
 use crate::places::Places;
 use crate::program::Job;
@@ -34,13 +34,30 @@ const TELL_EVERY: Duration = Duration::from_millis(250);
 
 /// The ID that [`Interface::prepare`] gives to a system. The caller can know it beforehand, to recognize the signals.
 pub fn prepared_id(snapshot: &str, machine: &Machine) -> Result<String> {
+    prepared_id_with(snapshot, machine, None)
+}
+
+/// The same for [`Interface::prepare_with_passwords`]. Other passwords lead to another system, so they have a part of
+/// their own. Without any, the ID is that of [`prepared_id`].
+pub fn prepared_id_with(
+    snapshot: &str,
+    machine: &Machine,
+    passwords: Option<&Passwords>,
+) -> Result<String> {
     let snapshot = snapshot.strip_prefix("sha256-").unwrap_or(snapshot);
-    let hash = files::sha256(&machine.to_json()?);
-    Ok(format!(
-        "{}-{}",
-        snapshot.get(..16).unwrap_or(snapshot),
-        &hash[..16]
-    ))
+    let mut parts = vec![snapshot.to_owned(), files::sha256(&machine.to_json()?)];
+    parts.extend(hash_of(passwords)?);
+    let short: Vec<&str> = parts
+        .iter()
+        .map(|part| part.get(..16).unwrap_or(part))
+        .collect();
+    Ok(short.join("-"))
+}
+
+fn hash_of(passwords: Option<&Passwords>) -> Result<Option<String>> {
+    let some = passwords.filter(|passwords| !passwords.is_empty());
+    some.map(|passwords| Ok(files::sha256(&passwords.to_json()?)))
+        .transpose()
 }
 
 /// What the helper remembers about a system it has worked out: `prepared/<id>.json`. Beside it is `prepared/<id>`, a
@@ -51,6 +68,9 @@ struct Record {
     snapshot: String,
     /// The hash of the hardware settings with the computer's name.
     machine: String,
+    /// The hash of the encrypted passwords, if there are any.
+    #[serde(default)]
+    passwords: Option<String>,
     system: PathBuf,
     made: Timestamp,
 }
@@ -169,35 +189,50 @@ impl Helper {
         }
     }
 
-    /// Works out which system a snapshot and the hardware settings lead to, makes it ready, and says what switching to
-    /// it would mean.
+    /// Works out which system a snapshot, the hardware settings and the encrypted passwords lead to, makes it ready, and
+    /// says what switching to it would mean.
     pub async fn prepare(
         &self,
         snapshot: OwnedFd,
         hardware: OwnedFd,
+        passwords: Option<OwnedFd>,
         begin: impl FnOnce(&str),
         mut tell: impl FnMut(Progress),
     ) -> Result<types::Prepared> {
-        let (snapshot, claimed, machine) = apart(move || {
-            let machine = Machine::from_json(&files::read_hardware(hardware.as_fd())?)?;
+        let (snapshot, claimed, machine, passwords) = apart(move || {
+            let hardware = files::read_settings(hardware.as_fd(), "The hardware settings")?;
+            let machine = Machine::from_json(&hardware)?;
+            let read = |file: OwnedFd| {
+                Passwords::from_json(&files::read_settings(file.as_fd(), "The stored passwords")?)
+            };
+            let passwords = passwords.map(read).transpose()?;
             let claimed = files::claimed_id(snapshot.as_fd())?;
-            Ok((snapshot, claimed, machine))
+            Ok((snapshot, claimed, machine, passwords))
         })
         .await?;
-        let id = prepared_id(&claimed, &machine)?;
+        let id = prepared_id_with(&claimed, &machine, passwords.as_ref())?;
         begin(&id);
 
         let turn = self.turn(&id).await;
         let _turn = turn.lock().await;
         let machine_hash = files::sha256(&machine.to_json()?);
+        let passwords_hash = hash_of(passwords.as_ref())?;
         let known = self.record(&id).filter(|record| {
-            record.snapshot == claimed && record.machine == machine_hash && record.system.exists()
+            record.snapshot == claimed
+                && record.machine == machine_hash
+                && record.passwords == passwords_hash
+                && record.system.exists()
         });
         let system = match known {
             Some(record) => record.system,
             None => {
-                self.make(&id, snapshot, &claimed, machine, &mut tell)
-                    .await?
+                let input = Input {
+                    snapshot,
+                    claimed: claimed.clone(),
+                    machine,
+                    passwords,
+                };
+                self.make(&id, input, &mut tell).await?
             }
         };
         self.remember(
@@ -205,6 +240,7 @@ impl Helper {
             &Record {
                 snapshot: claimed.clone(),
                 machine: machine_hash,
+                passwords: passwords_hash,
                 system: system.clone(),
                 made: Timestamp::now(),
             },
@@ -229,9 +265,7 @@ impl Helper {
     async fn make(
         &self,
         id: &str,
-        snapshot: OwnedFd,
-        claimed: &str,
-        machine: Machine,
+        input: Input,
         tell: &mut impl FnMut(Progress),
     ) -> Result<PathBuf> {
         let look = |text: &str| Progress {
@@ -240,6 +274,7 @@ impl Helper {
         };
         tell(look("Working out what changes"));
         let number = self.next.fetch_add(1, Ordering::Relaxed);
+        let claimed = input.claimed.clone();
         let folder = self
             .places
             .state
@@ -249,8 +284,7 @@ impl Helper {
         // done last clears it away, and nothing is written there afterwards.
         let folder = Arc::new(WorkFolder(folder));
         let work = Share(Some(Arc::clone(&folder)));
-        let name = claimed.to_owned();
-        let flake = apart(move || take_over(&snapshot, &name, &machine, &folder.0)).await?;
+        let flake = apart(move || take_over(&input, &folder.0)).await?;
         let plan = {
             let _only = self.evaluating.lock().await;
             self.nix.evaluate(&flake).await?
@@ -262,7 +296,7 @@ impl Helper {
         // Whatever the store has under this name is what Nix worked out. But only a system that says where it comes
         // from can be in History later.
         let whole = system.join("bin/switch-to-configuration").exists();
-        if !whole || generations::snapshot_of(&system).as_deref() != Some(claimed) {
+        if !whole || generations::snapshot_of(&system) != Some(claimed) {
             let _ = std::fs::remove_file(&link);
             return Err(Error::build(
                 "This Doma build makes systems that don't say which version they come from, so Doma can't switch to \
@@ -312,9 +346,7 @@ impl Helper {
         let hex = |part: &str| {
             part.len() == 16 && part.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         };
-        let known = prepared
-            .split_once('-')
-            .is_some_and(|(one, two)| hex(one) && hex(two));
+        let known = prepared.split('-').all(hex) && matches!(prepared.len(), 33 | 50);
         let record = known.then(|| self.record(prepared)).flatten();
         let record = record
             .filter(|record| record.system.exists())
@@ -445,9 +477,20 @@ impl Helper {
     }
 }
 
+/// What a system is worked out from.
+struct Input {
+    /// Still in the caller's hands.
+    snapshot: OwnedFd,
+    /// The ID that the snapshot says it has.
+    claimed: String,
+    machine: Machine,
+    passwords: Option<Passwords>,
+}
+
 /// Copies the snapshot out of the caller's hands and writes the flake for it. Every byte is checked against the ID on
 /// the way, so it doesn't matter what the caller does to the folder meanwhile.
-fn take_over(snapshot: &OwnedFd, claimed: &str, machine: &Machine, work: &Path) -> Result<Flake> {
+fn take_over(input: &Input, work: &Path) -> Result<Flake> {
+    let claimed = input.claimed.as_str();
     let incoming = work.join("incoming");
     let snapshots = work.join("snapshots");
     for place in [work, &incoming, &snapshots] {
@@ -455,13 +498,33 @@ fn take_over(snapshot: &OwnedFd, claimed: &str, machine: &Machine, work: &Path) 
     }
     // Copying starts from a folder that has the snapshot under its ID. This one has the caller's open folder there,
     // whatever its path may lead to by now.
-    let open = format!("/proc/self/fd/{}", snapshot.as_raw_fd());
+    let open = format!("/proc/self/fd/{}", input.snapshot.as_raw_fd());
     let link = incoming.join(claimed);
     std::os::unix::fs::symlink(open, &link).map_err(|error| Error::io(&link, error))?;
     let limits = doma_snapshot::Limits::default();
     let copy = doma_snapshot::Snapshot::copy(claimed, &incoming, &snapshots, &limits)
         .map_err(|error| Error::refused(error.to_string()))?;
-    Flake::write(&copy.folder, Some(machine), &work.join("flake"))
+    let passwords = input.passwords.as_ref();
+    for network in &copy.setup.wifi {
+        let missing = network
+            .password
+            .as_ref()
+            .filter(|name| !passwords.is_some_and(|passwords| passwords.has(name)));
+        if let Some(name) = missing {
+            // The system does without the network then. That is better than no system at all.
+            tracing::warn!(
+                "The password {name:?} for the Wi-Fi network {:?} didn't come along, so this version won't know the \
+                 network.",
+                network.name
+            );
+        }
+    }
+    Flake::write_with(
+        &copy.folder,
+        Some(&input.machine),
+        passwords,
+        &work.join("flake"),
+    )
 }
 
 /// Does something with files beside everything else, so that no other request waits for the disk.
@@ -554,21 +617,16 @@ impl Interface {
         };
         Ok(self.helper.check(user)?)
     }
-}
 
-// Written out, because zbus recognizes a method that can fail by the name of its result.
-#[zbus::interface(name = "os.doma.Activation1")]
-impl Interface {
-    async fn prepare(
+    async fn prepare_from(
         &self,
-        #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
-        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-        snapshot: zbus::OwnedFd,
-        hardware: zbus::OwnedFd,
+        header: &Header<'_>,
+        connection: &zbus::Connection,
+        emitter: SignalEmitter<'_>,
+        (snapshot, hardware, passwords): (OwnedFd, OwnedFd, Option<OwnedFd>),
     ) -> std::result::Result<String, doma_bus::Error> {
         let mut counted = self.helper.count();
-        self.check(&header, connection).await?;
+        self.check(header, connection).await?;
         counted.prepares();
         let Some(caller) = header.sender().map(|sender| sender.to_owned()) else {
             return Err(Error::denied("The caller has no name.").into());
@@ -583,8 +641,9 @@ impl Interface {
         let (id, known_id) = watch::channel(String::new());
         let (now, mut changed) = watch::channel(None::<Progress>);
         let work = self.helper.prepare(
-            snapshot.into(),
-            hardware.into(),
+            snapshot,
+            hardware,
+            passwords,
             |prepared| {
                 id.send_replace(prepared.to_owned());
             },
@@ -613,6 +672,35 @@ impl Interface {
             _ = gone.next() => return Err(Error::failed("The caller has gone away.").into()),
         };
         Ok(to_text(&prepared)?)
+    }
+}
+
+// Written out, because zbus recognizes a method that can fail by the name of its result.
+#[zbus::interface(name = "os.doma.Activation1")]
+impl Interface {
+    async fn prepare(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        snapshot: zbus::OwnedFd,
+        hardware: zbus::OwnedFd,
+    ) -> std::result::Result<String, doma_bus::Error> {
+        let files = (snapshot.into(), hardware.into(), None);
+        self.prepare_from(&header, connection, emitter, files).await
+    }
+
+    async fn prepare_with_passwords(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        snapshot: zbus::OwnedFd,
+        hardware: zbus::OwnedFd,
+        passwords: zbus::OwnedFd,
+    ) -> std::result::Result<String, doma_bus::Error> {
+        let files = (snapshot.into(), hardware.into(), Some(passwords.into()));
+        self.prepare_from(&header, connection, emitter, files).await
     }
 
     async fn switch(

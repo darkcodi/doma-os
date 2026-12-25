@@ -14,7 +14,8 @@ case "$1 $2" in
     flake=${last#path:}
     flake=${flake%%#*}
     cat "$flake/flake.nix" >"$here/evaluated"
-    name=$(cat "$flake"/*.json "$flake/flake.lock" | sha256sum | cut -c1-32 | tr e f)
+    (cd "$flake" && find . -type f | sort) >"$here/files"
+    name=$(cat "$flake"/*.json "$flake"/secrets/* "$flake/flake.lock" 2>/dev/null | sha256sum | cut -c1-32 | tr e f)
     # What the system will say about itself: the whole list, as the Doma build puts it there.
     cat "$flake/snapshot.json" >"$here/store/$name-nixos-system-test.drv"
     printf '"%s"' "$here/store/$name-nixos-system-test.drv"

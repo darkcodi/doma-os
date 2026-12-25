@@ -11,6 +11,7 @@
 //! snapshot.json   the list of everything the snapshot's ID covers
 //! hardware.json   {"computer": its name, "hardware": its hardware settings}
 //! assets/ …       files the setup names, at the paths it names
+//! secrets/ …      encrypted passwords for services, with a list in secrets.json. Only if there are any
 //! ```
 //!
 //! Even the address of the Doma build isn't in the code. The flake has one input with a fixed name, and only the lock
@@ -21,10 +22,13 @@
 
 use crate::error::{Error, Result};
 use crate::{files, nar};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use doma_profile::Hardware;
 use doma_snapshot::DOMA_SOURCE;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 /// The whole program. Nothing is ever put into it.
@@ -36,8 +40,11 @@ pub const SYSTEM: &str = "nixosConfigurations.doma.config.system.build.toplevel"
 /// The name of the only input.
 const INPUT: &str = "doma";
 const LOCK: &str = "flake.lock";
+const SECRETS: &str = "secrets";
+/// The list in the folder with the passwords, as `doma_secrets::Secrets::for_agenix` names it.
+const SECRETS_LIST: &str = "secrets.json";
 /// Names in the folder that are the generator's own.
-const OWN: [&str; 3] = ["flake.nix", LOCK, "hardware.json"];
+const OWN: [&str; 4] = ["flake.nix", LOCK, "hardware.json", SECRETS];
 /// Where a lock file says that the frozen source of a Doma build is. Nobody looks there: it is in the store by then.
 const FROZEN: &str = "/doma-source";
 
@@ -89,6 +96,128 @@ impl Machine {
     }
 }
 
+/// Passwords for services, such as those of Wi-Fi networks, encrypted for this computer. agenix opens them when the
+/// system starts.
+///
+/// They aren't in the snapshot, because an older version of the profile works with the passwords of today. But the system
+/// has them, so they are approved together with it and count in the ID of what was prepared.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Passwords {
+    /// Where root finds this computer's key while the system starts.
+    identity: String,
+    /// The encrypted content of each, by its name, in base64.
+    secrets: BTreeMap<String, String>,
+}
+
+impl Passwords {
+    /// Reads the folder that `doma_secrets::Secrets::for_agenix` has filled.
+    pub fn read(folder: &Path) -> Result<Passwords> {
+        #[derive(Deserialize)]
+        struct List {
+            identity: String,
+            secrets: BTreeMap<String, String>,
+        }
+        let place = folder.join(SECRETS_LIST);
+        let text = std::fs::read(&place).map_err(|error| Error::io(&place, error))?;
+        let list: List = serde_json::from_slice(&text)
+            .map_err(|error| Error::failed(format!("{}: {error}", place.display())))?;
+        let mut secrets = BTreeMap::new();
+        for (name, file) in list.secrets {
+            let place = folder.join(file);
+            let bytes = std::fs::read(&place).map_err(|error| Error::io(&place, error))?;
+            secrets.insert(name, BASE64.encode(bytes));
+        }
+        let passwords = Passwords {
+            identity: list.identity,
+            secrets,
+        };
+        passwords.contents()?;
+        Ok(passwords)
+    }
+
+    /// Reads what [`Passwords::to_json`] wrote, and checks all of it.
+    pub fn from_json(text: &[u8]) -> Result<Passwords> {
+        let passwords: Passwords =
+            serde_json::from_slice(text).map_err(|error| odd_passwords(&error.to_string()))?;
+        passwords.contents()?;
+        Ok(passwords)
+    }
+
+    /// As the activation helper takes them. The same passwords give the same bytes.
+    pub fn to_json(&self) -> Result<Vec<u8>> {
+        serde_json::to_vec(self).map_err(|error| Error::failed(error.to_string()))
+    }
+
+    /// Without any, a system is the same as if nobody had mentioned passwords.
+    pub fn is_empty(&self) -> bool {
+        self.secrets.is_empty()
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.secrets.contains_key(name)
+    }
+
+    /// The encrypted files by their names, all of them checked.
+    ///
+    /// agenix puts the name of a password and the place of the key into a script that root runs, just as they are. So
+    /// both may only hold characters that mean nothing there. And whatever is written here can be read by everyone
+    /// later, so it has to be encrypted.
+    fn contents(&self) -> Result<Vec<(&str, Vec<u8>)>> {
+        let plain = |text: &str, also: &[u8]| {
+            let fine = |byte: u8| byte.is_ascii_alphanumeric() || also.contains(&byte);
+            !text.is_empty() && text.bytes().all(fine)
+        };
+        if self.is_empty() {
+            return Ok(Vec::new());
+        }
+        let place = Path::new(&self.identity);
+        let straight = place
+            .components()
+            .all(|part| matches!(part, Component::RootDir | Component::Normal(_)));
+        if !(place.is_absolute() && straight && plain(&self.identity, b"/._-")) {
+            return Err(odd_passwords(&format!(
+                "{:?} can't be the place of a key",
+                self.identity
+            )));
+        }
+        let mut contents = Vec::new();
+        for (name, encrypted) in &self.secrets {
+            if !plain(name, b"._-") || name.starts_with(['.', '-']) || name.len() > 100 {
+                return Err(odd_passwords(&format!(
+                    "{name:?} can't be the name of one. Use letters, digits, dots, dashes and underscores"
+                )));
+            }
+            let bytes = BASE64
+                .decode(encrypted)
+                .map_err(|error| odd_passwords(&format!("{name}: {error}")))?;
+            if !bytes.starts_with(b"age-encryption.org/v1\n") {
+                return Err(odd_passwords(&format!("{name} isn't encrypted")));
+            }
+            contents.push((name.as_str(), bytes));
+        }
+        Ok(contents)
+    }
+
+    /// Writes them as the Doma build reads them.
+    fn write(&self, into: &Path) -> Result<()> {
+        files::new_folder(into)?;
+        let mut names = Map::new();
+        for (name, bytes) in self.contents()? {
+            let file = format!("{name}.age");
+            files::write_new(&into.join(&file), &bytes)?;
+            names.insert(name.to_owned(), file.into());
+        }
+        let list = json!({"identity": self.identity, "secrets": names, "locked": []});
+        files::write_new(&into.join(SECRETS_LIST), list.to_string().as_bytes())?;
+        files::settle(into)
+    }
+}
+
+fn odd_passwords(why: &str) -> Error {
+    Error::refused(format!("The stored passwords can't be used: {why}."))
+}
+
 /// A folder that Nix can evaluate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Flake {
@@ -102,6 +231,16 @@ impl Flake {
     ///
     /// Without a `machine`, there is no `hardware.json`. That is for a preview, which runs on hardware of its own.
     pub fn write(snapshot: &Path, machine: Option<&Machine>, into: &Path) -> Result<Flake> {
+        Flake::write_with(snapshot, machine, None, into)
+    }
+
+    /// The same with the passwords of this computer. A preview never gets any.
+    pub fn write_with(
+        snapshot: &Path,
+        machine: Option<&Machine>,
+        passwords: Option<&Passwords>,
+        into: &Path,
+    ) -> Result<Flake> {
         let source = snapshot.join(DOMA_SOURCE);
         let source = source.is_dir().then_some(source);
         let lock = lock(snapshot, source.as_deref())?;
@@ -118,6 +257,9 @@ impl Flake {
         }
         if let Some(machine) = machine {
             files::write_new(&into.join("hardware.json"), &machine.to_json()?)?;
+        }
+        if let Some(passwords) = passwords.filter(|passwords| !passwords.is_empty()) {
+            passwords.write(&into.join(SECRETS))?;
         }
         files::write_new(&into.join(LOCK), &lock)?;
         files::write_new(&into.join("flake.nix"), FLAKE_NIX.as_bytes())?;
@@ -663,6 +805,88 @@ mod tests {
             for node in &good {
                 assert!(with(node).is_ok(), "{node}");
             }
+        }
+    }
+
+    const AGE: &[u8] = b"age-encryption.org/v1\n-> X25519 abc\n\x00\xff";
+
+    /// A folder as `Secrets::for_agenix` writes it.
+    fn for_agenix(folder: &Path, content: &[u8]) -> PathBuf {
+        let passwords = folder.join("passwords");
+        fs::create_dir_all(&passwords).unwrap();
+        fs::write(passwords.join("wifi-home.age"), content).unwrap();
+        let list = json!({
+            "identity": "/persistent/home/anna/.local/state/doma/key",
+            "secrets": {"wifi-home": "wifi-home.age"},
+            "locked": ["vpn"],
+        });
+        fs::write(passwords.join("secrets.json"), list.to_string()).unwrap();
+        passwords
+    }
+
+    #[test]
+    fn passwords_reach_nix_as_the_doma_build_reads_them() {
+        let folder = Try::new();
+        let passwords = Passwords::read(&for_agenix(folder.0.path(), AGE)).unwrap();
+        // The way to the helper changes nothing.
+        let passwords = Passwords::from_json(&passwords.to_json().unwrap()).unwrap();
+        // A snapshot can't bring any: its list would name the place of the key.
+        fs::create_dir(folder.snapshot().join("secrets")).unwrap();
+        fs::write(folder.snapshot().join("secrets/secrets.json"), CODE).unwrap();
+        fs::write(folder.snapshot().join("secrets/more.age"), CODE).unwrap();
+
+        let into = folder.0.path().join("flake");
+        let write = |passwords: Option<&Passwords>| {
+            let _ = fs::remove_dir_all(&into);
+            Flake::write_with(&folder.snapshot(), Some(&machine()), passwords, &into).unwrap();
+            nar::hash(&into).unwrap()
+        };
+        let with = write(Some(&passwords));
+        let secrets = into.join("secrets");
+        assert_eq!(fs::read_dir(&secrets).unwrap().count(), 2);
+        let list: Value =
+            serde_json::from_slice(&fs::read(secrets.join("secrets.json")).unwrap()).unwrap();
+        assert_eq!(
+            list["identity"],
+            "/persistent/home/anna/.local/state/doma/key"
+        );
+        let file = list["secrets"]["wifi-home"].as_str().unwrap();
+        assert_eq!(fs::read(secrets.join(file)).unwrap(), AGE);
+        assert_eq!(with, write(Some(&passwords)));
+
+        let without = write(None);
+        assert!(!secrets.exists());
+        assert_ne!(with, without);
+        assert_eq!(write(Some(&Passwords::default())), without);
+    }
+
+    #[test]
+    fn only_encrypted_passwords_with_harmless_names_are_taken() {
+        let folder = tempfile::tempdir().unwrap();
+        // Everyone can read the Nix store.
+        let error = Passwords::read(&for_agenix(folder.path(), b"correct horse")).unwrap_err();
+        assert_eq!(
+            error.text,
+            "The stored passwords can't be used: wifi-home isn't encrypted."
+        );
+        let good = Passwords::read(&for_agenix(folder.path(), AGE)).unwrap();
+        let text = String::from_utf8(good.to_json().unwrap()).unwrap();
+        for (from, to) in [
+            ("wifi-home", "../x"),
+            ("wifi-home", ".x"),
+            ("wifi-home", "-x"),
+            ("wifi-home", ""),
+            ("wifi-home", "$(reboot)"),
+            ("/persistent/home/anna", "$(reboot)"),
+            ("/persistent/home/anna", "/$(reboot)"),
+            ("/persistent/home/anna", "/a b"),
+            ("/persistent/home/anna", "/a/../../b"),
+            ("\"identity\"", "\"place\""),
+            ("YWdl", "!"),
+        ] {
+            let bad = text.replacen(from, to, 1);
+            assert_ne!(bad, text, "{from}");
+            assert!(Passwords::from_json(bad.as_bytes()).is_err(), "{bad}");
         }
     }
 

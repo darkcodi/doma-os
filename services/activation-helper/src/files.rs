@@ -12,25 +12,25 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 
-/// Hardware settings are a page of text.
-const MOST_HARDWARE: usize = 1024 * 1024;
+/// Hardware settings are a page of text, and a password takes a few hundred bytes.
+const MOST_SETTINGS: usize = 1024 * 1024;
 /// The list of a snapshot's files, with a hash for each.
 pub const MOST_LIST: usize = 64 * 1024 * 1024;
 
-/// Reads the hardware settings. The caller opened the file for reading, so it could read it itself.
-pub fn read_hardware(from: BorrowedFd<'_>) -> Result<Vec<u8>> {
-    let odd =
-        |error: Errno| Error::refused(format!("The hardware settings can't be read: {error}."));
+/// Reads a file with settings, such as "The hardware settings". The caller opened it for reading, so it could read it
+/// itself.
+pub fn read_settings(from: BorrowedFd<'_>, what: &str) -> Result<Vec<u8>> {
+    let odd = |error: Errno| Error::refused(format!("{what} can't be read: {error}."));
     let stat = rustix::fs::fstat(from).map_err(odd)?;
     if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
-        return Err(Error::refused("The hardware settings aren't a file."));
+        return Err(Error::refused(format!("{what} aren't a file.")));
     }
     // With `O_PATH`, anyone can name a file they may not read.
     let how = rustix::fs::fcntl_getfl(from).map_err(odd)?;
     if how.contains(OFlags::PATH) || how & OFlags::RWMODE == OFlags::WRONLY {
-        return Err(Error::refused(
-            "The hardware settings weren't opened for reading.",
-        ));
+        return Err(Error::refused(format!(
+            "{what} weren't opened for reading."
+        )));
     }
     let mut text = Vec::new();
     let mut part = [0; 16 * 1024];
@@ -42,10 +42,8 @@ pub fn read_hardware(from: BorrowedFd<'_>) -> Result<Vec<u8>> {
             Err(Errno::INTR) => continue,
             Err(error) => return Err(odd(error)),
         }
-        if text.len() > MOST_HARDWARE {
-            return Err(Error::refused(
-                "The hardware settings are larger than 1 MB.",
-            ));
+        if text.len() > MOST_SETTINGS {
+            return Err(Error::refused(format!("{what} are larger than 1 MB.")));
         }
     }
 }
@@ -158,27 +156,31 @@ mod tests {
     use rustix::fd::AsFd;
     use std::fs;
 
+    fn read(from: BorrowedFd<'_>) -> Result<Vec<u8>> {
+        read_settings(from, "The hardware settings")
+    }
+
     #[test]
     fn hardware_comes_from_an_open_file_only() {
         let folder = tempfile::tempdir().unwrap();
         let place = folder.path().join("hardware.json");
         fs::write(&place, "{}").unwrap();
         let mut file = File::open(&place).unwrap();
-        assert_eq!(read_hardware(file.as_fd()).unwrap(), b"{}");
+        assert_eq!(read(file.as_fd()).unwrap(), b"{}");
         // The caller's position hasn't moved, and doesn't matter.
         let mut text = String::new();
         file.read_to_string(&mut text).unwrap();
         assert_eq!(text, "{}");
-        assert_eq!(read_hardware(file.as_fd()).unwrap(), b"{}");
+        assert_eq!(read(file.as_fd()).unwrap(), b"{}");
 
         let named = rustix::fs::open(&place, OFlags::PATH, Mode::empty()).unwrap();
-        assert!(read_hardware(named.as_fd()).is_err());
+        assert!(read(named.as_fd()).is_err());
         let write_only = File::options().write(true).open(&place).unwrap();
-        assert!(read_hardware(write_only.as_fd()).is_err());
-        assert!(read_hardware(File::open(folder.path()).unwrap().as_fd()).is_err());
-        assert!(read_hardware(File::open("/dev/zero").unwrap().as_fd()).is_err());
-        fs::write(&place, vec![b' '; MOST_HARDWARE + 1]).unwrap();
-        assert!(read_hardware(file.as_fd()).is_err());
+        assert!(read(write_only.as_fd()).is_err());
+        assert!(read(File::open(folder.path()).unwrap().as_fd()).is_err());
+        assert!(read(File::open("/dev/zero").unwrap().as_fd()).is_err());
+        fs::write(&place, vec![b' '; MOST_SETTINGS + 1]).unwrap();
+        assert!(read(file.as_fd()).is_err());
     }
 
     #[test]

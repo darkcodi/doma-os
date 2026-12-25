@@ -267,6 +267,14 @@ pub trait Activation {
     /// Takes the frozen snapshot folder and hardware file as open descriptors, works out for itself which system
     /// they lead to, and makes that ready. Returns [`types::Prepared`].
     fn prepare(&self, snapshot: zbus::Fd<'_>, hardware: zbus::Fd<'_>) -> zbus::Result<String>;
+    /// The same for a computer that has stored passwords. `passwords` is an open file with what
+    /// `doma_activation_helper::flake::Passwords::to_json` wrote: they are encrypted, and part of what gets activated.
+    fn prepare_with_passwords(
+        &self,
+        snapshot: zbus::Fd<'_>,
+        hardware: zbus::Fd<'_>,
+        passwords: zbus::Fd<'_>,
+    ) -> zbus::Result<String>;
     /// Switches to a system that `prepare` worked out. `now` or `next-boot`.
     fn switch(&self, prepared: &str, when: &str) -> zbus::Result<()>;
     /// Returns a list of [`types::Generation`], the newest first.

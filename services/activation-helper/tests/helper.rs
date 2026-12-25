@@ -3,8 +3,8 @@
 mod common;
 
 use common::{Computer, error, in_time, machine, prepare, prepare_open, proxy};
-use doma_activation_helper::flake::FLAKE_NIX;
-use doma_activation_helper::helper::prepared_id;
+use doma_activation_helper::flake::{FLAKE_NIX, Passwords};
+use doma_activation_helper::helper::{prepared_id, prepared_id_with};
 use futures_util::StreamExt;
 use std::fs::{self, File};
 use std::io::Read;
@@ -486,6 +486,47 @@ async fn strangers_cant_keep_the_space_from_being_freed() {
     let calls = computer.calls();
     let begun = calls.iter().filter(|call| *call == "nix store gc").count();
     assert_eq!(begun, 1);
+}
+
+#[tokio::test]
+async fn stored_passwords_reach_the_system() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    let folder = computer.path("passwords");
+    fs::create_dir(&folder).unwrap();
+    let list = r#"{"identity":"/persistent/home/x/.local/state/doma/key","secrets":{"wifi-home":"wifi-home.age"},"locked":[]}"#;
+    fs::write(folder.join("secrets.json"), list).unwrap();
+    let encrypted = |content: &str| {
+        let text = format!("age-encryption.org/v1\n{content}");
+        fs::write(folder.join("wifi-home.age"), text).unwrap();
+        Passwords::read(&folder).unwrap()
+    };
+
+    let without = computer.prepare(&snapshot).await.unwrap();
+    assert!(!computer.read("files").contains("secrets"));
+    let first = encrypted("one");
+    let one = computer.prepare_with(&snapshot, &first).await.unwrap();
+    assert!(computer.read("files").contains("./secrets/secrets.json\n"));
+    assert!(computer.read("files").contains("./secrets/wifi-home.age\n"));
+    let id = prepared_id_with(&snapshot.id, &machine(), Some(&first)).unwrap();
+    assert_eq!(one.id, id);
+    // A new password is a new system, and is approved as one.
+    let two = computer
+        .prepare_with(&snapshot, &encrypted("two"))
+        .await
+        .unwrap();
+    assert!(one.id != two.id && one.system != two.system);
+    assert!(one.id != without.id && one.system != without.system);
+    // Nobody has any passwords: that is the same as not mentioning them.
+    let none = computer
+        .prepare_with(&snapshot, &Passwords::default())
+        .await
+        .unwrap();
+    assert_eq!(none, without);
+
+    let proxy = computer.proxy().await;
+    proxy.switch(&two.id, "now").await.unwrap();
+    assert_eq!(computer.versions().await[0].system, two.system);
 }
 
 #[tokio::test]

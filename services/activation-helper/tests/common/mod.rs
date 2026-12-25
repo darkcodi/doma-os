@@ -1,6 +1,6 @@
 //! A computer in a temporary folder, with stand-ins for Nix, NixOS and systemd, and a system bus of its own.
 
-use doma_activation_helper::flake::Machine;
+use doma_activation_helper::flake::{Machine, Passwords};
 use doma_bus::{ActivationProxy, types};
 use doma_profile::Hardware;
 use doma_snapshot::{Snapshot, Source};
@@ -175,6 +175,25 @@ impl Computer {
         prepare(&self.connection, snapshot).await
     }
 
+    /// Prepares the profile as it is now, with this content of a stored password.
+    pub async fn prepare_with(
+        &self,
+        snapshot: &Snapshot,
+        passwords: &Passwords,
+    ) -> zbus::Result<types::Prepared> {
+        let folder = File::open(&snapshot.folder).unwrap();
+        let hardware = file_with(&machine().to_json().unwrap());
+        let passwords = file_with(&passwords.to_json().unwrap());
+        let proxy = self.proxy().await;
+        let call = proxy.prepare_with_passwords(
+            folder.as_fd().into(),
+            hardware.as_fd().into(),
+            passwords.as_fd().into(),
+        );
+        let answer = in_time(call).await?;
+        Ok(serde_json::from_str(&answer).unwrap())
+    }
+
     /// Makes and activates another version.
     pub async fn new_version(&self, name: &str) {
         self.rename_profile(name);
@@ -264,12 +283,17 @@ pub async fn prepare_open(
     connection: &zbus::Connection,
     snapshot: &File,
 ) -> zbus::Result<types::Prepared> {
-    let mut hardware = tempfile::tempfile().unwrap();
-    std::io::Write::write_all(&mut hardware, &machine().to_json().unwrap()).unwrap();
+    let hardware = file_with(&machine().to_json().unwrap());
     let proxy = proxy(connection).await;
     let call = proxy.prepare(snapshot.as_fd().into(), hardware.as_fd().into());
     let answer = in_time(call).await?;
     Ok(serde_json::from_str(&answer).unwrap())
+}
+
+fn file_with(text: &[u8]) -> File {
+    let mut file = tempfile::tempfile().unwrap();
+    std::io::Write::write_all(&mut file, text).unwrap();
+    file
 }
 
 pub fn machine() -> Machine {
