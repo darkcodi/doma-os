@@ -1,0 +1,852 @@
+//! Networks through NetworkManager.
+
+use super::{
+    Link, Network, NetworkState, Online, Security, Through, Wifi, WifiNetwork, Wired, bars,
+    check_password, id, shown, sort,
+};
+use crate::client::{Client, Fault, PATIENCE, shows};
+use crate::follow::{Details, Following, Listener, Plan, Source, part};
+use crate::mirror::{Mirror, Object, Values};
+use crate::{Error, Result};
+use futures_util::StreamExt;
+use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroUsize;
+use std::time::Duration;
+use tokio::sync::watch;
+use zbus::message::Type;
+use zbus::{Connection, MatchRule, MessageStream, ObjectPath, OwnedObjectPath, Variant};
+
+const SERVICE: &str = "org.freedesktop.NetworkManager";
+const ROOT: &str = "/org/freedesktop/NetworkManager";
+
+const MANAGER: &str = "org.freedesktop.NetworkManager";
+const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
+const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+const WIRED: &str = "org.freedesktop.NetworkManager.Device.Wired";
+const ACCESS_POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
+const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
+const SAVED: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+
+const WIFI_PART: &str = part!("802-11-wireless");
+const SECURITY_PART: &str = part!("802-11-wireless-security");
+
+/// `NMDeviceState`
+const UNMANAGED: u64 = 10;
+const FAILED: u32 = 120;
+
+/// `NM80211ApSecurityFlags`
+const PSK: u64 = 0x100;
+const ENTERPRISE: u64 = 0x200 | 0x2000;
+const SAE: u64 = 0x400;
+const OWE: u64 = 0x800 | 0x1000;
+
+/// `NMActiveConnectionState`
+const ACTIVATING: u64 = 1;
+const ACTIVATED: u64 = 2;
+const DEACTIVATED: u64 = 4;
+
+/// Joining takes longer than an answer: NetworkManager itself allows 25 seconds for the password and 45 for an address.
+const JOINING: u32 = 9;
+
+/// A scan is over after a few seconds. If NetworkManager doesn't say so, the list is as good as it gets.
+const SCANNING: Duration = Duration::from_secs(15);
+
+type Settings<'a> = HashMap<&'a str, HashMap<&'a str, Variant<'a>>>;
+
+/// NetworkManager, on the system bus.
+#[derive(Debug)]
+pub struct NetworkManager {
+    client: Client,
+    state: watch::Receiver<NetworkState>,
+    following: Following,
+}
+
+impl NetworkManager {
+    /// Returns once the state is known, or after a few seconds if NetworkManager is slow. The state then follows later.
+    pub async fn start(system_bus: &Connection) -> NetworkManager {
+        NetworkManager::with_patience(system_bus, PATIENCE).await
+    }
+
+    /// As [`start`](NetworkManager::start), with another deadline for answers.
+    pub async fn with_patience(system_bus: &Connection, patience: Duration) -> NetworkManager {
+        let (tell, state) = watch::channel(NetworkState::default());
+        let plan = Plan {
+            service: SERVICE,
+            source: Source::Tree("/org/freedesktop"),
+            interfaces: &[
+                MANAGER,
+                DEVICE,
+                WIRELESS,
+                WIRED,
+                ACCESS_POINT,
+                ACTIVE,
+                SAVED,
+            ],
+            on_demand: false,
+            details: Some(Details {
+                interface: SAVED,
+                method: "GetSettings",
+                changed: "Updated",
+            }),
+        };
+        let following = Following::start(system_bus, plan, News(tell));
+        following.known(patience).await;
+        NetworkManager {
+            client: Client {
+                connection: system_bus.clone(),
+                service: SERVICE,
+                name: "NetworkManager",
+                what: "The network",
+                patience,
+            },
+            state,
+            following,
+        }
+    }
+}
+
+struct News(watch::Sender<NetworkState>);
+
+impl Listener for News {
+    fn update(&mut self, mirror: Option<&Mirror>) {
+        let now = mirror.map(read).unwrap_or_default();
+        self.0.send_if_modified(|state| {
+            let changed = *state != now;
+            *state = now;
+            changed
+        });
+    }
+}
+
+/// How an access point protects itself.
+fn protection(point: Object<'_>) -> Security {
+    let flags = |name| point.number(ACCESS_POINT, name).unwrap_or(0);
+    let keys = flags("WpaFlags") | flags("RsnFlags");
+    if keys & (PSK | SAE) != 0 {
+        Security::Password
+    } else if keys & ENTERPRISE != 0 {
+        Security::Login
+    } else if keys & OWE == 0 && flags("Flags") & 1 != 0 {
+        // WEP, from another century.
+        Security::Password
+    } else {
+        Security::Open
+    }
+}
+
+/// The name of a saved network and how it is protected. `None` for everything that isn't ordinary Wi-Fi.
+fn saved_network(saved: Object<'_>) -> Option<(Vec<u8>, Security)> {
+    let ssid = saved.bytes(WIFI_PART, "ssid")?;
+    if matches!(saved.text(WIFI_PART, "mode"), Some(mode) if mode != "infrastructure") {
+        return None;
+    }
+    let security = match saved.text(SECURITY_PART, "key-mgmt") {
+        None | Some("owe") => Security::Open,
+        Some("wpa-eap" | "wpa-eap-suite-b-192" | "ieee8021x") => Security::Login,
+        Some(_) => Security::Password,
+    };
+    Some((ssid, security))
+}
+
+/// Devices that NetworkManager is in charge of.
+fn devices<'a>(mirror: &'a Mirror, kind: &'static str) -> impl Iterator<Item = Object<'a>> {
+    mirror
+        .with(kind)
+        .filter(|device| device.number(DEVICE, "State").unwrap_or(0) > UNMANAGED)
+}
+
+/// The connection that a device has or is making, and its state.
+fn active<'a>(mirror: &'a Mirror, device: Object<'a>) -> Option<(Object<'a>, Link)> {
+    let active = mirror.object(device.link(DEVICE, "ActiveConnection")?);
+    let link = match active.number(ACTIVE, "State")? {
+        ACTIVATING => Link::Connecting,
+        ACTIVATED => Link::On,
+        _ => return None,
+    };
+    Some((active, link))
+}
+
+/// The network that a Wi-Fi device uses.
+fn network_in_use(mirror: &Mirror, device: Object<'_>) -> Option<(String, Link)> {
+    let (active, link) = active(mirror, device)?;
+    let saved = mirror.object(active.link(ACTIVE, "Connection")?);
+    let (ssid, security) = saved_network(saved)?;
+    Some((id(&ssid, security), link))
+}
+
+fn read(mirror: &Mirror) -> NetworkState {
+    let manager = mirror.object(ROOT);
+    let online = match (
+        manager.number(MANAGER, "State"),
+        manager.number(MANAGER, "Connectivity"),
+    ) {
+        (Some(50..), Some(2)) => Online::SignIn,
+        (Some(70), _) => Online::Yes,
+        (Some(50 | 60), _) => Online::Local,
+        (Some(40), _) => Online::Connecting,
+        _ => Online::No,
+    };
+    let through = match manager.text(MANAGER, "PrimaryConnectionType") {
+        None => None,
+        Some("802-3-ethernet") => Some(Through::Wired),
+        Some("802-11-wireless") => Some(Through::Wifi),
+        Some(_) => Some(Through::Other),
+    };
+    let has_wifi = mirror.with(WIRELESS).next().is_some();
+    let mut wired: Vec<Wired> = devices(mirror, WIRED)
+        // `NM_DEVICE_TYPE_ETHERNET`. Bridges and the like have this interface, too.
+        .filter(|device| device.number(DEVICE, "DeviceType") == Some(1))
+        .map(|device| Wired {
+            id: device
+                .text(DEVICE, "Interface")
+                .unwrap_or_default()
+                .to_owned(),
+            cable: device.flag(WIRED, "Carrier"),
+            link: active(mirror, device).map_or(Link::Off, |(_, link)| link),
+        })
+        .collect();
+    wired.sort_by(|a, b| a.id.cmp(&b.id));
+    NetworkState {
+        available: true,
+        online,
+        through,
+        wifi: has_wifi.then(|| Wifi {
+            on: manager.flag(MANAGER, "WirelessEnabled"),
+            blocked: !manager.flag(MANAGER, "WirelessHardwareEnabled"),
+            networks: networks(mirror),
+        }),
+        wired,
+    }
+}
+
+fn networks(mirror: &Mirror) -> Vec<WifiNetwork> {
+    let mut networks: BTreeMap<String, WifiNetwork> = BTreeMap::new();
+    let mut add = |ssid: &[u8], security: Security, bars: Option<u8>, saved: bool| {
+        // An access point can keep its name to itself. There is nothing to show then.
+        if ssid.iter().all(|byte| *byte == 0) {
+            return;
+        }
+        let id = id(ssid, security);
+        let network = networks.entry(id.clone()).or_insert_with(|| WifiNetwork {
+            id,
+            name: shown(ssid),
+            bars: None,
+            security,
+            saved: false,
+            link: Link::Off,
+        });
+        network.bars = network.bars.max(bars);
+        network.saved |= saved;
+    };
+    for point in mirror.with(ACCESS_POINT) {
+        if let Some(ssid) = point.bytes(ACCESS_POINT, "Ssid") {
+            let strength = point.number(ACCESS_POINT, "Strength").unwrap_or(0);
+            add(&ssid, protection(point), Some(bars(strength)), false);
+        }
+    }
+    for saved in mirror.with(SAVED) {
+        if let Some((ssid, security)) = saved_network(saved) {
+            add(&ssid, security, None, true);
+        }
+    }
+    for device in devices(mirror, WIRELESS) {
+        if let Some((id, link)) = network_in_use(mirror, device)
+            && let Some(network) = networks.get_mut(&id)
+        {
+            network.link = link;
+        }
+    }
+    let mut networks: Vec<WifiNetwork> = networks.into_values().collect();
+    sort(&mut networks);
+    networks
+}
+
+/// Everything that joining a network needs from the bus.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Target {
+    device: String,
+    /// The strongest access point in reach.
+    point: Option<String>,
+    ssid: Vec<u8>,
+    /// How to protect a new connection. `None` for no protection.
+    keys: Option<&'static str>,
+    any_length: bool,
+    saved: Option<String>,
+    link: Link,
+}
+
+fn wifi_device(mirror: &Mirror) -> Option<String> {
+    devices(mirror, WIRELESS)
+        .next()
+        .map(|device| device.path.to_owned())
+}
+
+fn target(mirror: &Mirror, wanted: &str) -> Option<Target> {
+    let mut target = Target {
+        device: wifi_device(mirror)?,
+        ..Target::default()
+    };
+    let points = mirror.object(&target.device);
+    let point = mirror
+        .with(ACCESS_POINT)
+        .filter(|point| {
+            let ssid = point.bytes(ACCESS_POINT, "Ssid").unwrap_or_default();
+            id(&ssid, protection(*point)) == wanted
+        })
+        // Best one that this device receives itself, if there are several devices.
+        .max_by_key(|point| {
+            let own = match points.value(WIRELESS, "AccessPoints") {
+                Some(Variant::Array(own)) => own.iter().any(
+                    |own| matches!(own, Variant::ObjectPath(path) if path.as_str() == point.path),
+                ),
+                _ => false,
+            };
+            (own, point.number(ACCESS_POINT, "Strength"))
+        });
+    if let Some(point) = point {
+        target.point = Some(point.path.to_owned());
+        target.ssid = point.bytes(ACCESS_POINT, "Ssid").unwrap_or_default();
+        let flags = |name| point.number(ACCESS_POINT, name).unwrap_or(0);
+        let keys = flags("WpaFlags") | flags("RsnFlags");
+        target.keys = match protection(point) {
+            Security::Open if keys & OWE != 0 => Some("owe"),
+            Security::Open => None,
+            Security::Password if keys & PSK != 0 => Some("wpa-psk"),
+            Security::Password if keys & SAE != 0 => Some("sae"),
+            Security::Password => Some("none"),
+            Security::Login => Some("wpa-eap"),
+        };
+        target.any_length = keys & PSK == 0;
+    }
+    let saved = mirror.with(SAVED).find_map(|saved| {
+        let (ssid, security) = saved_network(saved)?;
+        (id(&ssid, security) == wanted).then_some((saved, ssid))
+    });
+    if let Some((saved, ssid)) = saved {
+        target.saved = Some(saved.path.to_owned());
+        target.ssid = ssid;
+        target.any_length = saved.text(SECURITY_PART, "key-mgmt") != Some("wpa-psk");
+    }
+    for device in devices(mirror, WIRELESS) {
+        if let Some((id, link)) = network_in_use(mirror, device)
+            && id == wanted
+        {
+            target.device = device.path.to_owned();
+            target.link = link;
+        }
+    }
+    (target.point.is_some() || target.saved.is_some()).then_some(target)
+}
+
+/// The part of a connection that holds the password.
+fn secrets<'a>(keys: &'a str, password: Option<&'a str>) -> HashMap<&'a str, Variant<'a>> {
+    let mut part = HashMap::from([("key-mgmt", Variant::from(keys))]);
+    if let Some(password) = password {
+        // 0: NetworkManager stores it itself, where only root can read it.
+        match keys {
+            "none" => {
+                part.insert("wep-key0", password.into());
+                part.insert("wep-key-flags", 0u32.into());
+            }
+            _ => {
+                part.insert("psk", password.into());
+                part.insert("psk-flags", 0u32.into());
+            }
+        }
+    }
+    part
+}
+
+/// What `NMDeviceStateReason` means for whoever wanted to join a network.
+fn why_not(reason: Option<u32>, name: &str) -> Error {
+    match reason {
+        Some(7) => Error::WrongPassword(format!("The password for {name} is wrong.")),
+        Some(53) => Error::NotFound(format!("{name} isn't in reach any more.")),
+        Some(8..=11) => Error::Failed(format!(
+            "{name} ended the connection. Move closer to it, or check the password."
+        )),
+        Some(5 | 6 | 15..=17) => Error::Failed(format!(
+            "{name} gave this computer no address. Try again, or restart the router."
+        )),
+        Some(35 | 36 | 37) => Error::NotFound("The Wi-Fi device is gone.".into()),
+        Some(39 | 60) => Error::Failed(format!("Joining {name} was stopped.")),
+        Some(reason) => Error::Failed(format!(
+            "Doma can't join {name}. NetworkManager gives reason {reason}."
+        )),
+        None => Error::Failed(format!("Doma can't join {name}. Try again.")),
+    }
+}
+
+impl NetworkManager {
+    async fn shows(&self, what: impl Fn(&NetworkState) -> bool) {
+        shows(&self.state, self.client.patience, |state| {
+            what(state) || !state.available
+        })
+        .await;
+    }
+
+    fn no_wifi(&self) -> Error {
+        match self.state.borrow().available {
+            true => Error::NotFound("This computer has no Wi-Fi.".into()),
+            false => self.client.missing(),
+        }
+    }
+
+    fn unknown(&self, id: &str) -> Error {
+        if self.state.borrow().wifi.is_none() {
+            return self.no_wifi();
+        }
+        let name = id.split_once(':').map_or(id, |(_, name)| name);
+        Error::NotFound(format!("{} isn't in reach.", shown(name.as_bytes())))
+    }
+
+    /// Signals about the progress of connections and devices.
+    async fn progress(&self) -> Result<MessageStream> {
+        let rule = || -> zbus::Result<_> {
+            MatchRule::builder()
+                .msg_type(Type::Signal)
+                .sender(SERVICE)
+                .path_namespace(ROOT)
+                .member("StateChanged")
+                .build()
+        };
+        let explain = |e: zbus::Error| self.client.explain(e.into(), "follow the connection");
+        MessageStream::for_match_rule(
+            rule().map_err(explain)?,
+            &self.client.connection,
+            NonZeroUsize::new(256),
+        )
+        .await
+        .map_err(explain)
+    }
+
+    /// Waits until a connection works or has failed.
+    async fn settled(
+        &self,
+        progress: &mut MessageStream,
+        device: &str,
+        active: &str,
+        name: &str,
+    ) -> Result<()> {
+        let mut state = self.state.clone();
+        let mut reason = None;
+        let gone = state.wait_for(|state| !state.available);
+        tokio::pin!(gone);
+        let work = async {
+            loop {
+                let message = tokio::select! {
+                    message = progress.next() => message,
+                    _ = &mut gone => None,
+                };
+                let Some(Ok(message)) = message else {
+                    return Err(self.client.missing());
+                };
+                let header = message.header();
+                let path = header.path().map(|path| path.as_str());
+                match header.interface().map(|interface| interface.as_str()) {
+                    Some(DEVICE) if path == Some(device) => {
+                        if let Ok((FAILED, _, why)) =
+                            message.body().deserialize::<(u32, u32, u32)>()
+                        {
+                            reason = Some(why);
+                        }
+                    }
+                    Some(ACTIVE) if path == Some(active) => {
+                        match message.body().deserialize::<(u32, u32)>() {
+                            Ok((state, _)) if u64::from(state) == ACTIVATED => return Ok(()),
+                            Ok((state, why)) if u64::from(state) == DEACTIVATED => {
+                                // `NO_SECRETS`, if the device didn't say it
+                                let password = (why == 9).then_some(7);
+                                return Err(why_not(reason.or(password), name));
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        };
+        let limit = self.client.patience * JOINING;
+        match tokio::time::timeout(limit, work).await {
+            Ok(result) => result,
+            Err(_) => Err(Error::Timeout(format!(
+                "Joining {name} takes unusually long. It may still work."
+            ))),
+        }
+    }
+
+    /// Adds a connection and uses it. Takes it away again if that fails.
+    async fn join_new(
+        &self,
+        target: &Target,
+        password: Option<&str>,
+        hidden: bool,
+        name: &str,
+    ) -> Result<()> {
+        let mut wifi = HashMap::from([
+            ("ssid", Variant::from(target.ssid.clone())),
+            ("mode", "infrastructure".into()),
+        ]);
+        if hidden {
+            wifi.insert("hidden", true.into());
+        }
+        let connection = HashMap::from([
+            ("id", Variant::from(name)),
+            ("type", "802-11-wireless".into()),
+        ]);
+        let mut settings: Settings<'_> =
+            HashMap::from([("connection", connection), ("802-11-wireless", wifi)]);
+        if let Some(keys) = target.keys {
+            settings.insert("802-11-wireless-security", secrets(keys, password));
+        }
+        let doing = format!("join {name}");
+        let mut progress = self.progress().await?;
+        let options: HashMap<&str, Variant<'_>> = HashMap::new();
+        let (added, active, _): (OwnedObjectPath, OwnedObjectPath, Values) = self
+            .client
+            .ask(
+                ROOT,
+                MANAGER,
+                "AddAndActivateConnection2",
+                &(
+                    settings,
+                    path(&target.device)?,
+                    path(target.point.as_deref().unwrap_or("/"))?,
+                    options,
+                ),
+                &doing,
+            )
+            .await?;
+        let result = self
+            .settled(&mut progress, &target.device, active.as_str(), name)
+            .await;
+        if !matches!(
+            result,
+            Ok(()) | Err(Error::Timeout(_) | Error::Unavailable(_))
+        ) && let Err(e) = self
+            .client
+            .call::<_, ()>(added.as_str(), SAVED, "Delete", &())
+            .await
+        {
+            tracing::warn!("a network that doesn't work is still known: {}", e.text);
+        }
+        result
+    }
+
+    async fn join_saved(
+        &self,
+        target: &Target,
+        saved: &str,
+        password: Option<&str>,
+        name: &str,
+    ) -> Result<()> {
+        let doing = format!("join {name}");
+        if let Some(password) = password {
+            let mut settings: HashMap<String, Values> = self
+                .client
+                .ask(saved, SAVED, "GetSettings", &(), &doing)
+                .await?;
+            let part = settings
+                .entry("802-11-wireless-security".into())
+                .or_default();
+            let keys = match part.get("key-mgmt").map(|value| &**value) {
+                Some(Variant::Str(keys)) => keys.to_string(),
+                _ => target.keys.unwrap_or("wpa-psk").to_owned(),
+            };
+            for (name, value) in secrets(&keys, Some(password)) {
+                let value = value
+                    .try_into_owned()
+                    .map_err(|e| self.client.explain(e.into(), &doing))?;
+                part.insert(name.to_owned(), value);
+            }
+            let options: HashMap<&str, Variant<'_>> = HashMap::new();
+            // 1: to the disk
+            let _: Values = self
+                .client
+                .ask(saved, SAVED, "Update2", &(settings, 1u32, options), &doing)
+                .await?;
+        }
+        let mut progress = self.progress().await?;
+        let active: OwnedObjectPath = self
+            .client
+            .ask(
+                ROOT,
+                MANAGER,
+                "ActivateConnection",
+                &(
+                    path(saved)?,
+                    path(&target.device)?,
+                    path(target.point.as_deref().unwrap_or("/"))?,
+                ),
+                &doing,
+            )
+            .await?;
+        self.settled(&mut progress, &target.device, active.as_str(), name)
+            .await
+    }
+
+    /// The saved connections of a network. There can be several.
+    fn saved(&self, wanted: &str) -> Vec<String> {
+        let mirror = self.following.mirror();
+        mirror
+            .with(SAVED)
+            .filter(|saved| {
+                saved_network(*saved).is_some_and(|(ssid, security)| id(&ssid, security) == wanted)
+            })
+            .map(|saved| saved.path.to_owned())
+            .collect()
+    }
+
+    fn wired(&self, wanted: &str) -> Option<String> {
+        let mirror = self.following.mirror();
+        devices(&mirror, WIRED)
+            .find(|device| device.text(DEVICE, "Interface") == Some(wanted))
+            .map(|device| device.path.to_owned())
+    }
+}
+
+fn path(path: &str) -> Result<ObjectPath<'_>> {
+    ObjectPath::try_from(path).map_err(|e| Error::Failed(format!("{path} isn't an object: {e}.")))
+}
+
+#[async_trait::async_trait]
+impl Network for NetworkManager {
+    fn state(&self) -> watch::Receiver<NetworkState> {
+        self.state.clone()
+    }
+
+    async fn set_wifi(&self, on: bool) -> Result<()> {
+        let wifi = self.state.borrow().wifi.clone();
+        let Some(wifi) = wifi else {
+            return Err(self.no_wifi());
+        };
+        if on && wifi.blocked {
+            return Err(blocked());
+        }
+        let doing = match on {
+            true => "turn Wi-Fi on",
+            false => "turn Wi-Fi off",
+        };
+        self.client
+            .set(ROOT, MANAGER, "WirelessEnabled", on.into())
+            .await
+            .map_err(|fault| self.client.explain(fault, doing))?;
+        self.shows(|state| state.wifi.as_ref().is_none_or(|wifi| wifi.on == on))
+            .await;
+        Ok(())
+    }
+
+    async fn scan(&self) -> Result<()> {
+        let device = wifi_device(&self.following.mirror()).ok_or_else(|| self.no_wifi())?;
+        let doing = "look for networks";
+        let explain = |e: zbus::Error| self.client.explain(e.into(), doing);
+        let rule = MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender(SERVICE)
+            .path(device.as_str())
+            .member("PropertiesChanged")
+            .add_arg(WIRELESS)
+            .build();
+        let mut changes = MessageStream::for_match_rule(
+            rule.map_err(explain)?,
+            &self.client.connection,
+            NonZeroUsize::new(256),
+        )
+        .await
+        .map_err(explain)?;
+        let options: HashMap<&str, Variant<'_>> = HashMap::new();
+        match self
+            .client
+            .call::<_, ()>(&device, WIRELESS, "RequestScan", &(options,))
+            .await
+        {
+            Ok(()) => {}
+            // One is going on or was just now, so the list is new enough.
+            Err(fault) if fault.kind() == "NotAllowed" => return Ok(()),
+            Err(fault) => return Err(self.client.explain(fault, doing)),
+        }
+        let done = async {
+            while let Some(Ok(message)) = changes.next().await {
+                type Changes = (String, Values, Vec<String>);
+                if let Ok((_, changed, _)) = message.body().deserialize::<Changes>()
+                    && changed.contains_key("LastScan")
+                {
+                    break;
+                }
+            }
+        };
+        let _ = tokio::time::timeout(SCANNING, done).await;
+        Ok(())
+    }
+
+    async fn join(&self, id: &str, password: Option<&str>) -> Result<()> {
+        let target = target(&self.following.mirror(), id).ok_or_else(|| self.unknown(id))?;
+        let name = shown(&target.ssid);
+        if let Some(password) = password {
+            check_password(password, target.any_length)?;
+        }
+        if let Some(saved) = &target.saved {
+            if target.link == Link::On && password.is_none() {
+                return Ok(());
+            }
+            self.join_saved(&target, saved, password, &name).await?;
+        } else {
+            let password = match target.keys {
+                Some("wpa-eap") => return Err(login(&name)),
+                None | Some("owe") => None,
+                Some(_) => Some(password.ok_or_else(|| needs_password(&name))?),
+            };
+            self.join_new(&target, password, false, &name).await?;
+        }
+        self.shows(|state| state.link(id) == Link::On).await;
+        Ok(())
+    }
+
+    async fn join_hidden(&self, name: &str, password: Option<&str>) -> Result<()> {
+        check_name(name)?;
+        if let Some(password) = password {
+            check_password(password, false)?;
+        }
+        let target = Target {
+            device: wifi_device(&self.following.mirror()).ok_or_else(|| self.no_wifi())?,
+            ssid: name.as_bytes().to_vec(),
+            keys: password.map(|_| "wpa-psk"),
+            ..Target::default()
+        };
+        self.join_new(&target, password, true, &shown(name.as_bytes()))
+            .await?;
+        let security = match password {
+            Some(_) => Security::Password,
+            None => Security::Open,
+        };
+        let id = id(name.as_bytes(), security);
+        self.shows(|state| state.link(&id) == Link::On).await;
+        Ok(())
+    }
+
+    async fn connect_wired(&self, id: &str) -> Result<()> {
+        let device = self.wired(id).ok_or_else(|| self.no_socket(id))?;
+        let doing = format!("connect {id}");
+        let mut progress = self.progress().await?;
+        let active: OwnedObjectPath = self
+            .client
+            .ask(
+                ROOT,
+                MANAGER,
+                "ActivateConnection",
+                &(path("/")?, path(&device)?, path("/")?),
+                &doing,
+            )
+            .await?;
+        self.settled(&mut progress, &device, active.as_str(), id)
+            .await?;
+        self.shows(|state| state.link(id) == Link::On).await;
+        Ok(())
+    }
+
+    async fn disconnect(&self, id: &str) -> Result<()> {
+        let device = {
+            let mirror = self.following.mirror();
+            devices(&mirror, WIRELESS)
+                .find(|device| network_in_use(&mirror, *device).is_some_and(|(used, _)| used == id))
+                .map(|device| device.path.to_owned())
+        };
+        let Some(device) = device.or_else(|| self.wired(id)) else {
+            // Not connected is what was asked for.
+            let state = self.state.borrow();
+            return match state.available {
+                false => Err(self.client.missing()),
+                _ if state.network(id).is_some() => Ok(()),
+                _ => Err(Error::NotFound(format!("There is no network called {id}."))),
+            };
+        };
+        match self
+            .client
+            .call::<_, ()>(&device, DEVICE, "Disconnect", &())
+            .await
+        {
+            Err(fault) if fault.kind() != "NotActive" => {
+                return Err(self.client.explain(fault, "disconnect"));
+            }
+            _ => self.shows(|state| state.link(id) == Link::Off).await,
+        }
+        Ok(())
+    }
+
+    async fn forget(&self, id: &str) -> Result<()> {
+        let saved = self.saved(id);
+        if saved.is_empty() && !self.state.borrow().available {
+            return Err(self.client.missing());
+        }
+        for saved in saved {
+            self.client
+                .ask::<_, ()>(&saved, SAVED, "Delete", &(), "forget this network")
+                .await?;
+        }
+        self.shows(|state| state.network(id).is_none_or(|network| !network.saved))
+            .await;
+        Ok(())
+    }
+
+    async fn password(&self, id: &str) -> Result<Option<String>> {
+        let Some(saved) = self.saved(id).into_iter().next() else {
+            return match self.state.borrow().available {
+                true => Err(Error::NotFound(
+                    "This computer doesn't know this network.".into(),
+                )),
+                false => Err(self.client.missing()),
+            };
+        };
+        let secrets: std::result::Result<HashMap<String, Values>, Fault> = self
+            .client
+            .call(&saved, SAVED, "GetSecrets", &"802-11-wireless-security")
+            .await;
+        let mut secrets = match secrets {
+            Ok(secrets) => secrets,
+            // It has no such part, because it is open.
+            Err(fault) if fault.kind() == "SettingNotFound" => return Ok(None),
+            Err(fault) => {
+                return Err(self
+                    .client
+                    .explain(fault, "read the password of this network"));
+            }
+        };
+        let mut part = secrets
+            .remove("802-11-wireless-security")
+            .unwrap_or_default();
+        let password = part.remove("psk").or_else(|| part.remove("wep-key0"));
+        Ok(password.and_then(|password| String::try_from(password).ok()))
+    }
+}
+
+impl NetworkManager {
+    fn no_socket(&self, id: &str) -> Error {
+        match self.state.borrow().available {
+            true => Error::NotFound(format!("This computer has no network socket called {id}.")),
+            false => self.client.missing(),
+        }
+    }
+}
+
+pub(super) fn blocked() -> Error {
+    Error::Refused("Wi-Fi is turned off with a key or switch on this computer.".into())
+}
+
+pub(super) fn needs_password(name: &str) -> Error {
+    Error::WrongPassword(format!("{name} needs a password."))
+}
+
+pub(super) fn login(name: &str) -> Error {
+    Error::Refused(format!(
+        "{name} wants a user name of your own. Doma can't set up such a network yet."
+    ))
+}
+
+pub(super) fn check_name(name: &str) -> Result<()> {
+    match name.len() {
+        1..=32 => Ok(()),
+        _ => Err(Error::Refused(
+            "The name of a network has 1 to 32 characters.".into(),
+        )),
+    }
+}
