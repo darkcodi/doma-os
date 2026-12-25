@@ -1,0 +1,117 @@
+# A computer as the installer leaves it: a system that was made from a profile, on a disk of its own with a boot menu, and
+# able to make its next version by itself and without a network. For tests that build and switch.
+#
+# Returns the module for the machine that runs it. `apps` are the ones that can be installed there. Real ones come from the
+# package cache, and a test has no network, so they are on the disk already. What is put together from them isn't.
+{
+  inputs,
+  pkgs,
+  desktop,
+  apps,
+}:
+let
+  inherit (inputs.nixpkgs) lib;
+  build = "nix/tests/lib/build";
+
+  setup = lib.recursiveUpdate (lib.importJSON ../../checks/setup.json) {
+    name = "Installed";
+    software.apps = [ ];
+  };
+  hardware = {
+    platform = pkgs.stdenv.hostPlatform.system;
+    firmware = false;
+    microcode = null;
+    kernel-modules = [ ];
+    initrd-modules = [
+      "virtio_blk"
+      "virtio_pci"
+    ];
+    graphics = [ "virtio_gpu" ];
+    disk = [
+      {
+        device = "/dev/disk/by-partlabel/disk-doma-system";
+        encrypted = false;
+      }
+    ];
+    display = [ ];
+  };
+
+  systemWith =
+    changes: more:
+    let
+      whole = lib.recursiveUpdate setup changes;
+      json = name: value: builtins.toFile name (builtins.toJSON value);
+    in
+    (lib.nixosSystem {
+      system = null;
+      modules = [
+        inputs.self.nixosModules.default
+        (import ./in-a-test.nix { inherit desktop; })
+        {
+          doma = {
+            setup = whole;
+            computer = "vm";
+            inherit hardware;
+            files = name: throw "This profile has no file named ${name}.";
+            recorded = {
+              "setup.json" = json "setup.json" whole;
+              "hardware.json" = json "hardware.json" {
+                computer = "vm";
+                inherit hardware;
+              };
+              "flake.lock" = builtins.toFile "flake.lock" (
+                import ../../lock.nix {
+                  inherit lib;
+                  inherit (inputs) self;
+                  through = build;
+                }
+              );
+            };
+          };
+          system.stateVersion = "26.11";
+        }
+        more
+      ];
+    }).config;
+
+  # Putting a version together takes tools that no running system has. They are taken from the plan of another version, with
+  # another app and another service, so nothing that the test builds is there already.
+  other = systemWith {
+    software.apps = [ "hello" ];
+    services.bluetooth = true;
+  } { };
+  tools = map (thing: thing.inputDerivation) (
+    [
+      other.system.build.toplevel
+      other.system.build.etc
+      other.system.path
+    ]
+    ++ lib.filter (source: source ? inputDerivation) (
+      map (file: file.source) (lib.attrValues other.environment.etc)
+    )
+  );
+
+  installed = systemWith { } {
+    system.extraDependencies = tools ++ map (name: pkgs.${name}) apps;
+    doma.virtual.size = "24G";
+  };
+in
+{
+  imports = [ ./whole-disk.nix ];
+  virtualisation = {
+    # Working out a version takes nearly 1 GiB.
+    memorySize = lib.mkForce 3072;
+    # The system of this module never runs. It is the one on the disk that does, and NixOS insists on this for both.
+    fileSystems = lib.mkOverride 40 {
+      "/" = {
+        device = "none";
+        fsType = "tmpfs";
+      };
+    };
+  };
+  system.build = {
+    diskoImages = lib.mkForce installed.system.build.diskoImages;
+    # The version it starts with.
+    installed = installed.system.build.toplevel;
+  };
+}
