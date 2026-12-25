@@ -1,0 +1,260 @@
+//! The D-Bus interfaces between Doma's programs, and what travels over them.
+//!
+//! Simple values are D-Bus types. Anything with structure is JSON in a string, and its type is in [`types`].
+//! Every payload ignores fields it doesn't know, so that an older and a newer program understand each other
+//! while the desktop is replaced in place.
+
+pub mod types;
+
+use types::Name;
+
+/// One set of errors for all of Doma's programs. The text is the sentence for the owner.
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "os.doma.Error")]
+pub enum Error {
+    #[zbus(error)]
+    Bus(zbus::Error),
+    NotFound(String),
+    Refused(String),
+    /// The owner said no, or the caller may not do this.
+    Denied(String),
+    Busy(String),
+    Timeout(String),
+    /// A question is open: see `incoming`.
+    NeedsAnswer(String),
+    /// The repository has newer versions.
+    NeedsChanges(String),
+    /// Files changed since they were checked.
+    Changed(String),
+    /// Every problem, one per line.
+    InvalidProfile(String),
+    NewerSchema(String),
+    BuildFailed(String),
+    /// A program Doma needs isn't running.
+    Unavailable(String),
+    Failed(String),
+}
+
+/// The profile service, on the session bus. The only code that writes a profile.
+pub const PROFILE: Name = Name {
+    bus: "os.doma.Profile",
+    path: "/os/doma/Profile",
+    interface: "os.doma.Profile1",
+};
+/// The session manager, on the session bus.
+pub const SESSION: Name = Name {
+    bus: "os.doma.Session",
+    path: "/os/doma/Session",
+    interface: "os.doma.Session1",
+};
+/// The activation helper, on the system bus. Runs as root.
+pub const ACTIVATION: Name = Name {
+    bus: "os.doma.Activation",
+    path: "/os/doma/Activation",
+    interface: "os.doma.Activation1",
+};
+/// The folder helper, on the system bus. Runs as root.
+pub const FOLDERS: Name = Name {
+    bus: "os.doma.Folders",
+    path: "/os/doma/Folders",
+    interface: "os.doma.Folders1",
+};
+/// The confirmation prompt, on the session bus. Asks the owner when a program from outside Doma wants a change.
+pub const CONFIRM: Name = Name {
+    bus: "os.doma.Confirm",
+    path: "/os/doma/Confirm",
+    interface: "os.doma.Confirm1",
+};
+
+/// Generated proxies: `ProfileProxy::new(&connection)`.
+#[zbus::proxy(
+    interface = "os.doma.Profile1",
+    default_service = "os.doma.Profile",
+    default_path = "/os/doma/Profile"
+)]
+pub trait Profile {
+    /// The setup of this computer. Returns `doma_profile::Setup`.
+    fn setup(&self) -> zbus::Result<String>;
+    /// **Start fresh**: creates the first profile, with this name for the computer.
+    fn create(&self, name: &str, computer: &str) -> zbus::Result<()>;
+    /// Everything wrong with the files right now, after an edit by hand. Returns a list of `doma_profile::Problem`.
+    fn problems(&self) -> zbus::Result<String>;
+    /// Returns a list of `doma_profile::Display` for this computer.
+    fn displays(&self) -> zbus::Result<String>;
+    /// Returns [`types::Status`]: what the tray shows.
+    fn status(&self) -> zbus::Result<String>;
+    /// Takes a list of `doma_profile::Change`, applied together or not at all. Returns [`types::Applied`].
+    fn apply(&self, changes: &str) -> zbus::Result<String>;
+    /// Returns [`types::Folder`] for a path that starts with `~/`.
+    fn folder(&self, path: &str) -> zbus::Result<String>;
+    /// Starts to keep a folder. The rule is written once its files are safe. Returns a job ID.
+    fn keep(&self, path: &str) -> zbus::Result<String>;
+    fn stop_keeping(&self, path: &str) -> zbus::Result<()>;
+    /// Temporary folders with new files in them, to show before a restart. Paths that start with `~/`.
+    fn at_risk(&self) -> zbus::Result<Vec<String>>;
+    /// **Earlier versions** of an included file. Returns a list of [`types::Version`].
+    fn file_versions(&self, path: &str) -> zbus::Result<String>;
+    /// Brings one back beside the present file, never in place of unsaved changes. Returns the path it got.
+    fn bring_back(&self, path: &str, version: &str) -> zbus::Result<String>;
+
+    /// The profile as a unified diff of its TOML, for the changes with these IDs, or all of them.
+    fn diff(&self, changes: &[&str]) -> zbus::Result<String>;
+    /// Commits the changes with these IDs, or all of them. Returns the version's ID.
+    fn commit(&self, message: &str, changes: &[&str]) -> zbus::Result<String>;
+    /// Starts a push. Returns a job ID. The job ends with `needs-changes` if the repository has newer versions.
+    fn push(&self) -> zbus::Result<String>;
+    /// Looks for versions from other computers. Returns a job ID.
+    fn look(&self) -> zbus::Result<String>;
+    /// Returns [`types::Incoming`]: what Get changes would do here, and the questions it has.
+    fn incoming(&self) -> zbus::Result<String>;
+    /// Takes a list of [`types::Answer`]. Returns a job ID.
+    fn get_changes(&self, answers: &str) -> zbus::Result<String>;
+
+    /// Returns a list of [`types::Version`], the newest first.
+    fn versions(&self, limit: u32) -> zbus::Result<String>;
+    /// What going to a version would change. Returns [`types::Visit`].
+    fn compare(&self, version: &str) -> zbus::Result<String>;
+    /// Goes to a version. Returns a job ID.
+    fn visit(&self, version: &str) -> zbus::Result<String>;
+    /// Ends the visit: back to where you were. Returns a job ID.
+    fn end_visit(&self) -> zbus::Result<String>;
+    /// Makes the visited version the current one, as a new commit on top.
+    fn keep_version(&self) -> zbus::Result<String>;
+
+    /// Builds what isn't active yet. Returns a job ID.
+    fn build(&self) -> zbus::Result<String>;
+    /// Activates what was built from this snapshot, after the owner's click. Returns a job ID.
+    fn activate(&self, snapshot: &str) -> zbus::Result<String>;
+    /// Undoes the change behind a failed build.
+    fn undo(&self, change: &str) -> zbus::Result<()>;
+    /// **Try** in Software: runs an app in a temporary session. Returns a job ID.
+    fn try_app(&self, app: &str) -> zbus::Result<String>;
+    /// Looks for security fixes and newer versions. Returns a job ID.
+    fn look_for_updates(&self) -> zbus::Result<String>;
+    /// Takes the tested update into the profile. Returns a job ID.
+    fn update(&self) -> zbus::Result<String>;
+    /// Returns [`types::Repository`]: whether an address can be reached, and whether strangers can read it.
+    fn check_repository(&self, address: &str) -> zbus::Result<String>;
+    /// The public half of the SSH key for the Git host, made on first use.
+    fn git_key(&self) -> zbus::Result<String>;
+
+    /// Computers that ask to read the secrets. Returns a list of [`types::Asking`].
+    fn asking(&self) -> zbus::Result<String>;
+    /// Lets a computer in, after the owner has compared the code on both screens.
+    fn allow(&self, computer: &str, code: &str) -> zbus::Result<()>;
+    /// Stores a password. It travels as a descriptor, so that nothing listening on the bus sees it.
+    fn set_secret(&self, name: &str, value: zbus::Fd<'_>) -> zbus::Result<()>;
+
+    /// Reads a profile from a file, folder, bundle, repository or link. Runs nothing. Returns [`types::Opened`].
+    fn open(&self, source: &str, computer: &str) -> zbus::Result<String>;
+    /// Boots an opened profile in a virtual machine. Returns a job ID.
+    fn try_desktop(&self, snapshot: &str) -> zbus::Result<String>;
+    fn save_as(&self, snapshot: &str, folder: &str) -> zbus::Result<()>;
+    /// Makes an opened profile this machine's own, for the named computers. The caller has shown the review.
+    fn use_here(&self, snapshot: &str, computers: &[&str]) -> zbus::Result<String>;
+    /// Takes [`types::ShareRequest`], and the passphrase for extra files as a descriptor (none or one).
+    /// Returns [`types::ShareReview`]. Nothing leaves the computer.
+    fn review_share(&self, request: &str, passphrase: Vec<zbus::Fd<'_>>) -> zbus::Result<String>;
+    /// Shares exactly what the review with this ID listed. Returns a job ID.
+    fn share(&self, review: &str) -> zbus::Result<String>;
+
+    /// Returns [`types::Job`].
+    fn job(&self, id: &str) -> zbus::Result<String>;
+    fn cancel(&self, id: &str) -> zbus::Result<()>;
+
+    /// Settings that need no build have changed. The dotted keys.
+    #[zbus(signal)]
+    fn changed(&self, keys: Vec<String>) -> zbus::Result<()>;
+    /// The tray has something new to show.
+    #[zbus(signal)]
+    fn status_changed(&self) -> zbus::Result<()>;
+    /// A [`types::Job`] moved on.
+    #[zbus(signal)]
+    fn job_changed(&self, job: String) -> zbus::Result<()>;
+}
+
+#[zbus::proxy(
+    interface = "os.doma.Session1",
+    default_service = "os.doma.Session",
+    default_path = "/os/doma/Session"
+)]
+pub trait Session {
+    /// Returns a list of [`types::Part`].
+    fn parts(&self) -> zbus::Result<String>;
+    /// Stops one part and starts it again with its saved state.
+    fn restart(&self, part: &str) -> zbus::Result<()>;
+    /// Starts an app, or shows it if it is running, with files to open. Returns its process ID.
+    fn open(&self, app: &str, files: &[&str], token: &str) -> zbus::Result<u32>;
+    /// Replaces the whole desktop with the build at this store path, windows staying open.
+    fn replace(&self, build: &str) -> zbus::Result<()>;
+    fn lock(&self) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn locked(&self) -> zbus::Result<bool>;
+    /// `restart`, `shut-down`, `sleep` or `sign-out`.
+    fn leave(&self, how: &str) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn part_changed(&self, part: String) -> zbus::Result<()>;
+}
+
+#[zbus::proxy(
+    interface = "os.doma.Activation1",
+    default_service = "os.doma.Activation",
+    default_path = "/os/doma/Activation"
+)]
+pub trait Activation {
+    /// Takes the frozen snapshot folder and hardware file as open descriptors, works out for itself which system
+    /// they lead to, and makes that ready. Returns [`types::Prepared`].
+    fn prepare(&self, snapshot: zbus::Fd<'_>, hardware: zbus::Fd<'_>) -> zbus::Result<String>;
+    /// Switches to a system that `prepare` worked out. `now` or `next-boot`.
+    fn switch(&self, prepared: &str, when: &str) -> zbus::Result<()>;
+    /// Returns a list of [`types::Generation`], the newest first.
+    fn generations(&self) -> zbus::Result<String>;
+    /// Switches to a generation that is still on the disk.
+    fn go_to(&self, generation: u64, when: &str) -> zbus::Result<()>;
+    /// Removes generations older than this, never the current one or the one before.
+    fn tidy(&self, days: u32) -> zbus::Result<u32>;
+    #[zbus(signal)]
+    fn preparing(&self, prepared: String, text: String, percent: i32) -> zbus::Result<()>;
+}
+
+#[zbus::proxy(
+    interface = "os.doma.Folders1",
+    default_service = "os.doma.Folders",
+    default_path = "/os/doma/Folders"
+)]
+pub trait Folders {
+    /// Moves a folder of the caller into persistent storage and mounts it in place. Returns when every file is safe.
+    /// Progress arrives as a signal.
+    fn keep(&self, path: &str) -> zbus::Result<()>;
+    /// Removes the rule from the helper's own list. The folder stays until the next reboot.
+    fn stop_keeping(&self, path: &str) -> zbus::Result<()>;
+    /// Replaces the helper's list with the one in the profile, after an edit by hand.
+    fn set_list(&self, paths: &[&str]) -> zbus::Result<()>;
+    fn list(&self) -> zbus::Result<Vec<String>>;
+    /// Returns a list of [`types::Cleared`]: temporary files of earlier boots.
+    fn cleared(&self, folder: &str) -> zbus::Result<String>;
+    /// Brings one back. Never replaces a file: the result has a name of its own if needed, and is returned.
+    fn bring_back(&self, id: &str) -> zbus::Result<String>;
+    fn erase(&self, ids: &[&str]) -> zbus::Result<()>;
+    fn tidy(&self, days: u32) -> zbus::Result<()>;
+    /// `phase` is `copying`, `checking`, `waiting` (with the programs to close in `detail`) or `switching`.
+    #[zbus(signal)]
+    fn moving(
+        &self,
+        path: String,
+        phase: String,
+        done: u64,
+        total: u64,
+        detail: String,
+    ) -> zbus::Result<()>;
+}
+
+#[zbus::proxy(
+    interface = "os.doma.Confirm1",
+    default_service = "os.doma.Confirm",
+    default_path = "/os/doma/Confirm"
+)]
+pub trait Confirm {
+    /// Takes [`types::Ask`], shows it and waits for the click. Returns `yes` or `no`. Closing the prompt means `no`.
+    fn ask(&self, ask: &str) -> zbus::Result<String>;
+}
