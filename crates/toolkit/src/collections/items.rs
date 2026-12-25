@@ -508,7 +508,7 @@ impl Items {
         self.selection.rows().filter_map(moved).collect()
     }
 
-    fn drop_here(&self, at: Point, kind: &str, data: &[u8], cx: &mut InputCx) {
+    fn drop_here(&self, at: Point, kind: &str, data: &[u8], copy: bool, cx: &mut InputCx) {
         let target = self.target(at, cx);
         *cx.state::<Target>() = Target::default();
         if target == Target::default() {
@@ -521,7 +521,6 @@ impl Items {
             cx.tell(What::Placed(self.moved_by(from, place, scale)));
             return;
         }
-        let copy = cx.mods().ctrl;
         cx.tell(What::Drop(Dropped {
             kind: kind.to_string(),
             data: data.to_vec(),
@@ -590,8 +589,13 @@ impl Control for Items {
                 *cx.state::<Target>() = Target::default();
                 true
             }
-            Input::Drop { at, kind, data } => {
-                self.drop_here(*at, kind, data, cx);
+            Input::Drop {
+                at,
+                kind,
+                data,
+                copy,
+            } => {
+                self.drop_here(*at, kind, data, *copy, cx);
                 true
             }
             _ => false,

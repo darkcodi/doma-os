@@ -272,19 +272,37 @@ impl Files {
         }
     }
 
-    /// What is on the clipboard, for other programs: one address per line.
-    pub fn clipboard(&self) -> Option<String> {
-        let clip = self.clip.as_ref()?;
-        let lines: Vec<String> = clip
-            .paths
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect();
-        Some(lines.join("\n"))
+    /// What was copied or cut here, and which of the two, for the clipboard of all programs.
+    pub fn clipboard(&self) -> Option<(&[PathBuf], bool)> {
+        self.clip
+            .as_ref()
+            .map(|clip| (clip.paths.as_slice(), clip.cut))
+    }
+
+    /// The clipboard of all programs holds files or something else, from here or from another program.
+    pub fn clipboard_holds(&mut self, files: bool, own: bool) {
+        if !(files && own) {
+            self.clip = None;
+        }
+        self.others_clip = files && !own;
     }
 
     pub fn can_paste(&self) -> bool {
-        self.clip.is_some()
+        self.clip.is_some() || self.others_clip
+    }
+
+    /// Whether the other program has to be asked for the files before they can be pasted.
+    pub fn pastes_from_others(&self) -> bool {
+        self.others_clip
+    }
+
+    /// Puts files of another program into this folder.
+    pub fn paste_from_others(&mut self, key: &str, paths: Vec<PathBuf>, cut: bool) {
+        let Some(into) = self.folder(key).map(|folder| folder.path.clone()) else {
+            return;
+        };
+        let what = if cut { What::Move } else { What::Copy };
+        self.transfer(paths, into, what, Some(key), false, false);
     }
 
     pub(super) fn paste(&mut self, key: &str) {

@@ -174,7 +174,7 @@ impl Area {
                 cx.state::<Landing>().0 = false;
                 Some(true)
             }
-            Input::Drop { at, kind, data } => {
+            Input::Drop { at, kind, data, .. } => {
                 cx.state::<Landing>().0 = false;
                 let scale = cx.scale();
                 let copy = cx.mods().ctrl;

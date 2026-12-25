@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use super::{Alarm, Content, Held, HeldBy, Host, Mark, Press, Request, WinId};
 use crate::{
-    app::{MenuItem, Told},
+    app::{Holds, MenuItem, Told},
+    collections::{Carried, taken},
     control::{Ask, Cursor, Input, InputCx, MenuPlace, px},
     controls::{BarHit, bar_hit, bar_parts},
     event::{Key, KeyPress, Mods, MouseButton, What},
@@ -606,7 +607,9 @@ impl Host {
                     }
                 }
                 Ask::CloseMenus => self.close_menus(),
-                Ask::Copy(text) => self.requests.push(Request::Copy(text)),
+                Ask::Copy(text) => {
+                    self.requests.push(Request::Copy(Carried::text(text)));
+                }
                 Ask::Paste => {
                     self.pasting.push((id, key, false));
                     self.requests.push(Request::Paste);
@@ -702,6 +705,31 @@ impl Host {
                 self.wins[win].needs(Mark::Paint);
             }
         }
+    }
+
+    /// The files from the clipboard are here, in one of the forms of [`TAKES`](crate::collections::TAKES).
+    pub fn pasted_files(&mut self, kind: &str, data: &[u8]) {
+        let (files, cut) = taken(kind, data);
+        for id in std::mem::take(&mut self.pasting_files) {
+            if let Some(win) = self.at(id)
+                && !files.is_empty()
+            {
+                let files = files.clone();
+                self.tell(win, "", "", What::PasteFiles { files, cut });
+            }
+        }
+    }
+
+    /// Something else is on the clipboard.
+    pub fn clipboard(&mut self, holds: Holds) {
+        if self.holds == holds {
+            return;
+        }
+        self.holds = holds;
+        let time = self.clock.time();
+        let wanted = self.app.clipboard(holds, time);
+        self.changed();
+        self.grant(wanted);
     }
 
     /// There is no text on the clipboard.

@@ -165,6 +165,7 @@ impl Host {
             at,
             kind,
             data,
+            copy: false,
         })
     }
 
@@ -181,6 +182,7 @@ impl Host {
             at: landing.at.offset(-corner.x, -corner.y),
             kind: landing.kind.clone(),
             data: data.to_vec(),
+            copy: landing.copy || self.mods.ctrl,
         };
         self.dispatch_one(win, element, &drop);
     }
@@ -248,4 +250,6 @@ pub(crate) struct Landing {
     pub kind: String,
     /// If it comes from this app. Otherwise the program it comes from has to be asked.
     pub data: Option<std::sync::Arc<[u8]>>,
+    /// The program it comes from keeps it, so nothing may be moved away from there.
+    pub copy: bool,
 }

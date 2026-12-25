@@ -111,6 +111,8 @@ pub struct Files {
     /// These are kept as soon as their folder shows them.
     keep_next: BTreeSet<PathBuf>,
     clip: Option<Clip>,
+    /// Another program has put files on the clipboard.
+    others_clip: bool,
     looks: saved::Looks,
     drives: Vec<Drive>,
     trash: Option<Vec<Trashed>>,
@@ -155,6 +157,7 @@ impl Files {
             closing: Vec::new(),
             keep_next: BTreeSet::new(),
             clip: None,
+            others_clip: false,
             looks: saved::Looks::default(),
             drives: Vec::new(),
             trash: None,

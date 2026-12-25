@@ -22,8 +22,11 @@ use serde_json::{Value, json};
 use records::Records;
 
 use crate::{
-    app::{App, AppInfo, Cx, Extent, Keyboard, Kind, MenuItem, Start, Told, Waker, WindowSpec},
+    app::{
+        App, AppInfo, Cx, Extent, Holds, Keyboard, Kind, MenuItem, Start, Told, Waker, WindowSpec,
+    },
     art::Art,
+    collections::Carried,
     control::{Cursor, MenuPlace, TextArea},
     draw::Drawn,
     event::{Event, Mods, MouseButton, What},
@@ -49,7 +52,9 @@ pub(crate) enum Request {
     /// Its content wants another size.
     Resize(WinId),
     Cursor(WinId, Cursor),
-    Copy(String),
+    Copy(Carried),
+    /// Answer with [`Host::pasted_files`].
+    PasteFiles,
     /// Answer with [`Host::pasted`].
     Paste,
     TextArea(WinId, Option<TextArea>),
@@ -275,6 +280,9 @@ pub(crate) struct Host {
     pub mods: Mods,
     /// Who asked for the clipboard: a control, or the app in the name of one.
     pasting: Vec<(WinId, u64, bool)>,
+    /// The windows that asked for files.
+    pasting_files: Vec<WinId>,
+    holds: Holds,
     /// Names and sizes in logical pixels.
     displays: Vec<Display>,
     keyboard: Keyboard,
@@ -338,6 +346,8 @@ impl Host {
             stale: true,
             mods: Mods::NONE,
             pasting: Vec::new(),
+            pasting_files: Vec::new(),
+            holds: Holds::default(),
             displays,
             keyboard: Keyboard::default(),
             others: windows::Others::default(),
@@ -495,7 +505,13 @@ impl Host {
         for wish in wanted {
             match wish {
                 Wanted::After { time, token } => self.alarm(time, Alarm::App(token)),
-                Wanted::Copy(text) => self.requests.push(Request::Copy(text)),
+                Wanted::Copy(carried) => self.requests.push(Request::Copy(carried)),
+                Wanted::PasteFiles { window } => {
+                    if let Some(at) = self.with_key(&window) {
+                        self.pasting_files.push(self.wins[at].id);
+                        self.requests.push(Request::PasteFiles);
+                    }
+                }
                 Wanted::Paste { window, id } => {
                     if let Some((win, element)) = self.find(&window, &id) {
                         let entry = (

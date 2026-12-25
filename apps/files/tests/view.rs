@@ -494,6 +494,40 @@ fn files_are_dragged_from_window_to_window() {
 }
 
 #[test]
+fn files_come_from_other_programs_and_go_there() {
+    let mut s = home("others");
+    let taken = |s: &Screen, kind: &str| {
+        let taken = s.app.taken().expect("something was copied");
+        let (_, data) = taken.forms.iter().find(|(own, _)| own == kind).unwrap();
+        String::from_utf8(data.to_vec()).unwrap()
+    };
+    s.app.click("files.item.shopping.txt");
+    s.app.press("Ctrl+C");
+    let address = format!("file://{}/shopping.txt", s.home.display());
+    assert_eq!(taken(&s, FILES), format!("{address}\r\n"));
+    s.app.press("Ctrl+X");
+    assert_eq!(
+        taken(&s, "x-special/gnome-copied-files"),
+        format!("cut\n{address}")
+    );
+
+    // What another program takes counts from then on.
+    let there = s.home.join("Scratch/ideas.txt");
+    s.app.others_take(std::slice::from_ref(&there), false);
+    s.app.press("Ctrl+V");
+    s.app.wait();
+    assert!(s.home.join("shopping.txt").exists());
+    assert!(s.home.join("ideas.txt").exists());
+    assert!(there.exists());
+    fs::remove_file(s.home.join("ideas.txt")).unwrap();
+    s.app.others_take(std::slice::from_ref(&there), true);
+    s.app.press("Ctrl+V");
+    s.app.wait();
+    assert!(s.home.join("ideas.txt").exists());
+    assert!(!there.exists());
+}
+
+#[test]
 fn a_frame_around_files_selects_them() {
     let mut s = home("frame");
     s.app.point_at("files.item.shopping.txt", 0.5, 2.5);

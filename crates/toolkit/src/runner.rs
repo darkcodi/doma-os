@@ -10,7 +10,7 @@ use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use serde_json::Value;
 
 use crate::{
-    app::{App, Cx, Mailbox, Menu, MenuItem, Start, ViewCx, Waker, WindowSpec, Wish},
+    app::{App, Cx, Holds, Mailbox, Menu, MenuItem, Start, ViewCx, Waker, WindowSpec, Wish},
     collections::Carried,
     event::Event,
     view::View,
@@ -23,7 +23,10 @@ pub(crate) enum Wanted {
         time: Duration,
         token: u64,
     },
-    Copy(String),
+    Copy(Carried),
+    PasteFiles {
+        window: String,
+    },
     Paste {
         window: String,
         id: String,
@@ -65,6 +68,7 @@ pub(crate) trait AnyApp {
     fn save(&self) -> Value;
     fn event(&mut self, event: Event, now: jiff::ZonedDateTime) -> Vec<Wanted>;
     fn desktop(&mut self, line: &ToProgram, now: jiff::ZonedDateTime) -> Vec<Wanted>;
+    fn clipboard(&mut self, holds: Holds, now: jiff::ZonedDateTime) -> Vec<Wanted>;
     #[cfg(feature = "shell")]
     fn called(&mut self, files: Vec<String>, now: jiff::ZonedDateTime) -> Vec<Wanted>;
     /// Handles one message, if there is one.
@@ -137,7 +141,8 @@ impl<A: App> Runner<A> {
                     self.later.insert(token, message);
                     Wanted::After { time, token }
                 }
-                Wish::Copy(text) => Wanted::Copy(text),
+                Wish::Copy(carried) => Wanted::Copy(carried),
+                Wish::PasteFiles { window } => Wanted::PasteFiles { window },
                 Wish::Paste { window, id } => Wanted::Paste { window, id },
                 Wish::Focus { window, id } => Wanted::Focus { window, id },
                 Wish::Reveal { window, list, row } => Wanted::Reveal { window, list, row },
@@ -193,6 +198,10 @@ impl<A: App> AnyApp for Runner<A> {
 
     fn desktop(&mut self, line: &ToProgram, now: jiff::ZonedDateTime) -> Vec<Wanted> {
         self.with(now, |app, cx| app.desktop(line, cx))
+    }
+
+    fn clipboard(&mut self, holds: Holds, now: jiff::ZonedDateTime) -> Vec<Wanted> {
+        self.with(now, |app, cx| app.clipboard(holds, cx))
     }
 
     #[cfg(feature = "shell")]

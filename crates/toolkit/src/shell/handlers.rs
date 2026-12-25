@@ -366,7 +366,7 @@ impl DataSourceHandler for Shell {
         pipe: WritePipe,
     ) {
         if let Some(pipe) = self.give_dragged(source, &form, pipe) {
-            self.give(pipe);
+            self.give(&form, pipe);
         }
     }
 
@@ -409,8 +409,10 @@ impl DataDeviceHandler for Shell {
         self.drag_moves(x, y);
     }
 
-    // Read only when somebody pastes, not whenever something is copied.
-    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    // It is read only when somebody pastes, not whenever something is copied.
+    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
+        self.clipboard_changed();
+    }
 
     fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
         self.drag_drops();

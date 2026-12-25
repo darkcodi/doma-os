@@ -290,7 +290,7 @@ impl Field {
         }
     }
 
-    fn drop_here(&self, at: Point, kind: &str, data: &[u8], cx: &mut InputCx) {
+    fn drop_here(&self, at: Point, kind: &str, data: &[u8], copy: bool, cx: &mut InputCx) {
         let over = std::mem::take(cx.state::<Over>());
         let taken = std::mem::take(cx.state::<Taken>());
         let place = self.inside(at, cx).unwrap_or(over.place);
@@ -315,7 +315,6 @@ impl Field {
                 return;
             }
         };
-        let copy = cx.mods().ctrl;
         cx.tell(What::Drop(Dropped {
             kind: kind.to_owned(),
             data: data.to_vec(),
@@ -488,8 +487,13 @@ impl Control for Field {
                 *cx.state::<Over>() = Over::default();
                 true
             }
-            Input::Drop { at, kind, data } => {
-                self.drop_here(*at, kind, data, cx);
+            Input::Drop {
+                at,
+                kind,
+                data,
+                copy,
+            } => {
+                self.drop_here(*at, kind, data, *copy, cx);
                 true
             }
             _ => false,

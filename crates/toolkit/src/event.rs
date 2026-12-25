@@ -70,6 +70,12 @@ pub enum What {
     Leave,
     /// The text from the clipboard, asked for with [`Cx::paste`](crate::Cx::paste).
     Paste(String),
+    /// The files on the clipboard, asked for with [`Cx::paste_files`](crate::Cx::paste_files). It comes from the window.
+    PasteFiles {
+        files: Vec<std::path::PathBuf>,
+        /// They were cut, so they move.
+        cut: bool,
+    },
     /// A key combination was recorded, text was dropped, or whatever else a control of its own kind reports.
     Custom(serde_json::Value),
 }

@@ -575,8 +575,23 @@ impl<W: World> FilesApp<W> {
         })
     }
 
+    /// A command, with what it means for the clipboard of all programs.
+    fn click(&mut self, window: &str, id: &str, cx: &mut Cx<Msg>) {
+        if id == "files.paste" && self.files.pastes_from_others() {
+            // They come as `What::PasteFiles`.
+            cx.paste_files(window);
+            return;
+        }
+        let key = self.key_of(window).to_owned();
+        self.files.click(&key, id);
+        if let ("files.cut" | "files.copy", Some((paths, cut))) = (id, self.files.clipboard()) {
+            cx.copy_as(Carried::taken(paths, cut));
+        }
+    }
+
     /// Keys that work in a folder without being in a menu.
-    fn key(&mut self, window: &str, press: &KeyPress) {
+    fn key(&mut self, shown: &str, press: &KeyPress, cx: &mut Cx<Msg>) {
+        let window = &self.key_of(shown).to_owned();
         if self.files.folder(window).is_none() || press.repeat {
             return;
         }
@@ -588,9 +603,9 @@ impl<W: World> FilesApp<W> {
             Key::Backspace if plain => self.files.click(window, "files.open-above"),
             Key::Escape if plain => self.files.select(window, []),
             // Hands that come from another desktop.
-            Key::Char('c') if press.mods == Mods::CTRL => self.files.click(window, "files.copy"),
-            Key::Char('x') if press.mods == Mods::CTRL => self.files.click(window, "files.cut"),
-            Key::Char('v') if press.mods == Mods::CTRL => self.files.click(window, "files.paste"),
+            Key::Char('c') if press.mods == Mods::CTRL => self.click(shown, "files.copy", cx),
+            Key::Char('x') if press.mods == Mods::CTRL => self.click(shown, "files.cut", cx),
+            Key::Char('v') if press.mods == Mods::CTRL => self.click(shown, "files.paste", cx),
             _ => {}
         }
     }
@@ -696,15 +711,13 @@ impl<W: World> App for FilesApp<W> {
             }
             What::Change(Value::Text(text)) => self.files.typed(window, id, &text),
             What::Change(Value::Bool(_)) | What::Activate => {
-                self.files.click(window, id);
-                if let ("files.cut" | "files.copy", Some(names)) = (id, self.files.clipboard()) {
-                    cx.copy(names);
-                }
+                self.click(&event.window, id, cx);
             }
             What::Submit => self.files.click(window, dialogs::main_button(id)),
             What::Cancel if self.files.folder(window).is_none() => self.files.close(window),
             What::Cancel => self.files.select(window, []),
-            What::Key(press) => self.key(window, &press),
+            What::PasteFiles { files, cut } => self.files.paste_from_others(window, files, cut),
+            What::Key(press) => self.key(&event.window, &press, cx),
             _ => return,
         }
         self.carry_out(cx);
@@ -736,6 +749,10 @@ impl<W: World> App for FilesApp<W> {
             Msg::Typed(_) => {}
         }
         self.carry_out(cx);
+    }
+
+    fn clipboard(&mut self, holds: Holds, _: &mut Cx<Msg>) {
+        self.files.clipboard_holds(holds.files, holds.own);
     }
 
     fn desktop(&mut self, line: &ToProgram, _: &mut Cx<Msg>) {

@@ -11,7 +11,10 @@ mod thumbnails;
 mod tree;
 mod typed;
 
+#[cfg(feature = "shell")]
+pub(crate) use carried::TEXT;
 pub use carried::{Carried, FILES};
+pub(crate) use carried::{TAKES, taken};
 pub use columns::{Column, Columns};
 pub use icons::{Icons, icon_cell, picture_cell};
 pub use items::{Dropped, Items};

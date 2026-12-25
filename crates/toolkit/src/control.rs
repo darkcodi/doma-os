@@ -308,6 +308,8 @@ pub enum Input {
         at: Point,
         kind: String,
         data: Vec<u8>,
+        /// It stays where it comes from as well.
+        copy: bool,
     },
 }
 

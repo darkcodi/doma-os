@@ -24,6 +24,15 @@ use crate::{
     view::{View, parse},
 };
 
+/// What is on the clipboard, as far as it is known without asking for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Holds {
+    /// Files or folders are among it.
+    pub files: bool,
+    /// This app copied it.
+    pub own: bool,
+}
+
 /// An app: its state, and four questions about it.
 ///
 /// Everything happens on one thread. Nothing here may wait for a disk, the network or a service: that goes through
@@ -56,6 +65,11 @@ pub trait App: Sized + 'static {
     /// Deskbar and Search.
     fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Self::Msg>) {
         let _ = (line, cx);
+    }
+
+    /// The clipboard holds something else now. It comes while the app has the keyboard, and when it gets it back.
+    fn clipboard(&mut self, holds: Holds, cx: &mut Cx<Self::Msg>) {
+        let _ = (holds, cx);
     }
 
     /// The menu of a control made with [`View::with_menu`]. Asked when it opens, and again when the state changes
@@ -697,7 +711,10 @@ pub(crate) enum Wish<M> {
         time: Duration,
         message: M,
     },
-    Copy(String),
+    Copy(Carried),
+    PasteFiles {
+        window: String,
+    },
     Paste {
         window: String,
         id: String,
@@ -797,7 +814,19 @@ impl<M: Send + 'static> Cx<'_, M> {
 
     /// Puts text on the clipboard.
     pub fn copy(&mut self, text: impl Into<String>) {
-        self.wishes.push(Wish::Copy(text.into()));
+        self.wishes.push(Wish::Copy(Carried::text(text.into())));
+    }
+
+    /// Puts files or something else on the clipboard, such as [`Carried::taken`].
+    pub fn copy_as(&mut self, carried: Carried) {
+        self.wishes.push(Wish::Copy(carried));
+    }
+
+    /// Asks for the files on the clipboard. They come as [`What::PasteFiles`](crate::What::PasteFiles) from this window.
+    pub fn paste_files(&mut self, window: impl Into<String>) {
+        self.wishes.push(Wish::PasteFiles {
+            window: window.into(),
+        });
     }
 
     /// Asks for the text on the clipboard. It comes as [`What::Paste`](crate::What::Paste) from this control.

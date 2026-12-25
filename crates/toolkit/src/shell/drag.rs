@@ -170,10 +170,12 @@ impl Shell {
         self.dragging.over = None;
         self.by_person = true;
         let Some(offer) = self.offer() else { return };
-        let Some(landing) = self.host.drag_dropped() else {
+        let Some(mut landing) = self.host.drag_dropped() else {
             offer.destroy();
             return;
         };
+        // Another program that offers a copy still needs its file.
+        landing.copy = offer.selected_action == DndAction::Copy;
         if let Some(data) = landing.data.clone() {
             self.host.land(&landing, &data);
             offer.finish();

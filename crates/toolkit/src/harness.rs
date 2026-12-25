@@ -15,7 +15,8 @@ use doma_screens::protocol::Node;
 use serde_json::Value;
 
 use crate::{
-    app::{App, AppInfo, Cx, Keyboard, Kind, MenuItem, Start, WindowSpec},
+    app::{App, AppInfo, Cx, Holds, Keyboard, Kind, MenuItem, Start, WindowSpec},
+    collections::Carried,
     control::{Cursor, Input, Refusal, TextArea},
     event::{Key, KeyPress, Mods, MouseButton, Shortcut},
     geometry::{Rect, Region, Size},
@@ -36,6 +37,8 @@ pub struct Harness<A: App> {
     canvases: Vec<(WinId, Size, Vec<u8>)>,
     bell: Arc<Bell>,
     clipboard: String,
+    /// Files on it, in all their forms.
+    files: Option<Carried>,
     /// What the app told the compositor.
     pub told_desktop: Vec<ToCompositor>,
     /// Milliseconds for double-clicks.
@@ -136,6 +139,7 @@ impl<A: App> Harness<A> {
             canvases: Vec::new(),
             bell,
             clipboard: String::new(),
+            files: None,
             told_desktop: Vec::new(),
             clicks: 0,
             cursor: Cursor::Default,
@@ -219,7 +223,18 @@ impl<A: App> Harness<A> {
                     }
                 }
             }
-            Request::Copy(text) => self.clipboard = text,
+            Request::Copy(carried) => {
+                let text = carried.data("STRING").unwrap_or_default();
+                self.clipboard = String::from_utf8_lossy(&text).into_owned();
+                let files = carried.data(crate::collections::FILES).is_some();
+                self.files = files.then_some(carried);
+                self.host.clipboard(Holds { files, own: true });
+            }
+            Request::PasteFiles => {
+                let kind = crate::collections::TAKES[0];
+                let data = self.files.as_ref().and_then(|carried| carried.data(kind));
+                self.host.pasted_files(kind, &data.unwrap_or_default());
+            }
             Request::Paste => {
                 let text = self.clipboard.clone();
                 self.host.pasted(&text);
@@ -777,6 +792,21 @@ impl<A: App> Harness<A> {
     /// The text on the clipboard of this test. The one of the computer isn't touched.
     pub fn clipboard(&mut self) -> &mut String {
         &mut self.clipboard
+    }
+
+    /// Another program copies or cuts these files.
+    pub fn others_take(&mut self, files: &[std::path::PathBuf], cut: bool) {
+        self.files = Some(Carried::taken(files, cut));
+        self.host.clipboard(Holds {
+            files: true,
+            own: false,
+        });
+        self.settle();
+    }
+
+    /// What the app put on the clipboard for programs that take files.
+    pub fn taken(&self) -> Option<&Carried> {
+        self.files.as_ref()
     }
 
     pub fn cursor(&self) -> Cursor {
