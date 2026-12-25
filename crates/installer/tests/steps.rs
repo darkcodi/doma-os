@@ -193,6 +193,11 @@ fn somebody_elses_desktop_offline() {
     let hash = persistent.join("doma/accounts/ana.hash");
     assert!(read(&hash).starts_with("$y$") && mode(&hash) == 0o600);
     assert_eq!(it.computer.read("accounts-at-install"), "ana.hash\n");
+    // The entry in the boot menu is named after this number, and has to be known to the updates that come later.
+    assert_eq!(
+        it.computer.read("machine-id-at-install"),
+        read(persistent.join("system/etc/machine-id"))
+    );
     assert_eq!(
         read(persistent.join("system/etc/machine-id")).trim().len(),
         32
@@ -324,6 +329,8 @@ fn only_one_file_can_write_to_a_device() {
         "\"mount\"",
         "\"umount\"",
         "\"btrfs\"",
+        "dmsetup",
+        "mdadm",
         "exact_path()",
         "Claim::new",
     ];
@@ -458,6 +465,76 @@ fn another_disk_than_the_one_that_was_confirmed_stays_as_it_is() {
     assert_eq!(error.kind, Kind::Busy);
     assert!(error.fix.contains("eject the drive"), "{error}");
     assert!(it.untouched());
+}
+
+/// The live system opens the storage pool of an old Linux by itself, and nothing on the screen could close it.
+#[test]
+fn what_an_old_system_has_open_on_the_disk_is_closed_first() {
+    let it = Try::offline();
+    let part = "E:ID_FS_TYPE=LVM2_member\n";
+    it.computer.partition("sda", 1, 1 << 20, 400 << 30, part);
+    it.computer.partition("sda", 2, 401 << 30, 400 << 30, part);
+    it.computer.open(3, "fedora-pool", &["sda1", "sda2"]);
+    it.computer.open(4, "fedora-root", &["dm-3"]);
+    it.computer.open(5, "-home", &["sda2"]);
+    let confirmed = it.up_to_confirm(new("thinkpad"));
+    let is_closing = |call: &String| call.starts_with("dmsetup");
+    assert!(!it.computer.calls().iter().any(is_closing));
+    it.installer.install(confirmed, &quiet()).unwrap();
+    let calls = it.computer.calls();
+    let closed: Vec<&String> = calls.iter().filter(|call| is_closing(call)).collect();
+    assert_eq!(
+        closed,
+        [
+            "dmsetup remove --retry -- fedora-root",
+            "dmsetup remove --retry -- fedora-pool",
+            "dmsetup remove --retry -- -home"
+        ]
+    );
+
+    // One that is in use stays open, and the disk stays as it is.
+    let it = Try::offline();
+    it.computer.partition("sda", 1, 1 << 20, 400 << 30, part);
+    it.computer.open(3, "fedora-root", &["sda1"]);
+    let confirmed = it.up_to_confirm(new("thinkpad"));
+    it.computer.mount("dm-3", Path::new("/old"), "ext4");
+    let error = it.installer.install(confirmed, &quiet()).unwrap_err();
+    assert_eq!(error.kind, Kind::Busy);
+    assert!(it.untouched() && !it.computer.calls().iter().any(is_closing));
+}
+
+/// Files for the home folder can be as large as the drive, and until step 5 there is only memory to put them in.
+#[test]
+fn files_of_the_desktop_wait_for_the_new_disk() {
+    let from = tempfile::tempdir().unwrap();
+    image::shared(from.path());
+    let film = vec![b'f'; 2 << 20];
+    image::put(from.path(), "home/Documents/brushes.txt", &film);
+    // Included files can also be what the desktop looks like.
+    for wallpaper in ["assets/harbor.jpg", "home/Pictures/harbor.jpg"] {
+        image::put(from.path(), wallpaper, "a picture");
+        let toml = image::SHARED.replace("assets/harbor.jpg", wallpaper);
+        image::put(from.path(), "doma.toml", toml);
+        let it = Try::empty();
+        image::make(&it.computer, from.path(), None, |_| {});
+        let all = |it: &Try| -> u64 {
+            let files = walkdir::WalkDir::new(&it.computer.places.work).into_iter();
+            files
+                .map(|file| file.unwrap().metadata().unwrap())
+                .filter(|about| about.is_file())
+                .map(|about| about.len())
+                .sum()
+        };
+        it.installer.read_drive(&quiet()).unwrap();
+        let confirmed = it.up_to_confirm(new("thinkpad"));
+        assert_eq!(all(&it) < 1 << 20, wallpaper.starts_with("assets"));
+        it.installer.install(confirmed, &quiet()).unwrap();
+        let home = it.computer.new_disk("persistent/home/ana");
+        for place in ["Documents", ".config/doma/home/Documents"] {
+            assert!(fs::read(home.join(place).join("brushes.txt")).unwrap() == film);
+        }
+        assert!(home.join(".config/doma").join(wallpaper).is_file());
+    }
 }
 
 #[test]

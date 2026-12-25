@@ -6,7 +6,7 @@ use crate::disks::{self, Disk};
 use crate::download;
 use crate::drive;
 use crate::error::{Error, Kind, Result, at};
-use crate::extra::{self, Locked, Opened};
+use crate::extra::{self, Locked, Opened, Part};
 use crate::folder::{copy_all, give_to};
 use crate::hardware::{self, Computer};
 use crate::home::{Home, root_file};
@@ -18,9 +18,9 @@ use crate::programs::Call;
 use crate::secret::Secret;
 use crate::system::{self, Supply};
 use doma_history::{Pushed, Repository};
+use doma_profile::Profile;
 use doma_secrets::{RecoveryKey, Secrets};
-use std::fs::File;
-use std::io::BufReader;
+use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -132,8 +132,8 @@ pub struct Installed {
     pub notes: Vec<String>,
 }
 
-/// Room for what a repository needs and the drive doesn't have.
-const ROOM_FOR_NETWORK: u64 = 8_000_000_000;
+/// Room for a small desktop from a repository.
+const LEAST_FOR_NETWORK: u64 = 8_000_000_000;
 
 /// One installation, from the first check to the restart.
 ///
@@ -230,10 +230,16 @@ impl Installer {
         let folder = self.places.work.join("shared");
         if !folder.exists() {
             job.say("Reading the drive");
-            let path = drive::bundle(&self.places);
-            let file = File::open(&path).map_err(at(&path))?;
-            let mut go_on = |_| !job.is_stopped();
-            doma_snapshot::bundle::unpack(BufReader::new(file), &folder, &mut go_on)?;
+            let new = self.places.work.join("shared.new");
+            for part in [Part::Setup, Part::Everything] {
+                let _ = std::fs::remove_dir_all(&new);
+                extra::unpack_shared(&drive::bundle(&self.places), part, &new, job)?;
+                // The wallpaper can be one of the files for the home folder.
+                if Profile::load(&new, None).is_ok() {
+                    break;
+                }
+            }
+            std::fs::rename(&new, &folder).map_err(at(&folder))?;
         }
         Ok((folder, false))
     }
@@ -371,7 +377,9 @@ impl Installer {
         let (base, _) = self.base(&wanted.desktop, job)?;
         let mut hardware = self.computer(job)?.hardware;
         hardware.disks = vec![a_disk(places)?];
-        let trial = desktop::prepare(places, &base, &wanted.which, None, &hardware, job)?;
+        let old = self.old_computer();
+        let which = &wanted.which;
+        let trial = desktop::prepare(places, &base, which, None, &hardware, old.as_deref(), job)?;
         system::build(places, &trial.snapshot, &trial.machine, None, &supply, job)?;
         lock(&self.state).verified = Some(Verified {
             wanted: wanted.clone(),
@@ -385,36 +393,41 @@ impl Installer {
         known.map_or_else(|| self.check_hardware(job), Ok)
     }
 
+    /// The computer that the files come from, if they were opened.
+    fn old_computer(&self) -> Option<String> {
+        let state = lock(&self.state);
+        state.opened.as_ref()?.0.computer.clone()
+    }
+
     fn supply(&self, desktop: &Desktop, manifest: &drive::Manifest, job: &Job) -> Result<Supply> {
         let places = &self.places;
-        if !manifest.missing.is_empty() {
-            // The downloads, and the system that is put together from them.
-            let needed = manifest
-                .missing_bytes()
-                .saturating_add(manifest.system_bytes / 10 * 11);
-            let room = danger::make_room(places, needed, job)?;
-            download::fetch(
-                &manifest.caches,
-                &manifest.missing,
-                &room.join("cache"),
-                job,
-            )?;
-            if *desktop == Desktop::Drive {
-                return Ok(Supply::Downloaded(room));
+        // The system is put together from its parts, and both are there at the end.
+        let system = manifest.system_bytes / 10 * 11;
+        match desktop {
+            Desktop::Drive if manifest.missing.is_empty() => Ok(Supply::Drive),
+            Desktop::Drive => {
+                let needed = manifest.missing_bytes().saturating_add(system);
+                let room = danger::make_room(places, needed, job)?;
+                let cache = room.join("cache");
+                download::fetch(&manifest.caches, &manifest.missing, &cache, job)?;
+                Ok(Supply::Downloaded(room))
+            }
+            // What the drive's own desktop misses isn't needed for this one. Nobody knows how large it is before Nix has
+            // looked at it, and the one on the drive is the best guess.
+            Desktop::Repository { .. } => {
+                let needed = LEAST_FOR_NETWORK.max(system);
+                match danger::make_room(places, needed, job) {
+                    Ok(room) => Ok(Supply::Network(Some(room))),
+                    // Then it has to fit into memory.
+                    Err(error)
+                        if !error.is_cancelled() && hardware::free_memory(places) > needed =>
+                    {
+                        Ok(Supply::Network(None))
+                    }
+                    Err(error) => Err(error),
+                }
             }
         }
-        Ok(match desktop {
-            Desktop::Drive => Supply::Drive,
-            Desktop::Repository { .. } => {
-                Supply::Network(match danger::make_room(places, ROOM_FOR_NETWORK, job) {
-                    Ok(room) => Some(room),
-                    Err(error) if error.is_cancelled() => return Err(error),
-                    // Then it has to fit into memory.
-                    Err(_) if hardware::free_memory(places) > ROOM_FOR_NETWORK => None,
-                    Err(error) => return Err(error),
-                })
-            }
-        })
     }
 
     /// Tries the passphrase of the files that came along, and reads all of them. If the owner's repository is among them,
@@ -425,12 +438,12 @@ impl Installer {
             .opened
             .take()
             .is_some_and(|(opened, _)| opened.has_profile);
-        let opened = extra::open(
-            &drive::bundle(&self.places),
-            passphrase,
-            &self.own_profile(),
-            job,
-        )?;
+        let (bundle, own) = (drive::bundle(&self.places), self.own_profile());
+        let mut opened = extra::open(&bundle, passphrase, &own, Part::Setup, job)?;
+        if opened.has_profile && Profile::load(&own, None).is_err() {
+            // The wallpaper can be one of the files for the home folder.
+            opened = extra::open(&bundle, passphrase, &own, Part::Everything, job)?;
+        }
         let mut state = lock(&self.state);
         if (opened.has_profile || had_profile)
             && state
@@ -475,10 +488,14 @@ impl Installer {
     pub fn plan(&self, disk: &Disk, encrypted: bool, _job: &Job) -> Result<Plan> {
         let disk = disks::again(&self.places, &disk.identity)?;
         let system = drive::Manifest::read(&self.places)?.system_bytes;
-        let files = lock(&self.state)
-            .opened
-            .as_ref()
-            .map_or(0, |(opened, _)| opened.bytes);
+        // Other people's desktops have their files in the profile. The owner's own ones are among those that came along.
+        let opened = lock(&self.state).opened.clone().map(|(opened, _)| opened);
+        let files = opened.as_ref().map_or(0, |opened| opened.bytes);
+        let shared = match opened.is_some_and(|opened| opened.has_profile) {
+            true => 0,
+            false => extra::shared_bytes(&drive::bundle(&self.places))?,
+        };
+        let files = files.saturating_add(shared);
         let ids = Ids::draw()?;
         let plan = Plan::new(&disk, encrypted, system.saturating_add(files), ids.clone())?;
         lock(&self.state).ids = Some(ids);
@@ -583,12 +600,14 @@ impl Installer {
         };
         let mut hardware = self.computer(job)?.hardware;
         hardware.disks = vec![plan.hardware()];
+        let old = self.old_computer().filter(|_| order.files == Files::Take);
         let prepared = desktop::prepare(
             places,
             &base,
             &order.wanted.which,
             Some(&person),
             &hardware,
+            old.as_deref(),
             job,
         )?;
         let mut installed = Installed::default();
@@ -613,17 +632,21 @@ impl Installer {
 
         self.arrive(Step::SetUp, job);
         let mut home = Home::new(places, &prepared.login, &prepared.snapshot.setup)?;
-        self.set_up(order, &prepared, &home, &mut installed, job)?;
+        self.set_up(order, &prepared, &home, job)?;
 
         self.arrive(Step::Install, job);
         system::install(places, &system, &supply, job)?;
-        self.bring_files(order, &prepared, own, &mut home, job)?;
-        home.write_list(places, &prepared.login, &prepared.snapshot.setup)?;
-        give_to(home.kept(), places.owner)?;
-        installed.temporary = std::mem::take(&mut home.temporary);
+        self.bring_files(order, &prepared, own, &mut home, &mut installed, job)?;
+        installed.temporary = home.finish(places, &prepared.login, &prepared.snapshot.setup)?;
         installed.skipped = std::mem::take(&mut home.skipped);
-        drop(home);
         job.check()?;
+
+        // The other computers hear of this one only when it is as good as done. An attempt that fails throws its key away,
+        // and nobody could tell which of the two in the repository to let in.
+        self.push(order, &home, &mut installed, job);
+        let job = &job.to_the_end();
+        give_to(home.kept(), places.owner)?;
+        drop(home);
         job.say("Finishing");
         danger::fresh_root(places, plan, job, |root| {
             let top = root.parent().unwrap_or(root);
@@ -676,23 +699,14 @@ impl Installer {
         self.places.work.join("state")
     }
 
-    /// Step 6: the account, new keys, and the profile with the hardware settings of this computer.
-    fn set_up(
-        &self,
-        order: &Order,
-        prepared: &Prepared,
-        home: &Home,
-        installed: &mut Installed,
-        job: &Job,
-    ) -> Result<()> {
+    /// Step 6: the account and new keys.
+    fn set_up(&self, order: &Order, prepared: &Prepared, home: &Home, job: &Job) -> Result<()> {
         let places = &self.places;
         job.say("Making the account and new keys");
         identity::write_password(places, &prepared.login, &order.account.password)?;
         let computer = order.wanted.which.name();
         identity::write_machine(places, computer, job)?;
 
-        let profile = home.kept().join(extra::PROFILE);
-        copy_all(&prepared.folder, &profile, |_| !job.is_stopped())?;
         let state = home.kept().join(extra::STATE);
         copy_all(&self.new_state(), &state, |_| true)?;
         std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700))
@@ -701,79 +715,129 @@ impl Installer {
             &state.join("local.toml"),
             format!("computer = \"{computer}\"\n").as_bytes(),
             0o644,
-        )?;
-
-        self.commit(order, prepared, &profile, installed, job)
+        )
     }
 
-    /// Makes a version of what the installation has changed, and of nothing else.
+    /// Puts the whole profile onto the new disk, with the hardware settings of this computer. If it was in a repository, it
+    /// still is.
+    fn bring_profile(
+        &self,
+        order: &Order,
+        prepared: &Prepared,
+        own: bool,
+        home: &Home,
+        installed: &mut Installed,
+        job: &Job,
+    ) -> Result<()> {
+        let (places, profile) = (&self.places, home.profile());
+        if profile.exists() {
+            // It was among the files.
+        } else if let Desktop::Repository { .. } = &order.wanted.desktop {
+            copy_all(&self.repository_folder(), &profile, |_| !job.is_stopped())?;
+        } else if own {
+            // It came along, and the other files stay on the drive.
+            let passphrase = lock(&self.state)
+                .opened
+                .clone()
+                .and_then(|(_, secret)| secret);
+            let bundle = drive::bundle(places);
+            extra::open(
+                &bundle,
+                passphrase.as_ref(),
+                &profile,
+                Part::Everything,
+                job,
+            )?;
+        } else {
+            job.say("Copying your files");
+            extra::unpack_shared(&drive::bundle(places), Part::Everything, &profile, job)?;
+        }
+        // Before anything in it changes.
+        let before = desktop::uncommitted(places, &profile);
+        desktop::lay_over(&prepared.folder, &profile)?;
+        if let Err(error) = before.and_then(|before| self.commit(order, prepared, home, before)) {
+            // It is all there, only not committed. The tray offers that.
+            installed.notes.push(error.message);
+        }
+        Ok(())
+    }
+
+    /// The profile on the new disk, as this computer sees it.
+    fn repository(&self, order: &Order, author: &str, home: &Home) -> Result<Repository> {
+        let options = desktop::options(&self.places, Some(order.wanted.which.name()), author);
+        Ok(Repository::open(&home.profile(), options)?)
+    }
+
+    /// Makes a version of what the installation has changed, and of nothing else. `before` is what the owner hadn't committed
+    /// on the old computer.
     fn commit(
         &self,
         order: &Order,
         prepared: &Prepared,
-        profile: &Path,
-        installed: &mut Installed,
-        job: &Job,
+        home: &Home,
+        before: Option<BTreeSet<String>>,
     ) -> Result<()> {
         let computer = order.wanted.which.name();
         let account = prepared.snapshot.setup.account.as_ref();
         let author = account
             .and_then(|account| account.full_name.as_deref())
             .unwrap_or("Doma");
-        let made = || -> Result<Option<String>> {
-            let repository = Repository::open(
-                profile,
-                desktop::options(&self.places, Some(computer), author),
-            )?;
-            let (message, changes) = match &prepared.uncommitted {
-                None => ("Install Doma".to_owned(), Vec::new()),
-                Some(before) => {
-                    let now = repository
-                        .uncommitted()?
-                        .into_iter()
-                        .map(|change| change.id);
-                    let new: Vec<String> = now.filter(|id| !before.contains(id)).collect();
-                    if new.is_empty() {
-                        return Ok(None);
-                    }
-                    let message = match order.wanted.which {
-                        Which::New { .. } => format!("Add {computer}"),
-                        Which::Known { .. } => format!("Install Doma on {computer} again"),
-                    };
-                    (message, new)
+        let repository = self.repository(order, author, home)?;
+        let (message, changes) = match before {
+            None => ("Install Doma".to_owned(), Vec::new()),
+            Some(before) => {
+                let now = repository.uncommitted()?.into_iter();
+                let new: Vec<String> = now
+                    .map(|change| change.id)
+                    .filter(|id| !before.contains(id))
+                    .collect();
+                if new.is_empty() {
+                    return Ok(());
                 }
-            };
-            repository.commit(&message, &changes)?;
-            let Desktop::Repository { address, .. } = &order.wanted.desktop else {
-                return Ok(None);
-            };
-            if !order.push {
-                return Ok(None);
+                let message = match order.wanted.which {
+                    Which::New { .. } => format!("Add {computer}"),
+                    Which::Known { .. } => format!("Install Doma on {computer} again"),
+                };
+                (message, new)
             }
-            job.say("Telling your other computers");
-            Ok(match repository.push(address.trim(), &job.git)? {
-                Pushed::Done { .. } => None,
-                Pushed::NeedsChanges => {
-                    Some("Your repository has newer versions. Get the changes after the restart, then push.".into())
-                }
-            })
         };
-        match made() {
-            Ok(note) => installed.notes.extend(note),
-            Err(error) if error.is_cancelled() => return Err(error),
-            // It is all there, only not committed or not pushed. The tray offers both.
-            Err(error) => installed.notes.push(error.message),
-        }
+        repository.commit(&message, &changes)?;
         Ok(())
     }
 
-    /// The end of step 7: files that came along, files of the profile, and the key for the Git host.
+    /// Tells the other computers. This one works without that, so nothing that happens here stops the installation.
+    fn push(&self, order: &Order, home: &Home, installed: &mut Installed, job: &Job) {
+        let Desktop::Repository { address, .. } = &order.wanted.desktop else {
+            return;
+        };
+        if !order.push {
+            return;
+        }
+        job.say("Telling your other computers");
+        let pushed = self
+            .repository(order, "Doma", home)
+            .and_then(|repository| Ok(repository.push(address.trim(), &job.git)?));
+        installed.notes.extend(match pushed {
+            Ok(Pushed::Done { .. }) => None,
+            Ok(Pushed::NeedsChanges) => Some(
+                "Your repository has newer versions. Get the changes after the restart, then push."
+                    .into(),
+            ),
+            Err(error) if error.is_cancelled() => {
+                Some("Your other computers don't know this one yet. Push after the restart.".into())
+            }
+            Err(error) => Some(error.message),
+        });
+    }
+
+    /// The end of step 7: files that came along, the profile with its files, and the key for the Git host.
     fn bring_files(
         &self,
         order: &Order,
         prepared: &Prepared,
         own: bool,
         home: &mut Home,
+        installed: &mut Installed,
         job: &Job,
     ) -> Result<()> {
         let places = &self.places;
@@ -793,14 +857,13 @@ impl Installer {
             let is_used = opened.has_profile && order.wanted.desktop == Desktop::Drive;
             home.take_files(places, is_used)?;
         }
+        self.bring_profile(order, prepared, own, home, installed, job)?;
         job.check()?;
         let setup = &prepared.snapshot.setup;
-        home.take_included(&prepared.folder, order.wanted.which.name(), setup)?;
+        home.take_included(&home.profile(), order.wanted.which.name(), setup)?;
         if own && order.recovery_key.is_some() {
-            let secrets = Secrets::open(
-                &home.kept().join(extra::PROFILE),
-                &home.kept().join(extra::STATE).join("key"),
-            )?;
+            let secrets =
+                Secrets::open(&home.profile(), &home.kept().join(extra::STATE).join("key"))?;
             home.take_secrets(&secrets)?;
         }
 

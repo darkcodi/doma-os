@@ -3,6 +3,7 @@
 //! The installer is root, and puts files from two places into one home folder: the ones that the owner added, and the ones
 //! in a profile, which somebody else may have written. A link from one of them must not lead a file of the other out of it.
 
+use crate::drive::hash;
 use crate::error::{Error, Result, at};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags, Timespec, Timestamps};
 use rustix::io::Errno;
@@ -10,6 +11,7 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Read;
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) struct Folder {
@@ -102,6 +104,29 @@ impl Folder {
         Ok(true)
     }
 
+    /// Whether the file or link with this name has the same content as `other`. Follows neither.
+    pub fn has_same(&self, name: &OsStr, other: &Path) -> Result<bool> {
+        let theirs = std::fs::symlink_metadata(other).map_err(at(other))?;
+        if theirs.is_symlink() {
+            let target = std::fs::read_link(other).map_err(at(other))?;
+            let mine = rustix::fs::readlinkat(&self.fd, name, Vec::new());
+            return Ok(mine.is_ok_and(|mine| mine.to_bytes() == target.as_os_str().as_bytes()));
+        }
+        // A pipe would wait for somebody to write into it.
+        let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+        let Ok(mine) = rustix::fs::openat(&self.fd, name, flags, Mode::empty()) else {
+            return Ok(false);
+        };
+        let (mine, path) = (File::from(mine), self.path.join(name));
+        let about = mine.metadata().map_err(at(&path))?;
+        if !about.is_file() || about.len() != theirs.len() {
+            return Ok(false);
+        }
+        let mine = hash(mine, |_| true).map_err(at(&path))?;
+        let theirs = hash(File::open(other).map_err(at(other))?, |_| true).map_err(at(other))?;
+        Ok(mine == theirs)
+    }
+
     /// Makes a link. `false` if something has that name already.
     pub fn link(&self, name: &OsStr, target: &OsStr) -> Result<bool> {
         match rustix::fs::symlinkat(target, &self.fd, name) {
@@ -140,7 +165,6 @@ impl Folder {
 
     /// The names in here, and which of them are folders. Sorted.
     pub fn entries(&self) -> Result<Vec<(std::ffi::OsString, bool)>> {
-        use std::os::unix::ffi::OsStrExt;
         let mut entries = Vec::new();
         for entry in rustix::fs::Dir::read_from(&self.fd).map_err(at(&self.path))? {
             let entry = entry.map_err(at(&self.path))?;
@@ -162,7 +186,17 @@ impl Folder {
 
 /// Copies files, links and folders with their permissions and times. Follows no link. The copy shares its data with the
 /// original where the file system can do that.
-pub(crate) fn copy_all(from: &Path, to: &Path, mut go_on: impl FnMut(u64) -> bool) -> Result<()> {
+pub(crate) fn copy_all(from: &Path, to: &Path, go_on: impl FnMut(u64) -> bool) -> Result<()> {
+    copy_some(from, to, |_| true, go_on)
+}
+
+/// Like [`copy_all`], but leaves out what `wanted` says no to, and everything in it. It gets the path below `from`.
+pub(crate) fn copy_some(
+    from: &Path,
+    to: &Path,
+    wanted: impl Fn(&Path) -> bool,
+    mut go_on: impl FnMut(u64) -> bool,
+) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     let target = Folder::own(to)?;
     let mut folders = Vec::new();
@@ -170,6 +204,8 @@ pub(crate) fn copy_all(from: &Path, to: &Path, mut go_on: impl FnMut(u64) -> boo
         .min_depth(1)
         .follow_links(false)
         .sort_by_file_name()
+        .into_iter()
+        .filter_entry(|entry| entry.path().strip_prefix(from).is_ok_and(&wanted))
     {
         let entry = entry.map_err(|error| Error::other(error.to_string()))?;
         let path = entry.path();
@@ -217,6 +253,30 @@ pub(crate) fn copy_all(from: &Path, to: &Path, mut go_on: impl FnMut(u64) -> boo
     for (inside, original) in folders.iter().rev() {
         if let Some(folder) = target.below(inside, 0o755)? {
             folder.look_like(&Folder::own(original)?)?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes what `wanted` says yes to, and folders that are empty then. Follows no link.
+pub(crate) fn remove_some(folder: &Path, wanted: impl Fn(&Path) -> bool) -> Result<()> {
+    let found: Vec<(PathBuf, bool)> = walkdir::WalkDir::new(folder)
+        .min_depth(1)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|entry| entry.path().strip_prefix(folder).is_ok_and(&wanted))
+        .map(|entry| entry.map(|entry| (entry.path().to_owned(), entry.file_type().is_dir())))
+        .collect::<std::result::Result<_, _>>()
+        .map_err(|error| Error::other(error.to_string()))?;
+    // What is in a folder comes after the folder.
+    for (path, is_folder) in found.iter().rev() {
+        match is_folder {
+            false => std::fs::remove_file(path).map_err(at(path))?,
+            // One with something else in it stays.
+            true => match rustix::fs::rmdir(path) {
+                Ok(()) | Err(Errno::NOTEMPTY | Errno::EXIST) => {}
+                Err(error) => return Err(at(path)(error)),
+            },
         }
     }
     Ok(())

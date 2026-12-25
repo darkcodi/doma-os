@@ -309,7 +309,8 @@ fn everything_comes_along() {
     );
     assert_eq!(read(new.kept(".local/share/mail/session")), "signed in");
     // What isn't kept is there until the first restart, and the owner is told.
-    assert_eq!(installed.temporary, ["~/.aws", "~/.cache", "~/newest"]);
+    assert_eq!(installed.temporary, ["~/.cache", "~/newest"]);
+    assert_eq!(installed.skipped, Vec::<String>::new());
     assert_eq!(read(new.cleared(".cache/junk")), "added all the same");
     assert_eq!(
         fs::read_link(new.cleared("newest")).unwrap(),
@@ -392,7 +393,7 @@ fn everything_comes_along() {
     .unwrap();
     assert_eq!(
         list["carried"],
-        serde_json::json!(["~/notes.txt", "~/.aws/credentials"])
+        serde_json::json!(["~/.aws/credentials", "~/notes.txt"])
     );
 }
 
@@ -740,4 +741,337 @@ fn a_wrong_recovery_key_is_noticed_while_the_disk_is_whole() {
     let error = new.installer.install(confirmed, &Job::quiet()).unwrap_err();
     assert_eq!(error.kind, Kind::WrongSecret);
     assert!(new.untouched());
+}
+
+/// An included file is in the home folder and in the repository, so it comes along twice.
+#[test]
+fn included_files_that_came_along_twice() {
+    let old = Old::new();
+    let (home, profile) = (old.home(), old.profile());
+    let toml = OWN.replace(
+        "[files]",
+        "[files]\n\"~/Documents/film\" = { include = true }\n\"~/Videos\" = { include = true }",
+    );
+    image::put(&profile, "doma.toml", toml);
+    for path in ["Documents/film/1.txt", "Videos/1.txt", "notes.txt"] {
+        image::put(&home, path, "the same");
+        image::put(&profile.join("home"), path, "the same");
+    }
+    symlink("1.txt", home.join("Documents/film/first")).unwrap();
+    symlink("1.txt", profile.join("home/Documents/film/first")).unwrap();
+    // One was changed on this computer, and one is another file there.
+    image::put(&home, "Documents/film/2.txt", "changed a minute ago");
+    image::put(&profile.join("home"), "Documents/film/2.txt", "yesterday");
+    image::put(&profile, "hosts/thinkpad/home/notes.txt", "the same");
+    image::put(&home, "Videos/not-in-the-repository-yet.txt", "new");
+    image::put(&home, "junk/x", "not kept");
+
+    let shared = old.folder.path().join("shared");
+    image::shared(&shared);
+    let new = New::start(&shared, Some((&home, None)));
+    new.installer.open_files(None, &Job::quiet()).unwrap();
+    let wanted = Wanted {
+        desktop: Desktop::Drive,
+        which: known("thinkpad"),
+    };
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    let installed = new.install(new.order(&wanted, None));
+    // Nothing stayed on the drive, and the first restart clears only the junk away.
+    assert_eq!(installed.skipped, Vec::<String>::new());
+    assert_eq!(installed.temporary, ["~/junk"]);
+    assert_eq!(
+        read(new.kept("Documents/film/2.txt")),
+        "changed a minute ago"
+    );
+    let list = read(new.computer.new_disk("persistent/doma/folders/ana.json"));
+    let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+    assert_eq!(
+        list["carried"],
+        serde_json::json!([
+            // Nobody has opened the one in the repository yet, and this is the same file.
+            "~/.aws/credentials",
+            "~/Videos/1.txt",
+            "~/Videos/not-in-the-repository-yet.txt",
+            "~/notes.txt"
+        ])
+    );
+}
+
+/// Only a file that is different and belongs to somebody else's desktop is worth a word.
+#[test]
+fn files_of_somebody_elses_desktop_never_replace_one() {
+    let from = tempfile::tempdir().unwrap();
+    let (home, shared) = (from.path().join("home"), from.path().join("shared"));
+    image::shared(&shared);
+    image::put(&home, "Documents/brushes.txt", "my own");
+    image::put(&home, "tips.txt", "save often");
+    let new = New::start(&shared, Some((&home, None)));
+    new.installer.open_files(None, &Job::quiet()).unwrap();
+    let wanted = Wanted {
+        desktop: Desktop::Drive,
+        which: Which::New {
+            name: "laptop".into(),
+            without: vec![],
+        },
+    };
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    let mut order = new.order(&wanted, None);
+    order.account.login = "ana".into();
+    let installed = new.install(order);
+    assert_eq!(installed.skipped, ["~/Documents/brushes.txt"]);
+    assert_eq!(installed.temporary, Vec::<String>::new());
+    assert_eq!(read(new.kept("Documents/brushes.txt")), "my own");
+}
+
+/// The profile decides what there is to install, also if the files are too many for the memory or stay on the drive.
+#[test]
+fn a_profile_with_large_files() {
+    let old = Old::new();
+    let film = vec![b'f'; 2 << 20];
+    image::put(&old.profile(), "home/Documents/film", &film);
+    image::put(&old.profile(), "hosts/thinkpad/home/Documents/own", &film);
+    let shared = old.folder.path().join("shared");
+    image::shared(&shared);
+    for files in [Files::Take, Files::LeaveOut] {
+        let new = New::start(&shared, Some((&old.home(), Some(FILES))));
+        let secret = Secret::new(FILES);
+        new.installer
+            .open_files(Some(&secret), &Job::quiet())
+            .unwrap();
+        let offer = new.installer.read_drive(&Job::quiet()).unwrap().offer;
+        assert!(offer.own && offer.computers[1].changed.is_some());
+        let wanted = Wanted {
+            desktop: Desktop::Drive,
+            which: known("thinkpad"),
+        };
+        new.installer.verify(&wanted, &Job::quiet()).unwrap();
+        let order = Order {
+            files: files.clone(),
+            ..new.order(&wanted, None)
+        };
+        let confirmed = new.installer.confirm(order).unwrap();
+        let places = [&new.computer.places.work];
+        for file in walkdir::WalkDir::new(places[0]) {
+            let about = file.unwrap().metadata().unwrap();
+            assert!(about.len() < 1 << 20);
+        }
+        new.installer.install(confirmed, &Job::quiet()).unwrap();
+        // Complete, with its files and its history.
+        assert!(fs::read(new.kept(".config/doma/home/Documents/film")).unwrap() == film);
+        let options = Options::default();
+        let repository = Repository::open(&new.kept(".config/doma"), options).unwrap();
+        assert_eq!(repository.versions(0).unwrap().len(), 2);
+        assert_eq!(
+            new.kept("Documents/taxes.txt").exists(),
+            files == Files::Take
+        );
+    }
+}
+
+fn from_repository(new: &New, address: &str, which: Which) -> Wanted {
+    let versions = new.installer.versions(address, &Job::quiet()).unwrap();
+    Wanted {
+        desktop: Desktop::Repository {
+            address: address.into(),
+            version: versions[0].id.clone(),
+        },
+        which,
+    }
+}
+
+fn laptop() -> Which {
+    Which::New {
+        name: "laptop".into(),
+        without: vec![],
+    }
+}
+
+/// Every attempt makes a new key. The other computers must not be asked to let one in that is gone.
+#[test]
+fn only_an_installation_that_worked_is_pushed() {
+    let old = Old::new();
+    let address = host(&old);
+    let new = New::with_any_drive();
+    let wanted = from_repository(&new, &address, laptop());
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    let order = || Order {
+        push: true,
+        ..new.order(&wanted, None)
+    };
+    new.computer.fail("nixos-install", "I/O error");
+    let confirmed = new.installer.confirm(order()).unwrap();
+    assert!(new.installer.install(confirmed, &Job::quiet()).is_err());
+    let there = || new.installer.versions(&address, &Job::quiet()).unwrap();
+    assert_eq!(there().len(), 2);
+
+    new.computer.repair("nixos-install");
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    let installed = new.install(order());
+    assert_eq!(installed.notes, Vec::<String>::new());
+    assert_eq!(there()[0].message, "Add laptop");
+
+    // Both screens show the same code.
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(old.profile())
+        .args(["pull", "--quiet", &address, "main"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let key = old.home().join(".local/state/doma/key");
+    let asking = Secrets::open(&old.profile(), &key)
+        .unwrap()
+        .asking()
+        .unwrap();
+    assert_eq!(asking.len(), 1);
+    assert_eq!(Some(&asking[0].code), installed.code.as_ref());
+}
+
+/// By then, everything is on the disk.
+#[test]
+fn stopping_while_the_others_are_told_only_leaves_that_out() {
+    let old = Old::new();
+    let address = host(&old);
+    let new = New::with_any_drive();
+    let wanted = from_repository(&new, &address, laptop());
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    let order = Order {
+        push: true,
+        ..new.order(&wanted, None)
+    };
+    let job = common::stop_when(
+        |report| matches!(report, Report::Progress(p) if p.text == "Telling your other computers"),
+    );
+    let confirmed = new.installer.confirm(order).unwrap();
+    let installed = new.installer.install(confirmed, &job).unwrap();
+    assert!(
+        installed.notes[0].contains("Push after the restart"),
+        "{:?}",
+        installed.notes
+    );
+    assert_eq!(
+        new.computer.calls().last().unwrap(),
+        "cryptsetup close doma"
+    );
+    let versions = new.installer.versions(&address, &Job::quiet()).unwrap();
+    assert_eq!(versions.len(), 2);
+}
+
+/// A folder that only the old computer keeps would otherwise be erased a week after the move.
+#[test]
+fn what_the_old_computer_kept_is_kept_on_the_new_one() {
+    let old = Old::new();
+    let keep = "[keep]\nfolders = [\n  \"~/Projects\",\n]\n";
+    image::put(&old.profile(), "hosts/thinkpad/doma.toml", keep);
+    image::put(&old.home(), "Projects/film/scene.blend", "years of work");
+    let local = "computer = \"thinkpad\"\n";
+    image::put(&old.home(), ".local/state/doma/local.toml", local);
+    let shared = old.folder.path().join("shared");
+    image::shared(&shared);
+    let wanted = Wanted {
+        desktop: Desktop::Drive,
+        which: laptop(),
+    };
+    for files in [Files::Take, Files::LeaveOut] {
+        let new = New::start(&shared, Some((&old.home(), None)));
+        new.installer.open_files(None, &Job::quiet()).unwrap();
+        new.installer.verify(&wanted, &Job::quiet()).unwrap();
+        let taken = files == Files::Take;
+        let installed = new.install(Order {
+            files,
+            ..new.order(&wanted, None)
+        });
+        assert!(!installed.temporary.contains(&"~/Projects".to_owned()));
+        assert_eq!(new.kept("Projects/film/scene.blend").exists(), taken);
+        // For this computer only.
+        let profile = doma_profile::Profile::load(&new.kept(".config/doma"), None).unwrap();
+        let keeps = |computer| {
+            let folders = profile.setup(Some(computer)).unwrap().keep.folders;
+            folders.contains(&"~/Projects".to_owned())
+        };
+        assert_eq!(
+            (keeps("laptop"), keeps("desktop"), keeps("thinkpad")),
+            (taken, false, true)
+        );
+        let list = read(new.computer.new_disk("persistent/doma/folders/ana.json"));
+        assert_eq!(list.contains("~/Projects"), taken);
+    }
+}
+
+#[test]
+fn a_new_computer_where_each_has_a_login_name_of_its_own() {
+    let old = Old::new();
+    let toml = OWN.replace("name = \"ana\"\n", "");
+    image::put(&old.profile(), "doma.toml", toml);
+    for (computer, login) in [("thinkpad", "ana"), ("desktop", "al")] {
+        let path = format!("hosts/{computer}/doma.toml");
+        image::put(
+            &old.profile(),
+            &path,
+            format!("[account]\nname = \"{login}\"\n"),
+        );
+    }
+    let shared = old.folder.path().join("shared");
+    image::shared(&shared);
+    let new = New::start(&shared, Some((&old.home(), None)));
+    new.installer.open_files(None, &Job::quiet()).unwrap();
+    let offer = new.installer.read_drive(&Job::quiet()).unwrap().offer;
+    assert_eq!(offer.login, None);
+    let wanted = Wanted {
+        desktop: Desktop::Drive,
+        which: laptop(),
+    };
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    let mut order = new.order(&wanted, None);
+    order.account.login = "ana-l".into();
+    new.install(order);
+    let folder = new.computer.new_disk("persistent/home/ana-l/.config/doma");
+    let profile = doma_profile::Profile::load(&folder, None).unwrap();
+    let account = |computer| profile.setup(Some(computer)).unwrap().account.unwrap();
+    let laptop = account("laptop");
+    assert_eq!(
+        (laptop.name.as_str(), account("desktop").name.as_str()),
+        ("ana-l", "al")
+    );
+    assert_eq!(laptop.full_name.as_deref(), Some("Ana Lindqvist"));
+}
+
+/// The whole system is put together on the drive, also the parts that the drive has already.
+#[test]
+fn room_for_a_system_from_the_repository() {
+    let old = Old::new();
+    let address = host(&old);
+    let shared = old.folder.path().join("shared");
+    image::shared(&shared);
+    let computer = Computer::new();
+    computer.disk("sda", "Samsung SSD 860", TB);
+    // 9 GB behind the image.
+    computer.started_from("sdb", 7 << 30, 16_499_999_744);
+    let start = |system_bytes| {
+        image::make(&computer, &shared, None, |manifest| {
+            manifest.system_bytes = system_bytes
+        });
+        let installer = Installer::new(computer.places.clone()).unwrap();
+        installer.check_hardware(&Job::quiet()).unwrap();
+        let versions = installer.versions(&address, &Job::quiet()).unwrap();
+        let desktop = Desktop::Repository {
+            address: address.clone(),
+            version: versions[0].id.clone(),
+        };
+        let which = known("thinkpad");
+        installer.verify(&Wanted { desktop, which }, &Job::quiet())
+    };
+    let error = start(20_000_000_000).unwrap_err();
+    assert_eq!(error.fix, "Write the image to a larger drive.");
+    assert!(
+        !computer
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("losetup"))
+    );
+    start(5_000_000_000).unwrap();
+    // It was only a guess, and the owner's desktop can be larger.
+    computer.fail("nix", "error: writing to file: No space left on device");
+    let error = start(5_000_000_000).unwrap_err();
+    assert_eq!(error.fix, "Write the image to a larger drive.");
 }

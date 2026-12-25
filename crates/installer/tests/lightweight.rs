@@ -247,6 +247,61 @@ fn what_is_missing_goes_to_the_free_space_of_the_drive() {
     assert_eq!(server.asked.lock().unwrap().len(), asked);
 }
 
+/// With the owner's repository, nobody needs what the desktop on the drive misses.
+#[test]
+fn the_owners_repository_needs_nothing_of_the_other_desktop() {
+    let from = tempfile::tempdir().unwrap();
+    let (profile, host) = (from.path().join("profile"), from.path().join("host.git"));
+    image::shared(&profile);
+    let git = std::process::Command::new("git")
+        .args(["init", "--quiet", "--bare", "--initial-branch=main"])
+        .arg(&host)
+        .status();
+    assert!(git.unwrap().success());
+    let repository = doma_history::Repository::open(&profile, Default::default()).unwrap();
+    repository.commit("Start", &[]).unwrap();
+    let address = host.to_str().unwrap();
+    repository
+        .push(address, &doma_history::Cancel::new())
+        .unwrap();
+
+    let server = Server::start(files(), Mood::Good);
+    let mut it = Try::new(&[&server]);
+    let versions = it.installer.versions(address, &Job::quiet()).unwrap();
+    let drives = std::mem::replace(
+        &mut it.wanted.desktop,
+        Desktop::Repository {
+            address: address.into(),
+            version: versions[0].id.clone(),
+        },
+    );
+    it.verify(&Job::quiet()).unwrap();
+    assert_eq!(*server.asked.lock().unwrap(), Vec::<String>::new());
+    let calls = it.computer.calls().join("\n");
+    assert!(
+        calls.contains("--option extra-substituters auto?trusted=1 "),
+        "{calls}"
+    );
+
+    // After a look at the other one, its parts are on the drive already.
+    let own = std::mem::replace(&mut it.wanted.desktop, drives);
+    it.verify(&Job::quiet()).unwrap();
+    it.complete();
+    it.wanted.desktop = own;
+    it.verify(&Job::quiet()).unwrap();
+    let calls = it.computer.calls();
+    let last = calls
+        .iter()
+        .rfind(|call| call.starts_with("nix build"))
+        .unwrap();
+    let cache = it.computer.path("work/room/cache");
+    let both = format!(
+        "extra-substituters auto?trusted=1 file://{}?trusted=1",
+        cache.display()
+    );
+    assert!(last.contains(&both), "{last}");
+}
+
 #[test]
 fn an_interrupted_download_goes_on_where_it_stopped() {
     let server = Server::start(files(), Mood::BreaksOff(400_000));

@@ -67,8 +67,14 @@ impl Supply {
                 ]);
             }
             Supply::Network(room) => {
-                if room.is_some() {
-                    arguments.extend(["--option".into(), "extra-substituters".into(), LIVE.into()]);
+                if let Some(room) = room {
+                    let mut from = LIVE.to_owned();
+                    // From when the owner looked at the desktop on the drive before. Only a complete one has this file.
+                    let cache = room.join("cache");
+                    if cache.join("nix-cache-info").is_file() {
+                        from = format!("{from} file://{}?trusted=1", cache.display());
+                    }
+                    arguments.extend(["--option".into(), "extra-substituters".into(), from]);
                 }
             }
         }
@@ -124,6 +130,10 @@ pub(crate) fn build(
             return error;
         }
         let (message, fix) = match supply {
+            _ if error.details.contains("No space left on device") => (
+                "There isn't enough room to put this desktop together.",
+                "Write the image to a larger drive.",
+            ),
             Supply::Network(_) => (
                 "This desktop couldn't be built.",
                 "Look at the details, or choose an earlier version.",

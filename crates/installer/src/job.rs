@@ -60,6 +60,15 @@ impl Job {
         Job::new(|_| {})
     }
 
+    /// Reports to the same place and can't be stopped any more, for the end of something that is as good as done.
+    pub(crate) fn to_the_end(&self) -> Job {
+        Job {
+            state: Arc::default(),
+            git: doma_history::Cancel::new(),
+            report: self.report.clone(),
+        }
+    }
+
     /// Asks the job to stop, and every program it has started.
     pub fn stop(&self) {
         let running = {

@@ -2,13 +2,15 @@
 
 use crate::drive;
 use crate::error::{Error, Result, at};
-use crate::folder::{Folder, copy_all};
+use crate::folder::{Folder, copy_some, remove_some};
 use crate::job::Job;
 use crate::places::Places;
 use crate::words;
 use doma_activation_helper::flake::Machine;
 use doma_history::{Options, Repository};
-use doma_profile::{Change, Computers, Hardware, Profile, app_title, check_computer_name};
+use doma_profile::{
+    Change, Computers, FolderState, Hardware, Profile, app_title, check_computer_name, folder_state,
+};
 use doma_snapshot::{Computer as Whose, Snapshot, Source};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -65,6 +67,17 @@ impl Which {
         match self {
             Which::New { name, .. } | Which::Known { name } => name,
         }
+    }
+}
+
+/// Whether something in a profile belongs to its setup. The others are the files for the home folder and the history. They
+/// can be as large as the drive, and until step 5 there is only memory to put them in, so they wait for the new disk.
+pub(crate) fn is_setup(path: &Path) -> bool {
+    let mut parts = path.iter();
+    match parts.next().and_then(OsStr::to_str) {
+        Some(".git" | "home") => false,
+        Some("hosts") => parts.nth(1) != Some(OsStr::new("home")),
+        _ => true,
     }
 }
 
@@ -127,22 +140,23 @@ pub(crate) struct Person {
 
 /// The profile for one computer, and the snapshot of it.
 pub(crate) struct Prepared {
-    /// The whole profile, as it goes into the new home folder.
+    /// Its [setup](is_setup), as it goes into the new home folder.
     pub folder: PathBuf,
     pub snapshot: Snapshot,
     pub machine: Machine,
     pub login: String,
-    /// What the owner hadn't committed on the old computer. `None` if the profile wasn't in a repository.
-    pub uncommitted: Option<BTreeSet<String>>,
 }
 
 /// Puts the profile together: a copy of `base` with this computer in it. `base` itself stays as it is.
+///
+/// `old` is the computer that the owner's files come from. What was kept there is kept here, too.
 pub(crate) fn prepare(
     places: &Places,
     base: &Path,
     which: &Which,
     person: Option<&Person>,
     hardware: &Hardware,
+    old: Option<&str>,
     job: &Job,
 ) -> Result<Prepared> {
     check_computer_name(which.name())?;
@@ -150,23 +164,21 @@ pub(crate) fn prepare(
     if folder.exists() {
         std::fs::remove_dir_all(&folder).map_err(at(&folder))?;
     }
-    copy_all(base, &folder, |_| !job.is_stopped())?;
-    let uncommitted = match folder.join(".git").is_dir() {
-        true => {
-            let repository = Repository::open(&folder, options(places, None, "Doma"))?;
-            Some(
-                repository
-                    .uncommitted()?
-                    .into_iter()
-                    .map(|change| change.id)
-                    .collect(),
-            )
-        }
-        false => None,
-    };
+    copy_some(base, &folder, is_setup, |_| !job.is_stopped())?;
+    if Profile::load(&folder, None).is_err() {
+        // The wallpaper can be one of the files for the home folder.
+        std::fs::remove_dir_all(&folder).map_err(at(&folder))?;
+        copy_some(
+            base,
+            &folder,
+            |path| !path.starts_with(".git"),
+            |_| !job.is_stopped(),
+        )?;
+    }
 
     let name = which.name();
-    let there = Profile::load(&folder, None)?.computers();
+    let before = Profile::load(&folder, None)?;
+    let there = before.computers();
     match which {
         Which::Known { .. } if !there.iter().any(|computer| computer == name) => {
             return Err(Error::refused(
@@ -182,7 +194,17 @@ pub(crate) fn prepare(
         }
         _ => {}
     }
+    let person = person.cloned().unwrap_or_else(|| Person {
+        login: "doma".into(),
+        full_name: String::new(),
+    });
     write_hardware(&folder, name, hardware)?;
+    let is_new = matches!(which, Which::New { .. });
+    if is_new && !there.is_empty() && before.setup(None)?.account.is_none() {
+        // Each computer has a login name of its own, and without one, the profile wouldn't be complete.
+        let account = toml::toml! { [account] name = (person.login.as_str()) };
+        write_host(&folder, name, "doma.toml", &account)?;
+    }
     let mut profile = Profile::load(&folder, None)?;
     if let Which::New { without, .. } = which {
         for app in without {
@@ -193,12 +215,17 @@ pub(crate) fn prepare(
             })?;
         }
     }
+    if let Some(old) = old.filter(|old| *old != name && there.iter().any(|there| there == old)) {
+        let kept = profile.setup(Some(name))?.keep.folders;
+        for folder in profile.setup(Some(old))?.keep.folders {
+            if folder_state(&kept, &folder) == FolderState::Temporary {
+                let computers = Computers::Only(vec![name.to_owned()]);
+                profile.apply(&Change::Keep { folder, computers })?;
+            }
+        }
+    }
     let known = profile.setup(Some(name))?.account;
     if known.is_none() {
-        let person = person.cloned().unwrap_or_else(|| Person {
-            login: "doma".into(),
-            full_name: String::new(),
-        });
         for (key, value) in [
             ("account.name", &person.login),
             ("account.full-name", &person.full_name),
@@ -232,8 +259,22 @@ pub(crate) fn prepare(
         snapshot,
         machine,
         login,
-        uncommitted,
     })
+}
+
+/// What isn't committed in a profile. `None` if it isn't in a repository.
+pub(crate) fn uncommitted(places: &Places, folder: &Path) -> Result<Option<BTreeSet<String>>> {
+    if !folder.join(".git").is_dir() {
+        return Ok(None);
+    }
+    let changes = Repository::open(folder, options(places, None, "Doma"))?.uncommitted()?;
+    Ok(Some(changes.into_iter().map(|change| change.id).collect()))
+}
+
+/// Replaces the setup in the whole profile on the new disk with the one that was prepared for this computer.
+pub(crate) fn lay_over(prepared: &Path, profile: &Path) -> Result<()> {
+    remove_some(profile, is_setup)?;
+    copy_some(prepared, profile, is_setup, |_| true)
 }
 
 fn snapshot(places: &Places, folder: &Path, computer: &str) -> Result<Snapshot> {
@@ -268,27 +309,30 @@ fn snapshot(places: &Places, folder: &Path, computer: &str) -> Result<Snapshot> 
 
 /// `hosts/<name>/hardware.toml`, new. The display layout of an old computer stays behind.
 fn write_hardware(folder: &Path, name: &str, hardware: &Hardware) -> Result<()> {
-    let odd = |error: toml::ser::Error| {
-        Error::other(format!("The hardware settings can't be written: {error}."))
-    };
     let mut table = toml::Table::try_from(hardware).map_err(odd)?;
     table.retain(|_, value| value.as_array().is_none_or(|list| !list.is_empty()));
-    let text = toml::to_string_pretty(&table).map_err(odd)?;
+    write_host(folder, name, "hardware.toml", &table)
+}
+
+fn odd(error: toml::ser::Error) -> Error {
+    Error::other(format!(
+        "The settings of this computer can't be written: {error}."
+    ))
+}
+
+/// Writes one file of a computer anew.
+fn write_host(folder: &Path, name: &str, file: &str, content: &toml::Table) -> Result<()> {
+    let text = toml::to_string_pretty(content).map_err(odd)?;
     let in_the_way = || {
         Error::other(format!(
-            "Something is in the way of hosts/{name}/hardware.toml in this profile."
+            "Something is in the way of hosts/{name}/{file} in this profile."
         ))
     };
     let host = Folder::own(folder)?
         .below(&Path::new("hosts").join(name), 0o755)?
         .ok_or_else(in_the_way)?;
-    let _ = std::fs::remove_file(host.path().join("hardware.toml"));
-    if host.file(
-        OsStr::new("hardware.toml"),
-        &mut text.as_bytes(),
-        0o644,
-        None,
-    )? {
+    let _ = std::fs::remove_file(host.path().join(file));
+    if host.file(OsStr::new(file), &mut text.as_bytes(), 0o644, None)? {
         Ok(())
     } else {
         Err(in_the_way())
