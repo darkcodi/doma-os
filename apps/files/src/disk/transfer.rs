@@ -111,8 +111,10 @@ pub trait Talk {
 pub struct Done {
     /// From where, to where.
     pub landed: Vec<(PathBuf, PathBuf)>,
-    /// What wasn't done, and why. Whole sentences without their beginning, as in [`Trouble`].
+    /// What wasn't done although nobody was asked, and what else there is to know. Ends of sentences, as in [`Trouble`].
     pub left: Vec<(PathBuf, String)>,
+    /// What the owner has skipped because it didn't work.
+    pub skipped: Vec<(PathBuf, String)>,
     /// Originals that are still there after a move, although there is a copy.
     pub stayed: Vec<(PathBuf, String)>,
     /// Empty folders that can't go before the next reboot, because a kept folder was mounted there.
@@ -427,7 +429,7 @@ impl Work<'_> {
                 _ => self.skip_stuck = all,
             }
         }
-        self.done.left.push((path.to_owned(), why.0));
+        self.done.skipped.push((path.to_owned(), why.0));
         Ok(false)
     }
 
@@ -1172,7 +1174,7 @@ mod tests {
         let done = p.run(&p.order(What::Copy, &["a/film"], "b"), &mut person);
         let why = "stuck script.txt: it belongs to the system or to somebody else";
         assert_eq!(person.asked, [why, why]);
-        assert_eq!(done.left.len(), 1);
+        assert_eq!(done.skipped.len(), 1);
         assert_eq!(p.text("b/film/shots/1.png"), "one");
     }
 

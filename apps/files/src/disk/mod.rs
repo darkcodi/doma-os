@@ -188,16 +188,16 @@ fn fitting(text: &str, most: usize) -> &str {
     &text[..end]
 }
 
-/// `notes copy.txt` for `notes.txt`, or the next name that is free.
-pub fn copy_name(folder: &Path, name: &OsStr) -> std::ffi::OsString {
+/// `notes copy.txt` for `notes.txt`. Whoever uses it finds out whether it is free.
+pub fn copy_name(name: &OsStr) -> std::ffi::OsString {
     let text = name.to_string_lossy();
     let (stem, ending) = crate::kinds::stem(&text);
     let copy = format!(" copy{ending}");
-    let name = format!(
+    format!(
         "{}{copy}",
         fitting(stem, 250usize.saturating_sub(copy.len()))
-    );
-    free_name(folder, OsStr::new(&name))
+    )
+    .into()
 }
 
 /// Makes `New folder`, `New folder 2` and so on, and says which one it became.
@@ -305,9 +305,12 @@ mod tests {
         for (taken, free) in all {
             assert_eq!(free_name(folder, name(taken)), free, "{taken}");
         }
-        assert_eq!(copy_name(folder, name("notes.txt")), "notes copy.txt");
+        assert_eq!(copy_name(name("notes.txt")), "notes copy.txt");
         fs::write(folder.join("notes copy.txt"), "").unwrap();
-        assert_eq!(copy_name(folder, name("notes.txt")), "notes copy 2.txt");
+        assert_eq!(
+            free_name(folder, name("notes copy.txt")),
+            "notes copy 2.txt"
+        );
     }
 
     #[test]
@@ -315,10 +318,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let long = "ü".repeat(125) + ".text";
         fs::write(dir.path().join(&long), "").unwrap();
-        for new in [
-            free_name(dir.path(), name(&long)),
-            copy_name(dir.path(), name(&long)),
-        ] {
+        for new in [free_name(dir.path(), name(&long)), copy_name(name(&long))] {
             assert!(new.len() <= 255, "{}", new.len());
             fs::write(dir.path().join(&new), "").unwrap();
             assert!(new.to_str().unwrap().ends_with(".text"));
