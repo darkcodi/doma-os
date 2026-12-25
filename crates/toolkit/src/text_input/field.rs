@@ -275,7 +275,8 @@ impl Control for Field {
         } else {
             0
         };
-        let top = port.y + (port.height - sheet.height).div_euclid(2);
+        // Letters reach further up than down in their line. One pixel lower, they are in the middle, as in the design.
+        let top = port.y + (port.height - sheet.height).div_euclid(2) + wide;
         let corner = cx.rect().origin();
         edit.origin = Point::new(port.x - edit.scroll - corner.x, top - corner.y);
         edit.port = port.translate(-corner.x, -corner.y);
