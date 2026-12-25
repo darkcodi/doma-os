@@ -74,7 +74,7 @@ packages = ["doma-session-manager", "doma-compositor"]
 cases = ["files"]
 
 [[map]]
-files = ["services/*/data/**", "crates/fakes/data/**", "tests/stage.sh", "tests/run-screen.sh", "tests/queue.sh"]
+files = ["services/*/data/**", "crates/fakes/data/**", "tests/*.sh"]
 why = "how a build is put together and started"
 packages = ["doma-session-manager", "doma-fakes"]
 cases = ["files"]
