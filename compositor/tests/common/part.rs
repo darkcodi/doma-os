@@ -225,6 +225,7 @@ impl Part {
         surface.attach(Some(&buffer), 0, 0);
         surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
         surface.commit();
+        self.app.keep_popup(name, surface, xdg, popup);
         self.app.roundtrip();
     }
 

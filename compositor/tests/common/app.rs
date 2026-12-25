@@ -505,6 +505,22 @@ impl App {
             .unwrap_or_else(|| &self.popups[name].xdg)
     }
 
+    #[allow(dead_code, reason = "not every test has menus of layers")]
+    pub fn keep_popup(
+        &mut self,
+        name: &str,
+        surface: wl_surface::WlSurface,
+        xdg: xdg_surface::XdgSurface,
+        popup: xdg_popup::XdgPopup,
+    ) {
+        let popup = Popup {
+            surface,
+            xdg,
+            popup,
+        };
+        self.popups.insert(name.to_owned(), popup);
+    }
+
     pub fn close(&mut self, name: &str) {
         if let Some(window) = self.windows.remove(name) {
             window.toplevel.destroy();

@@ -519,6 +519,40 @@ mod places {
     }
 
     #[test]
+    fn a_menu_of_the_deskbar_lies_over_notifications_and_gives_the_keyboard_back() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        let mut parts = Part::connect(&session.shell_socket());
+        let corner = Anchor::Top | Anchor::Right;
+        parts.layer(
+            "deskbar",
+            Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
+            GREEN,
+        );
+        let beside = Spot::new(Layer::Overlay, (300, 200)).at(corner);
+        session.click(750.0, 10.0);
+        parts.until("the click arrives", |parts| {
+            parts.saw(&Seen::Button(LEFT, false))
+        });
+        let serial = parts.notes.press;
+        let place = app::Place {
+            anchor: (0, 0, 100, 50),
+            size: (150, 200),
+            reactive: false,
+        };
+        parts.menu("menu", "deskbar", place, serial, BLUE);
+        parts.layer("notification", beside, WHITE);
+        assert_eq!(pixel(&session, 700, 100), BLUE, "the menu is in front");
+        assert_eq!(pixel(&session, 550, 100), WHITE);
+        app.take();
+        parts.close("menu");
+        app.until("the window has the keyboard again", |app| {
+            app.saw(&Seen::KeyboardEnter("One".into()))
+        });
+    }
+
+    #[test]
     fn the_wallpaper_is_the_desktop() {
         let session = start(&["800x600"]);
         let mut desktop = Part::connect(&session.shell_socket());
@@ -1500,6 +1534,33 @@ mod lines {
         let id = session.window("Home");
         assert!(session.call(move |state| state.windows.wm.info(id).unwrap().minimized));
         assert!(!app.saw(&Seen::CloseWindow("Home".into())));
+    }
+
+    #[test]
+    fn a_window_opens_beside_another_one_of_its_app() {
+        let session = start(&["800x600"]);
+        let (mut app, mut files) = files(&session);
+        session.put("Home", 450, 100);
+        for title in ["Diff", "Diff again"] {
+            files.client.send(&ToCompositor::OpenBeside {
+                window: "diff".into(),
+                other: "~".into(),
+            });
+            files.sync();
+            app.prepare_window(title, (300, 200), GREEN);
+            name_window(&mut app, title, "files", "diff");
+            app.show_window(title);
+            let (home, diff) = (session.place("Home"), session.place(title));
+            assert_eq!(home.1, diff.1, "the same top");
+            assert!(
+                diff.0 + diff.2 < home.0,
+                "{diff:?} is to the left of {home:?}"
+            );
+            // Next time it is there again, wherever it was put.
+            session.put(title, 200, 300);
+            app.close(title);
+            app.roundtrip();
+        }
     }
 
     #[test]

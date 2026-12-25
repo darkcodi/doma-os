@@ -1,5 +1,4 @@
-# A click gives the Deskbar the keyboard. From there, everything works with it: the menu opens, goes to a line and starts
-# what it says.
+# A click opens the menu, and from there everything works with the keyboard: it closes, goes to a line and starts what it says.
 schema = 1
 title = "The menu works by keyboard"
 fixture = "studio"
@@ -28,16 +27,20 @@ target = { window = "deskbar", id = "deskbar.menu.files" }
 until = { gone = true }
 timeout-ms = 10000
 
+# The next key is for the window that was in use. So the menu takes another click.
 [[step]]
-do = "press"
-keys = "Return"
+do = "click"
+target = { window = "deskbar", id = "deskbar.menu" }
 
 [[step]]
 do = "wait"
 target = { window = "deskbar", id = "deskbar.menu.files" }
 timeout-ms = 10000
 
-# Opened by a key, its first line is marked already.
+[[step]]
+do = "press"
+keys = "Down"
+
 [[step]]
 do = "press"
 keys = "Down"

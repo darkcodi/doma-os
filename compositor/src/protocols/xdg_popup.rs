@@ -11,6 +11,8 @@ use smithay::{
     wayland::shell::xdg::{PopupSurface, PositionerState},
 };
 
+use smithay::wayland::shell::wlr_layer::Layer;
+
 use crate::{scene::Item, state::State};
 
 impl State {
@@ -185,6 +187,14 @@ impl State {
         let keyboard = self.seat.keyboard().clone();
         if keyboard.with_grab(|_, grab| grab.is::<PopupKeyboardGrab<State>>()) == Some(true) {
             keyboard.unset_grab(self);
+        }
+        // A click on the Deskbar gave it the keyboard for its menu. The next key is for the window again.
+        if let Some(bar) = self.focused_layer.clone()
+            && self
+                .layer_of(&bar)
+                .is_some_and(|(_, bar)| bar.layer() == Layer::Top)
+        {
+            self.focused_layer = None;
         }
         self.layout_changed();
         self.update_keyboard_focus(serial);

@@ -60,7 +60,7 @@ impl State {
             .cloned()
     }
 
-    fn layer_of(&self, surface: &WlSurface) -> Option<(Output, LayerSurface)> {
+    pub(crate) fn layer_of(&self, surface: &WlSurface) -> Option<(Output, LayerSurface)> {
         self.displays.outputs().find_map(|output| {
             let map = layer_map_for_output(output);
             let layer = map
