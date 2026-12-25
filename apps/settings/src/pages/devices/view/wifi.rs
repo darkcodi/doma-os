@@ -111,7 +111,7 @@ pub(crate) fn event(page: &mut WifiPage, event: &Event, cx: &mut Cx<Msg>) {
         (wifi::DISCONNECT, What::Activate) => page.act(cx, Wifi::disconnect),
         (wifi::FORGET, What::Activate) => page.act(cx, Wifi::forget),
         (wifi::RECOVERY_KEY, What::Activate) => page.act(cx, Wifi::make_recovery_key),
-        (wifi::AGAIN, What::Activate) => page.act(cx, Wifi::again),
+        (wifi::AGAIN, What::Activate) => page.again(cx),
         _ => {}
     }
 }

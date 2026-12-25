@@ -179,6 +179,23 @@ async fn the_network_service_can_stop_and_start() {
 }
 
 #[tokio::test]
+async fn trying_again_too_early_says_so_again() {
+    let computer = Computer::new().await;
+    let mut bench = bench(&computer).await;
+    bench.settle();
+    computer.network.stop();
+    bench.settle();
+    let gone = words(&bench);
+    bench.on::<WifiPage>(|page, _, cx| page.again(cx));
+    assert_eq!(words(&bench), "Looking for networks…");
+    bench.settle();
+    assert_eq!(words(&bench), gone);
+    computer.network.start();
+    bench.settle();
+    assert_eq!(status(&bench, "Atelier"), "Connected");
+}
+
+#[tokio::test]
 async fn nothing_goes_on_out_of_sight() {
     let computer = Computer::new().await;
     let mut bench = bench(&computer).await;

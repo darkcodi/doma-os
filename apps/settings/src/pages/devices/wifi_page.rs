@@ -50,6 +50,14 @@ impl WifiPage {
         self.carry_out(asks, cx);
     }
 
+    /// **Try again** after the service was gone. A service that is still gone wouldn't say so once more, so this asks for it
+    /// anew.
+    pub fn again(&mut self, cx: &mut Cx<Msg>) {
+        self.network = None;
+        self.watch = None;
+        self.act(cx, Wifi::again);
+    }
+
     fn carry_out(&mut self, asks: Vec<Ask>, cx: &mut Cx<Msg>) {
         for ask in asks {
             let ask = match ask {
