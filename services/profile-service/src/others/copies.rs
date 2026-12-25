@@ -2,7 +2,7 @@
 //! that a single `doma.toml` doesn't bring. Each is a folder of Doma's own, with a note about where it came from.
 
 use super::Here;
-use super::open::chosen_setup;
+use super::open::{chosen_build, lock_in};
 use crate::places::Places;
 use crate::{Failure, Result};
 use doma_snapshot::{Build, Computer, Options, Snapshot, Source, resolve_with};
@@ -86,17 +86,17 @@ pub fn make(
     let manifest = from.manifest()?;
     let build = match manifest.build {
         Build::Folder => Some(folder.ok_or_else(|| lost_build(from))?.to_owned()),
-        _ => {
-            let build = chosen_setup(from)?.build;
-            (build != from.setup.build).then_some(build)
-        }
+        _ => chosen_build(from)?,
     };
+    // Whoever filled the copy took the one of the build that was chosen, or a newer one from inside a preview.
+    let versions = lock_in(copy.path())?;
     let source = Source::Folder {
         path: copy.path().to_owned(),
         entry: Some(manifest.entry),
     };
     let options = Options {
         build: build.as_deref(),
+        versions: versions.as_deref(),
         ssh_key: here.ssh_key,
         along: Some(true),
         ..Options::default()

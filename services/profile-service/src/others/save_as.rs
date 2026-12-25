@@ -2,7 +2,8 @@
 
 use super::Here;
 use super::copies::Origin;
-use super::open::chosen_setup;
+use super::open::{chosen_build, chosen_setup, lock_in};
+use super::use_here::replace;
 use crate::{Failure, Result};
 use doma_profile::{Change, Computers, Profile};
 use doma_snapshot::{Computer, Options, Snapshot, Source, resolve_with};
@@ -100,8 +101,9 @@ fn source_of(here: Here, snapshot: &Snapshot) -> Result<From> {
     let manifest = snapshot.manifest()?;
     let build = match &manifest.build {
         doma_snapshot::Build::Folder => None,
-        _ => Some(chosen_setup(snapshot)?.build),
+        _ => Some(chosen_build(snapshot)?),
     };
+    let versions = lock_in(&snapshot.folder)?;
     // A build in a folder can't be asked for again without its path. The profile is still compared below.
     if let Some(build) = build {
         let options = Options {
@@ -109,7 +111,8 @@ fn source_of(here: Here, snapshot: &Snapshot) -> Result<From> {
                 .computer
                 .as_deref()
                 .map_or(Computer::Common, Computer::Named),
-            build: (build != snapshot.setup.build).then_some(build.as_str()),
+            build: build.as_deref(),
+            versions: versions.as_deref(),
             ssh_key: here.ssh_key,
             along: Some(false),
             ..Options::default()
@@ -250,6 +253,16 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
 
 /// Writes down the Doma build it was opened with, if its author named another one.
 fn name_build(snapshot: &Snapshot, copy: &Path) -> Result<()> {
+    if matches!(
+        snapshot.manifest()?.build,
+        doma_snapshot::Build::Release { .. }
+    ) {
+        // Only this file says which code a release is.
+        replace(
+            &copy.join("flake.lock"),
+            &snapshot.folder.join("flake.lock"),
+        )?;
+    }
     let build = chosen_setup(snapshot)?.build;
     if build == snapshot.setup.build {
         return Ok(());

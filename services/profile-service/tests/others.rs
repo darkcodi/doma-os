@@ -1434,3 +1434,27 @@ fn a_build_is_official_only_after_somebody_has_checked_it() {
     assert_eq!(fork.unchecked, None);
     assert!(first(&fork).contains("not an official release"));
 }
+
+/// A release that this computer doesn't use comes with the versions it was made with, never with those of the author.
+#[test]
+fn a_release_that_isnt_here_is_asked_for() {
+    let me = mine();
+    let theirs = friend(me.folder.path());
+    write(theirs.join("flake.lock"), lock_of(FORK));
+    let source = theirs.to_str().unwrap();
+    let opener = open::Opener::default();
+    let open = |online: bool| {
+        let world = Release::new(online);
+        opener.open_with(me.here(), source, None, Some("1.0"), Some(&world))
+    };
+    let error = open(false).unwrap_err();
+    assert!(
+        error.text.contains("github.com doesn't answer"),
+        "{error:?}"
+    );
+    let opened = open(true).unwrap();
+    let lock = read(me.snapshot(&opened.snapshot).folder.join("flake.lock"));
+    assert!(lock.contains(RELEASED) && !lock.contains(FORK), "{lock}");
+    // It stays known.
+    assert_eq!(open(false).unwrap().snapshot, opened.snapshot);
+}

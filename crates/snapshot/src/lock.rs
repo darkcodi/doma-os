@@ -63,7 +63,7 @@ impl Lock {
     }
 
     /// Only the format, for the lock file of a Doma build.
-    fn read(bytes: &[u8]) -> Result<Lock, Problems> {
+    pub fn read(bytes: &[u8]) -> Result<Lock, Problems> {
         let invalid = |message: String| problem("invalid-lock", message);
         let mut value: Value = serde_json::from_slice(bytes).map_err(|error| Problem {
             line: Some(error.line()),
@@ -128,9 +128,10 @@ impl Lock {
         locked.and_then(|locked| text(locked, "type")) == Some("path")
     }
 
-    /// Refuses a lock file that brings something into an official release that isn't in one. Otherwise a profile could
-    /// say `build = "1.0"`, be reviewed as that, and still be made from code of its author.
-    pub fn check_release(&self) -> Result<(), Problems> {
+    /// Refuses a lock file that brings something into the official release `version` that isn't in one, or that is for
+    /// another release. Otherwise a profile could say `build = "1.0"`, be reviewed as that, and still be made from code
+    /// of its author.
+    pub fn check_release(&self, version: &str) -> Result<(), Problems> {
         let mut problems = Vec::new();
         for (name, node) in self.below(&self.root) {
             let place = self.place_of(node).unwrap_or_default();
@@ -152,6 +153,18 @@ impl Lock {
                         "the input \"{name}\" comes from {from}, and no official release that this Doma knows has that. Delete the file to use the versions of the release, or name the address of the Doma build that has this input."
                     ),
                 },
+            ));
+        }
+        let build = self.build().and_then(|build| self.nodes.get(build));
+        let asked = build.and_then(|build| text(build.get("original")?, "ref"));
+        if problems.is_empty()
+            && let Some(other) = asked.filter(|asked| !is_same_release(asked, version))
+        {
+            problems.push(problem(
+                "other-build",
+                format!(
+                    "this file is for Doma {other}, and not for Doma {version}. To change the build, choose it in About Doma, which also replaces this file."
+                ),
             ));
         }
         match problems.is_empty() {
@@ -225,6 +238,27 @@ impl Lock {
         }
         crate::address::commit(text(node.get("locked")?, "rev")?)
     }
+
+    /// The commit of the Doma build, whatever the build is called.
+    pub fn commit(&self) -> Option<String> {
+        let locked = self.nodes.get(self.build()?)?.get("locked")?;
+        let commit = crate::address::commit(text(locked, "rev")?)?;
+        // What a build writes down that was never committed.
+        (!commit.bytes().all(|digit| digit == b'0')).then_some(commit)
+    }
+}
+
+/// Whether two names stand for the same release: `1.0`, `v1.0` and `1.0.0` do.
+fn is_same_release(one: &str, other: &str) -> bool {
+    let plain = |name: &str| {
+        let name = name.strip_prefix("refs/tags/").unwrap_or(name);
+        let mut name = name.strip_prefix('v').unwrap_or(name);
+        while let Some(shorter) = name.strip_suffix(".0") {
+            name = shorter;
+        }
+        name.to_owned()
+    };
+    plain(one) == plain(other)
 }
 
 /// Where an input comes from, as an address on the web.
@@ -566,7 +600,7 @@ mod tests {
     #[test]
     fn an_official_release_brings_only_what_is_in_one() {
         let check = |nodes: &[(&str, &str, Value)]| {
-            let checked = Lock::parse(&graph(nodes)).unwrap().check_release();
+            let checked = Lock::parse(&graph(nodes)).unwrap().check_release("1.0");
             checked.map_err(|problems| problems.to_string())
         };
         let root = ("root", "", json!({ "doma": "doma" }));
@@ -651,7 +685,7 @@ mod tests {
             ("root", "", json!({ "doma": "doma" })),
             ("doma", "darkcodi/doma-os", json!({ "doma": "doma" })),
         ]);
-        Lock::parse(&circle).unwrap().check_release().unwrap();
+        Lock::parse(&circle).unwrap().check_release("1.0").unwrap();
     }
 
     /// Whoever adds an input to Doma has to say here where it comes from.

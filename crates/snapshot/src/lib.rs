@@ -27,7 +27,7 @@ mod web;
 
 pub use address::parse_source;
 pub use along::Along;
-pub use doma::new_files;
+pub use doma::{check_build, locked_commit, new_files, pinned_commit};
 pub use limits::Limits;
 pub use store::{Build, DOMA_SOURCE, Frozen, Garbage, Manifest, collect_garbage};
 
@@ -148,6 +148,12 @@ pub struct Options<'a> {
     /// The Doma build: a release such as `1.0`, the address of a fork, or the path of a source folder, which starts
     /// with `/`, `./`, `../` or `~/`. `None`: the one the profile names.
     pub build: Option<&'a str>,
+    /// The lock file of the release in `build`. The one in the profile is for the build that the profile names, so a
+    /// release that is chosen here never takes it: that would be the release by its name, and the author's build by its
+    /// code. Without this, such a snapshot has no lock file, and nothing can be built from it.
+    ///
+    /// Any other build brings its source and its own versions, and a profile that names a release has its lock file.
+    pub versions: Option<&'a [u8]>,
     /// New files in a local source folder of Doma that count although Git doesn't track them yet. A folder stands for
     /// all new files in it. Edits to files that Git tracks always count. [`new_files`] lists what there is to choose.
     ///
@@ -199,7 +205,18 @@ pub fn resolve_with(source: &Source, store: &Path, options: &Options) -> Result<
     let mut freezer = Freezer::new(&store, "The profile with its files", &options.limits)?;
     freezer.bytes(store::SETUP, &store::readable(as_json(&setup)?))?;
     freeze_assets(&assets, &root, &checkout, &mut freezer)?;
-    let lock = freeze_lock(&root, &checkout, &mut freezer)?;
+    let chosen_release = options.build.map(doma::is_release).transpose()? == Some(true);
+    let lock = match (chosen_release, options.versions) {
+        (false, _) => read_lock(&root, &checkout, freezer.limits().text)?,
+        (true, versions) => versions.map(<[u8]>::to_vec),
+    };
+    let lock = lock
+        .map(|bytes| {
+            let lock = Lock::parse(&bytes)?;
+            freezer.bytes(lock::FILE, &bytes)?;
+            Ok::<_, Error>(lock)
+        })
+        .transpose()?;
     let build = doma::find(&setup.build, lock.as_ref(), &store, options)?;
     if let Some(lock) = &lock {
         build.check(lock)?;
@@ -354,18 +371,13 @@ fn freeze_assets(
     Ok(())
 }
 
-fn freeze_lock(
-    root: &Root,
-    checkout: &Checkout,
-    freezer: &mut Freezer,
-) -> Result<Option<Lock>, Error> {
+fn read_lock(root: &Root, checkout: &Checkout, limit: u64) -> Result<Option<Vec<u8>>, Error> {
     let file = match root.file(lock::FILE, Links::Inside) {
         Ok(file) => file,
         // The versions that the Doma build was released with.
         Err(Trouble::Missing) => return Ok(None),
         Err(trouble) => return Err(unreadable(checkout, lock::FILE, trouble)),
     };
-    let limit = freezer.limits().text;
     let mut bytes = Vec::new();
     file.take(limit + 1)
         .read_to_end(&mut bytes)
@@ -377,9 +389,7 @@ fn freeze_lock(
             format!("this file is larger than {}.", limits::size(limit)),
         ));
     }
-    let lock = Lock::parse(&bytes)?;
-    freezer.bytes(lock::FILE, &bytes)?;
-    Ok(Some(lock))
+    Ok(Some(bytes))
 }
 
 impl Snapshot {

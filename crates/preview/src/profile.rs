@@ -18,7 +18,7 @@ const LOCK: &str = "flake.lock";
 
 pub(crate) fn write(snapshot: &Snapshot, home: &Folder) -> Result<()> {
     let place = Path::new(PLACE);
-    let (source, mut files) = match as_written(snapshot) {
+    let (source, files) = match as_written(snapshot) {
         Some(written) => written,
         None => {
             let odd =
@@ -40,8 +40,11 @@ pub(crate) fn write(snapshot: &Snapshot, home: &Folder) -> Result<()> {
             (snapshot.folder.clone(), assets)
         }
     };
-    if source.join(LOCK).is_file() {
-        files.insert(LOCK.into());
+    // The author's own is for the build that the profile names. Somebody may have chosen another one.
+    let lock = snapshot.folder.join(LOCK);
+    if lock.is_file() {
+        let lock = std::fs::File::open(&lock).map_err(at(&lock))?;
+        home.copy(&place.join(LOCK), &lock).map_err(at(LOCK))?;
     }
     let from = Folder::open(&source).map_err(at(&source))?;
     for path in files {

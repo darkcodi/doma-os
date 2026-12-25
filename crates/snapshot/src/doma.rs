@@ -38,6 +38,83 @@ pub(crate) enum DomaSource {
     },
 }
 
+/// Whether somebody who chooses this build means a release, and neither an address nor a folder.
+pub(crate) fn is_release(build: &str) -> Result<bool, Error> {
+    let build = build.trim();
+    Ok(as_folder(build)?.is_none() && !build.contains(['/', ':']))
+}
+
+/// The commit that a profile pins its own build to, if that is a fork: the one in its address, or the one in its lock
+/// file. `None` if only somebody who asks can tell.
+pub fn pinned_commit(build: &str, lock: Option<&[u8]>) -> Option<String> {
+    let (url, revision) = address_of(build.trim()).ok()?;
+    let remote = Remote::parse(&url).ok()?;
+    let lock = lock.and_then(|lock| Lock::parse(lock).ok());
+    lock.and_then(|lock| lock.doma(&remote, revision.as_deref()))
+        .or_else(|| address::commit(&revision?))
+}
+
+/// The commit of the Doma build that a lock file names.
+pub fn locked_commit(lock: &[u8]) -> Option<String> {
+    Lock::read(lock).ok()?.commit()
+}
+
+/// Checks that a snapshot leads to the build it is for. `folder` is the folder of one that was checked.
+///
+/// The source of a build is in the snapshot, and is what counts. Only for a release, the lock file says where the source
+/// is. So one that comes with a source for a release, or without one for any other build, would run something else than
+/// it says.
+pub fn check_build(folder: &Path) -> Result<(), Error> {
+    let read = |name: &str| match std::fs::read(folder.join(name)) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Error::io(folder.join(name))(error)),
+    };
+    let manifest = read(crate::store::MANIFEST)?.unwrap_or_default();
+    let manifest: Manifest = serde_json::from_slice(&manifest).map_err(|error| {
+        refused(format!(
+            "Nothing says which Doma build this is for: {error}."
+        ))
+    })?;
+    let has_source = folder.join(DOMA_SOURCE).is_dir();
+    let lock = read(lock::FILE)?;
+    let lock = lock.as_deref().map(Lock::parse).transpose()?;
+    match (&manifest.build, has_source) {
+        (Build::Release { version }, false) => match lock {
+            Some(lock) => Ok(lock.check_release(version)?),
+            None => Ok(()),
+        },
+        (Build::Release { version }, true) => Err(refused(format!(
+            "This version says that it is for Doma {version}, and brings the source of another build."
+        ))),
+        (Build::Repository { .. } | Build::Folder, false) => Err(refused(
+            "The source of the Doma build is missing from this version.",
+        )),
+        (Build::Repository { .. } | Build::Folder, true) => {
+            let own = read(&format!("{DOMA_SOURCE}/{}", lock::FILE))?;
+            match (lock, own) {
+                (Some(lock), Some(own)) => Ok(lock.check_against(&own)?),
+                _ => Ok(()),
+            }
+        }
+    }
+}
+
+/// The address of a build on the web, and the branch, tag or commit in it.
+fn address_of(build: &str) -> Result<(String, Option<String>), Error> {
+    match remote_source(build)? {
+        Some(Source::Repository { url, revision, .. }) => Ok((url, revision)),
+        Some(Source::Link { url }) => {
+            let url = address::web_url(&url)?;
+            let (revision, _) = address::asked_for(&url);
+            Ok((address::plain(&url), revision))
+        }
+        _ => Err(refused(format!(
+            "Doma can't tell which build \"{build}\" is. Name a release, such as 1.0, or the address of a fork."
+        ))),
+    }
+}
+
 /// Finds the Doma source. `named` is what the profile says, and counts only if `options` names no other one.
 pub(crate) fn find(
     named: &str,
@@ -56,19 +133,7 @@ pub(crate) fn find(
         return release(build).map(DomaSource::Release);
     }
     // The profile may come from a stranger, so it can only name a build by an address on the web.
-    let (url, revision) = match remote_source(build)? {
-        Some(Source::Repository { url, revision, .. }) => (url, revision),
-        Some(Source::Link { url }) => {
-            let url = address::web_url(&url)?;
-            let (revision, _) = address::asked_for(&url);
-            (address::plain(&url), revision)
-        }
-        _ => {
-            return Err(refused(format!(
-                "Doma can't tell which build \"{build}\" is. Name a release, such as 1.0, or the address of a fork."
-            )));
-        }
-    };
+    let (url, revision) = address_of(build)?;
     let remote = Remote::parse(&url)?;
     // The lock file already pins the build a profile is made with. Then nobody has to be asked, and a rebuild
     // works without a network.
@@ -298,7 +363,7 @@ impl DomaSource {
     /// Checks that the lock file of a profile brings only what this build is made of. It may name other versions.
     pub fn check(&self, lock: &Lock) -> Result<(), Error> {
         let root = match self {
-            DomaSource::Release(_) => return Ok(lock.check_release()?),
+            DomaSource::Release(version) => return Ok(lock.check_release(version)?),
             DomaSource::Tree { root, files, .. } if files.contains(Path::new(lock::FILE)) => {
                 root.clone()
             }

@@ -389,6 +389,21 @@ fn newer_build(
     }))
 }
 
+/// The lock file for a release: its commit, and the versions it was made with. This asks the network.
+pub fn lock_of_release(
+    release: &str,
+    world: &dyn World,
+    watch: &dyn Watch,
+) -> Result<Vec<u8>, Error> {
+    if !is_official_build(release) {
+        return Err(Error::Refused(format!(
+            "\"{release}\" isn't a release of Doma."
+        )));
+    }
+    let build = this_build(release, world, watch)?;
+    Ok(build_lock(&build, world, watch)?.to_bytes())
+}
+
 /// Whether a profile's lock file holds an official release, and nothing that somebody else has put in its place.
 ///
 /// GitHub hands out the commits of every fork under the address of the original. So a lock file can name Doma's own

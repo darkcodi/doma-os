@@ -1,15 +1,19 @@
 //! Reads somebody's profile and says what it would mean here. Nothing in it runs (docs/SECURITY.md, rule 2).
 
+use super::calls::local_build;
 use super::copies::{self, Origin};
 use super::use_here::Assets;
 use super::{Here, save_as};
 use crate::{Failure, Result};
 use doma_bus::types::{Opened, SharedFile, Unchecked};
-use doma_profile::{Activation, Difference, Profile, Schema, Scope, Setup, differences};
-use doma_snapshot::{
-    Build, Computer, Frozen, Options, Snapshot, Source, parse_source, resolve_with, share,
+use doma_profile::{
+    Activation, Difference, Profile, Schema, Scope, Setup, differences, is_official_build,
 };
-use doma_updates::updates::{Watch, World, is_released};
+use doma_snapshot::{
+    Build, Computer, Frozen, Manifest, Options, Snapshot, Source, parse_source, pinned_commit,
+    resolve_with, share,
+};
+use doma_updates::updates::{Quiet, Watch, World, is_released, lock_of_release};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
@@ -29,6 +33,8 @@ pub struct Opener {
     folders: Mutex<HashMap<String, String>>,
     /// Whether these really are official releases. `None` if nobody could find out.
     checked: Mutex<HashMap<Release, Option<bool>>>,
+    /// The lock files of releases that somebody chose and that this computer doesn't use.
+    releases: Mutex<HashMap<String, Vec<u8>>>,
 }
 
 /// What a profile calls an official release: its number, and the hash of the lock file that says what it is made of.
@@ -56,10 +62,27 @@ impl Opener {
         computer: Option<&str>,
         build: Option<&str>,
     ) -> Result<Opened> {
+        self.open_with(here, source, computer, build, None)
+    }
+
+    /// The same, with somebody to ask what a release is made of that this computer doesn't know.
+    pub fn open_with(
+        &self,
+        here: Here,
+        source: &str,
+        computer: Option<&str>,
+        build: Option<&str>,
+        world: Option<&dyn World>,
+    ) -> Result<Opened> {
         let argument = source.trim();
+        let versions = build
+            .map(|build| self.versions(here, build.trim(), world))
+            .transpose()?
+            .flatten();
+        let versions = versions.as_deref();
         if argument.starts_with("sha256-") {
             let snapshot = Snapshot::open(&here.places.snapshots(), argument)?;
-            return self.open_again(here, &snapshot, build);
+            return self.open_again(here, &snapshot, build, versions);
         }
         let mut asked = hold(&self.asked);
         let known = asked.iter().position(|(name, _)| name == argument);
@@ -75,6 +98,7 @@ impl Opener {
         let options = Options {
             computer: computer.map_or(Computer::Ask, Computer::Named),
             build,
+            versions,
             ssh_key: here.ssh_key,
             // The files that came along stay what they were when the owner looked at them.
             along: Some(true),
@@ -142,16 +166,23 @@ impl Opener {
 
     /// What was opened before, put together with another Doma build. A branch or link leads to what it was then. A file or
     /// folder has to be unchanged, because the owner has seen it as it was.
-    fn open_again(&self, here: Here, snapshot: &Snapshot, build: Option<&str>) -> Result<Opened> {
+    fn open_again(
+        &self,
+        here: Here,
+        snapshot: &Snapshot,
+        build: Option<&str>,
+        versions: Option<&[u8]>,
+    ) -> Result<Opened> {
         let Some(build) = build else {
             return self.show(here, snapshot);
         };
         let computer = snapshot.computer.as_deref();
         let source = snapshot.pinned_source();
-        let with = |build: Option<&str>| {
+        let with = |build: Option<&str>, versions: Option<&[u8]>| {
             let options = Options {
                 computer: computer.map_or(Computer::Common, Computer::Named),
                 build,
+                versions,
                 ssh_key: here.ssh_key,
                 along: Some(true),
                 ..Options::default()
@@ -172,12 +203,10 @@ impl Opener {
                     self.build_folder(&snapshot.id)
                         .ok_or_else(|| copies::lost_build(snapshot))?,
                 ),
-                _ => {
-                    let build = chosen_setup(snapshot)?.build;
-                    (build != snapshot.setup.build).then_some(build)
-                }
+                _ => chosen_build(snapshot)?,
             };
-            if with(before.as_deref())?.reference() != snapshot.reference() {
+            let lock = lock_in(&snapshot.folder)?;
+            if with(before.as_deref(), lock.as_deref())?.reference() != snapshot.reference() {
                 return Err(Failure::new(
                     "changed",
                     format!(
@@ -187,7 +216,7 @@ impl Opener {
                 ));
             }
         }
-        let snapshot = with(Some(build))?;
+        let snapshot = with(Some(build), versions)?;
         if snapshot.manifest()?.build == Build::Folder {
             self.remember_build(&snapshot.id, build);
         }
@@ -311,6 +340,35 @@ impl Opener {
     }
 
     /// The folder on this computer that the Doma build of a snapshot was read from, if it was.
+    /// The lock file of a release that somebody chose for a profile: the owner's own if they use this release, or what
+    /// the release was made with. `None` if the build isn't a release, or if there is nobody to ask.
+    fn versions(
+        &self,
+        here: Here,
+        build: &str,
+        world: Option<&dyn World>,
+    ) -> Result<Option<Vec<u8>>> {
+        if !is_official_build(build) {
+            return Ok(None);
+        }
+        if let Some(lock) = own_versions(here, build) {
+            return Ok(Some(lock));
+        }
+        if let Some(lock) = hold(&self.releases).get(build) {
+            return Ok(Some(lock.clone()));
+        }
+        let Some(world) = world else {
+            return Ok(None);
+        };
+        let lock = lock_of_release(build, world, &Quiet).map_err(|error| {
+            Failure::unavailable(format!(
+                "Doma can't find out what Doma {build} is made of. {error}"
+            ))
+        })?;
+        hold(&self.releases).insert(build.to_owned(), lock.clone());
+        Ok(Some(lock))
+    }
+
     pub fn build_folder(&self, snapshot: &str) -> Option<String> {
         hold(&self.folders).get(snapshot).cloned()
     }
@@ -367,26 +425,61 @@ fn with_versions(here: Here, snapshot: Snapshot) -> Result<Snapshot> {
     if snapshot.folder.join(LOCK).exists() {
         return Ok(snapshot);
     }
-    let running = || {
-        let text = std::fs::read(here.places.recorded("setup.json")).ok()?;
-        let setup: Setup = serde_json::from_slice(&text).ok()?;
-        (setup.build == version).then(|| here.places.recorded(LOCK))
-    };
-    let own = here.places.profile.join(LOCK);
-    let lock = match here.setup.build == version && own.exists() {
-        true => Some(own),
-        false => running().filter(|lock| lock.exists()),
-    };
-    let (Some(lock), Some(root)) = (lock, snapshot.profile_folder()) else {
+    let (Some(lock), Some(root)) = (own_versions(here, &version), snapshot.profile_folder()) else {
         return Ok(snapshot);
     };
     let parts = save_as::parts(&root, &snapshot.manifest()?.entry)?;
     copies::make(here, &snapshot, None, |copy| {
         save_as::copy_parts(&root, &parts, copy)?;
-        std::fs::copy(&lock, copy.join(LOCK))
-            .map(drop)
-            .map_err(Failure::io(&lock))
+        let into = copy.join(LOCK);
+        std::fs::write(&into, &lock).map_err(Failure::io(&into))
     })
+}
+
+/// The lock file of this release that the owner uses: in their profile, or in the system that runs.
+fn own_versions(here: Here, version: &str) -> Option<Vec<u8>> {
+    let places = here.places;
+    let recorded = |name: &str| std::fs::read(places.recorded(name)).ok();
+    // A build in a folder brings its source. What the lock file next to it says about a build has never counted, and
+    // nobody has looked at it.
+    let in_profile = here.setup.build == version && local_build(places).is_none();
+    let own = in_profile.then(|| std::fs::read(places.profile.join(LOCK)).ok());
+    own.flatten().or_else(|| {
+        let is_running = match recorded("snapshot.json") {
+            Some(manifest) => {
+                let manifest: Manifest = serde_json::from_slice(&manifest).ok()?;
+                matches!(manifest.build, Build::Release { version: running } if running == version)
+            }
+            None => {
+                let setup: Setup = serde_json::from_slice(&recorded("setup.json")?).ok()?;
+                setup.build == version
+            }
+        };
+        is_running.then(|| recorded(LOCK)).flatten()
+    })
+}
+
+/// The lock file in the folder of a snapshot or profile.
+pub(super) fn lock_in(folder: &Path) -> Result<Option<Vec<u8>>> {
+    let path = folder.join(LOCK);
+    match std::fs::read(&path) {
+        Ok(lock) => Ok(Some(lock)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Failure::io(&path)(error)),
+    }
+}
+
+/// What to ask for to get a snapshot with the same build again. `None` if that is the one that the profile names. A
+/// release needs the [lock file](lock_in) of the snapshot as well.
+pub(super) fn chosen_build(snapshot: &Snapshot) -> Result<Option<String>> {
+    let build = chosen_setup(snapshot)?.build;
+    let is_release = matches!(snapshot.manifest()?.build, Build::Release { .. });
+    let is_theirs = || -> Result<bool> {
+        let theirs = snapshot.profile_folder().map(|folder| lock_in(&folder));
+        Ok(theirs.transpose()?.flatten() == lock_in(&snapshot.folder)?)
+    };
+    let same = build == snapshot.setup.build && (!is_release || is_theirs()?);
+    Ok((!same).then_some(build))
 }
 
 /// The owner's own entries without a file. Something else may have its content now, under a name that nobody wrote a rule
@@ -441,7 +534,10 @@ pub fn chosen_setup(snapshot: &Snapshot) -> Result<Setup> {
     match snapshot.manifest()?.build {
         Build::Release { version } => setup.build = version,
         Build::Repository { url, commit } => {
-            if !names(&setup.build, &url) {
+            let lock = lock_in(&snapshot.folder)?;
+            let pinned = pinned_commit(&setup.build, lock.as_deref());
+            // The same repository can still be another commit than the one that the author uses.
+            if !names(&setup.build, &url) || pinned.is_some_and(|pinned| pinned != commit) {
                 // The commit goes along in the address, because the lock file of the profile is for another build.
                 setup.build = format!("{url}#{commit}");
             }
@@ -453,7 +549,7 @@ pub fn chosen_setup(snapshot: &Snapshot) -> Result<Setup> {
 }
 
 /// Whether the address of a build in a profile is this one, apart from the branch or commit in it.
-fn names(build: &str, url: &str) -> bool {
+pub(super) fn names(build: &str, url: &str) -> bool {
     let place = |address: &str| {
         let address = address.split(['#', '?']).next().unwrap_or_default();
         let address = address.trim_end_matches('/');

@@ -644,9 +644,15 @@ fn a_release_cannot_be_made_from_other_code() {
     };
     let inputs = serde_json::json!({ "nixpkgs": "nixpkgs" });
     let none = serde_json::json!({});
-    let official = node("darkcodi", "doma-os", inputs.clone());
+    let mut official = node("darkcodi", "doma-os", inputs.clone());
+    official["original"]["ref"] = "1.0".into();
     let nixpkgs = node("NixOS", "nixpkgs", none.clone());
     open("1.0", official.clone(), nixpkgs.clone()).unwrap();
+    let message = error(open("1.1", official.clone(), nixpkgs.clone()));
+    assert!(
+        message.starts_with("flake.lock: this file is for Doma 1.0, and not for Doma 1.1."),
+        "{message}"
+    );
 
     let message = error(open("1.0", node("eve", "doma", inputs.clone()), nixpkgs));
     assert!(

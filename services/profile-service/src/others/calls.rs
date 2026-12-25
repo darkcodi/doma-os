@@ -192,12 +192,19 @@ async fn read(
             }
             build => build.clone(),
         };
-        service
-            .others
-            .opener
-            .open(here, &source, computer, build.as_deref())
+        // Only a release that this computer doesn't use has to be asked for.
+        let world = internet(here.places);
+        let world = world.as_ref().map(|world| world as &dyn World);
+        let opener = &service.others.opener;
+        opener.open_with(here, &source, computer, build.as_deref(), world)
     })
     .await
+}
+
+/// Whom to ask about releases. Nobody without Nix, which downloads them.
+fn internet(places: &places::Places) -> Option<Internet> {
+    let program = nix::nix(places).ok()?.places.nix.join("nix");
+    Some(Internet::new("git".into(), program, places.state.clone()))
 }
 
 /// Longer than a working network needs. What is found out later still counts for the next one who asks.
@@ -209,12 +216,7 @@ pub async fn check_build(service: &Arc<Service>, snapshot: &str) -> Result<Opene
     let check = |ask: bool| {
         let id = snapshot.to_owned();
         with_own(service, move |service, here| {
-            let places = here.places;
-            let nix = nix::nix(places).ok().filter(|_| ask);
-            let world = nix.map(|nix| {
-                let program = nix.places.nix.join("nix");
-                Internet::new("git".into(), program, places.state.clone())
-            });
+            let world = internet(here.places).filter(|_| ask);
             let world = world.as_ref().map(|world| world as &dyn World);
             let opener = &service.others.opener;
             opener.check_build(here, &id, world, &updates::Quiet)

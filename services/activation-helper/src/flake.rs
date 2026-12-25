@@ -335,7 +335,10 @@ fn lock(snapshot: &Path, source: Option<&Path>) -> Result<Vec<u8>> {
             lock
         }
     };
-    lock.finish(source.is_some())
+    let lock = lock.finish(source.is_some())?;
+    // What was reviewed is the build that the snapshot says it is for.
+    doma_snapshot::check_build(snapshot).map_err(|error| Error::refused(error.to_string()))?;
+    Ok(lock)
 }
 
 /// A lock file in the format of Nix: a graph of inputs, each a node with a name.
@@ -568,11 +571,7 @@ mod tests {
             fs::create_dir_all(snapshot.join("assets")).unwrap();
             let setup = json!({"name": CODE, "build": CODE, "software": {"apps": [CODE]}});
             fs::write(snapshot.join("setup.json"), setup.to_string()).unwrap();
-            fs::write(
-                snapshot.join("snapshot.json"),
-                json!({"id": CODE}).to_string(),
-            )
-            .unwrap();
+            folder.is_for(json!({"from": "release", "version": "1.0"}));
             for name in ["assets/default.nix", "flake.nix", "hardware.json"] {
                 fs::write(snapshot.join(name), CODE).unwrap();
             }
@@ -590,6 +589,22 @@ mod tests {
                 Some(contents) => fs::write(place, contents.to_string()).unwrap(),
                 None => fs::remove_file(place).unwrap(),
             }
+        }
+
+        /// Says which Doma build the snapshot is for.
+        fn is_for(&self, build: Value) {
+            let manifest = json!({
+                "id": CODE, "format": 1, "schema": 1, "entry": "doma.toml", "build": build, "files": {},
+            });
+            self.set("snapshot.json", Some(&manifest));
+        }
+
+        /// Makes room for the source of a build from a folder.
+        fn source(&self) -> PathBuf {
+            let source = self.snapshot().join(DOMA_SOURCE);
+            fs::create_dir(&source).unwrap();
+            self.is_for(json!({"from": "folder"}));
+            source
         }
 
         fn write(&self) -> Result<Flake> {
@@ -621,7 +636,7 @@ mod tests {
     fn no_text_of_a_profile_becomes_code() {
         let folder = Try::new();
         let mut lock = profile_lock();
-        lock["nodes"]["doma"]["original"] = json!({"url": CODE, "type": "git"});
+        lock["nodes"]["doma"]["original"]["dir"] = json!(CODE);
         folder.set("flake.lock", Some(&lock));
         let flake = folder.write().unwrap();
         let read = |name: &str| fs::read_to_string(flake.folder().join(name)).unwrap();
@@ -781,7 +796,7 @@ mod tests {
         for with_source in [true, false] {
             let folder = Try::new();
             let name = if with_source {
-                fs::create_dir(folder.snapshot().join(DOMA_SOURCE)).unwrap();
+                folder.source();
                 folder.set("flake.lock", None);
                 "doma-source/flake.lock"
             } else {
@@ -802,8 +817,9 @@ mod tests {
                 assert_eq!(error.kind, crate::error::Kind::Refused);
                 assert!(error.text.contains("on this computer"), "{node}: {error}");
             }
+            // A build may be made of anything on the web. A release is made of what is in one.
             for node in &good {
-                assert!(with(node).is_ok(), "{node}");
+                assert_eq!(with(node).is_ok(), with_source, "{node}");
             }
         }
     }
@@ -893,8 +909,7 @@ mod tests {
     #[test]
     fn a_frozen_build_is_pinned_by_its_content() {
         let folder = Try::new();
-        let source = folder.snapshot().join(DOMA_SOURCE);
-        fs::create_dir(&source).unwrap();
+        let source = folder.source();
         fs::write(source.join("flake.nix"), "{ }").unwrap();
         folder.set("doma-source/flake.lock", Some(&build_lock()));
         // The profile's lock file knows no home-manager, so it is for another build.
@@ -925,6 +940,46 @@ mod tests {
         assert!(folder.lock().is_ok());
         folder.set("flake.lock", None);
         assert!(folder.lock().is_err());
+    }
+
+    /// docs/SECURITY.md, rule 6. What the review says about a build comes from the snapshot, and what Nix builds from the
+    /// lock file.
+    #[test]
+    fn a_snapshot_that_leads_to_another_build_than_it_says_is_refused() {
+        let refused = |folder: &Try, why: &str| {
+            let error = folder.lock().unwrap_err();
+            assert_eq!(error.kind, crate::error::Kind::Refused);
+            assert!(error.text.contains(why), "{error}");
+        };
+        // A fork, and another release.
+        let folder = Try::new();
+        let mut fork = github("mira", "doma");
+        fork["inputs"] = json!({"nixpkgs": "nixpkgs"});
+        let mut lock = profile_lock();
+        lock["nodes"]["doma"] = fork;
+        folder.set("flake.lock", Some(&lock));
+        refused(&folder, "https://github.com/mira/doma");
+        let mut lock = profile_lock();
+        lock["nodes"]["doma"]["original"]["ref"] = json!("0.9");
+        folder.set("flake.lock", Some(&lock));
+        refused(&folder, "for Doma 0.9");
+        for same in ["1.0", "v1.0", "1.0.0"] {
+            lock["nodes"]["doma"]["original"]["ref"] = json!(same);
+            folder.set("flake.lock", Some(&lock));
+            assert!(folder.lock().is_ok(), "{same}");
+        }
+
+        // A fork or folder whose source isn't there, so that the lock file would decide.
+        let repository =
+            json!({"from": "repository", "url": "https://example.org/x", "commit": "1".repeat(40)});
+        for build in [repository, json!({"from": "folder"})] {
+            folder.is_for(build);
+            refused(&folder, "is missing");
+        }
+        // A release that brings a source.
+        folder.source();
+        folder.is_for(json!({"from": "release", "version": "1.0"}));
+        refused(&folder, "another build");
     }
 
     #[test]

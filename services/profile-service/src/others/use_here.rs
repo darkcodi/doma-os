@@ -585,7 +585,7 @@ fn add(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// Makes `to` the same as `from`, which can also mean that it goes away.
-fn replace(to: &Path, from: &Path) -> Result<()> {
+pub(super) fn replace(to: &Path, from: &Path) -> Result<()> {
     let (old, new) = (content(to)?, content(from)?);
     match new {
         _ if old == new => Ok(()),
