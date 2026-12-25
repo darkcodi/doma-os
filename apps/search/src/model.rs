@@ -631,7 +631,7 @@ impl Model {
         }
         for offer in &self.offers {
             // Whoever types two letters is looking for something here, not for something new.
-            if self.typed.trim().chars().count() < 2 || self.is_installed(&offer.app) {
+            if self.typed.trim().chars().count() < 2 || self.is_there(offer) {
                 continue;
             }
             if let Some(fit) = self.fit(&offer.name, "", &[&offer.summary, &offer.app], false) {
@@ -640,7 +640,12 @@ impl Model {
                     picture: offer.picture.clone(),
                     name: offer.name.clone(),
                     marks: self.query.marks(&offer.name),
-                    detail: "not installed".into(),
+                    // It may be waiting for its build, or on the way. Software knows, and says so.
+                    detail: if self.is_chosen(offer) {
+                        String::new()
+                    } else {
+                        "not installed".into()
+                    },
                     temporary: false,
                     act: Act::Open {
                         app: "software".into(),
@@ -653,8 +658,21 @@ impl Model {
         }
     }
 
-    fn is_installed(&self, app: &str) -> bool {
-        self.own_choice.iter().any(|name| name == app) || self.apps.find(app).is_some()
+    /// Whether it is in the profile. That doesn't put it on this computer yet.
+    fn is_chosen(&self, offer: &Offer) -> bool {
+        self.own_choice.contains(&offer.app)
+    }
+
+    /// Whether the app can be opened, and so is found as such.
+    fn is_there(&self, offer: &Offer) -> bool {
+        // Many apps call themselves something else than nixpkgs does, and then only the name for people is the same.
+        // That counts for a chosen app. Any other one may just be a namesake, as there is more than one Files.
+        let same_name = |app: &App| {
+            let mut names = std::iter::once(&app.name).chain(&app.words);
+            names.any(|name| name.to_lowercase() == offer.name.to_lowercase())
+        };
+        self.apps.find(&offer.app).is_some()
+            || (self.is_chosen(offer) && self.apps.shown().any(same_name))
     }
 
     fn find_windows(&self, rows: &mut Vec<Row>) {

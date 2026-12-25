@@ -107,6 +107,44 @@ fn every_kind_of_thing_opens_in_its_own_way() {
 }
 
 #[test]
+fn an_app_that_was_chosen_is_found_before_it_is_there() {
+    let mut desktop = Desktop::new();
+    let profile = |apps: &[&str]| Input::Profile {
+        keep: Vec::new(),
+        apps: apps.iter().map(|app| (*app).into()).collect(),
+        index: true,
+    };
+    // Just picked in Software. It is still being built, and Software says how far that is.
+    desktop.model.handle(profile(&["gimp"]), NOW);
+    desktop.search_for("gimp");
+    assert_eq!(desktop.rows(), ["GIMP | In Software"]);
+    desktop.press("Return");
+    let software = opened("software", &["doma:software/gimp"], "Software");
+    assert_eq!(desktop.done.pop(), Some(software));
+
+    // It is there, and calls itself something else than nixpkgs does.
+    let app = |id: &str, name: &str, words: &[&str]| App {
+        id: id.into(),
+        name: name.into(),
+        picture: Picture::look("app"),
+        words: words.iter().map(|word| (*word).into()).collect(),
+        class: None,
+        hidden: false,
+    };
+    let there = [
+        app("gnu-image-manipulation-program", "GIMP", &[]),
+        app("startcenter", "Büro", &["LibreOffice"]),
+    ];
+    desktop.model.handle(Input::Apps(there.to_vec()), NOW);
+    let chosen = profile(&["gimp", "libreoffice"]);
+    desktop.model.handle(chosen, NOW);
+    desktop.search_for("gimp");
+    assert_eq!(desktop.rows(), ["GIMP | App"]);
+    desktop.search_for("libreoffice");
+    assert_eq!(desktop.rows(), ["Büro | App"]);
+}
+
+#[test]
 fn the_menus_of_the_app_in_front_are_searched() {
     let mut desktop = Desktop::new();
     desktop.search_for("new f");
