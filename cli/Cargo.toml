@@ -30,9 +30,19 @@ tokio.workspace = true
 toml.workspace = true
 zbus.workspace = true
 
+[dev-dependencies]
+doma-profile-service = { path = "../services/profile-service" }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
 [[bin]]
 name = "doma"
 path = "src/main.rs"
+
+# Programs that the tests need. Cargo builds only programs of this package for them.
+[[example]]
+name = "doma-profile-service"
+path = "../services/profile-service/src/main.rs"
 
 # The screen that these tests run on. It draws boxes and knows a small copy of Files.
 [[example]]
