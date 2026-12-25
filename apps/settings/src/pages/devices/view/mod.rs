@@ -31,6 +31,18 @@ fn instead(id: &str, words: String, again: Option<&str>, cx: &ViewCx) -> View {
     .grow()
 }
 
+/// Leaves the scroll bar out while all rows surely fit, as in the design. The real room is only known once the list has been
+/// laid out, so `room` is what it has at least.
+fn bar_if_needed(mut list: View, rows: usize, row: f32, room: f32, cx: &ViewCx) -> View {
+    let border = 2.0 * cx.look().size.window.border;
+    if rows as f32 * row + border <= room
+        && let Some(scroll) = &mut list.scroll
+    {
+        scroll.down = false;
+    }
+    list
+}
+
 /// The distance between the parts of a group box.
 fn inner_gap(cx: &ViewCx) -> f32 {
     cx.look().size.settings.gap - 1.0

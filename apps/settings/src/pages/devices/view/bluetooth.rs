@@ -5,7 +5,7 @@ use doma_toolkit::{
     paragraph, row, switch, text, text_field,
 };
 
-use super::{foot, inner_gap, instead};
+use super::{bar_if_needed, foot, inner_gap, instead};
 use crate::desk::Desk;
 use crate::page::Cx;
 use crate::pages::devices::Body;
@@ -19,11 +19,19 @@ const ROW: f32 = 26.0;
 const BATTERY: f32 = 34.0;
 /// So many devices nearby show at once.
 const NEARBY: usize = 4;
+/// The most that everything around the list takes, and what **Near you** takes of the page beside that.
+const REST: f32 = 170.0;
+const NEAR: f32 = 220.0;
 
 pub(crate) fn view(page: &BluetoothPage, cx: &ViewCx) -> View {
     let model = &page.model;
     let devices = match model.body() {
-        Body::Rows(rows) => devices(bluetooth::DEVICES, "Devices", &rows, model.is_dimmed(), cx),
+        Body::Rows(rows) => {
+            let near = if model.near().is_some() { NEAR } else { 0.0 };
+            let room = cx.window_size().1 - REST - near;
+            let list = devices(bluetooth::DEVICES, "Devices", &rows, model.is_dimmed(), cx);
+            bar_if_needed(list, rows.len(), ROW, room, cx)
+        }
         Body::Words { text, again } => {
             let again = again.then_some(bluetooth::AGAIN);
             instead("settings.bluetooth.state", text, again, cx)
@@ -48,9 +56,11 @@ pub(crate) fn view(page: &BluetoothPage, cx: &ViewCx) -> View {
 
 fn box_of(near: Near, model: &Bluetooth, cx: &ViewCx) -> View {
     let found = (!near.found.is_empty()).then(|| {
-        let rows = near.found.len().min(NEARBY) as f32;
+        let rows = near.found.len();
         let border = 2.0 * cx.look().size.window.border;
-        devices(bluetooth::NEAR, "Near you", &near.found, false, cx).height(rows * ROW + border)
+        let height = rows.min(NEARBY) as f32 * ROW + border;
+        let list = devices(bluetooth::NEAR, "Near you", &near.found, false, cx).height(height);
+        bar_if_needed(list, rows, ROW, height, cx)
     });
     let code = near.code.then(|| {
         row([text_field(bluetooth::CODE, model.code())

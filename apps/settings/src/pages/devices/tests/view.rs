@@ -330,6 +330,53 @@ fn pairs_a_device() {
     settings.picture("bluetooth-4-paired");
 }
 
+/// A list leaves its scroll bar out only if all rows fit, whatever else is on the page by then.
+#[test]
+fn every_row_of_a_list_without_a_bar_shows() {
+    use doma_platform::bluetooth::{FakeDevice, Sort};
+    use doma_platform::network::Security;
+    let mut settings = Settings::open("wifi");
+    settings.app.resize("main", 560.0, 476.0);
+    for n in 0..3 {
+        let air = &settings.computer.network;
+        air.router(&format!("Boat {n}"), Security::Open, None, 1);
+    }
+    settings.computer.kept().needs_recovery_key = true;
+    let include = "settings.wifi.password-in-repo";
+    settings.until("the networks", "settings.wifi.networks", |list| {
+        list.rows == 8
+    });
+    settings.app.click(include);
+    settings.until("the way out", "settings.wifi.recovery-key", |_| true);
+    let height = |settings: &Settings, id: &str| settings.app.node(id).bounds.height;
+    let networks = height(&settings, "settings.wifi.networks");
+    assert!(networks >= 8.0 * 20.0 + 2.0, "{networks}");
+    settings.picture("wifi-10-no-recovery-key");
+
+    let mut settings = Settings::open("bluetooth");
+    settings.app.resize("main", 560.0, 476.0);
+    for n in 0..3 {
+        settings.computer.bluetooth.device(FakeDevice {
+            address: format!("5{n}"),
+            name: format!("Old printer {n}"),
+            sort: Sort::Other,
+            battery: None,
+            ask: None,
+            code: String::new(),
+        });
+    }
+    settings.until("the devices", "settings.bluetooth.device.2", |_| true);
+    settings.app.click("settings.bluetooth.add");
+    settings.until("devices nearby", "settings.bluetooth.near.3", |_| true);
+    settings.computer.bluetooth.script().deny();
+    settings.app.click("settings.bluetooth.pair");
+    let trouble = "settings.bluetooth.pair-trouble";
+    settings.until("a sentence", trouble, |_| true);
+    let devices = height(&settings, "settings.bluetooth.devices");
+    assert!(devices >= 3.0 * 26.0 + 2.0, "{devices}");
+    settings.picture("bluetooth-5-trouble");
+}
+
 #[test]
 fn drags_a_screen_and_keeps_the_layout() {
     let mut settings = Settings::open("displays");
