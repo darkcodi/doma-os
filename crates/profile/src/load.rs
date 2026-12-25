@@ -315,8 +315,35 @@ impl Profile {
         let Ok(setup) = self.setup(computer) else {
             return notices;
         };
-        // An app that isn't in the common part may still be on every computer.
-        let complete = computer.is_some() || self.computers().is_empty();
+        // What isn't in the common part may still be on every computer.
+        let complete = !self.is_common_part(computer);
+        let zone = &setup.system.time_zone;
+        if let Err(near) = known_time_zone(zone) {
+            let hint = near.map(|near| format!(" Did you mean \"{near}\"?"));
+            notices.push(notice(
+                "unknown-time-zone",
+                format!(
+                    "Doma doesn't know the time zone \"{}\".{}",
+                    shown(zone),
+                    hint.unwrap_or_default()
+                ),
+            ));
+        }
+        for wifi in &setup.wifi {
+            if let Some(password) = &wifi.password
+                && complete
+                && !self.has_secret(password, computer)
+            {
+                notices.push(notice(
+                    "secret-missing",
+                    format!(
+                        "The password for the network \"{}\" isn't in this profile. There is no secrets/{}.age.",
+                        shown(&wifi.name),
+                        shown(password)
+                    ),
+                ));
+            }
+        }
         for shortcut in &setup.shortcuts {
             let keys = shown(&shortcut.keys);
             if let Some(app) = &shortcut.open
@@ -371,6 +398,13 @@ impl Profile {
             }
         }
         unused
+    }
+
+    /// Whether there is an encrypted password with this name, for all computers or for this one.
+    fn has_secret(&self, name: &str, computer: Option<&str>) -> bool {
+        let there = |folder: &Path| folder.join("secrets").join(format!("{name}.age")).is_file();
+        there(&self.root)
+            || computer.is_some_and(|computer| there(&self.root.join(HOSTS).join(computer)))
     }
 
     /// Whether the profile has this computer.

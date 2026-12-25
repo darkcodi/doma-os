@@ -2221,6 +2221,47 @@ mod notices {
             ["parts/other.toml isn't imported by any file."]
         );
     }
+
+    #[test]
+    fn a_time_zone_that_nobody_knows() {
+        let folder = Folder::new(&[(
+            "doma.toml",
+            &format!("{TOP}[system]\ntime-zone = \"Europe/Berln\"\n"),
+        )]);
+        assert_eq!(
+            notices(&folder, None),
+            ["Doma doesn't know the time zone \"Europe/Berln\". Did you mean \"Europe/Berlin\"?"]
+        );
+        // It may be newer than this Doma, so it counts.
+        assert_eq!(folder.setup(None).system.time_zone, "Europe/Berln");
+        folder.write(
+            "doma.toml",
+            format!("{TOP}[system]\ntime-zone = \"Asia/Tokyo\"\n"),
+        );
+        assert_eq!(notices(&folder, None), [""; 0]);
+    }
+
+    #[test]
+    fn a_password_that_did_not_come_along() {
+        let folder = Folder::new(&[
+            (
+                "doma.toml",
+                &format!(
+                    "{TOP}[[wifi]]\nname = \"Studio\"\npassword = \"wifi-studio\"\n[[wifi]]\nname = \"Café\"\n"
+                ),
+            ),
+            ("hosts/desktop/doma.toml", ""),
+            ("hosts/thinkpad/secrets/wifi-studio.age", ""),
+            ("hosts/thinkpad/doma.toml", ""),
+        ]);
+        let missing = "The password for the network \"Studio\" isn't in this profile. There is no secrets/wifi-studio.age.";
+        assert_eq!(notices(&folder, Some("desktop")), [missing]);
+        assert_eq!(notices(&folder, Some("thinkpad")), [""; 0]);
+        // Each computer may have it for itself.
+        assert_eq!(notices(&folder, None), [""; 0]);
+        folder.write("secrets/wifi-studio.age", "");
+        assert_eq!(notices(&folder, Some("desktop")), [""; 0]);
+    }
 }
 
 mod anything_at_all {
