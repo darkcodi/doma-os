@@ -2,13 +2,15 @@
 //!
 //! `doma-portal dialog` shows one dialog instead: see [`doma_portal::dialogs`]. The service starts itself like that for every
 //! question.
+//!
+//! `doma-portal picture` takes a picture of the screen for the owner. The session manager starts it for that shortcut.
 
 use std::{process::ExitCode, time::Duration};
 
 use doma_portal::{
     cast::Places,
     dialogs,
-    service::{NAME, Portal, Windows},
+    service::{NAME, Portal, Windows, screenshot::for_the_owner},
 };
 
 /// The bus starts it again with the next question.
@@ -17,6 +19,7 @@ const REST: Duration = Duration::from_secs(30);
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some(dialogs::DIALOG) => return dialogs::view::run(),
+        Some("picture") => return picture(),
         Some(other) => {
             eprintln!(
                 "\"{other}\" means nothing here. The session bus starts doma-portal without anything, and doma-portal {} \
@@ -42,6 +45,47 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Takes a picture of the screen, and tells the owner where it is.
+fn picture() -> ExitCode {
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    let taken = for_the_owner(&Places::default(), home.as_ref());
+    let (title, text) = match &taken {
+        Ok(path) => {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            ("Picture taken", format!("{name} is in Pictures."))
+        }
+        Err(why) => ("No picture was taken", why.clone()),
+    };
+    if let Err(error) = tell(title, &text) {
+        eprintln!("{title}. {text} There is no notification: {error}");
+    }
+    match taken {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+fn tell(title: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let bus = zbus::Connection::session().await?;
+        let hints: std::collections::HashMap<&str, zbus::Variant<'_>> = Default::default();
+        let actions: [&str; 0] = [];
+        let body = ("Doma", 0u32, "", title, text, &actions[..], hints, -1i32);
+        let call = bus.call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "Notify",
+            &body,
+        );
+        tokio::time::timeout(Duration::from_secs(30), call).await??;
+        Ok(())
+    })
 }
 
 fn serve() -> Result<(), String> {

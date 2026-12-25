@@ -809,7 +809,8 @@ async fn startup_entries_and_shortcuts_come_from_the_profile() {
 #[tokio::test]
 async fn what_doma_does_itself_is_a_shortcut_away() {
     let mut stage = Stage::new().await;
-    stage.build("a", EARLY);
+    let build = stage.build("a", EARLY);
+    stage.program(&build.join("bin/doma-portal"), "portal", "a", "");
     stage.setup(json!({"shortcut": [
         {"keys": "Super+L", "do": "lock"}, {"keys": "Super+N", "do": "next-window"},
         {"keys": "Super+H", "do": "hide-window"}, {"keys": "Super+3", "do": "nothing"},
@@ -838,14 +839,8 @@ async fn what_doma_does_itself_is_a_shortcut_away() {
     let line = stage.wait("compositor", "show-workspace").await;
     assert_eq!(line.data["line"]["workspace"], 2);
     stage.say(&compositor, json!({"type": "shortcut", "id": "Print"}));
-    let notice = stage.wait("notifications", "notify").await;
-    assert!(
-        notice
-            .data
-            .as_str()
-            .unwrap()
-            .contains("can't do \"screenshot\" yet")
-    );
+    let portal = stage.started("portal").await;
+    assert_eq!(portal.data["args"], json!(["picture"]));
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+L"}));
     stage.started("lock").await;
     assert!(stage.session().await.locked().await.unwrap());

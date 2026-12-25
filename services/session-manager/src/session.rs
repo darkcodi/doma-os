@@ -1546,6 +1546,18 @@ impl Session {
                 self.ask(Request::Lock, nobody);
                 return;
             }
+            // The portal can already take pictures for apps, and says itself how it went.
+            "screenshot" => {
+                let launch = Launch {
+                    program: self.machine.plan().build.join("bin/doma-portal"),
+                    arguments: vec!["picture".into()],
+                    folder: None,
+                };
+                if let Err(text) = self.launch("picture", "", vec![launch]) {
+                    self.notify("No picture was taken".into(), text);
+                }
+                return;
+            }
             "close-window" => "close",
             "hide-window" => "hide",
             "zoom-window" => "zoom",

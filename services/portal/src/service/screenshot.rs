@@ -19,6 +19,7 @@ use super::{
     value,
 };
 use crate::{
+    cast::Places,
     dialogs::{AccessRequest, Answer, Request, ShareRequest, uri},
     screen::{Display, Screen, ScreenError},
 };
@@ -150,27 +151,61 @@ fn write(folder: &Path, picture: &Picture) -> Result<PathBuf, Failed> {
         path: path.clone(),
         why,
     };
-    let made = std::fs::DirBuilder::new()
+    make(folder).map_err(|error| failed(error.to_string()))?;
+    tidy(folder, now);
+    encode(&path, picture).map_err(|error| failed(error.to_string()))?;
+    Ok(path)
+}
+
+fn make(folder: &Path) -> std::io::Result<()> {
+    std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(folder);
-    made.map_err(|error| failed(error.to_string()))?;
-    tidy(folder, now);
+        .create(folder)
+}
+
+/// Writes a new file. One that is there already is an error.
+fn encode(path: &Path, picture: &Picture) -> std::io::Result<()> {
     let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&path)
-        .map_err(|error| failed(error.to_string()))?;
+        .open(path)?;
     let encoder = image::codecs::png::PngEncoder::new(std::io::BufWriter::new(file));
     let (width, height) = picture.size;
     let color = image::ExtendedColorType::Rgba8;
     let written = image::ImageEncoder::write_image(encoder, &picture.pixels, width, height, color);
-    if let Err(error) = written {
-        let _ = std::fs::remove_file(&path);
-        return Err(failed(error.to_string()));
+    written.map_err(|error| {
+        let _ = std::fs::remove_file(path);
+        std::io::Error::other(error)
+    })
+}
+
+/// A picture of the whole screen for the owner, who pressed the key for it. It goes to the folder `Pictures`, and stays.
+pub fn for_the_owner(places: &Places, home: &Path) -> Result<PathBuf, String> {
+    let mut screen = places.screen().map_err(|error| error.to_string())?;
+    let picture = take(&mut screen, None).map_err(|error| error.to_string())?;
+    drop(screen);
+    let folder = home.join("Pictures");
+    let now = jiff::ZonedDateTime::now()
+        .strftime("%Y-%m-%d %H.%M.%S")
+        .to_string();
+    let name = |at: u32| match at {
+        1 => format!("Screen {now}.png"),
+        more => format!("Screen {now} {more}.png"),
+    };
+    let mut at = 1;
+    loop {
+        let path = folder.join(name(at));
+        match make(&folder).and_then(|()| encode(&path, &picture)) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && at < 100 => at += 1,
+            Err(error) => {
+                let why = error.to_string();
+                return Err(Failed::Write { path, why }.to_string());
+            }
+        }
     }
-    Ok(path)
 }
 
 impl Screenshot {

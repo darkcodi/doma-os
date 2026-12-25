@@ -30,7 +30,7 @@ use doma_portal::{
         ids::{access, chooser, share},
     },
     screen::Screen,
-    service::{FRONTEND, NAME, Owner, PATH, Portal, Reply},
+    service::{FRONTEND, NAME, Owner, PATH, Portal, Reply, screenshot::for_the_owner},
 };
 use doma_screens::{
     Client,
@@ -499,6 +499,24 @@ async fn a_screenshot_shows_the_whole_desktop() {
     assert_eq!(picture.dimensions(), (500, 200));
     assert_eq!(picture.get_pixel(15, 25).0, RED);
     assert_eq!(picture.get_pixel(5, 5).0, [0, 0, 0, 255]);
+
+    // The owner's own ones stay, and two in the same second don't replace each other.
+    let places = Places {
+        desktop: Some(desk.folder.path().join("doma/wayland-shell")),
+        ..Places::default()
+    };
+    let home = desk.folder.path().join("home");
+    let take = || {
+        let (places, home) = (places.clone(), home.clone());
+        tokio::task::spawn_blocking(move || for_the_owner(&places, &home).unwrap())
+    };
+    let (one, two) = (take().await.unwrap(), take().await.unwrap());
+    assert_ne!(one, two);
+    assert_eq!(one.parent(), Some(home.join("Pictures").as_path()));
+    assert_eq!(
+        image::open(&two).unwrap().to_rgba8().dimensions(),
+        (500, 200)
+    );
 
     // One window, which the owner picks.
     let window = Screen::connect_to(&desk.folder.path().join("doma/wayland-shell"))

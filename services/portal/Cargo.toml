@@ -21,6 +21,7 @@ doma-profile.workspace = true
 doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false }
 image.workspace = true
+jiff.workspace = true
 pipewire = "0.10"
 rustix.workspace = true
 serde.workspace = true
@@ -36,5 +37,4 @@ zbus.workspace = true
 [dev-dependencies]
 doma-compositor = { path = "../../compositor" }
 doma-screens.workspace = true
-jiff.workspace = true
 tempfile.workspace = true
