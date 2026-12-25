@@ -118,12 +118,6 @@ pub const PLACES: &[Place] = &[
         "Private network",
         &["vpn", "tailscale"],
     ),
-    place(
-        "services",
-        "search-index",
-        "Index files for Search",
-        &["search", "find", "documents"],
-    ),
     place("storage", "", "Storage", &["disk", "space", "free", "full"]),
     place(
         "storage",
@@ -245,6 +239,31 @@ mod tests {
         let addresses: BTreeSet<String> = PLACES.iter().map(Place::address).collect();
         assert_eq!(addresses.len(), PLACES.len());
         assert!(PLACES.iter().all(|p| page_name(p.page).is_some()));
+    }
+
+    /// Search offers every place, so each has to lead to something.
+    #[test]
+    fn every_place_of_the_profile_leads_to_a_control() {
+        use crate::testing::{Bench, Fake};
+        let home = tempfile::tempdir().unwrap();
+        let folders = crate::folders::Folders {
+            home: home.path().into(),
+            profile: home.path().into(),
+            cache: home.path().into(),
+        };
+        let gallery = std::sync::Arc::new(crate::gallery::Look(doma_look::LookPlace::built_in()));
+        let pages = crate::pages::of_the_profile(&folders, gallery);
+        let mut bench = Bench::new(Fake::new(), pages);
+        bench.settle();
+        let ours: Vec<&str> = bench.frame.keys().collect();
+        for place in PLACES {
+            if place.place.is_empty() || !ours.contains(&place.page) {
+                continue;
+            }
+            bench.focused = None;
+            bench.act(|frame, cx| frame.open(&[place.address()], cx));
+            assert!(bench.focused.is_some(), "{}", place.address());
+        }
     }
 
     #[test]
