@@ -346,9 +346,14 @@ impl Network for FakeNetwork {
             let name = id.split_once(':').map_or(id, |(_, name)| name);
             return Err(Error::NotFound(format!("{name} isn't in reach.")));
         };
-        if let Some(password) = password {
-            check_password(password, false)?;
-        }
+        let password = match (network.security, password) {
+            (Security::Password, Some(password)) => {
+                check_password(password, false)?;
+                Some(password)
+            }
+            (Security::Login, Some(_)) => return Err(login(&network.name)),
+            _ => None,
+        };
         if network.link == Link::On && password.is_none() {
             return Ok(());
         }

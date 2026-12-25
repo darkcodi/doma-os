@@ -31,6 +31,7 @@ trait World: Sync {
 contract!(
     lists_networks_in_a_steady_order,
     joins_an_open_network,
+    ignores_a_password_where_none_is_needed,
     asks_for_a_password_until_it_is_right,
     refuses_a_password_that_no_network_can_have,
     replaces_a_password_that_became_wrong,
@@ -85,6 +86,21 @@ async fn lists_networks_in_a_steady_order(world: &dyn World) {
     );
     world.router_gone("open:zebra").await;
     until(&mut state, |s| s.network("open:zebra").is_none()).await;
+}
+
+async fn ignores_a_password_where_none_is_needed(world: &dyn World) {
+    let network = world.network();
+    let mut state = network.state();
+    world.router("Cafe", Security::Open, None, 3).await;
+    until(&mut state, |s| s.network("open:Cafe").is_some()).await;
+    // For a new network and for one that is known already.
+    for _ in 0..2 {
+        network.join("open:Cafe", Some("x")).await.unwrap();
+        network.disconnect("open:Cafe").await.unwrap();
+    }
+    let now = state.borrow().clone();
+    assert_eq!(now.wifi.unwrap().networks.len(), 1);
+    assert_eq!(network.password("open:Cafe").await, Ok(None));
 }
 
 async fn joins_an_open_network(world: &dyn World) {
@@ -251,8 +267,10 @@ async fn cannot_set_up_a_network_with_personal_logins(world: &dyn World) {
     let mut state = world.network().state();
     world.router("Campus", Security::Login, None, 3).await;
     until(&mut state, |s| s.network("login:Campus").is_some()).await;
-    let answer = world.network().join("login:Campus", None).await;
-    assert!(matches!(answer, Err(Error::Refused(_))), "{answer:?}");
+    for password in [None, Some("correct horse")] {
+        let answer = world.network().join("login:Campus", password).await;
+        assert!(matches!(answer, Err(Error::Refused(_))), "{answer:?}");
+    }
     assert_eq!(world.calls(), 0);
 }
 
@@ -1140,6 +1158,43 @@ async fn the_speed_only_follows_larger_changes() {
             let now = until(&mut state, |s| s.wifi.as_ref().unwrap().blocked == blocked).await;
             assert_eq!(mbits(&now), Some(shown));
         }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_adapter_leaves_nothing_behind() {
+    crate::soon(async {
+        let real = Real::new().await;
+        let connection = real.bus.connect().await;
+        // The first one starts what the connection itself needs.
+        drop(NetworkManager::with_patience(&connection, PATIENCE).await);
+        let tasks = || {
+            tokio::runtime::Handle::current()
+                .metrics()
+                .num_alive_tasks()
+        };
+        let settle = async || {
+            // Tasks that were told to end need a moment to do so.
+            for _ in 0..50 {
+                tokio::task::yield_now().await;
+            }
+        };
+        settle().await;
+        let before = tasks();
+        for _ in 0..100 {
+            let network = NetworkManager::with_patience(&connection, PATIENCE).await;
+            assert!(network.state().borrow().available);
+            network.scan().await.unwrap();
+        }
+        let calm = async {
+            while tasks() > before {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(crate::DEADLINE, calm)
+            .await
+            .expect("tasks are left");
     })
     .await;
 }

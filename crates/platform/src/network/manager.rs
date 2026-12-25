@@ -324,6 +324,7 @@ struct Target {
     /// How to protect a new connection. `None` for no protection.
     keys: Option<&'static str>,
     any_length: bool,
+    security: Option<Security>,
     saved: Option<String>,
     link: Link,
 }
@@ -370,15 +371,17 @@ fn target(mirror: &Mirror, wanted: &str) -> Option<Target> {
             Security::Login => Some("wpa-eap"),
         };
         target.any_length = keys & PSK == 0;
+        target.security = Some(protection(point));
     }
     let saved = mirror.with(SAVED).find_map(|saved| {
         let (ssid, security) = saved_network(saved)?;
-        (id(&ssid, security) == wanted).then_some((saved, ssid))
+        (id(&ssid, security) == wanted).then_some((saved, ssid, security))
     });
-    if let Some((saved, ssid)) = saved {
+    if let Some((saved, ssid, security)) = saved {
         target.saved = Some(saved.path.to_owned());
         target.ssid = ssid;
         target.any_length = saved.text(SECURITY_PART, "key-mgmt") != Some("wpa-psk");
+        target.security = Some(security);
     }
     for device in devices(mirror, WIRELESS) {
         if let Some((id, link)) = network_in_use(mirror, device)
@@ -421,7 +424,7 @@ fn why_not(reason: Option<u32>, name: &str) -> Error {
         Some(5 | 6 | 15..=17) => Error::Failed(format!(
             "{name} gave this computer no address. Try again, or restart the router."
         )),
-        Some(35 | 36 | 37) => Error::NotFound("The Wi-Fi device is gone.".into()),
+        Some(36) => Error::NotFound("The Wi-Fi device is gone.".into()),
         Some(39 | 60) => Error::Failed(format!("Joining {name} was stopped.")),
         Some(reason) => Error::Failed(format!(
             "Doma can't join {name}. NetworkManager gives reason {reason}."
@@ -735,20 +738,28 @@ impl Network for NetworkManager {
     async fn join(&self, id: &str, password: Option<&str>) -> Result<()> {
         let target = target(&self.following.mirror(), id).ok_or_else(|| self.unknown(id))?;
         let name = shown(&target.ssid);
-        if let Some(password) = password {
-            check_password(password, target.any_length)?;
-        }
+        let password = match (target.security, password) {
+            (Some(Security::Password), Some(password)) => {
+                check_password(password, target.any_length)?;
+                Some(password)
+            }
+            // One password isn't enough there, and would take the place of what works.
+            (Some(Security::Login), Some(_)) => return Err(login(&name)),
+            _ => None,
+        };
         if let Some(saved) = &target.saved {
             if target.link == Link::On && password.is_none() {
                 return Ok(());
             }
             self.join_saved(&target, saved, password, &name).await?;
         } else {
-            let password = match target.keys {
-                Some("wpa-eap") => return Err(login(&name)),
-                None | Some("owe") => None,
-                Some(_) => Some(password.ok_or_else(|| needs_password(&name))?),
-            };
+            match target.security {
+                Some(Security::Login) => return Err(login(&name)),
+                Some(Security::Password) if password.is_none() => {
+                    return Err(needs_password(&name));
+                }
+                _ => {}
+            }
             self.join_new(&target, password, false, &name).await?;
         }
         self.shows(|state| state.link(id) == Link::On).await;
