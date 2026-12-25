@@ -38,6 +38,13 @@ async fn start_fresh_makes_a_profile_for_this_computer() {
         r#"{"computer":"doma","hardware":{"platform":"x86_64-linux","firmware":true}}"#,
     )
     .unwrap();
+    std::fs::write(
+        computer.outside("system/doma/setup.json"),
+        r#"{"schema":1,"name":"Installed","build":"1.2","account":{"name":"amber","full-name":"Amber"},
+            "software":{"apps":["foot"]},"services":{"printing":true},"system":{"time-zone":"Europe/Lisbon"},
+            "network":{"certificates":["assets/home.pem"]},"night-light":{"on":true}}"#,
+    )
+    .unwrap();
     computer.start().await;
     let profile = computer.proxy().await;
     assert_eq!(error(profile.setup().await).0, "NotFound");
@@ -58,6 +65,12 @@ async fn start_fresh_makes_a_profile_for_this_computer() {
         ("My desktop", "1.2")
     );
     assert!(setup.keep.folders.contains(&"~/Documents".to_owned()));
+    // The next build must not take away what the computer was installed with. Only what the session reads itself is new.
+    assert_eq!(setup.account.unwrap().name, "amber");
+    assert_eq!(setup.software.apps, ["foot"]);
+    assert_eq!(setup.services.get("printing"), Some(&true));
+    assert_eq!(setup.system.time_zone, "Europe/Lisbon");
+    assert!(setup.network.certificates.is_empty() && !setup.night_light.on);
     assert_eq!(
         computer.read(".local/state/doma/local.toml").trim(),
         "computer = \"studio\""

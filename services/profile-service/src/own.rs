@@ -28,7 +28,12 @@ pub fn create(service: &Service, name: &str, computer: &str) -> Result<()> {
     let writer = service.write()?;
     let places = &service.places;
     let build = places.about().build.unwrap_or_else(|| RELEASE.into());
-    Profile::create(&places.profile, name, &build)?;
+    let mut profile = Profile::create(&places.profile, name, &build)?;
+    if let Ok(text) = std::fs::read(places.recorded("setup.json"))
+        && let Ok(running) = serde_json::from_slice(&text)
+    {
+        take_over(&mut profile, &running);
+    }
     set_local(places, "computer", Some(computer))?;
     // What this computer has inside is known from its installation, and so are the versions it runs.
     if let Some(hardware) = running_hardware(places) {
@@ -55,6 +60,43 @@ pub fn create(service: &Service, name: &str, computer: &str) -> Result<()> {
         tracing::warn!("The new profile has no first version yet: {failure}");
     }
     Ok(())
+}
+
+/// Writes into a new profile what the running system was built with: whose computer it is, its language and time zone, and
+/// the apps and services that came with it. Otherwise the next build would take all of that away. What the session reads
+/// itself, such as the wallpaper, begins with what Doma comes with.
+fn take_over(profile: &mut Profile, running: &Json) {
+    let value = |setup: &Json, key: &str| {
+        let value = key
+            .split('.')
+            .try_fold(setup, |value, name| value.get(name));
+        value.filter(|value| !value.is_null()).cloned()
+    };
+    let fresh = profile.setup(None).ok();
+    let fresh = fresh.and_then(|setup| serde_json::to_value(setup).ok());
+    let fresh = fresh.unwrap_or_default();
+    for entry in &Schema::current().profile {
+        let Some(wanted) = value(running, &entry.key) else {
+            continue;
+        };
+        if entry.activation < Activation::Rebuild
+            || value(&fresh, &entry.key).as_ref() == Some(&wanted)
+        {
+            continue;
+        }
+        let change = Change::Set {
+            key: entry.key.clone(),
+            value: wanted,
+            computers: Computers::All,
+        };
+        // One that names a file, such as a certificate, has nothing to name here. The others are still worth having.
+        if let Err(problem) = profile.apply(&change) {
+            tracing::warn!("The new profile begins without {}: {problem}", entry.key);
+        }
+    }
+    if let Err(problem) = profile.save() {
+        tracing::warn!("The new profile doesn't say what this computer runs: {problem}");
+    }
 }
 
 /// The hardware settings that the running system was built with.
