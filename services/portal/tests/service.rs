@@ -886,6 +886,38 @@ async fn nothing_is_shared_without_a_yes_and_nothing_goes_on_without_the_portal(
     in_time(desk.portal.rest(short)).await;
 }
 
+/// The program as the bus starts it, not only the parts that it is made of.
+#[tokio::test]
+async fn the_program_answers_on_the_bus() {
+    let mut desk = Desk::new(&["300x200"]).await;
+    // Makes room for the program.
+    assert!(desk._served.release_name(NAME).await.unwrap());
+    let bus = zbus::fdo::DBusProxy::new(&desk.frontend).await.unwrap();
+    let mut came = bus
+        .receive_name_owner_changed_with_args(&[(0, NAME)])
+        .await
+        .unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_doma-portal"))
+        .env_clear()
+        .env("HOME", desk.folder.path())
+        .env("XDG_RUNTIME_DIR", desk.folder.path())
+        .env("WAYLAND_DISPLAY", desk.folder.path().join("wayland-shell"))
+        .env("DBUS_SESSION_BUS_ADDRESS", &desk.address)
+        .spawn()
+        .unwrap();
+    desk.children.push(child);
+    in_time(came.next()).await.unwrap();
+
+    let checked: Given = HashMap::from([("permission_store_checked", Variant::from(true))]);
+    let body = (path("request/1"), "org.example.Editor", "", checked);
+    let reply = desk.call("Screenshot", "Screenshot", &body).await.unwrap();
+    assert_eq!(reply.0, 0);
+    let uri: String = read(&reply, "uri");
+    let file = Path::new(uri.strip_prefix("file://").unwrap());
+    assert!(file.starts_with(desk.folder.path()), "{uri}");
+    assert_eq!(image::image_dimensions(file).unwrap(), (300, 200));
+}
+
 /// The real xdg-desktop-portal in front of ours, as an app sees it.
 #[tokio::test]
 async fn the_real_portal_passes_questions_on() {
