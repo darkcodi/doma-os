@@ -11,7 +11,7 @@ use smithay::{
         allocator::Fourcc,
         renderer::{
             Bind, Color32F, ExportMem, ImportAll, ImportMem, Offscreen, Renderer, RendererSuper,
-            TextureMapping, damage::OutputDamageTracker,
+            damage::OutputDamageTracker,
         },
     },
     utils::{Buffer, Logical, Physical, Rectangle, Size, Transform},
@@ -218,7 +218,7 @@ pub(crate) fn copy<R: ExportMem>(
     let copy = renderer
         .copy_framebuffer(framebuffer, Rectangle::from_size(size), FORMAT)
         .map_err(failed)?;
-    let flipped = copy.flipped();
+    // The first row is the top one with every renderer. `flipped` would only say how OpenGL counts.
     let bytes = renderer.map_texture(&copy).map_err(failed)?;
 
     let (width, height) = (size.w.max(0) as usize, size.h.max(0) as usize);
@@ -228,7 +228,6 @@ pub(crate) fn copy<R: ExportMem>(
     }
     let mut pixels = Vec::with_capacity(width * height * 4);
     for row in 0..height {
-        let row = if flipped { height - 1 - row } else { row };
         pixels.extend_from_slice(&bytes[row * stride..][..width * 4]);
     }
     Ok(Picture::from_premultiplied(
