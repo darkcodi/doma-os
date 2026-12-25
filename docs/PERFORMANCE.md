@@ -56,7 +56,7 @@ This shows what each program on a virtual screen costs:
 doma screen stats files-test --for 10s
 ```
 
-For programs that draw meanwhile, it also says how much processor time their longest frame took (`longest-frame-ms`), what 99 of 100 frames stayed within (`p99-frame-ms`) and how long one had to wait for a processor (`longest-wait-ms`).
+For programs that draw meanwhile, it also says how much processor time their longest frame took (`longest-frame-ms`), with everything since the frame before, what 99 of 100 frames stayed within (`p99-frame-ms`) and how long one had to wait for a processor (`longest-wait-ms`).
 
 [Acceptance tests](TESTING.md#acceptance-tests) 24 to 26 cover rest, load and long use. Raising a budget is a decision that a person makes.
 

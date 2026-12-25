@@ -185,22 +185,38 @@ impl Measurement {
 }
 
 /// How long the threads of a process have run, and how long they were ready and had to wait for a processor. Reads little
-/// enough to be called for every frame. `None` if the process is gone or the kernel doesn't count this.
+/// enough to be called for every frame. `None` if the process is gone.
 pub fn processor_time(pid: u32) -> Option<(Duration, Duration)> {
-    let (mut ran, mut waited) = (0, 0);
-    let mut counted = false;
+    let ran = ran(pid)?;
+    let mut waited = 0;
     for thread in fs::read_dir(format!("/proc/{pid}/task")).ok()?.flatten() {
         let Ok(text) = fs::read_to_string(thread.path().join("schedstat")) else {
             continue;
         };
         let mut numbers = text.split_whitespace().map_while(|n| n.parse::<u64>().ok());
-        if let (Some(run), Some(wait)) = (numbers.next(), numbers.next()) {
-            ran += run;
-            waited += wait;
-            counted = true;
-        }
+        waited += numbers.nth(1).unwrap_or(0);
     }
-    counted.then(|| (Duration::from_nanos(ran), Duration::from_nanos(waited)))
+    Some((ran, Duration::from_nanos(waited)))
+}
+
+/// From the clock of the process. Unlike the files in `/proc`, it still has the threads that have ended, such as the ones that
+/// painted a large window together, and is never a tick behind.
+fn ran(pid: u32) -> Option<Duration> {
+    let pid = libc::pid_t::try_from(pid).ok()?;
+    let mut clock = 0;
+    // SAFETY: both calls only write to the variable they are given.
+    let time = unsafe {
+        if libc::clock_getcpuclockid(pid, &raw mut clock) != 0 {
+            return None;
+        }
+        let mut time: libc::timespec = std::mem::zeroed();
+        if libc::clock_gettime(clock, &raw mut time) != 0 {
+            return None;
+        }
+        time
+    };
+    let whole = u64::try_from(time.tv_sec).ok()?;
+    Some(Duration::new(whole, u32::try_from(time.tv_nsec).ok()?))
 }
 
 /// Adds what the frames of a program cost, one by one.

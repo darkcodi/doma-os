@@ -77,8 +77,8 @@ impl Timing {
 fn used(pid: u32) -> Option<(Duration, Duration)> {
     let (mut ran, waited) = processor_time(pid)?;
     if pid == std::process::id() {
-        // The kernel's file is up to a tick behind for whoever is running, and that is us.
-        ran = Duration::try_from(clock_gettime(ClockId::ProcessCPUTime)).ok()?;
+        // Another thread writes down where windows are. No frame waits for that.
+        ran = Duration::try_from(clock_gettime(ClockId::ThreadCPUTime)).ok()?;
     }
     Some((ran, waited))
 }
