@@ -121,8 +121,8 @@ enum Phase {
         from: Aim,
         aim: Aim,
         tries: u32,
-        /// An app that says nothing about itself has seen the pointer rest there.
-        rested: bool,
+        /// How often it was moved a little there, for an app that says nothing about itself.
+        nudges: u8,
     },
     /// Clicked, so that the text goes to the right place.
     Focusing {
@@ -180,7 +180,10 @@ enum Flow {
 }
 
 /// How long an app that says nothing has for each part of a drag. A person is slower than that.
-const REST: Duration = Duration::from_millis(150);
+const REST: Duration = Duration::from_millis(100);
+
+/// How often the pointer moves a little over such an app before the drop.
+const NUDGES: u8 = 4;
 
 /// Leaves the pointer where it is for a moment.
 fn rest(job: &Job, now: Instant) -> Step<()> {
@@ -1108,21 +1111,23 @@ impl Engine {
                 from: start,
                 aim,
                 tries,
-                rested,
+                nudges,
             } => {
-                let (start, aim, tries, rested) = (start.clone(), aim.clone(), *tries, *rested);
+                let (start, aim, tries, nudges) = (start.clone(), aim.clone(), *tries, *nudges);
                 self.answered(job, screen, now)?;
                 if self.is_silent(start.point, screen) || self.is_silent(aim.point, screen) {
                     rest(job, now)?;
-                    if !rested {
-                        // The drag may have begun after the pointer had arrived. Only the next move tells the app below.
+                    if nudges < NUDGES {
+                        // An app looks at what is offered when the pointer moves, and once more before it says yes. No
+                        // hand is perfectly still, so each of these moves is one that it gets from a person as well.
                         let (x, y) = aim.point;
-                        self.send(screen, now, &Input::Move { x: x + 1.0, y })?;
+                        let x = x + f64::from(nudges % 2 == 0);
+                        self.send(screen, now, &Input::Move { x, y })?;
                         job.phase = Phase::Dropping {
                             from: start,
                             aim,
                             tries,
-                            rested: true,
+                            nudges: nudges + 1,
                         };
                         job.since = now;
                         return Ok(Flow::Again);
@@ -1173,7 +1178,7 @@ impl Engine {
             from,
             aim,
             tries,
-            rested: false,
+            nudges: 0,
         };
         job.since = now;
         Ok(Flow::Again)

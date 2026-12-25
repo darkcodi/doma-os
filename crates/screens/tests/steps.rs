@@ -772,8 +772,8 @@ fn a_drag_into_an_app_that_says_nothing_rests_there_before_the_drop() {
     screen.open("firefox", "Page", (400.0, 50.0, 300.0, 300.0), None);
     let mut bench = Bench::new(screen);
     bench.send(json!([{"do": "drag", "from": {"window": "files", "role": "folder", "name": "Sample"}, "to": {"at": [500, 200]}}]));
-    for _ in 0..3 {
-        bench.later(Duration::from_millis(150));
+    for _ in 0..6 {
+        bench.later(Duration::from_millis(100));
     }
     assert!(bench.reply().ok);
     let sent = &bench.screen.sent;
@@ -784,7 +784,7 @@ fn a_drag_into_an_app_that_says_nothing_rests_there_before_the_drop() {
     assert!(
         matches!(
             sent[released - 2..released],
-            [Input::Move { x: 500.0, .. }, Input::Move { x: 501.0, .. }]
+            [Input::Move { x: 501.0, .. }, Input::Move { x: 500.0, .. }]
         ),
         "{sent:?}"
     );
