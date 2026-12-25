@@ -87,10 +87,18 @@ fn every_case_in_the_repository_can_be_read() {
 #[test]
 fn the_cases_about_files_pass() {
     let place = Place::new();
-    let mut chosen = case("files");
-    // Measuring rest takes a minute. It has a test of its own below, with less patience.
-    chosen.retain(|case| case.name != "files.at-rest");
-    assert!(chosen.len() >= 6);
+    // What the stand-in for Files can do. All others need the real one.
+    let chosen: Vec<_> = [
+        "files.persistence",
+        "files.keep-after-reboot",
+        "files.inherited",
+        "files.stop-keeping",
+        "files.parent-of-kept",
+        "files.whole-names",
+    ]
+    .into_iter()
+    .flat_map(case)
+    .collect();
     let result = runner(&place).run(&chosen).unwrap();
     for case in &result.cases {
         assert!(case.passed, "{}: {:?}", case.case, case.failure);
