@@ -45,6 +45,13 @@ async fn start_fresh_makes_a_profile_for_this_computer() {
             "network":{"certificates":["assets/home.pem"]},"night-light":{"on":true}}"#,
     )
     .unwrap();
+    // The system has the lock file in Nix's own words, and the snapshot it was made from had it in others.
+    std::fs::write(computer.outside("system/doma/flake.lock"), "{}").unwrap();
+    std::fs::write(
+        computer.outside("system/doma/snapshot.json"),
+        r#"{"files":{"flake.lock":{"sha256":"0000"}}}"#,
+    )
+    .unwrap();
     computer.start().await;
     let profile = computer.proxy().await;
     assert_eq!(error(profile.setup().await).0, "NotFound");
@@ -82,6 +89,10 @@ async fn start_fresh_makes_a_profile_for_this_computer() {
     );
     assert_eq!(computer.git(&["log", "--format=%s"]), "Start");
     assert_eq!(computer.git(&["status", "--porcelain"]), "");
+    // So there is nothing to build, but for the certificate that nobody has here.
+    let pending = computer.status().await.pending;
+    let keys: Vec<&str> = pending.iter().map(|p| &*p.difference.key).collect();
+    assert_eq!(keys, ["network.certificates.assets/home.pem"]);
     // There is one already.
     assert_eq!(
         error(profile.create("Another", "studio").await).0,

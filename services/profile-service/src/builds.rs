@@ -233,14 +233,23 @@ impl Running {
             let manifest: Value = recorded("snapshot.json")
                 .and_then(|text| serde_json::from_slice(&text).ok())
                 .unwrap_or_default();
-            let lock = &manifest["files"]["flake.lock"]["sha256"];
+            let of_snapshot = manifest["files"]["flake.lock"]["sha256"].as_str();
+            // The first profile starts with the lock file that the system itself brings. It pins the same versions as the
+            // one in the snapshot, in other words.
+            let brought = recorded("flake.lock").map(|lock| hash(&lock));
+            let wanted = std::fs::read(places.profile.join("flake.lock"));
+            let same = brought.is_some() && brought == wanted.ok().map(|lock| hash(&lock));
+            let lock = match of_snapshot {
+                Some(lock) if !same => Some(lock.to_owned()),
+                _ => brought,
+            };
             let mut hardware = running_hardware(places);
             if let Some(hardware) = &mut hardware {
                 hardware.displays.clear();
             }
             return Ok(Running {
                 setup,
-                lock: lock.as_str().map(String::from),
+                lock,
                 hardware,
             });
         }
