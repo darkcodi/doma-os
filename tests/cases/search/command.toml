@@ -1,0 +1,45 @@
+# docs/DESIGN.md, "Search": commands in the menus of the app in front.
+schema = 1
+title = "A command of Files is chosen in Search"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "new folder"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "New folder", value = "command" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "file"
+path = "~/New folder"
+exists = true
+timeout-ms = 20000

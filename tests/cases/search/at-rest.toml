@@ -1,0 +1,44 @@
+# docs/PERFORMANCE.md, "Budgets": nobody types, so nothing happens. An app keeps at most 20 MiB for itself.
+schema = 1
+title = "Search waits without doing anything"
+fixture = "studio"
+
+# Search has to be there before the tap.
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "bl"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { value = "setting" }
+timeout-ms = 20000
+
+# The state is saved once, two seconds after the last change.
+[[step]]
+do = "settle"
+quiet-ms = 3000
+timeout-ms = 20000
+
+[[expect]]
+do = "stats"
+program = "search"
+for-ms = 20000
+frames = 0
+wakeups = 0
+private-kib = 20480

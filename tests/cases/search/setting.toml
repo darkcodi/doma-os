@@ -1,0 +1,45 @@
+# docs/DESIGN.md, "Search": settings open at the right place.
+schema = 1
+title = "A setting opens at its place"
+fixture = "studio"
+
+# Search has to be there before the tap.
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "night"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "Night light", value = "setting" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { window = "settings", id = "settings.page.displays" }
+timeout-ms = 20000

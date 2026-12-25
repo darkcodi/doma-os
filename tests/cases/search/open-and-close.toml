@@ -1,0 +1,70 @@
+# docs/DESIGN.md, "Search": tap Super and type. Esc, another tap or a click elsewhere puts Search away.
+schema = 1
+title = "Search opens with a tap on Super, and goes away in three ways"
+fixture = "studio"
+
+# Search has to be there before the tap.
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { at = [300, 700] }
+
+[[expect]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { gone = true }
+timeout-ms = 20000

@@ -1,0 +1,47 @@
+# docs/DESIGN.md, "Search": settings, folders and files, the obvious first. Nothing here is an app that begins with bl.
+schema = 1
+title = "Search finds settings, folders and files"
+fixture = "studio"
+
+# Search has to be there before the tap.
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "bl"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "Bluetooth", value = "setting" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.1" }
+until = { name = "blueprints", value = "folder" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.2" }
+until = { name = "blocks.blend", value = "file" }
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { window = "search", id = "search.input" }
+until = { value = "bl" }

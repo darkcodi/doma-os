@@ -1,0 +1,45 @@
+# docs/DESIGN.md, "Search": Return opens the first match. Here it is a folder, with the keyboard alone.
+schema = 1
+title = "A folder opens in Files"
+fixture = "studio"
+
+# Search has to be there before the tap.
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "sketch"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "sketches", value = "folder" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { window = "files", id = "files.list" }
+timeout-ms = 20000

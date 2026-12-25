@@ -1,0 +1,50 @@
+# The index is kept up to date by events: a file that somebody saves while Search is open shows up in it.
+schema = 1
+title = "Search finds a file that is a moment old"
+fixture = "studio"
+
+# Search has to be there before the tap.
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "zebra"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.status" }
+until = { value = "nothing" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "mkdir -p ~/Projects/animals && touch ~/Projects/animals/zebra.txt"]
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "zebra.txt", value = "file" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "mv ~/Projects/animals ~/Projects/stripes && mv ~/Projects/stripes/zebra.txt ~/Projects/stripes/zebra-2.txt"]
+
+[[expect]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "zebra-2.txt" }
+timeout-ms = 20000

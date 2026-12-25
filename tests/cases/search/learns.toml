@@ -1,0 +1,78 @@
+# Search learns: what was chosen for the same text comes first the next time, also after a restart.
+schema = 1
+title = "What was chosen before comes first"
+fixture = "studio"
+
+# Search has to be there before the tap.
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "bl"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.1" }
+until = { name = "blueprints" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+# Files comes to the front, and would close Search if that opened before.
+[[step]]
+do = "wait"
+target = { window = "files", id = "files.list" }
+timeout-ms = 20000
+
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "restart"
+part = "search"
+
+# Nothing shows when it is there again, and a tap before that is lost. A second is plenty.
+[[step]]
+do = "stats"
+for-ms = 1000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "bl"
+
+[[expect]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "blueprints" }
+timeout-ms = 20000
