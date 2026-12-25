@@ -1,6 +1,7 @@
-# What tests of kept folders add to a machine: two small programs that fill a folder and look at it.
+# What tests add to a machine: two small programs that fill a folder and look at it, and one that asks the desktop what it
+# shows.
 #
-# `boots.py` is their other half. A test script starts with it: `builtins.readFile ./lib/boots.py + "…"`.
+# `boots.py` and `hands.py` are their other half. A test script starts with them: `builtins.readFile ./lib/boots.py + "…"`.
 { pkgs, ... }:
 let
   program =
@@ -11,6 +12,7 @@ let
 in
 {
   environment.systemPackages = [
+    (program "ask-screen")
     (program "fill-folder")
     (program "look-at")
   ];
