@@ -78,6 +78,73 @@ fn every_color_of_the_design_is_there() {
     assert!(missing.is_empty(), "{missing:?}");
 }
 
+/// The mock was changed after its numbers were first written down, so the two are compared.
+#[test]
+fn windows_open_as_large_as_in_the_design() {
+    let read = |name: &str| {
+        fs::read_to_string(assets().join("../../../design").join(name))
+            .expect("the design is there")
+    };
+    let design = read("apps.js") + &read("main.js");
+    // The sizes of a window are between `size:` and `title:`, sometimes several with the condition for each.
+    let sizes = |window: &str| -> Vec<f32> {
+        let (_, app) = design
+            .split_once(&format!("APP.{window} = {{"))
+            .unwrap_or_else(|| panic!("the design has no window {window}"));
+        let (_, from) = app.split_once("size:").expect("a size");
+        let (sizes, _) = from.split_once("title:").expect("a title");
+        let digits = sizes.split(|c: char| !c.is_ascii_digit());
+        digits.filter_map(|n| n.parse().ok()).collect()
+    };
+    let (look, open) = (Look::built_in(), &Look::built_in().size.open);
+    for (window, ours) in [
+        ("rename", open.rename),
+        ("trash", open.trash),
+        ("earlier", open.earlier),
+        ("cleared", open.cleared),
+        ("software", open.software),
+        ("install", open.install),
+        ("diff", open.diff),
+        ("merge", open.get_changes),
+        ("history", open.history),
+        ("settings", open.settings),
+        ("layout", open.layout),
+        ("updates", open.updates),
+        ("share", open.share),
+        ("about", open.about),
+        ("source", open.source),
+        ("preview", open.preview),
+        ("terminal", open.terminal),
+        ("editor", open.editor),
+        ("viewer", open.viewer),
+        ("welcome", open.welcome),
+    ] {
+        assert_eq!(sizes(window), ours, "{window}");
+    }
+    let folders = [open.files, open.folder_icons, open.folder];
+    assert_eq!(sizes("files"), folders.as_flattened());
+    let [width, warning] = open.include_warning;
+    assert_eq!(sizes("include"), [width, warning, open.include[1]]);
+    assert_eq!(open.include[0], width);
+
+    let picture = format!(
+        "class=\"shot\" style=\"height:{}px",
+        look.size.software.picture
+    );
+    assert!(design.contains(&picture), "no {picture} in the design");
+}
+
+/// `#search mark` in the design: the letters that were typed, in the name of what was found.
+#[test]
+fn what_fits_in_search_is_bold() {
+    let look = Look::built_in();
+    let bold = doma_look::TextStyle {
+        weight: 700,
+        ..look.text(Type::Body)
+    };
+    assert_eq!(look.text(Type::SearchMark), bold);
+}
+
 #[test]
 fn states_change_only_what_they_name() {
     let look = Look::built_in();

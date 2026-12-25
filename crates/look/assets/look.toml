@@ -114,6 +114,7 @@ title = { size = 16, line = 20, weight = 600 }                      # the name o
 welcome = { size = 18, line = 22, weight = 700 }
 about = { size = 20, line = 24, weight = 700 }
 search = { size = 18, line = 23, weight = 400 }
+search-mark = { size = 13, line = 16, weight = 700 }                # the letters of a result that fit
 sum = { size = 15, line = 16, weight = 600 }                        # the result of a sum in Search
 screen-number = { size = 18, line = 20, weight = 600 }              # on the displays in Settings
 screen-name = { size = 12, line = 15, weight = 400 }
@@ -793,7 +794,7 @@ row-padding = 9
 between = 14
 detail-gap = 9
 detail-icon = 56
-picture = 136
+picture = 170
 
 [size.changes]
 section = [9, 12, 10, 12] # top, right, bottom, left
@@ -856,7 +857,7 @@ margin = 8
 files = [628, 392]
 folder = [598, 300]
 folder-icons = [500, 292]
-software = [716, 468]
+software = [716, 500]
 settings = [640, 486]
 history = [548, 404]
 changes = [448, 470]
@@ -872,8 +873,8 @@ viewer = [380, 296]
 preview = [900, 590]
 welcome = [560, 222]
 install = [384, 158]
-include = [400, 214]
-include-warning = [400, 252]
+include = [400, 200]
+include-warning = [400, 236]
 earlier = [430, 236]
 rename = [364, 128]
 get-changes = [452, 292]

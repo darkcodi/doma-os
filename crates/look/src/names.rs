@@ -101,6 +101,7 @@ names! {
         Welcome = "welcome",
         About = "about",
         Search = "search",
+        SearchMark = "search-mark",
         Sum = "sum",
         ScreenNumber = "screen-number",
         ScreenName = "screen-name",
