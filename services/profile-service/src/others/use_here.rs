@@ -69,7 +69,7 @@ pub fn use_here(
     let who = Who::of(profile, here.computer, computers)?;
     let before = setups(profile)?;
     let theirs = chosen_setup(snapshot)?;
-    let assets = Assets::plan(&here.places.profile, snapshot)?;
+    let assets = Assets::plan(here, snapshot)?;
     let theirs_json = assets.renamed(&theirs)?;
 
     work.say("Copying what the setup needs", None);
@@ -123,7 +123,12 @@ pub fn use_here(
 
 /// Whether two snapshots are the same desktop, whoever uses it. If not, something changed since the owner looked.
 pub fn same_desktop(reviewed: &Snapshot, now: &Snapshot) -> Result<()> {
-    if reviewed.desktop_key()? == now.desktop_key()? {
+    // If the owner opened it with another Doma build, their profile names that one now.
+    let chosen = Snapshot {
+        setup: chosen_setup(reviewed)?,
+        ..reviewed.clone()
+    };
+    if chosen.desktop_key()? == now.desktop_key()? {
         return Ok(());
     }
     Err(Failure::new(
@@ -331,7 +336,7 @@ fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
 }
 
 /// The files that settings name, such as the wallpaper.
-struct Assets {
+pub(super) struct Assets {
     /// Where each one is in the snapshot, and where it goes in the profile.
     places: BTreeMap<String, String>,
     /// The ones that aren't there yet.
@@ -339,25 +344,34 @@ struct Assets {
 }
 
 impl Assets {
-    fn plan(profile: &Path, snapshot: &Snapshot) -> Result<Assets> {
-        let mut places = BTreeMap::new();
+    /// Finds a place for each. One that the owner's setup names already stays where it is.
+    pub fn plan(here: Here, snapshot: &Snapshot) -> Result<Assets> {
+        let profile = &here.places.profile;
+        let own: Vec<String> = [None, Some(here.computer)]
+            .into_iter()
+            .flat_map(|computer| here.profile.map(|profile| profile.assets(computer)))
+            .flatten()
+            .collect();
+        let mut found_at = BTreeMap::new();
         let mut new = Vec::new();
         let mut setup = json(&snapshot.setup)?;
         each_asset(&mut setup, &mut |path| {
-            places.insert(path.clone(), String::new());
+            found_at.insert(path.clone(), String::new());
         });
-        for (from, to) in &mut places {
+        for (from, to) in &mut found_at {
             let source = snapshot.folder.join(from);
             let name = from.strip_prefix("assets/").unwrap_or(from);
             // The name of the file stays, because it is a part of what the owner has looked at. Only its folder is new
             // if there is another file at the usual place.
-            let folders = [
-                "assets".to_owned(),
-                format!("assets/{}", short(&snapshot.id)),
-            ];
+            let named = own
+                .iter()
+                .filter(|path| Path::new(path).file_name() == Path::new(name).file_name());
+            let places = named.cloned().chain([
+                format!("assets/{name}"),
+                format!("assets/{}/{name}", short(&snapshot.id)),
+            ]);
             let mut found = None;
-            for folder in folders {
-                let place = format!("{folder}/{name}");
+            for place in places {
                 match std::fs::symlink_metadata(profile.join(&place)) {
                     Err(_) => found = Some((place, true)),
                     Ok(there) if there.is_file() => {
@@ -384,11 +398,14 @@ impl Assets {
             }
             *to = place;
         }
-        Ok(Assets { places, new })
+        Ok(Assets {
+            places: found_at,
+            new,
+        })
     }
 
     /// The author's setup with the places that its assets have in this profile.
-    fn renamed(&self, theirs: &Setup) -> Result<Value> {
+    pub fn renamed(&self, theirs: &Setup) -> Result<Value> {
         let mut value = json(theirs)?;
         each_asset(&mut value, &mut |path| {
             if let Some(place) = self.places.get(path) {

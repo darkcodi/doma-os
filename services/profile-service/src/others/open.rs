@@ -1,6 +1,7 @@
 //! Reads somebody's profile and says what it would mean here. Nothing in it runs (docs/SECURITY.md, rule 2).
 
 use super::copies::{self, Origin};
+use super::use_here::Assets;
 use super::{Here, save_as};
 use crate::{Failure, Result};
 use doma_bus::types::{Opened, SharedFile};
@@ -180,7 +181,13 @@ pub fn describe(here: Here, snapshot: &Snapshot) -> Result<Opened> {
     if is_folder {
         theirs.build = FOLDER.into();
     }
-    let mut said = differences(here.setup, &with_own_things(here.setup, &theirs)?);
+    // The same picture in another folder is no difference.
+    let assets = Assets::plan(here, snapshot).and_then(|assets| assets.renamed(&theirs));
+    let theirs_here = match assets {
+        Ok(renamed) => serde_json::from_value(renamed)?,
+        Err(_) => theirs.clone(),
+    };
+    let mut said = differences(here.setup, &with_own_things(here.setup, &theirs_here)?);
     said.extend(other_versions(here, snapshot, &theirs));
     let origin = Origin::of(here.places, snapshot);
     let wallpaper = &snapshot.setup.appearance.wallpaper;

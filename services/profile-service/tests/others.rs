@@ -514,6 +514,37 @@ fn a_file_never_comes_in_through_a_link() {
 }
 
 #[test]
+fn my_own_setup_on_another_build_changes_one_line() {
+    let own = "[appearance]\nwallpaper = { file = \"assets/small.jpg\" }\n";
+    let mut me = Computer::new(
+        "desktop",
+        &[
+            ("doma.toml", MINE),
+            ("assets/harbor.jpg", "my harbor"),
+            ("hosts/desktop/doma.toml", own),
+            ("hosts/desktop/assets/small.jpg", "a small one"),
+            (
+                "hosts/thinkpad/doma.toml",
+                "[software]\napps = [\"foot\"]\n",
+            ),
+        ],
+    );
+    let source = me.places.profile.display().to_string();
+    let opened = open::Opener::default()
+        .open(me.here(), &source, Some("desktop"), Some("1.1"))
+        .unwrap();
+    let keys: Vec<&str> = opened.differences.iter().map(|d| d.key.as_str()).collect();
+    assert_eq!(keys, ["build"]);
+    let snapshot = me.snapshot(&opened.snapshot);
+    me.use_here(&snapshot, &["desktop"]).unwrap();
+    let now = MINE.replace("build = \"1.0\"", "build = \"1.1\"");
+    assert_eq!(read(me.places.profile.join("doma.toml")), now);
+    assert_eq!(read(me.places.profile.join("hosts/desktop/doma.toml")), own);
+    assert!(!me.places.profile.join("assets/small.jpg").exists());
+    use_here::same_desktop(&snapshot, &me.present()).unwrap();
+}
+
+#[test]
 fn only_the_chosen_computers_get_it() {
     let mut me = Computer::new(
         "desktop",
@@ -672,6 +703,7 @@ fn another_build_is_written_down() {
     assert!(read(into.join("doma.toml")).contains("build = \"1.1\""));
     me.use_here(&snapshot, &[]).unwrap();
     assert_eq!(me.setup.build, "1.1");
+    use_here::same_desktop(&snapshot, &me.present()).unwrap();
 }
 
 #[test]
