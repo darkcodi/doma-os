@@ -1,0 +1,76 @@
+# docs/DESIGN.md, "Updates": what is new, one click to take it, and nothing in the running system changes before Activate.
+# Looking for updates needs Nix and a network, so what a look finds is there already. Everything after that is real, except
+# for the helper that builds.
+schema = 1
+title = "New versions go into the profile, are built, and take effect with Activate"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+mkdir -p ~/.local/state/doma && cat > ~/.local/state/doma/updates.json <<'END'
+{
+  "checked": "2026-12-24T12:30:00Z",
+  "base-build": "1.0",
+  "lock": "{\"nodes\": {\"root\": {}}, \"root\": \"root\", \"version\": 7}\n",
+  "list": [
+    {"name": "firefox", "title": "Firefox", "from": "149.0", "to": "149.0.2", "security": true, "tested": true,
+     "text": "Closes a hole that websites could use."},
+    {"name": "krita", "title": "Krita", "from": "5.2.9", "to": "5.3.0", "tested": true}
+  ],
+  "tested": true
+}
+END
+''']
+
+[[step]]
+do = "run"
+command = ["updates"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "updates.title" }
+until = { name = "1 security fix and 1 new version" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "updates.item.firefox" }
+
+[[step]]
+do = "wait"
+target = { id = "updates.note" }
+until = { name = "Closes a hole that websites could use." }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { id = "updates.install" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "updates.install" }
+
+[[step]]
+do = "wait"
+target = { id = "updates.title" }
+until = { name = "Ready to activate" }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "updates.activate" }
+
+[[step]]
+do = "wait"
+target = { id = "updates.title" }
+until = { name = "Everything is up to date" }
+timeout-ms = 30000
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/flake.lock"
+contains = "\"version\": 7"
