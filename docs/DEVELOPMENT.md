@@ -2,7 +2,7 @@
 
 How a change to Doma gets from a failing case to a verified commit. People and coding agents use the same loop, and the owner keeps working while agents run.
 
-None of these commands exist yet. They are a [proposal](DECISIONS.md#filled-in-by-these-docs), built mostly in [milestones 1 to 3](ROADMAP.md#m1-one-window): a thin Rust command over Git, Cargo and Nix that works the same on your computer and in CI.
+These commands are a [proposal](DECISIONS.md#filled-in-by-these-docs): a thin Rust command over Git, Cargo and Nix that works the same on your computer and in CI.
 
 ## What you need
 
