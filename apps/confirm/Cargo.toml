@@ -11,3 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-bus.workspace = true
+doma-tray = { path = "../tray" }
+
+[dev-dependencies]
+doma-profile.workspace = true
