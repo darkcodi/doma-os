@@ -39,6 +39,8 @@ pub struct Walls {
 struct Wall {
     wanted: Wanted,
     shown: Option<Arc<Picture>>,
+    /// The file that `shown` comes from, as in the profile.
+    file: Option<String>,
 }
 
 impl Walls {
@@ -57,6 +59,7 @@ impl Walls {
         let before = walls.get(window);
         if before.is_none_or(|wall| wall.wanted != wanted) {
             let shown = before.and_then(|wall| wall.shown.clone());
+            let file = before.and_then(|wall| wall.file.clone());
             let (folder, sender) = (self.folder.clone(), self.sender.clone());
             let (key, order) = (window.to_owned(), wanted.clone());
             let thread = std::thread::Builder::new().name("wallpaper".into());
@@ -67,7 +70,14 @@ impl Walls {
             if let Err(e) = started {
                 tracing::warn!("The wallpaper can't be drawn: {e}");
             }
-            walls.insert(window.to_owned(), Wall { wanted, shown });
+            walls.insert(
+                window.to_owned(),
+                Wall {
+                    wanted,
+                    shown,
+                    file,
+                },
+            );
         }
         walls.get(window)?.shown.clone()
     }
@@ -77,8 +87,15 @@ impl Walls {
             // Something else may be wanted by now.
             && wall.wanted == *order
         {
+            let file = order.picture.as_ref().map(|own| own.file.clone());
+            wall.file = file.filter(|_| picture.is_some());
             wall.shown = picture;
         }
+    }
+
+    /// The file of the picture that shows in this window. Nothing for the one that comes with Doma.
+    pub fn file(&self, window: &str) -> Option<String> {
+        self.walls.borrow().get(window)?.file.clone()
     }
 
     /// Only these windows are left.

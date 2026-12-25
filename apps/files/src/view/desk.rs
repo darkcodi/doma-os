@@ -178,7 +178,7 @@ pub fn window(
     files: &Files,
     folder: &Folder,
     selection: &Selection,
-    wallpaper: Option<Arc<Picture>>,
+    wallpaper: (Option<Arc<Picture>>, Option<String>),
     cx: &ViewCx,
 ) -> View {
     let icons = all(files, folder);
@@ -210,9 +210,12 @@ pub fn window(
     behind(wallpaper).child(field)
 }
 
-/// A display without icons.
-pub fn behind(wallpaper: Option<Arc<Picture>>) -> View {
-    let ground = View::of("", Kit::Image, Ground_(wallpaper)).pinned(0.0, 0.0, 0.0, 0.0);
+/// A display without icons. The picture comes with the name of its file, so that a test can see which one shows.
+pub fn behind((wallpaper, file): (Option<Arc<Picture>>, Option<String>)) -> View {
+    let ground = View::of("desktop.wallpaper", Kit::Image, Ground_(wallpaper))
+        .name("Wallpaper")
+        .value(file.unwrap_or_default())
+        .pinned(0.0, 0.0, 0.0, 0.0);
     stack([ground]).grow()
 }
 

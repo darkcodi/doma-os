@@ -315,6 +315,11 @@ impl<W: World> FilesApp<W> {
         })
     }
 
+    /// What is behind the icons of this window, and its file.
+    fn wall(&self, window: &str, cx: &ViewCx) -> (Option<Arc<Picture>>, Option<String>) {
+        (self.wallpaper(window, cx), self.walls.file(window))
+    }
+
     fn wallpaper(&self, window: &str, cx: &ViewCx) -> Option<Arc<Picture>> {
         // Before anybody knows, no picture is better than the wrong one.
         let picture = self.files.wallpaper()?.clone();
@@ -590,14 +595,14 @@ impl<W: World> App for FilesApp<W> {
         let window = self.key_of(window);
         let Some(shown) = self.files.window(window) else {
             return match window.starts_with(desk::OTHER) {
-                true => desk::behind(self.wallpaper(window, cx)),
+                true => desk::behind(self.wall(window, cx)),
                 false => View::new(),
             };
         };
         match &shown.what {
             Show::Folder(open) if window == DESK => {
                 let selection = self.selection(window, open);
-                let wallpaper = self.wallpaper(window, cx);
+                let wallpaper = self.wall(window, cx);
                 desk::window(&self.files, open, &selection, wallpaper, cx)
             }
             Show::Folder(open) => {
