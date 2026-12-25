@@ -10,13 +10,15 @@ use age::{DecryptError, EncryptError};
 use age_core::format::{FileKey, Stanza};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, Chain, Cursor, Read, Write};
 use zeroize::Zeroizing;
 
 /// The header line with the fingerprints.
 const READERS: &str = "os.doma/readers";
-/// More than a hundred computers need. A header beyond it is an attempt to fill the memory.
-const LONGEST_HEADER: u64 = 1 << 20;
+/// Enough for more than a hundred computers. age reads a header again from its start for each of its lines, so a small
+/// file with a great many of them would keep Doma busy for an hour.
+const LONGEST_HEADER: usize = 256 * 1024;
+const MOST_LINES: usize = 1024;
 
 /// Why a file doesn't open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,10 +82,33 @@ impl age::Identity for Look {
     }
 }
 
+/// The file from its start, with a header of a reasonable size.
+type Checked<R> = Chain<Cursor<Vec<u8>>, R>;
+
+/// Reads the header, and gives up if it is too long for age.
+fn checked<R: BufRead>(mut file: R) -> Result<Checked<R>, Closed> {
+    let mut header = Vec::new();
+    for _ in 0..MOST_LINES {
+        let start = header.len();
+        let left = (LONGEST_HEADER - start) as u64;
+        file.by_ref()
+            .take(left)
+            .read_until(b'\n', &mut header)
+            .map_err(|_| Closed::Damaged)?;
+        if !header.ends_with(b"\n") || header.len() == start {
+            return Err(Closed::Damaged);
+        }
+        // The checksum is the last line.
+        if header[start..].starts_with(b"---") {
+            return Ok(Cursor::new(header).chain(file));
+        }
+    }
+    Err(Closed::Damaged)
+}
+
 /// Who can open a file, by fingerprint. Empty if the file doesn't say, because another program made it.
 pub(crate) fn readers(file: impl BufRead) -> Result<BTreeSet<String>, Closed> {
-    let file =
-        age::Decryptor::new_buffered(file.take(LONGEST_HEADER)).map_err(|_| Closed::Damaged)?;
+    let file = age::Decryptor::new_buffered(checked(file)?).map_err(|_| Closed::Damaged)?;
     let look = Look(RefCell::new(None));
     let _ = file.decrypt(std::iter::once(&look as &dyn age::Identity));
     Ok(look.0.into_inner().unwrap_or_default())
@@ -91,8 +116,8 @@ pub(crate) fn readers(file: impl BufRead) -> Result<BTreeSet<String>, Closed> {
 
 /// Opens a file with any of these keys. What the result gives is checked piece by piece, so it only counts once it has
 /// been read to the end.
-pub(crate) fn open<R: BufRead>(keys: &[&Own], file: R) -> Result<StreamReader<R>, Closed> {
-    age::Decryptor::new_buffered(file)
+pub(crate) fn open<R: BufRead>(keys: &[&Own], file: R) -> Result<StreamReader<Checked<R>>, Closed> {
+    age::Decryptor::new_buffered(checked(file)?)
         .map_err(|_| Closed::Damaged)?
         .decrypt(keys.iter().map(|key| &key.age as &dyn age::Identity))
         .map_err(|e| match e {
@@ -207,6 +232,34 @@ mod tests {
                 Closed::Damaged
             );
         }
+    }
+
+    #[test]
+    fn a_header_that_takes_age_forever_is_never_given_to_it() {
+        let own = Own::generate();
+        let start = b"age-encryption.org/v1\n".to_vec();
+        let mut many_lines = start.clone();
+        while many_lines.len() < LONGEST_HEADER {
+            many_lines.extend(b"-> a b\n\n");
+        }
+        many_lines.extend(b"--- AAAA\n");
+        let mut long_line = start;
+        long_line.extend(b"-> ");
+        long_line.resize(LONGEST_HEADER + 10, b'a');
+        for file in [many_lines, long_line] {
+            // Without the limits, the first one takes minutes.
+            assert_eq!(checked(&file[..]).err(), Some(Closed::Damaged));
+            assert_eq!(readers(&file[..]).unwrap_err(), Closed::Damaged);
+            assert_eq!(open_all(&[&own], &file).unwrap_err(), Closed::Damaged);
+        }
+    }
+
+    #[test]
+    fn a_hundred_computers_fit() {
+        let own = Own::generate();
+        let file = sealed(&[&own.public; 101], b"x");
+        assert!(readers(&file[..]).is_ok());
+        assert_eq!(*open_all(&[&own], &file).unwrap(), b"x");
     }
 
     #[test]
