@@ -83,10 +83,14 @@ pub struct Dialog {
     what: Shows,
     decision: Decision,
     decided: bool,
+    /// The window of the app that asks. Those of X11 apps have no name that Wayland knows.
+    of: Option<String>,
 }
 
 impl Dialog {
     pub fn new(request: Request, around: &Around, decision: Decision, cx: &mut Cx<Msg>) -> Dialog {
+        let of = request.asking().window.strip_prefix("wayland:");
+        let of = of.filter(|handle| !handle.is_empty()).map(str::to_owned);
         let what = match request {
             Request::Files(request) => Shows::Files(Box::new(Files::new(request, around, cx))),
             Request::Access(request) => {
@@ -114,6 +118,7 @@ impl Dialog {
             what,
             decision,
             decided: false,
+            of,
         }
     }
 
@@ -133,14 +138,19 @@ impl App for Dialog {
         if self.decided {
             return Vec::new();
         }
-        match &self.what {
+        let mut windows = match &self.what {
             Shows::Files(files) => files.windows(),
             Shows::Access(access) => vec![small::window(&access.title)],
             Shows::Share(share, _) => {
                 let window = WindowSpec::new(ids::share::WINDOW, share.title(), 420.0, 330.0);
                 vec![window.min_size(340.0, 240.0)]
             }
+        };
+        // It stays in front of the window that it is about.
+        if let (Some(first), Some(of)) = (windows.first_mut(), &self.of) {
+            first.of_another = Some(of.clone());
         }
+        windows
     }
 
     fn view(&self, window: &str, cx: &ViewCx) -> View {

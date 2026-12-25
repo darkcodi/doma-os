@@ -51,7 +51,10 @@ use wayland_protocols::{
         keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
         viewporter::client::wp_viewporter::WpViewporter,
     },
-    xdg::toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1,
+    xdg::{
+        foreign::zv2::client::zxdg_importer_v2::ZxdgImporterV2,
+        toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1,
+    },
 };
 
 use crate::{
@@ -160,6 +163,7 @@ pub(crate) struct Shell {
     viewporter: Option<WpViewporter>,
     fractions: Option<WpFractionalScaleManagerV1>,
     tags: Option<XdgToplevelTagManagerV1>,
+    importer: Option<ZxdgImporterV2>,
     inhibit: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
 
     host: Host,
@@ -237,6 +241,7 @@ fn start<A: App>(
         viewporter: globals.bind(&qh, 1..=1, ()).ok(),
         fractions: globals.bind(&qh, 1..=1, ()).ok(),
         tags: globals.bind(&qh, 1..=1, ()).ok(),
+        importer: globals.bind(&qh, 1..=1, ()).ok(),
         inhibit: globals.bind(&qh, 1..=1, ()).ok(),
         host,
         shown: Vec::new(),

@@ -53,7 +53,13 @@ use wayland_protocols::{
             wp_viewporter::{self, WpViewporter},
         },
     },
-    xdg::toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::{self, XdgToplevelTagManagerV1},
+    xdg::{
+        foreign::zv2::client::{
+            zxdg_imported_v2::{self, ZxdgImportedV2},
+            zxdg_importer_v2::{self, ZxdgImporterV2},
+        },
+        toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::{self, XdgToplevelTagManagerV1},
+    },
 };
 
 use super::{Shell, desktop::SyncRound, surfaces::Role};
@@ -494,6 +500,9 @@ macro_rules! silent {
 silent! {
     WpViewporter => wp_viewporter::Event,
     WpViewport => wp_viewport::Event,
+    ZxdgImporterV2 => zxdg_importer_v2::Event,
+    // It says when the other window is gone. Then this one goes on without it.
+    ZxdgImportedV2 => zxdg_imported_v2::Event,
     WpFractionalScaleManagerV1 => wp_fractional_scale_manager_v1::Event,
     XdgToplevelTagManagerV1 => xdg_toplevel_tag_manager_v1::Event,
     ZwpKeyboardShortcutsInhibitManagerV1 => zwp_keyboard_shortcuts_inhibit_manager_v1::Event,

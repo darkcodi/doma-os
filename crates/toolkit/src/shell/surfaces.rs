@@ -152,6 +152,11 @@ impl Shell {
                 if let Some(Role::Window(parent)) = parent.map(|at| &self.shown[at].role) {
                     window.set_parent(Some(parent));
                 }
+                if let (Some(importer), Some(handle)) = (&self.importer, &spec.of_another) {
+                    // Not destroyed: that would part the two again.
+                    let other = importer.import_toplevel(handle.clone(), &self.qh, ());
+                    other.set_parent_of(&surface);
+                }
                 Some(Role::Window(window))
             }
             Kind::Popup { anchor, .. } => {

@@ -150,6 +150,8 @@ pub struct WindowSpec {
     pub temporary: bool,
     /// It opens next to the window with this key, instead of where it was the last time.
     pub beside: Option<String>,
+    /// It is a dialog of a window of another program: the handle that `xdg_foreign` gave that one.
+    pub of_another: Option<String>,
 }
 
 /// How large a window opens.
@@ -241,6 +243,7 @@ impl WindowSpec {
             resizable: true,
             temporary: false,
             beside: None,
+            of_another: None,
         }
     }
 
@@ -307,6 +310,12 @@ impl WindowSpec {
 
     pub fn min_size(mut self, width: f32, height: f32) -> WindowSpec {
         self.min_size = (width, height);
+        self
+    }
+
+    /// Makes it a dialog of a window of another program, by the handle that `xdg_foreign` gave that one.
+    pub fn of_another(mut self, handle: impl Into<String>) -> WindowSpec {
+        self.of_another = Some(handle.into());
         self
     }
 
