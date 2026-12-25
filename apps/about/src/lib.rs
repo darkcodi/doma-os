@@ -5,6 +5,7 @@
 //! `doma_share`.
 
 pub mod app;
+pub mod fold;
 pub mod keys;
 pub mod machine;
 pub mod model;

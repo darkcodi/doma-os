@@ -194,7 +194,7 @@ pub fn chooser_view(chooser: &Chooser, cx: &ViewCx) -> View {
         folder => place(folder),
     };
     let top = row([
-        icon_button(choose::UP, "", "Up").disabled(!chooser.can_go_up()),
+        button(choose::UP, "Up").disabled(!chooser.can_go_up()),
         icon("folder-open", look.size.icon_small),
         label("choose.folder", folder).strong().cut_middle().grow(),
     ])
@@ -303,8 +303,9 @@ pub fn chooser_event(chooser: &Chooser, id: &str, what: &What) -> Option<chooser
 /// Words in the middle of a list that has nothing to show.
 #[track_caller]
 pub fn empty(words: &str) -> View {
-    column([label("", words).soft().wrapped().text_center()])
-        .justify(Justify::Center)
+    let words = paragraph(words).soft().text_center();
+    column([spacer().share(2.0), words, spacer().share(3.0)])
+        .align(Align::Center)
         .padding(16.0)
         .grow()
 }

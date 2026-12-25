@@ -12,7 +12,7 @@ use doma_share::single::Call;
 use doma_share::ui;
 use doma_toolkit::*;
 use serde_json::Value as Json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const APP: AppInfo = AppInfo {
     id: "about",
@@ -35,6 +35,8 @@ pub struct AboutApp {
     beside: Beside,
     /// Previews whose frame the compositor knows about.
     framed: Vec<Which>,
+    /// Decodes pictures of other people, in a process of its own. It is this program.
+    pub decoder: PathBuf,
 }
 
 /// What another program wants to open, if that is why this one was started.
@@ -81,6 +83,7 @@ impl AboutApp {
             link,
             beside: Beside::default(),
             framed: Vec::new(),
+            decoder: std::env::current_exe().unwrap_or_default(),
         };
         app.carry(cx);
         app
@@ -91,14 +94,19 @@ impl AboutApp {
         self.link.send(self.about.take_asks(), cx);
         for effect in self.about.take_effects() {
             match effect {
-                Effect::Picture(key, path) => cx.work(move || {
-                    // Twice the size it is shown in, for displays with small pixels.
-                    let picture = picture::decode(PathBuf::from(path).as_path(), 640, 400);
-                    if let Err(why) = &picture {
-                        tracing::warn!("The wallpaper of an opened profile can't be shown: {why}");
-                    }
-                    Msg::Picture(key, picture.ok())
-                }),
+                Effect::Picture(key, path) => {
+                    let decoder = self.decoder.clone();
+                    cx.work(move || {
+                        // Twice the size it is shown in, for displays with small pixels.
+                        let picture = picture::decode(&decoder, Path::new(&path), 640, 400);
+                        if let Err(why) = &picture {
+                            tracing::warn!(
+                                "The wallpaper of an opened profile can't be shown: {why}"
+                            );
+                        }
+                        Msg::Picture(key, picture.ok())
+                    })
+                }
             }
         }
         self.look_after_previews(cx);

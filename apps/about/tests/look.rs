@@ -20,7 +20,9 @@ fn start(fake: Fake, args: &[&str]) -> (App, StandIn) {
     let args = args.iter().map(|a| a.to_string()).collect();
     let mut app = Harness::with(APP, 1.0, Value::Null, args, move |start, cx| {
         let link = Link::to_a_stand_in(theirs.clone(), cx, Msg::Back);
-        AboutApp::with(link, start, cx)
+        let mut app = AboutApp::with(link, start, cx);
+        app.decoder = env!("CARGO_BIN_EXE_doma-about").into();
+        app
     });
     app.wait();
     (app, service)
@@ -148,6 +150,7 @@ fn how_it_differs() {
     let folder = tempfile::tempdir().unwrap();
     let (mut app, service) = opened(with_wallpaper(&folder));
     picture(&mut app, "review");
+    assert!(app.has("review.picture"), "the wallpaper is decoded");
     assert_eq!(app.node("review.name").name, "Music room");
     assert_eq!(
         app.node("review.list.1").value.as_deref(),
@@ -183,6 +186,9 @@ fn a_profile_made_to_look_harmless_or_endless() {
     fake.opened.insert(MIRA.into(), nasty);
     let (mut app, _) = opened(fake);
     picture(&mut app, "review-nasty");
+    let command = app.node("review.list.4");
+    assert_eq!(command.name, long, "nothing hides behind dots");
+    assert!(command.bounds.height > 80.0);
     assert!(app.has("review.build.mine"));
 }
 
@@ -319,10 +325,7 @@ fn a_preview_on_its_way_and_after_a_crash() {
             .map(|n| file(&format!("~/Recordings/take-{n}.flac"), n * 1_300_000))
             .collect();
     });
-    service.fail(
-        "crashed",
-        "The preview has stopped by itself. Files you made in it are still there.",
-    );
+    service.fail("crashed", "The system in the preview has stopped working.");
     app.wait();
     picture(&mut app, "preview-stopped");
     click(&mut app, "preview.close");

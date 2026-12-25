@@ -528,14 +528,14 @@ impl About {
         let wanted = wanted.unwrap_or_else(|| plain(&pending.difference.text));
         let activating = matches!(&self.working, Some(job) if job.kind == "activate");
         let (text, can_activate) = match pending.state {
-            _ if activating => (format!("Switching to {wanted}"), false),
-            PendingState::Waiting => (format!("{wanted} waits to be built"), false),
-            PendingState::Building => (format!("Building {wanted}"), false),
-            PendingState::Built => (format!("{wanted} is ready"), true),
             PendingState::Failed => {
                 let error = pending.error.as_deref().unwrap_or("The build failed.");
                 (plain(error), false)
             }
+            _ if activating => (format!("Switching to {wanted}"), false),
+            PendingState::Waiting => (format!("{wanted} waits to be built"), false),
+            PendingState::Building => (format!("Building {wanted}"), false),
+            PendingState::Built => (format!("{wanted} is ready"), true),
             PendingState::NeedsRestart => (format!("{wanted} starts with the next restart"), false),
             PendingState::NeedsSignIn => (format!("{wanted} starts when you sign in again"), false),
         };

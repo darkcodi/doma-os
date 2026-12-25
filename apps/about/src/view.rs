@@ -1,5 +1,6 @@
 //! The windows of About Doma, as in the design.
 
+use crate::fold::fold;
 use crate::machine::Machine;
 use crate::model::{
     About, Build, Desktop, For, Icon as LineIcon, Key as Which, Kind as Asked, Line, Preview,
@@ -110,6 +111,8 @@ impl Control for Bar {
 
     fn draw(&self, cx: &mut DrawCx) {
         let mut stripes = cx.look.surface(Part::FramePreview, State::Rest).clone();
+        stripes.shadow.clear();
+        stripes.ring.clear();
         stripes.border = Default::default();
         stripes.outer = Default::default();
         stripes.inner = Default::default();
@@ -447,9 +450,15 @@ fn line_icon(icon: &LineIcon) -> &str {
 
 fn lines_view(id: &str, lines: &[Line], at: Option<usize>, cx: &ViewCx) -> View {
     let look = cx.look();
+    let sizes = &look.size;
+    // What is left for the words of a warning: without the edges of the window, the scroll bar, and the sign.
+    let around = 2.0 * (12.0 + 1.0 + 9.0) + sizes.scroll.width + sizes.icon_medium + 9.0;
+    let room = cx.window_size().0 - around;
+    let strong = look.text(Type::Strong);
+    let folded = |words: &str| fold(words, room, strong.size);
     let heights = lines.iter().map(|line| match line {
         Line::Heading(_) => 24.0,
-        Line::Sensitive { .. } => 45.0,
+        Line::Sensitive { text, .. } => 45.0 + strong.line * (folded(text).len() - 1) as f32,
         _ => 22.0,
     });
     let side = look.size.list.item_padding;
@@ -482,7 +491,13 @@ fn lines_view(id: &str, lines: &[Line], at: Option<usize>, cx: &ViewCx) -> View 
                 meaning,
             } => row([
                 icon("warn", look.size.icon_medium),
-                column([text(words.as_str()).strong(), text(*meaning).soft()]).grow(),
+                column(
+                    folded(words)
+                        .into_iter()
+                        .map(|line| text(line).strong())
+                        .chain([text(*meaning).soft()]),
+                )
+                .grow(),
             ])
             .gap(9.0)
             .paddings(0.0, 9.0, 0.0, 9.0)
@@ -513,7 +528,10 @@ pub fn review_view(about: &About, desktop: &Desktop, beside: &Beside, cx: &ViewC
     let lines = lines(opened, For::Try);
     let shown = beside.pictures.get(&desktop.key);
     let picture = match (&desktop.picture, shown) {
-        (Load::Ready(()), Some(picture)) => image(picture.clone(), Fit::Fill).size(144.0, 90.0),
+        (Load::Ready(()), Some(picture)) => image(picture.clone(), Fit::Fill)
+            .id("review.picture")
+            .name("Its wallpaper")
+            .size(144.0, 90.0),
         // Without a picture of its own, a setup has Doma's.
         (Load::Ready(()), None) => row([icon("doma", look.size.icon_desk)])
             .justify(Justify::Center)
@@ -726,11 +744,15 @@ pub fn preview_view(desktop: &Desktop, preview: &Preview, beside: &Beside, cx: &
     match &preview.state {
         // The design has these words. Once the way out was taken, they say how to get in again.
         PreviewState::Running(_) if inside => {
-            bar.push(light(format!(
-                "of {whose}. Every key goes to it. To get out, press"
-            )));
-            bar.push(key_caps("Ctrl+Alt", "+"));
-            bar.push(light("or click outside.".into()).grow());
+            let words = format!("of {whose}. Every key goes to it. To get out, press");
+            let way_out = [
+                light(words),
+                key_caps("Ctrl", ""),
+                light("+".into()),
+                key_caps("Alt", ""),
+                light("or click outside.".into()),
+            ];
+            bar.push(row(way_out).gap(3.0).grow());
         }
         PreviewState::Running(_) => {
             bar.push(
@@ -750,17 +772,8 @@ pub fn preview_view(desktop: &Desktop, preview: &Preview, beside: &Beside, cx: &
         .name("Preview")
         .height(look.size.preview.bar);
 
-    let message = |words: View, more: Option<View>, close: bool| {
-        let mut parts = vec![words];
-        parts.extend(more);
-        if close {
-            parts.push(row([
-                spacer(),
-                button(ids::PREVIEW_CLOSE, "Close"),
-                spacer(),
-            ]));
-        }
-        column(parts)
+    let message = |words: View, more: Option<View>| {
+        column(std::iter::once(words).chain(more))
             .justify(Justify::Center)
             .align(Align::Center)
             .gap(12.0)
@@ -771,7 +784,6 @@ pub fn preview_view(desktop: &Desktop, preview: &Preview, beside: &Beside, cx: &
         (PreviewState::Starting { text, percent }, _) => message(
             label("preview.status", text.as_str()).busy(true),
             percent.map(|p| how_far("preview.progress", p).width(220.0)),
-            false,
         ),
         (PreviewState::Running(_), Some(viewer)) => {
             viewer.view(ids::PREVIEW_SCREEN, &whose, look.size.preview.bar, cx)
@@ -779,22 +791,25 @@ pub fn preview_view(desktop: &Desktop, preview: &Preview, beside: &Beside, cx: &
         (PreviewState::Running(_), None) => message(
             label("preview.status", "It runs in a window of its own."),
             None,
-            false,
         ),
-        (PreviewState::Stopped(failure), _) => message(
-            ui::trouble("preview.status", &plain(&failure.text)),
-            None,
-            true,
+        (PreviewState::Stopped(failure), _) => problem(
+            "preview.status",
+            "The preview has stopped",
+            format!(
+                "{} Files you made in it are still there.",
+                plain(&failure.text)
+            ),
+            button(ids::PREVIEW_CLOSE, "Close"),
         ),
-        (PreviewState::Ended, _) => message(
-            label("preview.status", "The preview has ended."),
-            None,
-            true,
+        (PreviewState::Ended, _) => problem(
+            "preview.status",
+            "The preview has ended",
+            "",
+            button(ids::PREVIEW_CLOSE, "Close"),
         ),
         (PreviewState::Unknown, _) => message(
             label("preview.status", "Waiting for Doma’s service to come back").busy(true),
             None,
-            false,
         ),
     };
     column([bar, content])

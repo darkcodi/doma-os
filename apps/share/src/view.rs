@@ -211,12 +211,7 @@ fn bottom(share: &Share, look: &Look) -> View {
     match share.foot() {
         Foot::Quiet(words) => before.push(label(ids::STATUS, words).soft().grow()),
         Foot::Good(words) => before.push(label(ids::STATUS, words).ink(Paint::Yes).grow()),
-        Foot::Bad(words) => before.push(
-            label(ids::STATUS, words.as_str())
-                .ink(Paint::No)
-                .tooltip(words.as_str())
-                .grow(),
-        ),
+        Foot::Bad(words) => before.push(label(ids::STATUS, words).ink(Paint::No).wrapped().grow()),
         Foot::Busy { text, percent } => {
             before.push(label(ids::STATUS, text).busy(true).grow());
             if let Some(percent) = percent {
@@ -254,14 +249,13 @@ fn list(share: &Share, at: Option<usize>, cx: &ViewCx) -> View {
     let rows = share.rows();
     if let Some(failure) = share.list_failure() {
         let words = plain(&failure.text);
-        return column([
-            label("share.trouble", words).wrapped().text_center(),
-            row([spacer(), button(ids::TRY_AGAIN, "Try again"), spacer()]),
-        ])
-        .justify(Justify::Center)
-        .gap(12.0)
-        .padding(24.0)
-        .grow();
+        let again = button(ids::TRY_AGAIN, "Try again");
+        return problem(
+            "share.trouble",
+            "Doma can’t say what goes along",
+            words,
+            again,
+        );
     }
     if share.review().is_none() {
         return ui::empty("Looking at everything that goes along");
@@ -458,8 +452,8 @@ pub fn dialog_view(share: &Share, dialog: &Dialog, cx: &ViewCx) -> View {
                 icon,
                 parts,
                 vec![
-                    button(ids::ELSEWHERE, "Elsewhere…").enabled(ready),
                     cancel(),
+                    button(ids::ELSEWHERE, "Elsewhere…").enabled(ready),
                     button(ids::SAVE_HERE, "Save").on_return().enabled(ready),
                 ],
             )
@@ -472,7 +466,7 @@ pub fn dialog_view(share: &Share, dialog: &Dialog, cx: &ViewCx) -> View {
                         mode.title(),
                         share.mode() == mode,
                     ),
-                    text(mode.detail())
+                    paragraph(mode.detail())
                         .soft()
                         .small()
                         .paddings(0.0, 0.0, 0.0, 20.0)

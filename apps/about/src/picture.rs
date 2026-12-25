@@ -46,10 +46,9 @@ impl std::fmt::Debug for Pixels {
     }
 }
 
-/// Decodes a picture so that it fits into this size. Blocks until it is there. The error is for the log: on screen, the
-/// picture is just missing.
-pub fn decode(file: &Path, width: u32, height: u32) -> io::Result<Pixels> {
-    let program = std::env::current_exe()?;
+/// Decodes a picture so that it fits into this size, in a process of `program`, which is About Doma. Blocks until it is
+/// there. The error is for the log: on screen, the picture is just missing.
+pub fn decode(program: &Path, file: &Path, width: u32, height: u32) -> io::Result<Pixels> {
     decode_with(Command::new(program).arg(DECODE), file, width, height)
 }
 
@@ -323,12 +322,13 @@ mod tests {
         let real = png(&folder, 4, 4);
         let link = folder.path().join("link.png");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        assert!(decode(&link, 10, 10).is_err());
-        assert!(decode(folder.path(), 10, 10).is_err());
-        assert!(decode(Path::new("/dev/zero"), 10, 10).is_err());
+        let me = std::env::current_exe().unwrap();
+        assert!(decode(&me, &link, 10, 10).is_err());
+        assert!(decode(&me, folder.path(), 10, 10).is_err());
+        assert!(decode(&me, Path::new("/dev/zero"), 10, 10).is_err());
         let pipe = folder.path().join("pipe.png");
         rustix::fs::mknodat(rustix::fs::CWD, &pipe, FileType::Fifo, Mode::RUSR, 0).unwrap();
-        assert!(decode(&pipe, 10, 10).is_err(), "and it doesn't wait");
+        assert!(decode(&me, &pipe, 10, 10).is_err(), "and it doesn't wait");
     }
 
     #[test]
