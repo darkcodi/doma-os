@@ -75,6 +75,11 @@ impl Places {
         self.state.join("key")
     }
 
+    /// What removed computers could read, until the owner has replaced it.
+    pub fn exposed(&self) -> PathBuf {
+        self.state.join("exposed.json")
+    }
+
     /// A file that says what the running system was made from, such as `setup.json`.
     pub fn recorded(&self, name: &str) -> PathBuf {
         self.system.join("doma").join(name)

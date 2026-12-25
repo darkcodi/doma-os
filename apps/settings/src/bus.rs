@@ -5,7 +5,9 @@
 
 use crate::page::Sender;
 use crate::service::{Answer, Fault, FaultKind, News, Service};
-use doma_bus::types::{Access, Applied, Asking, Cleared, Computer, GitState, Repository, Status};
+use doma_bus::types::{
+    Access, Applied, Asking, Cleared, Computer, GitState, Repository, Secrets, Status,
+};
 use doma_bus::{Error, FoldersProxy, ProfileProxy, SessionProxy};
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
@@ -269,6 +271,17 @@ impl Service for Bus {
         self.ask(|profile| async move { profile.access().await }, json)
     }
 
+    fn secrets(&self) -> Answer<Secrets> {
+        self.ask(|profile| async move { profile.secrets().await }, json)
+    }
+
+    fn secrets_replaced(&self, computer: String) -> Answer<()> {
+        self.ask(
+            move |profile| async move { profile.secrets_replaced(&computer).await },
+            Ok,
+        )
+    }
+
     fn set_recovery_key(&self, words: Zeroizing<String>) -> Answer<()> {
         self.ask(
             move |profile| async move { profile.set_recovery_key(secret(&words)?.into()).await },
@@ -455,6 +468,12 @@ mod tests {
         async fn access(&self) -> Result<String, Error> {
             text(self.0.access().await)
         }
+        async fn secrets(&self) -> Result<String, Error> {
+            text(self.0.secrets().await)
+        }
+        async fn secrets_replaced(&self, computer: String) -> Result<(), Error> {
+            self.0.secrets_replaced(computer).await.map_err(error)
+        }
         async fn set_recovery_key(&self, words: zbus::Fd<'_>) -> Result<(), Error> {
             let answer = self.0.set_recovery_key(read(words));
             answer.await.map_err(error)
@@ -545,6 +564,8 @@ mod tests {
                 .unwrap();
             bus.decline("other".into(), "1".into()).await.unwrap();
             assert_eq!(bus.access().await.unwrap(), Access::Allowed);
+            assert!(bus.secrets().await.unwrap().notices.is_empty());
+            bus.secrets_replaced("nas".into()).await.unwrap();
             let words = Zeroizing::new("one two three".to_string());
             bus.set_recovery_key(words.clone()).await.unwrap();
             bus.recover(words).await.unwrap();

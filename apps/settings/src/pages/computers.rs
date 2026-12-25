@@ -5,7 +5,7 @@ use crate::page::{Cx, Latest, Page};
 use crate::service::{Fault, FaultKind};
 use crate::view;
 use crate::words;
-use doma_bus::types::{Access, Asking, Computer};
+use doma_bus::types::{Access, Asking, Computer, Exposed, Secrets};
 use doma_profile::{Change, check_computer_name};
 use doma_secrets::RecoveryKey;
 use doma_toolkit::{Event, View, ViewCx, WindowSpec};
@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 /// The windows of this page.
 pub const REMOVE: &str = "computers.remove";
 pub const RECOVERY: &str = "computers.recovery";
+pub const EXPOSED: &str = "computers.exposed";
 
 /// One line of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +75,8 @@ pub enum Msg {
     Computers(u64, Result<Vec<Computer>, Fault>),
     Asking(u64, Result<Vec<Asking>, Fault>),
     Access(u64, Result<Access, Fault>),
+    Secrets(u64, Result<Secrets, Fault>),
+    Replaced(Result<(), Fault>),
     Renamed(String, Result<(), Fault>),
     Removed(String, Result<(), Fault>),
     Answered(Result<(), Fault>),
@@ -91,6 +94,9 @@ pub struct Computers {
     /// The computer whose question was just answered.
     answering: Option<String>,
     access: Option<Access>,
+    secrets: Secrets,
+    /// The list of what a removed computer could read is open.
+    listing: bool,
     reads: Latest,
     selected: Option<String>,
     /// What is typed as the new name.
@@ -113,6 +119,8 @@ impl Computers {
             asking: Vec::new(),
             answering: None,
             access: None,
+            secrets: Secrets::default(),
+            listing: false,
             reads: Latest::default(),
             selected: None,
             name: None,
@@ -132,6 +140,8 @@ impl Computers {
         cx.ask(async move { Msg::Computers(asked, computers.await) });
         cx.ask(async move { Msg::Asking(asked, asking.await) });
         cx.ask(async move { Msg::Access(asked, access.await) });
+        let secrets = service.secrets();
+        cx.ask(async move { Msg::Secrets(asked, secrets.await) });
     }
 
     /// The names show as soon as anybody knows them. The rest follows.
@@ -304,11 +314,45 @@ impl Computers {
 
     /// What the owner should know after removing one.
     pub fn note(&self) -> Option<String> {
-        self.removed.as_ref().map(|name| {
+        // Its passwords are listed by name already.
+        let listed = |name: &&String| self.secrets.exposed.iter().any(|e| e.computer == **name);
+        self.removed.as_ref().filter(|name| !listed(name)).map(|name| {
             format!(
                 "{name} is removed. If it was lost or stolen, change your passwords too, because it could already read them."
             )
         })
+    }
+
+    /// What isn't right with the secrets. Nothing while this computer waits to be let in, because the page says so.
+    pub fn notices(&self) -> &[String] {
+        match self.waiting_with() {
+            Some(_) => &[],
+            None => &self.secrets.notices,
+        }
+    }
+
+    /// The first removed computer whose passwords the owner may have to change.
+    pub fn exposed(&self) -> Option<&Exposed> {
+        self.secrets.exposed.first()
+    }
+
+    pub fn list_exposed(&mut self, open: bool) {
+        self.listing = open && self.exposed().is_some();
+    }
+
+    /// The one whose passwords are listed in a window.
+    pub fn listing(&self) -> Option<&Exposed> {
+        self.exposed().filter(|_| self.listing)
+    }
+
+    /// **I have changed them**: this computer isn't mentioned again.
+    pub fn replaced(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        let Some(computer) = self.listing().map(|one| one.computer.clone()) else {
+            return;
+        };
+        self.listing = false;
+        let answer = desk.service().secrets_replaced(computer);
+        cx.ask(async move { Msg::Replaced(answer.await) });
     }
 
     /// The first computer that wants to read the secrets.
@@ -501,6 +545,7 @@ impl Page for Computers {
         self.close_recovery();
         self.removing = None;
         self.removed = None;
+        self.listing = false;
         self.reads.forget();
     }
 
@@ -515,7 +560,17 @@ impl Page for Computers {
             }
             Msg::Asking(asked, Ok(asking)) if self.reads.is(asked) => self.asking = asking,
             Msg::Access(asked, Ok(access)) if self.reads.is(asked) => self.access = Some(access),
-            Msg::Computers(..) | Msg::Asking(..) | Msg::Access(..) => {}
+            Msg::Secrets(asked, Ok(secrets)) if self.reads.is(asked) => {
+                self.secrets = secrets;
+                self.listing &= self.exposed().is_some();
+            }
+            Msg::Computers(..) | Msg::Asking(..) | Msg::Access(..) | Msg::Secrets(..) => {}
+            Msg::Replaced(result) => {
+                if let Err(fault) = result {
+                    cx.report(fault);
+                }
+                self.read(desk, cx);
+            }
             Msg::Renamed(to, result) => {
                 self.renaming = false;
                 match result {
@@ -735,6 +790,33 @@ mod tests {
         // Now there is only one, and nothing asks where a setting belongs.
         assert!(!desk.several());
         assert_eq!(page(&bench).gets_by_itself(desk), None);
+    }
+
+    #[test]
+    fn names_what_a_removed_computer_could_read() {
+        let fake = Fake::new();
+        fake.world().secrets = Secrets {
+            notices: vec!["This computer can't open ~/.netrc yet.".into()],
+            exposed: vec![Exposed {
+                computer: "nas".into(),
+                secrets: vec!["wifi-home".into(), "~/.aws/credentials".into()],
+            }],
+        };
+        let mut bench = bench_with(fake);
+        assert_eq!(page(&bench).notices().len(), 1);
+        assert_eq!(page(&bench).exposed().unwrap().secrets.len(), 2);
+        act(&mut bench, |page, desk, cx| {
+            page.replaced(desk, cx);
+            page.list_exposed(true);
+        });
+        assert!(
+            bench.fake.sent("secrets_replaced").is_empty(),
+            "not before they were seen"
+        );
+        act(&mut bench, |page, desk, cx| page.replaced(desk, cx));
+        assert_eq!(bench.fake.sent("secrets_replaced"), ["nas"]);
+        bench.settle();
+        assert!(page(&bench).exposed().is_none());
     }
 
     #[test]

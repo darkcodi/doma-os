@@ -1035,6 +1035,18 @@ fn letting_a_computer_in_needs_the_code_on_its_screen() {
         doma_bus::types::Access::Allowed
     );
 
+    // Gone again. What it could read is remembered until the owner has replaced it.
+    let gone = [doma_profile::Change::RemoveComputer {
+        computer: "laptop".into(),
+    }];
+    assert!(secrets::state(desktop.here()).unwrap().exposed.is_empty());
+    secrets::follow(desktop.here(), desktop.here().setup, &gone).unwrap();
+    let exposed = secrets::state(desktop.here()).unwrap().exposed;
+    assert_eq!(exposed[0].computer, "laptop");
+    assert_eq!(exposed[0].secrets, ["wifi-home"]);
+    secrets::replaced(&desktop.places, "laptop").unwrap();
+    assert!(secrets::state(desktop.here()).unwrap().exposed.is_empty());
+
     // A third one has nobody to ask, but the words.
     let third = mine();
     carry(&desktop, &third);

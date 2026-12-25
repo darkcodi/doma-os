@@ -175,6 +175,10 @@ pub trait Profile {
     fn decline(&self, computer: &str, code: &str) -> zbus::Result<()>;
     /// Whether this computer can read the secrets. Returns [`types::Access`].
     fn access(&self) -> zbus::Result<String>;
+    /// What the owner should know about the secrets. Returns [`types::Secrets`].
+    fn secrets(&self) -> zbus::Result<String>;
+    /// The owner has changed everything that this removed computer could read. It isn't mentioned again.
+    fn secrets_replaced(&self, computer: &str) -> zbus::Result<()>;
     /// Makes these words the recovery key, in place of the one before. The owner has written them down and typed them
     /// back. They travel as a descriptor, like a password.
     fn set_recovery_key(&self, words: zbus::Fd<'_>) -> zbus::Result<()>;

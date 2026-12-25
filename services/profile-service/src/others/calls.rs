@@ -590,6 +590,22 @@ pub async fn access(service: &Arc<Service>) -> Result<Access> {
     }
 }
 
+pub async fn secrets_state(service: &Arc<Service>) -> Result<doma_bus::types::Secrets> {
+    with_own(service, |service, here| match service.now() {
+        Now::Nothing => Ok(doma_bus::types::Secrets::default()),
+        _ => secrets::state(here),
+    })
+    .await
+}
+
+pub async fn secrets_replaced(service: &Arc<Service>, computer: &str) -> Result<()> {
+    let computer = computer.to_owned();
+    changing(service, move |here| {
+        secrets::replaced(here.places, &computer)
+    })
+    .await
+}
+
 pub async fn asking(service: &Arc<Service>) -> Result<Vec<Asking>> {
     with_own(service, |service, here| match service.now() {
         Now::Nothing => Ok(Vec::new()),

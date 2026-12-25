@@ -1,11 +1,12 @@
 use super::parts;
 use crate::desk::Desk;
 use crate::page::{Cx, WINDOW};
-use crate::pages::computers::{Computers, Msg, RECOVERY, REMOVE, Recovery, Row};
+use crate::pages::computers::{Computers, EXPOSED, Msg, RECOVERY, REMOVE, Recovery, Row};
+use doma_bus::types::Exposed;
 use doma_toolkit::{
     Align, Event, List, Part, Selection, Track, Type, Value, View, ViewCx, What, WindowSpec, alert,
-    button, check_box, column, dialog, form, grid, group, icon, label, paragraph, row, spacer,
-    text, text_field,
+    button, check_box, column, dialog, form, grid, group, icon, label, long_text, paragraph, row,
+    spacer, text, text_field,
 };
 use zeroize::Zeroizing;
 
@@ -39,6 +40,9 @@ pub fn view(page: &Computers, desk: &Desk, cx: &ViewCx) -> View {
     let note = page
         .note()
         .map(|note| parts::words("settings.computer.note", note).rigid());
+    let notices = page.notices().iter().enumerate().map(|(at, notice)| {
+        parts::warning(&format!("settings.computer.notice.{at}"), notice).rigid()
+    });
     let foot = row([
         button("settings.computer.recovery-key", "Recovery key…").enabled(page.can_open_recovery()),
         spacer(),
@@ -53,6 +57,8 @@ pub fn view(page: &Computers, desk: &Desk, cx: &ViewCx) -> View {
             .chain(waiting(page))
             .chain([about(page, desk, cx)])
             .chain(by_itself)
+            .chain(notices)
+            .chain(page.exposed().map(exposed))
             .chain(note)
             .chain([foot]),
     )
@@ -99,6 +105,41 @@ fn asking(page: &Computers, cx: &ViewCx) -> Option<View> {
         format!("{} asks to read your passwords", asking.computer),
         [parts::words("", more), answer],
     ))
+}
+
+/// A computer that is gone, with everything it could read.
+fn exposed(gone: &Exposed) -> View {
+    let what = match gone.secrets.len() {
+        1 => "a password or encrypted file".into(),
+        n => format!("{n} passwords and encrypted files"),
+    };
+    let words = format!(
+        "{} is removed, but it could read {what}. If it was lost or stolen, change them.",
+        gone.computer
+    );
+    row([
+        parts::words("settings.computer.exposed", words).grow(),
+        button("settings.computer.exposed.show", "Show them…").rigid(),
+    ])
+    .gap(8.0)
+    .rigid()
+}
+
+fn all_exposed(gone: &Exposed) -> View {
+    let list = long_text("settings.computer.exposed.list", gone.secrets.join("\n"))
+        .height(150.0)
+        .margins(9.0, 0.0, 0.0, 0.0);
+    let words = format!("{} could read these:", gone.computer);
+    dialog(
+        "key",
+        [parts::words("", words).strong(), list],
+        [
+            button("settings.computer.exposed.close", "Close")
+                .on_return()
+                .on_escape(),
+            button("settings.computer.exposed.changed", "I have changed them"),
+        ],
+    )
 }
 
 /// This computer wants to be let in by another one.
@@ -173,6 +214,10 @@ pub fn event(page: &mut Computers, event: &Event, desk: &Desk, cx: &mut Cx<Msg>)
         ("settings.computer.remove.cancel", What::Activate) => page.dont_remove(),
         ("settings.computer.remove.confirm", What::Activate) => page.remove(cx),
         ("", What::Close) if event.window == REMOVE => page.dont_remove(),
+        ("settings.computer.exposed.show", What::Activate) => page.list_exposed(true),
+        ("settings.computer.exposed.close", What::Activate) => page.list_exposed(false),
+        ("settings.computer.exposed.changed", What::Activate) => page.replaced(desk, cx),
+        ("", What::Close) if event.window == EXPOSED => page.list_exposed(false),
         ("settings.computer.allow", What::Activate) => page.answer(true, desk, cx),
         ("settings.computer.decline", What::Activate) => page.answer(false, desk, cx),
         ("settings.computer.recovery-key", What::Activate) => page.open_recovery(),
@@ -201,10 +246,16 @@ pub fn windows(page: &Computers) -> Vec<WindowSpec> {
     let recovery = page
         .recovery()
         .map(|_| WindowSpec::dialog(RECOVERY, "Recovery key", WINDOW, 520.0));
-    remove.into_iter().chain(recovery).collect()
+    let exposed = page
+        .listing()
+        .map(|_| WindowSpec::dialog(EXPOSED, "Passwords to change", WINDOW, 420.0));
+    remove.into_iter().chain(recovery).chain(exposed).collect()
 }
 
 pub fn window_view(page: &Computers, window: &str) -> View {
+    if window == EXPOSED {
+        return page.listing().map_or_else(View::new, all_exposed);
+    }
     match (window, page.removing(), page.recovery()) {
         (REMOVE, Some(name), _) => alert(
             "settings.computer.remove",

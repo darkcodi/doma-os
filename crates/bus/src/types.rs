@@ -493,6 +493,25 @@ pub enum Access {
     NotAllowed,
 }
 
+/// What the owner should know about the secrets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Secrets {
+    /// In sentences, such as what this computer can't open yet.
+    pub notices: Vec<String>,
+    /// Computers that were removed, until the owner says that everything they could read has been replaced.
+    pub exposed: Vec<Exposed>,
+}
+
+/// What a removed computer could read. If it was lost or stolen, these have to be replaced.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Exposed {
+    pub computer: String,
+    /// `wifi-home`, `~/.aws/credentials`
+    pub secrets: Vec<String>,
+}
+
 /// A notification that has gone from the screen without an answer, or is still there.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]

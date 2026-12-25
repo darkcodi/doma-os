@@ -532,6 +532,26 @@ fn the_recovery_key_is_written_down_and_typed_back() {
 }
 
 #[test]
+fn passwords_of_a_removed_computer_are_listed_until_they_are_changed() {
+    let fake = fake();
+    fake.world().secrets = doma_bus::types::Secrets {
+        notices: vec!["This computer can't open ~/.netrc yet.".into()],
+        exposed: vec![doma_bus::types::Exposed {
+            computer: "nas".into(),
+            secrets: vec!["wifi-home".into(), "~/.aws/credentials".into()],
+        }],
+    };
+    let mut screen = Screen::at(fake, "doma:settings/computers");
+    assert!(screen.app.has("settings.computer.notice.0"));
+    screen.picture("computers-exposed");
+    screen.click("settings.computer.exposed.show");
+    screen.picture("computers-exposed-list");
+    screen.click("settings.computer.exposed.changed");
+    assert_eq!(screen.fake.sent("secrets_replaced"), ["nas"]);
+    assert!(!screen.app.has("settings.computer.exposed.show"));
+}
+
+#[test]
 fn an_address_is_saved_with_return_and_checked() {
     let fake = fake();
     fake.world().repositories.insert(

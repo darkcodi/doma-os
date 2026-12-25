@@ -5,8 +5,8 @@ use crate::page::{AnyPage, Cx, Page, Sender, Wish, Work};
 use crate::service::{Answer, Fault, News, Service};
 use crate::words::Clock;
 use doma_bus::types::{
-    Access, Applied, Asking, Cleared, Computer, GitKey, GitState, Pushed, Repository, Status,
-    Version,
+    Access, Applied, Asking, Cleared, Computer, GitKey, GitState, Pushed, Repository, Secrets,
+    Status, Version,
 };
 use doma_profile::{Activation, Change, Computers, Profile, Setup};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -71,6 +71,7 @@ pub struct World {
     pub computers: Vec<Computer>,
     pub asking: Vec<Asking>,
     pub access: Access,
+    pub secrets: Secrets,
     pub git: GitState,
     pub repositories: HashMap<String, Repository>,
     pub cleared: Vec<Cleared>,
@@ -152,6 +153,7 @@ impl Fake {
             here,
             asking: Vec::new(),
             access: Access::Allowed,
+            secrets: Secrets::default(),
             git: GitState {
                 pushed: Some(Pushed {
                     time: "2026-12-24T09:14:00+01:00".into(),
@@ -387,6 +389,17 @@ impl Service for Fake {
 
     fn access(&self) -> Answer<Access> {
         self.call("access", "", |world| Ok(world.access.clone()))
+    }
+
+    fn secrets(&self) -> Answer<Secrets> {
+        self.call("secrets", "", |world| Ok(world.secrets.clone()))
+    }
+
+    fn secrets_replaced(&self, computer: String) -> Answer<()> {
+        self.call("secrets_replaced", computer.clone(), move |world| {
+            world.secrets.exposed.retain(|one| one.computer != computer);
+            Ok(())
+        })
     }
 
     fn set_recovery_key(&self, words: Zeroizing<String>) -> Answer<()> {

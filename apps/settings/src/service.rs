@@ -2,7 +2,7 @@
 
 use crate::page::Sender;
 use doma_bus::types::{
-    Access, Applied, Asking, Cleared, Computer, GitState, Job, Repository, Status,
+    Access, Applied, Asking, Cleared, Computer, GitState, Job, Repository, Secrets, Status,
 };
 use doma_profile::{Change, Setup};
 use std::fmt;
@@ -92,6 +92,10 @@ pub trait Service: Send + Sync + 'static {
     fn decline(&self, computer: String, code: String) -> Answer<()>;
     /// Whether this computer can read the secrets.
     fn access(&self) -> Answer<Access>;
+    /// What this computer can't open, and what removed computers could read.
+    fn secrets(&self) -> Answer<Secrets>;
+    /// The owner has changed everything that this removed computer could read.
+    fn secrets_replaced(&self, computer: String) -> Answer<()>;
     fn set_recovery_key(&self, words: Zeroizing<String>) -> Answer<()>;
     fn recover(&self, words: Zeroizing<String>) -> Answer<()>;
 

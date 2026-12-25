@@ -3,7 +3,7 @@
 
 use super::Here;
 use crate::included::{Seen, Stamp};
-use crate::places::Places;
+use crate::places::{Places, write_whole};
 use crate::{Failure, Result};
 use doma_bus::types;
 use doma_history::{KeyHolder, NoKey, Side};
@@ -90,6 +90,53 @@ pub fn access(here: Here) -> Result<types::Access> {
         Access::Asking { code, .. } => types::Access::Asking { code },
         Access::NotAsked | Access::Removed => types::Access::NotAllowed,
     })
+}
+
+/// What the owner should know about the secrets.
+pub fn state(here: Here) -> Result<types::Secrets> {
+    Ok(types::Secrets {
+        notices: open(here)?.notices().map_err(failure)?,
+        exposed: exposed(here.places),
+    })
+}
+
+fn exposed(places: &Places) -> Vec<types::Exposed> {
+    let text = std::fs::read(places.exposed()).unwrap_or_default();
+    serde_json::from_slice(&text).unwrap_or_default()
+}
+
+fn write_exposed(places: &Places, exposed: &[types::Exposed]) -> Result<()> {
+    let text = serde_json::to_vec(exposed).map_err(|e| Failure::new("failed", e.to_string()))?;
+    write_whole(&places.exposed(), &text)
+}
+
+/// Remembers what a removed computer could read. The owner may find out only later that it was stolen.
+fn expose(places: &Places, computer: &str, paths: &[String]) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut all = exposed(places);
+    let at = all.iter().position(|one| one.computer == computer);
+    let at = at.unwrap_or_else(|| {
+        all.push(types::Exposed {
+            computer: computer.into(),
+            secrets: Vec::new(),
+        });
+        all.len() - 1
+    });
+    for secret in paths.iter().map(|path| doma_secrets::describe(path)) {
+        if !all[at].secrets.contains(&secret) {
+            all[at].secrets.push(secret);
+        }
+    }
+    write_exposed(places, &all)
+}
+
+/// The owner has replaced everything that this computer could read.
+pub fn replaced(places: &Places, computer: &str) -> Result<()> {
+    let mut all = exposed(places);
+    all.retain(|one| one.computer != computer);
+    write_exposed(places, &all)
 }
 
 /// Asks the other computers to let this one in, if it is new and there is something to read. One that was removed
@@ -235,6 +282,7 @@ pub fn follow(here: Here, before: &Setup, changes: &[Change]) -> Result<()> {
             }
             Change::RemoveComputer { computer } => {
                 let done = secrets.remove_computer(computer).map_err(failure)?;
+                expose(here.places, computer, &done.could_read)?;
                 for path in done.locked {
                     tracing::warn!(
                         "{computer} may still read {path}, which this computer can't open."

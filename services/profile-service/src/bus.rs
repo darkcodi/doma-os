@@ -267,6 +267,14 @@ impl Interface {
         json(others::access(&self.service).await?)
     }
 
+    async fn secrets(&self) -> Result<String, Error> {
+        json(others::secrets_state(&self.service).await?)
+    }
+
+    async fn secrets_replaced(&self, computer: String) -> Result<(), Error> {
+        Ok(others::secrets_replaced(&self.service, &computer).await?)
+    }
+
     async fn set_recovery_key(
         &self,
         #[zbus(header)] header: Header<'_>,
