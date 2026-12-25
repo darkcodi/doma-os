@@ -1,0 +1,24 @@
+# The standard interface: whoever sent a notification hears which button was used.
+schema = 1
+title = "A button of a notification answers the app"
+fixture = "studio"
+
+# Whoever sent it has to stay, because nobody else hears the answer. notify-send does that, and prints what was chosen.
+[[step]]
+do = "run"
+command = ["bash", "-c", "notify-send -t 60000 -A reply=Reply 'Ben Okafor' 'The boats are in.' > ~/answer"]
+
+[[step]]
+do = "wait"
+target = { role = "button", name = "Reply" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Reply" }
+
+[[expect]]
+do = "file"
+path = "~/answer"
+contains = "reply"
+timeout-ms = 20000

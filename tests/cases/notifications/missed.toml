@@ -1,0 +1,36 @@
+# Whoever wasn't there finds it in the Deskbar later.
+schema = 1
+title = "A notification that nobody saw is in the Deskbar"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = [
+  "busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+  "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+  "Thunderbird", "0", "", "Ben Okafor", "The boats are in.", "0", "0", "1500",
+]
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.missed" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "deskbar", id = "deskbar.missed" }
+
+[[step]]
+do = "wait"
+target = { role = "menuitem", name = "Ben Okafor" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "deskbar.missed.clear" }
+
+[[expect]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.missed" }
+until = { gone = true }
+timeout-ms = 10000

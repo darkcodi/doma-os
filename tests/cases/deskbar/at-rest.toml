@@ -1,0 +1,23 @@
+# docs/PERFORMANCE.md, "Budgets". The clock of a virtual screen stands still, so nothing at all is left to draw.
+schema = 1
+title = "The Deskbar waits without doing anything"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "tray.volume" }
+until = { value = "62%" }
+timeout-ms = 20000
+
+[[step]]
+do = "settle"
+quiet-ms = 2000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+program = "deskbar"
+for-ms = 20000
+frames = 0
+wakeups = 0
+private-kib = 20480

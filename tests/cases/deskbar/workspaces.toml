@@ -1,0 +1,46 @@
+# The menu of a line moves its window. The pager then shows it there.
+schema = 1
+title = "A window moves to another workspace"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["files"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.window.0" }
+until = { value = "front" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "deskbar", id = "deskbar.window.0" }
+button = "right"
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.window.workspace.2" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "deskbar", id = "deskbar.window.workspace.2" }
+
+# It has a line on every workspace, but isn't in front any more.
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.window.0" }
+until = { value = "open" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "deskbar", id = "deskbar.workspace.2" }
+
+[[expect]]
+do = "wait"
+target = { window = "deskbar", id = "deskbar.window.0" }
+until = { value = "front" }
+timeout-ms = 10000
