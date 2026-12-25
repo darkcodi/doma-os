@@ -21,10 +21,7 @@ type Files = Vec<String>;
 
 /// Like [`run`](crate::run), for an app that runs once in a session: a second start hands over to the first one, whose
 /// main window comes to the front, and [`App::called`] says what to open.
-pub fn run_once<A: App>(
-    info: AppInfo,
-    make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A,
-) -> ExitCode {
+pub fn run_once<A: App>(info: AppInfo, make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A) -> ExitCode {
     let files: Files = std::env::args().skip(1).collect();
     if hand_over(info.id, &files) {
         return ExitCode::SUCCESS;
@@ -45,7 +42,7 @@ fn hand_over(app: &str, files: &[String]) -> bool {
     if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
         return false;
     }
-    // Not the one that waits in the background: its thread must not exist before signals are held back.
+    // Not the one that waits in the background: nothing should be left of this one.
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build();

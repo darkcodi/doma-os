@@ -27,7 +27,6 @@ use calloop::{
     EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, RegistrationToken,
     generic::Generic,
     ping::make_ping,
-    signals::{Signal, Signals},
     timer::{TimeoutAction, Timer},
 };
 use calloop_wayland_source::WaylandSource;
@@ -55,7 +54,7 @@ use wayland_protocols::{
 };
 
 use crate::{
-    app::{App, AppInfo, Cx, Start},
+    app::{App, AppInfo, Cx, Start, runtime},
     event::KeyPress,
     host::{Clock, Host, Request, WinId},
     paint::Painter,
@@ -127,6 +126,9 @@ fn run_with<A: App>(
                     // The compositor is gone. The session manager starts the app again once there is another one.
                     tracing::info!("The desktop is gone: {error}");
                     let _ = shell.save_now();
+                    // Also for the lock screen: the next compositor starts covered, and the session manager starts
+                    // the next lock screen.
+                    shell.exit.get_or_insert(0);
                 }
             }
             shell.end()
@@ -188,12 +190,13 @@ fn start<A: App>(
     info: AppInfo,
     make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A,
 ) -> Result<(EventLoop<'static, Shell>, Shell), Problem> {
-    // Before any thread exists, because threads inherit which signals are held back.
-    let signals = Signals::new(&[Signal::SIGTERM, Signal::SIGINT]);
-    let client = doma_desktop::Client::connect(info.id, env!("CARGO_PKG_VERSION"))?;
     let events: EventLoop<Shell> =
         EventLoop::try_new().map_err(|error| Problem::Loop(error.to_string()))?;
     let handle = events.handle();
+    if let Err(error) = end_on_signals(&handle) {
+        tracing::warn!("This program can't save when it is told to stop: {error}");
+    }
+    let client = doma_desktop::Client::connect(info.id, env!("CARGO_PKG_VERSION"))?;
     let failed = |error: &dyn std::fmt::Display| Problem::Loop(error.to_string());
 
     let conn = Connection::connect_to_env()?;
@@ -258,17 +261,6 @@ fn start<A: App>(
     };
 
     // Everything that can wake the app up.
-    match signals {
-        Ok(signals) => {
-            handle
-                .insert_source(signals, |_, _, shell: &mut Shell| {
-                    let _ = shell.save_now();
-                    shell.exit.get_or_insert(0);
-                })
-                .map_err(|error| failed(&error))?;
-        }
-        Err(error) => tracing::warn!("This program can't save when it is told to stop: {error}"),
-    }
     // The message itself is in the app's mailbox. This only wakes the loop.
     handle
         .insert_source(pings, |(), (), _| {})
@@ -310,6 +302,40 @@ fn start<A: App>(
         .map_err(|error| failed(&error))?;
     shell.read_displays();
     Ok((events, shell))
+}
+
+/// Saves and ends when the session manager or a terminal says so.
+///
+/// Threads that hold the signals back would do without this one, but only if none of them is older. An app may have
+/// started some before it got here, and the signal would end it without a word.
+fn end_on_signals(events: &LoopHandle<'static, Shell>) -> Result<(), String> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let said = |error: &dyn std::fmt::Display| error.to_string();
+    let (stop, stopped) = make_ping().map_err(|error| said(&error))?;
+    let (mut term, mut int) = {
+        let _inside = runtime().enter();
+        let listen = |kind| signal(kind).map_err(|error| said(&error));
+        (
+            listen(SignalKind::terminate())?,
+            listen(SignalKind::interrupt())?,
+        )
+    };
+    runtime().spawn(async move {
+        loop {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = int.recv() => {}
+            }
+            stop.ping();
+        }
+    });
+    events
+        .insert_source(stopped, |(), (), shell: &mut Shell| {
+            let _ = shell.save_now();
+            shell.exit.get_or_insert(0);
+        })
+        .map_err(|error| said(&error))?;
+    Ok(())
 }
 
 impl Shell {
