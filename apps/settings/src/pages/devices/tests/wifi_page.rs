@@ -142,6 +142,27 @@ async fn a_password_that_cant_be_encrypted_isnt_named_either() {
 }
 
 #[tokio::test]
+async fn leads_to_the_recovery_key_if_there_is_none() {
+    let computer = Computer::new().await;
+    let mut bench = bench(&computer).await;
+    bench.settle();
+    computer.kept().needs_recovery_key = true;
+    act(&mut bench, |wifi| wifi.include(true));
+    bench.settle();
+    let details = model(&bench).details().unwrap();
+    assert!(!details.include.unwrap().on);
+    assert!(details.trouble.unwrap().contains("recovery key"));
+    assert_eq!(details.mend.unwrap().text, "Recovery key…");
+    assert!(computer.kept().passwords.is_empty());
+    act(&mut bench, Wifi::make_recovery_key);
+    bench.settle();
+    assert_eq!(
+        bench.fake.sent("open"),
+        ["settings doma:settings/computers/recovery-key"]
+    );
+}
+
+#[tokio::test]
 async fn the_network_service_can_stop_and_start() {
     let computer = Computer::new().await;
     let mut bench = bench(&computer).await;

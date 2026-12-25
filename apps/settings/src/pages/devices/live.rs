@@ -5,6 +5,7 @@ use std::os::fd::AsFd;
 use std::sync::Arc;
 
 use doma_bus::ProfileProxy;
+use doma_bus::types::Access;
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
 use doma_platform::network::{Network, NetworkManager};
 use doma_profile::Display;
@@ -80,6 +81,16 @@ impl System for Live {
 
     fn screens(&self) -> Answer<Arc<dyn Screens>> {
         Box::pin(async { Compositor::connect() })
+    }
+
+    fn needs_recovery_key(&self) -> Answer<bool> {
+        let live = self.clone();
+        Box::pin(async move {
+            let access = live.profile().await?.access().await.map_err(fault)?;
+            // An answer that can't be read comes from a newer service, which then says itself what is missing.
+            let access: Option<Access> = serde_json::from_str(&access).ok();
+            Ok(access == Some(Access::NotSetUp))
+        })
     }
 
     fn put_password(&self, name: String, password: Zeroizing<String>) -> Answer<()> {

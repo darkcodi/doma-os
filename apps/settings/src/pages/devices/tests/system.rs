@@ -31,6 +31,7 @@ pub struct Computer {
 pub struct Kept {
     pub passwords: BTreeMap<String, String>,
     pub displays: Vec<Display>,
+    pub needs_recovery_key: bool,
     /// The next request is refused with this sentence.
     pub refuse: Option<&'static str>,
 }
@@ -81,6 +82,11 @@ impl System for Computer {
         }
         let socket = self.desktop.as_ref().map(|desktop| desktop.socket());
         Box::pin(async move { Compositor::connect_to(&socket.unwrap_or_default()) })
+    }
+
+    fn needs_recovery_key(&self) -> Answer<bool> {
+        let needs = self.kept().needs_recovery_key;
+        Box::pin(async move { Ok(needs) })
     }
 
     fn put_password(&self, name: String, password: Zeroizing<String>) -> Answer<()> {

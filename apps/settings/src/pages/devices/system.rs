@@ -21,6 +21,9 @@ pub trait System: Send + Sync + 'static {
     /// A new connection to the compositor.
     fn screens(&self) -> Answer<Arc<dyn Screens>>;
 
+    /// Whether a recovery key has to be made before anything can be encrypted.
+    fn needs_recovery_key(&self) -> Answer<bool>;
+
     /// Encrypts a password and puts it into the repository, as `secrets/<name>.age`.
     fn put_password(&self, name: String, password: Zeroizing<String>) -> Answer<()>;
 

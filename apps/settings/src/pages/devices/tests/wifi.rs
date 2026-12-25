@@ -101,6 +101,7 @@ impl System {
                 Ask::Forget { .. } => "forget",
                 Ask::Encrypt { .. } => "encrypt",
                 Ask::Change(_) => "change",
+                Ask::MakeRecoveryKey => "make-recovery-key",
             });
             if let Ask::Change(changes) = &ask {
                 self.apply(changes);
@@ -186,7 +187,7 @@ impl System {
                 self.repository
                     .insert(secret, password.expect("a saved password"));
             }
-            Ask::Change(_) => {}
+            Ask::Change(_) | Ask::MakeRecoveryKey => {}
         }
         Ok(())
     }
@@ -230,7 +231,7 @@ fn ticket(ask: &Ask) -> Ticket {
         | Ask::Disconnect { ticket, .. }
         | Ask::Forget { ticket, .. }
         | Ask::Encrypt { ticket, .. } => *ticket,
-        Ask::Change(_) => panic!("nobody answers a change"),
+        Ask::Change(_) | Ask::MakeRecoveryKey => panic!("nobody answers {ask:?}"),
     }
 }
 

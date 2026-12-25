@@ -1,8 +1,8 @@
 //! The page Wi-Fi as it looks.
 
 use doma_toolkit::{
-    Event, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx, What, check_box, column,
-    form, glyph, group, label, line, paragraph, password_field, row, switch, text,
+    Event, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx, What, button, check_box,
+    column, form, glyph, group, label, line, paragraph, password_field, row, switch, text,
 };
 
 use super::{foot, inner_gap, instead};
@@ -65,8 +65,14 @@ fn box_of(details: Details, model: &Wifi, cx: &ViewCx) -> View {
                 .paddings(0.0, 0.0, 0.0, sizes.size + sizes.gap),
         ])
     });
-    let trouble = details.trouble;
-    let trouble = trouble.map(|text| warning(wifi::TROUBLE, &text));
+    let mend = details.mend;
+    let trouble = details.trouble.map(|text| {
+        let mend = mend.map(|own| button(own.id, own.text));
+        row([warning(wifi::TROUBLE, &text).grow()]
+            .into_iter()
+            .chain(mend))
+        .gap(inner_gap(cx))
+    });
     let foot = foot(details.buttons);
     let content = [facts, words, password, include, trouble, Some(foot)];
     group(
@@ -104,6 +110,7 @@ pub(crate) fn event(page: &mut WifiPage, event: &Event, cx: &mut Cx<Msg>) {
         (wifi::INCLUDE, What::Change(Value::Bool(on))) => page.act(cx, |wifi| wifi.include(*on)),
         (wifi::DISCONNECT, What::Activate) => page.act(cx, Wifi::disconnect),
         (wifi::FORGET, What::Activate) => page.act(cx, Wifi::forget),
+        (wifi::RECOVERY_KEY, What::Activate) => page.act(cx, Wifi::make_recovery_key),
         (wifi::AGAIN, What::Activate) => page.act(cx, Wifi::again),
         _ => {}
     }

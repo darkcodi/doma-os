@@ -17,6 +17,8 @@ pub const CONNECT: &str = "settings.wifi.connect";
 pub const DISCONNECT: &str = "settings.wifi.disconnect";
 pub const FORGET: &str = "settings.wifi.forget";
 pub const AGAIN: &str = "settings.wifi.try-again";
+/// Leads to the page Computers, where a recovery key is made.
+pub const RECOVERY_KEY: &str = "settings.wifi.recovery-key";
 pub const TROUBLE: &str = "settings.wifi.trouble";
 
 /// What the system says about Wi-Fi.
@@ -95,6 +97,8 @@ pub enum Ask {
     },
     /// Change the profile. The profile says itself how that went.
     Change(Vec<Change>),
+    /// Go to the place where a recovery key is made.
+    MakeRecoveryKey,
 }
 
 /// A network in the profile.
@@ -128,6 +132,8 @@ pub struct Details {
     pub password: bool,
     pub include: Option<Switch>,
     pub trouble: Option<String>,
+    /// What went wrong can be mended elsewhere.
+    pub mend: Option<Button>,
     pub buttons: Vec<Button>,
 }
 
@@ -161,6 +167,8 @@ pub struct Wifi {
     /// What went wrong, and with which network if it was one.
     trouble: Option<(Option<String>, String)>,
     listed: Vec<Listed>,
+    /// The last password couldn't be encrypted, because there is no recovery key.
+    no_recovery_key: bool,
     /// The password of this network is on its way into the repository.
     encrypting: Option<(Ticket, String, String)>,
     tickets: Tickets,
@@ -179,6 +187,7 @@ impl Wifi {
             typed: false,
             trouble: None,
             listed: Vec::new(),
+            no_recovery_key: false,
             encrypting: None,
             tickets: Tickets::default(),
         }
@@ -330,6 +339,13 @@ impl Wifi {
         }])]
     }
 
+    /// **Recovery key…**
+    pub fn make_recovery_key(&mut self) -> Vec<Ask> {
+        // Whoever comes back has made one, or knows why not.
+        self.trouble = None;
+        vec![Ask::MakeRecoveryKey]
+    }
+
     // What the system says.
 
     pub fn seen(&mut self, mut seen: Seen) -> Vec<Ask> {
@@ -394,6 +410,7 @@ impl Wifi {
             return Vec::new();
         }
         if let Some((_, id, secret)) = self.encrypting.take_if(|(waiting, ..)| *waiting == ticket) {
+            self.no_recovery_key = result == Err(Failure::NoRecoveryKey);
             if let Err(failure) = result {
                 self.trouble = Some((Some(id), failure.to_string()));
                 return Vec::new();
@@ -530,6 +547,9 @@ impl Wifi {
             && *id == network.id
         {
             details.trouble = Some(text.clone());
+            details.mend = self
+                .no_recovery_key
+                .then(|| Button::new(RECOVERY_KEY, "Recovery key…"));
         }
         let forget = Button::new(FORGET, "Forget").when(doing.is_none());
         let connect = Button::new(CONNECT, "Connect").default();

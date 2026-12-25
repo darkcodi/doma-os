@@ -23,6 +23,8 @@ impl Tickets {
 pub enum Failure {
     /// The network didn't take the password, or no network could. The sentence is for the owner.
     WrongPassword(String),
+    /// Nothing can be encrypted before there is a recovery key.
+    NoRecoveryKey,
     /// Anything else, as a sentence for the owner.
     Said(String),
 }
@@ -35,8 +37,12 @@ impl Failure {
 
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Failure::WrongPassword(text) | Failure::Said(text)) = self;
-        f.write_str(text)
+        f.write_str(match self {
+            Failure::WrongPassword(text) | Failure::Said(text) => text,
+            Failure::NoRecoveryKey => {
+                "Encrypted passwords need a recovery key first. It opens them if you ever lose this computer."
+            }
+        })
     }
 }
 

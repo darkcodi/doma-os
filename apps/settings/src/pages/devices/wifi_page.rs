@@ -52,10 +52,18 @@ impl WifiPage {
 
     fn carry_out(&mut self, asks: Vec<Ask>, cx: &mut Cx<Msg>) {
         for ask in asks {
-            if let Ask::Change(changes) = ask {
-                cx.apply(changes);
-                continue;
-            }
+            let ask = match ask {
+                Ask::Change(changes) => {
+                    cx.apply(changes);
+                    continue;
+                }
+                Ask::MakeRecoveryKey => {
+                    let place = "doma:settings/computers/recovery-key";
+                    cx.open("settings", vec![place.into()]);
+                    continue;
+                }
+                ask => ask,
+            };
             let Some(network) = self.network.clone() else {
                 // It is on its way, and the page looks around once it is there.
                 self.start(cx);
@@ -90,7 +98,7 @@ impl WifiPage {
                         let done = encrypt(&*network, &*system, &id, secret).await;
                         return Msg::Done(ticket, done);
                     }
-                    Ask::Change(_) => unreachable!("the profile takes care of it"),
+                    Ask::Change(_) | Ask::MakeRecoveryKey => unreachable!("done above"),
                 };
                 Msg::Done(ticket, result.map_err(failure))
             });
@@ -234,8 +242,11 @@ async fn encrypt(
     let Some(password) = password.map(Zeroizing::new) else {
         return Err(Failure::said("No password is saved for this network."));
     };
-    let put = system.put_password(secret, password).await;
-    put.map_err(|fault| Failure::Said(fault.text))
+    let said = |fault: Fault| Failure::Said(fault.text);
+    if system.needs_recovery_key().await.map_err(said)? {
+        return Err(Failure::NoRecoveryKey);
+    }
+    system.put_password(secret, password).await.map_err(said)
 }
 
 fn failure(error: Error) -> Failure {
