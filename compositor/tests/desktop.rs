@@ -350,6 +350,45 @@ mod places {
         });
     }
 
+    /// Somebody started a slow app and goes on typing in Search.
+    #[test]
+    fn a_window_that_opens_takes_the_keyboard_from_the_deskbar_and_not_from_search() {
+        let session = start(&["800x600"]);
+        let mut parts = Part::connect(&session.shell_socket());
+        parts.layer("search", overlay().with_keys(), GREEN);
+        parts.until("search has the keyboard", |parts| {
+            parts.saw(&Seen::KeyboardEnter("search".into()))
+        });
+        let mut app = session.app();
+        app.window("Slow", (300, 200), RED);
+        session.tap(keys::B);
+        parts.until("search still gets the keys", |parts| {
+            parts.saw(&Seen::Key(keys::B, true))
+        });
+        app.roundtrip();
+        assert!(!app.saw(&Seen::Key(keys::B, true)));
+        assert!(!parts.saw(&Seen::KeyboardLeave("search".into())));
+        parts.hide("search");
+        app.until("the new window has the keyboard after search", |app| {
+            app.saw(&Seen::KeyboardEnter("Slow".into()))
+        });
+
+        let corner = Anchor::Top | Anchor::Right;
+        parts.layer(
+            "deskbar",
+            Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
+            BLUE,
+        );
+        session.click(750.0, 10.0);
+        parts.until("the bar has the keyboard", |parts| {
+            parts.saw(&Seen::KeyboardEnter("deskbar".into()))
+        });
+        app.window("Next", (300, 200), RED);
+        app.until("the new window has the keyboard", |app| {
+            app.saw(&Seen::KeyboardEnter("Next".into()))
+        });
+    }
+
     #[test]
     fn search_can_hide_and_come_back_as_the_same_surface() {
         let session = start(&["800x600"]);

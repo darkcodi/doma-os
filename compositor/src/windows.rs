@@ -320,7 +320,7 @@ impl State {
         if std::mem::take(&mut entry.wishes.minimized) {
             self.windows.wm.minimize(id);
         }
-        self.focused_layer = None;
+        self.leave_layer_for_new_window();
         self.windows_changed();
     }
 

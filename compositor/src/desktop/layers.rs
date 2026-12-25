@@ -10,7 +10,8 @@
 //!
 //! A part that lies over everything and takes keys was called by the person, so it gets the keyboard as soon as it shows. One
 //! that is always there has to be clicked first. Whoever has the keyboard loses it to the next click elsewhere, and knows by
-//! that when to close.
+//! that when to close. A window that opens by itself is no click: it takes the keyboard from the Deskbar, but not from Search,
+//! where somebody may be typing.
 
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
@@ -86,6 +87,16 @@ impl State {
         }
         self.layout_changed();
         self.redraw(output);
+    }
+
+    /// A window has opened and should have the keyboard, unless a part has it that lies over everything. Then the window gets it
+    /// after that one.
+    pub(crate) fn leave_layer_for_new_window(&mut self) {
+        let layer = self.focused_layer.as_ref();
+        let place = layer.and_then(|surface| self.layer_of(surface));
+        if place.is_none_or(|(_, layer)| layer.layer() != Layer::Overlay) {
+            self.focused_layer = None;
+        }
     }
 
     /// Something new on a surface that may be a layer, or its first commit. Returns whether it was one.
