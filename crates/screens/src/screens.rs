@@ -36,6 +36,8 @@ use std::time::{Duration, Instant};
 const START: Duration = Duration::from_secs(30);
 /// How long killed processes may take to be gone.
 const END: Duration = Duration::from_secs(10);
+/// Who is signed in on a virtual screen.
+const USER: &str = "doma";
 /// The longest path of a Unix socket, without the zero at its end.
 const LONGEST_SOCKET: usize = 107;
 
@@ -562,8 +564,8 @@ impl Screens {
         let bus = format!("unix:path={}", places.bus.display());
         for (name, value) in [
             ("HOME", text(&places.home)),
-            ("USER", "doma".into()),
-            ("LOGNAME", "doma".into()),
+            ("USER", USER.into()),
+            ("LOGNAME", USER.into()),
             ("SHELL", "/bin/sh".into()),
             ("TMPDIR", text(&places.temporary)),
             ("XDG_RUNTIME_DIR", text(&places.run)),
@@ -792,7 +794,12 @@ impl LiveScreen {
 
     /// Opens a file of the temporary home, such as `Sample/notes.txt`, and never one outside of it.
     pub fn open_in_home(&self, relative: &Path) -> io::Result<File> {
-        open_below(&self.info.home, relative)
+        open_below(&self.root_of(relative), relative)
+    }
+
+    /// The folder in which `relative` is found without following a link.
+    pub(crate) fn root_of(&self, relative: &Path) -> PathBuf {
+        root_of(&self.info.home, &self.state(), relative)
     }
 
     pub(crate) fn state(&self) -> PathBuf {
@@ -800,6 +807,21 @@ impl LiveScreen {
             .home
             .parent()
             .map_or_else(|| self.info.home.clone(), Path::to_owned)
+    }
+}
+
+/// Usually the home folder. For what is in a kept folder, it is where the stand-in for the folder helper has moved that: it
+/// can't mount, so it leaves a link behind.
+fn root_of(home: &Path, state: &Path, relative: &Path) -> PathBuf {
+    let kept = state.join("persistent/home").join(USER);
+    let moved = |above: &Path| {
+        !above.as_os_str().is_empty()
+            && fs::read_link(home.join(above)).is_ok_and(|to| to == kept.join(above))
+    };
+    if relative.ancestors().skip(1).any(moved) {
+        kept
+    } else {
+        home.to_owned()
     }
 }
 
@@ -1042,6 +1064,25 @@ mod tests {
             "a-very-long-name-for-a-screen-of-33",
         ] {
             assert!(check_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn files_in_kept_folders_are_found_where_the_stand_in_keeps_them() {
+        let all = tempfile::tempdir().unwrap();
+        let (home, kept) = (
+            all.path().join("home"),
+            all.path().join("persistent/home/doma"),
+        );
+        fs::create_dir_all(home.join("Loose")).unwrap();
+        fs::create_dir_all(kept.join("Sample/Projects")).unwrap();
+        std::os::unix::fs::symlink(kept.join("Sample"), home.join("Sample")).unwrap();
+        std::os::unix::fs::symlink("/etc", home.join("etc")).unwrap();
+        let root = |path: &str| root_of(&home, all.path(), Path::new(path));
+        assert_eq!(root("Sample/Projects/film.txt"), kept);
+        // The link itself is in the home folder, and any other link leads nowhere.
+        for own in ["Sample", "Loose/a", "etc/passwd", ""] {
+            assert_eq!(root(own), home, "{own}");
         }
     }
 

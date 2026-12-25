@@ -745,13 +745,10 @@ impl Attempt<'_> {
             )));
         }
         let relative = below_home(path).map_err(Error::Refused)?;
-        let folder = self
-            .screen
-            .info
-            .home
-            .join(relative.parent().unwrap_or(Path::new("")));
+        let root = self.screen.root_of(&relative);
+        let folder = root.join(relative.parent().unwrap_or(Path::new("")));
         self.until(folder, *timeout_ms, || {
-            let on_disk = self.screen.info.home.join(&relative);
+            let on_disk = root.join(&relative);
             let there = fs::symlink_metadata(&on_disk).is_ok();
             if let Some(expected) = exists
                 && there != *expected
