@@ -224,7 +224,8 @@ def main():
         sys.exit(1)
     print(open(words, errors="replace").read())
     result = int(open(code).read())
-    if not options.keep:
+    # What came out of a failure stays for a look.
+    if options.keep or result == 0:
         shutil.rmtree(folder)
     sys.exit(result)
 
