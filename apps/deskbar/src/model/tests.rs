@@ -1,0 +1,815 @@
+//! What the Deskbar does, with nobody on the other side but the test: answers come late, twice, wrong or not at all.
+
+use super::apps::{App, Icon};
+use super::menu::Kind;
+use super::tray::{Device, ItemEntry, Output, Picture, Use, Wifi, Wireless};
+use super::*;
+use doma_bus::types::{Reach, Version};
+
+fn now() -> ZonedDateTime {
+    "2026-12-24T14:05:00+01:00[Europe/Berlin]".parse().unwrap()
+}
+
+/// The computer in the mock.
+fn bar() -> Deskbar {
+    let mut bar = Deskbar::new(now());
+    let app = |id: &str, name: &str| App {
+        id: id.into(),
+        name: name.into(),
+        icon: Icon::look(id),
+        class: None,
+        hidden: false,
+    };
+    let network = |name: &str, used, ready| Wireless {
+        id: format!("net/{name}"),
+        name: name.into(),
+        used,
+        ready,
+        bars: 3,
+    };
+    let device = |name: &str, used| Device {
+        id: format!("dev/{name}"),
+        name: name.into(),
+        used,
+        battery: Some(82),
+    };
+    for news in [
+        News::Apps(Catalog::new(vec![
+            app("firefox", "Firefox"),
+            app("terminal", "Terminal"),
+            app("editor", "Text Editor"),
+        ])),
+        News::Windows(vec![
+            window(1, "firefox", "The Harbor Museum"),
+            Window {
+                active: true,
+                ..window(2, "files", "Home")
+            },
+        ]),
+        News::Status(Box::default()),
+        News::Night(Night::Warm),
+        News::Network(Some(Network {
+            wired: false,
+            wifi: Some(Wifi {
+                on: true,
+                networks: vec![
+                    network("Atelier", Use::Yes, true),
+                    network("Atelier Guests", Use::No, false),
+                    network("Harbor Cafe", Use::No, true),
+                ],
+            }),
+        })),
+        News::Bluetooth(Some(Bluetooth {
+            on: true,
+            devices: vec![
+                device("Studio speaker", Use::Yes),
+                device("Gamepad", Use::No),
+            ],
+        })),
+        News::Sound(Some(Sound {
+            volume: 62,
+            muted: false,
+            outputs: vec![
+                Output {
+                    id: "1".into(),
+                    name: "Studio speaker".into(),
+                    chosen: true,
+                },
+                Output {
+                    id: "2".into(),
+                    name: "Built-in sound".into(),
+                    chosen: false,
+                },
+            ],
+        })),
+    ] {
+        assert!(bar.hear(news).is_empty());
+    }
+    bar
+}
+
+fn window(id: u64, app: &str, title: &str) -> Window {
+    Window {
+        id,
+        app: app.into(),
+        title: title.into(),
+        workspace: 1,
+        ..Window::default()
+    }
+}
+
+fn no(text: &str) -> Result<Reply, Refusal> {
+    Err(Refusal {
+        busy: false,
+        text: text.into(),
+    })
+}
+
+/// The one order that this led to.
+#[track_caller]
+fn one(sent: Vec<Sent>) -> (Ticket, Order) {
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let sent = sent.into_iter().next().unwrap();
+    (sent.ticket, sent.order)
+}
+
+fn lines(entries: &[Entry]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|entry| match &entry.kind {
+            Kind::Separator => "-".into(),
+            Kind::Check(true) | Kind::Radio(true) => format!("[x] {}", entry.text),
+            Kind::Slider(value) => format!("{} {value}", entry.text),
+            Kind::Note | Kind::Heading => format!("({})", entry.text),
+            _ if entry.enabled => entry.text.clone(),
+            _ => format!("{} (off)", entry.text),
+        })
+        .collect()
+}
+
+#[test]
+fn the_menu_is_that_of_the_mock() {
+    let entries = bar().menu(&Menu::Doma);
+    assert_eq!(
+        lines(&entries),
+        [
+            "Files",
+            "Software",
+            "Settings",
+            "History",
+            "Updates",
+            "Share",
+            "-",
+            "Firefox",
+            "Terminal",
+            "Text Editor",
+            "-",
+            "About Doma",
+            "Lock",
+            "Restart…",
+            "Shut down…",
+        ]
+    );
+    let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(
+        [ids[0], ids[7], ids[11], ids[12], ids[13], ids[14]],
+        [
+            "deskbar.menu.files",
+            "deskbar.menu.firefox",
+            "deskbar.menu.about",
+            "deskbar.menu.lock",
+            "deskbar.menu.restart",
+            "deskbar.menu.shut-down",
+        ]
+    );
+}
+
+#[test]
+fn without_installed_apps_the_menu_has_no_empty_part() {
+    let entries = Deskbar::new(now()).menu(&Menu::Doma);
+    assert_eq!(
+        lines(&entries).iter().filter(|line| *line == "-").count(),
+        1
+    );
+}
+
+#[test]
+fn an_app_opens_and_a_refusal_is_told() {
+    let mut bar = bar();
+    let (ticket, order) = one(bar.choose(&Menu::Doma, "deskbar.menu.firefox"));
+    assert_eq!(
+        order,
+        Order::Open {
+            app: "firefox".into(),
+            files: vec![]
+        }
+    );
+    let (_, order) = one(bar.hear(News::Answer(ticket, no("Its program is missing."))));
+    assert_eq!(
+        order,
+        Order::Tell {
+            title: "Firefox didn't open".into(),
+            text: "Its program is missing.".into()
+        }
+    );
+    assert!(
+        bar.hear(News::Answer(ticket, no("again"))).is_empty(),
+        "an answer counts once"
+    );
+}
+
+#[test]
+fn if_nobody_can_be_told_that_is_the_end_of_it() {
+    let mut bar = bar();
+    let (ticket, _) = one(bar.act(Act::Lock));
+    let (ticket, _) = one(bar.hear(News::Answer(ticket, no("No lock screen."))));
+    assert!(
+        bar.hear(News::Answer(ticket, no("No notifications.")))
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_click_on_a_line_shows_the_window_and_another_one_hides_it() {
+    let mut bar = bar();
+    assert_eq!(
+        one(bar.act(Act::Line(1))).1,
+        Order::Window(1, WindowUse::Show)
+    );
+    assert_eq!(
+        one(bar.act(Act::Line(2))).1,
+        Order::Window(2, WindowUse::Hide)
+    );
+    let mut home = window(2, "files", "Home");
+    home.minimized = true;
+    home.active = true;
+    bar.hear(News::Window(home));
+    assert_eq!(
+        one(bar.act(Act::Line(2))).1,
+        Order::Window(2, WindowUse::Show),
+        "a hidden window is shown, whatever else it says"
+    );
+    bar.hear(News::WindowClosed(2));
+    assert!(
+        bar.act(Act::Line(2)).is_empty(),
+        "it closed under the pointer"
+    );
+}
+
+#[test]
+fn a_line_has_a_menu_for_its_window() {
+    let mut bar = bar();
+    let mut a = window(1, "firefox", "The Harbor Museum");
+    let mut b = window(2, "files", "Home");
+    (a.stack, b.stack, b.active) = (Some(1), Some(1), true);
+    bar.hear(News::Windows(vec![a, b]));
+    let menu = bar.menu_of("deskbar.window.1").unwrap();
+    assert_eq!(menu, Menu::Window(2));
+    assert_eq!(
+        lines(&bar.menu(&menu)),
+        [
+            "(Stacked with The Harbor Museum)",
+            "Show (off)",
+            "Hide in Deskbar",
+            "Zoom",
+            "-",
+            "[x] Workspace 1",
+            "Workspace 2",
+            "Workspace 3",
+            "Workspace 4",
+            "-",
+            "Close",
+        ]
+    );
+    assert_eq!(
+        one(bar.choose(&menu, "deskbar.window.workspace.3")).1,
+        Order::Window(2, WindowUse::Workspace(3))
+    );
+    assert_eq!(
+        one(bar.choose(&menu, "deskbar.window.close")).1,
+        Order::Window(2, WindowUse::Close)
+    );
+    assert_eq!(bar.menu_of("deskbar.window.9"), None);
+    assert_eq!(bar.menu_of("deskbar.window.x"), None);
+}
+
+#[test]
+fn wifi_is_off_at_once_and_comes_back_if_it_is_refused() {
+    let mut bar = bar();
+    let on = |bar: &Deskbar| bar.signs()[0].on;
+    let (ticket, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.on"));
+    assert_eq!(order, Order::System(Wish::Wifi(false)));
+    assert!(!on(&bar), "before anyone has answered");
+    // Something else about the network changes meanwhile.
+    let news = bar.system.network.clone();
+    bar.hear(News::Network(news));
+    assert!(!on(&bar));
+    let (_, order) = one(bar.hear(News::Answer(
+        ticket,
+        no("A switch on the computer turns it off."),
+    )));
+    assert!(on(&bar));
+    assert_eq!(
+        order,
+        Order::Tell {
+            title: "Wi-Fi couldn't be turned off".into(),
+            text: "A switch on the computer turns it off.".into()
+        }
+    );
+}
+
+#[test]
+fn a_change_stays_when_its_answer_comes_before_the_news() {
+    let mut bar = bar();
+    let (ticket, _) = one(bar.act(Act::Wish(Wish::Wifi(false))));
+    bar.hear(News::Answer(ticket, Ok(Reply::Done)));
+    assert!(!bar.signs()[0].on, "nothing flickers back");
+}
+
+#[test]
+fn a_network_is_joined_or_asks_for_its_password_in_settings() {
+    let mut bar = bar();
+    assert_eq!(
+        lines(&bar.menu(&Menu::Wifi)),
+        [
+            "[x] Wi-Fi",
+            "-",
+            "[x] Atelier",
+            "Atelier Guests",
+            "Harbor Cafe",
+            "-",
+            "Wi-Fi settings…",
+        ]
+    );
+    let (_, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.network.Atelier Guests"));
+    assert_eq!(
+        order,
+        Order::Open {
+            app: "settings".into(),
+            files: vec!["doma:settings/wifi".into()]
+        }
+    );
+    let (ticket, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.network.Harbor Cafe"));
+    assert_eq!(order, Order::System(Wish::Join("net/Harbor Cafe".into())));
+    assert_eq!(bar.signs()[0].value, "Connecting to Harbor Cafe");
+    assert_eq!(lines(&bar.menu(&Menu::Wifi))[4], "Harbor Cafe (connecting)");
+    let (_, order) = one(bar.hear(News::Answer(ticket, no("Wrong password."))));
+    assert_eq!(bar.signs()[0].value, "Atelier");
+    assert_eq!(
+        order,
+        Order::Tell {
+            title: "No connection to Harbor Cafe".into(),
+            text: "Wrong password.".into()
+        }
+    );
+}
+
+#[test]
+fn the_network_in_use_and_wifi_that_is_off_cannot_be_joined() {
+    let mut bar = bar();
+    assert!(
+        bar.choose(&Menu::Wifi, "tray.wifi.network.Atelier")
+            .is_empty()
+    );
+    bar.act(Act::Wish(Wish::Wifi(false)));
+    assert!(
+        bar.choose(&Menu::Wifi, "tray.wifi.network.Harbor Cafe")
+            .is_empty()
+    );
+}
+
+#[test]
+fn menus_of_things_that_are_gone_say_so() {
+    let mut bar = bar();
+    for news in [
+        News::Network(None),
+        News::Bluetooth(None),
+        News::Sound(None),
+        News::ProfileGone,
+    ] {
+        bar.hear(news);
+    }
+    assert!(bar.signs().is_empty());
+    assert_eq!(bar.changes(), Changes::Unavailable);
+    assert_eq!(lines(&bar.menu(&Menu::Volume)), ["(Sound isn't running.)"]);
+    assert_eq!(
+        lines(&bar.menu(&Menu::Wifi))[0],
+        "(The network isn't running.)"
+    );
+    assert_eq!(
+        lines(&bar.menu(&Menu::Bluetooth))[0],
+        "(Bluetooth isn't running.)"
+    );
+    assert_eq!(lines(&bar.menu(&Menu::Night))[0], "Off (off)");
+    assert!(bar.act(Act::Wish(Wish::Night(Night::Warm))).len() == 1);
+}
+
+#[test]
+fn a_slider_asks_once_at_a_time_and_ends_where_the_hand_did() {
+    let mut bar = bar();
+    let volume = |bar: &Deskbar| bar.system().sound.unwrap().volume;
+    let (first, order) = one(bar.act(Act::Wish(Wish::Volume(50))));
+    assert_eq!(order, Order::System(Wish::Volume(50)));
+    for value in [45, 40, 30] {
+        assert!(bar.act(Act::Wish(Wish::Volume(value))).is_empty());
+        assert_eq!(volume(&bar), value, "the slider follows the hand");
+    }
+    // The sound server reports the first one.
+    let mut sound = bar.system.sound.clone().unwrap();
+    sound.volume = 50;
+    bar.hear(News::Sound(Some(sound)));
+    assert_eq!(volume(&bar), 30);
+    let (second, order) = one(bar.hear(News::Answer(first, Ok(Reply::Done))));
+    assert_eq!(order, Order::System(Wish::Volume(30)));
+    assert_eq!(volume(&bar), 30);
+    assert!(bar.hear(News::Answer(second, Ok(Reply::Done))).is_empty());
+    assert_eq!(volume(&bar), 30);
+
+    let (third, _) = one(bar.act(Act::Wish(Wish::Volume(90))));
+    bar.act(Act::Wish(Wish::Volume(100)));
+    bar.hear(News::Answer(third, no("gone")));
+    assert_eq!(volume(&bar), 30, "a refused volume isn't shown");
+}
+
+#[test]
+fn the_sound_menu_is_that_of_the_mock() {
+    let mut bar = bar();
+    assert_eq!(
+        lines(&bar.menu(&Menu::Volume)),
+        [
+            "Volume 62",
+            "-",
+            "Silent",
+            "-",
+            "[x] Studio speaker",
+            "Built-in sound"
+        ]
+    );
+    let (_, order) = one(bar.choose(&Menu::Volume, "tray.volume.output.Built-in sound"));
+    assert_eq!(order, Order::System(Wish::Output("2".into())));
+    assert_eq!(lines(&bar.menu(&Menu::Volume))[5], "[x] Built-in sound");
+}
+
+#[test]
+fn night_light_is_a_change_of_the_profile() {
+    let mut bar = bar();
+    assert_eq!(
+        lines(&bar.menu(&Menu::Night)),
+        ["Off", "[x] Warm", "Warmer", "-", "Display settings…"]
+    );
+    let (ticket, order) = one(bar.choose(&Menu::Night, "tray.night-light.off"));
+    let Order::Apply(changes) = order else {
+        panic!("{order:?}");
+    };
+    assert_eq!(
+        serde_json::to_value(&changes).unwrap(),
+        json!([{"do": "set", "key": "night-light.on", "value": false, "computers": "all"}])
+    );
+    assert_eq!(lines(&bar.menu(&Menu::Night))[0], "[x] Off");
+    bar.hear(News::Answer(ticket, no("doma.toml:7: …")));
+    assert_eq!(lines(&bar.menu(&Menu::Night))[1], "[x] Warm");
+    assert!(
+        bar.choose(&Menu::Night, "tray.night-light.warm").is_empty(),
+        "nothing would change"
+    );
+}
+
+fn visit(bar: &mut Deskbar) {
+    bar.hear(News::Status(Box::new(Status {
+        visiting: Some(Version {
+            id: "abc".into(),
+            message: "Firefox and printing".into(),
+            computer: "desktop".into(),
+            time: String::new(),
+            current: true,
+            reach: Reach::RightAway,
+            local: false,
+        }),
+        ..Status::default()
+    })));
+}
+
+#[test]
+fn on_a_visit_a_change_first_asks_to_keep_the_version() {
+    let mut bar = bar();
+    visit(&mut bar);
+    assert!(bar.act(Act::Wish(Wish::Night(Night::Off))).is_empty());
+    let question = bar.question().unwrap();
+    assert_eq!(question.title, "Keep this version?");
+    assert_eq!(
+        question.text,
+        "You are looking at an earlier version, “Firefox and printing”."
+    );
+    bar.act(Act::Dismiss);
+    assert_eq!(bar.question(), None);
+    assert!(bar.act(Act::KeepVersion).is_empty(), "the question is gone");
+
+    bar.act(Act::Wish(Wish::Night(Night::Off)));
+    let (ticket, order) = one(bar.act(Act::KeepVersion));
+    assert_eq!(order, Order::KeepVersion);
+    assert_eq!(bar.question(), None);
+    let (_, order) = one(bar.hear(News::Answer(ticket, Ok(Reply::Done))));
+    assert!(matches!(order, Order::Apply(_)), "{order:?}");
+}
+
+#[test]
+fn a_version_that_cannot_be_kept_changes_nothing() {
+    let mut bar = bar();
+    visit(&mut bar);
+    bar.act(Act::Wish(Wish::Night(Night::Off)));
+    let (ticket, _) = one(bar.act(Act::KeepVersion));
+    let (_, order) = one(bar.hear(News::Answer(ticket, no("The disk is full."))));
+    assert!(matches!(order, Order::Tell { .. }));
+    assert_eq!(bar.system().night, Some(Night::Warm));
+}
+
+fn at_risk(folders: &[&str]) -> Result<Reply, Refusal> {
+    Ok(Reply::AtRisk(folders.iter().map(|f| (*f).into()).collect()))
+}
+
+#[test]
+fn a_restart_with_nothing_to_lose_just_happens() {
+    let mut bar = bar();
+    let (ticket, order) = one(bar.choose(&Menu::Doma, "deskbar.menu.restart"));
+    assert_eq!(order, Order::AtRisk);
+    assert_eq!(bar.question(), None, "no window flashes up");
+    let (_, order) = one(bar.hear(News::Answer(ticket, at_risk(&[]))));
+    assert_eq!(
+        order,
+        Order::Leave {
+            how: How::Restart,
+            anyway: false
+        }
+    );
+}
+
+#[test]
+fn a_restart_shows_what_would_be_gone() {
+    let mut bar = bar();
+    let (ticket, _) = one(bar.act(Act::Leave(How::ShutDown)));
+    bar.hear(News::Answer(ticket, at_risk(&["~/Renders", "~/Scratch"])));
+    let question = bar.question().unwrap();
+    assert_eq!(question.title, "Shut down");
+    assert_eq!(question.text, "These have new files and will be gone:");
+    assert_eq!(question.more[0], "Renders, Scratch");
+    let buttons: Vec<_> = question
+        .buttons
+        .iter()
+        .map(|b| (b.id, b.text.as_str(), b.default))
+        .collect();
+    assert_eq!(
+        buttons,
+        [
+            ("alert.show-in-files", "Show in Files", false),
+            ("alert.shut-down", "Shut down", false),
+            ("alert.cancel", "Cancel", true),
+        ]
+    );
+    let (_, order) = one(bar.act(Act::ShowFiles));
+    assert_eq!(
+        order,
+        Order::Open {
+            app: "files".into(),
+            files: vec![]
+        }
+    );
+    assert_eq!(bar.question(), None);
+}
+
+#[test]
+fn folders_with_the_same_name_are_told_apart_and_many_are_counted() {
+    let of = |folders: &[&str]| {
+        folder_names(&folders.iter().map(|f| (*f).to_owned()).collect::<Vec<_>>())
+    };
+    assert_eq!(of(&["~/a/tmp", "~/b/tmp", "~/c"]), "~/a/tmp, ~/b/tmp, c");
+    let many: Vec<String> = (0..20).map(|n| format!("~/f{n}")).collect();
+    assert!(folder_names(&many).ends_with("f7, and 12 more"));
+}
+
+#[test]
+fn a_late_answer_to_a_restart_is_shown_as_such() {
+    let mut bar = bar();
+    let (ticket, _) = one(bar.act(Act::Leave(How::Restart)));
+    bar.hear(News::Slow(ticket));
+    assert_eq!(
+        bar.question().unwrap().text,
+        "Looking for new files that would be gone…"
+    );
+    // The owner has changed their mind, and then the answer comes.
+    bar.act(Act::Dismiss);
+    assert!(
+        bar.hear(News::Answer(ticket, at_risk(&[]))).is_empty(),
+        "nothing restarts"
+    );
+    assert_eq!(bar.question(), None);
+}
+
+#[test]
+fn an_answer_to_an_earlier_question_does_not_count_for_a_later_one() {
+    let mut bar = bar();
+    let (restart, _) = one(bar.act(Act::Leave(How::Restart)));
+    let (shut_down, _) = one(bar.act(Act::Leave(How::ShutDown)));
+    assert!(bar.hear(News::Answer(restart, at_risk(&[]))).is_empty());
+    let (_, order) = one(bar.hear(News::Answer(shut_down, at_risk(&[]))));
+    assert_eq!(
+        order,
+        Order::Leave {
+            how: How::ShutDown,
+            anyway: false
+        }
+    );
+}
+
+#[test]
+fn without_the_profile_service_the_owner_can_still_restart() {
+    let mut bar = bar();
+    let (ticket, _) = one(bar.act(Act::Leave(How::Restart)));
+    bar.hear(News::Answer(ticket, no("It isn't running.")));
+    assert_eq!(
+        bar.question().unwrap().text,
+        "Doma can't say which folders have new files."
+    );
+    let (_, order) = one(bar.act(Act::LeaveAnyway(How::Restart)));
+    assert_eq!(
+        order,
+        Order::Leave {
+            how: How::Restart,
+            anyway: false
+        },
+        "a program that asks to wait is still heard"
+    );
+}
+
+#[test]
+fn a_program_that_asks_to_wait_is_named_and_can_be_overruled() {
+    let mut bar = bar();
+    let (ticket, _) = one(bar.act(Act::Leave(How::Restart)));
+    let (ticket, _) = one(bar.hear(News::Answer(ticket, at_risk(&[]))));
+    let busy = Refusal {
+        busy: true,
+        text: "Blender asks to wait: rendering.".into(),
+    };
+    bar.hear(News::Answer(ticket, Err(busy)));
+    let question = bar.question().unwrap();
+    assert_eq!(question.text, "Blender asks to wait: rendering.");
+    assert_eq!(question.buttons[0].text, "Restart anyway");
+    let (ticket, order) = one(bar.act(question.buttons[0].act.clone()));
+    assert_eq!(
+        order,
+        Order::Leave {
+            how: How::Restart,
+            anyway: true
+        }
+    );
+    bar.hear(News::Answer(
+        ticket,
+        no("Your account isn't allowed to restart this computer."),
+    ));
+    let question = bar.question().unwrap();
+    assert_eq!(question.buttons.len(), 1);
+    assert_eq!(question.buttons[0].id, "alert.ok");
+}
+
+fn item(key: &str, id: &str, status: ItemStatus) -> Item {
+    Item {
+        key: key.into(),
+        id: id.into(),
+        name: id.into(),
+        hint: String::new(),
+        status,
+        picture: Picture::Icon(Icon::look("app")),
+        only_menu: false,
+        menu: vec![
+            ItemEntry {
+                id: 1,
+                text: "Show".into(),
+                enabled: true,
+                ..ItemEntry::default()
+            },
+            ItemEntry {
+                separator: true,
+                ..ItemEntry::default()
+            },
+            ItemEntry {
+                id: 2,
+                text: "Status".into(),
+                enabled: true,
+                children: vec![ItemEntry {
+                    id: 3,
+                    text: "Away".into(),
+                    enabled: true,
+                    checked: Some(true),
+                    radio: true,
+                    ..ItemEntry::default()
+                }],
+                ..ItemEntry::default()
+            },
+        ],
+    }
+}
+
+#[test]
+fn icons_of_other_apps_have_a_place_and_their_menu() {
+    let mut bar = bar();
+    bar.hear(News::Items(vec![
+        item(":1.5/a", "signal", ItemStatus::Active),
+        item(":1.6/a", "quiet", ItemStatus::Passive),
+        item(":1.7/a", "signal", ItemStatus::NeedsAttention),
+    ]));
+    let ids: Vec<_> = bar.items().into_iter().map(|(id, _)| id).collect();
+    assert_eq!(ids, ["tray.item.signal", "tray.item.signal-2"]);
+    let menu = bar.menu_of("tray.item.signal-2").unwrap();
+    assert_eq!(menu, Menu::Item(":1.7/a".into()));
+    let entries = bar.menu(&menu);
+    assert_eq!(lines(&entries), ["Show", "-", "Status"]);
+    assert_eq!(lines(&entries[2].children), ["[x] Away"]);
+    assert_eq!(
+        one(bar.choose(&menu, "tray.entry.3")).1,
+        Order::Item(":1.7/a".into(), ItemUse::Choose(3))
+    );
+    assert!(
+        bar.choose(&menu, "tray.entry.2").is_empty(),
+        "it only leads to others"
+    );
+
+    // The app quits while its menu is open.
+    bar.hear(News::Items(vec![]));
+    assert!(bar.menu(&menu).is_empty());
+    assert!(bar.choose(&menu, "tray.entry.1").is_empty());
+}
+
+fn missed(id: u32, title: &str, new: bool) -> Missed {
+    Missed {
+        id,
+        app: "Thunderbird".into(),
+        title: title.into(),
+        text: "See you\nat eight".into(),
+        time: "2026-12-24T12:40:00Z".into(),
+        new,
+        opens: true,
+        ..Missed::default()
+    }
+}
+
+#[test]
+fn missed_notifications_are_counted_until_they_were_seen() {
+    let mut bar = bar();
+    assert_eq!(bar.missed(), None);
+    bar.hear(News::Missed(vec![
+        missed(4, "Mail from Ben", true),
+        missed(2, "", false),
+    ]));
+    assert_eq!(bar.missed(), Some(MissedCount { all: 2, new: 1 }));
+    assert!(bar.opened(&Menu::Missed).is_empty());
+    let entries = bar.menu(&Menu::Missed);
+    assert_eq!(entries[0].text, "Mail from Ben");
+    assert_eq!(
+        entries[0].kind,
+        Kind::Message {
+            text: "See you at eight".into(),
+            when: "13:40".into(),
+            new: true
+        }
+    );
+    assert_eq!(
+        entries[1].text, "Thunderbird",
+        "one without a title has the app's name"
+    );
+    assert_eq!(one(bar.closed(&Menu::Missed)).1, Order::SeenMissed);
+    assert_eq!(bar.missed(), Some(MissedCount { all: 2, new: 0 }));
+    assert!(bar.closed(&Menu::Missed).is_empty());
+
+    assert_eq!(
+        one(bar.choose(&Menu::Missed, "deskbar.missed.4")).1,
+        Order::AnswerMissed(4)
+    );
+    assert_eq!(bar.missed(), Some(MissedCount { all: 1, new: 0 }));
+    assert_eq!(
+        one(bar.choose(&Menu::Missed, "deskbar.missed.clear")).1,
+        Order::ForgetMissed(vec![2])
+    );
+    assert_eq!(bar.missed(), None);
+}
+
+#[test]
+fn a_new_system_may_have_new_apps() {
+    let mut bar = bar();
+    let job = |kind: &str, state| {
+        News::Job(Box::new(Job {
+            id: "job-1".into(),
+            kind: kind.into(),
+            state,
+            text: String::new(),
+            percent: None,
+            error: None,
+            code: None,
+            result: None,
+        }))
+    };
+    assert!(bar.hear(job("activate", JobState::Running)).is_empty());
+    assert_eq!(
+        one(bar.hear(job("activate", JobState::Done))).1,
+        Order::ReadApps
+    );
+    assert!(bar.hear(job("push", JobState::Done)).is_empty());
+}
+
+#[test]
+fn a_menu_that_opens_gets_fresh_news() {
+    let mut bar = bar();
+    assert_eq!(one(bar.opened(&Menu::Wifi)).1, Order::LookForNetworks);
+    assert_eq!(one(bar.opened(&Menu::Doma)).1, Order::ReadApps);
+    bar.act(Act::Wish(Wish::Wifi(false)));
+    assert!(
+        bar.opened(&Menu::Wifi).is_empty(),
+        "there is nothing to look for"
+    );
+}
+
+#[test]
+fn text_from_outside_is_one_line() {
+    assert_eq!(plain("  a\tb\n\nc\u{0}\u{202e}d ", 10), "a b c d");
+    assert_eq!(plain("abcdef", 3), "abc…");
+    assert_eq!(plain("abc", 3), "abc");
+    assert_eq!(plain("äöüß", 2), "äö…");
+}

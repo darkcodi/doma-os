@@ -1,0 +1,478 @@
+//! The menus of the Deskbar as plain data. What a line does is part of it, so tests can choose one without a window.
+
+use super::apps::{Catalog, Icon};
+use super::clock::{self, Month};
+use super::tray::{ItemEntry, Night, Use, Wish};
+use super::{Act, Deskbar, How, ItemUse, WindowUse};
+
+/// Which menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Menu {
+    /// All apps, and the ways to leave.
+    Doma,
+    Wifi,
+    Bluetooth,
+    Volume,
+    Night,
+    Battery,
+    Clock,
+    Missed,
+    /// The right mouse button on a line in the list of windows.
+    Window(u64),
+    /// Of a third-party icon, by its key.
+    Item(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Kind {
+    Command,
+    Check(bool),
+    Radio(bool),
+    Separator,
+    /// Small and soft, above the lines it is about.
+    Heading,
+    /// Words that can't be chosen.
+    Note,
+    /// From 0 to 100.
+    Slider(u8),
+    Month(Month),
+    /// A missed notification: title, text, and when.
+    Message {
+        text: String,
+        when: String,
+        new: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    /// Empty for lines and words.
+    pub id: String,
+    pub text: String,
+    pub icon: Option<Icon>,
+    pub kind: Kind,
+    pub enabled: bool,
+    pub act: Option<Act>,
+    pub children: Vec<Entry>,
+}
+
+impl Entry {
+    fn new(id: impl Into<String>, text: impl Into<String>, act: Act) -> Entry {
+        Entry {
+            id: id.into(),
+            text: text.into(),
+            icon: None,
+            kind: Kind::Command,
+            enabled: true,
+            act: Some(act),
+            children: Vec::new(),
+        }
+    }
+
+    fn icon(mut self, icon: Icon) -> Entry {
+        self.icon = Some(icon);
+        self
+    }
+
+    fn kind(mut self, kind: Kind) -> Entry {
+        self.kind = kind;
+        self
+    }
+
+    fn enabled(mut self, enabled: bool) -> Entry {
+        self.enabled = enabled;
+        self
+    }
+
+    fn only(kind: Kind, text: impl Into<String>) -> Entry {
+        Entry {
+            id: String::new(),
+            text: text.into(),
+            icon: None,
+            kind,
+            enabled: false,
+            act: None,
+            children: Vec::new(),
+        }
+    }
+
+    pub fn separator() -> Entry {
+        Entry::only(Kind::Separator, "")
+    }
+
+    fn note(text: impl Into<String>) -> Entry {
+        Entry::only(Kind::Note, text)
+    }
+
+    /// Finds a line in here, or in a menu below it.
+    pub fn find<'a>(entries: &'a [Entry], id: &str) -> Option<&'a Entry> {
+        if id.is_empty() {
+            return None;
+        }
+        entries.iter().find_map(|entry| {
+            (entry.id == id)
+                .then_some(entry)
+                .or_else(|| Entry::find(&entry.children, id))
+        })
+    }
+}
+
+impl Deskbar {
+    /// What is in a menu right now. An open menu asks again whenever something changes.
+    pub fn menu(&self, menu: &Menu) -> Vec<Entry> {
+        match menu {
+            Menu::Doma => self.doma(),
+            Menu::Wifi => self.wifi(),
+            Menu::Bluetooth => self.bluetooth(),
+            Menu::Volume => self.volume(),
+            Menu::Night => self.night(),
+            Menu::Battery => self.battery(),
+            Menu::Clock => vec![Entry::only(Kind::Month(clock::month(self.now())), "")],
+            Menu::Missed => self.missed_menu(),
+            Menu::Window(id) => self.window_menu(*id),
+            Menu::Item(key) => self
+                .items
+                .iter()
+                .find(|item| item.key == *key)
+                .map(|item| item_entries(key, &item.menu))
+                .unwrap_or_default(),
+        }
+    }
+
+    fn doma(&self) -> Vec<Entry> {
+        let open = |id: &str, name: &str, icon: Icon| {
+            Entry::new(format!("deskbar.menu.{id}"), name, Act::Open(id.to_owned())).icon(icon)
+        };
+        let mut entries: Vec<Entry> = Catalog::own()
+            .map(|app| open(&app.id, &app.name, app.icon))
+            .collect();
+        entries.push(Entry::separator());
+        let before = entries.len();
+        entries.extend(
+            self.apps
+                .installed()
+                .map(|app| open(&app.id, &app.name, app.icon.clone())),
+        );
+        if entries.len() > before {
+            entries.push(Entry::separator());
+        }
+        let own = |id: &str, text: &str, icon: &str, act: Act| {
+            Entry::new(format!("deskbar.menu.{id}"), text, act).icon(Icon::look(icon))
+        };
+        entries.extend([
+            own("about", "About Doma", "doma", Act::Open("about".into())),
+            own("lock", "Lock", "lock", Act::Lock),
+            own("restart", "Restart…", "restart", Act::Leave(How::Restart)),
+            own(
+                "shut-down",
+                "Shut down…",
+                "shutdown",
+                Act::Leave(How::ShutDown),
+            ),
+        ]);
+        entries
+    }
+
+    fn wifi(&self) -> Vec<Entry> {
+        let system = self.system();
+        let settings = Entry::new(
+            "tray.wifi.settings",
+            "Wi-Fi settings…",
+            Act::Settings("wifi"),
+        );
+        let Some(network) = system.network else {
+            return vec![
+                Entry::note("The network isn't running."),
+                Entry::separator(),
+                settings,
+            ];
+        };
+        let mut entries = Vec::new();
+        if network.wired {
+            entries.push(Entry::note("Connected by cable"));
+        }
+        let Some(wifi) = network.wifi else {
+            if entries.is_empty() {
+                entries.push(Entry::note("Not connected"));
+            }
+            return entries;
+        };
+        if !entries.is_empty() {
+            entries.push(Entry::separator());
+        }
+        entries.push(
+            Entry::new("tray.wifi.on", "Wi-Fi", Act::Wish(Wish::Wifi(!wifi.on)))
+                .kind(Kind::Check(wifi.on)),
+        );
+        entries.push(Entry::separator());
+        if wifi.on && wifi.networks.is_empty() {
+            entries.push(Entry::note("Looking for networks…"));
+        }
+        // Without the switch above there is nothing to join.
+        for network in wifi.networks.iter().take(MOST_LINES) {
+            let used = wifi.on && network.used == Use::Yes;
+            let act = if network.ready {
+                Act::Wish(Wish::Join(network.id.clone()))
+            } else {
+                // Settings asks for the password.
+                Act::Settings("wifi")
+            };
+            let text = match network.used {
+                Use::Connecting if wifi.on => format!("{} (connecting)", network.name),
+                _ => network.name.clone(),
+            };
+            entries.push(
+                Entry::new(format!("tray.wifi.network.{}", network.name), text, act)
+                    .kind(Kind::Check(used))
+                    .enabled(wifi.on && !used),
+            );
+        }
+        if !(wifi.networks.is_empty() && !wifi.on) {
+            entries.push(Entry::separator());
+        }
+        entries.push(settings);
+        entries
+    }
+
+    fn bluetooth(&self) -> Vec<Entry> {
+        let settings = Entry::new(
+            "tray.bluetooth.settings",
+            "Bluetooth settings…",
+            Act::Settings("bluetooth"),
+        );
+        let Some(bluetooth) = self.system().bluetooth else {
+            return vec![
+                Entry::note("Bluetooth isn't running."),
+                Entry::separator(),
+                settings,
+            ];
+        };
+        let mut entries = vec![
+            Entry::new(
+                "tray.bluetooth.on",
+                "Bluetooth",
+                Act::Wish(Wish::Bluetooth(!bluetooth.on)),
+            )
+            .kind(Kind::Check(bluetooth.on)),
+            Entry::separator(),
+        ];
+        for device in bluetooth.devices.iter().take(MOST_LINES) {
+            let used = bluetooth.on && device.used == Use::Yes;
+            let text = match (device.used, device.battery) {
+                (Use::Connecting, _) if bluetooth.on => format!("{} (connecting)", device.name),
+                (Use::Yes, Some(percent)) if used => format!("{} ({percent}%)", device.name),
+                _ => device.name.clone(),
+            };
+            entries.push(
+                Entry::new(
+                    format!("tray.bluetooth.device.{}", device.name),
+                    text,
+                    Act::Wish(Wish::Device {
+                        id: device.id.clone(),
+                        connect: device.used == Use::No,
+                    }),
+                )
+                .kind(Kind::Check(used))
+                .enabled(bluetooth.on),
+            );
+        }
+        if !bluetooth.devices.is_empty() {
+            entries.push(Entry::separator());
+        }
+        entries.push(settings);
+        entries
+    }
+
+    fn volume(&self) -> Vec<Entry> {
+        let Some(sound) = self.system().sound else {
+            return vec![Entry::note("Sound isn't running.")];
+        };
+        let mut slider = Entry::only(Kind::Slider(sound.volume), "Volume");
+        slider.id = "tray.volume.level".into();
+        slider.enabled = true;
+        let mut entries = vec![
+            slider,
+            Entry::separator(),
+            Entry::new(
+                "tray.volume.mute",
+                "Silent",
+                Act::Wish(Wish::Muted(!sound.muted)),
+            )
+            .kind(Kind::Check(sound.muted)),
+        ];
+        if !sound.outputs.is_empty() {
+            entries.push(Entry::separator());
+        }
+        for output in sound.outputs.iter().take(MOST_LINES) {
+            entries.push(
+                Entry::new(
+                    format!("tray.volume.output.{}", output.name),
+                    output.name.clone(),
+                    Act::Wish(Wish::Output(output.id.clone())),
+                )
+                .kind(Kind::Radio(output.chosen)),
+            );
+        }
+        entries
+    }
+
+    fn night(&self) -> Vec<Entry> {
+        let now = self.system().night;
+        let mut entries: Vec<Entry> = Night::ALL
+            .into_iter()
+            .map(|night| {
+                Entry::new(
+                    format!("tray.night-light.{}", night.name().to_lowercase()),
+                    night.name(),
+                    Act::Wish(Wish::Night(night)),
+                )
+                .kind(Kind::Radio(now == Some(night)))
+                .enabled(now.is_some())
+            })
+            .collect();
+        entries.push(Entry::separator());
+        entries.push(Entry::new(
+            "tray.night-light.settings",
+            "Display settings…",
+            Act::Settings("displays"),
+        ));
+        entries
+    }
+
+    fn battery(&self) -> Vec<Entry> {
+        let Some(battery) = self.system().battery else {
+            return vec![Entry::note("This computer has no battery.")];
+        };
+        let (percent, more) = battery.words();
+        std::iter::once(format!("Battery: {percent}"))
+            .chain(more)
+            .map(Entry::note)
+            .collect()
+    }
+
+    fn missed_menu(&self) -> Vec<Entry> {
+        if self.missed.is_empty() {
+            return vec![Entry::note("Nothing was missed.")];
+        }
+        let mut entries: Vec<Entry> = self
+            .missed
+            .iter()
+            .take(MOST_MISSED)
+            .map(|missed| {
+                let when = missed
+                    .time
+                    .parse::<jiff::Timestamp>()
+                    .map(|time| {
+                        clock::when(
+                            &time.to_zoned_datetime(self.now().time_zone().clone()),
+                            self.now(),
+                        )
+                    })
+                    .unwrap_or_default();
+                let icon = missed
+                    .entry
+                    .as_deref()
+                    .and_then(|entry| self.apps.find(entry))
+                    .map_or_else(|| Icon::look("app"), |app| app.icon);
+                let title = if missed.title.trim().is_empty() {
+                    &missed.app
+                } else {
+                    &missed.title
+                };
+                Entry::new(
+                    format!("deskbar.missed.{}", missed.id),
+                    super::plain(title, 200),
+                    Act::Missed(missed.id),
+                )
+                .icon(icon)
+                .kind(Kind::Message {
+                    text: super::plain(&missed.text, 300),
+                    when,
+                    new: missed.new,
+                })
+            })
+            .collect();
+        let more = self.missed.len().saturating_sub(MOST_MISSED);
+        if more > 0 {
+            entries.push(Entry::note(format!("and {more} more")));
+        }
+        entries.push(Entry::separator());
+        entries.push(Entry::new(
+            "deskbar.missed.clear",
+            "Clear all",
+            Act::ForgetMissed,
+        ));
+        entries
+    }
+
+    fn window_menu(&self, id: u64) -> Vec<Entry> {
+        let Some(window) = self.windows.get(id) else {
+            return Vec::new();
+        };
+        let does = |name: &str, text: &str, what: WindowUse| {
+            Entry::new(
+                format!("deskbar.window.{name}"),
+                text,
+                Act::Window(id, what),
+            )
+        };
+        let mut entries = Vec::new();
+        let others = self.windows.stacked_with(id);
+        if !others.is_empty() {
+            let others: Vec<String> = others.iter().map(|t| super::plain(t, 40)).collect();
+            let others: Vec<&str> = others.iter().map(String::as_str).collect();
+            entries.push(Entry::only(
+                Kind::Heading,
+                format!("Stacked with {}", super::list(&others)),
+            ));
+        }
+        entries
+            .push(does("show", "Show", WindowUse::Show).enabled(self.windows.front() != Some(id)));
+        entries.push(does("hide", "Hide in Deskbar", WindowUse::Hide).enabled(!window.minimized));
+        entries.push(does("zoom", "Zoom", WindowUse::Zoom));
+        if self.windows.workspaces > 1 {
+            entries.push(Entry::separator());
+            for number in 1..=self.windows.workspaces.min(8) {
+                entries.push(
+                    does(
+                        &format!("workspace.{number}"),
+                        &format!("Workspace {number}"),
+                        WindowUse::Workspace(number),
+                    )
+                    .kind(Kind::Radio(window.workspace == number)),
+                );
+            }
+        }
+        entries.push(Entry::separator());
+        entries.push(does("close", "Close", WindowUse::Close));
+        entries
+    }
+}
+
+/// So that a menu still fits on a small screen. Settings has all of them.
+const MOST_LINES: usize = 12;
+const MOST_MISSED: usize = 8;
+
+fn item_entries(key: &str, entries: &[ItemEntry]) -> Vec<Entry> {
+    entries
+        .iter()
+        .map(|entry| {
+            if entry.separator {
+                return Entry::separator();
+            }
+            let act = Act::Item(key.to_owned(), ItemUse::Choose(entry.id));
+            let mut line = Entry::new(format!("tray.entry.{}", entry.id), entry.text.clone(), act)
+                .enabled(entry.enabled)
+                .kind(match entry.checked {
+                    None => Kind::Command,
+                    Some(on) if entry.radio => Kind::Radio(on),
+                    Some(on) => Kind::Check(on),
+                });
+            if !entry.children.is_empty() {
+                line.act = None;
+                line.children = item_entries(key, &entry.children);
+            }
+            line
+        })
+        .collect()
+}
