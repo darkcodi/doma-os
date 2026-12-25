@@ -10,7 +10,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     os::fd::AsFd,
     path::PathBuf,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use doma_desktop::{
@@ -35,6 +35,9 @@ use crate::{
     wm::{self, Info, WindowId},
 };
 
+/// Search that opens later than this after a tap on `Super` would only surprise.
+const STILL_WANTED: Duration = Duration::from_secs(10);
+
 #[derive(Default)]
 pub(super) struct Lines {
     server: Option<Server>,
@@ -46,6 +49,8 @@ pub(super) struct Lines {
     programs: BTreeMap<ProgramId, Program>,
     /// Questions of ours that nobody has answered.
     asked: HashMap<(ProgramId, u64), Asked>,
+    /// When `Super` was tapped before anybody listened.
+    tapped: Option<Instant>,
     frames: Vec<FrameWish>,
     /// Which window of a process opens next to which other one of it, by their keys.
     beside: HashMap<(u32, String), String>,
@@ -513,7 +518,14 @@ impl State {
                 }),
                 Topic::Displays => Some(self.describe_displays()),
                 Topic::Shortcuts if !self.desktop.lines.is_session(id) => continue,
-                Topic::Super | Topic::Shortcuts => None,
+                Topic::Super => {
+                    // Right after sign-in, a tap is quicker than Search.
+                    let tapped = self.desktop.lines.tapped.take();
+                    tapped
+                        .filter(|at| at.elapsed() < STILL_WANTED && !self.is_covered())
+                        .map(|_| ToProgram::Super)
+                }
+                Topic::Shortcuts => None,
                 Topic::Unknown => continue,
             };
             let lines = &mut self.desktop.lines;
@@ -584,6 +596,10 @@ impl State {
         if self.desktop.lines.is_watched(Topic::Super) {
             self.dismiss_popups();
             self.desktop.lines.tell(Topic::Super, &ToProgram::Super);
+        } else {
+            // The next tap would close Search again.
+            let tapped = &mut self.desktop.lines.tapped;
+            *tapped = tapped.is_none().then(Instant::now);
         }
     }
 

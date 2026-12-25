@@ -1161,6 +1161,25 @@ mod lines {
     }
 
     #[test]
+    fn a_tap_on_super_before_search_is_there_opens_it() {
+        let session = start(&["800x600"]);
+        let _app = session.app();
+        let mut search = Desk::of(&session, "search");
+        session.tap(keys::SUPER);
+        search.watch(&[Topic::Super]);
+        search.sync();
+        let taps = |desk: &Desk| {
+            let lines = desk.lines.iter();
+            lines.filter(|line| **line == ToProgram::Super).count()
+        };
+        assert_eq!(taps(&search), 1);
+        let mut other = Desk::of(&session, "other");
+        other.watch(&[Topic::Super]);
+        other.sync();
+        assert_eq!(taps(&other), 0, "only once");
+    }
+
+    #[test]
     fn a_tap_on_super_closes_a_menu_so_that_search_gets_the_keys() {
         let session = start(&["800x600"]);
         let mut app = session.app();
