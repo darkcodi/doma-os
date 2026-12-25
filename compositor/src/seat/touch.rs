@@ -43,6 +43,7 @@ impl State {
         };
         if !touch.is_grabbed() {
             self.click(&under);
+            self.focus_before_press();
         }
         touch.down(
             self,

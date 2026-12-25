@@ -266,7 +266,7 @@ impl State {
     pub(super) fn button(&mut self, button: u32, pressed: bool, time: InputTime) {
         self.seat.tap.spoil();
         let pointer = self.seat.pointer.clone();
-        let event = ButtonEvent {
+        let mut event = ButtonEvent {
             serial: SERIAL_COUNTER.next_serial(),
             time,
             button,
@@ -343,6 +343,8 @@ impl State {
                     }
                     _ => self.click(&under),
                 }
+                self.focus_before_press();
+                event.serial = SERIAL_COUNTER.next_serial();
                 pointer.button(self, &event);
                 pointer.frame(self);
             }
@@ -415,6 +417,16 @@ impl State {
                 Act::Minimize(window) => self.minimize_window(window),
                 Act::ToBack(window) => self.send_window_to_back(window),
             }
+        }
+    }
+
+    /// Gives the keyboard to whoever was just clicked, before they hear of the click.
+    ///
+    /// GTK 3, and Firefox with it, starts a drag with the last serial number it got, whatever that was for. Only the one of
+    /// the press begins a drag.
+    pub(super) fn focus_before_press(&mut self) {
+        if self.popup_grab.is_none() {
+            self.update_keyboard_focus(SERIAL_COUNTER.next_serial());
         }
     }
 

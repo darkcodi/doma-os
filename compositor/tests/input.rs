@@ -728,6 +728,10 @@ fn a_covered_window_comes_to_the_front_unless_something_is_dragged_out_of_it() {
     from.until("the press arrives", |app| {
         app.saw(&Seen::Button(LEFT, true)) && app.saw(&Seen::KeyboardEnter("From".into()))
     });
+    // GTK 3 starts a drag with the last serial number, so that has to be the one of the press.
+    let seen = from.take();
+    let place = |wanted: Seen| seen.iter().position(|seen| *seen == wanted);
+    assert!(place(Seen::KeyboardEnter("From".into())) < place(Seen::Button(LEFT, true)));
     assert_eq!(active(&session), Some(front));
     assert_eq!(shared(&session), Some(GREEN));
     session.input(release(LEFT));
