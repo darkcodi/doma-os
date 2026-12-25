@@ -1,0 +1,252 @@
+//! The greeter as somebody in front of it sees it: keys, clicks and words. Its login service is the one in `common`.
+
+mod common;
+
+use doma_greeter::app::{GreeterScreen, INFO, Msg, Start};
+use doma_greeter::greetd::Greetd;
+use doma_greeter::greeter::STARTING;
+use doma_lock::card::{CHECKING, WRONG};
+use doma_lock::layouts::Layouts;
+use doma_lock::person::Person;
+use doma_lock::sleep::Sleep;
+use doma_lock::wallpaper::Wallpaper;
+use doma_toolkit::{Harness, Sender};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+struct Screen {
+    app: Harness<GreeterScreen>,
+    sender: Rc<RefCell<Option<Sender<Msg>>>>,
+    asked: common::Asked,
+    folder: tempfile::TempDir,
+}
+
+impl Screen {
+    fn with(people: &'static [&'static str], keyboard: &'static str) -> Screen {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("greetd.sock");
+        let ready = folder.path().join("ready");
+        let asked = common::serve(&socket).unwrap();
+        let sender = Rc::new(RefCell::new(None));
+        let give = sender.clone();
+        let app = Harness::new(INFO, move |_, cx| {
+            *give.borrow_mut() = Some(cx.sender());
+            let start = Start {
+                people: people
+                    .iter()
+                    .map(|name| Person::new(&name.to_lowercase(), Some(name)))
+                    .collect(),
+                computer: Some("desktop".into()),
+                version: "Doma 1.0".into(),
+                layouts: Layouts::new(keyboard),
+                wallpaper: Wallpaper::default(),
+                service: Greetd::new(Some(socket.clone())),
+                hears_sleep: false,
+                ready: Some(ready.clone()),
+            };
+            GreeterScreen::start(start, cx)
+        });
+        let mut screen = Screen {
+            app,
+            sender,
+            asked,
+            folder,
+        };
+        screen.app.resize("greeter", 1440.0, 900.0);
+        screen
+    }
+
+    fn new() -> Screen {
+        Screen::with(&["Ana"], "us")
+    }
+
+    fn enter(&mut self, password: &str) {
+        self.app.type_text(password);
+        self.app.press("Return");
+    }
+
+    fn message(&mut self) -> String {
+        if self.app.has("greeter.message") {
+            self.app.node("greeter.message").name
+        } else {
+            String::new()
+        }
+    }
+
+    fn until(&mut self, message: &str) {
+        let what = format!("the message \"{message}\"");
+        self.app.wait_until(&what, |app| {
+            app.has("greeter.message") && app.node("greeter.message").name == message
+        });
+    }
+
+    fn send(&mut self, message: Msg) {
+        self.sender.borrow().as_ref().unwrap().send(message);
+        self.app.settle();
+    }
+}
+
+#[test]
+fn typing_and_return_is_all_it_takes() {
+    let mut screen = Screen::new();
+    assert_eq!(screen.app.node("greeter.who").name, "Ana on desktop");
+    assert_eq!(screen.app.node("greeter.remark").name, "Doma 1.0");
+    assert!(screen.app.node("greeter.password").focused);
+    screen.enter("late");
+    assert_eq!(screen.message(), CHECKING);
+    assert!(screen.app.node("greeter.password").disabled);
+    assert!(screen.app.node("greeter.sign-in").disabled);
+    screen.until(WRONG);
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the greeter ends", |app| app.has_quit());
+    assert_eq!(screen.message(), STARTING);
+    let asked = screen.asked.lock().unwrap();
+    assert_eq!(asked[1]["username"], "ana");
+    assert_eq!(asked.last().unwrap()["type"], "start_session");
+}
+
+#[test]
+fn a_wrong_password_can_be_corrected() {
+    let mut screen = Screen::new();
+    screen.enter("ember");
+    screen.until(WRONG);
+    assert!(screen.app.node("greeter.password").focused);
+    assert!(!screen.app.has_quit());
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the greeter ends", |app| app.has_quit());
+}
+
+#[test]
+fn a_password_is_nowhere_to_be_read() {
+    let mut screen = Screen::new();
+    screen.app.type_text("hunter2");
+    let tree = serde_json::to_string(&screen.app.tree()).unwrap();
+    assert!(!tree.contains("hunter2") && tree.contains("password-input"));
+    assert!(!screen.app.saved().to_string().contains("hunter2"));
+}
+
+#[test]
+fn the_boot_hears_that_the_greeter_shows() {
+    let mut screen = Screen::new();
+    let ready: PathBuf = screen.folder.path().join("ready");
+    screen.app.wait_until("the file", |_| ready.exists());
+}
+
+#[test]
+fn several_people_are_a_choice() {
+    let mut screen = Screen::with(&["Ana", "Bo"], "us");
+    assert_eq!(screen.app.node("greeter.who").name, "Ana");
+    screen.app.type_text("half");
+    screen.app.click("greeter.who");
+    let people = screen.app.open_menu();
+    assert_eq!((people.len(), people[0].checked), (2, Some(true)));
+    screen.app.press("Down");
+    screen.app.press("Down");
+    screen.app.press("Return");
+    assert_eq!(screen.app.node("greeter.who").name, "Bo");
+    assert!(screen.app.node("greeter.password").focused);
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the greeter ends", |app| app.has_quit());
+    assert_eq!(screen.asked.lock().unwrap()[1]["username"], "bo");
+}
+
+#[test]
+fn a_computer_that_knows_nobody_asks_for_the_name() {
+    let mut screen = Screen::with(&[], "us");
+    assert!(screen.app.node("greeter.account").focused);
+    screen.app.type_text("ana");
+    assert_eq!(
+        screen.app.node("greeter.account").value.as_deref(),
+        Some("ana")
+    );
+    screen.app.press("Tab");
+    assert!(screen.app.node("greeter.password").focused);
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the greeter ends", |app| app.has_quit());
+    assert_eq!(screen.asked.lock().unwrap()[1]["username"], "ana");
+}
+
+#[test]
+fn the_layout_button_goes_on_to_the_next_one() {
+    let mut screen = Screen::with(&["Ana"], "us,de");
+    screen.app.click("greeter.keyboard");
+    let told = serde_json::to_string(&screen.app.told_desktop).unwrap();
+    assert!(
+        told.contains(r#"{"type":"set-layout","layout":1}"#),
+        "{told}"
+    );
+}
+
+#[test]
+fn a_computer_that_stays_on_says_why() {
+    let mut screen = Screen::new();
+    screen.send(Msg::Stays("nobody asked".into()));
+    assert_eq!(
+        screen.message(),
+        "",
+        "without a click there is nothing to say"
+    );
+}
+
+#[test]
+fn sleep_empties_the_field() {
+    let mut screen = Screen::new();
+    screen.enter("late");
+    screen.send(Msg::Sleep(Sleep::Coming));
+    assert_eq!(screen.message(), "");
+    screen.send(Msg::Sleep(Sleep::Over));
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the greeter ends", |app| app.has_quit());
+}
+
+/// Pictures to look at: `DOMA_PICTURES=folder cargo test -p doma-greeter --test screen pictures`.
+#[test]
+fn pictures() {
+    let Some(folder) = std::env::var_os("DOMA_PICTURES").map(PathBuf::from) else {
+        return;
+    };
+    let save = |screen: &mut Screen, name: &str| {
+        screen.app.wait_until("the wallpaper", |app| {
+            app.picture_of("greeter").pixels[0] != [0x46, 0x70, 0x8f, 255]
+        });
+        let path = folder.join(format!("greeter-{name}.png"));
+        screen.app.save_picture(path).unwrap();
+    };
+    let mut screen = Screen::new();
+    save(&mut screen, "empty");
+    screen.enter("ember");
+    screen.until(WRONG);
+    screen.app.set_keyboard(true, 0);
+    save(&mut screen, "wrong");
+    screen.enter("nosession");
+    screen.until("Your session can't start: no such file.");
+    screen.enter("vanish");
+    screen.until("The sign-in service doesn't answer. Try again, or restart the computer.");
+    save(&mut screen, "gone");
+
+    let mut screen = Screen::with(&["Ana", "Bo"], "us,de");
+    screen.app.click("greeter.who");
+    save(&mut screen, "several");
+    let mut screen = Screen::with(&[], "us");
+    save(&mut screen, "nobody");
+    let long = "Annegret Wilhelmine Theodora von Hohenstein-Rabenau";
+    let mut screen = Screen::with(Box::leak(Box::new([long])), "us");
+    screen.app.type_text(&"x".repeat(100));
+    save(&mut screen, "long");
+    screen.app.resize("greeter", 1280.0, 720.0);
+    save(&mut screen, "small");
+    screen.app.resize("greeter", 640.0, 480.0);
+    screen.app.set_scale(1.5);
+    save(&mut screen, "scaled");
+}

@@ -1,6 +1,6 @@
 //! Everything between the first key and the session that starts.
 
-use doma_lock::card::{Attempt, Card, Do as Next, Note, wrong};
+use doma_lock::card::{Attempt, Card, Do as Next, Edit, Note, wrong};
 use doma_lock::layouts::Layouts;
 use doma_lock::person::Person;
 use doma_lock::secret::Secret;
@@ -58,7 +58,6 @@ pub struct Greeter {
     /// `Doma 1.0`
     pub version: String,
     pub layouts: Layouts,
-    pub caps_lock: bool,
     stage: Stage,
 }
 
@@ -77,7 +76,6 @@ impl Greeter {
             computer,
             version,
             layouts,
-            caps_lock: false,
             stage: Stage::SigningIn,
         }
     }
@@ -121,15 +119,21 @@ impl Greeter {
         }
     }
 
-    pub fn typing(&mut self, text: Secret) {
+    pub fn edit(&mut self, edit: Edit) {
         if self.stage == Stage::SigningIn {
-            self.card.typing(text);
+            self.card.edit(edit);
         }
     }
 
-    pub fn typing_account(&mut self, text: &str) {
-        if !self.is_busy() {
-            self.account = text.to_owned();
+    pub fn edit_account(&mut self, edit: Edit) {
+        if self.is_busy() {
+            return;
+        }
+        match edit {
+            Edit::Insert(text) if self.account.len() < 256 => self.account.push_str(text.expose()),
+            Edit::Insert(_) => {}
+            Edit::Backspace => drop(self.account.pop()),
+            Edit::Clear => self.account.clear(),
         }
     }
 
@@ -293,7 +297,7 @@ mod tests {
     }
 
     fn begun(greeter: &mut Greeter, password: &str) -> (Attempt, String) {
-        greeter.typing(Secret::new(password));
+        greeter.card.typing(Secret::new(password));
         match greeter.submit().pop() {
             Some(Do::Begin(attempt, account)) => (attempt, account),
             other => panic!("{other:?}"),
@@ -353,7 +357,7 @@ mod tests {
                 hidden: true,
             },
         );
-        greeter.typing(Secret::new("amb"));
+        greeter.card.typing(Secret::new("amb"));
         assert_eq!(greeter.choose(1), [Do::Stop(attempt)]);
         assert!(greeter.card.typed().is_empty());
         assert_eq!(begun(&mut greeter, "x").1, "bo");
@@ -365,10 +369,10 @@ mod tests {
     fn without_a_known_account_it_asks_for_one() {
         let mut greeter = greeter(&[]);
         assert_eq!(greeter.person(), None);
-        greeter.typing(Secret::new("amber"));
+        greeter.card.typing(Secret::new("amber"));
         assert_eq!(greeter.submit(), []);
         assert_eq!(text(&greeter), NO_NAME);
-        greeter.typing_account(" ana ");
+        greeter.edit_account(Edit::Insert(Secret::new(" ana ")));
         assert_eq!(begun(&mut greeter, "amber").1, "ana");
     }
 
@@ -402,7 +406,7 @@ mod tests {
     #[test]
     fn sleep_empties_the_field() {
         let mut greeter = greeter(&["ana"]);
-        greeter.typing(Secret::new("amb"));
+        greeter.card.typing(Secret::new("amb"));
         assert_eq!(greeter.falls_asleep(), []);
         assert!(greeter.card.typed().is_empty());
         let (attempt, _) = begun(&mut greeter, "amber");
