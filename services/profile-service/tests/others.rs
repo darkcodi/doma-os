@@ -648,13 +648,13 @@ fn a_copy_of_somebodys_profile_is_theirs_to_the_letter() {
     write(me.home("full/x"), "x");
     for bad in ["~/full", "~/.config/doma/copy", "copy", "~/../x", "~/"] {
         assert!(
-            save_as::save_as(me.here(), &snapshot, bad).is_err(),
+            save_as::save_as(me.here(), &snapshot, None, bad).is_err(),
             "{bad}"
         );
     }
     std::fs::create_dir_all(me.home("empty")).unwrap();
     for folder in ["~/Projects/mira", "~/empty"] {
-        let into = save_as::save_as(me.here(), &snapshot, folder).unwrap();
+        let into = save_as::save_as(me.here(), &snapshot, None, folder).unwrap();
         assert_eq!(read(into.join("doma.toml")), THEIRS);
         assert_eq!(read(into.join("home/Films/two.txt")), "two");
         assert!(!into.join(".git").exists());
@@ -670,9 +670,46 @@ fn a_copy_of_somebodys_profile_is_theirs_to_the_letter() {
 
     // A folder that has changed since isn't what was looked at.
     write(theirs.join("shortcuts.toml"), "");
-    let failure = save_as::save_as(me.here(), &snapshot, "~/later").unwrap_err();
+    let failure = save_as::save_as(me.here(), &snapshot, None, "~/later").unwrap_err();
     assert_eq!(failure.code, "changed");
     assert!(!me.home("later").exists());
+}
+
+/// The same setup, opened twice, with other files along the second time.
+#[test]
+fn only_the_files_that_were_reviewed_are_used() {
+    let mut me = mine();
+    let theirs = friend(me.folder.path());
+    let first = me.open(&theirs);
+    write(theirs.join("home/notes.txt"), "Something nobody looked at");
+    let second = me.open(&theirs);
+    assert_eq!(id(&first.snapshot), id(&second.snapshot));
+    assert_ne!(first.snapshot, second.snapshot);
+
+    let snapshot = open::reviewed(&me.places, &first.snapshot).unwrap();
+    let failure = save_as::save_as(me.here(), &snapshot, None, "~/copy").unwrap_err();
+    assert_eq!(failure.code, "changed");
+    assert!(failure.text.contains("~/notes.txt"), "{failure:?}");
+    assert!(!me.home("copy").exists());
+
+    // The ID alone would lead to the files that came last.
+    let failure = open::reviewed(&me.places, id(&first.snapshot)).unwrap_err();
+    assert!(failure.text.contains("whole name"), "{failure:?}");
+
+    me.use_here(&snapshot, &[]).unwrap();
+    assert_eq!(read(me.home("notes.txt")), "Mira's notes");
+}
+
+#[test]
+fn a_new_file_in_a_shared_folder_isnt_saved_unseen() {
+    let me = mine();
+    let theirs = friend(me.folder.path());
+    let opened = me.open(&theirs.join("doma.toml"));
+    write(theirs.join("home/Films/three.txt"), "three");
+    let snapshot = me.snapshot(&opened.snapshot);
+    let failure = save_as::save_as(me.here(), &snapshot, None, "~/copy").unwrap_err();
+    assert_eq!(failure.code, "changed");
+    assert!(failure.text.contains("~/Films/three.txt"), "{failure:?}");
 }
 
 #[test]
@@ -683,7 +720,7 @@ fn a_single_file_is_saved_without_its_neighbors() {
     let file = theirs.join("doma.toml");
     let opened = me.open(&file);
     let snapshot = me.snapshot(&opened.snapshot);
-    let into = save_as::save_as(me.here(), &snapshot, "~/copy").unwrap();
+    let into = save_as::save_as(me.here(), &snapshot, None, "~/copy").unwrap();
     assert!(!into.join("tax return.pdf").exists());
     for part in [
         "doma.toml",
@@ -781,7 +818,7 @@ fn another_build_is_written_down() {
     assert_eq!(opened.build, "1.1");
     assert!(opened.differences.iter().any(|d| d.key == "build"));
     let snapshot = me.snapshot(&opened.snapshot);
-    let into = save_as::save_as(me.here(), &snapshot, "~/copy").unwrap();
+    let into = save_as::save_as(me.here(), &snapshot, None, "~/copy").unwrap();
     assert!(read(into.join("doma.toml")).contains("build = \"1.1\""));
     me.use_here(&snapshot, &[]).unwrap();
     assert_eq!(me.setup.build, "1.1");
@@ -807,7 +844,7 @@ fn a_file_from_a_chat_gets_the_versions_of_this_computer() {
     );
     let snapshot = me.snapshot(&opened.snapshot);
     assert_eq!(read(snapshot.folder.join("flake.lock")), lock);
-    let into = save_as::save_as(me.here(), &snapshot, "~/copy").unwrap();
+    let into = save_as::save_as(me.here(), &snapshot, None, "~/copy").unwrap();
     assert_eq!(read(into.join("flake.lock")), lock);
     let origin: toml::Table = toml::from_str(&read(into.join("origin.toml"))).unwrap();
     assert_eq!(origin["source"].as_str(), theirs.to_str());

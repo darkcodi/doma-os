@@ -178,8 +178,8 @@ impl Me {
 
         // The name of the build in a folder isn't in a copy, because nobody else has that folder.
         let is_folder = snapshot.manifest().unwrap().build == Build::Folder;
-        let folder = self.opener.build_folder(&snapshot.id);
-        let copy = save_as::save_as(self.here(), &snapshot, "~/copy").unwrap();
+        let folder = self.opener.build_folder(&opened.snapshot);
+        let copy = save_as::save_as(self.here(), &snapshot, folder.as_deref(), "~/copy").unwrap();
         let again = self.open(&copy, folder.as_deref());
         let again = self.snapshot(&again);
         assert_eq!(self.runs(&again), expected, "Save Profile As");

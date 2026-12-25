@@ -3,6 +3,7 @@
 
 use super::drives::Look;
 use super::file_versions as versions_of_files;
+use super::open::reviewed;
 use super::open::{Opener, is_other_code, is_the_owners_own, names};
 use super::previews::{self, Previews};
 use super::share::Reviewed;
@@ -232,9 +233,10 @@ pub async fn check_build(service: &Arc<Service>, snapshot: &str) -> Result<Opene
 
 pub async fn save_as(service: &Arc<Service>, snapshot: &str, folder: &str) -> Result<()> {
     let (snapshot, folder) = (snapshot.to_owned(), folder.to_owned());
-    with_own(service, move |_, here| {
-        let snapshot = Snapshot::open(&here.places.snapshots(), &snapshot)?;
-        super::save_as::save_as(here, &snapshot, &folder).map(drop)
+    with_own(service, move |service, here| {
+        let snapshot = reviewed(here.places, &snapshot)?;
+        let build = service.others.opener.build_folder(&snapshot.reference());
+        super::save_as::save_as(here, &snapshot, build.as_deref(), &folder).map(drop)
     })
     .await
 }
@@ -297,7 +299,7 @@ pub async fn use_here(
 ) -> Result<String> {
     let id = snapshot.to_owned();
     let (title, differences) = with_own(service, move |service, here| {
-        let snapshot = Snapshot::open(&here.places.snapshots(), &id)?;
+        let snapshot = reviewed(here.places, &id)?;
         let opened = service.others.opener.describe(here, &snapshot)?;
         Ok((opened.name, opened.differences))
     })
@@ -312,7 +314,7 @@ pub async fn use_here(
         let work = handle.clone();
         let (mut result, from_folder) = service
             .apart(move |service| {
-                let snapshot = Snapshot::open(&service.places.snapshots(), &snapshot)?;
+                let snapshot = reviewed(&service.places, &snapshot)?;
                 let result = match service.now() {
                     Now::Nothing if is_the_owners_own(&snapshot) => join(service, &snapshot, &work),
                     _ => take_over(service, &snapshot, &computers, &work),
@@ -434,7 +436,7 @@ fn take_over(
     let places = &service.places;
     let folder = match snapshot.manifest()?.build {
         Build::Folder => {
-            let folder = service.others.opener.build_folder(&snapshot.id);
+            let folder = service.others.opener.build_folder(&snapshot.reference());
             Some(folder.ok_or_else(|| super::copies::lost_build(snapshot))?)
         }
         _ => None,

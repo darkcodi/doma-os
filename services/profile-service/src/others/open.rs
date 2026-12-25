@@ -2,6 +2,7 @@
 
 use super::calls::local_build;
 use super::copies::{self, Origin};
+use super::place::same_bytes;
 use super::use_here::Assets;
 use super::{Here, save_as};
 use crate::places::Places;
@@ -11,8 +12,8 @@ use doma_profile::{
     Activation, Difference, Profile, Schema, Scope, Setup, differences, is_official_build,
 };
 use doma_snapshot::{
-    Build, Computer, Frozen, Manifest, Options, Snapshot, Source, parse_source, pinned_commit,
-    resolve_with, share,
+    Along, Build, Computer, Frozen, Manifest, Options, Snapshot, Source, parse_source,
+    pinned_commit, resolve_with, share,
 };
 use doma_updates::updates::{Quiet, Watch, World, is_released, lock_of_release};
 use serde_json::Value;
@@ -124,7 +125,7 @@ impl Opener {
                 let snapshot = with_versions(here, snapshot)?;
                 let opened = self.show(here, &snapshot)?;
                 if let (Some(folder), Build::Folder) = (build, snapshot.manifest()?.build) {
-                    self.remember_build(&snapshot.id, folder);
+                    self.remember_build(&opened.snapshot, folder);
                 }
                 Ok(opened)
             }
@@ -201,25 +202,18 @@ impl Opener {
         if on_disk {
             let before = match snapshot.manifest()?.build {
                 Build::Folder => Some(
-                    self.build_folder(&snapshot.id)
+                    self.build_folder(&snapshot.reference())
                         .ok_or_else(|| copies::lost_build(snapshot))?,
                 ),
                 _ => chosen_build(snapshot)?,
             };
             let lock = lock_in(&snapshot.folder)?;
-            if with(before.as_deref(), lock.as_deref())?.reference() != snapshot.reference() {
-                return Err(Failure::new(
-                    "changed",
-                    format!(
-                        "{} has changed since you opened it. Open it again.",
-                        Origin::of(here.places, snapshot).source
-                    ),
-                ));
-            }
+            let now = with(before.as_deref(), lock.as_deref())?;
+            unchanged(here.places, snapshot, &now)?;
         }
         let snapshot = with(Some(build), versions)?;
         if snapshot.manifest()?.build == Build::Folder {
-            self.remember_build(&snapshot.id, build);
+            self.remember_build(&snapshot.reference(), build);
         }
         self.show(here, &snapshot)
     }
@@ -378,6 +372,79 @@ impl Opener {
     pub fn build_folder(&self, snapshot: &str) -> Option<String> {
         hold(&self.folders).get(snapshot).cloned()
     }
+}
+
+/// What the owner has reviewed, by the name that [`Opener::open`] gave it. The ID alone isn't enough: the same setup may
+/// have been opened again since, with other files along.
+pub fn reviewed(places: &Places, name: &str) -> Result<Snapshot> {
+    let snapshot = Snapshot::open(&places.snapshots(), name)?;
+    if snapshot.reference() == name {
+        return Ok(snapshot);
+    }
+    Err(Failure::refused(format!(
+        "{name} names only the settings of \"{}\". The files that came along may have changed since you looked at them. \
+         Open {} again, and use the whole name that you get.",
+        snapshot.setup.name,
+        Origin::of(places, &snapshot).source
+    )))
+}
+
+/// Refuses if a file or folder of this computer isn't any more what the owner reviewed. `now` is the same source, just
+/// resolved again with its files along.
+pub(super) fn unchanged(places: &Places, reviewed: &Snapshot, now: &Snapshot) -> Result<()> {
+    let same_setup = reviewed.id == now.id || same_but_for_doma(reviewed, now)?;
+    if same_setup && reviewed.beside == now.beside {
+        return Ok(());
+    }
+    let source = Origin::of(places, reviewed).source;
+    let file = match same_setup {
+        true => changed_file(&reviewed.along()?, &now.along()?),
+        false => None,
+    };
+    let what = match file {
+        Some(file) => format!("{file} in {source}"),
+        None => source,
+    };
+    Err(Failure::new(
+        "changed",
+        format!("{what} has changed since you opened it. Open it again."),
+    ))
+}
+
+/// Whether two snapshots differ at most in the source of a Doma build that is in a folder here. Whoever works on that
+/// build changes it all the time, and it is no part of the profile.
+fn same_but_for_doma(one: &Snapshot, two: &Snapshot) -> Result<bool> {
+    let (mut one, mut two) = (one.manifest()?, two.manifest()?);
+    if one.build != Build::Folder || two.build != Build::Folder {
+        return Ok(false);
+    }
+    for manifest in [&mut one, &mut two] {
+        manifest
+            .files
+            .retain(|path, _| !Path::new(path).starts_with("doma-source"));
+    }
+    Ok((one.schema, one.entry, one.files) == (two.schema, two.entry, two.files))
+}
+
+/// The first of the files that came along that isn't what it was, is new, or is gone.
+fn changed_file(before: &[Along], now: &[Along]) -> Option<String> {
+    let same = |a: &Along, b: &Along| {
+        let content = || {
+            let open = |file: &Along| std::fs::File::open(&file.file);
+            let (Ok(mut a), Ok(mut b)) = (open(a), open(b)) else {
+                return false;
+            };
+            same_bytes(&mut a, &mut b).unwrap_or(false)
+        };
+        a.size == b.size && a.link == b.link && (a.link.is_some() || content())
+    };
+    let differs = |file: &&Along, others: &[Along]| {
+        let other = others.iter().find(|other| other.path == file.path);
+        !other.is_some_and(|other| same(file, other))
+    };
+    let changed = before.iter().find(|file| differs(file, now));
+    let changed = changed.or_else(|| now.iter().find(|file| differs(file, before)));
+    changed.map(|file| file.path.clone())
 }
 
 /// Whether this is the private repository of the owner, which they open on a new computer. Its own settings say where

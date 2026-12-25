@@ -5,7 +5,7 @@
 //! inside stay until [`end`], also when the machine crashed.
 
 use super::calls::with_own;
-use super::{copies, nix, save_as};
+use super::{copies, nix, open, save_as};
 use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::Service;
@@ -70,10 +70,7 @@ fn preview_places(places: &Places) -> Result<doma_preview::Places> {
 /// Boots an opened profile. Returns the ID of the job, whose result is a [`PreviewRunning`] while the desktop runs.
 pub async fn start(service: &Arc<Service>, snapshot: &str) -> Result<String> {
     let id = snapshot.to_owned();
-    let snapshot = with_own(service, move |_, here| {
-        Ok(Snapshot::open(&here.places.snapshots(), &id)?)
-    })
-    .await?;
+    let snapshot = with_own(service, move |_, here| open::reviewed(here.places, &id)).await?;
     let title = snapshot.setup.name.clone();
     let order = Order::new("try", format!("Getting {title} ready")).about(snapshot.reference());
     let service = Arc::clone(service);
@@ -226,16 +223,17 @@ pub async fn take(service: &Arc<Service>, job: &str, paths: Vec<String>) -> Resu
 pub async fn setup(service: &Arc<Service>, job: &str) -> Result<String> {
     let one = service.others.previews.get(job)?;
     with_own(service, move |service, here| {
-        let tried = Snapshot::open(&here.places.snapshots(), &one.snapshot)?;
+        let tried = open::reviewed(here.places, &one.snapshot)?;
         let folder = one.kept.profile().ok_or_else(|| {
             Failure::not_found("The preview has no profile any more, so there is nothing to save.")
         })?;
-        let build = service.others.opener.build_folder(&tried.id);
+        let build = service.others.opener.build_folder(&tried.reference());
         let snapshot = copies::make(here, &tried, build.as_deref(), |copy| {
             save_as::copy_folder(&folder, copy)
         })?;
         if let (Some(build), Build::Folder) = (build, snapshot.manifest()?.build) {
-            service.others.opener.remember_build(&snapshot.id, &build);
+            let opener = &service.others.opener;
+            opener.remember_build(&snapshot.reference(), &build);
         }
         Ok(snapshot.reference())
     })

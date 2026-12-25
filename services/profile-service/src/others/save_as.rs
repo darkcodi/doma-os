@@ -1,8 +1,8 @@
 //! **Save Profile As…**: a copy of somebody's profile in a folder of its own, with a note about where it came from.
 
 use super::Here;
-use super::copies::Origin;
-use super::open::{chosen_build, chosen_setup, lock_in};
+use super::copies::{Origin, lost_build};
+use super::open::{chosen_build, chosen_setup, lock_in, unchanged};
 use super::use_here::replace;
 use crate::{Failure, Result};
 use doma_profile::{Change, Computers, Profile};
@@ -13,9 +13,16 @@ use std::path::{Path, PathBuf};
 
 /// Writes the profile of a snapshot into a new or empty folder. It appears there complete or not at all. Nothing is
 /// committed, pushed or activated. Returns where it is.
-pub fn save_as(here: Here, snapshot: &Snapshot, folder: &str) -> Result<PathBuf> {
+///
+/// `build` is the folder of the Doma build, if it is on this computer.
+pub fn save_as(
+    here: Here,
+    snapshot: &Snapshot,
+    build: Option<&str>,
+    folder: &str,
+) -> Result<PathBuf> {
     let into = wanted_folder(here, folder)?;
-    let source = source_of(here, snapshot)?;
+    let source = source_of(snapshot)?;
     let parent = into.parent().unwrap_or(Path::new("/"));
     std::fs::create_dir_all(parent).map_err(Failure::io(parent))?;
     let draft = tempfile::Builder::new()
@@ -28,6 +35,8 @@ pub fn save_as(here: Here, snapshot: &Snapshot, folder: &str) -> Result<PathBuf>
         From::Whole(root) => copy_folder(root, draft.path())?,
         From::Parts(root, parts) => copy_parts(root, parts, draft.path())?,
     }
+    // Only now, so that nothing can change between the check and the copy.
+    check_source(here, snapshot, build)?;
     name_build(snapshot, draft.path())?;
     Origin::of(here.places, snapshot).write(draft.path())?;
 
@@ -86,8 +95,8 @@ enum From {
 }
 
 /// Where the author's own files are, with all their comments. For a file or folder of this computer, that is where it
-/// was opened, so it has to be what it was then.
-fn source_of(here: Here, snapshot: &Snapshot) -> Result<From> {
+/// was opened.
+fn source_of(snapshot: &Snapshot) -> Result<From> {
     let gone = || {
         Failure::not_found(format!(
             "{} isn't there any more. Open it again to save a copy.",
@@ -95,43 +104,41 @@ fn source_of(here: Here, snapshot: &Snapshot) -> Result<From> {
         ))
     };
     let root = snapshot.profile_folder().ok_or_else(gone)?;
-    if !matches!(snapshot.source, Source::File { .. } | Source::Folder { .. }) {
-        return Ok(From::Whole(root));
-    }
-    let manifest = snapshot.manifest()?;
-    let build = match &manifest.build {
-        doma_snapshot::Build::Folder => None,
-        _ => Some(chosen_build(snapshot)?),
-    };
-    let versions = lock_in(&snapshot.folder)?;
-    // A build in a folder can't be asked for again without its path. The profile is still compared below.
-    if let Some(build) = build {
-        let options = Options {
-            computer: snapshot
-                .computer
-                .as_deref()
-                .map_or(Computer::Common, Computer::Named),
-            build: build.as_deref(),
-            versions: versions.as_deref(),
-            ssh_key: here.ssh_key,
-            along: Some(false),
-            ..Options::default()
-        };
-        let now = resolve_with(&snapshot.source, &here.places.snapshots(), &options)?;
-        if now.id != snapshot.id {
-            return Err(Failure::new(
-                "changed",
-                format!(
-                    "{} has changed since you opened it. Open it again.",
-                    snapshot.source
-                ),
-            ));
-        }
-    }
     match &snapshot.source {
-        Source::File { .. } => Ok(From::Parts(root.clone(), parts(&root, &manifest.entry)?)),
+        Source::File { .. } => {
+            let parts = parts(&root, &snapshot.manifest()?.entry)?;
+            Ok(From::Parts(root, parts))
+        }
         _ => Ok(From::Whole(root)),
     }
+}
+
+/// A file or folder of this computer has to be what it was when it was opened, with the files that come along. A
+/// download is in Doma's own store. `folder` is that of the Doma build, if it is on this computer.
+fn check_source(here: Here, snapshot: &Snapshot, folder: Option<&str>) -> Result<()> {
+    if !matches!(snapshot.source, Source::File { .. } | Source::Folder { .. }) {
+        return Ok(());
+    }
+    let build = match snapshot.manifest()?.build {
+        doma_snapshot::Build::Folder => {
+            Some(folder.ok_or_else(|| lost_build(snapshot))?.to_owned())
+        }
+        _ => chosen_build(snapshot)?,
+    };
+    let versions = lock_in(&snapshot.folder)?;
+    let options = Options {
+        computer: snapshot
+            .computer
+            .as_deref()
+            .map_or(Computer::Common, Computer::Named),
+        build: build.as_deref(),
+        versions: versions.as_deref(),
+        ssh_key: here.ssh_key,
+        along: Some(true),
+        ..Options::default()
+    };
+    let now = resolve_with(&snapshot.source, &here.places.snapshots(), &options)?;
+    unchanged(here.places, snapshot, &now)
 }
 
 pub(super) fn copy_parts(root: &Path, parts: &BTreeSet<PathBuf>, into: &Path) -> Result<()> {
