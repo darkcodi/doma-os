@@ -132,6 +132,15 @@ impl Screen {
 
 impl Drop for Screen {
     fn drop(&mut self) {
+        use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open};
+        // Politely, because it then ends the programs it has started, also one that hangs.
+        if let Some(pid) = Pid::from_raw(self.child.id().cast_signed())
+            && let Ok(None) = self.child.try_wait()
+            && let Ok(end) = pidfd_open(pid, PidfdFlags::empty())
+            && kill_process(pid, Signal::TERM).is_ok()
+        {
+            readable(&end, Instant::now() + PATIENCE);
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
