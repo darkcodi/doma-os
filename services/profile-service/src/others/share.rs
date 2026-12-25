@@ -25,6 +25,12 @@ pub struct Reviewed {
     target: Option<String>,
     /// For a review that leaves something out: the profile without it.
     copy: Option<tempfile::TempDir>,
+    /// The name of the frozen setup. Empty if it couldn't be frozen.
+    snapshot: String,
+    /// Only for an image: leave out what the other computer can download.
+    lightweight: bool,
+    /// Only for an image: the drive to erase and write to.
+    drive: Option<String>,
 }
 
 impl From<share::Error> for Failure {
@@ -72,6 +78,15 @@ pub fn review(
             Ok::<_, Failure>(text.to_owned().into())
         })
         .transpose()?;
+    let lightweight = match request.mode.as_deref() {
+        None | Some("offline") => false,
+        Some("lightweight") => true,
+        Some(other) => {
+            return Err(Failure::refused(format!(
+                "\"{other}\" isn't a kind of image. There are offline and lightweight."
+            )));
+        }
+    };
     let copy = match request.leave_out.as_slice() {
         [] => None,
         paths => Some(without(here, paths)?),
@@ -123,7 +138,7 @@ pub fn review(
     };
     let shown = ShareReview {
         id: reviewed.id.clone(),
-        snapshot,
+        snapshot: snapshot.clone(),
         setup: reviewed.setup.clone(),
         files: files(&reviewed.files),
         warnings: reviewed
@@ -139,7 +154,8 @@ pub fn review(
         missing: reviewed.missing.clone(),
         settings: settings(&reviewed.toml),
         extra: files(&reviewed.other_files),
-        image: None,
+        image: (form == Form::Image)
+            .then(|| super::image::facts(here.places, &reviewed, lightweight)),
     };
     let ready = Reviewed {
         review: reviewed,
@@ -148,6 +164,9 @@ pub fn review(
             .clone()
             .filter(|target| !target.trim().is_empty()),
         copy,
+        snapshot,
+        lightweight,
+        drive: request.drive.clone(),
     };
     Ok((shown, ready))
 }
@@ -285,6 +304,40 @@ impl Reviewed {
         &self.review
     }
 
+    /// The name of the frozen setup.
+    pub fn snapshot(&self) -> Result<&str> {
+        match self.snapshot.as_str() {
+            "" => Err(Failure::failed(
+                "Your setup couldn't be frozen, so nobody could build it again. Connect to a network and look at what \
+                 goes along once more.",
+            )),
+            name => Ok(name),
+        }
+    }
+
+    pub fn lightweight(&self) -> bool {
+        self.lightweight
+    }
+
+    pub fn drive(&self) -> Option<&str> {
+        self.drive.as_deref()
+    }
+
+    /// The whole path that the owner chose.
+    pub fn target(&self, places: &crate::places::Places, what: &str) -> Result<PathBuf> {
+        let target = self.target.as_deref().unwrap_or_default().trim();
+        let path = match target.strip_prefix("~/") {
+            Some(_) => places.at_home(target),
+            None => PathBuf::from(target),
+        };
+        match path.is_absolute() {
+            true => Ok(path),
+            false => Err(Failure::refused(format!(
+                "Choose where to put the {what}: a whole path, starting with / or ~/."
+            ))),
+        }
+    }
+
     /// Whether the profile was copied to leave something out.
     pub fn leaves_out(&self) -> bool {
         self.copy.is_some()
@@ -293,19 +346,7 @@ impl Reviewed {
     /// Sends exactly what was reviewed. Returns the result of the job.
     pub fn hand_over(&self, here: Here, work: &dyn Work) -> Result<Value> {
         let total = self.review.size();
-        let target = |what: &str| -> Result<PathBuf> {
-            let target = self.target.as_deref().unwrap_or_default().trim();
-            let path = match target.strip_prefix("~/") {
-                Some(_) => here.places.at_home(target),
-                None => PathBuf::from(target),
-            };
-            match path.is_absolute() {
-                true => Ok(path),
-                false => Err(Failure::refused(format!(
-                    "Choose where to put the {what}: a whole path, starting with / or ~/."
-                ))),
-            }
-        };
+        let target = |what: &str| self.target(here.places, what);
         match self.review.form {
             Form::Folder => {
                 let folder = target("folder")?;
@@ -354,9 +395,8 @@ impl Reviewed {
                     "new": published.new,
                 }))
             }
-            Form::Image => Err(Failure::unavailable(
-                "This Doma can't build images yet. Share a bundle instead.",
-            )),
+            // It takes Nix, so `image` does it.
+            Form::Image => Err(Failure::failed("An image has to be built.")),
         }
     }
 }

@@ -3,7 +3,7 @@
 
 use super::drives::Look;
 use super::file_versions as versions_of_files;
-use super::open::{Opener, describe};
+use super::open::{Opener, describe, is_the_owners_own};
 use super::previews::{self, Previews};
 use super::share::Reviewed;
 use super::{Here, Work, git_host, secrets};
@@ -19,9 +19,7 @@ use doma_bus::types::{
 };
 use doma_history::{Cancel, KeyHolder, NoKey};
 use doma_profile::{Change, Hardware, Profile, Setup, is_official_build};
-use doma_snapshot::{
-    Build, Computer, Frozen, Options, Snapshot, Source, parse_source, resolve_with,
-};
+use doma_snapshot::{Build, Computer, Frozen, Options, Snapshot, Source, resolve_with};
 use serde_json::{Value, json};
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
@@ -326,24 +324,6 @@ async fn build_and_switch(
     Ok(switched.result())
 }
 
-/// Whether this is the private repository of the owner, which they open on a new computer. Its own settings say where
-/// it is, and a share never has those.
-fn is_the_owners_own(snapshot: &Snapshot) -> bool {
-    let place = |address: &str| match parse_source(address) {
-        Ok(Source::Repository { url, .. } | Source::Link { url }) => {
-            let url = url.trim_end_matches('/');
-            Some(url.strip_suffix(".git").unwrap_or(url).to_owned())
-        }
-        _ => None,
-    };
-    let private = snapshot.setup.git.private.as_deref().and_then(place);
-    let opened = match &snapshot.source {
-        Source::Repository { url, .. } => place(url),
-        _ => None,
-    };
-    private.is_some() && private == opened
-}
-
 /// The first profile of this computer is the one that the owner's other computers have already.
 fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<Value> {
     let Some(address) = snapshot.setup.git.private.clone() else {
@@ -543,6 +523,11 @@ pub async fn share(service: &Arc<Service>, caller: &Caller, review: &str) -> Res
     let order = Order::new("share", "Sharing your setup").about(review);
     let (service, review) = (Arc::clone(service), review.to_owned());
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
+        if reviewed.form() == doma_snapshot::share::Form::Image {
+            let result = super::image::make(&service, &reviewed, &handle).await?;
+            hold(&service.others.reviews).retain(|(id, _)| *id != review);
+            return Ok(result);
+        }
         let work = handle.clone();
         let result = with_own(&service, move |service, here| {
             let result = reviewed.hand_over(here, &work)?;
