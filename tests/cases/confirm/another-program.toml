@@ -1,0 +1,57 @@
+# docs/SECURITY.md, "No passwords after sign-in": if a program from outside Doma asks for a change, a prompt says which
+# program it is and what it wants. The `doma` command counts as outside, because any program can run it.
+schema = 1
+title = "A program from outside Doma waits for a click before it goes to another version"
+fixture = "asks"
+
+[[step]]
+do = "run"
+command = [
+  "bash", "-c",
+  "doma profile set night-light.on true && doma profile commit -m 'Night light' && doma profile visit $(git -C ~/.config/doma rev-parse HEAD~1); echo $? > ~/first; doma profile visit $(git -C ~/.config/doma rev-parse HEAD~1); echo $? > ~/second",
+]
+
+[[step]]
+do = "wait"
+target = { window = "confirm", id = "confirm.text" }
+timeout-ms = 20000
+
+# `Return` is the safe answer.
+[[step]]
+do = "check"
+target = { window = "confirm", id = "confirm.deny" }
+until = { focused = true }
+
+[[step]]
+do = "press"
+keys = "Return"
+
+# It asks again for the second try, in a window of its own.
+[[step]]
+do = "wait"
+target = { window = "confirm", id = "confirm.allow" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "confirm", id = "confirm.allow" }
+
+[[expect]]
+do = "profile"
+key = "night-light.on"
+is = false
+timeout-ms = 20000
+
+# 3: the owner said no.
+[[expect]]
+do = "file"
+path = "~/first"
+text = "3\n"
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/second"
+text = "0\n"
+timeout-ms = 20000

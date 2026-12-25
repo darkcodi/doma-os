@@ -1,0 +1,4 @@
+# For the confirmation prompt: Doma really asks here, instead of taking a yes for granted.
+schema = 1
+title = "A profile on one computer, whose owner is asked"
+confirm = "ask"
