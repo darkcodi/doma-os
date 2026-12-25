@@ -966,6 +966,7 @@ version = "0.1.0"
 name = "doma-look"
 version = "0.1.0"
 dependencies = [
+ "image",
  "resvg",
  "rustix",
  "serde",
@@ -1028,6 +1029,7 @@ dependencies = [
  "hex",
  "image",
  "jiff",
+ "libc",
  "rustix",
  "serde",
  "serde_json",
@@ -1126,7 +1128,7 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-profile",
- "rustix",
+ "futures-util",
  "serde",
  "serde_json",
  "tempfile",
@@ -1221,11 +1223,16 @@ version = "0.1.0"
 name = "doma-welcome"
 version = "0.1.0"
 dependencies = [
+ "doma-bus",
  "doma-lock",
  "doma-profile",
+ "futures-util",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
  "tracing",
+ "zbus",
 ]
 
 [[package]]
