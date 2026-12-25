@@ -8,12 +8,12 @@ use crate::caller::Caller;
 use crate::changes::timestamp;
 use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
-use crate::others;
+use crate::others::{self, secrets};
 use crate::own::running_hardware;
 use crate::places::{Places, boot, git_key, write_whole};
-use crate::service::{Loaded, News, Now, Service};
-use doma_activation_helper::flake::Machine;
-use doma_activation_helper::helper::prepared_id;
+use crate::service::{Loaded, News, Now, Service, this_computer};
+use doma_activation_helper::flake::{Machine, Passwords};
+use doma_activation_helper::helper::prepared_id_with;
 use doma_bus::ActivationProxy;
 use doma_bus::types::{Generation, Pending, PendingState, Prepared};
 use doma_profile::{
@@ -36,14 +36,26 @@ const REMEMBERED: usize = 200;
 
 /// Builds since the service started.
 #[derive(Default)]
-pub struct Builds(Mutex<Latest>);
+pub struct Builds {
+    latest: Mutex<Latest>,
+    /// Held while the helper is told that nothing waits for a restart any more.
+    staying: tokio::sync::Mutex<()>,
+}
 
 #[derive(Default)]
 struct Latest {
-    /// The key and the job of the build that is going on.
-    going_on: Option<(String, String)>,
-    /// Why the last build of a system went wrong.
+    going_on: Option<GoingOn>,
+    /// Why the last build of the present profile went wrong.
     failed: Option<Failed>,
+}
+
+/// The build of the present profile.
+#[derive(Debug, Clone)]
+struct GoingOn {
+    key: String,
+    job: String,
+    /// The job does nothing else. Others go on afterwards, such as **Use on This Machine**.
+    alone: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -55,7 +67,37 @@ struct Failed {
 
 impl Builds {
     fn now(&self) -> MutexGuard<'_, Latest> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.latest.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn begins(&self, key: &str, job: &str, alone: bool) {
+        let mut now = self.now();
+        now.going_on = Some(GoingOn {
+            key: key.to_owned(),
+            job: job.to_owned(),
+            alone,
+        });
+        now.failed = None;
+    }
+
+    /// Notes what the tray shows from now on.
+    fn ended(&self, key: &str, job: &str, failure: Option<&Failure>) {
+        let mut now = self.now();
+        // A newer build has taken over. What became of this one matters to nobody.
+        if !now.going_on.as_ref().is_some_and(|going| going.job == job) {
+            return;
+        }
+        now.going_on = None;
+        now.failed = failure
+            .filter(|failure| !failure.is_cancelled())
+            .map(|failure| {
+                let (error, log) = split(&failure.text);
+                Failed {
+                    key: key.to_owned(),
+                    error,
+                    log,
+                }
+            });
     }
 }
 
@@ -292,7 +334,12 @@ impl Running {
 pub fn not_active(places: &Places, loaded: &Loaded) -> Result<Vec<Difference>> {
     let running = Running::read(places, loaded)?;
     let wanted = Running::of(places, &places.profile, loaded);
-    let mut found = differences(&running.setup, &loaded.setup);
+    Ok(between(&running, &wanted))
+}
+
+/// Everything that a switch from one system to another would change.
+fn between(running: &Running, wanted: &Running) -> Vec<Difference> {
+    let mut found = differences(&running.setup, &wanted.setup);
     found.retain(|difference| difference.activation >= Activation::Rebuild);
     let mut also = |key: &str, text: &str, activation| {
         found.push(Difference {
@@ -309,7 +356,18 @@ pub fn not_active(places: &Places, loaded: &Loaded) -> Result<Vec<Difference>> {
     if running.hardware.is_some() && running.hardware != wanted.hardware {
         also("hardware", "Hardware settings", Activation::Reboot);
     }
-    Ok(found)
+    found
+}
+
+/// The [`key`] of the system that the present profile leads to.
+pub fn present_key(service: &Service, loaded: &Loaded) -> Result<String> {
+    let places = &service.places;
+    key(
+        places,
+        &places.profile,
+        &loaded.setup,
+        &machine(places, loaded),
+    )
 }
 
 /// What isn't active yet, and how far it is.
@@ -319,20 +377,11 @@ pub fn pending(service: &Service, loaded: &Loaded) -> Result<Vec<Pending>> {
     if differences.is_empty() {
         return Ok(Vec::new());
     }
-    let key = key(
-        places,
-        &places.profile,
-        &loaded.setup,
-        &machine(places, loaded),
-    )?;
+    let key = present_key(service, loaded)?;
     let ready = systems(places).remove(&key);
     let now = service.builds.now();
     let failed = now.failed.clone().filter(|failed| failed.key == key);
-    let state = if now
-        .going_on
-        .as_ref()
-        .is_some_and(|(going, _)| *going == key)
-    {
+    let state = if now.going_on.as_ref().is_some_and(|going| going.key == key) {
         PendingState::Building
     } else if let Some(ready) = &ready {
         match ready
@@ -430,19 +479,17 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
             if let Now::Broken { problems, .. } = service.now() {
                 return Err(problems.into());
             }
-            let places = &service.places;
-            let machine = machine(places, &loaded);
-            let key = key(places, &places.profile, &loaded.setup, &machine)?;
+            let key = present_key(service, &loaded)?;
             Ok((loaded, key))
         })
         .await?;
     let old = service.builds.now().going_on.clone();
-    if let Some((going, job)) = old {
-        if going == key {
-            return Ok(job);
+    if let Some(going) = old.filter(|going| going.alone) {
+        if going.key == key {
+            return Ok(going.job);
         }
         // It may have ended a moment ago, which is just as good.
-        let _ = service.jobs.cancel(&job);
+        let _ = service.jobs.cancel(&going.job);
     }
     let text = match not_active(&service.places, &loaded)?.as_slice() {
         [] => "Building your system".to_owned(),
@@ -453,39 +500,41 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
     let id = service
         .jobs
         .start(Order::new("build", text), |job| async move {
-            let done = build_now(&builder, &job, None).await;
-            {
-                let mut now = builder.builds.now();
-                // A newer build has taken over. What became of this one matters to nobody.
-                if now.going_on.as_ref().is_some_and(|(_, id)| *id == job.id) {
-                    now.going_on = None;
-                    now.failed = match &done {
-                        Err(failure) if !failure.is_cancelled() => {
-                            let (error, log) = split(&failure.text);
-                            Some(Failed {
-                                key: its_key,
-                                error,
-                                log,
-                            })
-                        }
-                        _ => None,
-                    };
-                }
-            }
-            builder.tell(News::Status);
+            let done = build_as(&builder, &job, &its_key).await;
             done.map(|(wanted, _)| json!({"snapshot": wanted.snapshot.id}))
-                .map_err(|failure| Failure {
-                    text: split(&failure.text).0,
-                    ..failure
-                })
         });
-    {
-        let mut now = service.builds.now();
-        now.going_on = Some((key, id.clone()));
-        now.failed = None;
-    }
+    service.builds.begins(&key, &id, true);
     service.tell(News::Status);
     Ok(id)
+}
+
+/// Makes the system of the present profile ready, as a part of another job. The tray shows it like any other build, and
+/// if it fails, the reason stays there with **Retry** and **Undo**.
+pub async fn build_present(service: &Arc<Service>, job: &Handle) -> Result<(Wanted, Prepared)> {
+    let key = service
+        .apart(|service| present_key(service, &*service.loaded()?))
+        .await?;
+    service.builds.begins(&key, &job.id, false);
+    service.tell(News::Status);
+    build_as(service, job, &key).await
+}
+
+/// Freezes the profile and makes its system ready, and notes how that ended.
+async fn build_as(service: &Arc<Service>, job: &Handle, key: &str) -> Result<(Wanted, Prepared)> {
+    let work = async {
+        let wanted = job
+            .unless_cancelled(service.apart(|service| wanted(service)))
+            .await?;
+        let prepared = build_now(service, job, &wanted).await?;
+        Ok((wanted, prepared))
+    };
+    let done: Result<(Wanted, Prepared)> = work.await;
+    service.builds.ended(key, &job.id, done.as_ref().err());
+    service.tell(News::Status);
+    done.map_err(|failure| Failure {
+        text: split(&failure.text).0,
+        ..failure
+    })
 }
 
 /// The sentence for the owner, and what Nix said.
@@ -496,19 +545,8 @@ fn split(text: &str) -> (String, Option<String>) {
     }
 }
 
-/// Makes a system ready: that of the present profile, unless somebody has frozen another one.
-pub async fn build_now(
-    service: &Arc<Service>,
-    job: &Handle,
-    frozen: Option<Wanted>,
-) -> Result<(Wanted, Prepared)> {
-    let wanted = match frozen {
-        Some(wanted) => wanted,
-        None => {
-            job.unless_cancelled(service.apart(|service| wanted(service)))
-                .await?
-        }
-    };
+/// Makes the system of a frozen profile ready.
+pub async fn build_now(service: &Arc<Service>, job: &Handle, wanted: &Wanted) -> Result<Prepared> {
     let prepared = job
         .unless_cancelled(prepare(service, job, &wanted.snapshot, &wanted.machine))
         .await?;
@@ -528,7 +566,7 @@ pub async fn build_now(
             })
         })
         .await?;
-    Ok((wanted, prepared))
+    Ok(prepared)
 }
 
 fn no_helper() -> Failure {
@@ -550,23 +588,34 @@ async fn prepare(
     }
     let own = zbus::Connection::system().await?;
     let helper = ActivationProxy::new(&own).await?;
-    let (folder, hardware) = {
+    let (folder, hardware, passwords, sent) = {
         let (place, text) = (snapshot.folder.clone(), machine.to_json()?);
         service
-            .apart(move |_| {
+            .apart(move |service| {
                 let folder = File::open(&place).map_err(Failure::io(&place))?;
-                let mut hardware = tempfile::tempfile().map_err(Failure::io("hardware.json"))?;
-                hardware
-                    .write_all(&text)
-                    .and_then(|()| hardware.rewind())
-                    .map_err(Failure::io("hardware.json"))?;
-                Ok((folder, hardware))
+                let hardware = to_hand_over("hardware.json", &text)?;
+                let passwords = stored_passwords(&service.places)?;
+                let sent = match &passwords {
+                    Some(passwords) => Some(to_hand_over("secrets.json", &passwords.to_json()?)?),
+                    None => None,
+                };
+                Ok((folder, hardware, passwords, sent))
             })
             .await?
     };
-    let id = prepared_id(&snapshot.id, machine)?;
+    let id = prepared_id_with(&snapshot.id, machine, passwords.as_ref())?;
     let mut progress = helper.receive_preparing().await?;
-    let work = helper.prepare(folder.as_fd().into(), hardware.as_fd().into());
+    let work = async {
+        let (folder, hardware) = (folder.as_fd(), hardware.as_fd());
+        match &sent {
+            Some(sent) => {
+                helper
+                    .prepare_with_passwords(folder.into(), hardware.into(), sent.as_fd().into())
+                    .await
+            }
+            None => helper.prepare(folder.into(), hardware.into()).await,
+        }
+    };
     tokio::pin!(work);
     let answer = loop {
         tokio::select! {
@@ -588,6 +637,39 @@ async fn prepare(
         ));
     }
     Ok(prepared)
+}
+
+/// A file without a name, for the helper to read.
+fn to_hand_over(name: &str, bytes: &[u8]) -> Result<File> {
+    let mut file = tempfile::tempfile().map_err(Failure::io(name))?;
+    file.write_all(bytes)
+        .and_then(|()| file.rewind())
+        .map_err(Failure::io(name))?;
+    Ok(file)
+}
+
+/// The passwords that the system needs, such as those for Wi-Fi, encrypted as they are in the repository. Like all
+/// secrets, they are those of today, whichever version is built.
+fn stored_passwords(places: &Places) -> Result<Option<Passwords>> {
+    let own = places.profile.join("hosts").join(this_computer(places));
+    if !places.profile.join("secrets").is_dir() && !own.join("secrets").is_dir() {
+        return Ok(None);
+    }
+    let folder = tempfile::tempdir().map_err(Failure::io("secrets"))?;
+    // Root reads the key there while the system starts, before anything is mounted in the home folder.
+    let key = places.key();
+    let at_boot = Path::new("/persistent").join(key.strip_prefix("/").unwrap_or(&key));
+    let list = secrets::open_at(places)?
+        .for_agenix(folder.path(), &at_boot)
+        .map_err(secrets::failure)?;
+    if !list.locked.is_empty() {
+        tracing::warn!(
+            "The system does without these passwords, because this computer can't open them yet: {}",
+            list.locked.join(", ")
+        );
+    }
+    let passwords = Passwords::read(folder.path())?;
+    Ok(Some(passwords).filter(|passwords| !passwords.is_empty()))
 }
 
 // Activating.
@@ -666,8 +748,9 @@ pub async fn switch(
 /// The running system is the right one, and stays it at the next start: a version that has waited for a restart doesn't
 /// any more.
 pub async fn stay_with(service: &Arc<Service>, running: u64) -> Result<()> {
-    let waits = |ready: &Ready| ready.waits_since.as_ref().is_some_and(|at| *at == boot());
-    if !systems(&service.places).values().any(waits) {
+    // Whoever comes second finds that nothing waits any more.
+    let _staying = service.builds.staying.lock().await;
+    if !one_waits(&service.places) {
         return Ok(());
     }
     let bus = service
@@ -687,10 +770,71 @@ pub async fn stay_with(service: &Arc<Service>, running: u64) -> Result<()> {
         .await
 }
 
+/// Whether another system starts next than the one that runs.
+fn one_waits(places: &Places) -> bool {
+    let now = boot();
+    systems(places)
+        .values()
+        .any(|ready| ready.waits_since.as_ref() == Some(&now))
+}
+
+/// The system that runs now.
+pub async fn running_generation(service: &Arc<Service>) -> Result<Option<Generation>> {
+    let Some(bus) = service.helper(doma_bus::ACTIVATION).await? else {
+        return Ok(None);
+    };
+    let list = ActivationProxy::new(&bus).await?.generations().await?;
+    let list: Vec<Generation> = serde_json::from_str(&list)?;
+    Ok(list.into_iter().find(|generation| generation.current))
+}
+
+/// Sees to it that a version doesn't start next that the owner has taken back while it waited for a restart, with Undo,
+/// by hand or in any other way. Never ends.
+pub async fn follow(service: Arc<Service>) {
+    let mut last = None;
+    loop {
+        match take_back_what_waits(&service, last.take()).await {
+            Ok(key) => last = key,
+            Err(failure) => tracing::warn!("The next start may not be the right one: {failure}"),
+        }
+        service.system_matters.notified().await;
+    }
+}
+
+/// `last` is where the profile led at the last look. Returns where it leads now, if a version waits.
+///
+/// Only a change of the profile takes a version back. The owner can also activate one that isn't in the profile.
+async fn take_back_what_waits(
+    service: &Arc<Service>,
+    last: Option<String>,
+) -> Result<Option<String>> {
+    let (key, taken_back) = service
+        .apart(move |service| {
+            let Now::Good(loaded) = service.now() else {
+                return Ok((last, false));
+            };
+            if !one_waits(&service.places) {
+                return Ok((None, false));
+            }
+            let key = present_key(service, &loaded)?;
+            let changed = last.is_some_and(|last| last != key);
+            let taken_back = changed
+                && service.visiting()?.is_none()
+                && not_active(&service.places, &loaded)?.is_empty();
+            Ok((Some(key), taken_back))
+        })
+        .await?;
+    if taken_back && let Some(running) = running_generation(service).await? {
+        stay_with(service, running.number).await?;
+        service.tell(News::Status);
+    }
+    Ok(key)
+}
+
 /// Activates what was built from this snapshot. Returns the job.
 pub async fn activate(service: &Arc<Service>, caller: &Caller, snapshot: &str) -> Result<String> {
     let id = snapshot.to_owned();
-    let (key, frozen, machine, running, pending) = service
+    let (key, frozen, machine, running, changes) = service
         .apart(move |service| {
             if service.visiting()?.is_some() {
                 return Err(Failure::on_a_visit());
@@ -720,11 +864,13 @@ pub async fn activate(service: &Arc<Service>, caller: &Caller, snapshot: &str) -
                     .map(|lock| hash(&lock)),
                 hardware: Some(machine.hardware.clone()),
             };
-            Ok((key, frozen, machine, running, not_active(places, &loaded)?))
+            // What will really happen, and not what the profile says by now.
+            let changes = between(&Running::read(places, &loaded)?, &running);
+            Ok((key, frozen, machine, running, changes))
         })
         .await?;
     caller
-        .confirm(&service.places, "activate a new version", pending)
+        .confirm(&service.places, "activate a new version", changes)
         .await?;
     let order = Order::new("activate", "Activating").about(snapshot);
     let service = Arc::clone(service);

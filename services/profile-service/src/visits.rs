@@ -3,7 +3,9 @@
 //! A visit moves the profile and the system together. The system is made ready first, while nothing has changed yet. If
 //! switching to it fails, the profile goes back as well.
 
-use crate::builds::{self, Running, Switched, Wanted, build_now, machine, switch};
+use crate::builds::{
+    self, Running, Switched, Wanted, build_now, machine, present_key, running_generation, switch,
+};
 use crate::caller::Caller;
 use crate::changes::gather;
 use crate::error::{Failure, Result};
@@ -100,16 +102,6 @@ fn find_out(service: &Service, version: &str, present: &str) -> Option<String> {
         .unwrap_or_else(PoisonError::into_inner);
     known.insert((version.to_owned(), present.to_owned()), key.clone());
     key
-}
-
-fn present_key(service: &Service, loaded: &Loaded) -> Result<String> {
-    let places = &service.places;
-    builds::key(
-        places,
-        &places.profile,
-        &loaded.setup,
-        &machine(places, loaded),
-    )
 }
 
 /// How far away a system is that was built once.
@@ -277,16 +269,6 @@ impl Origin {
     }
 }
 
-/// The system that runs now.
-async fn running_generation(service: &Arc<Service>) -> Result<Option<Generation>> {
-    let Some(bus) = service.helper(doma_bus::ACTIVATION).await? else {
-        return Ok(None);
-    };
-    let list = ActivationProxy::new(&bus).await?.generations().await?;
-    let list: Vec<Generation> = serde_json::from_str(&list)?;
-    Ok(list.into_iter().find(|generation| generation.current))
-}
-
 /// Goes to a version, after the owner's click. Returns the job.
 pub async fn visit(service: &Arc<Service>, caller: &Caller, version: &str) -> Result<String> {
     let id = version.to_owned();
@@ -363,7 +345,7 @@ async fn go(service: &Arc<Service>, job: &Handle, version: &str) -> Result<Switc
                         })
                         .await?
                 };
-                Some(build_now(service, job, Some(frozen)).await?.1)
+                Some(build_now(service, job, &frozen).await?)
             }
         };
         let origin = running_generation(service).await?;
