@@ -7,10 +7,10 @@ use crate::engine::{Engine, Report, step};
 use crate::error::{Error, Result, did_you_mean};
 use crate::git::Git;
 use crate::map::{MAP, Map};
-use crate::places::{Lock, make_folder, now, read_json, remove_folder, write_json};
+use crate::places::{Lock, make_folder, now, read_json, remove_folder, write_json, write_whole};
 use crate::process::{Cancel, which};
 use crate::result::RunResult;
-use crate::sandbox::Sandbox;
+use crate::sandbox::{GIT, Sandbox};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::ErrorKind;
@@ -494,6 +494,40 @@ impl Engine {
     pub(crate) fn git(&self, task: &Task) -> Result<Git> {
         let git = Git::of(&self.programs.git, &task.repository)?;
         Ok(git.at(&task.git_dir, &task.worktree, &self.programs.bwrap))
+    }
+
+    /// What git finds inside the shell of a task: the list of files, so that it can say which ones are new. Git's own
+    /// files stay outside, and so does everything that was ever committed.
+    pub(crate) fn show_git(&self, git: &Git, task: &Task) -> Result<PathBuf> {
+        let place = self.places.tasks().join(&task.task).join("git");
+        for folder in ["objects", "refs", "info"] {
+            make_folder(&place.join(folder))?;
+        }
+        let format = git
+            .call("look at the repository")
+            .args(["rev-parse", "--show-object-format"])
+            .text()?;
+        let config = match format.as_str() {
+            "sha1" => "[core]\n\trepositoryformatversion = 0\n\tbare = false\n".into(),
+            other => format!(
+                "[core]\n\trepositoryformatversion = 1\n\tbare = false\n[extensions]\n\tobjectFormat = {other}\n"
+            ),
+        };
+        let index = task.git_dir.join("index");
+        let index = fs::read(&index).map_err(Error::reading(&index))?;
+        let branch = format!("refs/heads/{}", task.branch);
+        let commits = format!("{} {branch}\n", self.tip(git, task)?);
+        for (name, content) in [
+            ("config", config.as_bytes()),
+            ("info/exclude", &git.ignored()),
+            ("index", &index),
+            ("packed-refs", commits.as_bytes()),
+            ("HEAD", format!("ref: {branch}\n").as_bytes()),
+            ("gitfile", format!("gitdir: {GIT}\n").as_bytes()),
+        ] {
+            write_whole(&place.join(name), content)?;
+        }
+        Ok(place)
     }
 
     pub(crate) fn desk_folder(&self, task: &str) -> PathBuf {

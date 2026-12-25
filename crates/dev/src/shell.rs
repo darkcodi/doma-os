@@ -174,6 +174,7 @@ impl Engine {
     ) -> Result<ExitStatus> {
         let surroundings = Surroundings::find(&self.programs, &task.worktree, cancel)?;
         let (target, room) = self.room(task)?;
+        let view = self.show_git(&self.git(task)?, task)?;
         let place = self.shared(&task.task);
         make_folder(&place)?;
         let listener = listen(&place)?;
@@ -182,6 +183,7 @@ impl Engine {
             at: &task.worktree,
             write: true,
             home: Some(&room),
+            git: Some(&view),
         };
         let mut sandbox = surroundings
             .sandbox(&self.programs, &sandbox_room, &target, &self.slots, true)?

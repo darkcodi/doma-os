@@ -183,6 +183,35 @@ fn the_shell_holds_the_worktree_and_nothing_else() {
     );
 }
 
+/// Programs such as `doma test` ask git which files are new. The answers follow the commits of the task.
+#[test]
+fn git_lists_the_files_inside_and_nothing_else() {
+    let project = Project::new();
+    write(&project.owner().join(".git/info/exclude"), "*.mine\n");
+    let task = project.start("lists", None);
+    write(&task.worktree.join("crates/alone/src/new.rs"), "");
+    write(&task.worktree.join("notes.mine"), "");
+    let run = project.check(&task, &["crates/alone/src/new.rs"], &[]).run;
+    let script = |new: &str| {
+        format!(
+            r#"set -e; git ls-files --error-unmatch Cargo.toml > /dev/null
+            test "$(git ls-files --others --exclude-standard)" = "{new}"
+            test "$(git rev-parse HEAD)" = {tip}; test "$(git branch --show-current)" = task/lists
+            git show HEAD:Cargo.toml 2> /dev/null && exit 1; rm -f .git 2> /dev/null && exit 1
+            touch /doma/git/x 2> /dev/null && exit 1; true"#,
+            tip = project.git(&["rev-parse", "task/lists"]),
+        )
+    };
+    let new = script("crates/alone/src/new.rs");
+    assert_eq!(in_shell(&project, &task, &new, false), 0);
+    project
+        .engine
+        .commit(&task, &run, "New", &mut |_| {}, &Cancel::new())
+        .unwrap();
+    assert_eq!(in_shell(&project, &task, &script(""), false), 0);
+    assert_eq!(git(&task.worktree, &["status", "--porcelain"]), "");
+}
+
 /// The X server of the owner listens on an abstract socket, which a network namespace of its own would hide.
 #[test]
 fn a_shell_with_a_network_cannot_reach_abstract_sockets() {

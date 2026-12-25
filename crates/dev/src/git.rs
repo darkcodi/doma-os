@@ -208,6 +208,13 @@ impl Git {
         finish(command, &[], doing)
     }
 
+    /// The patterns of files to ignore that aren't in the source: those of the repository and the owner's own.
+    pub(crate) fn ignored(&self) -> Vec<u8> {
+        let files = [Some(self.common.join("info/exclude")), self.ignore.clone()];
+        let texts = files.iter().flatten().filter_map(|f| std::fs::read(f).ok());
+        texts.collect::<Vec<_>>().join(&b'\n')
+    }
+
     /// `Amber <amber@example.org> 1766580000 +0100`, for both roles.
     pub(crate) fn identity(&self) -> Result<[(&'static str, String); 6]> {
         let who = |role: &str| -> Result<[String; 3]> {

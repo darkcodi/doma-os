@@ -159,6 +159,7 @@ impl Engine {
                     task.failed.clear();
                     task.next = "doma dev check --explain".into();
                 })?;
+                self.show_git(&bench.git, &task)?;
                 return Ok(Committed {
                     commit,
                     tree: subject.frozen.tree,

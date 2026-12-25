@@ -86,9 +86,14 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     let mut text =
         serde_json::to_vec_pretty(value).map_err(|error| Error::writing(path)(error.into()))?;
     text.push(b'\n');
+    write_whole(path, &text)
+}
+
+/// Like [`write_json`], for any content.
+pub(crate) fn write_whole(path: &Path, text: &[u8]) -> Result<()> {
     let folder = path.parent().unwrap_or(Path::new("/"));
     let mut file = tempfile::NamedTempFile::new_in(folder).map_err(Error::writing(path))?;
-    file.write_all(&text).map_err(Error::writing(path))?;
+    file.write_all(text).map_err(Error::writing(path))?;
     file.as_file().sync_all().map_err(Error::writing(path))?;
     file.persist(path)
         .map_err(|error| Error::writing(path)(error.error))?;

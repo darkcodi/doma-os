@@ -3,7 +3,9 @@
 use crate::engine::Programs;
 use crate::error::{Error, Result};
 use crate::process::{Cancel, Deadline, Stream, run, which};
-use crate::sandbox::{CARGO, COMPILERS, HOME, PROGRAMS, SLOTS, SOURCE, Sandbox, TARGET, TOOLCHAIN};
+use crate::sandbox::{
+    CARGO, COMPILERS, GIT, HOME, PROGRAMS, SLOTS, SOURCE, Sandbox, TARGET, TOOLCHAIN,
+};
 use crate::slots::{self, Slots};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -76,6 +78,8 @@ pub(crate) struct Room<'a> {
     pub(crate) write: bool,
     /// A folder with `home` and `runtime` that stays between two runs. Without one, both are empty and gone afterwards.
     pub(crate) home: Option<&'a Path>,
+    /// What git finds, from `Engine::show_git`. A frozen source has no Git folder at all.
+    pub(crate) git: Option<&'a Path>,
 }
 
 impl<'a> Room<'a> {
@@ -86,6 +90,7 @@ impl<'a> Room<'a> {
             at: Path::new(SOURCE),
             write: false,
             home: None,
+            git: None,
         }
     }
 }
@@ -254,6 +259,12 @@ impl Surroundings {
             true => sandbox.write(room.source, room.at),
             false => sandbox.read(room.source, room.at),
         };
+        // In there, the real file would point to nowhere.
+        if let Some(git) = room.git.filter(|_| room.source.join(".git").is_file()) {
+            sandbox = sandbox
+                .read(git, GIT)
+                .read(&git.join("gitfile"), room.at.join(".git"));
+        }
         for (name, value) in &self.variables {
             sandbox = sandbox.set(name, value);
         }

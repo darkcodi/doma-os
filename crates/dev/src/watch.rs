@@ -270,6 +270,7 @@ struct Bench<'a> {
     known: Mutex<Known>,
     target: PathBuf,
     room: PathBuf,
+    view: PathBuf,
 }
 
 impl Engine {
@@ -316,6 +317,7 @@ impl Engine {
             known: Mutex::default(),
             target,
             room,
+            view: self.show_git(&git, task)?,
         };
 
         let (sender, receiver) = mpsc::channel();
@@ -654,6 +656,7 @@ impl Bench<'_> {
             at: &self.task.worktree,
             write: true,
             home: Some(&self.room),
+            git: Some(&self.view),
         };
         let sandbox =
             surroundings.sandbox(&engine.programs, &room, &self.target, &engine.slots, true)?;

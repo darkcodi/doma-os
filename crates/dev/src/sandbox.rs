@@ -34,6 +34,7 @@ pub(crate) const COMPILERS: &str = "/doma/compilers";
 pub(crate) const TOOLCHAIN: &str = "/doma/toolchain";
 pub(crate) const SLOTS: &str = "/doma/slots";
 pub(crate) const CARGO: &str = "/doma/cargo";
+pub(crate) const GIT: &str = "/doma/git";
 
 #[derive(Debug, Clone)]
 pub(crate) struct Sandbox {
