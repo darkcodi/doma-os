@@ -65,6 +65,15 @@ pub struct Window {
     pub pid: Option<u32>,
     /// False for apps that describe nothing: use pixels and virtual input.
     pub has_tree: bool,
+    /// The window that this one is a dialog of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u64>,
+    /// Only the Deskbar shows it.
+    #[serde(default)]
+    pub minimized: bool,
+    /// It wants to be looked at, and hasn't been yet.
+    #[serde(default)]
+    pub attention: bool,
 }
 
 /// Finds one control. Everything given has to match. An app's name as `window` means its active window.
@@ -271,8 +280,8 @@ pub struct Outcome {
 #[serde(rename_all = "kebab-case")]
 pub struct Failure {
     pub step: usize,
-    /// `not-found`, `ambiguous`, `stale`, `timeout`, `covered`, `refused`, `crashed`, `unsupported`, and `mismatch`
-    /// for a check that found its control in another state.
+    /// `not-found`, `ambiguous`, `stale`, `timeout`, `covered`, `refused`, `crashed`, `unsupported`, `disabled`,
+    /// and `not-true` for a check that found its control in another state.
     pub code: String,
     pub message: String,
     pub expected: Option<String>,
