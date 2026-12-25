@@ -695,6 +695,25 @@ fn a_click_on_the_clock_opens_the_month_and_another_one_closes_it() {
 }
 
 #[test]
+fn a_menu_takes_the_place_of_a_popup() {
+    let mut desk = Desk::new();
+    desk.app.click("deskbar.clock");
+    assert_eq!(desk.app.windows().len(), 2);
+    desk.on_the_bar();
+    desk.app.click("tray.wifi");
+    assert_eq!(desk.app.windows().len(), 1);
+    assert!(!desk.app.open_menu().is_empty());
+}
+
+#[test]
+fn its_own_question_has_no_line_among_the_windows() {
+    let mut desk = Desk::empty();
+    let own = window(1, "deskbar", "Restart", (0.0, 0.0, 400.0, 150.0));
+    desk.says(ToProgram::Windows { list: vec![own] });
+    assert!(!desk.app.has("deskbar.window.0"));
+}
+
+#[test]
 fn tray_menus_look_like_the_design() {
     let mut desk = Desk::new();
     for (id, name) in [

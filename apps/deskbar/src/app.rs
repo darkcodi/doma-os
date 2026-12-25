@@ -327,6 +327,8 @@ impl Bar {
             }
             What::Custom(what) => match (self.model.menu_of(id), what.as_str()) {
                 (Some(menu), Some(OPENS)) => {
+                    // One at a time.
+                    self.close_popup(cx);
                     let sent = self.model.opened(&menu);
                     self.send(sent, cx);
                 }

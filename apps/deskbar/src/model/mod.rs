@@ -815,6 +815,9 @@ fn night_changes(night: Night) -> Vec<Change> {
 /// `Renders, Scratch`. The names of the folders alone, unless two have the same.
 fn folder_names(folders: &[String]) -> String {
     const MOST: usize = 8;
+    // How the profile service names files that aren't in any folder.
+    let loose = folders.iter().any(|folder| folder == "~/");
+    let folders: Vec<&String> = folders.iter().filter(|folder| *folder != "~/").collect();
     let last = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
     let mut names: Vec<String> = folders
         .iter()
@@ -828,6 +831,9 @@ fn folder_names(folders: &[String]) -> String {
     let more = folders.len().saturating_sub(MOST);
     if more > 0 {
         names.push(format!("and {more} more"));
+    }
+    if loose {
+        names.push("files right in Home".into());
     }
     names.join(", ")
 }

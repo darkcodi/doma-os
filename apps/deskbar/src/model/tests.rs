@@ -836,3 +836,10 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
         Order::Open { app, .. } if app == "app59"
     ));
 }
+
+#[test]
+fn files_outside_of_folders_have_words_of_their_own() {
+    let names = |all: &[&str]| folder_names(&all.iter().map(|f| (*f).into()).collect::<Vec<_>>());
+    assert_eq!(names(&["~/", "~/Scratch"]), "Scratch, files right in Home");
+    assert_eq!(names(&["~/"]), "files right in Home");
+}

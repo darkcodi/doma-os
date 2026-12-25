@@ -87,9 +87,9 @@ pub async fn follow_profile(bus: Connection, tell: Tell) {
     }
 }
 
-/// A key names a setting, or a whole section.
+/// A key names a setting, a whole section, or with `profile` everything, when there is one now or none any more.
 fn concerns_night(key: &str) -> bool {
-    key.is_empty() || key == "night-light" || key.starts_with("night-light.")
+    key.is_empty() || key == "profile" || key == "night-light" || key.starts_with("night-light.")
 }
 
 /// Follows the list of missed notifications.

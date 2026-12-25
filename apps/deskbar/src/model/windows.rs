@@ -124,6 +124,9 @@ impl Default for Windows {
     }
 }
 
+/// What the Deskbar itself is called among the apps.
+const OWN: &str = "deskbar";
+
 impl Windows {
     /// Replaces the list.
     pub fn set(&mut self, windows: Vec<Window>) {
@@ -182,10 +185,13 @@ impl Windows {
         let mut windows: Vec<&Window> = self
             .all
             .values()
-            // A dialog whose window is gone would otherwise be out of reach.
             .filter(|w| {
-                w.parent
-                    .is_none_or(|parent| !self.all.contains_key(&parent))
+                // A dialog whose window is gone would otherwise be out of reach. The Deskbar's own questions belong to
+                // the Deskbar, which is no window.
+                let alone = w
+                    .parent
+                    .is_none_or(|parent| !self.all.contains_key(&parent));
+                alone && w.app != OWN
             })
             .collect();
         windows.sort_by(|a, b| {
