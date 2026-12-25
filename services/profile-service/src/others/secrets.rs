@@ -1,0 +1,396 @@
+//! Passwords, letting computers in, and the recovery key (docs/SECURITY.md, "Secrets"). The work itself is done by
+//! `doma-secrets`.
+
+use super::Here;
+use crate::{Failure, Result};
+use doma_bus::types;
+use doma_history::{KeyHolder, NoKey, Side};
+use doma_profile::{Change, Setup, file_rule};
+use doma_secrets::{Access, For, Merged, RecoveryKey, Renewed, Replace, Secrets};
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+use std::collections::BTreeSet;
+use std::io::ErrorKind;
+use std::os::fd::OwnedFd;
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+/// Nobody types that much.
+const LONGEST: usize = 64 * 1024;
+/// How long another program may take to write what it promised.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+pub fn failure(error: doma_secrets::Error) -> Failure {
+    use doma_secrets::Error;
+    let code = match &error {
+        Error::NotAllowed(_) => "not-allowed",
+        Error::KeyChanged(_) => "changed",
+        Error::NotFound(_) => "not-found",
+        Error::BeingWritten(_) => "keeps-changing",
+        Error::Newer => "newer-schema",
+        Error::Io { .. } | Error::Damaged(_) | Error::Other(_) => "failed",
+        _ => "refused",
+    };
+    Failure::new(code, error.to_string())
+}
+
+pub fn open(here: Here) -> Result<Secrets> {
+    Secrets::open(&here.places.profile, &here.places.key()).map_err(failure)
+}
+
+/// Reads a password or passphrase that somebody sent as a descriptor.
+pub fn read(from: OwnedFd) -> Result<Zeroizing<Vec<u8>>> {
+    let odd = |why: &str| Failure::refused(format!("The password didn't arrive: {why}."));
+    let flags = fcntl_getfl(&from).map_err(|e| odd(&e.to_string()))?;
+    fcntl_setfl(&from, flags | OFlags::NONBLOCK).map_err(|e| odd(&e.to_string()))?;
+    let until = Instant::now() + PATIENCE;
+    // In one piece from the start, so that no part of it stays behind somewhere when it grows.
+    let mut text = Zeroizing::new(vec![0; LONGEST + 1]);
+    let mut size = 0;
+    loop {
+        match rustix::io::read(&from, &mut text[size..]) {
+            Ok(0) => break,
+            Ok(read) => size += read,
+            Err(rustix::io::Errno::INTR) => {}
+            Err(rustix::io::Errno::AGAIN) => {
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(Failure::new(
+                        "timeout",
+                        "The password didn't arrive. Try it once more.",
+                    ));
+                }
+                let left = left.try_into().ok();
+                match poll(&mut [PollFd::new(&from, PollFlags::IN)], left.as_ref()) {
+                    Ok(_) | Err(rustix::io::Errno::INTR) => {}
+                    Err(error) => return Err(odd(&error.to_string())),
+                }
+            }
+            Err(error) => return Err(odd(&error.to_string())),
+        }
+        if size > LONGEST {
+            return Err(odd("it is too long"));
+        }
+    }
+    text.truncate(size);
+    Ok(text)
+}
+
+/// Whether this computer can read the secrets.
+pub fn access(here: Here) -> Result<types::Access> {
+    Ok(match open(here)?.access().map_err(failure)? {
+        Access::NotSetUp => types::Access::NotSetUp,
+        Access::Allowed { .. } => types::Access::Allowed,
+        Access::Asking { code, .. } => types::Access::Asking { code },
+        Access::NotAsked | Access::Removed => types::Access::NotAllowed,
+    })
+}
+
+/// Asks the other computers to let this one in, if it is new and there is something to read. One that was removed
+/// doesn't ask by itself. Returns whether `secrets/keys.toml` changed.
+pub fn ask_if_new(here: Here) -> Result<bool> {
+    let mut secrets = open(here)?;
+    if !matches!(secrets.access().map_err(failure)?, Access::NotAsked) {
+        return Ok(false);
+    }
+    secrets.ask(here.computer).map_err(failure)?;
+    Ok(true)
+}
+
+/// Computers that want to read the secrets, with the codes that are on their screens. Takes a moment for each.
+pub fn asking(here: Here) -> Result<Vec<types::Asking>> {
+    let asking = open(here)?.asking().map_err(failure)?;
+    let shown = asking.into_iter().map(|asking| types::Asking {
+        computer: asking.computer,
+        code: asking.code,
+    });
+    Ok(shown.collect())
+}
+
+/// Finds the request that the owner has just looked at. Another code means another key.
+fn request(secrets: &Secrets, computer: &str, code: &str) -> Result<doma_secrets::Asking> {
+    let digits = |code: &str| {
+        code.chars()
+            .filter(char::is_ascii_digit)
+            .collect::<String>()
+    };
+    let mut asking = secrets.asking().map_err(failure)?;
+    asking.retain(|asking| asking.computer == computer);
+    if asking.is_empty() {
+        return Err(Failure::not_found(format!(
+            "{computer} doesn't ask to read your secrets any more."
+        )));
+    }
+    let same = asking
+        .into_iter()
+        .find(|asking| digits(&asking.code) == digits(code));
+    same.ok_or_else(|| failure(doma_secrets::Error::KeyChanged(computer.into())))
+}
+
+pub fn allow(here: Here, computer: &str, code: &str) -> Result<Renewed> {
+    let secrets = open(here)?;
+    let request = request(&secrets, computer, code)?;
+    secrets.allow(&request).map_err(failure)
+}
+
+pub fn decline(here: Here, computer: &str, code: &str) -> Result<Renewed> {
+    let secrets = open(here)?;
+    let request = request(&secrets, computer, code)?;
+    secrets.decline(&request).map_err(failure)
+}
+
+fn recovery_key(words: &[u8]) -> Result<RecoveryKey> {
+    let words = std::str::from_utf8(words);
+    let words = words.map_err(|_| Failure::refused("That isn't a recovery key."))?;
+    RecoveryKey::parse(words).map_err(failure)
+}
+
+/// Makes these words the recovery key: the first one of a profile, or in place of the one before.
+pub fn set_recovery_key(here: Here, words: &[u8]) -> Result<Renewed> {
+    let key = recovery_key(words)?;
+    let secrets = open(here)?;
+    match secrets.access().map_err(failure)? {
+        Access::NotSetUp => secrets.set_up(here.computer, &key),
+        _ => secrets.change_recovery_key(&key),
+    }
+    .map_err(failure)
+}
+
+/// Lets this computer in with the recovery key.
+pub fn recover(here: Here, words: &[u8]) -> Result<Renewed> {
+    let key = recovery_key(words)?;
+    open(here)?.recover(here.computer, &key).map_err(failure)
+}
+
+/// Stores a password for all computers. Returns whether it is another one than before.
+pub fn set_secret(here: Here, name: &str, value: &[u8]) -> Result<bool> {
+    if value.is_empty() {
+        return Err(Failure::refused("The password is empty."));
+    }
+    open(here)?
+        .encrypt_password(name, value, &For::All)
+        .map_err(failure)
+}
+
+/// Puts the encrypted files that this computer can read now into the home folder. Never replaces one: those that differ
+/// from what is there are returned.
+pub fn open_files(here: Here) -> Result<Vec<String>> {
+    let secrets = open(here)?;
+    if !matches!(secrets.access().map_err(failure)?, Access::Allowed { .. }) {
+        return Ok(Vec::new());
+    }
+    let mut differ = Vec::new();
+    for path in secrets.files().map_err(failure)? {
+        match secrets.open_file(&here.places.home, &path, Replace::Never) {
+            Ok(doma_secrets::Opened::Differs) => differ.push(path),
+            Ok(_) => {}
+            // One that can't be opened yet is no reason to leave out the others.
+            Err(error) => tracing::warn!("{path} stays closed: {error}"),
+        }
+    }
+    Ok(differ)
+}
+
+/// Brings the secrets in line with a change of the profile: a computer that is gone can't read them any more, one with
+/// another name keeps its key, and a password that no network names any more goes away.
+pub fn follow(here: Here, before: &Setup, changes: &[Change]) -> Result<()> {
+    let of = |setup: &Setup| -> BTreeSet<String> {
+        setup
+            .wifi
+            .iter()
+            .filter_map(|wifi| wifi.password.clone())
+            .collect()
+    };
+    let gone: Vec<String> = of(before).difference(&of(here.setup)).cloned().collect();
+    let about_computers = |change: &Change| {
+        matches!(
+            change,
+            Change::RenameComputer { .. } | Change::RemoveComputer { .. }
+        )
+    };
+    if (gone.is_empty() && !changes.iter().any(about_computers))
+        || !here.places.profile.join("secrets").is_dir()
+    {
+        return Ok(());
+    }
+    let secrets = open(here)?;
+    for change in changes {
+        match change {
+            Change::RenameComputer { from, to } => {
+                secrets.rename_computer(from, to).map_err(failure)?;
+            }
+            Change::RemoveComputer { computer } => {
+                let done = secrets.remove_computer(computer).map_err(failure)?;
+                for path in done.locked {
+                    tracing::warn!(
+                        "{computer} may still read {path}, which this computer can't open."
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    // Another computer may have a network of its own with the same password.
+    let elsewhere: BTreeSet<String> = here
+        .computers
+        .iter()
+        .filter_map(|name| here.profile?.setup(Some(name)).ok())
+        .flat_map(|setup| of(&setup))
+        .collect();
+    for name in gone.iter().filter(|name| !elsewhere.contains(*name)) {
+        secrets.remove_password(name, &For::All).map_err(failure)?;
+    }
+    Ok(())
+}
+
+/// Looks into secrets while two computers' versions are put together. Without a key, nothing can be opened.
+pub fn key_holder(here: Here) -> Box<dyn KeyHolder + Send + Sync> {
+    struct Holder(Secrets);
+    impl KeyHolder for Holder {
+        fn merge_secret(
+            &self,
+            base: Option<&[u8]>,
+            here: Option<&[u8]>,
+            there: Option<&[u8]>,
+        ) -> Side {
+            match self.0.merge(base, here, there) {
+                Merged::Ours => Side::Here,
+                Merged::Theirs => Side::There,
+                Merged::Ask => Side::Ask,
+            }
+        }
+        fn merge_keys(&self, base: &str, here: &str, there: &str) -> Option<String> {
+            doma_secrets::merge_keys(base, here, there).ok()
+        }
+        fn open(&self, encrypted: &[u8]) -> Option<Vec<u8>> {
+            // The path is only for a message that nobody sees.
+            self.0
+                .decrypt("", encrypted)
+                .ok()
+                .map(|content| content.to_vec())
+        }
+    }
+    match here
+        .places
+        .profile
+        .join("secrets")
+        .is_dir()
+        .then(|| open(here))
+    {
+        Some(Ok(secrets)) => Box::new(Holder(secrets)),
+        Some(Err(failure)) => {
+            tracing::warn!("The secrets can't be compared: {failure}");
+            Box::new(NoKey)
+        }
+        None => Box::new(NoKey),
+    }
+}
+
+/// Brings the encrypted files in the repository up to date with those in the home folder. A file that isn't there is
+/// left alone: it may not have arrived yet.
+pub fn encrypt_files(here: Here) -> Result<()> {
+    let Some(profile) = here.profile else {
+        return Ok(());
+    };
+    let known = here.computers.iter().any(|name| name == here.computer);
+    let entries = profile.file_entries(known.then_some(here.computer))?;
+    let whose = |path: &str| {
+        // The longest entry above a path decides, as in `file_rule`.
+        let (entry, rule) = file_rule(&here.setup.files, path)?;
+        let entry = entries.iter().find(|known| known.path == entry)?;
+        (rule.include && rule.encrypted).then(|| match &entry.computer {
+            Some(name) => For::Computer(name.clone()),
+            None => For::All,
+        })
+    };
+    let there = here.places.profile.join("secrets").is_dir()
+        || here
+            .places
+            .profile
+            .join("hosts")
+            .join(here.computer)
+            .join("secrets")
+            .is_dir();
+    let wanted = entries
+        .iter()
+        .filter(|entry| entry.rule.include && entry.rule.encrypted);
+    let wanted: Vec<&str> = wanted.map(|entry| entry.path.as_str()).collect();
+    if wanted.is_empty() && !there {
+        return Ok(());
+    }
+    let secrets = open(here)?;
+    for entry in wanted {
+        let walk = walkdir::WalkDir::new(here.places.at_home(entry))
+            .follow_links(false)
+            .follow_root_links(false)
+            .sort_by_file_name()
+            .into_iter()
+            // A repository in there comes without its history, as everywhere.
+            .filter_entry(|entry| !entry.file_name().eq_ignore_ascii_case(".git"));
+        for found in walk {
+            let found = match found {
+                Ok(found) => found,
+                // Not here, or gone a moment ago.
+                Err(error)
+                    if error
+                        .io_error()
+                        .is_some_and(|e| e.kind() == ErrorKind::NotFound) =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(Failure::failed(error.to_string())),
+            };
+            let kind = found.file_type();
+            let Some(path) = here.places.from_home(found.path()) else {
+                continue;
+            };
+            if (kind.is_file() || kind.is_symlink())
+                && let Some(to) = whose(&path)
+            {
+                secrets
+                    .encrypt_file(&here.places.home, &path, &to)
+                    .map_err(failure)?;
+            }
+        }
+    }
+    // What the owner has opened up or left out since then doesn't stay behind, encrypted or not.
+    for secret in secrets.list().map_err(failure)? {
+        let place = match &secret.computer {
+            Some(name) if name != here.computer => continue,
+            Some(name) => For::Computer(name.clone()),
+            None => For::All,
+        };
+        if secret.is_file && whose(&secret.name).as_ref() != Some(&place) {
+            // Another computer may have an entry of its own for a file they have in common.
+            let still = place == For::All
+                && here.computers.iter().any(|name| {
+                    let setup = profile.setup(Some(name)).ok();
+                    let rule = setup.and_then(|setup| file_rule(&setup.files, &secret.name));
+                    rule.is_some_and(|(_, rule)| rule.include && rule.encrypted)
+                });
+            if !still {
+                secrets.remove_file(&secret.name, &place).map_err(failure)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn a_password_arrives_through_a_pipe() {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"correct horse").unwrap();
+        drop(writer);
+        assert_eq!(&**read(reader.into()).unwrap(), b"correct horse");
+
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        let endless = std::thread::spawn(move || while writer.write_all(&[b'x'; 4096]).is_ok() {});
+        assert_eq!(read(reader.into()).unwrap_err().code, "refused");
+        endless.join().unwrap();
+    }
+}
