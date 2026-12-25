@@ -152,6 +152,7 @@ pub struct Offer {
     pub name: String,
     /// "Vector drawing"
     pub summary: String,
+    pub picture: Picture,
 }
 
 #[cfg(test)]

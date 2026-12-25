@@ -1,11 +1,14 @@
 //! The desktop of the approved mock, for tests and pictures. It answers at once, late or never, as it is told.
 
+use crate::app::{Around, Msg};
 use crate::apps::{App, Offer, Picture};
 use crate::files::{Found, Hit};
 use crate::model::{Command, Effect, Input, Model, Window};
 use crate::rank::{Query, file_points};
 use crate::sum::Notation;
+use doma_toolkit::{Cx, Sender};
 use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Thursday, 24 December 2026, 14:05.
 pub const NOW: i64 = 1_798_121_100;
@@ -61,6 +64,7 @@ impl Desktop {
         self.tell(Input::Profile {
             keep: keep(),
             apps: ["firefox", "blender"].map(String::from).to_vec(),
+            index: true,
         });
         self.tell(Input::Apps(installed()));
         self.tell(Input::Offers(offers()));
@@ -90,7 +94,7 @@ impl Desktop {
                     request,
                     commands: self.commands.get(&window).cloned().unwrap_or_default(),
                 }),
-                Effect::Opened | Effect::Closed | Effect::Save => {}
+                Effect::Opened | Effect::Closed => {}
                 effect => self.done.push(effect),
             }
         }
@@ -112,24 +116,8 @@ impl Desktop {
     }
 
     fn search(&self, query: &Query, chosen: &HashMap<String, i32>) -> Vec<Hit> {
-        let mut hits: Vec<Hit> = self
-            .files
-            .iter()
-            .filter_map(|(path, folder)| {
-                let below = path.strip_prefix("~/")?;
-                let (place, name) = below.rsplit_once('/').unwrap_or(("", below));
-                let points = file_points(query.fit(name, place)?, below.matches('/').count(), name);
-                Some(Hit {
-                    path: path.clone(),
-                    folder: *folder,
-                    points: points + chosen.get(path).copied().unwrap_or(0),
-                })
-            })
-            .collect();
-        hits.sort_by_key(|hit| (std::cmp::Reverse(hit.points), !hit.folder));
-        hits
+        search(&self.files, query, chosen)
     }
-
     /// Types letter by letter, as people do.
     pub fn type_text(&mut self, text: &str) {
         for letter in text.chars() {
@@ -170,6 +158,147 @@ impl Desktop {
 impl Default for Desktop {
     fn default() -> Self {
         Desktop::new()
+    }
+}
+
+fn search(files: &[(String, bool)], query: &Query, chosen: &HashMap<String, i32>) -> Vec<Hit> {
+    let mut hits: Vec<Hit> = files
+        .iter()
+        .filter_map(|(path, folder)| {
+            let below = path.strip_prefix("~/")?;
+            let (place, name) = below.rsplit_once('/').unwrap_or(("", below));
+            let points = file_points(query.fit(name, place)?, below.matches('/').count(), name);
+            Some(Hit {
+                path: path.clone(),
+                folder: *folder,
+                points: points + chosen.get(path).copied().unwrap_or(0),
+            })
+        })
+        .collect();
+    hits.sort_by_key(|hit| (std::cmp::Reverse(hit.points), !hit.folder));
+    hits
+}
+
+/// Files, apps and services for the window, made up. Clones are the same one, so that a test can keep hold of it.
+#[derive(Clone, Default)]
+pub struct FakeAround(Arc<Mutex<Everything>>);
+
+#[derive(Default)]
+struct Everything {
+    manner: Manner,
+    opened: Vec<Opened>,
+    notified: Vec<(String, String)>,
+    broken: Vec<String>,
+    looking: bool,
+    late: VecDeque<Found>,
+    sender: Option<Sender<Msg>>,
+}
+
+/// Something that was opened.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opened {
+    pub app: String,
+    pub files: Vec<String>,
+}
+
+impl FakeAround {
+    fn lock(&self) -> MutexGuard<'_, Everything> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How files answer from now on.
+    pub fn set_manner(&self, manner: Manner) {
+        self.lock().manner = manner;
+    }
+
+    /// The home folder is still being looked through.
+    pub fn set_looking(&self) {
+        self.lock().looking = true;
+    }
+
+    /// This app can't be opened.
+    pub fn break_app(&self, app: &str) {
+        self.lock().broken.push(app.into());
+    }
+
+    /// What was opened since the last time.
+    pub fn opened(&self) -> Vec<Opened> {
+        std::mem::take(&mut self.lock().opened)
+    }
+
+    pub fn notified(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.lock().notified)
+    }
+
+    /// Sends Search the answers that waited.
+    pub fn answer(&self) {
+        let late: Vec<Found> = self.lock().late.drain(..).collect();
+        late.into_iter()
+            .for_each(|found| self.tell(Input::Files(found)));
+    }
+
+    /// Something changes outside.
+    pub fn tell(&self, input: Input) {
+        if let Some(sender) = &self.lock().sender {
+            sender.send(Msg::In(input));
+        }
+    }
+}
+
+impl Around for FakeAround {
+    fn begin(&mut self, cx: &mut Cx<Msg>) {
+        self.lock().sender = Some(cx.sender());
+        self.tell(Input::Profile {
+            keep: keep(),
+            apps: ["firefox", "blender"].map(String::from).to_vec(),
+            index: true,
+        });
+        self.tell(Input::Apps(installed()));
+        self.tell(Input::Offers(offers()));
+    }
+
+    fn files(&mut self, effect: Effect, _: &mut Cx<Msg>) {
+        let Effect::AskFiles {
+            request,
+            query,
+            chosen,
+        } = effect
+        else {
+            return;
+        };
+        // One after the other: both locks at once would wait for each other.
+        let manner = self.lock().manner;
+        let looking = self.lock().looking;
+        let found = Found {
+            request,
+            hits: search(&files(), &query, &chosen),
+            complete: !looking,
+        };
+        match manner {
+            Manner::Prompt => self.tell(Input::Files(found)),
+            Manner::Late => self.lock().late.push_back(found),
+            Manner::Silent => {}
+        }
+    }
+
+    fn open(
+        &mut self,
+        app: String,
+        files: Vec<String>,
+        _token: String,
+        name: String,
+        _: &mut Cx<Msg>,
+    ) {
+        if self.lock().broken.contains(&app) {
+            let why = format!("\"{app}\" isn't installed, so it can't be opened.");
+            self.tell(Input::Failed { name, why });
+        } else {
+            self.lock().opened.push(Opened { app, files });
+        }
+    }
+
+    fn notify(&mut self, title: String, text: String, _: &mut Cx<Msg>) {
+        self.lock().notified.push((title, text));
     }
 }
 
@@ -214,6 +343,7 @@ pub fn offers() -> Vec<Offer> {
         app: app.into(),
         name: name.into(),
         summary: summary.into(),
+        picture: Picture::look(app),
     })
     .to_vec()
 }
@@ -233,6 +363,7 @@ pub fn windows() -> Vec<Window> {
         app: app.into(),
         title: title.into(),
         active: id == 7,
+        dialog: false,
     })
     .to_vec()
 }

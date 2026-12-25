@@ -63,7 +63,9 @@ impl Services {
                     Some(owner) = owners.next() => if owner.is_some() { break },
                     Some(change) = changes.next() => {
                         let matters = |key: &String| {
-                            key.starts_with("keep") || key.starts_with("software")
+                            ["profile", "keep", "software", "services"]
+                                .iter()
+                                .any(|start| key.starts_with(start))
                         };
                         // A change that can't be read may have been one that matters.
                         if change.args().map_or(true, |args| args.keys.iter().any(matters)) {
@@ -83,19 +85,34 @@ impl Services {
         Ok(Input::Profile {
             keep: setup.keep.folders,
             apps: setup.software.apps,
+            index: setup.services.get("search-index") != Some(&false),
         })
     }
 
-    /// Starts an app or shows it, with these files or addresses. Returns what to tell Search if that fails.
-    pub async fn open(&self, app: String, files: Vec<String>, name: String) -> Option<Input> {
+    /// Starts an app or shows it, with these files or addresses. The token lets it come to the front. Returns what to tell Search if that fails.
+    pub async fn open(
+        &self,
+        app: &str,
+        files: &[String],
+        token: &str,
+        name: String,
+    ) -> Option<Input> {
         let files: Vec<&str> = files.iter().map(String::as_str).collect();
-        let opened = tokio::time::timeout(PATIENCE, self.session.open(&app, &files, "")).await;
+        let opened = tokio::time::timeout(PATIENCE, self.session.open(app, &files, token)).await;
         let why = match opened {
             Ok(Ok(_)) => return None,
             Ok(Err(e)) => in_words(e),
             Err(_) => "It doesn't answer. Try again in a moment.".into(),
         };
         Some(Input::Failed { name, why })
+    }
+
+    /// Lets others open Search: a shortcut with `open = "search"`, or a second start of the program.
+    pub async fn serve(&self, application: Application) -> zbus::Result<()> {
+        let server = self.connection.object_server();
+        server.at("/os/doma/App/search", application).await?;
+        self.connection.request_name("os.doma.App.search").await?;
+        Ok(())
     }
 
     /// Shows a notification.
@@ -121,6 +138,33 @@ impl Services {
         if let Err(e) = sent {
             tracing::error!("{title}. {text} That can't be shown: {e}");
         }
+    }
+}
+
+type About = HashMap<String, zbus::OwnedVariant>;
+
+/// Search as other programs see it, through the
+/// [standard interface](https://specifications.freedesktop.org/desktop-entry-spec/latest/dbus.html).
+pub struct Application {
+    tap: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Application {
+    /// `tap` is called when Search should open, or go away again.
+    pub fn new(tap: impl Fn() + Send + Sync + 'static) -> Application {
+        Application { tap: Box::new(tap) }
+    }
+}
+
+#[zbus::interface(name = "org.freedesktop.Application")]
+impl Application {
+    fn activate(&self, _about: About) {
+        (self.tap)();
+    }
+
+    /// Search has nothing to do with files that somebody hands to it.
+    fn open(&self, _files: Vec<String>, _about: About) {
+        (self.tap)();
     }
 }
 

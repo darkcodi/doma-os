@@ -30,6 +30,8 @@ pub struct Window {
     pub app: String,
     pub title: String,
     pub active: bool,
+    /// It belongs to another window, and shows with that one.
+    pub dialog: bool,
 }
 
 /// Something in a menu of the app in front.
@@ -70,10 +72,14 @@ pub enum Input {
         commands: Vec<Command>,
     },
     Files(Found),
-    /// The profile was read: the folders that are kept, and the apps the owner chose.
+    /// The profile was read.
     Profile {
+        /// The folders that are kept.
         keep: Vec<String>,
+        /// The apps that the owner chose.
         apps: Vec<String>,
+        /// Whether files may be indexed. A switch in Settings.
+        index: bool,
     },
     /// The session is locked, or open again.
     Locked(bool),
@@ -96,6 +102,8 @@ pub enum Effect {
         query: Query,
         chosen: HashMap<String, i32>,
     },
+    /// Begin to look through the files, or stop that and forget them.
+    Index(bool),
     /// Ask the window in front for the commands in its menus.
     AskCommands {
         request: u64,
@@ -118,8 +126,6 @@ pub enum Effect {
         title: String,
         text: String,
     },
-    /// Something worth keeping has changed.
-    Save,
 }
 
 /// What a row does.
@@ -177,7 +183,9 @@ pub struct Model {
     /// The names of the apps in the profile, in its order.
     own_choice: Vec<String>,
     offers: Vec<Offer>,
-    keep: Vec<String>,
+    /// The folders that are kept. `None` until the profile was read.
+    keep: Option<Vec<String>>,
+    index: bool,
     windows: Vec<Window>,
     front: Option<u64>,
     commands: Vec<Command>,
@@ -212,14 +220,16 @@ impl Model {
             apps: Apps::new(Vec::new()),
             own_choice: Vec::new(),
             offers: Vec::new(),
-            keep: Vec::new(),
+            keep: None,
+            index: true,
             windows: Vec::new(),
             front: None,
             commands: Vec::new(),
             hits: Vec::new(),
             answered: true,
             complete: false,
-            request: 0,
+            // The toolkit counts its own questions to the compositor from 1.
+            request: 1 << 32,
             asked_files: 0,
             asked_commands: 0,
             learned: Learned::read(&saved["learned"]),
@@ -282,6 +292,11 @@ impl Model {
         }
     }
 
+    /// Whether what shows is everything there is. False while files are still being found.
+    pub fn is_complete(&self) -> bool {
+        self.complete || !self.answered || self.query.is_empty()
+    }
+
     /// What `Return` does with the chosen row.
     pub fn verb(&self) -> &'static str {
         match self.rows.get(self.at).map(|row| row.kind) {
@@ -302,7 +317,6 @@ impl Model {
                 self.set_text(&typed);
                 self.ask_files(&mut effects);
                 self.rebuild();
-                effects.push(Effect::Save);
             }
             Input::Type(_) => {}
             Input::Move(by) => self.go(by),
@@ -357,9 +371,15 @@ impl Model {
                     self.eager &= !self.complete;
                 }
             }
-            Input::Profile { keep, apps } => {
-                self.keep = keep;
+            Input::Profile { keep, apps, index } => {
+                self.keep = Some(keep);
                 self.own_choice = apps;
+                if index != self.index {
+                    self.index = index;
+                    effects.push(Effect::Index(index));
+                    self.hits.clear();
+                    self.ask_files(&mut effects);
+                }
                 self.rebuild();
             }
             Input::Locked(locked) => {
@@ -393,7 +413,6 @@ impl Model {
             });
         }
         self.rebuild();
-        effects.push(Effect::Save);
     }
 
     fn close(&mut self, effects: &mut Vec<Effect>) {
@@ -407,7 +426,7 @@ impl Model {
         self.hits = Vec::new();
         self.commands = Vec::new();
         self.front = None;
-        effects.extend([Effect::Closed, Effect::Save]);
+        effects.push(Effect::Closed);
     }
 
     fn set_text(&mut self, typed: &str) {
@@ -423,9 +442,10 @@ impl Model {
         // Answers to earlier questions don't count from here on.
         self.request += 1;
         self.asked_files = self.request;
-        if self.query.is_empty() {
+        if self.query.is_empty() || !self.index {
             self.hits.clear();
             self.answered = true;
+            self.complete |= !self.index;
             return;
         }
         // What was found for the text before stays if it still fits, so that rows don't flicker while typing.
@@ -599,7 +619,7 @@ impl Model {
             if let Some(fit) = self.fit(&offer.name, "", &[&offer.summary, &offer.app], false) {
                 rows.push(Row {
                     kind: Kind::Offer,
-                    picture: Picture::look(&offer.app),
+                    picture: offer.picture.clone(),
                     name: offer.name.clone(),
                     marks: self.query.marks(&offer.name),
                     detail: "not installed".into(),
@@ -620,7 +640,7 @@ impl Model {
     }
 
     fn find_windows(&self, rows: &mut Vec<Row>) {
-        for window in &self.windows {
+        for window in self.windows.iter().filter(|window| !window.dialog) {
             let app = self.apps.find(&window.app);
             let app_name = match app {
                 Some(app) => app.name.clone(),
@@ -733,7 +753,11 @@ impl Model {
                 "" => "Home".into(),
                 folder => folder.into(),
             },
-            temporary: folder_state(&self.keep, lasting) == FolderState::Temporary,
+            // Without the profile, nobody knows. Then nothing is claimed.
+            temporary: self
+                .keep
+                .as_ref()
+                .is_some_and(|keep| folder_state(keep, lasting) == FolderState::Temporary),
             // Files opens a folder itself, and knows which app opens what.
             act: Act::Open {
                 app: "files".into(),

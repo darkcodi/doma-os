@@ -1,7 +1,7 @@
 //! The part that talks to Doma's services, against fake ones on a private bus.
 
 use doma_search::model::Input;
-use doma_search::outside::Services;
+use doma_search::outside::{Application, Services};
 use serde_json::json;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -130,6 +130,7 @@ fn profile(keep: &[&str]) -> Input {
     Input::Profile {
         keep: keep.iter().map(|k| (*k).into()).collect(),
         apps: vec!["firefox".into()],
+        index: true,
     }
 }
 
@@ -190,9 +191,9 @@ async fn opening_works_or_says_why() {
         .await
         .unwrap();
     let open = |app: &str, files: &[&str]| {
-        let files = files.iter().map(|f| (*f).into()).collect();
+        let files: Vec<String> = files.iter().map(|f| (*f).into()).collect();
         let (services, app) = (services.clone(), app.to_string());
-        async move { services.open(app, files, "It".into()).await }
+        async move { services.open(&app, &files, "token", "It".into()).await }
     };
     // Nobody is there to open anything.
     let Some(Input::Failed { why, .. }) = open("files", &[]).await else {
@@ -229,4 +230,30 @@ async fn opening_works_or_says_why() {
     services.notify("It didn't open", "It isn't there.").await;
     let told = ("It didn't open".to_string(), "It isn't there.".to_string());
     assert_eq!(*shown.lock().unwrap(), [told]);
+}
+
+#[tokio::test]
+async fn others_can_open_it() {
+    let bus = Bus::start();
+    let services = Services::on(&bus.builder().build().await.unwrap())
+        .await
+        .unwrap();
+    let (tap, mut taps) = unbounded_channel();
+    let application = Application::new(move || tap.send(()).unwrap());
+    services.serve(application).await.unwrap();
+
+    let other = bus.builder().build().await.unwrap();
+    let about: HashMap<&str, zbus::Variant> = HashMap::new();
+    let (name, interface) = ("os.doma.App.search", "org.freedesktop.Application");
+    other
+        .call_method(
+            Some(name),
+            "/os/doma/App/search",
+            Some(interface),
+            "Activate",
+            &(about,),
+        )
+        .await
+        .unwrap();
+    assert_eq!(taps.recv().await, Some(()));
 }

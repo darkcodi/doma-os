@@ -164,6 +164,13 @@ fn what_is_temporary_is_marked() {
 }
 
 #[test]
+fn without_the_profile_nothing_is_called_temporary() {
+    let mut desktop = Desktop::with(Model::new(None, Notation::Point));
+    desktop.search_for("shopping");
+    assert!(!desktop.model.rows()[0].temporary);
+}
+
+#[test]
 fn a_window_whose_app_nobody_knows_has_a_name() {
     let mut desktop = Desktop::new();
     desktop.tell(Input::Windows(vec![Window {
@@ -171,6 +178,7 @@ fn a_window_whose_app_nobody_knows_has_a_name() {
         app: "org.example.sculptor".into(),
         title: " \n ".into(),
         active: true,
+        dialog: false,
     }]));
     desktop.search_for("sculp");
     assert_eq!(desktop.rows()[0], "Sculptor | Open window");
@@ -402,6 +410,25 @@ fn an_early_return_opens_nothing_once_the_text_is_another_one() {
     while desktop.answer() {}
     assert_eq!(desktop.done, []);
     assert!(desktop.model.is_open());
+}
+
+#[test]
+fn files_can_be_left_alone() {
+    let mut desktop = Desktop::new();
+    let switch = |index| Input::Profile {
+        keep: crate::fake::keep(),
+        apps: Vec::new(),
+        index,
+    };
+    desktop.search_for("bl");
+    desktop.tell(switch(false));
+    assert_eq!(desktop.done.pop(), Some(Effect::Index(false)));
+    assert_eq!(desktop.rows().len(), 3);
+    desktop.type_text("ocks");
+    assert_eq!(desktop.model.status(), Status::Nothing);
+    desktop.tell(switch(true));
+    assert_eq!(desktop.done.pop(), Some(Effect::Index(true)));
+    assert_eq!(desktop.rows(), ["blocks.blend | Projects | File"]);
 }
 
 #[test]
