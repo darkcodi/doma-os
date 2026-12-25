@@ -56,8 +56,12 @@ SEATD=$(ls -d /nix/store/*seatd*/bin/seatd /usr/bin/seatd /usr/sbin/seatd 2>/dev
 if [ -n "$SEATD" ]; then "$SEATD" -g root -l error & sleep 0.3; export LIBSEAT_BACKEND=seatd; else export LIBSEAT_BACKEND=noop; fi
 export DOMA_TEST_DISPLAYS=yes RUST_BACKTRACE=1
 cd /tmp
-/work/program --ignored --test-threads=1 $(cat /work/arguments) > /out/words 2>&1
-echo $? > /out/code
+# Each test has a process of its own, so that one that hangs or crashes leaves the displays to the next one.
+code=0
+for test in $(/work/program --list --ignored 2>/dev/null | sed -n 's/: test$//p' | grep -e "$(cat /work/arguments)"); do
+  timeout -k 5 90 /work/program --ignored --exact --nocapture "$test" >> /out/words 2>&1 || code=1
+done
+echo $code > /out/code
 sync
 echo o > /proc/sysrq-trigger
 sleep 60
@@ -139,7 +143,7 @@ class Monitor:
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("program")
-    parser.add_argument("arguments", nargs="*")
+    parser.add_argument("name", nargs="?", default="", help="only tests with this in their name")
     parser.add_argument("--seatd", help="a folder with nix/store/…-seatd, for changing consoles")
     parser.add_argument("--cards", type=int, default=1, help="how many graphics cards")
     parser.add_argument("--device", default="virtio-gpu-pci,xres=1280,yres=800", help="what kind they are")
@@ -158,7 +162,7 @@ def main():
     shutil.copy(options.program, os.path.join(work, "program"))
     for name, content in {
         "second": SECOND,
-        "arguments": " ".join(options.arguments),
+        "arguments": options.name,
         "etc/passwd": "root:x:0:0:root:/root:/bin/bash\n",
         "etc/group": "".join(f"{name}:x:{number}:\n" for number, name in enumerate(GROUPS)),
     }.items():

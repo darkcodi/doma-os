@@ -164,6 +164,41 @@ impl Drop for Pretended {
     }
 }
 
+/// A sum of all colors that leave a pretended card, after everything that the card does to them.
+fn sent() -> String {
+    use std::io::{BufRead, BufReader};
+
+    let folder = std::fs::read_dir("/sys/kernel/debug/dri").expect("the kernel's own view");
+    for card in folder.flatten() {
+        let crc = card.path().join("crtc-0/crc");
+        // Only pretended cards can do this.
+        if std::fs::write(crc.join("control"), "auto").is_err() {
+            continue;
+        }
+        let Ok(file) = std::fs::File::open(crc.join("data")) else {
+            continue;
+        };
+        let line = BufReader::new(file)
+            .lines()
+            .nth(2)
+            .expect("a sum")
+            .expect("a sum");
+        return line.split_whitespace().last().unwrap().to_owned();
+    }
+    panic!("no pretended card is on");
+}
+
+fn until_sent(wanted: impl Fn(&str) -> bool) -> String {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let now = sent();
+        if wanted(&now) {
+            return now;
+        }
+        assert!(Instant::now() < deadline, "the colors stay {now}");
+    }
+}
+
 fn wait(session: &Session, what: &str, mut done: impl FnMut(&Session) -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !done(session) {
@@ -238,8 +273,19 @@ fn at_rest_the_displays_do_nothing_and_apps_draw_at_the_rate_of_the_display() {
     app.window("One", (300, 200), RED);
     session.rest();
     app.roundtrip();
-    session.quiet(Duration::from_millis(500));
-    let (sleeps, stats) = (session.sleeps(), session.stats());
+    // Devices come in one after another.
+    let mut before = 0;
+    wait(&session, "all is settled", |session| {
+        session.quiet(Duration::from_millis(500));
+        let now = session.sleeps();
+        let settled = now <= before + 1;
+        before = now;
+        settled
+    });
+    let stats = session.stats();
+    // It goes back to sleep after it has answered.
+    session.quiet(Duration::from_millis(100));
+    let sleeps = session.sleeps();
     session.quiet(Duration::from_secs(2));
     assert_eq!(session.sleeps(), sleeps, "something woke it up");
     assert_eq!(session.stats().frames, stats.frames);
@@ -248,10 +294,10 @@ fn at_rest_the_displays_do_nothing_and_apps_draw_at_the_rate_of_the_display() {
     let start = Instant::now();
     let mut color = 0_u8;
     while start.elapsed() < Duration::from_secs(1) {
+        let seen = app.count(|seen| matches!(seen, Seen::Frame(_)));
         app.ask_for_frame("One");
         color = color.wrapping_add(1);
         app.paint("One", [color, 0, 0, 255]);
-        let seen = app.count(|seen| matches!(seen, Seen::Frame(_)));
         app.until("the next frame", |app| {
             app.count(|seen| matches!(seen, Seen::Frame(_))) > seen
         });
@@ -458,9 +504,15 @@ fn displays_of_another_card_come_and_go() {
         (x, y, 300, 200),
         "the window is back, too"
     );
-    // The night light works where the card can do it.
+    // The night light changes what the card sends out, and nothing else.
+    let picture = session.picture(&on[1].name);
+    let ordinary = sent();
     session.call(|state| state.set_warmth(Some(3400)));
+    let warm = until_sent(|now| now != ordinary);
+    assert_eq!(session.picture(&on[1].name), picture);
     session.call(|state| state.set_warmth(None));
+    let after = until_sent(|now| now != warm);
+    assert_eq!(after, ordinary);
     drop(card);
     wait(&session, "the card is gone", |session| {
         displays(session).len() == before.len()
@@ -493,6 +545,12 @@ fn opengl_shows_the_same_picture() {
         session.put("One", display.x + 30, display.y + 40);
         session.rest();
         let picture = session.picture(&display.name);
+        let file = format!("{OUT}/{}.png", display.name);
+        picture.save(Path::new(&file)).unwrap();
+        let photo = format!("{file}.ppm");
+        ask(&format!(
+            r#"{{"execute":"screendump","arguments":{{"filename":"{photo}","device":"card0","head":0}}}}"#
+        ));
         assert_eq!(picture.pixel(100, 100), Some(RED));
         assert_eq!(picture.pixel(25, 100), Some(BLACK));
         assert_eq!(picture.pixel(100, 35), Some(BLACK));
@@ -530,4 +588,40 @@ fn opengl_shows_the_same_picture() {
         };
         at(100, 100) == Some(GREEN) && at(20, 20) == Some(BLACK)
     });
+}
+
+/// Needs `--cards 2`, and does nothing with one.
+#[test]
+#[ignore = "takes over the displays"]
+fn two_cards_show_one_desktop() {
+    for renderer in [Renderer::Pixman, Renderer::Gles] {
+        let Some(session) = session(|options| options.renderer = renderer) else {
+            return;
+        };
+        let on = displays(&session);
+        if on.len() < 2 {
+            eprintln!("There is only one display.");
+            return;
+        }
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        // Half of it on each display.
+        let edge = on[1].x;
+        assert_eq!((on[0].x, on[0].y, on[1].y), (0, 0, 0), "{on:?}");
+        session.put("One", edge - 150, 100);
+        let (left, right) = ((edge - 100) as usize, 100);
+        Photo::until(0, "the left half shows", |photo| {
+            photo.pixel(left, 200) == RED && photo.pixel(left - 100, 200) == BLACK
+        });
+        Photo::until(1, "the right half shows", |photo| {
+            photo.pixel(right, 200) == RED && photo.pixel(right + 100, 200) == BLACK
+        });
+        app.paint("One", GREEN);
+        Photo::until(0, "the left half changes", |photo| {
+            photo.pixel(left, 200) == GREEN
+        });
+        Photo::until(1, "the right half changes", |photo| {
+            photo.pixel(right, 200) == GREEN
+        });
+    }
 }
