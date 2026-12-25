@@ -11,3 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-bus.workspace = true
+# Its library knows which apps are installed and how their pictures are read.
+doma-deskbar = { path = "../deskbar" }
+serde.workspace = true
+serde_json.workspace = true

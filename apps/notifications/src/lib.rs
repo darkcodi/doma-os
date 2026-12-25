@@ -1,0 +1,10 @@
+//! Doma's own notifications.
+//!
+//! Apps send them through the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/). They show
+//! beside the Deskbar for a few seconds. What nobody answers waits in a list, which the Deskbar shows.
+//!
+//! [`model`] decides, and nothing in it draws, waits or talks to anyone.
+
+pub mod markup;
+pub mod model;
+pub mod picture;

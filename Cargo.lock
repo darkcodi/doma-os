@@ -98,6 +98,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "alloc-no-stdlib"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2fb6cfd47bf496ff64095c20eaba0c201404ee38714d4142fcfa1dc334fcc7a"
+
+[[package]]
+name = "alloc-stdlib"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5c1865780388bfa186411ab5f247819487fc4864c6e9c3106611fa347586e1"
+dependencies = [
+ "alloc-no-stdlib",
+]
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -343,6 +358,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "brotli-decompressor"
+version = "6.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2"
+dependencies = [
+ "alloc-no-stdlib",
+ "alloc-stdlib",
 ]
 
 [[package]]
@@ -743,6 +768,13 @@ dependencies = [
 [[package]]
 name = "doma-about"
 version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-profile",
+ "doma-share",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "doma-activation-helper"
@@ -804,7 +836,6 @@ dependencies = [
  "doma-bus",
  "doma-history",
  "doma-profile",
- "doma-screens",
  "futures-util",
  "rustix",
  "serde",
@@ -868,8 +899,12 @@ dependencies = [
  "doma-profile",
  "doma-screens",
  "doma-session-manager",
+ "rustix",
  "serde",
  "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tracing",
 ]
 
 [[package]]
@@ -890,6 +925,27 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "doma-fakes"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "doma-activation-helper",
+ "doma-bus",
+ "doma-profile",
+ "doma-snapshot",
+ "futures-util",
+ "jiff",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "walkdir",
+ "zbus",
 ]
 
 [[package]]
@@ -1037,6 +1093,12 @@ dependencies = [
 [[package]]
 name = "doma-notifications"
 version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-deskbar",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "doma-platform"
@@ -1057,6 +1119,18 @@ dependencies = [
 [[package]]
 name = "doma-portal"
 version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-files",
+ "doma-profile",
+ "jiff",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zbus",
+]
 
 [[package]]
 name = "doma-preview"
@@ -1202,6 +1276,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "doma-bus",
+ "doma-desktop",
  "doma-platform",
  "doma-profile",
  "doma-secrets",
@@ -1280,6 +1355,9 @@ dependencies = [
  "bytemuck",
  "calloop",
  "calloop-wayland-source",
+ "doma-desktop",
+ "doma-look",
+ "doma-screens",
  "image",
  "jiff",
  "parley",
@@ -1302,14 +1380,43 @@ version = "0.1.0"
 dependencies = [
  "doma-bus",
  "doma-profile",
+ "futures-util",
  "jiff",
  "serde",
  "serde_json",
+ "tokio",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]
 name = "doma-updates"
 version = "0.1.0"
+dependencies = [
+ "brotli-decompressor",
+ "clap",
+ "doma-activation-helper",
+ "doma-bus",
+ "doma-profile",
+ "doma-snapshot",
+ "flate2",
+ "jiff",
+ "memchr",
+ "memmap2",
+ "quick-xml",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "strsim",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "ureq",
+ "walkdir",
+]
 
 [[package]]
 name = "doma-updates-app"
