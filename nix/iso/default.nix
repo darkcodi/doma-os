@@ -20,27 +20,32 @@ let
   cfg = config.doma.image;
 
   # The system that gets installed, for hardware that nobody knows yet. Two of them, because the parts that differ are the
-  # ones that every computer has its own of.
+  # ones that every computer has its own of. One also opens a password, which takes programs of its own.
   targets = [
     (cfg.targetFor {
-      firmware = true;
-      microcode = "intel";
-      disk = [
-        {
-          device = "/dev/disk/by-partlabel/disk-doma-system";
-          encrypted = true;
-        }
-      ];
+      hardware = {
+        firmware = true;
+        microcode = "intel";
+        disk = [
+          {
+            device = "/dev/disk/by-partlabel/disk-doma-system";
+            encrypted = true;
+          }
+        ];
+      };
     })
     (cfg.targetFor {
-      firmware = false;
-      microcode = "amd";
-      disk = [
-        {
-          device = "/dev/disk/by-partlabel/disk-doma-system";
-          encrypted = false;
-        }
-      ];
+      private = true;
+      hardware = {
+        firmware = false;
+        microcode = "amd";
+        disk = [
+          {
+            device = "/dev/disk/by-partlabel/disk-doma-system";
+            encrypted = false;
+          }
+        ];
+      };
     })
   ];
   target = lib.head targets;
@@ -100,7 +105,7 @@ in
     };
     targetFor = lib.mkOption {
       type = lib.types.functionTo lib.types.raw;
-      description = "The settings of the system to install, for hardware settings.";
+      description = "The settings of the system to install, for hardware settings. With `private`, it opens a password.";
     };
     disko = lib.mkOption {
       type = lib.types.raw;

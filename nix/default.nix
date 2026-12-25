@@ -1,234 +1,156 @@
-# What this repository offers to Nix. `flake.nix` holds only the inputs.
-{ inputs }:
+# A drive to start Doma from: a live desktop, the installer, and what an installation needs (docs/INSTALLER.md).
+#
+# `system.build.domaImage` is a folder with
+#
+#   doma.iso     the image without anything of the owner's in it
+#   image.json   what is on it, for `crates/installer/src/image.rs`, which adds the profile and the files that go along
+#   bin          the programs for that
+#   target       lightweight images only: every path that an installation needs, and
+#   live         those that are on the image already. The rest is downloaded on the other computer
+#
+# Nothing of the owner's goes through Nix beyond the setup itself: every program can read what is in the store.
+{
+  config,
+  lib,
+  pkgs,
+  modulesPath,
+  ...
+}:
 let
-  inherit (inputs.nixpkgs) lib;
+  cfg = config.doma.image;
 
-  forEach = lib.genAttrs [
-    "x86_64-linux"
-    "aarch64-linux"
-  ];
-  pkgsFor = forEach (system: inputs.nixpkgs.legacyPackages.${system});
-  buildFor = forEach (
-    system:
-    import ./package.nix {
-      pkgs = pkgsFor.${system};
-      inherit (inputs) crane;
-    }
-  );
-
-  # Everything that makes a NixOS system a Doma system.
-  module = import ./modules {
-    inherit inputs;
-    doma = lib.mapAttrs (_: build: build.doma) buildFor;
-  };
-  # The platform is one of the settings.
-  nixosSystem =
-    modules:
-    lib.nixosSystem {
-      system = null;
-      modules = [ module ] ++ modules;
-    };
-
-  readFolder = import ./from-folder.nix { inherit lib; };
-  # What the profile service, the activation helper, the preview and the installer evaluate: the systems for a folder with
-  # a checked profile as JSON.
-  fromFolder = fromFolderWith [ ];
-  # The same for a Doma build of one's own that brings modules, such as the one that tests go back and forth with.
-  fromFolderWith =
-    modules: folder:
-    let
-      read = readFolder folder;
-      # For something else than a computer that has been set up already.
-      other =
-        extra:
-        nixosSystem (
-          [
-            read.settings
-            extra
-            { nixpkgs.hostPlatform = lib.mkDefault read.platform; }
-          ]
-          ++ modules
-        );
-      # A drive to start from (nix/iso). A lightweight one leaves out the apps, which come with the installation.
-      image =
-        lightweight:
-        other {
-          imports = [ ./iso ];
-          doma.setup = lib.mkIf lightweight (
-            lib.mkForce (lib.recursiveUpdate read.settings.doma.setup { software.apps = [ ]; })
-          );
-          doma.image = {
-            inherit lightweight;
-            targetFor =
-              hardware:
-              (nixosSystem (
-                [
-                  read.settings
-                  {
-                    doma.owner = lib.mkIf (!read.settings.doma.setup ? account) "visitor";
-                    doma.computer = "doma";
-                    doma.hardware = {
-                      inherit (read) platform;
-                      kernel-modules = [ ];
-                      initrd-modules = [ ];
-                      graphics = [ ];
-                      display = [ ];
-                    }
-                    // hardware;
-                  }
-                ]
-                ++ modules
-              )).config;
-            disko = {
-              source = inputs.disko;
-              program = inputs.disko.packages.${read.platform}.disko;
-            };
-          };
-        };
-    in
-    {
-      nixosConfigurations = {
-        doma = nixosSystem (
-          [
-            read.settings
-            read.computer
-          ]
-          ++ modules
-        );
-        preview = other ./preview.nix;
-      }
-      // lib.mapAttrs (_: image) {
-        installer = false;
-        installer-lightweight = true;
+  # The system that gets installed, for hardware that nobody knows yet. Two of them, because the parts that differ are the
+  # ones that every computer has its own of. One also opens a password, which takes programs of its own.
+  targets = [
+    (cfg.targetFor {
+      hardware = {
+        firmware = true;
+        microcode = "intel";
+        disk = [
+          {
+            device = "/dev/disk/by-partlabel/disk-doma-system";
+            encrypted = true;
+          }
+        ];
       };
-    };
+    })
+    (cfg.targetFor {
+      private = true;
+      hardware = {
+        firmware = false;
+        microcode = "amd";
+        disk = [
+          {
+            device = "/dev/disk/by-partlabel/disk-doma-system";
+            encrypted = false;
+          }
+        ];
+      };
+    })
+  ];
+  target = lib.head targets;
 
-  # The example computer, for a machine that runs it.
-  exampleFor =
-    system: machine:
-    (nixosSystem [
-      ./example.nix
-      machine
-      { nixpkgs.hostPlatform = system; }
-    ]).config.system.build;
+  # What puts those parts together. Everything that one of them is built from is there with it.
+  toolsOf =
+    system:
+    lib.concatMap (thing: lib.optional (thing ? inputDerivation) thing.inputDerivation) (
+      [
+        system.system.build.toplevel
+        system.system.build.etc
+        system.system.build.initialRamdisk
+        system.system.build.modulesClosure
+        system.system.path
+        system.system.modulesTree
+        system.hardware.firmware
+      ]
+      ++ map (file: file.source) (lib.attrValues system.environment.etc)
+      ++ map (file: file.source) (
+        lib.filter (file: file.source or null != null) (lib.attrValues system.boot.initrd.systemd.contents)
+      )
+    )
+    ++ map (package: package.inputDerivation) (
+      lib.filter (package: package ? inputDerivation) system.boot.initrd.systemd.storePaths
+    );
 
-  # The tests in `nix/tests`, for the example or for another computer.
-  vmTestsFor =
-    system: computer:
-    import ./vm-tests.nix {
-      inherit inputs module computer;
-      pkgs = pkgsFor.${system};
-      package = buildFor.${system}.doma-system;
-      desktop = buildFor.${system}.doma-quick;
-    };
+  disko = import ./disko-tools.nix { inherit lib pkgs; } cfg.disko;
+
+  needed =
+    map (system: system.system.build.toplevel) targets
+    ++ lib.concatMap toolsOf targets
+    ++ [
+      pkgs.stdenv
+      pkgs.stdenvNoCC
+      pkgs.makeWrapper
+      pkgs.makeBinaryWrapper
+      pkgs.shellcheck-minimal
+      # The boot menu is written with it, and so are its entries.
+      pkgs.systemd
+      # Whichever of the two a processor wants.
+      pkgs.microcode-amd
+      pkgs.microcode-intel
+    ];
+  closure = paths: "${pkgs.closureInfo { rootPaths = paths; }}";
 in
 {
-  lib = {
-    inherit fromFolder fromFolderWith;
-    disk = import ./disk.nix { inherit lib; };
+  imports = [
+    (modulesPath + "/installer/cd-dvd/iso-image.nix")
+    ./live.nix
+  ];
 
-    # The test `name` in `nix/tests`, with the setup in a folder instead of the example.
-    vmTest =
-      {
-        system,
-        folder,
-        name,
-      }:
-      (vmTestsFor system {
-        imports = [ (readFolder (/. + folder)).settings ];
-        doma.computer = "vm";
-      }).${"vm-${name}"};
+  options.doma.image = {
+    lightweight = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Leaves out what a package cache has. The other computer downloads it.";
+    };
+    targetFor = lib.mkOption {
+      type = lib.types.functionTo lib.types.raw;
+      description = "The settings of the system to install, for hardware settings. With `private`, it opens a password.";
+    };
+    disko = lib.mkOption {
+      type = lib.types.raw;
+      description = "The source of disko and its program.";
+    };
   };
 
-  nixosModules.default = module;
-
-  packages = forEach (
-    system:
-    let
-      build = buildFor.${system};
-    in
-    build.programs
-    // {
-      inherit (build) doma doma-quick doma-system;
-      default = build.doma;
-      deps-release = build.releaseDeps;
-      deps-dev = build.devDeps;
-
-      # A machine to look around in: `nix run .#vm`. The account is amber, and so is the password. Its disk is the file
-      # doma.qcow2 in the folder it is started from.
-      vm = (exampleFor system ./vm.nix).vm;
-      # A whole disk with a boot menu, for other virtual machines.
-      vm-image = (exampleFor system ./image.nix).diskoImages;
-    }
-  );
-
-  # `nix run .#check` in the folder of the source does the same as `nix flake check`, and is what CI runs. It takes one check
-  # after the other, each in a Nix of its own. A single Nix holds on to every system that it has worked out, and all of
-  # them together are more than 16 GB. Options go to `nix build`.
-  apps = forEach (system: {
-    check = {
-      type = "app";
-      meta.description = "Runs every check of Doma";
-      program = lib.getExe (
-        pkgsFor.${system}.writeShellApplication {
-          name = "doma-check";
-          text = ''
-            failed=()
-            for name in ${lib.escapeShellArgs (lib.attrNames inputs.self.checks.${system})}; do
-              echo "== $name"
-              nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
-                ".#checks.${system}.$name" || failed+=("$name")
-            done
-            if [ ''${#failed[@]} -gt 0 ]; then
-              echo "These checks failed: ''${failed[*]}" >&2
-              exit 1
-            fi
-            echo "Every check passed."
-          '';
-        }
-      );
+  config = {
+    isoImage = {
+      volumeID = "DOMA";
+      appendToMenuLabel = "";
+      makeEfiBootable = true;
+      makeUsbBootable = true;
+      # The boot menu of an installed computer needs UEFI, so a computer without it couldn't start Doma afterwards.
+      makeBiosBootable = false;
+      # The tools for disko are small. A lightweight image can partition a disk before it has downloaded anything.
+      storeContents = disko ++ lib.optionals (!cfg.lightweight) needed;
+      # Highest compression that still reads as fast as any other.
+      squashfsCompression = lib.mkDefault "zstd -Xcompression-level 19";
+      grubTheme = null;
+      efiSplashImage = import ./splash.nix { inherit pkgs; };
     };
-  });
+    image.baseName = lib.mkForce "doma";
 
-  # What has to hold before a change to Doma is good.
-  checks = forEach (
-    system:
-    buildFor.${system}.checks
-    // vmTestsFor system ./example.nix
-    // {
-      settings = import ./checks/settings.nix {
-        pkgs = pkgsFor.${system};
-        inherit nixosSystem fromFolder;
-      };
-      nix-formatting = pkgsFor.${system}.runCommand "doma-nix-formatting" { } ''
-        find ${
-          lib.fileset.toSource {
-            root = ../.;
-            fileset = lib.fileset.fileFilter (file: file.hasExt "nix") ../.;
-          }
-        } -name '*.nix' -exec ${lib.getExe pkgsFor.${system}.nixfmt} --check {} + && touch $out
-      '';
-      vm-installer-disks = import ../crates/installer/tests/vm/disks.nix {
-        pkgs = pkgsFor.${system};
-        inherit (inputs) disko;
-        diskoPackage = inputs.disko.packages.${system}.disko;
-        program = "${buildFor.${system}.virtual-disks}/bin/virtual_disks";
-      };
-      preview = import ./checks/preview.nix {
-        pkgs = pkgsFor.${system};
-        inherit nixosSystem;
-        package = buildFor.${system}.doma-system;
-      };
-    }
-  );
-
-  devShells = forEach (system: {
-    default = import ./shell.nix {
-      pkgs = pkgsFor.${system};
-      build = buildFor.${system};
-    };
-  });
-
-  # For `nix fmt`.
-  formatter = forEach (system: pkgsFor.${system}.nixfmt-tree);
+    system.build.domaImage = pkgs.runCommand "doma-image" { nativeBuildInputs = [ pkgs.jq ]; } (
+      ''
+        mkdir -p $out/bin
+        ln -s ${config.system.build.isoImage}/iso/doma.iso $out/doma.iso
+        ln -s ${pkgs.libisoburn}/bin/xorriso ${pkgs.zstd}/bin/zstd ${config.nix.package}/bin/nix-store $out/bin/
+        jq --null-input \
+          --arg platform ${pkgs.stdenv.hostPlatform.system} \
+          --argjson caches ${
+            lib.escapeShellArg (
+              builtins.toJSON (
+                [ "https://cache.nixos.org" ] ++ map (cache: cache.url) config.doma.setup.nix.caches
+              )
+            )
+          } \
+          --argjson bytes "$(cat ${closure [ target.system.build.toplevel ]}/total-nar-size)" \
+          '{platform: $platform, "system-bytes": $bytes, caches: $caches}' > $out/image.json
+      ''
+      + lib.optionalString cfg.lightweight ''
+        ln -s ${closure needed}/registration $out/target
+        ln -s ${closure config.isoImage.storeContents}/store-paths $out/live
+      ''
+    );
+  };
 }

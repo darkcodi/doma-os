@@ -380,7 +380,16 @@ impl Installer {
         let old = self.old_computer();
         let which = &wanted.which;
         let trial = desktop::prepare(places, &base, which, None, &hardware, old.as_deref(), job)?;
-        system::build(places, &trial.snapshot, &trial.machine, None, &supply, job)?;
+        let passwords = trial_passwords(places, &trial, which)?;
+        let (snapshot, machine) = (&trial.snapshot, &trial.machine);
+        system::build(
+            places,
+            snapshot,
+            machine,
+            passwords.as_deref(),
+            &supply,
+            job,
+        )?;
         lock(&self.state).verified = Some(Verified {
             wanted: wanted.clone(),
             supply,
@@ -901,6 +910,45 @@ impl Installer {
             .run(&self.places, job, "restart the computer")?;
         Ok(())
     }
+}
+
+/// The passwords for the trial in step 2, as the folder that [`Secrets::for_agenix`] writes: all that this computer will have
+/// once it can read them. Nobody knows yet whether it will. A system that opens some needs more programs.
+fn trial_passwords(places: &Places, trial: &Prepared, which: &Which) -> Result<Option<PathBuf>> {
+    let folder = places.work.join("passwords");
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut list = doma_secrets::ForAgenix {
+        identity: "/persistent/trial".into(),
+        secrets: Default::default(),
+        locked: Vec::new(),
+    };
+    let own = Path::new("hosts").join(which.name()).join("secrets");
+    for from in [Path::new("secrets"), &own] {
+        let from = trial.folder.join(from);
+        if !from.is_dir() {
+            continue;
+        }
+        for entry in std::fs::read_dir(&from).map_err(at(&from))? {
+            let entry = entry.map_err(at(&from))?;
+            let file = entry.file_name().to_string_lossy().into_owned();
+            let Some(name) = file.strip_suffix(".age") else {
+                continue;
+            };
+            if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                continue;
+            }
+            std::fs::create_dir_all(&folder).map_err(at(&folder))?;
+            std::fs::copy(entry.path(), folder.join(&file)).map_err(at(&folder))?;
+            list.secrets.insert(name.to_owned(), file.clone());
+        }
+    }
+    if list.secrets.is_empty() {
+        return Ok(None);
+    }
+    let text = serde_json::to_vec(&list).map_err(|error| Error::other(error.to_string()))?;
+    let place = folder.join(doma_secrets::AGENIX_LIST);
+    std::fs::write(&place, text).map_err(at(&place))?;
+    Ok(Some(folder))
 }
 
 /// A disk for the trial in step 2. Its size doesn't matter, and nobody writes to it: only its made-up IDs are used.

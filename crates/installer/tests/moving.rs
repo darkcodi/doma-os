@@ -276,6 +276,13 @@ fn everything_comes_along() {
         which: known("thinkpad"),
     };
     new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    // The trial opens the passwords, too, although nobody knows yet whether this computer will be able to.
+    let trial: serde_json::Value =
+        serde_json::from_str(&new.computer.read("built-passwords/secrets.json")).unwrap();
+    assert_eq!(
+        trial["secrets"],
+        serde_json::json!({"wifi-home": "wifi-home.age"})
+    );
     let error = new.installer.try_recovery_key(
         &wanted,
         &Secret::new(RecoveryKey::generate().words().as_str()),
