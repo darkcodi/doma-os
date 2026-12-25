@@ -1,6 +1,6 @@
 # Tests of whole Doma systems in virtual machines, by their names.
 #
-# Every file in `nix/tests` is one, and so is `checks/system.nix`. A test is a function that returns a module of the NixOS
+# Every file in `nix/tests` is one, and so are two in `nix/checks`. A test is a function that returns a module of the NixOS
 # test driver. Among other things it gets `vm`, the module of a machine with Doma and an empty disk.
 {
   inputs,
@@ -57,4 +57,5 @@ lib.mapAttrs' (
 ) files
 // {
   vm-system = run ./checks/system.nix;
+  vm-session = run ./checks/session.nix;
 }
