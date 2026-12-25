@@ -612,9 +612,19 @@ async fn prepare(
         let (folder, hardware) = (folder.as_fd(), hardware.as_fd());
         match &sent {
             Some(sent) => {
-                helper
+                let done = helper
                     .prepare_with_passwords(folder.into(), hardware.into(), sent.as_fd().into())
-                    .await
+                    .await;
+                match done {
+                    // The stand-in on a virtual screen, where nothing needs a password.
+                    Err(zbus::Error::MethodError(name, ..))
+                        if name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod" =>
+                    {
+                        tracing::warn!("This helper doesn't take stored passwords.");
+                        helper.prepare(folder.into(), hardware.into()).await
+                    }
+                    done => done,
+                }
             }
             None => helper.prepare(folder.into(), hardware.into()).await,
         }
