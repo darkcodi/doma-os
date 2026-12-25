@@ -30,6 +30,19 @@ impl Interface {
     ) -> std::result::Result<T, Error> {
         Ok(self.service.apart(work).await?)
     }
+
+    /// Returns if the owner agrees to what a program wants.
+    async fn confirm(
+        &self,
+        bus: &zbus::Connection,
+        header: &Header<'_>,
+        wants: &str,
+    ) -> std::result::Result<(), Error> {
+        let caller = Caller::new(bus, header);
+        Ok(caller
+            .confirm(&self.service.places, wants, Vec::new())
+            .await?)
+    }
 }
 
 #[zbus::interface(name = "os.doma.Profile1")]
@@ -234,7 +247,15 @@ impl Interface {
         json(others::asking(&self.service).await?)
     }
 
-    async fn allow(&self, computer: String, code: String) -> Result<(), Error> {
+    async fn allow(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        computer: String,
+        code: String,
+    ) -> Result<(), Error> {
+        let wants = format!("let the computer {computer} read your secrets");
+        self.confirm(bus, &header, &wants).await?;
         Ok(others::allow(&self.service, &computer, &code).await?)
     }
 
@@ -246,11 +267,25 @@ impl Interface {
         json(others::access(&self.service).await?)
     }
 
-    async fn set_recovery_key(&self, words: zbus::OwnedFd) -> Result<(), Error> {
+    async fn set_recovery_key(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        words: zbus::OwnedFd,
+    ) -> Result<(), Error> {
+        self.confirm(bus, &header, "replace your recovery key")
+            .await?;
         Ok(others::set_recovery_key(&self.service, words.into()).await?)
     }
 
-    async fn recover(&self, words: zbus::OwnedFd) -> Result<(), Error> {
+    async fn recover(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        words: zbus::OwnedFd,
+    ) -> Result<(), Error> {
+        let wants = "open your secrets with the recovery key";
+        self.confirm(bus, &header, wants).await?;
         Ok(others::recover(&self.service, words.into()).await?)
     }
 

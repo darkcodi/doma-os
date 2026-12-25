@@ -57,6 +57,11 @@ impl Caller {
         wants: &str,
         differences: Vec<Difference>,
     ) -> Result<()> {
+        // On a real bus, every message has a sender. Without one, this is the `doma` command, which serves the profile to
+        // itself. There is no prompt that it could ask, and whoever runs it can edit the files anyway.
+        if self.name.is_none() {
+            return Ok(());
+        }
         let program = self.program().await;
         if let Some(program) = &program
             && is_ours(&places.programs, &program.path)

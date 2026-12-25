@@ -166,7 +166,9 @@ fn compute(service: &Arc<Service>) -> Result<Status> {
         status.newest = looks.newest.filter(|_| !status.incoming.is_empty());
         Ok(())
     };
-    if let Err(failure) = git() {
+    // Looking at a folder doesn't make it a repository, unless it is the owner's own profile.
+    let looks = service.is_on_the_bus() || places.profile.join(".git").exists();
+    if looks && let Err(failure) = git() {
         notices.push(failure.text);
     }
     if let Now::Good(loaded) = &now {
