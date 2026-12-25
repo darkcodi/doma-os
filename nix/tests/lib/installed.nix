@@ -1,13 +1,15 @@
 # A computer as the installer leaves it: a system that was made from a profile, on a disk of its own with a boot menu, and
 # able to make its next version by itself and without a network. For tests that build and switch.
 #
-# Returns the module for the machine that runs it. `apps` are the ones that can be installed there. Real ones come from the
-# package cache, and a test has no network, so they are on the disk already. What is put together from them isn't.
+# Returns the module for the machine that runs it. `computer` is its name, in the profile and in the network. `apps` are the
+# ones that can be installed there. Real ones come from the package cache, and a test has no network, so they are on the
+# disk already. What is put together from them isn't.
 {
   inputs,
   pkgs,
   desktop,
   apps,
+  computer ? "vm",
 }:
 let
   inherit (inputs.nixpkgs) lib;
@@ -50,14 +52,13 @@ let
         {
           doma = {
             setup = whole;
-            computer = "vm";
+            inherit computer;
             inherit hardware;
             files = name: throw "This profile has no file named ${name}.";
             recorded = {
               "setup.json" = json "setup.json" whole;
               "hardware.json" = json "hardware.json" {
-                computer = "vm";
-                inherit hardware;
+                inherit computer hardware;
               };
               "flake.lock" = builtins.toFile "flake.lock" (
                 import ../../lock.nix {
@@ -92,7 +93,7 @@ let
   );
 
   installed = systemWith { } {
-    system.extraDependencies = tools ++ map (name: pkgs.${name}) apps;
+    system.extraDependencies = tools ++ lib.concatMap (name: pkgs.${name}.all) apps;
     doma.virtual.size = "24G";
   };
 in
