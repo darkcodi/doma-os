@@ -1,0 +1,495 @@
+//! What isn't committed, pushed or active: the tray, commits, pushes, building and activating.
+
+mod common;
+
+use common::{Activation, Computer, PROFILE, Prompt, error, git, in_time};
+use doma_bus::types::{JobState, PendingState};
+use doma_profile::{Change, Computers, Shortcut};
+use serde_json::json;
+use std::sync::Arc;
+use tokio::sync::Notify;
+
+fn add_app(app: &str) -> Change {
+    Change::AddApp {
+        app: app.into(),
+        computers: Computers::All,
+    }
+}
+
+fn wallpaper(file: &str) -> Change {
+    Change::Set {
+        key: "appearance.wallpaper".into(),
+        value: json!({"file": file, "fit": "fill"}),
+        computers: Computers::All,
+    }
+}
+
+fn include(path: &str) -> Change {
+    Change::SetFile {
+        path: path.into(),
+        include: Some(true),
+        encrypted: None,
+        computers: Computers::All,
+    }
+}
+
+/// The profile as the first version, and the service.
+async fn committed(text: &str) -> Computer {
+    let mut computer = Computer::empty().await;
+    computer.write(".config/doma/doma.toml", text);
+    computer.commit_by_hand();
+    computer.start().await;
+    computer
+}
+
+#[tokio::test]
+async fn three_clicks_are_three_changes_and_go_into_versions_one_by_one() {
+    let computer = committed(PROFILE).await;
+    computer.write("Pictures/harbor.jpg", "a picture");
+    let status = computer.status().await;
+    assert_eq!((status.uncommitted.len(), status.pending.len()), (0, 0));
+    assert_eq!(status.computer.as_deref(), Some("desktop"));
+    assert_eq!(
+        (status.computers, status.notice),
+        (vec!["desktop".into()], None)
+    );
+
+    let shortcut = Change::SetShortcut {
+        shortcut: Shortcut {
+            keys: "Super+B".into(),
+            open: Some("blender".into()),
+            action: None,
+            run: None,
+        },
+        computers: Computers::All,
+    };
+    computer
+        .apply(&[
+            add_app("blender"),
+            shortcut,
+            wallpaper("~/Pictures/harbor.jpg"),
+        ])
+        .await
+        .unwrap();
+    let status = computer.status().await;
+    let texts: Vec<&str> = status
+        .uncommitted
+        .iter()
+        .map(|c| &*c.difference.text)
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "Blender installed",
+            "Super + B opens Blender",
+            "Wallpaper: harbor.jpg"
+        ]
+    );
+    // Only the app needs a build.
+    assert_eq!(status.pending.len(), 1);
+    assert_eq!(status.pending[0].difference.key, "software.apps.blender");
+    assert_eq!(status.pending[0].state, PendingState::Waiting);
+
+    let profile = computer.proxy().await;
+    let picture = &status.uncommitted[2];
+    assert_eq!(picture.files, ["assets/harbor.jpg", "doma.toml"]);
+    let diff = profile.diff(&[&picture.id]).await.unwrap();
+    assert!(
+        diff.contains("+wallpaper = ") && !diff.contains("blender"),
+        "{diff}"
+    );
+    let version = in_time(profile.commit("A new wallpaper", &[&picture.id]))
+        .await
+        .unwrap();
+    assert_eq!(computer.git(&["rev-parse", "HEAD"]), version);
+    let committed = computer.git(&["show", "HEAD:doma.toml"]);
+    assert!(committed.contains("harbor.jpg") && !committed.contains("blender"));
+    let status = computer.status().await;
+    assert_eq!(status.uncommitted.len(), 2);
+    assert_eq!(status.unpushed, ["A new wallpaper", "Start"]);
+
+    in_time(profile.commit("", &[])).await.unwrap();
+    assert_eq!(
+        computer.git(&["log", "-1", "--format=%s"]),
+        "Blender installed and 1 more"
+    );
+    assert_eq!(computer.git(&["status", "--porcelain"]), "");
+    assert_eq!(error(profile.commit("", &[]).await).0, "Refused");
+    assert_eq!(error(profile.diff(&["0123"]).await).0, "NotFound");
+}
+
+#[tokio::test]
+async fn an_included_file_goes_along_and_stays_an_ordinary_file() {
+    let computer = committed(PROFILE).await;
+    computer.write("film/a.txt", "one");
+    computer.write("film/.git/config", "somebody else's");
+    computer.write("film/sub/b.txt", "two");
+    computer.write("film/secret/c.txt", "three");
+    let leave_out = Change::SetFile {
+        path: "~/film/secret".into(),
+        include: Some(false),
+        encrypted: None,
+        computers: Computers::All,
+    };
+    computer
+        .apply(&[include("~/film"), leave_out])
+        .await
+        .unwrap();
+    let folder = computer.about("~/film/a.txt").await;
+    assert!(folder.included && !folder.encrypted);
+    let profile = computer.proxy().await;
+    in_time(profile.commit("My film", &[])).await.unwrap();
+    let files = computer.git(&["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert_eq!(files, "doma.toml\nhome/film/a.txt\nhome/film/sub/b.txt");
+
+    // Any program can change it. Nobody is told, but the next look at the tray notices.
+    computer.write("film/a.txt", "another");
+    let status = computer
+        .status_until(|status| !status.uncommitted.is_empty())
+        .await;
+    assert_eq!(
+        status.uncommitted[0].difference.text,
+        "~/film/a.txt changed"
+    );
+    std::fs::remove_file(computer.home("film/sub/b.txt")).unwrap();
+    in_time(profile.commit("", &[])).await.unwrap();
+    let files = computer.git(&["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert_eq!(files, "doma.toml\nhome/film/a.txt");
+    assert_eq!(computer.git(&["show", "HEAD:home/film/a.txt"]), "another");
+
+    // Everything is gone at once. That may be `mv`, so it is only said.
+    std::fs::rename(computer.home("film"), computer.home("moved")).unwrap();
+    let status = computer
+        .status_until(|status| status.notice.is_some())
+        .await;
+    assert_eq!(
+        status.notice.as_deref(),
+        Some("~/film is in the profile, but the file is gone.")
+    );
+    assert_eq!(status.uncommitted.len(), 0);
+}
+
+#[tokio::test]
+async fn a_new_computer_gets_the_files_and_deletes_none() {
+    let mut computer = Computer::empty().await;
+    let text = format!("{PROFILE}\n[files]\n\"~/notes\" = {{ include = true }}\n");
+    computer.write(".config/doma/doma.toml", text);
+    computer.write(".config/doma/home/notes/a.txt", "from the other one");
+    computer.write(".config/doma/home/notes/b.txt", "also");
+    computer.write("notes/b.txt", "mine");
+    computer.commit_by_hand();
+    computer.start().await;
+    let status = computer
+        .status_until(|status| {
+            status
+                .uncommitted
+                .iter()
+                .any(|c| c.difference.key.ends_with("b.txt"))
+        })
+        .await;
+    assert_eq!(status.uncommitted.len(), 1);
+    in_time(async {
+        let seen = computer.home(".local/state/doma/files.json");
+        while !std::fs::read_to_string(&seen).is_ok_and(|seen| seen.contains("a.txt")) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    assert_eq!(computer.read("notes/a.txt"), "from the other one");
+    assert_eq!(computer.read("notes/b.txt"), "mine", "never replaced");
+    // Once it has been here, a missing file is a deleted one.
+    std::fs::remove_file(computer.home("notes/a.txt")).unwrap();
+    let status = computer
+        .status_until(|status| status.uncommitted.len() == 2)
+        .await;
+    let texts: Vec<&str> = status
+        .uncommitted
+        .iter()
+        .map(|c| &*c.difference.text)
+        .collect();
+    assert!(texts.iter().any(|text| text.contains("a.txt")), "{texts:?}");
+}
+
+#[tokio::test]
+async fn a_version_reaches_the_other_computer() {
+    let computer = Computer::empty().await;
+    let there = computer.outside("remote.git");
+    git(
+        computer.outside("").as_path(),
+        &[
+            "init",
+            "--quiet",
+            "--bare",
+            "--initial-branch",
+            "main",
+            "remote.git",
+        ],
+    );
+    let mut computer = computer;
+    let address = there.display();
+    let text = format!("{PROFILE}\n[git]\nprivate = \"file://{address}\"\n");
+    computer.write(".config/doma/doma.toml", &text);
+    computer.commit_by_hand();
+    computer.start().await;
+    let profile = computer.proxy().await;
+    let mut listener = computer.listen().await;
+
+    let job = profile.push().await.unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(
+        (end.state, end.result),
+        (JobState::Done, Some(json!({"versions": 1})))
+    );
+    assert!(computer.status().await.unpushed.is_empty());
+    let state: doma_bus::types::GitState =
+        serde_json::from_str(&profile.git_state().await.unwrap()).unwrap();
+    assert_eq!(state.pushed.unwrap().message, "Start");
+
+    // The other computer pushes something.
+    git(
+        computer.outside("").as_path(),
+        &["clone", "--quiet", "remote.git", "other"],
+    );
+    let other = computer.outside("other");
+    std::fs::write(other.join("doma.toml"), text.replace("firefox", "krita")).unwrap();
+    git(
+        &other,
+        &[
+            "commit",
+            "--quiet",
+            "--all",
+            "--message",
+            "Krita\n\nDoma-Computer: thinkpad",
+        ],
+    );
+    git(&other, &["push", "--quiet"]);
+    assert!(computer.status().await.looked.is_none());
+    let job = profile.look().await.unwrap();
+    assert_eq!(
+        listener.end_of(&job).await.result,
+        Some(json!({"versions": 1}))
+    );
+    let status = computer.status().await;
+    assert_eq!(
+        (&*status.incoming[0].computer, status.incoming[0].versions),
+        ("thinkpad", 1)
+    );
+    assert!(status.looked.is_some() && status.newest.is_some());
+
+    computer.apply(&[add_app("blender")]).await.unwrap();
+    in_time(profile.commit("Blender", &[])).await.unwrap();
+    let job = profile.push().await.unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(
+        (end.state, end.code.as_deref()),
+        (JobState::Failed, Some("needs-changes"))
+    );
+}
+
+#[tokio::test]
+async fn without_an_address_a_push_says_where_to_enter_one() {
+    let computer = committed(PROFILE).await;
+    let mut listener = computer.listen().await;
+    let job = computer.proxy().await.push().await.unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(end.code.as_deref(), Some("no-repository"));
+    assert!(end.error.unwrap().contains("Settings"));
+}
+
+#[tokio::test]
+async fn an_app_is_built_and_then_activated_after_a_click() {
+    let computer = committed(PROFILE).await;
+    let helper = Activation::default();
+    let _bus = helper.on(&computer).await;
+    let (prompt, _prompt_bus) = Prompt::on(&computer, "no").await;
+    let profile = computer.proxy().await;
+    let mut listener = computer.listen().await;
+    computer.status().await;
+    computer.apply(&[add_app("blender")]).await.unwrap();
+
+    let job = in_time(profile.build()).await.unwrap();
+    let said = listener.all_of(&job).await;
+    assert_eq!(said[0].text, "Building: Blender installed");
+    let end = said.last().unwrap();
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    let snapshot = end.result.as_ref().unwrap()["snapshot"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let status = computer.status().await;
+    assert_eq!(status.pending[0].state, PendingState::Built);
+    assert_eq!(status.pending[0].snapshot.as_ref(), Some(&snapshot));
+
+    // A new wallpaper doesn't ask for another build.
+    computer.write("a.jpg", "a picture");
+    computer.apply(&[wallpaper("~/a.jpg")]).await.unwrap();
+    assert_eq!(
+        computer.status().await.pending[0].state,
+        PendingState::Built
+    );
+
+    assert_eq!(error(profile.activate("sha256-0").await).0, "Refused");
+    assert_eq!(error(profile.activate(&snapshot).await).0, "Denied");
+    assert_eq!(prompt.asked()[0].differences[0].text, "Blender installed");
+    assert_eq!(helper.calls(), ["prepare"]);
+    *prompt.answer.lock().unwrap() = "yes";
+    let job = in_time(profile.activate(&snapshot)).await.unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(
+        end.result,
+        Some(json!({"generation": 1, "needs-restart": false})),
+        "{end:?}"
+    );
+    assert_eq!(helper.calls(), ["prepare", "prepare", "switch now"]);
+    assert!(computer.status().await.pending.is_empty());
+}
+
+#[tokio::test]
+async fn a_kernel_waits_for_the_restart() {
+    let computer = committed(PROFILE).await;
+    let helper = Activation::default();
+    *helper.needs_restart.lock().unwrap() = true;
+    let _bus = helper.on(&computer).await;
+    let (_prompt, _prompt_bus) = Prompt::on(&computer, "yes").await;
+    let profile = computer.proxy().await;
+    let mut listener = computer.listen().await;
+    computer.status().await;
+    let kernel = Change::Set {
+        key: "system.kernel".into(),
+        value: json!("latest"),
+        computers: Computers::All,
+    };
+    computer.apply(&[kernel]).await.unwrap();
+    let job = in_time(profile.build()).await.unwrap();
+    let end = listener.end_of(&job).await;
+    let snapshot = end.result.unwrap()["snapshot"].as_str().unwrap().to_owned();
+    let job = in_time(profile.activate(&snapshot)).await.unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(
+        end.result,
+        Some(json!({"generation": 1, "needs-restart": true}))
+    );
+    assert_eq!(helper.calls().last().unwrap(), "switch next-boot");
+    let status = computer.status().await;
+    assert_eq!(status.pending[0].state, PendingState::NeedsRestart);
+}
+
+#[tokio::test]
+async fn a_failed_build_can_be_undone() {
+    let computer = committed(PROFILE).await;
+    let helper = Activation::default();
+    let why = "This version couldn't be built. The running system is unchanged.\n\nerror: boom\nlast line";
+    *helper.fails.lock().unwrap() = Some(why.into());
+    let _bus = helper.on(&computer).await;
+    let profile = computer.proxy().await;
+    let mut listener = computer.listen().await;
+    computer.status().await;
+    computer
+        .apply(&[add_app("blender"), add_app("gimp")])
+        .await
+        .unwrap();
+    let job = in_time(profile.build()).await.unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(
+        (end.state, end.code.as_deref()),
+        (JobState::Failed, Some("build-failed"))
+    );
+    let short = "This version couldn't be built. The running system is unchanged.";
+    assert_eq!(end.error.as_deref(), Some(short));
+    let status = computer.status().await;
+    let pending = &status.pending[0];
+    assert_eq!(
+        (pending.state, pending.error.as_deref()),
+        (PendingState::Failed, Some(short))
+    );
+    assert_eq!(pending.log.as_deref(), Some("error: boom\nlast line"));
+
+    // By the ID of the uncommitted change.
+    let change = status
+        .uncommitted
+        .iter()
+        .find(|c| c.difference.key == "software.apps.blender");
+    in_time(profile.undo(&change.unwrap().id)).await.unwrap();
+    let apps = computer.setup().await.software.apps;
+    assert!(!apps.contains(&"blender".into()) && apps.contains(&"gimp".into()));
+    assert_eq!(
+        computer.status().await.pending[0].state,
+        PendingState::Waiting
+    );
+    // By its key, although it is committed.
+    in_time(profile.commit("Gimp", &[])).await.unwrap();
+    in_time(profile.undo("software.apps.gimp")).await.unwrap();
+    assert_eq!(computer.doma_toml(), PROFILE);
+    assert!(computer.status().await.pending.is_empty());
+    assert_eq!(
+        error(profile.undo("software.apps.krita").await).0,
+        "NotFound"
+    );
+}
+
+#[tokio::test]
+async fn a_newer_build_replaces_the_running_one() {
+    let computer = committed(PROFILE).await;
+    let helper = Activation::default();
+    let go = Arc::new(Notify::new());
+    *helper.wait.lock().unwrap() = Some(Arc::clone(&go));
+    let _bus = helper.on(&computer).await;
+    let profile = computer.proxy().await;
+    let mut listener = computer.listen().await;
+    computer.status().await;
+    computer.apply(&[add_app("blender")]).await.unwrap();
+    let first = in_time(profile.build()).await.unwrap();
+    assert_eq!(
+        in_time(profile.build()).await.unwrap(),
+        first,
+        "the same build"
+    );
+    while listener.until(&first, JobState::Running).await.percent != Some(40) {}
+    assert_eq!(
+        computer.status().await.pending[0].state,
+        PendingState::Building
+    );
+
+    computer.apply(&[add_app("gimp")]).await.unwrap();
+    let second = in_time(profile.build()).await.unwrap();
+    assert_ne!(first, second);
+    assert_eq!(listener.end_of(&first).await.state, JobState::Cancelled);
+    while listener.until(&second, JobState::Running).await.percent != Some(40) {}
+    go.notify_waiters();
+    assert_eq!(listener.end_of(&second).await.state, JobState::Done);
+    let status = computer.status().await;
+    assert!(
+        status
+            .pending
+            .iter()
+            .all(|p| p.state == PendingState::Built)
+    );
+}
+
+#[tokio::test]
+async fn without_the_helper_a_build_says_so() {
+    let computer = committed(PROFILE).await;
+    let mut listener = computer.listen().await;
+    let job = in_time(computer.proxy().await.build()).await.unwrap();
+    assert_eq!(
+        listener.end_of(&job).await.code.as_deref(),
+        Some("unavailable")
+    );
+}
+
+#[tokio::test]
+async fn the_running_system_says_what_is_active() {
+    let mut computer = Computer::empty().await;
+    let setup = json!({"schema": 1, "name": "A", "build": "1.0", "software": {"apps": ["krita"]}});
+    std::fs::write(
+        computer.outside("system/doma/setup.json"),
+        setup.to_string(),
+    )
+    .unwrap();
+    computer.write(".config/doma/doma.toml", PROFILE);
+    computer.commit_by_hand();
+    computer.start().await;
+    let pending = computer.status().await.pending;
+    let texts: Vec<&str> = pending.iter().map(|p| &*p.difference.text).collect();
+    assert_eq!(texts, ["Firefox installed", "Krita removed"]);
+}

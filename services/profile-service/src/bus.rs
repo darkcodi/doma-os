@@ -3,7 +3,7 @@
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::service::{News, Service};
-use crate::{folders, others, own};
+use crate::{builds, changes, folders, others, own};
 use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -56,7 +56,7 @@ impl Interface {
     }
 
     async fn status(&self) -> Result<String, Error> {
-        not_yet()
+        json(changes::status(&self.service).await?)
     }
 
     async fn apply(
@@ -97,21 +97,21 @@ impl Interface {
     }
 
     async fn diff(&self, changes: Vec<String>) -> Result<String, Error> {
-        let _ = changes;
-        not_yet()
+        self.apart(move |service| changes::diff(service, &changes))
+            .await
     }
 
     async fn commit(&self, message: String, changes: Vec<String>) -> Result<String, Error> {
-        let _ = (message, changes);
-        not_yet()
+        self.apart(move |service| changes::commit(service, &message, &changes))
+            .await
     }
 
     async fn push(&self) -> Result<String, Error> {
-        not_yet()
+        Ok(changes::push(&self.service)?)
     }
 
     async fn look(&self) -> Result<String, Error> {
-        not_yet()
+        Ok(changes::look_there(&self.service)?)
     }
 
     async fn incoming(&self) -> Result<String, Error> {
@@ -157,17 +157,22 @@ impl Interface {
     }
 
     async fn build(&self) -> Result<String, Error> {
-        not_yet()
+        Ok(builds::build(&self.service).await?)
     }
 
-    async fn activate(&self, snapshot: String) -> Result<String, Error> {
-        let _ = snapshot;
-        not_yet()
+    async fn activate(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        snapshot: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(builds::activate(&self.service, &caller, &snapshot).await?)
     }
 
     async fn undo(&self, change: String) -> Result<(), Error> {
-        let _ = change;
-        not_yet()
+        self.apart(move |service| changes::undo(service, &change))
+            .await
     }
 
     async fn apps(&self) -> Result<String, Error> {

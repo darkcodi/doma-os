@@ -1,5 +1,7 @@
 //! What every request shares: the last good state of the profile, one writer at a time, and what gets told.
 
+use crate::builds::Builds;
+use crate::changes::Keeper;
 use crate::error::{Failure, Result};
 use crate::jobs::Jobs;
 use crate::layers::{self, Layered};
@@ -76,6 +78,10 @@ pub struct Service {
     pub jobs: Arc<Jobs>,
     /// The state of [`crate::others`].
     pub others: Others,
+    /// The state of [`crate::builds`].
+    pub builds: Builds,
+    /// The last answer about what isn't committed, pushed or active.
+    pub keeper: Keeper,
     tell: Teller,
     /// Set once the service is on the bus.
     session: OnceLock<zbus::Connection>,
@@ -206,6 +212,8 @@ impl Service {
             places,
             jobs: Jobs::new(tell.clone()),
             others: Others::default(),
+            builds: Builds::default(),
+            keeper: Keeper::default(),
             tell,
             session: OnceLock::new(),
             system: OnceCell::new(),
@@ -359,6 +367,14 @@ impl Service {
     // Telling.
 
     pub fn tell(&self, news: News) {
+        if matches!(news, News::Status) {
+            self.keeper.is_stale();
+        }
+        self.tell.send(news);
+    }
+
+    /// Tells what somebody has just found out, so nobody has to look again.
+    pub(crate) fn tell_quietly(&self, news: News) {
         self.tell.send(news);
     }
 

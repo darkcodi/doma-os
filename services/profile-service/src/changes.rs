@@ -1,0 +1,403 @@
+//! What isn't committed, pushed or active yet: the four questions of the tray, commits and pushes.
+
+use crate::builds;
+use crate::error::{Failure, Result};
+use crate::jobs::{Handle, Order};
+use crate::others;
+use crate::places::{Places, write_whole};
+use crate::service::{Loaded, News, Now, Service, Writer};
+use crate::{included, others::git_host};
+use doma_bus::types::Status;
+use doma_history::{Cancel, Pushed};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// The last answer to [`status`], so that nobody waits for Git to open a menu.
+#[derive(Default)]
+pub struct Keeper {
+    last: Mutex<Option<Status>>,
+    /// Doma itself has changed something since.
+    stale: AtomicBool,
+    /// Whoever is looking right now.
+    looking: tokio::sync::Mutex<()>,
+    /// Somebody waits to look after that.
+    next: AtomicBool,
+}
+
+impl Keeper {
+    /// The last answer isn't true any more.
+    pub fn is_stale(&self) {
+        self.stale.store(true, Ordering::SeqCst);
+    }
+
+    fn last(&self) -> Option<Status> {
+        match self.stale.load(Ordering::SeqCst) {
+            true => None,
+            false => self
+                .last
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+        }
+    }
+}
+
+/// What the tray shows. Answers from memory, and looks beside that whether an included file has changed in the
+/// meantime. If so, everybody hears that there is something new to show.
+pub async fn status(service: &Arc<Service>) -> Result<Status> {
+    let keeper = &service.keeper;
+    let Some(last) = keeper.last() else {
+        let _looking = keeper.looking.lock().await;
+        // Somebody else may have found out in the meantime.
+        return match keeper.last() {
+            Some(last) => Ok(last),
+            None => look(service).await,
+        };
+    };
+    // A look that has begun already may have missed something. But one more is enough for everybody who asks until then.
+    if !keeper.next.swap(true, Ordering::SeqCst) {
+        let service = Arc::clone(service);
+        tokio::spawn(async move {
+            let keeper = &service.keeper;
+            let _looking = keeper.looking.lock().await;
+            keeper.next.store(false, Ordering::SeqCst);
+            let before = keeper.last();
+            match look(&service).await {
+                Ok(now) if before.is_some_and(|before| before != now) => {
+                    service.tell_quietly(News::Status);
+                }
+                Ok(_) => {}
+                Err(failure) => tracing::warn!("Nobody knows what isn't committed: {failure}"),
+            }
+        });
+    }
+    Ok(last)
+}
+
+/// Looks at everything. The caller holds [`Keeper::looking`].
+async fn look(service: &Arc<Service>) -> Result<Status> {
+    let keeper = &service.keeper;
+    // From here on, whatever changes makes this answer old.
+    keeper.stale.store(false, Ordering::SeqCst);
+    let status = service.apart(compute).await;
+    match &status {
+        Ok(status) => {
+            let mut last = keeper.last.lock().unwrap_or_else(PoisonError::into_inner);
+            *last = Some(status.clone());
+        }
+        Err(_) => keeper.is_stale(),
+    }
+    status
+}
+
+/// Brings everything in the repository folder up to date that comes from the home folder. Returns the entries whose
+/// file is gone.
+pub fn gather(writer: &Writer, loaded: &Loaded) -> Result<Vec<String>> {
+    let gone = included::collect(writer, loaded)?;
+    others::encrypt_files(writer, loaded)?;
+    Ok(gone)
+}
+
+fn compute(service: &Arc<Service>) -> Result<Status> {
+    let places = &service.places;
+    let now = service.now();
+    let mut status = Status {
+        computer: Some(crate::service::this_computer(places)),
+        ..Status::default()
+    };
+    if matches!(now, Now::Nothing) {
+        return Ok(status);
+    }
+    let mut notices = Vec::new();
+    match &now {
+        Now::Broken { problems, last, .. } => {
+            let first = problems
+                .0
+                .first()
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            notices.push(match last {
+                Some(_) => format!(
+                    "Your profile has a problem, so Doma goes on with what it said before. {first}"
+                ),
+                None => format!(
+                    "Your profile can't be read, so this session uses the copy from when this version was built. {first}"
+                ),
+            });
+        }
+        Now::Good(loaded) => {
+            status.computers = loaded.profile.computers();
+            if !status.computers.is_empty() && loaded.known().is_none() {
+                notices.push(format!(
+                    "This profile has no computer named {}, so only what all computers have in common counts here. It has {}.",
+                    loaded.computer,
+                    status.computers.join(", ")
+                ));
+            }
+        }
+        Now::Nothing => {}
+    }
+    if status.computers.is_empty() {
+        status.computers.extend(status.computer.clone());
+    }
+    let mut git = || -> Result<()> {
+        let uncommitted = {
+            let writer = service.write()?;
+            if let Now::Good(loaded) = &now {
+                match gather(&writer, loaded) {
+                    Ok(gone) => notices
+                        .extend(gone.iter().map(|path| {
+                            format!("{path} is in the profile, but the file is gone.")
+                        })),
+                    Err(failure) => notices.push(failure.text),
+                }
+            }
+            service.repository()?.uncommitted()?
+        };
+        let repository = service.repository()?;
+        status.uncommitted = uncommitted;
+        status.visiting = service.visiting()?;
+        status.unpushed = repository.unpushed()?;
+        status.incoming = repository.incoming_from()?;
+        let looks = Looks::read(places);
+        status.looked = looks.looked;
+        status.newest = looks.newest.filter(|_| !status.incoming.is_empty());
+        Ok(())
+    };
+    if let Err(failure) = git() {
+        notices.push(failure.text);
+    }
+    if let Now::Good(loaded) = &now {
+        status.pending = builds::pending(service, loaded)?;
+    }
+    status.notice = notices.into_iter().next();
+    Ok(status)
+}
+
+/// The changes with these IDs as a unified diff, or all of them.
+pub fn diff(service: &Service, changes: &[String]) -> Result<String> {
+    let writer = service.write()?;
+    let loaded = service.loaded()?;
+    if matches!(service.now(), Now::Good(_)) {
+        gather(&writer, &loaded)?;
+    }
+    Ok(service.repository()?.diff(changes)?)
+}
+
+/// Makes a version of these changes, or of all of them. Returns its ID.
+pub fn commit(service: &Service, message: &str, changes: &[String]) -> Result<String> {
+    let writer = service.write()?;
+    let loaded = writer.loaded()?;
+    gather(&writer, &loaded)?;
+    let version = service.repository()?.commit(message, changes)?;
+    service.tell(News::Status);
+    Ok(version)
+}
+
+// The owner's repository on another computer.
+
+/// `looks.json`: when Doma last looked for versions of other computers.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct Looks {
+    looked: Option<String>,
+    newest: Option<String>,
+}
+
+impl Looks {
+    fn read(places: &Places) -> Looks {
+        let text = std::fs::read(places.state.join("looks.json")).unwrap_or_default();
+        serde_json::from_slice(&text).unwrap_or_default()
+    }
+
+    fn write(&self, places: &Places) -> Result<()> {
+        write_whole(&places.state.join("looks.json"), &serde_json::to_vec(self)?)
+    }
+}
+
+/// This moment, as the interface wants it.
+pub fn timestamp() -> String {
+    let now = jiff::ZonedDateTime::now();
+    now.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
+}
+
+/// The address of the owner's own repository.
+pub fn address(loaded: &Loaded) -> Result<String> {
+    let address = loaded.setup.git.private.clone();
+    address.ok_or_else(|| Failure::from(doma_history::Error::NoRemote))
+}
+
+/// Runs something that uses the network, and stops it when the job is cancelled.
+pub async fn on_the_network<T: Send + 'static>(
+    service: &Arc<Service>,
+    job: &Handle,
+    work: impl FnOnce(&Arc<Service>, &Cancel) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let cancel = Cancel::new();
+    let stops = cancel.clone();
+    job.stop.then(move || stops.cancel());
+    service.apart(move |service| work(service, &cancel)).await
+}
+
+/// Starts a push. Returns the job.
+pub fn push(service: &Arc<Service>) -> Result<String> {
+    service.loaded()?;
+    let service = Arc::clone(service);
+    let order = Order::new("push", "Pushing your versions").about("push");
+    Ok(Arc::clone(&service.jobs).start(order, |job| async move {
+        let done = on_the_network(&service, &job, |service, cancel| {
+            let repository = service.repository()?;
+            let address = address(&*service.loaded()?)?;
+            let newest = repository.unpushed()?.into_iter().next();
+            match repository.push(&address, cancel)? {
+                Pushed::Done { versions } => {
+                    let message = match newest {
+                        Some(message) => Some(message),
+                        None => repository
+                            .versions(1)?
+                            .into_iter()
+                            .next()
+                            .map(|v| v.message),
+                    };
+                    if let Some(message) = message {
+                        git_host::note_pushed(&service.places, timestamp(), message)?;
+                    }
+                    Ok(json!({"versions": versions}))
+                }
+                Pushed::NeedsChanges => Err(Failure::new(
+                    "needs-changes",
+                    "Your repository has newer versions. Get changes first.",
+                )),
+            }
+        })
+        .await;
+        if done.is_ok() {
+            service.tell(News::Status);
+            tidy_later(&service);
+        }
+        done
+    }))
+}
+
+/// Lets Git make its own files smaller, in a quiet moment and at most once while the service runs.
+fn tidy_later(service: &Arc<Service>) {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let service = Arc::clone(service);
+    tokio::spawn(async move {
+        let tidied = service
+            .apart(|service| Ok(service.repository()?.tidy()?))
+            .await;
+        if let Err(failure) = tidied {
+            tracing::warn!("{failure}");
+        }
+    });
+}
+
+/// Looks for versions of other computers. Returns the job.
+pub fn look_there(service: &Arc<Service>) -> Result<String> {
+    service.loaded()?;
+    let service = Arc::clone(service);
+    let order = Order::new("look", "Looking for changes from your other computers").about("look");
+    Ok(Arc::clone(&service.jobs).start(order, |job| async move {
+        look_now(&service, &job)
+            .await
+            .map(|versions| json!({"versions": versions}))
+    }))
+}
+
+/// Looks, and returns how many versions are new.
+pub async fn look_now(service: &Arc<Service>, job: &Handle) -> Result<u32> {
+    let found = on_the_network(service, job, |service, cancel| {
+        let repository = service.repository()?;
+        let address = address(&*service.loaded()?)?;
+        let from = repository.look(&address, cancel)?;
+        let newest = match from.is_empty() {
+            true => None,
+            false => newest(service),
+        };
+        let looks = Looks {
+            looked: Some(timestamp()),
+            newest,
+        };
+        looks.write(&service.places)?;
+        Ok(from.iter().map(|from| from.versions).sum())
+    })
+    .await?;
+    service.tell(News::Status);
+    Ok(found)
+}
+
+/// When the newest version was made that isn't here yet.
+fn newest(service: &Service) -> Option<String> {
+    let newest = || -> Result<Option<String>> {
+        let writer = service.write()?;
+        if let Now::Good(loaded) = service.now() {
+            gather(&writer, &loaded)?;
+        }
+        let incoming = service
+            .repository()?
+            .incoming(&*others::key_holder(service))?;
+        Ok(incoming
+            .versions
+            .into_iter()
+            .map(|version| version.time)
+            .next())
+    };
+    newest().unwrap_or_else(|failure| {
+        tracing::warn!("Nobody knows when the newest version was made: {failure}");
+        None
+    })
+}
+
+/// Takes a change back out of the profile. `change` is the ID of an uncommitted change, or the key of a setting that
+/// isn't active yet and is committed already.
+pub fn undo(service: &Service, change: &str) -> Result<()> {
+    let writer = service.write()?;
+    let loaded = writer.loaded()?;
+    gather(&writer, &loaded)?;
+    let repository = service.repository()?;
+    let uncommitted = repository.uncommitted()?;
+    let found = uncommitted
+        .iter()
+        .find(|known| known.id == change)
+        .or_else(|| {
+            uncommitted
+                .iter()
+                .find(|known| known.difference.key == change)
+        });
+    if let Some(found) = found {
+        // Undoing the edit of a file would only change the copy in the repository.
+        if !found.files.is_empty()
+            && found.files.iter().all(|file| !file.ends_with(".toml"))
+            && found.difference.key.starts_with("files.")
+        {
+            return Err(Failure::refused(format!(
+                "{}. To get the file back as it was, choose Earlier versions in Files.",
+                found.difference.text
+            )));
+        }
+        repository.undo(std::slice::from_ref(&found.id))?;
+        writer.reload();
+        service.tell(News::Status);
+        return Ok(());
+    }
+    let changes = builds::back(service, &loaded, change)?;
+    drop(writer);
+    match changes {
+        builds::Back::Changes(changes) => {
+            crate::own::change(service, &changes, &crate::own::Agreed::ToAll)?;
+        }
+        builds::Back::Lock(lock) => {
+            let writer = service.write()?;
+            write_whole(&service.places.profile.join("flake.lock"), &lock)?;
+            writer.reload();
+        }
+    }
+    service.tell(News::Status);
+    Ok(())
+}

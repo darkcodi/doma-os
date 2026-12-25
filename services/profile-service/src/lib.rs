@@ -8,16 +8,22 @@
 //! | [`own`] | Settings of this computer: reading, changing, which computer has what |
 //! | [`watch`], [`layers`] | Edits by hand, and which files they can be in |
 //! | [`folders`] | Folders to keep, with the folder helper |
+//! | [`included`] | Copies of the owner's files in the repository |
+//! | [`changes`] | What isn't committed, pushed or active yet: the tray, commits, pushes |
+//! | [`builds`] | Building and activating, with the activation helper |
 //! | [`others`] | Everything with other people and computers: open, try, use, share, secrets, updates |
 //!
 //! **Threads.** The bus runs on one thread and never waits for a disk. Whatever reads or writes files, runs Git or
 //! computes for long goes through [`service::Service::apart`]. **Whoever changes something holds [`service::Writer`]**,
 //! so changes happen one after another, whoever asks for them.
 
+pub mod builds;
 pub mod bus;
 pub mod caller;
+pub mod changes;
 pub mod error;
 pub mod folders;
+pub mod included;
 pub mod jobs;
 pub mod layers;
 pub mod others;

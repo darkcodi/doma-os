@@ -184,6 +184,27 @@ impl Computer {
         serde_json::from_str(&status).unwrap()
     }
 
+    /// The status once it says what the test waits for.
+    pub async fn status_until(&self, fits: impl Fn(&types::Status) -> bool) -> types::Status {
+        let mut listener = self.listen().await;
+        loop {
+            let status = self.status().await;
+            if fits(&status) {
+                return status;
+            }
+            while listener.next().await != Signal::Status {}
+        }
+    }
+
+    /// Makes everything that is there the first version.
+    pub fn commit_by_hand(&self) {
+        if !self.home(".config/doma/.git").exists() {
+            self.git(&["init", "--quiet", "--initial-branch", "main"]);
+        }
+        self.git(&["add", "--all"]);
+        self.git(&["commit", "--quiet", "--message", "Start"]);
+    }
+
     pub async fn listen(&self) -> Listener {
         Listener::on(&self.connection).await
     }
@@ -418,6 +439,120 @@ impl Helper {
         done: u64,
         total: u64,
         detail: String,
+    ) -> zbus::Result<()>;
+}
+
+/// The activation helper. It builds nothing, and says what the test wants.
+#[derive(Clone, Default)]
+pub struct Activation {
+    /// Snapshots and what was done with them, in order.
+    pub calls: Arc<Mutex<Vec<String>>>,
+    /// If set, `Prepare` waits for this after it has told how far it is.
+    pub wait: Arc<Mutex<Option<Arc<Notify>>>>,
+    pub fails: Arc<Mutex<Option<String>>>,
+    pub needs_restart: Arc<Mutex<bool>>,
+    prepared: Arc<Mutex<Vec<types::Prepared>>>,
+    generations: Arc<Mutex<Vec<types::Generation>>>,
+}
+
+impl Activation {
+    pub async fn on(&self, computer: &Computer) -> zbus::Connection {
+        let connection = computer.other().await;
+        let name = doma_bus::ACTIVATION;
+        connection
+            .object_server()
+            .at(name.path, self.clone())
+            .await
+            .unwrap();
+        connection.request_name(name.bus).await.unwrap();
+        connection
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[zbus::interface(name = "os.doma.Activation1")]
+impl Activation {
+    async fn prepare(
+        &self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        snapshot: zbus::OwnedFd,
+        hardware: zbus::OwnedFd,
+    ) -> Result<String, doma_bus::Error> {
+        use doma_activation_helper::{flake::Machine, helper::prepared_id};
+        use std::os::fd::AsRawFd;
+        let folder = fs::read_link(format!("/proc/self/fd/{}", snapshot.as_raw_fd())).unwrap();
+        let snapshot = folder.file_name().unwrap().to_str().unwrap().to_owned();
+        assert!(folder.join("setup.json").exists());
+        let hardware = fs::read(format!("/proc/self/fd/{}", hardware.as_raw_fd())).unwrap();
+        let id = prepared_id(&snapshot, &Machine::from_json(&hardware).unwrap()).unwrap();
+        self.calls.lock().unwrap().push("prepare".into());
+        Self::preparing(&emitter, id.clone(), "Building Blender".into(), 40).await?;
+        let wait = self.wait.lock().unwrap().clone();
+        if let Some(wait) = wait {
+            wait.notified().await;
+        }
+        if let Some(why) = self.fails.lock().unwrap().clone() {
+            return Err(doma_bus::Error::BuildFailed(why));
+        }
+        let prepared = types::Prepared {
+            system: format!("/nix/store/{id}-nixos-system"),
+            id,
+            snapshot,
+            needs_restart: *self.needs_restart.lock().unwrap(),
+            restarts: Vec::new(),
+        };
+        let text = serde_json::to_string(&prepared).unwrap();
+        self.prepared.lock().unwrap().push(prepared);
+        Ok(text)
+    }
+
+    async fn switch(&self, prepared: String, when: String) -> Result<(), doma_bus::Error> {
+        self.calls.lock().unwrap().push(format!("switch {when}"));
+        let found = self
+            .prepared
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|p| p.id == prepared)
+            .cloned();
+        let found = found.ok_or_else(|| doma_bus::Error::NotFound("Never prepared.".into()))?;
+        let mut generations = self.generations.lock().unwrap();
+        for generation in generations.iter_mut() {
+            generation.current &= when != "now";
+        }
+        let number = generations.len() as u64 + 1;
+        generations.insert(
+            0,
+            types::Generation {
+                number,
+                system: found.system,
+                snapshot: Some(found.snapshot),
+                time: "2026-12-24T14:05:00+01:00".into(),
+                current: when == "now",
+                booted: false,
+            },
+        );
+        Ok(())
+    }
+
+    async fn generations(&self) -> String {
+        serde_json::to_string(&*self.generations.lock().unwrap()).unwrap()
+    }
+
+    async fn go_to(&self, generation: u64, when: String) {
+        let call = format!("go to {generation} {when}");
+        self.calls.lock().unwrap().push(call);
+    }
+
+    #[zbus(signal)]
+    async fn preparing(
+        emitter: &SignalEmitter<'_>,
+        prepared: String,
+        text: String,
+        percent: i32,
     ) -> zbus::Result<()>;
 }
 

@@ -5,7 +5,7 @@ use doma_profile_service::bus::{Interface, speak};
 use doma_profile_service::error::{Failure, Result};
 use doma_profile_service::places::Places;
 use doma_profile_service::service::Service;
-use doma_profile_service::{folders, watch};
+use doma_profile_service::{folders, included, watch};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -70,6 +70,12 @@ fn serve(line: Line) -> Result<()> {
         let emitter = zbus::object_server::SignalEmitter::new(&bus, name.path)?.into_owned();
         tokio::spawn(speak(Arc::clone(&service), emitter, news));
         tokio::spawn(folders::follow(Arc::clone(&service)));
+        let settling = Arc::clone(&service);
+        tokio::spawn(async move {
+            if let Err(failure) = settling.apart(|service| included::settle(service)).await {
+                tracing::warn!("Included files can't be written: {failure}");
+            }
+        });
         let watching = tokio::spawn(watch::follow(Arc::clone(&service)));
         tokio::spawn(async move {
             if let Ok(Err(failure)) = watching.await {

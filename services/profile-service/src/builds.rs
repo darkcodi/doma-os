@@ -1,0 +1,743 @@
+//! From the profile to the running system: what isn't active yet, building it, and switching to it.
+//!
+//! Nothing is built here. The activation helper works out for itself which system a snapshot and the hardware settings
+//! lead to, and makes it ready (docs/ARCHITECTURE.md, "What happens when you change something"). This module freezes the
+//! profile, asks for that, and remembers what is ready.
+
+use crate::caller::Caller;
+use crate::changes::timestamp;
+use crate::error::{Failure, Result};
+use crate::jobs::{Handle, Order};
+use crate::others;
+use crate::own::running_hardware;
+use crate::places::{Places, boot, git_key, write_whole};
+use crate::service::{Loaded, News, Now, Service};
+use doma_activation_helper::flake::Machine;
+use doma_activation_helper::helper::prepared_id;
+use doma_bus::ActivationProxy;
+use doma_bus::types::{Generation, Pending, PendingState, Prepared};
+use doma_profile::{
+    Activation, Change, Computers, Difference, Format, Hardware, Kind, Schema, Setup, differences,
+};
+use doma_snapshot::{Computer, Options, Snapshot, Source, resolve_with};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{Seek, Write};
+use std::os::fd::AsFd;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// How many systems are remembered.
+const REMEMBERED: usize = 200;
+
+/// Builds since the service started.
+#[derive(Default)]
+pub struct Builds(Mutex<Latest>);
+
+#[derive(Default)]
+struct Latest {
+    /// The key and the job of the build that is going on.
+    going_on: Option<(String, String)>,
+    /// Why the last build of a system went wrong.
+    failed: Option<Failed>,
+}
+
+#[derive(Debug, Clone)]
+struct Failed {
+    key: String,
+    error: String,
+    log: Option<String>,
+}
+
+impl Builds {
+    fn now(&self) -> MutexGuard<'_, Latest> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A system that was made ready, in `systems.json` under its key. The helper trusts none of this: it only saves asking
+/// Nix for what is known.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Ready {
+    /// The snapshot it was built from.
+    pub snapshot: String,
+    /// What the helper calls it.
+    pub prepared: String,
+    /// Its place in the Nix store.
+    pub system: PathBuf,
+    pub needs_restart: bool,
+    /// The start of the computer in which it was made the next one to start.
+    #[serde(default)]
+    pub waits_since: Option<String>,
+    /// RFC 3339.
+    pub made: String,
+}
+
+type Systems = BTreeMap<String, Ready>;
+
+fn systems_path(places: &Places) -> PathBuf {
+    places.state.join("systems.json")
+}
+
+pub fn systems(places: &Places) -> Systems {
+    let text = std::fs::read(systems_path(places)).unwrap_or_default();
+    serde_json::from_slice(&text).unwrap_or_default()
+}
+
+fn remember(places: &Places, how: impl FnOnce(&mut Systems)) -> Result<()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut systems = systems(places);
+    how(&mut systems);
+    while systems.len() > REMEMBERED {
+        let oldest = systems.iter().min_by(|a, b| a.1.made.cmp(&b.1.made));
+        let Some(oldest) = oldest.map(|(key, _)| key.clone()) else {
+            break;
+        };
+        systems.remove(&oldest);
+    }
+    write_whole(&systems_path(places), &serde_json::to_vec(&systems)?)
+}
+
+// What is wanted, and what is running.
+
+fn hash(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// The computer that a system is for.
+pub fn machine(places: &Places, loaded: &Loaded) -> Machine {
+    let hardware = loaded
+        .known()
+        .and_then(|name| loaded.profile.hardware(name).ok())
+        .or_else(|| running_hardware(places))
+        .unwrap_or_default();
+    let platform = match hardware.platform.is_empty() {
+        true => format!("{}-linux", std::env::consts::ARCH),
+        false => hardware.platform.clone(),
+    };
+    Machine {
+        computer: loaded.computer.clone(),
+        hardware: Hardware {
+            platform,
+            displays: Vec::new(),
+            ..hardware
+        },
+    }
+}
+
+/// A hash of everything in the profile folder that a build depends on. Settings that the session reads itself aren't in
+/// it, so a new wallpaper leads to the same key.
+pub fn key(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) -> Result<String> {
+    let all = serde_json::to_value(setup)?;
+    let mut parts = BTreeMap::new();
+    let mut files = BTreeMap::new();
+    for entry in &Schema::current().profile {
+        if entry.activation < Activation::Rebuild {
+            continue;
+        }
+        let value = entry
+            .key
+            .split('.')
+            .try_fold(&all, |value, name| value.get(name));
+        if let Some(value) = value {
+            files_in(&entry.value, value, folder, &mut files);
+            parts.insert(entry.key.clone(), value.clone());
+        }
+    }
+    let machine: Value = serde_json::from_slice(&machine.to_json()?)?;
+    let whole = json!({
+        "setup": parts,
+        "files": files,
+        "lock": std::fs::read(folder.join("flake.lock")).ok().map(|lock| hash(&lock)),
+        "local-build": others::local_build(places),
+        "machine": machine,
+    });
+    Ok(hash(&serde_json::to_vec(&whole)?))
+}
+
+/// The files that a setting names, such as certificates and passwords, by the hash of their content.
+fn files_in(kind: &Kind, value: &Value, folder: &Path, found: &mut BTreeMap<String, String>) {
+    match (kind, value) {
+        (Kind::Text { format }, Value::String(name)) => {
+            let path = match format {
+                Format::Asset => name.clone(),
+                Format::Secret => format!("secrets/{name}.age"),
+                _ => return,
+            };
+            if let Ok(bytes) = std::fs::read(folder.join(&path)) {
+                found.insert(path, hash(&bytes));
+            }
+        }
+        (Kind::List { of, .. }, Value::Array(items)) => {
+            items
+                .iter()
+                .for_each(|item| files_in(of, item, folder, found));
+        }
+        (Kind::Table { fields, .. }, Value::Object(table)) => {
+            for field in fields {
+                if let Some(value) = table.get(&field.key) {
+                    files_in(&field.value, value, folder, found);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What the running system was made from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Running {
+    pub setup: Setup,
+    /// The hash of its `flake.lock`.
+    pub lock: Option<String>,
+    pub hardware: Option<Hardware>,
+}
+
+impl Running {
+    fn path(places: &Places) -> PathBuf {
+        places.state.join("running.json")
+    }
+
+    /// What the system itself says. Without NixOS underneath, as on a virtual screen, what was activated last. If
+    /// nothing ever was, the profile counts as active that is there now.
+    pub fn read(places: &Places, loaded: &Loaded) -> Result<Running> {
+        let recorded = |name: &str| std::fs::read(places.recorded(name)).ok();
+        if let Some(setup) = recorded("setup.json")
+            && let Ok(setup) = serde_json::from_slice(&setup)
+        {
+            let manifest: Value = recorded("snapshot.json")
+                .and_then(|text| serde_json::from_slice(&text).ok())
+                .unwrap_or_default();
+            let lock = &manifest["files"]["flake.lock"]["sha256"];
+            let mut hardware = running_hardware(places);
+            if let Some(hardware) = &mut hardware {
+                hardware.displays.clear();
+            }
+            return Ok(Running {
+                setup,
+                lock: lock.as_str().map(String::from),
+                hardware,
+            });
+        }
+        if let Ok(text) = std::fs::read(Running::path(places))
+            && let Ok(running) = serde_json::from_slice(&text)
+        {
+            return Ok(running);
+        }
+        let running = Running::of(places, loaded);
+        running.write(places)?;
+        Ok(running)
+    }
+
+    /// The system that this profile leads to.
+    fn of(places: &Places, loaded: &Loaded) -> Running {
+        let lock = std::fs::read(places.profile.join("flake.lock")).ok();
+        Running {
+            setup: loaded.setup.clone(),
+            lock: lock.map(|lock| hash(&lock)),
+            hardware: Some(machine(places, loaded).hardware),
+        }
+    }
+
+    fn write(&self, places: &Places) -> Result<()> {
+        write_whole(&Running::path(places), &serde_json::to_vec(self)?)
+    }
+}
+
+/// Everything in which the profile and the running system differ and that needs a build, in plain words.
+pub fn not_active(places: &Places, loaded: &Loaded) -> Result<Vec<Difference>> {
+    let running = Running::read(places, loaded)?;
+    let wanted = Running::of(places, loaded);
+    let mut found = differences(&running.setup, &loaded.setup);
+    found.retain(|difference| difference.activation >= Activation::Rebuild);
+    let mut also = |key: &str, text: &str, activation| {
+        found.push(Difference {
+            key: key.into(),
+            text: text.into(),
+            activation,
+            sensitive: false,
+            computers: Vec::new(),
+        });
+    };
+    if running.lock != wanted.lock && wanted.lock.is_some() {
+        also("lock", "System update", Activation::Rebuild);
+    }
+    if running.hardware.is_some() && running.hardware != wanted.hardware {
+        also("hardware", "Hardware settings", Activation::Reboot);
+    }
+    Ok(found)
+}
+
+/// What isn't active yet, and how far it is.
+pub fn pending(service: &Service, loaded: &Loaded) -> Result<Vec<Pending>> {
+    let places = &service.places;
+    let differences = not_active(places, loaded)?;
+    if differences.is_empty() {
+        return Ok(Vec::new());
+    }
+    let key = key(
+        places,
+        &places.profile,
+        &loaded.setup,
+        &machine(places, loaded),
+    )?;
+    let ready = systems(places).remove(&key);
+    let now = service.builds.now();
+    let failed = now.failed.clone().filter(|failed| failed.key == key);
+    let state = if now
+        .going_on
+        .as_ref()
+        .is_some_and(|(going, _)| *going == key)
+    {
+        PendingState::Building
+    } else if let Some(ready) = &ready {
+        match ready
+            .waits_since
+            .as_ref()
+            .is_some_and(|since| *since == boot())
+        {
+            true => PendingState::NeedsRestart,
+            false => PendingState::Built,
+        }
+    } else if failed.is_some() {
+        PendingState::Failed
+    } else {
+        PendingState::Waiting
+    };
+    let failed = failed.filter(|_| state == PendingState::Failed);
+    let snapshot = ready.map(|ready| ready.snapshot);
+    Ok(differences
+        .into_iter()
+        .map(|difference| Pending {
+            difference,
+            state,
+            snapshot: snapshot.clone().filter(|_| state != PendingState::Building),
+            error: failed.as_ref().map(|failed| failed.error.clone()),
+            log: failed.as_ref().and_then(|failed| failed.log.clone()),
+        })
+        .collect())
+}
+
+// Building.
+
+/// The profile of this computer, frozen, and the key of the system it leads to.
+pub struct Wanted {
+    pub key: String,
+    pub snapshot: Snapshot,
+    pub machine: Machine,
+}
+
+/// Freezes a profile folder for this computer. Uses the network if the profile names a fork that isn't here yet.
+pub fn freeze(service: &Service, folder: &Path, loaded: &Loaded) -> Result<Snapshot> {
+    let places = &service.places;
+    let source = Source::Folder {
+        path: folder.to_owned(),
+        entry: None,
+    };
+    let build = others::local_build(places);
+    let ssh_key = Some(git_key(places)).filter(|key| key.exists());
+    let options = Options {
+        computer: match loaded.known() {
+            Some(name) => Computer::Named(name),
+            None if loaded.profile.computers().is_empty() => Computer::Named(&loaded.computer),
+            None => Computer::Common,
+        },
+        build: build.as_deref(),
+        ssh_key: ssh_key.as_deref(),
+        ..Options::default()
+    };
+    Ok(resolve_with(&source, &places.snapshots(), &options)?)
+}
+
+/// Freezes the profile as it is now. Starts over if it changes meanwhile.
+fn wanted(service: &Service) -> Result<Wanted> {
+    let places = &service.places;
+    for _ in 0..5 {
+        let Now::Good(loaded) = service.now() else {
+            // Says what is wrong with it.
+            service.write()?.loaded()?;
+            continue;
+        };
+        let machine = machine(places, &loaded);
+        let before = key(places, &places.profile, &loaded.setup, &machine)?;
+        let snapshot = freeze(service, &places.profile, &loaded)?;
+        let after = key(places, &places.profile, &loaded.setup, &machine)?;
+        let same = matches!(service.now(), Now::Good(now) if now.setup == loaded.setup);
+        if same && before == after {
+            return Ok(Wanted {
+                key: after,
+                snapshot,
+                machine,
+            });
+        }
+    }
+    Err(Failure::new(
+        "keeps-changing",
+        "Your profile keeps changing, so Doma can't build it. Try again when nothing writes to it.",
+    ))
+}
+
+/// Builds what isn't active yet. Asking again while the same is being built joins that build. If the profile has changed
+/// since, the running build is stopped, because nobody wants its result any more. Returns the job.
+pub async fn build(service: &Arc<Service>) -> Result<String> {
+    let (loaded, key) = service
+        .apart(|service| {
+            let loaded = service.loaded()?;
+            if let Now::Broken { problems, .. } = service.now() {
+                return Err(problems.into());
+            }
+            let places = &service.places;
+            let machine = machine(places, &loaded);
+            let key = key(places, &places.profile, &loaded.setup, &machine)?;
+            Ok((loaded, key))
+        })
+        .await?;
+    let old = service.builds.now().going_on.clone();
+    if let Some((going, job)) = old {
+        if going == key {
+            return Ok(job);
+        }
+        // It may have ended a moment ago, which is just as good.
+        let _ = service.jobs.cancel(&job);
+    }
+    let text = match not_active(&service.places, &loaded)?.as_slice() {
+        [] => "Building your system".to_owned(),
+        [one] => format!("Building: {}", one.text),
+        [one, more @ ..] => format!("Building: {} and {} more", one.text, more.len()),
+    };
+    let (builder, its_key) = (Arc::clone(service), key.clone());
+    let id = service
+        .jobs
+        .start(Order::new("build", text), |job| async move {
+            let done = build_now(&builder, &job, None).await;
+            {
+                let mut now = builder.builds.now();
+                // A newer build has taken over. What became of this one matters to nobody.
+                if now.going_on.as_ref().is_some_and(|(_, id)| *id == job.id) {
+                    now.going_on = None;
+                    now.failed = match &done {
+                        Err(failure) if !failure.is_cancelled() => {
+                            let (error, log) = split(&failure.text);
+                            Some(Failed {
+                                key: its_key,
+                                error,
+                                log,
+                            })
+                        }
+                        _ => None,
+                    };
+                }
+            }
+            builder.tell(News::Status);
+            done.map(|(wanted, _)| json!({"snapshot": wanted.snapshot.id}))
+                .map_err(|failure| Failure {
+                    text: split(&failure.text).0,
+                    ..failure
+                })
+        });
+    {
+        let mut now = service.builds.now();
+        now.going_on = Some((key, id.clone()));
+        now.failed = None;
+    }
+    service.tell(News::Status);
+    Ok(id)
+}
+
+/// The sentence for the owner, and what Nix said.
+fn split(text: &str) -> (String, Option<String>) {
+    match text.split_once("\n\n") {
+        Some((sentence, log)) => (sentence.to_owned(), Some(log.to_owned())),
+        None => (text.to_owned(), None),
+    }
+}
+
+/// Makes a system ready: that of the present profile, unless somebody has frozen another one.
+pub async fn build_now(
+    service: &Arc<Service>,
+    job: &Handle,
+    frozen: Option<Wanted>,
+) -> Result<(Wanted, Prepared)> {
+    let wanted = match frozen {
+        Some(wanted) => wanted,
+        None => {
+            job.unless_cancelled(service.apart(|service| wanted(service)))
+                .await?
+        }
+    };
+    let prepared = job
+        .unless_cancelled(prepare(service, job, &wanted.snapshot, &wanted.machine))
+        .await?;
+    let ready = Ready {
+        snapshot: prepared.snapshot.clone(),
+        prepared: prepared.id.clone(),
+        system: prepared.system.clone().into(),
+        needs_restart: prepared.needs_restart,
+        waits_since: None,
+        made: timestamp(),
+    };
+    let key = wanted.key.clone();
+    service
+        .apart(move |service| {
+            remember(&service.places, |systems| {
+                systems.insert(key, ready);
+            })
+        })
+        .await?;
+    Ok((wanted, prepared))
+}
+
+fn no_helper() -> Failure {
+    Failure::unavailable(
+        "Doma's activation helper isn't on this computer, so nothing can be built or activated here.",
+    )
+}
+
+/// Has the activation helper make a system ready. Dropping this stops it, because the helper stops when the connection
+/// of whoever asked is gone.
+async fn prepare(
+    service: &Arc<Service>,
+    job: &Handle,
+    snapshot: &Snapshot,
+    machine: &Machine,
+) -> Result<Prepared> {
+    if service.helper(doma_bus::ACTIVATION).await?.is_none() {
+        return Err(no_helper());
+    }
+    let own = zbus::Connection::system().await?;
+    let helper = ActivationProxy::new(&own).await?;
+    let (folder, hardware) = {
+        let (place, text) = (snapshot.folder.clone(), machine.to_json()?);
+        service
+            .apart(move |_| {
+                let folder = File::open(&place).map_err(Failure::io(&place))?;
+                let mut hardware = tempfile::tempfile().map_err(Failure::io("hardware.json"))?;
+                hardware
+                    .write_all(&text)
+                    .and_then(|()| hardware.rewind())
+                    .map_err(Failure::io("hardware.json"))?;
+                Ok((folder, hardware))
+            })
+            .await?
+    };
+    let id = prepared_id(&snapshot.id, machine)?;
+    let mut progress = helper.receive_preparing().await?;
+    let work = helper.prepare(folder.as_fd().into(), hardware.as_fd().into());
+    tokio::pin!(work);
+    let answer = loop {
+        tokio::select! {
+            biased;
+            Some(signal) = progress.next() => {
+                if let Ok(now) = signal.args()
+                    && *now.prepared() == id
+                {
+                    job.say(now.text().to_owned(), u8::try_from(*now.percent()).ok());
+                }
+            }
+            done = &mut work => break done?,
+        }
+    };
+    let prepared: Prepared = serde_json::from_str(&answer)?;
+    if prepared.snapshot != snapshot.id {
+        return Err(Failure::failed(
+            "The activation helper has built something else than what you see here. Nothing has changed.",
+        ));
+    }
+    Ok(prepared)
+}
+
+// Activating.
+
+/// What came of a switch.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Switched {
+    pub generation: Option<u64>,
+    pub needs_restart: bool,
+}
+
+impl Switched {
+    /// The result of the job.
+    pub fn result(&self) -> Value {
+        json!({"generation": self.generation, "needs-restart": self.needs_restart})
+    }
+}
+
+/// Switches to a system that is ready, at once or with the next restart. `setup` is what it was made from.
+pub async fn switch(
+    service: &Arc<Service>,
+    prepared: &Prepared,
+    key: &str,
+    running: Running,
+) -> Result<Switched> {
+    let bus = service
+        .helper(doma_bus::ACTIVATION)
+        .await?
+        .ok_or_else(no_helper)?;
+    let helper = ActivationProxy::new(&bus).await?;
+    let when = if prepared.needs_restart {
+        "next-boot"
+    } else {
+        "now"
+    };
+    helper.switch(&prepared.id, when).await?;
+    let generations: Vec<Generation> = serde_json::from_str(&helper.generations().await?)?;
+    let generation = generations
+        .iter()
+        .find(|generation| match prepared.needs_restart {
+            // The newest that was made from this snapshot.
+            true => generation.snapshot.as_deref() == Some(&prepared.snapshot),
+            false => generation.current,
+        });
+    let switched = Switched {
+        generation: generation.map(|generation| generation.number),
+        needs_restart: prepared.needs_restart,
+    };
+    let (key, waits) = (key.to_owned(), prepared.needs_restart);
+    service
+        .apart(move |service| {
+            remember(&service.places, |systems| {
+                for (its, ready) in systems.iter_mut() {
+                    // Only one of them starts next.
+                    ready.waits_since = (waits && *its == key).then(boot);
+                }
+            })?;
+            if !waits {
+                running.write(&service.places)?;
+            }
+            Ok(())
+        })
+        .await?;
+    service.tell(News::Status);
+    Ok(switched)
+}
+
+/// Activates what was built from this snapshot. Returns the job.
+pub async fn activate(service: &Arc<Service>, caller: &Caller, snapshot: &str) -> Result<String> {
+    let id = snapshot.to_owned();
+    let (key, frozen, machine, running, pending) = service
+        .apart(move |service| {
+            if service.visiting()?.is_some() {
+                return Err(Failure::on_a_visit());
+            }
+            let places = &service.places;
+            let ready = systems(places)
+                .into_iter()
+                .find(|(_, ready)| ready.snapshot == id);
+            let (key, _) = ready.ok_or_else(|| {
+                Failure::refused(
+                    "This version isn't built yet. Build it first, and then activate it.",
+                )
+            })?;
+            let loaded = service.loaded()?;
+            let machine = machine(places, &loaded);
+            let wanted = self::key(places, &places.profile, &loaded.setup, &machine)?;
+            let frozen = Snapshot::open(&places.snapshots(), &id)?;
+            // The settings of the session may have moved on since the build. If anything else has, this is an older
+            // state of the profile, and the tray shows the difference.
+            let running = Running {
+                setup: match wanted == key {
+                    true => loaded.setup.clone(),
+                    false => frozen.setup.clone(),
+                },
+                lock: std::fs::read(frozen.folder.join("flake.lock"))
+                    .ok()
+                    .map(|lock| hash(&lock)),
+                hardware: Some(machine.hardware.clone()),
+            };
+            Ok((key, frozen, machine, running, not_active(places, &loaded)?))
+        })
+        .await?;
+    caller
+        .confirm(&service.places, "activate a new version", pending)
+        .await?;
+    let order = Order::new("activate", "Activating")
+        .about(snapshot)
+        .keeps_going("Doma is switching to the new version, and that can't be stopped halfway.");
+    let service = Arc::clone(service);
+    Ok(Arc::clone(&service.jobs).start(order, |job| async move {
+        // It is there already, unless somebody has cleaned up. The helper also looks again what a switch would do.
+        let prepared = prepare(&service, &job, &frozen, &machine).await?;
+        job.say("Switching to the new version", None);
+        let switched = switch(&service, &prepared, &key, running).await?;
+        Ok(switched.result())
+    }))
+}
+
+// Going back to what runs.
+
+/// How to undo a change that is committed already.
+pub enum Back {
+    Changes(Vec<Change>),
+    /// The `flake.lock` of the running system.
+    Lock(Vec<u8>),
+}
+
+/// The opposite of a change that isn't active yet, by its key in [`Pending`].
+pub fn back(service: &Service, loaded: &Loaded, key: &str) -> Result<Back> {
+    let places = &service.places;
+    let gone = || {
+        Failure::not_found(format!(
+            "The change \"{key}\" isn't there any more. Look at your changes again."
+        ))
+    };
+    if !not_active(places, loaded)?
+        .iter()
+        .any(|difference| difference.key == key)
+    {
+        return Err(gone());
+    }
+    if key == "lock" {
+        let lock = std::fs::read(places.recorded("flake.lock")).map_err(|_| {
+            Failure::refused(
+                "The running system doesn't say which versions it was built with. Go to an earlier version in \
+                 History instead.",
+            )
+        })?;
+        return Ok(Back::Lock(lock));
+    }
+    let running = serde_json::to_value(Running::read(places, loaded)?.setup)?;
+    let entry = Schema::current().profile.iter().find(|entry| {
+        key.strip_prefix(entry.key.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    });
+    let Some(entry) = entry else {
+        return Err(Failure::refused(
+            "This can't be undone here. Go to an earlier version in History instead.",
+        ));
+    };
+    let computers = Computers::All;
+    if let Some(app) = key.strip_prefix("software.apps.") {
+        let app = app.to_owned();
+        let had = running["software"]["apps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|a| *a == *app);
+        return Ok(Back::Changes(vec![match had {
+            true => Change::AddApp { app, computers },
+            false => Change::RemoveApp { app, computers },
+        }]));
+    }
+    let value = entry
+        .key
+        .split('.')
+        .try_fold(&running, |value, name| value.get(name));
+    let key = entry.key.clone();
+    Ok(Back::Changes(vec![
+        match value.filter(|value| !value.is_null()) {
+            Some(value) => Change::Set {
+                key,
+                value: value.clone(),
+                computers,
+            },
+            None => Change::Unset { key, computers },
+        },
+    ]))
+}
