@@ -81,9 +81,10 @@ pkgs.runCommand "doma-preview"
       kill -0 $machine
       sleep 0.5
     done
-    # Whoever listens to the button may not be there yet.
+    # Whoever listens to the button may not be there yet. And the machine can be gone between the question and the press.
+    trap "" PIPE
     while kill -0 $machine 2> /dev/null; do
-      echo system_powerdown >&3
+      echo system_powerdown >&3 || true
       sleep 1
     done
     wait $machine
