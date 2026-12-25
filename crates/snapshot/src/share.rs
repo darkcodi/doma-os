@@ -24,6 +24,7 @@ use doma_profile::{
     FileRule, Format, Kind, Problems, Profile, Schema, Scope, Setup, check_folder, default_folders,
     differences, file_rule, leave_out_passwords, looks_secret,
 };
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Dir, FileType, Mode, OFlags, ResolveFlags};
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
@@ -2016,7 +2017,11 @@ impl Review {
 
         // Another computer of the owner may share something at the same moment. The version then goes on top of it.
         for _ in 0..5 {
-            let (branch, parent) = match &remote {
+            let Tip {
+                mut branch,
+                commit: parent,
+                opens,
+            } = match &remote {
                 Some(remote) => repository.tip_there(remote)?,
                 None => repository.tip_here()?,
             };
@@ -2039,6 +2044,11 @@ impl Review {
                     None => true,
                 };
             if there {
+                if let Some(remote) = &remote
+                    && !opens
+                {
+                    branch = repository.reach(remote, &commit, branch, parent.is_none(), progress);
+                }
                 repository.remember(&branch, &commit)?;
                 return Ok(Published {
                     link: remote.as_ref().and_then(|remote| link(remote, &commit)),
@@ -2115,6 +2125,27 @@ fn taken(file: &Path) -> Error {
 }
 
 // Git
+
+/// Where shared versions go, and the last one there.
+#[derive(Debug, PartialEq, Eq)]
+struct Tip {
+    branch: String,
+    commit: Option<String>,
+    /// Whether this is what someone gets who only knows the address of the repository.
+    opens: bool,
+}
+
+/// What a Git host has.
+struct There {
+    /// The branch that the repository opens with, if it exists.
+    opens_with: Option<String>,
+    /// The commits of `HEAD`, `refs/heads/main` and `refs/heads/master`.
+    refs: BTreeMap<String, String>,
+}
+
+/// What `git init` calls the first branch: today's name in Doma and on the big hosts, and the one that Git still uses
+/// if nobody tells it otherwise.
+const FIRST: [&str; 2] = ["main", "master"];
 
 /// A repository that holds nothing but shared versions.
 struct Repository<'a> {
@@ -2292,36 +2323,66 @@ impl<'a> Repository<'a> {
         Ok(tree)
     }
 
-    /// The branch that shared versions go to, and the last one there.
-    fn tip_there(&self, remote: &Remote) -> Result<(String, Option<String>), Error> {
-        let address = address(remote);
+    fn look_there(&self, remote: &Remote) -> Result<There, Error> {
         let mut command = self.git_with(remote);
         command
             .args(["ls-remote", "--symref", "--end-of-options"])
-            .arg(&address)
-            .arg("HEAD");
+            .arg(address(remote))
+            .arg("HEAD")
+            .args(FIRST.map(|branch| format!("refs/heads/{branch}")));
         let (good, out, said) = self.ask(&mut command, None, Duration::from_secs(120))?;
         if !good {
             return Err(host_error(remote, &said));
         }
-        let mut branch = "main".to_owned();
-        let mut tip = None;
+        let mut there = There {
+            opens_with: None,
+            refs: BTreeMap::new(),
+        };
         for line in out.lines() {
-            match line.split_once('\t') {
-                Some((name, "HEAD")) if name.starts_with("ref: refs/heads/") => {
-                    branch = name["ref: refs/heads/".len()..].to_owned();
+            let Some((value, name)) = line.split_once('\t') else {
+                continue;
+            };
+            if let Some(branch) = value.strip_prefix("ref: refs/heads/") {
+                if name == "HEAD" {
+                    there.opens_with = Some(branch.to_owned());
                 }
-                Some((id, "HEAD")) => tip = crate::address::commit(id),
-                _ => {}
+            } else if let Some(id) = crate::address::commit(value) {
+                there.refs.insert(name.to_owned(), id);
             }
         }
+        Ok(there)
+    }
+
+    /// The branch that shared versions go to, and the last one there.
+    fn tip_there(&self, remote: &Remote) -> Result<Tip, Error> {
+        let there = self.look_there(remote)?;
+        let opens = there.refs.contains_key("HEAD");
+        let (branch, tip) = match there.refs.get("HEAD") {
+            Some(tip) => (
+                there.opens_with.unwrap_or_else(|| FIRST[0].into()),
+                Some(tip),
+            ),
+            // It says nothing about a branch that nobody has pushed yet. Versions can be on another one all the same.
+            None => FIRST
+                .iter()
+                .find_map(|branch| {
+                    let tip = there.refs.get(&format!("refs/heads/{branch}"))?;
+                    Some(((*branch).to_owned(), Some(tip)))
+                })
+                .unwrap_or_else(|| (FIRST[0].into(), None)),
+        };
+        let at = |commit| Tip {
+            branch: branch.clone(),
+            commit,
+            opens,
+        };
         let Some(tip) = tip else {
-            return Ok((branch, None));
+            return Ok(at(None));
         };
         let mut command = self.git();
         command.args(["cat-file", "-e", &format!("{tip}^{{commit}}")]);
         if self.ask(&mut command, None, LOCAL)?.0 {
-            return Ok((branch, Some(tip)));
+            return Ok(at(Some(tip.clone())));
         }
         // Shared from another computer. Only the last version matters.
         let mut command = self.git_with(remote);
@@ -2334,7 +2395,7 @@ impl<'a> Repository<'a> {
                 "--force",
                 "--end-of-options",
             ])
-            .arg(&address)
+            .arg(address(remote))
             .arg(format!("refs/heads/{branch}:refs/doma/there"));
         let (good, _, said) = self.ask(&mut command, None, LONG)?;
         if !good {
@@ -2347,11 +2408,61 @@ impl<'a> Repository<'a> {
             "--quiet",
             "refs/doma/there^{commit}",
         ]);
-        Ok((branch, Some(self.run(&mut command, None, LOCAL)?)))
+        Ok(at(Some(self.run(&mut command, None, LOCAL)?)))
+    }
+
+    /// Makes a version that has arrived the one that the address of the repository opens. Returns the branch it is on.
+    ///
+    /// A repository from a plain `git init --bare` opens with `master`. While nobody pushes to that, whoever opens the
+    /// address finds nothing. The hosts everybody knows open with whatever arrives first, so for them this only asks.
+    fn reach(
+        &self,
+        remote: &Remote,
+        commit: &str,
+        branch: String,
+        first: bool,
+        progress: &mut Progress,
+    ) -> String {
+        // The version is there already. Whatever goes wrong from here on doesn't change that.
+        let Ok(there) = self.look_there(remote) else {
+            return branch;
+        };
+        let taken = |branch: &str| there.refs.contains_key(&format!("refs/heads/{branch}"));
+        if let Some(opens_with) = there.opens_with {
+            return opens_with;
+        }
+        let Some(other) = FIRST.iter().find(|other| !taken(other)) else {
+            return branch;
+        };
+        if !matches!(self.push(remote, commit, other, progress), Ok(true)) {
+            return branch;
+        }
+        let opens_with = self.look_there(remote).ok().and_then(|t| t.opens_with);
+        if opens_with.as_deref() == Some(other) {
+            // A branch from before this share can be somebody else's.
+            if first {
+                self.take_back(remote, commit, &branch);
+            }
+            return (*other).into();
+        }
+        self.take_back(remote, commit, other);
+        branch
+    }
+
+    /// Removes a branch that was made a moment ago, if nobody has touched it since. It does no harm if it stays.
+    fn take_back(&self, remote: &Remote, commit: &str, branch: &str) {
+        let mut command = self.git_with(remote);
+        command
+            .args(["push", "--quiet", "--no-verify"])
+            .arg(format!("--force-with-lease=refs/heads/{branch}:{commit}"))
+            .arg("--end-of-options")
+            .arg(address(remote))
+            .arg(format!(":refs/heads/{branch}"));
+        let _ = self.ask(&mut command, None, Duration::from_secs(120));
     }
 
     /// The same without a Git host.
-    fn tip_here(&self) -> Result<(String, Option<String>), Error> {
+    fn tip_here(&self) -> Result<Tip, Error> {
         let mut command = self.git();
         command.args([
             "rev-parse",
@@ -2360,7 +2471,11 @@ impl<'a> Repository<'a> {
             "refs/heads/main^{commit}",
         ]);
         let (good, out, _) = self.ask(&mut command, None, LOCAL)?;
-        Ok(("main".into(), good.then_some(out)))
+        Ok(Tip {
+            branch: FIRST[0].into(),
+            commit: good.then_some(out),
+            opens: true,
+        })
     }
 
     /// Whether a version holds what no share ever does. It could come from another computer, so that nobody here knows
@@ -2432,6 +2547,18 @@ impl<'a> Repository<'a> {
         if let Some(mut stderr) = child.0.stderr.take() {
             let mut buffer = [0; 4096];
             loop {
+                // Git says nothing while the host thinks. Whoever cancels shouldn't have to wait for that.
+                let moment = Timespec {
+                    tv_sec: 0,
+                    tv_nsec: 300_000_000,
+                };
+                let quiet = poll(&mut [PollFd::new(&stderr, PollFlags::IN)], Some(&moment));
+                if quiet == Ok(0) {
+                    if !progress(0) {
+                        return Err(Error::Cancelled);
+                    }
+                    continue;
+                }
                 match stderr.read(&mut buffer) {
                     Ok(0) => break,
                     Ok(n) if said.len() < LONGEST_ANSWER as usize => said.extend(&buffer[..n]),
@@ -2451,10 +2578,17 @@ impl<'a> Repository<'a> {
         if child.0.wait().map_err(io_error("git"))?.success() {
             return Ok(true);
         }
-        let rejected = out.lines().any(|line| {
-            line.starts_with('!')
-                && (line.contains("(fetch first)") || line.contains("(non-fast-forward)"))
-        });
+        // The last three are for a version that arrived while this one was on its way.
+        const FASTER: [&str; 5] = [
+            "(fetch first)",
+            "(non-fast-forward)",
+            "(incorrect old value provided)",
+            " but expected ",
+            "reference already exists",
+        ];
+        let rejected = out
+            .lines()
+            .any(|line| line.starts_with('!') && FASTER.iter().any(|why| line.contains(why)));
         if rejected {
             return Ok(false);
         }
@@ -2640,10 +2774,87 @@ fn last_words(said: &str) -> String {
     }
 }
 
+/// Lines from a host that only say how far it is.
+const PROGRESS: [&str; 6] = [
+    "Enumerating objects:",
+    "Counting objects:",
+    "Compressing objects:",
+    "Resolving deltas:",
+    "Processing changes:",
+    "Total ",
+];
+
+/// What the host itself said, line by line, without decoration. Empty if only Git had something to say.
+fn words_of_host(said: &str) -> Vec<String> {
+    // A host that ends the session before Git's own protocol begins has nobody to put `remote:` in front of its words.
+    // What Git adds after this line is advice for everybody.
+    let before_git = said.split_once("fatal: Could not read from remote repository");
+    let before_git = before_git.map_or("", |(before, _)| before);
+    let direct = before_git
+        .lines()
+        .filter(|line| !line.starts_with("remote:") && !line.starts_with("Warning: Permanently"));
+    let remote = said
+        .split(['\n', '\r'])
+        .filter_map(|line| line.strip_prefix("remote:"));
+    let mut words = Vec::new();
+    for line in remote.chain(direct) {
+        let looks = |c: char| c.is_whitespace() || "=-\u{2014}\u{2500}*|".contains(c);
+        let line = plain(line.trim_matches(looks));
+        let line = ["error:", "ERROR:", "fatal:", "FATAL:"]
+            .iter()
+            .find_map(|start| line.strip_prefix(start))
+            .unwrap_or(&line)
+            .trim();
+        if line.chars().any(char::is_alphanumeric) && !PROGRESS.iter().any(|p| line.starts_with(p))
+        {
+            words.push(line.to_owned());
+        }
+    }
+    words
+}
+
 /// Plain words for what usually goes wrong with a Git host, and the host's own for the rest.
 fn host_error(remote: &Remote, said: &str) -> Error {
+    /// Some hosts add a whole page of advice.
+    const LONGEST: usize = 500;
     let host = remote.host();
     let has = |text: &str| said.contains(text);
+    let words = words_of_host(said);
+    let quote = || {
+        let all = words.join(" ");
+        match all.char_indices().nth(LONGEST) {
+            Some((end, _)) => format!("{}\u{2026}", &all[..end]),
+            None => all,
+        }
+    };
+    // `! [remote rejected] main -> main (pre-receive hook declined)`: the host was reached and has the repository. It
+    // doesn't want what is in the share, and its words can be about anything.
+    if let Some((_, why)) = said.split_once("[remote rejected]") {
+        let paths: BTreeSet<&str> = words
+            .iter()
+            .filter_map(|line| line.strip_prefix("path:"))
+            .map(str::trim)
+            .collect();
+        if has("Push cannot contain secrets") && !paths.is_empty() {
+            let paths: Vec<String> = paths.into_iter().map(Into::into).collect();
+            let allow = words
+                .iter()
+                .flat_map(|line| line.split_whitespace())
+                .find(|word| word.starts_with("https://") && word.contains("/unblock-secret/"))
+                .map(|address| format!(", or allow it at {address}"))
+                .unwrap_or_default();
+            return Error::Host(format!(
+                "{host} didn't take the share, because it found a key or password in {}. Exclude the file{allow}.",
+                some(&paths)
+            ));
+        }
+        let why = why.lines().next().unwrap_or_default();
+        let why = why.trim().trim_matches(['(', ')']);
+        return Error::Host(match words.is_empty() {
+            false => format!("{host} didn't take the share: {}", quote()),
+            true => format!("{host} didn't take the share: {}", plain(why)),
+        });
+    }
     Error::Host(
         if has("Could not resolve host")
             || has("Connection refused")
@@ -2662,14 +2873,22 @@ fn host_error(remote: &Remote, said: &str) -> Error {
                 "{host} asks for a sign-in. Use the SSH address of the repository instead, such as git@{host}:owner/repository.git."
             )
         } else if has("not found")
+            || has("could not be found")
             || has("does not appear to be a git repository")
             || has("does not exist")
         {
             format!(
                 "There is no repository at {remote}, or this computer may not write to it. Create it on {host} first."
             )
-        } else {
+        } else if has(" denied to ") || has("read only") || has("not allowed to push") {
+            format!(
+                "{host} doesn't let this computer write to {remote}: {} Allow it there, or choose another repository.",
+                quote()
+            )
+        } else if words.is_empty() {
             format!("{host} didn't take the share: {}", last_words(said))
+        } else {
+            format!("{host} didn't take the share: {}", quote())
         },
     )
 }
@@ -2801,7 +3020,11 @@ mod tests {
         assert!(!here.push(&remote, &late, "main", &mut |_| true).unwrap());
         assert_eq!(
             here.tip_there(&remote).unwrap(),
-            ("main".into(), Some(second))
+            Tip {
+                branch: "main".into(),
+                commit: Some(second),
+                opens: true
+            }
         );
     }
 
@@ -2928,12 +3151,82 @@ mod tests {
             says(
                 "remote: error: File a is 150 MB\x1b[31m\nremote: error: See the help\n ! [remote rejected]\nerror: failed to push"
             ),
-            "github.com didn't take the share: File a is 150 MB\u{fffd}[31m See the help failed to push"
+            "github.com didn't take the share: File a is 150 MB\u{fffd}[31m See the help"
         );
         assert_eq!(
             says(""),
             "github.com didn't take the share: it gave no reason."
         );
+    }
+
+    /// The hosts' own wording, as they document it.
+    #[test]
+    fn a_host_is_quoted_with_its_reason() {
+        let says = |address: &str, said: &str| {
+            host_error(&Remote::parse(address).unwrap(), said).to_string()
+        };
+        let github = "git@github.com:ada/desk.git";
+        let gitlab = "git@gitlab.com:ada/desk.git";
+        let advice = "fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n";
+        assert_eq!(
+            says(
+                github,
+                &format!("ERROR: Permission to ada/desk.git denied to bob.\n{advice}")
+            ),
+            "github.com doesn't let this computer write to git@github.com:ada/desk.git: Permission to ada/desk.git denied to bob. Allow it there, or choose another repository."
+        );
+        assert!(
+            says(
+                github,
+                &format!("ERROR: The key you are authenticating with has been marked as read only.\n{advice}")
+            )
+            .contains("marked as read only. Allow it there")
+        );
+        let line = "=".repeat(72);
+        assert_eq!(
+            says(
+                gitlab,
+                &format!(
+                    "remote: \nremote: {line}\nremote: \nremote: ERROR: The project you were looking for could not be found or you don't have permission to view it.\nremote: \nremote: {line}\nremote: \n{advice}"
+                )
+            ),
+            "There is no repository at git@gitlab.com:ada/desk.git, or this computer may not write to it. Create it on gitlab.com first."
+        );
+        let rejected = "error: failed to push some refs to 'gitlab.com:ada/desk.git'\nTo gitlab.com:ada/desk.git\n!\t0123:refs/heads/main\t[remote rejected] (pre-receive hook declined)\nDone\n";
+        assert_eq!(
+            says(
+                gitlab,
+                &format!(
+                    "remote: Resolving deltas:  50% (1/2)\rremote: Resolving deltas: 100% (2/2), done.\nremote: GitLab: You are not allowed to push code to protected branches on this project.\n{rejected}"
+                )
+            ),
+            "gitlab.com didn't take the share: GitLab: You are not allowed to push code to protected branches on this project."
+        );
+        // Even if its words sound like something else.
+        assert!(
+            says(
+                gitlab,
+                &format!("remote: GitLab: LFS objects are missing: a.mov not found\n{rejected}")
+            )
+            .ends_with("a.mov not found")
+        );
+        assert_eq!(
+            says(gitlab, rejected),
+            "gitlab.com didn't take the share: pre-receive hook declined"
+        );
+        let found = "remote: error: GH013: Repository rule violations found for refs/heads/main.\nremote: \nremote: - GITHUB PUSH PROTECTION\nremote:   \u{2014}\u{2014}\u{2014}\u{2014}\nremote:     Resolve the following violations before pushing again\nremote: \nremote:     - Push cannot contain secrets\nremote: \nremote:       \u{2014}\u{2014} Amazon AWS Access Key ID \u{2014}\u{2014}\nremote:        locations:\nremote:          - commit: 0123\nremote:            path: home/film/.env:1\nremote: \nremote:        (?) To push, remove secret from commit(s) or follow this URL to allow the secret.\nremote:        https://github.com/ada/desk/security/secret-scanning/unblock-secret/2abc\n";
+        assert_eq!(
+            says(github, &format!("{found}{rejected}")),
+            "github.com didn't take the share, because it found a key or password in home/film/.env:1. Exclude the file, or allow it at https://github.com/ada/desk/security/secret-scanning/unblock-secret/2abc."
+        );
+    }
+
+    #[test]
+    fn a_share_that_nobody_can_open_is_pointed_out() {
+        assert_eq!(too_much(50_000, 4_000_000_000), None);
+        let text = |files, bytes| too_much(files, bytes).unwrap().text;
+        assert!(text(50_001, 1).contains("50001 files"));
+        assert!(text(1, 4_000_000_001).contains("larger than 4 GB"));
     }
 
     #[test]

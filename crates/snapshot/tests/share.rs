@@ -1038,6 +1038,184 @@ fn a_host_that_refuses_is_quoted() {
     assert!(error.contains("There is no repository at"), "{error}");
 }
 
+/// `git init --bare` on a server of one's own: it opens with `master`, and nobody has pushed that.
+#[test]
+fn a_repository_on_a_server_of_your_own_works_like_any_other() {
+    for opens_with in ["main", "master", "trunk"] {
+        let ada = Computer::new(SIMPLE);
+        git(
+            ada.folder.path(),
+            &[
+                "init",
+                "-q",
+                "--bare",
+                &format!("--initial-branch={opens_with}"),
+                "host/public.git",
+            ],
+        );
+        let remote = ada.path("host/public.git");
+        let first = ada.publish();
+        ada.profile(
+            "doma.toml",
+            format!("{SIMPLE}\n[software]\napps = [\"gimp\"]\n"),
+        );
+        let second = ada.publish();
+        assert!(second.new);
+        // Nobody can find out about any other name, and versions stay in one place there, too.
+        let branch = match opens_with {
+            "trunk" => "main",
+            other => other,
+        };
+        assert_eq!(second.branch, branch, "{opens_with}");
+        assert_eq!(
+            git(&remote, &["for-each-ref", "--format=%(refname)"]),
+            format!("refs/heads/{branch}")
+        );
+        assert_eq!(
+            git(&remote, &["rev-list", branch]),
+            format!("{}\n{}", second.commit, first.commit)
+        );
+        if branch == opens_with {
+            // Whoever has the address has the latest version.
+            assert_eq!(git(&remote, &["rev-parse", "HEAD"]), second.commit);
+        }
+    }
+}
+
+/// The same over SSH, where a server doesn't tell which branch it would open with, and with a server that refuses.
+/// Runs itself again with a stand-in for `ssh`, because the environment belongs to all tests of a program.
+#[test]
+fn a_share_goes_over_ssh() {
+    const AGAIN: &str = "DOMA_TEST_SHARE_OVER_SSH";
+    if std::env::var_os(AGAIN).is_none() {
+        let programs = tempfile::tempdir().unwrap();
+        let ssh = programs.path().join("ssh");
+        // The last argument is the command for the server. `refuse` stands beside the repository if there is one.
+        std::fs::write(
+            &ssh,
+            "#!/bin/sh\nunset GIT_PROTOCOL\nfor last; do :; done\ncase \"$last\" in *receive-pack*)\n  \
+             if [ -e \"$DOMA_REFUSE\" ]; then cat \"$DOMA_REFUSE\" >&2; exit 1; fi;;\nesac\nexec sh -c \"$last\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&ssh, PermissionsExt::from_mode(0o755)).unwrap();
+        let path = std::env::var("PATH").unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "a_share_goes_over_ssh", "--nocapture"])
+            .env(AGAIN, programs.path().join("refuse"))
+            .env("PATH", format!("{}:{path}", programs.path().display()))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{said}");
+        return;
+    }
+
+    let ada = Computer::new(SIMPLE);
+    let remote = ada.path("host/public.git");
+    git(
+        ada.folder.path(),
+        &["init", "-q", "--bare", "-b", "master", "host/public.git"],
+    );
+    let target = GitTarget {
+        remote: Some(format!("ssh://git@host.example{}", remote.display())),
+        ..ada.target()
+    };
+    let share = |apps: &str| {
+        ada.profile(
+            "doma.toml",
+            format!("{SIMPLE}\n[software]\napps = [{apps}]\n"),
+        );
+        ada.review(Form::Git).to_git(&target, &mut go_on)
+    };
+    let first = share("").unwrap();
+    let second = share("\"gimp\"").unwrap();
+    assert_eq!(
+        git(&remote, &["log", "--all", "--format=%H"]),
+        format!("{}\n{}", second.commit, first.commit)
+    );
+    assert_eq!(git(&remote, &["rev-parse", "HEAD"]), second.commit);
+    assert_eq!(second.branch, "master");
+    let link = second.link.unwrap();
+    assert!(link.ends_with(&format!("#{}", second.commit)), "{link}");
+}
+
+/// Another computer of the owner shares at the same moment: after this one asked for the last version, and before its own
+/// arrived.
+#[test]
+fn two_computers_that_share_at_once_both_arrive() {
+    let ada = studio();
+    let first = ada_publishes(&ada);
+    let hook = ada.write(
+        "host/public.git/hooks/pre-receive",
+        "#!/bin/sh\n[ -e raced ] && exit 0\ntouch raced\n\
+         unset GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES\n\
+         export GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x\n\
+         git update-ref refs/heads/main \"$(git commit-tree -p main -m 'the other one' 'main^{tree}')\"\n",
+    );
+    std::fs::set_permissions(hook, PermissionsExt::from_mode(0o755)).unwrap();
+    ada.home("Projects/film/cut.txt", "another cut");
+    let second = ada_publishes(&ada);
+    let remote = ada.path("host/public.git");
+    let messages = git(&remote, &["log", "--format=%s", "main"]);
+    assert_eq!(
+        messages,
+        "Animation studio\nthe other one\nAnimation studio"
+    );
+    assert_eq!(git(&remote, &["rev-parse", "main"]), second.commit);
+    assert_eq!(git(&remote, &["rev-parse", "main~2"]), first.commit);
+}
+
+/// A host can be silent for as long as it likes.
+#[test]
+fn a_push_can_be_canceled_while_the_host_is_silent() {
+    let ada = Computer::new(SIMPLE);
+    let target = ada.target();
+    let hook = ada.write(
+        "host/public.git/hooks/pre-receive",
+        "#!/bin/sh\ntouch started\nexec sleep 60\n",
+    );
+    std::fs::set_permissions(hook, PermissionsExt::from_mode(0o755)).unwrap();
+    let started = ada.path("host/public.git/started");
+    let begin = std::time::Instant::now();
+    let error = ada
+        .review(Form::Git)
+        .to_git(&target, &mut |_| !started.exists())
+        .unwrap_err();
+    assert!(matches!(error, Error::Cancelled), "{error}");
+    assert!(begin.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+fn a_repository_that_nobody_could_open_is_pointed_out() {
+    let ada = Computer::new(&format!(
+        "{SIMPLE}\n[files]\n\"~/film\" = {{ include = true }}\n"
+    ));
+    for folder in 0..50 {
+        ada.home(&format!("film/{folder}/0"), "");
+        for file in 1..1000 {
+            std::fs::File::create(ada.path(format!("ada/film/{folder}/{file}"))).unwrap();
+        }
+    }
+    // With doma.toml, it is one too many.
+    let ready = ada.review(Form::Git);
+    let said: Vec<&str> = ready
+        .warnings
+        .iter()
+        .filter(|w| w.kind == "too-much")
+        .map(|w| w.text.as_str())
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "These are 50001 files, and Doma opens no repository with more than 50000. Exclude a folder, or share a bundle: it can have any size."
+        ]
+    );
+    // Bundles have no such limit, and one file less is fine.
+    assert!(kinds(&ada.review(Form::Bundle), "too-much").is_empty());
+    std::fs::remove_file(ada.path("ada/film/0/0")).unwrap();
+    assert!(kinds(&ada.review(Form::Git), "too-much").is_empty());
+}
+
 #[test]
 fn without_a_host_the_version_stays_here() {
     let ada = Computer::new(SIMPLE);
