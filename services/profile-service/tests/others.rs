@@ -693,6 +693,29 @@ fn a_single_file_is_saved_without_its_neighbors() {
     }
 }
 
+/// As in `profiles/amber`, which says whose it is.
+#[test]
+fn a_profile_with_an_account_opens_for_somebody_without_one() {
+    let mine = "schema = 1\nname = \"Mine\"\nbuild = \"1.0\"\n";
+    let me = Computer::new("desktop", &[("doma.toml", mine)]);
+    assert_eq!(me.setup.account, None);
+    let theirs = me.at("Downloads/doma.toml");
+    write(
+        &theirs,
+        "schema = 1\nname = \"Theirs\"\nbuild = \"1.0\"\n[account]\nname = \"amber\"\nfull-name = \"Amber\"\n",
+    );
+    let opened = me.open(&theirs);
+    assert_eq!(opened.name, "Theirs");
+    assert!(
+        !opened
+            .differences
+            .iter()
+            .any(|d| d.key.starts_with("account")),
+        "{:?}",
+        opened.differences
+    );
+}
+
 #[test]
 fn another_build_is_written_down() {
     let mut me = mine();

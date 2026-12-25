@@ -279,6 +279,13 @@ pub fn with_own_things(mine: &Setup, theirs: &Setup) -> Result<Setup> {
             set(&mut result, &entry.key, get(&own, &entry.key).cloned());
         }
     }
+    // An account is there as a whole or not at all: without a name, it isn't one.
+    if let Some(result) = result.as_object_mut() {
+        match own.get("account") {
+            Some(account) => result.insert("account".into(), account.clone()),
+            None => result.remove("account"),
+        };
+    }
     let mut setup: Setup = serde_json::from_value(result)
         .map_err(|error| Failure::failed(format!("Doma can't compare the setups: {error}.")))?;
     let mut folders = mine.keep.folders.clone();
