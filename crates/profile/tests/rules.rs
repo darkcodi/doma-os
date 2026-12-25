@@ -1301,6 +1301,35 @@ mod differences_in_plain_words {
         }
     }
 
+    /// The schema says which settings are sensitive, and [`differences`] which direction of a change is.
+    #[test]
+    fn every_sensitive_setting_of_the_schema_is_one_here() {
+        for setting in settings().iter().filter(|setting| setting.sensitive) {
+            let risky = match setting.key {
+                "build" => toml(
+                    "schema = 1\nname = \"Animation studio\"\nbuild = \"https://example.org/doma\"",
+                ),
+                "network.open-ports" => with("[network]\nopen-ports = [22]"),
+                "network.dns" => with("[network]\ndns = [\"9.9.9.9\"]"),
+                "network.proxy" => with("[network]\nproxy = \"http://a.example:1\""),
+                "network.certificates" => with("[network]\ncertificates = [\"assets/a.pem\"]"),
+                "nix.caches" => {
+                    with("[[nix.caches]]\nurl = \"https://a.example\"\nkey = \"a-1:x\"")
+                }
+                "shortcut" => with("[[shortcut]]\nkeys = \"Super+B\"\nrun = \"x\""),
+                "startup" => with("[[startup]]\nrun = \"x\""),
+                "account.name" => with("[account]\nname = \"eve\""),
+                key => match key.strip_prefix("services.") {
+                    Some(service) => with(&format!("[services]\n{service} = true")),
+                    None => panic!("{key} is sensitive in the schema. What does it look like?"),
+                },
+            };
+            let difference = only(&setup(), &risky);
+            assert!(difference.key.starts_with(setting.key), "{difference:?}");
+            assert!(difference.sensitive, "{difference:?}");
+        }
+    }
+
     #[test]
     fn each_takes_effect_as_the_docs_say() {
         for (rest, activation) in [
