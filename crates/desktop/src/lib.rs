@@ -11,6 +11,7 @@
 //! never renamed or removed, and both sides ignore what they don't know.
 
 mod client;
+pub mod fake;
 mod lines;
 mod link;
 mod server;
