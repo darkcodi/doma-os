@@ -124,7 +124,15 @@ pub(crate) fn write_whole(path: &Path, text: &[u8]) -> Result<()> {
 
 /// Held for as long as it exists. The kernel lets go of it even if the program is killed.
 #[derive(Debug)]
-pub(crate) struct Lock(#[expect(dead_code)] File);
+pub(crate) struct Lock(File);
+
+impl Drop for Lock {
+    /// Closing the file isn't enough. While another thread starts a program, that has the file open too for a moment, and
+    /// with it the lock.
+    fn drop(&mut self) {
+        let _ = flock(&self.0, FlockOperation::Unlock);
+    }
+}
 
 impl Lock {
     fn file(path: &Path) -> Result<File> {
@@ -207,6 +215,17 @@ mod tests {
         assert!(held.is_some());
         assert!(Lock::try_take(&path).unwrap().is_none());
         drop(held);
+        assert!(Lock::try_take(&path).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_lock_ends_although_a_program_that_is_starting_has_its_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("lock");
+        let lock = Lock::try_take(&path).unwrap().unwrap();
+        let _starting = lock.0.try_clone().unwrap();
+        assert!(Lock::try_take(&path).unwrap().is_none());
+        drop(lock);
         assert!(Lock::try_take(&path).unwrap().is_some());
     }
 }
