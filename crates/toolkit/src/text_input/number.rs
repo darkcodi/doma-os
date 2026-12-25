@@ -2,8 +2,12 @@
 
 use crate::{
     control::{Input, InputCx},
-    event::{Key, Value, What},
+    event::{Key, KeyPress, Value, What},
 };
+
+/// The number there was before somebody typed.
+#[derive(Debug, Default)]
+struct Before(Option<f64>);
 
 /// A number and what it can be.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,37 +35,70 @@ impl Number {
         self.read(text).is_none_or(|number| number == self.value)
     }
 
+    /// Whether the text is a mistake. Nothing at all, a sign or a point can still become a number.
+    pub(super) fn refuses(&self, text: &str) -> bool {
+        !matches!(text.trim(), "" | "-" | "." | ",") && self.read(text).is_none()
+    }
+
+    /// Tells the app what is typed. While that is nothing it can have, the number from before is back.
     pub(super) fn tell(&self, text: &str, cx: &mut InputCx) {
-        if let Some(number) = self.read(text).filter(|number| *number != self.value) {
+        let before = *cx.state::<Before>().0.get_or_insert(self.value);
+        self.tell_number(self.read(text).unwrap_or(before), cx);
+    }
+
+    pub(super) fn tell_number(&self, number: f64, cx: &mut InputCx) {
+        if number != self.value {
             cx.tell(What::Change(Value::Number(number)));
         }
     }
 
-    /// Steps, and letters that no number has.
-    pub(super) fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
-        let Input::Key(press) = input else {
-            return false;
-        };
+    /// The number that is there now is meant.
+    pub(super) fn accept(&self, cx: &mut InputCx) {
+        cx.state::<Before>().0 = None;
+    }
+
+    /// The number after a key that goes further.
+    pub(super) fn step(&self, press: &KeyPress) -> Option<Number> {
         let steps = match press.key {
             Key::Up => 1.0,
             Key::Down => -1.0,
             Key::PageUp => 10.0,
             Key::PageDown => -10.0,
-            _ => {
-                return press.text.as_ref().is_some_and(|text| {
-                    !text
-                        .chars()
-                        .all(|letter| letter.is_ascii_digit() || ".,-".contains(letter))
-                });
-            }
+            _ => return None,
         };
         if !press.mods.is_none() {
-            return false;
+            return None;
         }
-        let next = (self.value + steps * self.step).clamp(self.least, self.most);
-        if next != self.value {
-            cx.tell(What::Change(Value::Number(next)));
-        }
-        true
+        // Three tenths are 0.3, not 0.30000000000000004.
+        let digits = |number: f64| {
+            let written = number.to_string();
+            written.split_once('.').map_or(0, |(_, after)| after.len())
+        };
+        let digits = digits(self.value).max(digits(self.step));
+        let next = self.value + steps * self.step;
+        let next: f64 = format!("{next:.digits$}").parse().unwrap_or(next);
+        Some(Number {
+            // And nothing less than nothing is 0, not -0.
+            value: next.clamp(self.least, self.most) + 0.0,
+            ..*self
+        })
+    }
+}
+
+/// Whether a key types what no number has.
+pub(super) fn is_no_digit(press: &KeyPress) -> bool {
+    press.text.as_ref().is_some_and(|text| {
+        !text
+            .chars()
+            .all(|letter| letter.is_ascii_digit() || ".,-".contains(letter))
+    })
+}
+
+/// Whether typing ends with this input.
+pub(super) fn ends_typing(input: &Input) -> bool {
+    match input {
+        Input::Blur => true,
+        Input::Unused(press) => press.key == Key::Return,
+        _ => false,
     }
 }

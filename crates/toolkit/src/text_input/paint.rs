@@ -19,6 +19,8 @@ pub(super) struct Ground<'a> {
     /// Stands there while there is no text.
     pub hint: &'a str,
     pub invalid: bool,
+    /// Another color than the usual one.
+    pub ink: Option<Paint>,
     /// Nothing shows outside of this, in pixels of the window.
     pub port: Rect,
     pub rules: Rules,
@@ -31,6 +33,7 @@ pub(super) fn text(edit: &Edit, sheet: &Sheet, caret: Rect, ground: Ground, cx: 
         text,
         hint,
         invalid,
+        ink,
         port,
         rules,
         hand,
@@ -49,10 +52,10 @@ pub(super) fn text(edit: &Edit, sheet: &Sheet, caret: Rect, ground: Ground, cx: 
         });
         cx.text_in(&words, from, ink);
     }
-    let ink = if mood.disabled {
-        cx.color(Paint::InkOff)
-    } else {
-        cx.ink()
+    let ink = match ink {
+        _ if mood.disabled => cx.color(Paint::InkOff),
+        Some(ink) => cx.color(ink),
+        None => cx.ink(),
     };
     let selected = {
         let range = edit.selected();
@@ -60,7 +63,7 @@ pub(super) fn text(edit: &Edit, sheet: &Sheet, caret: Rect, ground: Ground, cx: 
         let end = edit.to_shown(Spot::at(range.end), rules).index;
         if mood.focused { start..end } else { 0..0 }
     };
-    let unfinished = edit.unfinished();
+    let unfinished = edit.unfinished(rules);
     let first = sheet.line_at(port.y - from.y);
     for at in first..sheet.lines.len() {
         let line = &sheet.lines[at];

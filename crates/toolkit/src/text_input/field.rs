@@ -7,7 +7,7 @@ use accesskit::Role as Kit;
 use super::{
     edit::{self, Edit, Rules},
     keys,
-    number::Number,
+    number::{self, Number},
     paint::{self, Ground},
     sheet::Hand,
 };
@@ -97,7 +97,8 @@ pub fn keys_field(id: impl Into<String>, keys: impl Into<Words>) -> View {
 }
 
 /// A field for a number from `range`. `Up` and `Down` go one `.step(…)` further, `Page Up` and `Page Down` ten. The app hears
-/// `What::Change(Value::Number(…))` as soon as what is typed is such a number; the last one comes back otherwise.
+/// `What::Change(Value::Number(…))` as soon as what is typed is such a number. Anything else is marked and changes
+/// nothing: the app has the number from before again, and so does the field when the keyboard leaves it.
 #[track_caller]
 pub fn number_field(id: impl Into<String>, value: f64, range: RangeInclusive<f64>) -> View {
     let number = Number {
@@ -265,9 +266,12 @@ impl Control for Field {
         let mut edit = std::mem::take(cx.state::<Edit>());
         match self.number {
             // What is half typed stays, as long as it can become a number.
-            Some(number) if cx.mood().focused && number.leaves(&edit.text) && edit.was_used() => {}
-            _ => edit.follow(&self.text, true),
+            Some(number) if cx.mood().focused && number.leaves(&edit.text) && edit.was_used() => {
+                edit.stay(&self.text);
+            }
+            _ => edit.follow(&self.text, true, rules),
         }
+        let refused = self.number.is_some_and(|number| number.refuses(&edit.text));
         let wide = cx.px(1.0);
         let caret = edit.caret(rules, hand, &mut cx.measure());
         let sheet = edit.sheet(rules, hand, &mut cx.measure());
@@ -291,7 +295,8 @@ impl Control for Field {
         let ground = Ground {
             text: &edit.shown(rules),
             hint: &self.hint,
-            invalid: self.invalid,
+            invalid: self.invalid || refused,
+            ink: refused.then_some(Paint::Warn),
             // The last letter may lean out of its place.
             port: Rect::from_edges(port.x - wide, port.y, port.right() + wide, port.bottom()),
             rules,
@@ -321,18 +326,25 @@ impl Control for Field {
                 edit::tell_text,
             ),
             Some(number) => {
-                number.input(input, cx)
-                    || edit::input(
-                        &self.text,
-                        self.rules(),
-                        hand,
-                        select,
-                        input,
-                        cx,
-                        |text, cx| {
-                            number.tell(text, cx);
-                        },
-                    )
+                if number::ends_typing(input) {
+                    number.accept(cx);
+                }
+                if let Input::Key(press) = input
+                    && !self.fixed
+                {
+                    if let Some(next) = number.step(press) {
+                        // Whatever was typed, the field shows the number the app has now.
+                        edit::set(&self.text, &next.written(), self.rules(), cx, |_, _| {});
+                        number.tell_number(next.value, cx);
+                        number.accept(cx);
+                        return true;
+                    }
+                    if number::is_no_digit(press) {
+                        return true;
+                    }
+                }
+                let tell = |text: &str, cx: &mut InputCx| number.tell(text, cx);
+                edit::input(&self.text, self.rules(), hand, select, input, cx, tell)
             }
         }
     }
@@ -379,6 +391,7 @@ impl Control for Field {
         edit::set(&self.text, value, self.rules(), cx, |text, cx| {
             number.tell(text, cx)
         });
+        number.accept(cx);
         Ok(())
     }
 

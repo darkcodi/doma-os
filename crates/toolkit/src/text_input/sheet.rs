@@ -10,7 +10,7 @@ use crate::{
     control::MeasureCx,
     geometry::Rect,
     look::{Part, Type},
-    text::{Overflow, Span, TextLayout, TextSpec},
+    text::{Overflow, Span, TAB, TextLayout, TextSpec},
     view::Words,
 };
 
@@ -71,7 +71,7 @@ impl Sheet {
         for piece in text.split('\n') {
             let range = start..start + piece.trim_end_matches('\r').len();
             start += piece.len() + 1;
-            let letters = piece.chars().count();
+            let letters = columns(piece);
             let mut line = Line {
                 range: range.clone(),
                 top: sheet.height,
@@ -127,6 +127,14 @@ impl Sheet {
             .partition_point(|line| line.top <= y)
             .saturating_sub(1)
     }
+}
+
+/// How many letters of one width a line takes. A tab goes to the next stop.
+fn columns(line: &str) -> usize {
+    line.chars().fold(0, |column, letter| match letter {
+        '\t' => (column / TAB + 1) * TAB,
+        _ => column + 1,
+    })
 }
 
 /// The boxes of a unified diff.
@@ -335,13 +343,20 @@ impl Page<'_, '_> {
 
     /// The place nearest to a point, in pixels from the corner of the text.
     pub fn near(&mut self, x: i32, y: i32) -> Spot {
+        let (line, layout, inside) = self.at_height(y);
+        let left = self.sheet.lines[line].inset.0;
+        let cursor = Cursor::from_point(layout.parley(), (x - left) as f32, inside);
+        self.spot(line, cursor)
+    }
+
+    /// The line at a height or the nearest one, its letters, and how far down in them the height is.
+    fn at_height(&mut self, y: i32) -> (usize, TextLayout, f32) {
         let line = self.sheet.line_at(y.max(0));
         let layout = self.layout(line);
         let place = &self.sheet.lines[line];
-        let (left, top) = place.inset;
-        let inside = (y - place.top - top).clamp(0, (layout.size().height - 1).max(0));
-        let cursor = Cursor::from_point(layout.parley(), (x - left) as f32, inside as f32);
-        self.spot(line, cursor)
+        let most = (layout.size().height - 1).max(0);
+        let inside = (y - place.top - place.inset.1).clamp(0, most);
+        (line, layout, inside as f32)
     }
 
     /// The place this many pixels further down or up, at the same distance from the left.
@@ -358,17 +373,14 @@ impl Page<'_, '_> {
         }
     }
 
-    /// The word at a point.
-    pub fn word(&mut self, spot: Spot) -> Range<usize> {
-        let (line, layout, _) = self.find(spot);
-        let range = self.sheet.lines[line].range.clone();
-        let place = self.sheet.lines[line].clone();
-        let caret = self.caret(Spot::at(spot.index));
-        let selection = Selection::word_from_point(
-            layout.parley(),
-            (caret.x - place.inset.0) as f32 + 1.0,
-            (caret.y - place.top - place.inset.1 + caret.height / 2) as f32,
-        );
+    /// The word at a point, in pixels from the corner of the text.
+    pub fn word(&mut self, x: i32, y: i32) -> Range<usize> {
+        let (line, layout, inside) = self.at_height(y);
+        let place = &self.sheet.lines[line];
+        let range = place.range.clone();
+        // The middle of the pixel: its edge can belong to the letter before.
+        let across = (x - place.inset.0) as f32 + 0.5;
+        let selection = Selection::word_from_point(layout.parley(), across, inside);
         let word = selection.text_range();
         range.start + word.start..(range.start + word.end).min(range.end)
     }

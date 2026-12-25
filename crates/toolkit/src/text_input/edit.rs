@@ -3,7 +3,7 @@
 //! The text belongs to the app. A field keeps a copy to work on, tells the app about every change, and takes over what
 //! the app then shows, so an app can refuse or correct what is typed.
 
-use std::{borrow::Cow, ops::Range, rc::Rc};
+use std::{borrow::Cow, ops::Range, rc::Rc, time::Duration};
 
 use super::{
     history::{History, Kind, Step},
@@ -43,7 +43,7 @@ pub(super) struct Edit {
     pub preedit: Option<(String, Option<(usize, usize)>)>,
     /// Counts changes of what shows, so that lines are only made anew when needed.
     version: u64,
-    sheet: Option<(u64, Hand, u32, Rc<Sheet>)>,
+    sheet: Option<(Written, Rc<Sheet>)>,
     /// Where the text begins, in pixels from the control's corner, and the part of the control it shows in.
     pub origin: Point,
     pub port: Rect,
@@ -58,13 +58,22 @@ pub(super) struct Edit {
     visited: bool,
 }
 
+/// What lines were made for: the version of the text, where something unfinished is in it, how it is written, and the
+/// bits of the scale.
+type Written = (u64, Option<usize>, Hand, u32);
+
 /// A press that selects as long as it is held.
 #[derive(Debug, Clone)]
 struct Drag {
     /// The first word or line. Empty for single letters.
     from: Range<usize>,
     grain: u32,
+    /// Where the pointer is, from the control's corner.
+    at: Point,
 }
+
+/// How often the text moves on while the button is held outside of it.
+const ONWARD: Duration = Duration::from_millis(50);
 
 /// The menu of every field.
 const UNDO: &str = "text.undo";
@@ -78,7 +87,7 @@ const DOT: &str = "•";
 
 impl Edit {
     /// Takes over what the app shows. `settled` means that the app has seen every change that was made here.
-    pub fn follow(&mut self, shown: &Words, settled: bool) {
+    pub fn follow(&mut self, shown: &Words, settled: bool, rules: Rules) {
         if **shown == *self.text {
             self.seen = Some(shown.clone());
             return;
@@ -87,8 +96,10 @@ impl Edit {
             // The app doesn't know yet what was typed since.
             return;
         }
-        // A text the app wrote is read from its end, unless the cursor was somewhere on purpose.
-        let at_end = self.seen.is_none() || self.head.index == self.text.len();
+        // Who writes goes on at the end of what the app wrote, unless the cursor was somewhere on purpose. Who reads
+        // begins at the beginning, and stays where they are when more is added.
+        let reads = rules.fixed && rules.lines;
+        let at_end = !reads && (self.seen.is_none() || self.head.index == self.text.len());
         self.seen = Some(shown.clone());
         self.text = shown.to_string();
         self.history.forget();
@@ -99,6 +110,11 @@ impl Edit {
             let (anchor, head) = (self.fit(self.anchor), self.fit(self.head.index));
             self.select(anchor, head);
         }
+    }
+
+    /// Leaves what is written as it is, although the app shows this.
+    pub fn stay(&mut self, shown: &Words) {
+        self.seen = Some(shown.clone());
     }
 
     /// The nearest place before this one that is between two letters.
@@ -177,28 +193,30 @@ impl Edit {
     /// The cursor in what shows: in the middle of the preedit, if there is one.
     pub fn caret_spot(&self, rules: Rules) -> Spot {
         let mut spot = self.to_shown(self.head, rules);
-        if let Some((preedit, cursor)) = &self.preedit {
+        // A password shows nothing of it.
+        if let Some((preedit, cursor)) = self.preedit.as_ref().filter(|_| !rules.secret) {
             spot.index += cursor.map_or(preedit.len(), |(_, end)| end.min(preedit.len()));
         }
         spot
     }
 
     /// The part of what shows that isn't final yet.
-    pub fn unfinished(&self) -> Option<Range<usize>> {
-        let (preedit, _) = self.preedit.as_ref()?;
+    pub fn unfinished(&self, rules: Rules) -> Option<Range<usize>> {
+        let (preedit, _) = self.preedit.as_ref().filter(|_| !rules.secret)?;
         Some(self.head.index..self.head.index + preedit.len())
     }
 
     /// The lines of what shows, from the last time if nothing changed.
     pub fn sheet(&mut self, rules: Rules, hand: Hand, cx: &mut MeasureCx) -> Rc<Sheet> {
-        let scale = cx.scale().to_bits();
-        if let Some((version, own, at, sheet)) = &self.sheet
-            && (*version, *own, *at) == (self.version, hand, scale)
+        let unfinished = self.preedit.is_some().then_some(self.head.index);
+        let written = (self.version, unfinished, hand, cx.scale().to_bits());
+        if let Some((own, sheet)) = &self.sheet
+            && *own == written
         {
             return sheet.clone();
         }
         let sheet = Rc::new(Sheet::make(&self.shown(rules), hand, cx));
-        self.sheet = Some((self.version, hand, scale, sheet.clone()));
+        self.sheet = Some((written, sheet.clone()));
         sheet
     }
 
@@ -264,7 +282,7 @@ impl Edit {
             // A line that was copied with its end is still one line.
             text.trim_end_matches(['\n', '\r'])
                 .replace("\r\n", " ")
-                .replace(['\n', '\r'], " ")
+                .replace(['\n', '\r', '\t'], " ")
         };
         let text: String = text
             .chars()
@@ -298,16 +316,25 @@ impl Edit {
         true
     }
 
-    fn preedit(&mut self, text: &str, cursor: Option<(usize, usize)>, rules: Rules) -> bool {
+    fn preedit(&mut self, text: &str, cursor: Option<(usize, usize)>, rules: Rules) {
         let selected = self.selected();
-        let mut changed = false;
         if !text.is_empty() && !selected.is_empty() {
             self.replace(selected, "", Kind::Other, rules);
-            changed = true;
         }
         self.preedit = (!text.is_empty()).then(|| (text.to_string(), cursor));
         self.version += 1;
-        changed
+        // The pointer would take the word along.
+        self.drag = None;
+    }
+
+    /// Makes what an input method has so far a part of the text, where it is. True if there was something.
+    fn finish(&mut self, rules: Rules) -> bool {
+        let Some((unfinished, _)) = self.preedit.take() else {
+            return false;
+        };
+        self.version += 1;
+        self.insert(&unfinished, Kind::Typing, rules);
+        true
     }
 }
 
@@ -399,7 +426,7 @@ pub(super) fn input(
     tell: impl FnOnce(&str, &mut InputCx),
 ) -> bool {
     let mut edit = std::mem::take(cx.state::<Edit>());
-    edit.follow(shown, false);
+    edit.follow(shown, false, rules);
     let before = edit.text.clone();
     let taken = handle(&mut edit, rules, hand, first, input, cx);
     if edit.text != before {
@@ -466,10 +493,17 @@ fn handle(
             true
         }
         Input::Press { button, at, count } => {
-            let spot = near(edit, rules, hand, *at, cx);
+            if *button == MouseButton::Middle {
+                return false;
+            }
+            if edit.finish(rules) {
+                // The input method begins anew at the next place. It is told about that below.
+                cx.text_area(None);
+            }
             match button {
-                MouseButton::Left => press(edit, rules, hand, spot, *count, cx),
-                MouseButton::Right => {
+                MouseButton::Left => press(edit, rules, hand, *at, *count, cx),
+                _ => {
+                    let spot = near(edit, rules, hand, *at, cx);
                     let selected = edit.selected();
                     if !(selected.start..=selected.end).contains(&spot.index) {
                         edit.select(spot.index, spot.index);
@@ -477,23 +511,30 @@ fn handle(
                     let items = menu(edit, rules);
                     cx.open_menu(items, MenuPlace::At(*at));
                 }
-                MouseButton::Middle => return false,
             }
             true
         }
         Input::Move { at } => {
-            let Some(drag) = edit.drag.clone() else {
+            let Some(drag) = &mut edit.drag else {
                 return false;
             };
-            let spot = near(edit, rules, hand, *at, cx);
-            let to = grain(edit, rules, hand, spot, drag.grain, cx);
-            if to.start < drag.from.start {
-                edit.select(drag.from.end, to.start);
-            } else {
-                edit.select(drag.from.start, to.end);
+            drag.at = *at;
+            select_to(edit, rules, hand, *at, cx);
+            if !edit.port.contains(*at) {
+                cx.wake_after(ONWARD);
             }
-            if drag.grain == 1 {
-                edit.head = spot;
+            true
+        }
+        Input::Wake => {
+            let Some(drag) = &edit.drag else { return false };
+            let (at, before) = (drag.at, edit.head);
+            if !edit.port.contains(at) {
+                // At least one letter or line further each time.
+                let line = edit.caret(rules, hand, &mut cx.measure()).height;
+                select_to(edit, rules, hand, beyond(edit.port, at, line), cx);
+                if edit.head != before {
+                    cx.wake_after(ONWARD);
+                }
             }
             true
         }
@@ -566,15 +607,49 @@ fn near(edit: &mut Edit, rules: Rules, hand: Hand, at: Point, cx: &mut InputCx) 
     edit.ask(rules, hand, &mut cx.measure(), |page, _| page.near(x, y))
 }
 
-/// The letters, word or line around a place, for a click, a double-click and a triple one.
+/// A place outside of what shows, at least this far. To each side that it isn't outside of, it stays where it is.
+fn beyond(port: Rect, at: Point, far: i32) -> Point {
+    let outside = |at: i32, from: i32, to: i32| {
+        if at < from {
+            at.min(from - far)
+        } else if at >= to {
+            at.max(to + far)
+        } else {
+            at
+        }
+    };
+    Point::new(
+        outside(at.x, port.x, port.right()),
+        outside(at.y, port.y, port.bottom()),
+    )
+}
+
+/// Selects from where the button was pressed to the place where the pointer is.
+fn select_to(edit: &mut Edit, rules: Rules, hand: Hand, at: Point, cx: &mut InputCx) {
+    let Some(Drag { from, grain, .. }) = edit.drag.clone() else {
+        return;
+    };
+    let to = self::grain(edit, rules, hand, at, grain, cx);
+    if to.start < from.start {
+        edit.select(from.end, to.start);
+    } else {
+        edit.select(from.start, to.end);
+    }
+    if grain == 1 {
+        edit.head = near(edit, rules, hand, at, cx);
+    }
+}
+
+/// The letters, word or line at a point, for a click, a double-click and a triple one.
 fn grain(
     edit: &mut Edit,
     rules: Rules,
     hand: Hand,
-    spot: Spot,
+    at: Point,
     count: u32,
     cx: &mut InputCx,
 ) -> Range<usize> {
+    let spot = near(edit, rules, hand, at, cx);
     match count {
         1 => spot.index..spot.index,
         2 if !rules.secret => {
@@ -586,7 +661,7 @@ fn grain(
                 hand,
                 cx: &mut cx.measure(),
             }
-            .word(spot)
+            .word(at.x - edit.origin.x, at.y - edit.origin.y)
         }
         _ if rules.lines => {
             let sheet = edit.sheet(rules, hand, &mut cx.measure());
@@ -601,24 +676,26 @@ fn grain(
     }
 }
 
-fn press(edit: &mut Edit, rules: Rules, hand: Hand, spot: Spot, count: u32, cx: &mut InputCx) {
+fn press(edit: &mut Edit, rules: Rules, hand: Hand, at: Point, count: u32, cx: &mut InputCx) {
     edit.history.pause();
+    let spot = near(edit, rules, hand, at, cx);
     if count == 1 && cx.mods().shift {
         let anchor = edit.anchor;
         edit.select(anchor, spot.index);
         edit.drag = Some(Drag {
             from: anchor..anchor,
             grain: 1,
+            at,
         });
         return;
     }
     let grain = count.clamp(1, 3);
-    let from = self::grain(edit, rules, hand, spot, grain, cx);
+    let from = self::grain(edit, rules, hand, at, grain, cx);
     edit.select(from.start, from.end);
     if grain == 1 {
         edit.head = spot;
     }
-    edit.drag = Some(Drag { from, grain });
+    edit.drag = Some(Drag { from, grain, at });
 }
 
 fn act(
@@ -762,7 +839,7 @@ pub(super) fn set(
     tell: impl FnOnce(&str, &mut InputCx),
 ) {
     let edit = cx.state::<Edit>();
-    edit.follow(shown, false);
+    edit.follow(shown, false, rules);
     let whole = 0..edit.text.len();
     if edit.text != text {
         edit.replace(whole, text, Kind::Other, rules);

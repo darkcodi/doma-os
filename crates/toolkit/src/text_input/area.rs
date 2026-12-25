@@ -11,6 +11,7 @@ use super::{
 use crate::{
     control::{Control, Cursor, Input, InputCx, MeasureCx, Refusal, Room, Space},
     draw::DrawCx,
+    event::Key,
     geometry::{Point, Size},
     look::{Look, Part, Type},
     style::{Align, Lay, Len},
@@ -230,7 +231,7 @@ impl Control for LongText {
         let rules = self.rules();
         let hand = self.hand(cx.text_style(), port.width - side * 2);
         let mut edit = std::mem::take(cx.state::<Edit>());
-        edit.follow(&self.text, true);
+        edit.follow(&self.text, true, rules);
         let caret = edit.caret(rules, hand, &mut cx.measure());
         let sheet = edit.sheet(rules, hand, &mut cx.measure());
         let corner = cx.rect().origin();
@@ -244,6 +245,7 @@ impl Control for LongText {
             text: &edit.shown(rules),
             hint: &self.hint,
             invalid: self.invalid,
+            ink: None,
             port,
             rules,
             hand,
@@ -258,6 +260,23 @@ impl Control for LongText {
             && cx.in_content(*at).is_none()
         {
             return false;
+        }
+        // Who only reads sees no cursor that keys could move. They scroll, and select together with `Shift`.
+        if self.fixed
+            && let Input::Key(press) = input
+            && press.mods.is_none()
+        {
+            match press.key {
+                Key::Left | Key::Right if !self.wrap => {
+                    let step = cx.px(cx.look().size.scroll.step);
+                    let left = press.key == Key::Left;
+                    cx.scroll_by(if left { -step } else { step }, 0);
+                    return true;
+                }
+                Key::Left | Key::Right | Key::Up | Key::Down => return false,
+                Key::PageUp | Key::PageDown | Key::Home | Key::End => return false,
+                _ => {}
+            }
         }
         let hand = self.hand(cx.text_style, cx.state::<Edit>().width);
         edit::input(

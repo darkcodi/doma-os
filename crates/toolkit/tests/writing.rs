@@ -392,10 +392,14 @@ fn a_number_is_typed_or_stepped_and_stays_in_its_range() {
     assert_eq!(numbers(), [8.0, 18.0, 17.0]);
     app.press("Ctrl+A");
     app.type_text("4x00");
-    assert_eq!(numbers(), [4.0, 40.0], "400 is too much, and x is no digit");
+    assert_eq!(
+        numbers(),
+        [4.0, 40.0, 17.0],
+        "400 is too much, and x is no digit"
+    );
     is_drawn_well(&mut app, "fields");
     app.press("Tab");
-    assert_eq!(text_of(&app, "writing.days"), "40");
+    assert_eq!(text_of(&app, "writing.days"), "17");
     assert!(
         app.invoke("fields", "writing.days", "set-value", Some("0"))
             .is_err()
@@ -526,4 +530,332 @@ fn pictures() {
             write_png(&picture, folder.join(format!("{window}@{scale}.png"))).unwrap();
         }
     }
+}
+
+/// A window with whatever a test needs in it.
+struct Paper {
+    text: String,
+    number: f64,
+    /// The form is there until somebody saves it or gives up.
+    form: bool,
+    show: fn(&Paper) -> View,
+}
+
+impl App for Paper {
+    type Msg = ();
+    fn windows(&self) -> Vec<WindowSpec> {
+        vec![WindowSpec::new("paper", "Paper", 300.0, 200.0)]
+    }
+    fn view(&self, _: &str, _: &ViewCx) -> View {
+        (self.show)(self)
+    }
+    fn event(&mut self, event: Event, _: &mut Cx<()>) {
+        match event.what {
+            What::Change(Value::Text(text)) => self.text = text,
+            What::Change(Value::Number(number)) => self.number = number,
+            What::Cancel => self.form = false,
+            What::Activate if event.id == "paper.save" => self.form = false,
+            _ => {}
+        }
+    }
+}
+
+fn paper(text: &str, show: fn(&Paper) -> View) -> Harness<Paper> {
+    let text = text.to_string();
+    let info = AppInfo {
+        id: "paper",
+        name: "Paper",
+    };
+    Harness::new(info, move |_, _| Paper {
+        text: text.clone(),
+        number: 30.0,
+        form: true,
+        show,
+    })
+}
+
+fn lines(paper: &Paper) -> View {
+    text_area("paper.text", paper.text.as_str())
+}
+
+fn line(paper: &Paper) -> View {
+    column([
+        text_field("paper.text", paper.text.as_str()),
+        button("paper.other", "Other"),
+    ])
+}
+
+fn log(paper: &Paper) -> View {
+    column([
+        long_text("paper.text", paper.text.as_str()),
+        button("paper.other", "Other"),
+    ])
+}
+
+fn number(paper: &Paper) -> View {
+    number_field("paper.number", paper.number, 1.0..=365.0)
+}
+
+fn copy(app: &mut Harness<Paper>) -> String {
+    app.press("Ctrl+C");
+    std::mem::take(app.clipboard())
+}
+
+/// What stands in a field, whatever the app has.
+fn written(app: &mut Harness<Paper>) -> String {
+    app.press("Ctrl+A");
+    copy(app)
+}
+
+fn value(app: &Harness<Paper>, id: &str) -> String {
+    app.node(id).value.unwrap_or_default()
+}
+
+#[test]
+fn a_field_that_is_gone_gives_the_keys_back() {
+    let form = |paper: &Paper| {
+        if !paper.form {
+            return label("paper.done", "Done");
+        }
+        column([
+            keys_field("paper.keys", paper.text.as_str()),
+            button("paper.save", "Save").on_return(),
+        ])
+    };
+    for end in ["Esc", "Return"] {
+        let mut app = paper("Super+B", form);
+        app.click("paper.keys");
+        assert!(app.wants_all_keys() && app.input_method().is_some());
+        app.press(end);
+        assert!(app.has("paper.done"));
+        assert!(
+            !app.wants_all_keys(),
+            "after {end}, the desktop has no keys"
+        );
+        assert_eq!(app.input_method(), None, "after {end}");
+    }
+}
+
+#[test]
+fn a_click_finishes_a_word_of_an_input_method_where_it_is() {
+    let word = Input::Preedit {
+        text: "にほん".into(),
+        cursor: Some((9, 9)),
+    };
+    for (show, text) in [
+        (lines as fn(&Paper) -> View, "one\ntwo\nthree"),
+        (line, "Hello world"),
+    ] {
+        let mut app = paper(text, show);
+        app.click("paper.text");
+        app.press("Ctrl+End");
+        app.write(&word);
+        let bounds = app.node("paper.text").bounds;
+        app.move_to(bounds.x + 3.0, bounds.y + 10.0);
+        app.press_button(MouseButton::Left);
+        assert_eq!(value(&app, "paper.text"), format!("{text}にほん"));
+        // The next word begins while the button is still held.
+        app.write(&word);
+        app.move_to(bounds.x + 50.0, bounds.y + 10.0);
+        app.release_button(MouseButton::Left);
+        app.write(&Input::Commit {
+            text: "日本".into(),
+            delete_before: 0,
+            delete_after: 0,
+        });
+        assert_eq!(value(&app, "paper.text"), format!("日本{text}にほん"));
+    }
+}
+
+#[test]
+fn a_double_click_selects_the_word_under_the_pointer() {
+    let mut app = paper("alpha beta", line);
+    let cursor = |app: &Harness<Paper>| app.input_method().unwrap().cursor;
+    app.click("paper.text");
+    app.press("Home");
+    let from = cursor(&app);
+    for _ in 0.."alpha".len() {
+        app.press("Right");
+    }
+    let to = cursor(&app).x;
+    assert!(to > from.x + 20);
+    for x in from.x..to {
+        app.click("paper.other");
+        app.move_to(f64::from(x), f64::from(from.y + from.height / 2));
+        for _ in 0..2 {
+            app.press_button(MouseButton::Left);
+            app.release_button(MouseButton::Left);
+        }
+        assert_eq!(copy(&mut app), "alpha", "at pixel {}", x - from.x);
+    }
+}
+
+/// The first three letters that a long text shows.
+fn first_letters(app: &mut Harness<Paper>) -> String {
+    // Or two of these clicks would be a double-click.
+    app.click("paper.other");
+    let bounds = app.node("paper.text").bounds;
+    app.move_to(bounds.x + 3.0, bounds.y + 14.0);
+    app.press_button(MouseButton::Left);
+    app.release_button(MouseButton::Left);
+    for _ in 0..3 {
+        app.press("Shift+Right");
+    }
+    copy(app)
+}
+
+#[test]
+fn keys_scroll_a_text_that_is_only_read() {
+    let text: Vec<String> = (0..500)
+        .map(|at| format!("{at:03}{}", ".".repeat(90)))
+        .collect();
+    let text = text.join("\n");
+    let line = |app: &mut Harness<Paper>| {
+        let letters = first_letters(app);
+        letters.parse::<u32>().expect(&letters)
+    };
+    let mut app = paper(&text, log);
+    app.press("Tab");
+    assert!(app.node("paper.text").focused);
+    app.press("Down");
+    let down = line(&mut app);
+    assert!((1..6).contains(&down), "{down}");
+    // Nor does a click change what the keys do.
+    app.press("Page Down");
+    let page = line(&mut app);
+    assert!((down + 4..down + 30).contains(&page), "{page}");
+    app.press("Up");
+    assert!(line(&mut app) < page);
+    app.press("End");
+    assert!(line(&mut app) > 480);
+    app.press("Home");
+    assert_eq!(line(&mut app), 0);
+    app.press("Right");
+    assert!(!first_letters(&mut app).starts_with("000"));
+    app.press("Left");
+    assert_eq!(line(&mut app), 0);
+    // With `Shift` they select, from the beginning if nobody clicked.
+    let mut app = paper(&text, log);
+    app.press("Tab");
+    app.press("Shift+Down");
+    assert_eq!(
+        copy(&mut app),
+        format!("{}\n", text.lines().next().unwrap())
+    );
+}
+
+#[test]
+fn a_number_that_isnt_allowed_is_marked_and_changes_nothing() {
+    let mut app = paper("", number);
+    let warns = |app: &mut Harness<Paper>| {
+        let warn = Look::built_in().color(Paint::Warn);
+        let picture = app.picture_of("paper");
+        picture
+            .pixels
+            .iter()
+            .any(|pixel| pixel[..3] == [warn.r, warn.g, warn.b])
+    };
+    let has = |app: &Harness<Paper>| value(app, "paper.number");
+    app.click("paper.number");
+    app.press("Ctrl+A");
+    app.type_text("40");
+    assert_eq!(has(&app), "40");
+    assert!(!warns(&mut app));
+    app.type_text("0");
+    assert_eq!(has(&app), "30", "the number from before is back");
+    assert_eq!(written(&mut app), "400");
+    app.press("End");
+    assert!(warns(&mut app));
+    app.press("Down");
+    assert_eq!((has(&app), written(&mut app)), ("29".into(), "29".into()));
+    app.press("Backspace");
+    app.press("Up");
+    assert_eq!((has(&app), written(&mut app)), ("30".into(), "30".into()));
+    app.type_text("500");
+    app.press("Up");
+    assert_eq!(written(&mut app), "31");
+    app.press("Ctrl+Z");
+    app.press("Ctrl+Z");
+    assert_eq!(has(&app), "30", "a step can be taken back");
+}
+
+#[test]
+fn steps_of_a_tenth_stay_tenths() {
+    let mut app = paper("", |paper| {
+        number_field("paper.number", paper.number, -1.0..=40.0).step(0.1)
+    });
+    app.click("paper.number");
+    for wanted in ["30.1", "30.2", "30.3", "30.4", "30.5", "30.6", "30.7"] {
+        app.press("Up");
+        assert_eq!(value(&app, "paper.number"), wanted);
+    }
+}
+
+#[test]
+fn tabs_are_room_up_to_the_next_stop() {
+    let picture = |text: &str| paper(text, log).picture_of("paper").pixels;
+    assert!(picture("\tx") == picture("        x"), "a tab isn't drawn");
+    assert!(picture("make:\tx") == picture("make:   x"));
+    let mut app = paper("i\tx\nin\tx", lines);
+    app.click("paper.text");
+    let mut places = Vec::new();
+    app.press("Ctrl+Home");
+    for keys in ["Right", "Down"] {
+        app.press(keys);
+        app.press("End");
+        app.press("Left");
+        places.push(app.input_method().unwrap().cursor.x);
+        app.press("Home");
+    }
+    assert_eq!(places[0], places[1], "{places:?}");
+    let mut app = paper("", line);
+    app.click("paper.text");
+    *app.clipboard() = "one\ttwo\n".into();
+    app.press("Ctrl+V");
+    assert_eq!(value(&app, "paper.text"), "one two");
+}
+
+#[test]
+fn what_was_pasted_can_be_taken_back() {
+    let mut app = writing_in("writing.search");
+    app.type_text("Some words");
+    app.press("Shift+Ctrl+Left");
+    app.press("Ctrl+C");
+    app.press("End");
+    app.press("Ctrl+V");
+    assert_eq!(text_of(&app, "writing.search"), "Some wordswords");
+    app.press("Ctrl+Z");
+    assert_eq!(text_of(&app, "writing.search"), "Some words");
+}
+
+#[test]
+fn a_button_held_outside_goes_on_selecting() {
+    let text: Vec<String> = (0..300).map(|at| at.to_string()).collect();
+    let mut app = paper(&text.join("\n"), log);
+    let seconds = std::time::Duration::from_secs;
+    app.point_at("paper.text", 0.5, 0.1);
+    app.press_button(MouseButton::Left);
+    let bounds = app.node("paper.text").bounds;
+    let below = bounds.y + bounds.height + 1.0;
+    app.move_to(bounds.x + 50.0, below);
+    app.pass(seconds(3));
+    let some = copy(&mut app).lines().count();
+    assert!(some > 40, "only {some} lines");
+    app.pass(seconds(30));
+    assert!(copy(&mut app).ends_with("\n299"));
+    // At the end nothing is left to do.
+    let frames = app.counts().frames;
+    app.pass(seconds(10));
+    assert_eq!(app.counts().frames, frames);
+    app.release_button(MouseButton::Left);
+
+    let long = "many words ".repeat(30);
+    let mut app = paper(&long, line);
+    app.point_at("paper.text", 0.0, 0.5);
+    app.press_button(MouseButton::Left);
+    let bounds = app.node("paper.text").bounds;
+    app.move_to(bounds.x + bounds.width + 1.0, bounds.y + 5.0);
+    app.pass(seconds(30));
+    app.release_button(MouseButton::Left);
+    assert_eq!(copy(&mut app), long);
 }
