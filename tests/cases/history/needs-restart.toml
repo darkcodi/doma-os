@@ -1,0 +1,105 @@
+# docs/DESIGN.md, "Before anything risky": whoever doesn't want to restart stays where they are. The first time, only the
+# build can tell that a restart is needed. From then on, History asks before anything changes.
+schema = 1
+title = "A version that needs a restart can wait, and everything stays as it was"
+fixture = "changes"
+
+[[step]]
+do = "run"
+command = [
+  "bash", "-c",
+  "doma profile set night-light.on true && doma profile add software.apps gimp && doma profile build && doma profile activate && doma profile commit -m 'GIMP' && echo 'needs-restart = true' > ~/.local/state/doma/fake.toml",
+]
+
+[[step]]
+do = "run"
+command = ["history"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "history.version.0" }
+until = { name = "GIMP" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.version.1" }
+
+[[step]]
+do = "wait"
+target = { id = "history.go" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.go" }
+
+[[step]]
+do = "wait"
+target = { window = "history", id = "alert.question" }
+until = { name = "“Start” starts after a restart." }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "history", id = "alert.later" }
+
+[[step]]
+do = "wait"
+target = { id = "history.version.0" }
+until = { value = "current" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { id = "history.version.1" }
+until = { value = "restart" }
+
+[[step]]
+do = "click"
+target = { id = "history.version.1" }
+
+[[step]]
+do = "wait"
+target = { id = "history.go" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.go" }
+
+[[step]]
+do = "wait"
+target = { window = "history", id = "alert.more" }
+until = { name = "Nothing changes until then." }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { id = "history.visiting" }
+until = { gone = true }
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[expect]]
+do = "wait"
+target = { id = "history.version.0" }
+until = { value = "current" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "night-light.on"
+is = true
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "software.apps"
+is = ["firefox", "gimp"]
+timeout-ms = 10000

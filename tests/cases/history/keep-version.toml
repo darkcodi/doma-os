@@ -1,0 +1,60 @@
+# docs/DESIGN.md, "History": Keep this version makes an earlier one the current one, as a new version on top.
+schema = 1
+title = "An earlier version can be kept, and becomes a new version on top"
+fixture = "changes"
+
+[[step]]
+do = "run"
+command = [
+  "bash", "-c",
+  "doma profile set night-light.warmth 3000 && doma profile commit -m Warm && doma profile set night-light.warmth 4000 && doma profile commit -m Cool",
+]
+
+[[step]]
+do = "run"
+command = ["history"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "history.version.0" }
+until = { name = "Cool" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "history.back" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.back" }
+
+[[step]]
+do = "wait"
+target = { id = "history.keep" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.keep" }
+
+[[expect]]
+do = "wait"
+target = { id = "history.version.0" }
+until = { name = "Back to \"Warm\"", value = "current" }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "night-light.warmth"
+is = 3000
+timeout-ms = 10000

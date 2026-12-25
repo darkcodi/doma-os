@@ -34,9 +34,11 @@ timeout-ms = 20000
 do = "click"
 target = { id = "history.version.1" }
 
+# It waits until the window says what going there would change.
 [[step]]
 do = "wait"
-target = { id = "history.effect" }
+target = { id = "history.go" }
+until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
