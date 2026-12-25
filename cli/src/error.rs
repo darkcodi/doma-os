@@ -125,6 +125,8 @@ pub fn from_bus(error: &zbus::Error) -> Error {
         zbus::Error::MethodError(name, text, _) => {
             let text = text.clone().unwrap_or_default();
             match name.as_str().strip_prefix("os.doma.Error.") {
+                // The bus has no code for this one.
+                Some("Refused") if is_on_a_visit(&text) => Error::new("on-a-visit", text),
                 Some(code) => Error::new(kebab(code), text),
                 None => Error::failed(format!("Doma's profile service failed: {text}")),
             }
@@ -149,6 +151,12 @@ pub fn from_bus(error: &zbus::Error) -> Error {
         ),
         other => Error::failed(format!("Doma's profile service can't be used: {other}")),
     }
+}
+
+/// Two sentences say it: the one of the service, and the one of whoever makes versions. A test asks for both.
+fn is_on_a_visit(text: &str) -> bool {
+    text == doma_profile_service::Failure::on_a_visit().text
+        || text == "You are looking at an earlier version. Return or keep this version first."
 }
 
 fn kebab(name: &str) -> String {

@@ -11,7 +11,9 @@ use crate::error::{Error, Result};
 use crate::output::{Said, note};
 use crate::paths;
 use clap::{Subcommand, ValueEnum};
-use doma_bus::types::{Answer, Applied, Folder, Job, JobState, ShareRequest, Status};
+use doma_bus::types::{
+    Answer, Applied, Folder, Job, JobState, Pending, PendingState, ShareRequest, Status,
+};
 use doma_profile::{Change, Computers, FolderState, Profile};
 use serde_json::json;
 use service::{Service, Start};
@@ -32,6 +34,15 @@ pub struct Place {
     /// The folder of another profile. Works on its files, without the profile service
     #[arg(long, value_name = "FOLDER", global = true)]
     pub profile: Option<PathBuf>,
+}
+
+impl Args {
+    pub fn status(place: Place) -> Args {
+        Args {
+            place,
+            command: Command::Status,
+        }
+    }
 }
 
 /// Which computers a change is for. Neither: all, or this one if it has a value of its own already.
@@ -165,11 +176,13 @@ enum Command {
     Build(Wait),
     /// Activate what was built
     Activate {
-        snapshot: String,
+        /// The newest build of your profile, unless given
+        snapshot: Option<String>,
         #[command(flatten)]
         wait: Wait,
     },
     /// List the versions, the newest first
+    #[command(visible_alias = "history")]
     Versions {
         #[arg(
             long,
@@ -340,7 +353,38 @@ impl Way {
     }
 
     pub async fn apply(&self, changes: &[Change]) -> Result<Applied> {
-        self.service.apply(changes).await
+        let done = self.service.apply(changes).await;
+        done.map_err(|error| self.finer(error, changes))
+    }
+
+    /// The bus has only a few codes, and a mistake in a profile arrives as `refused`. Making the change once more, in memory
+    /// only, tells which mistake it is. The sentence has to be the same, so that this never says something else.
+    fn finer(&self, error: Error, changes: &[Change]) -> Error {
+        if error.code != "refused" {
+            return error;
+        }
+        let Ok(mut profile) = Profile::load(&self.folder, None) else {
+            return error;
+        };
+        let problem = changes
+            .iter()
+            .find_map(|change| profile.apply(change).err());
+        match problem.filter(|problem| problem.to_string() == error.message) {
+            Some(problem) => problem.into(),
+            None => error,
+        }
+    }
+
+    /// Without the folder helper, a folder to keep gets its rule and nothing else. Nobody should think that it is safe.
+    async fn say_that_nothing_moved(&self) -> Result<()> {
+        if let Some(own) = &self.own
+            && own.helper(doma_bus::FOLDERS).await?.is_none()
+        {
+            note(
+                "Only the profile has changed. No files were moved, because Doma's folder helper isn't running here.",
+            );
+        }
+        Ok(())
     }
 
     pub async fn folder(&self, path: &str) -> Result<Folder> {
@@ -382,17 +426,13 @@ fn said(job: &Job) -> String {
         let result = result.get("link").or_else(|| result.get("path"))?;
         result.as_str().map(String::from)
     });
-    let snapshot = job
-        .result
-        .as_ref()
-        .and_then(|r| r.get("snapshot")?.as_str());
     let mut text = if job.text.is_empty() {
         "Done.".into()
     } else {
         job.text.clone()
     };
-    if let Some(snapshot) = snapshot {
-        text += &format!("\nActivate it with \"doma profile activate {snapshot}\".");
+    if job.kind == "build" {
+        text += "\nActivate it with \"doma profile activate\".";
     }
     if let Some(link) = link.filter(|link| !text.contains(link.as_str())) {
         text += &format!("\n{link}");
@@ -483,8 +523,10 @@ async fn work(args: Args) -> Result<Said> {
             Said::new(&folder, text)
         }
         Command::Keep { folder, wait } => {
-            way.run(Start::Keep(&paths::in_home(&folder)?), wait)
-                .await?
+            let folder = paths::in_home(&folder)?;
+            let kept = way.run(Start::Keep(&folder), wait).await?;
+            way.say_that_nothing_moved().await?;
+            kept
         }
         Command::StopKeeping { folder } => {
             let path = paths::in_home(&folder)?;
@@ -546,7 +588,10 @@ async fn work(args: Args) -> Result<Said> {
         }
         Command::Build(wait) => way.run(Start::Build, wait).await?,
         Command::Activate { snapshot, wait } => {
-            let snapshot = whole_id(&snapshot)?;
+            let snapshot = match snapshot {
+                Some(snapshot) => whole_id(&snapshot)?,
+                None => ready(&way.status().await?)?,
+            };
             way.run(Start::Activate(&snapshot), wait).await?
         }
         Command::Versions { limit } => {
@@ -647,6 +692,24 @@ async fn work(args: Args) -> Result<Said> {
                 note(&warning.text);
             }
             way.run(Start::Share(&review.id), wait).await?
+        }
+    })
+}
+
+/// The build of the profile as it is now.
+fn ready(status: &Status) -> Result<String> {
+    let built = status.pending.iter().find_map(|p| p.snapshot.clone());
+    built.ok_or_else(|| {
+        let building = |p: &Pending| p.state == PendingState::Building;
+        match status.pending.as_slice() {
+            [] => Error::not_found("Everything in your profile is active already."),
+            some if some.iter().any(building) => Error::new(
+                "busy",
+                "It is still being built. \"doma profile build\" waits for its end.",
+            ),
+            _ => Error::not_found(
+                "Your profile isn't built yet as it is now. Run \"doma profile build\" first.",
+            ),
         }
     })
 }

@@ -141,12 +141,10 @@ fn folders_are_named_as_the_shell_gives_them() {
     assert_eq!(computer.profile(), STUDIO);
     let outside = computer.shell("doma profile folder /etc --json");
     assert_eq!((outside.exit, outside.error().as_str()), (7, "bad-folder"));
-    // Without the helper that moves files, the rule is all there is to it.
-    let keep = computer
-        .shell("doma profile keep ~/Sample --json")
-        .ok()
-        .json();
-    assert_eq!(keep["state"], "done");
+    // Without the helper that moves files, the rule is all there is to it, and nobody should believe more.
+    let keep = computer.shell("doma profile keep ~/Sample --json").ok();
+    assert_eq!(keep.json()["state"], "done");
+    assert!(keep.err.contains("No files were moved"), "{}", keep.err);
     assert_eq!(state("doma profile folder ~/Sample"), "persistent\n");
     let missing = computer.shell("doma profile keep ~/Nowhere --json");
     assert_eq!((missing.exit, missing.error().as_str()), (4, "not-found"));
@@ -208,7 +206,10 @@ fn several_computers() {
         "thinkpat",
         "--json",
     ]);
-    assert_eq!(unknown.exit, 3);
+    assert_eq!(
+        (unknown.exit, unknown.error().as_str()),
+        (7, "unknown-computer")
+    );
     assert!(unknown.out.contains("Did you mean"), "{}", unknown.out);
 }
 
@@ -283,13 +284,14 @@ fn mistakes_have_exit_codes() {
     for (line, exit, code) in [
         ("profile get system.kernl", 4, "not-found"),
         ("profile get shortcut.Super+B", 4, "not-found"),
-        ("profile set system.kernl latest", 3, "refused"),
+        ("profile set system.kernl latest", 7, "unknown-key"),
         ("profile set services.printing maybe", 7, ""),
         ("profile add system.kernel latest", 3, "unsupported"),
         ("profile visit 0123456789", 4, "not-found"),
         ("profile end-visit", 3, "refused"),
         ("profile push", 4, "no-repository"),
         ("profile activate 12", 4, "not-found"),
+        ("profile activate", 4, "not-found"),
         ("profile build", 9, "unavailable"),
         ("profile open .", 7, "invalid-profile"),
         ("include nowhere.txt", 4, "not-found"),
@@ -430,7 +432,9 @@ fn versions_and_back() {
     computer.doma(&["profile", "visit", &version[..10]]).ok();
     assert!(!computer.profile().contains("warmth"));
     let refused = computer.doma(&["profile", "set", "night-light.warmth", "3000", "--json"]);
-    assert_eq!((refused.exit, refused.error().as_str()), (3, "refused"));
+    assert_eq!((refused.exit, refused.error().as_str()), (6, "on-a-visit"));
+    let commit = computer.doma(&["profile", "commit", "--json"]);
+    assert_eq!((commit.exit, commit.error().as_str()), (6, "on-a-visit"));
     computer.doma(&["profile", "end-visit"]).ok();
     assert!(computer.profile().contains("warmth = 3000"));
     let clean = computer.doma(&["profile", "diff"]).ok();
@@ -556,6 +560,22 @@ fn a_new_profile() {
     assert_eq!(versions.as_array().unwrap().len(), 1);
     let twice = computer.doma(&["profile", "create", "Another", "--computer", "thinkpad"]);
     assert_eq!(twice.exit, 3, "{}", twice.err);
+}
+
+#[test]
+fn short_words_for_a_look() {
+    let computer = Computer::with_profile();
+    computer
+        .doma(&["profile", "add", "software.apps", "blender"])
+        .ok();
+    let short = computer.doma(&["status"]).ok().out;
+    assert!(short.contains("Blender"), "{short}");
+    assert_eq!(short, computer.doma(&["profile", "status"]).ok().out);
+    let versions = |word: &str| computer.doma(&["profile", word]).ok().out;
+    assert_eq!(versions("history"), versions("versions"));
+    // Whoever writes a script finds the codes where the commands are.
+    let help = computer.doma(&["--help"]).ok().out;
+    assert!(help.contains("Exit codes:"), "{help}");
 }
 
 #[test]

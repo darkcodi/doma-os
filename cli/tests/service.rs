@@ -151,7 +151,7 @@ fn what_the_service_refuses_has_its_code() {
     let session = Session::with_profile();
     let computer = &session.computer;
     for (line, exit, code) in [
-        ("doma profile set system.kernl latest", 3, "refused"),
+        ("doma profile set system.kernl latest", 7, "unknown-key"),
         ("doma profile keep ~/Nowhere", 4, "not-found"),
         ("doma profile get system.kernl", 4, "not-found"),
     ] {

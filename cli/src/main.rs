@@ -20,9 +20,24 @@ use output::Said;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+/// The same table as in `error.rs`, for whoever writes a script.
+const EXIT_CODES: &str = "\
+Exit codes:
+   0  Done
+   1  A check or a case failed
+   2  The command makes no sense
+   3  Refused. The message says why
+   4  Not found
+   5  Took too long
+   6  Something comes first: a question is open, or an earlier version is being looked at
+   7  The profile has problems, or would have
+   8  Doma or the system can't be built
+   9  Something Doma needs isn't running or can't be reached
+  10  Anything else";
+
 /// Everything about a Doma desktop and its development, from a terminal.
 #[derive(Debug, Parser)]
-#[command(name = "doma", version, arg_required_else_help = true)]
+#[command(name = "doma", version, arg_required_else_help = true, after_help = EXIT_CODES)]
 struct Line {
     /// Print JSON instead of sentences
     #[arg(long, global = true)]
@@ -35,6 +50,8 @@ struct Line {
 enum Command {
     /// Show, check and change a profile
     Profile(profile::Args),
+    /// Say what is new, not active yet, not committed and not pushed. Short for doma profile status
+    Status(profile::Place),
     /// Put files from your home folder into your repository
     Include(files::Include),
     /// Leave files out of your repository
@@ -68,6 +85,7 @@ fn main() -> ExitCode {
         );
     let done = match line.command {
         Command::Profile(args) => profile::run(args),
+        Command::Status(place) => profile::run(profile::Args::status(place)),
         Command::Include(args) => files::include(args),
         Command::Exclude(args) => files::exclude(args),
         Command::Screen(args) => screen::run(args),
