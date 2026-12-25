@@ -101,7 +101,9 @@ mod words {
     use crate::Error;
 
     pub fn missing() -> Error {
-        Error::Unavailable("The list of drives isn't available, because UDisks isn't running.".into())
+        Error::Unavailable(
+            "The list of drives isn't available, because UDisks isn't running.".into(),
+        )
     }
 
     pub fn gone() -> Error {
