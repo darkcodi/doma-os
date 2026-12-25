@@ -173,9 +173,6 @@ let
       cp ${../services/portal/data/doma.portal} $out/share/xdg-desktop-portal/portals/doma.portal
       cp ${../services/portal/data/doma-portals.conf} $out/share/xdg-desktop-portal/doma-portals.conf
     ''
-    + lib.optionalString (builtins.pathExists ./catalog/default.nix) ''
-      cp ${import ./catalog { inherit pkgs; }} $out/share/doma/catalog.json
-    ''
     + lib.concatStrings (
       lib.mapAttrsToList (bus: program: ''
         cat > $out/share/dbus-1/system-services/${bus}.service <<EOF
@@ -257,6 +254,7 @@ let
   # The programs together with what they need beside them. The session manager finds its own build by where it is, so it
   # has to be one folder with real files in `bin`.
   whole =
+    { extras }:
     built:
     pkgs.runCommand "doma-${common.version}"
       {
@@ -269,6 +267,10 @@ let
           mkdir -p $out/share/dbus-1/services
           cp -r ${built}/bin $out/bin
           cp -r ${share}/share/* --no-preserve=mode $out/share/
+        ''
+        + lib.optionalString extras ''
+          ln -s ${catalog} $out/share/doma/catalog.bin
+          ln -s ${catalog.pictures} $out/share/doma/app-pictures
         ''
         + lib.concatStrings (
           lib.mapAttrsToList (bus: program: ''
@@ -283,6 +285,9 @@ let
           '') onDemand
         )
       );
+
+  # All apps there are, for Software and Search.
+  catalog = import ./catalog { inherit pkgs; };
 
   released = build {
     deps = releaseDeps;
@@ -303,11 +308,11 @@ in
     ;
 
   # Doma as it is installed.
-  doma = whole released;
+  doma = whole { extras = true; } released;
   # The same without the slow optimizations, for tests in a virtual machine while something is being written.
-  doma-quick = whole quick;
+  doma-quick = whole { extras = true; } quick;
   # Only what the system itself needs: enough for tests about starting, signing in and kept folders.
-  doma-system = whole (build {
+  doma-system = whole { extras = false; } (build {
     deps = devDeps;
     profile = "dev";
     pname = "doma-system";
