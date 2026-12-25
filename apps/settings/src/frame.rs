@@ -1,0 +1,234 @@
+//! The window without its picture: the list of pages, the one that is open, and the profile they share.
+
+use crate::desk::{self, Desk};
+use crate::page::{AnyMessage, AnyPage, Cx, Page, Wish};
+use crate::places;
+use crate::service::{Fault, Service};
+use serde_json::{Map, Value, json};
+use std::sync::Arc;
+
+pub enum Msg {
+    Desk(desk::Msg),
+    /// For the page with this key.
+    Page(&'static str, AnyMessage),
+    /// Another app was asked to open something.
+    Opened(Result<(), Fault>),
+}
+
+pub struct Frame {
+    desk: Desk,
+    pages: Vec<Box<dyn AnyPage>>,
+    at: usize,
+}
+
+impl Frame {
+    /// `pages` in the order of the list. There has to be at least one.
+    pub fn new(service: Arc<dyn Service>, pages: Vec<Box<dyn AnyPage>>) -> Frame {
+        assert!(!pages.is_empty(), "Settings needs a page");
+        Frame {
+            desk: Desk::new(service),
+            pages,
+            at: 0,
+        }
+    }
+
+    /// Starts from what was saved, and goes to the place that somebody asked for. Asks for the profile, and shows the
+    /// page without waiting for it.
+    pub fn start(&mut self, saved: Option<&Value>, args: &[String], cx: &mut Cx<Msg>) {
+        if let Some(saved) = saved {
+            for page in &mut self.pages {
+                if let Some(saved) = saved.get("pages").and_then(|pages| pages.get(page.key())) {
+                    page.restore(saved);
+                }
+            }
+            let open = saved.get("page").and_then(Value::as_str);
+            if let Some(at) = open.and_then(|open| self.find(open)) {
+                self.at = at;
+            }
+        }
+        cx.within(Msg::Desk, |cx| self.desk.start(cx));
+        self.with_page(cx, |page, desk, cx| page.show(desk, cx));
+        self.open(args, cx);
+    }
+
+    /// Goes to each of these addresses, such as `doma:settings/storage/cleared`. The last one wins. What isn't an
+    /// address of Settings is ignored.
+    pub fn open(&mut self, addresses: &[String], cx: &mut Cx<Msg>) {
+        for address in addresses {
+            if let Some((page, place)) = places::read(address) {
+                self.go_to(&page, place.as_deref(), cx);
+            }
+        }
+    }
+
+    fn go_to(&mut self, page: &str, place: Option<&str>, cx: &mut Cx<Msg>) {
+        if !self.turn_to(page, cx) {
+            return;
+        }
+        let Some(place) = place else { return };
+        let mut found = None;
+        self.with_page(cx, |page, desk, cx| found = page.go_to(place, desk, cx));
+        if let Some(id) = found {
+            cx.focus(id);
+        }
+    }
+
+    /// Turns to a page. Returns whether there is one with this key.
+    pub fn turn_to(&mut self, key: &str, cx: &mut Cx<Msg>) -> bool {
+        let Some(at) = self.find(key) else {
+            return false;
+        };
+        if at != self.at {
+            self.pages[self.at].hide();
+            self.at = at;
+            // It was about something on the other page.
+            if self.desk.setup().is_some() {
+                self.desk.dismiss_trouble();
+            }
+            self.with_page(cx, |page, desk, cx| page.show(desk, cx));
+        }
+        true
+    }
+
+    fn find(&self, key: &str) -> Option<usize> {
+        self.pages.iter().position(|page| page.key() == key)
+    }
+
+    /// The key of the page in view.
+    pub fn current(&self) -> &'static str {
+        self.pages[self.at].key()
+    }
+
+    pub fn current_page(&self) -> &dyn AnyPage {
+        &*self.pages[self.at]
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.pages.iter().map(|page| page.key())
+    }
+
+    pub fn desk(&self) -> &Desk {
+        &self.desk
+    }
+
+    /// Does something with the profile itself: answer its question, or try again.
+    pub fn with_desk(&mut self, cx: &mut Cx<Msg>, run: impl FnOnce(&mut Desk, &mut Cx<desk::Msg>)) {
+        cx.within(Msg::Desk, |cx| run(&mut self.desk, cx));
+        self.tell_page(cx);
+    }
+
+    /// A page by its type, wherever it is in the list.
+    pub fn page<P: Page>(&self) -> Option<&P> {
+        self.pages
+            .iter()
+            .find_map(|page| page.as_any().downcast_ref())
+    }
+
+    /// Does something on a page, such as what a click asks for.
+    pub fn on<P: Page>(
+        &mut self,
+        cx: &mut Cx<Msg>,
+        run: impl FnOnce(&mut P, &Desk, &mut Cx<P::Msg>),
+    ) {
+        let found = self.pages.iter().position(|page| page.as_any().is::<P>());
+        if let Some(at) = found {
+            self.with(at, cx, |page, desk, cx| {
+                if let Some(page) = page.as_any_mut().downcast_mut::<P>() {
+                    cx.within(
+                        |message| Box::new(message) as AnyMessage,
+                        |cx| run(page, desk, cx),
+                    );
+                }
+            });
+        }
+    }
+
+    /// Does something on the page in view.
+    pub fn with_page(
+        &mut self,
+        cx: &mut Cx<Msg>,
+        run: impl FnOnce(&mut dyn AnyPage, &Desk, &mut Cx<AnyMessage>),
+    ) {
+        self.with(self.at, cx, run)
+    }
+
+    fn with(
+        &mut self,
+        at: usize,
+        cx: &mut Cx<Msg>,
+        run: impl FnOnce(&mut dyn AnyPage, &Desk, &mut Cx<AnyMessage>),
+    ) {
+        let page = &mut self.pages[at];
+        let key = page.key();
+        let mut inner = Cx::new(cx.sender());
+        inner.within(
+            move |message| Msg::Page(key, message),
+            |cx| run(&mut **page, &self.desk, cx),
+        );
+        self.carry_out(inner.into_wishes(), cx);
+    }
+
+    /// Does what concerns the profile or another app, and passes on the rest.
+    fn carry_out(&mut self, wishes: Vec<Wish<Msg>>, cx: &mut Cx<Msg>) {
+        let mut applied = false;
+        for wish in wishes {
+            match wish {
+                Wish::Apply(changes, tell) => {
+                    applied = true;
+                    cx.within(Msg::Desk, |cx| self.desk.apply(changes, tell, cx));
+                }
+                Wish::Open { app, files } => {
+                    let answer = self.desk.service().open(app, files);
+                    cx.ask(async move { Msg::Opened(answer.await) });
+                }
+                other => cx.wish(other),
+            }
+        }
+        // The page sees its own click in the profile right away.
+        if applied {
+            self.tell_page(cx);
+        }
+    }
+
+    /// Tells the page in view that the profile is different.
+    fn tell_page(&mut self, cx: &mut Cx<Msg>) {
+        self.with_page(cx, tell);
+    }
+
+    pub fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
+        match message {
+            Msg::Desk(message) => {
+                if cx.within(Msg::Desk, |cx| self.desk.message(message, cx)) {
+                    self.tell_page(cx);
+                }
+            }
+            Msg::Page(key, message) => {
+                if let Some(at) = self.find(key) {
+                    self.with(at, cx, |page, desk, cx| page.message(message, desk, cx));
+                }
+            }
+            Msg::Opened(Ok(())) => {}
+            Msg::Opened(Err(fault)) => self.desk.report(fault),
+        }
+    }
+
+    /// The window closes. Nothing goes on out of sight.
+    pub fn close(&mut self) {
+        self.pages[self.at].hide();
+        self.desk.stop();
+    }
+
+    pub fn save(&self) -> Value {
+        let pages: Map<String, Value> = self
+            .pages
+            .iter()
+            .map(|page| (page.key().to_owned(), page.save()))
+            .filter(|(_, saved)| !saved.is_null())
+            .collect();
+        json!({ "page": self.current(), "pages": pages })
+    }
+}
+
+fn tell(page: &mut dyn AnyPage, desk: &Desk, cx: &mut Cx<AnyMessage>) {
+    page.desk_changed(desk, cx)
+}

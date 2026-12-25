@@ -1,0 +1,292 @@
+//! Every place in Settings that Search can find, and the addresses that lead there.
+//!
+//! An address is `doma:settings/<page>` or `doma:settings/<page>/<place>`. The place is the last part of the ID of a
+//! control on that page.
+
+/// The key and the name of every page, in the order of the list.
+pub const PAGES: &[(&str, &str)] = &[
+    ("wifi", "Wi-Fi"),
+    ("bluetooth", "Bluetooth"),
+    ("displays", "Displays"),
+    ("appearance", "Appearance"),
+    ("shortcuts", "Shortcuts"),
+    ("services", "Services"),
+    ("storage", "Storage"),
+    ("computers", "Computers"),
+    ("git", "Git"),
+];
+
+/// Something that a person may look for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub page: &'static str,
+    /// Empty for the page itself.
+    pub place: &'static str,
+    /// What Search shows. The name of the page goes beside it.
+    pub title: &'static str,
+    /// Other words that people use for it, in small letters.
+    pub words: &'static [&'static str],
+}
+
+impl Place {
+    pub fn address(&self) -> String {
+        match self.place {
+            "" => format!("doma:settings/{}", self.page),
+            place => format!("doma:settings/{}/{place}", self.page),
+        }
+    }
+
+    /// The name of the page it is on.
+    pub fn page_name(&self) -> &'static str {
+        page_name(self.page).unwrap_or(self.page)
+    }
+}
+
+pub fn page_name(key: &str) -> Option<&'static str> {
+    PAGES.iter().find(|(k, _)| *k == key).map(|(_, name)| *name)
+}
+
+const fn place(
+    page: &'static str,
+    place: &'static str,
+    title: &'static str,
+    words: &'static [&'static str],
+) -> Place {
+    Place {
+        page,
+        place,
+        title,
+        words,
+    }
+}
+
+pub const PLACES: &[Place] = &[
+    place(
+        "wifi",
+        "",
+        "Wi-Fi",
+        &["network", "internet", "wlan", "wireless"],
+    ),
+    place(
+        "bluetooth",
+        "",
+        "Bluetooth",
+        &["headphones", "headset", "mouse", "keyboard", "pair"],
+    ),
+    place(
+        "displays",
+        "",
+        "Displays",
+        &["screen", "monitor", "resolution", "scale", "layout"],
+    ),
+    place(
+        "displays",
+        "night-light",
+        "Night light",
+        &["warm", "blue light", "evening"],
+    ),
+    place("appearance", "", "Appearance", &["look", "desktop"]),
+    place(
+        "appearance",
+        "wallpaper",
+        "Wallpaper",
+        &["background", "picture", "desktop"],
+    ),
+    place(
+        "shortcuts",
+        "",
+        "Shortcuts",
+        &["keys", "keyboard", "hotkey", "key combination"],
+    ),
+    place(
+        "shortcuts",
+        "add",
+        "New shortcut",
+        &["keys", "keyboard", "hotkey"],
+    ),
+    place("services", "", "Services", &["background"]),
+    place("services", "printing", "Printing", &["printer", "cups"]),
+    place(
+        "services",
+        "ssh",
+        "Sign-in from other computers",
+        &["ssh", "remote", "terminal"],
+    ),
+    place(
+        "services",
+        "tailscale",
+        "Private network",
+        &["vpn", "tailscale"],
+    ),
+    place(
+        "services",
+        "search-index",
+        "Index files for Search",
+        &["search", "find", "documents"],
+    ),
+    place("storage", "", "Storage", &["disk", "space", "free", "full"]),
+    place(
+        "storage",
+        "versions",
+        "How long earlier versions stay",
+        &["history", "days"],
+    ),
+    place(
+        "storage",
+        "cleared",
+        "How long temporary files stay",
+        &["temporary", "days", "reboot"],
+    ),
+    place(
+        "storage",
+        "show-cleared",
+        "Cleared away",
+        &["temporary", "restore", "lost"],
+    ),
+    place(
+        "computers",
+        "",
+        "Computers",
+        &["laptop", "thinkpad", "desktop", "devices"],
+    ),
+    place(
+        "computers",
+        "name",
+        "Name of this computer",
+        &["hostname", "rename"],
+    ),
+    place(
+        "computers",
+        "auto-get",
+        "Get changes by itself",
+        &["sync", "automatic"],
+    ),
+    place(
+        "computers",
+        "recovery-key",
+        "Recovery key",
+        &["password", "secrets", "lost"],
+    ),
+    place("git", "", "Git", &["repository", "push", "commit"]),
+    place(
+        "git",
+        "private",
+        "Address of your profile",
+        &["repository", "remote"],
+    ),
+    place(
+        "git",
+        "public",
+        "Address for sharing",
+        &["repository", "remote", "public"],
+    ),
+    place("git", "choose-key", "SSH key", &["key", "ssh"]),
+];
+
+/// Takes an address apart: the page, and the place on it. Also reads the ID of a control, `settings.storage.cleared`,
+/// and the bare name of a page. `None` if it isn't about Settings.
+pub fn read(address: &str) -> Option<(String, Option<String>)> {
+    let rest = if let Some(rest) = address.strip_prefix("doma:settings") {
+        rest.strip_prefix('/').or(rest.is_empty().then_some(""))?
+    } else if let Some(id) = address.strip_prefix("settings.") {
+        return from_id(id);
+    } else {
+        address
+    };
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    let mut parts = rest.trim_matches('/').splitn(2, '/');
+    let page = parts.next().unwrap_or_default();
+    page_name(page)?;
+    let place = parts.next().filter(|place| !place.is_empty());
+    Some((page.to_owned(), place.map(str::to_owned)))
+}
+
+/// The part of a control's ID behind `settings.`. Some controls are named after a single thing and not after their page:
+/// `settings.shortcut.add`, `settings.wallpaper.harbor`.
+fn from_id(id: &str) -> Option<(String, Option<String>)> {
+    let (first, rest) = id.split_once('.').unwrap_or((id, ""));
+    let (page, place) = match first {
+        "page" => (rest, ""),
+        "shortcut" => ("shortcuts", rest),
+        "service" => ("services", rest),
+        "computer" => ("computers", rest),
+        "wallpaper" => ("appearance", "wallpaper"),
+        "night-light" => ("displays", "night-light"),
+        page => (page, rest),
+    };
+    page_name(page)?;
+    let place = (!place.is_empty()).then(|| place.to_owned());
+    Some((page.to_owned(), place))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn every_place_has_an_address_that_leads_back() {
+        for place in PLACES {
+            let (page, inside) = read(&place.address()).unwrap();
+            assert_eq!(page, place.page);
+            assert_eq!(inside.unwrap_or_default(), place.place);
+        }
+    }
+
+    #[test]
+    fn every_page_can_be_found_and_no_place_is_there_twice() {
+        for (key, name) in PAGES {
+            assert!(
+                PLACES
+                    .iter()
+                    .any(|p| p.page == *key && p.place.is_empty() && p.title == *name)
+            );
+        }
+        let addresses: BTreeSet<String> = PLACES.iter().map(Place::address).collect();
+        assert_eq!(addresses.len(), PLACES.len());
+        assert!(PLACES.iter().all(|p| page_name(p.page).is_some()));
+    }
+
+    #[test]
+    fn reads_addresses_names_and_ids() {
+        let at = |page: &str, place: &str| {
+            Some((
+                page.to_owned(),
+                (!place.is_empty()).then(|| place.to_owned()),
+            ))
+        };
+        assert_eq!(read("doma:settings/shortcuts"), at("shortcuts", ""));
+        assert_eq!(
+            read("doma:settings/storage/cleared"),
+            at("storage", "cleared")
+        );
+        assert_eq!(read("shortcuts"), at("shortcuts", ""));
+        assert_eq!(read("settings.page.git"), at("git", ""));
+        assert_eq!(read("settings.shortcut.add"), at("shortcuts", "add"));
+        assert_eq!(
+            read("settings.wallpaper.harbor"),
+            at("appearance", "wallpaper")
+        );
+        assert_eq!(
+            read("settings.night-light.warm"),
+            at("displays", "night-light")
+        );
+        assert_eq!(read("settings.storage.versions"), at("storage", "versions"));
+    }
+
+    #[test]
+    fn what_is_about_something_else_leads_nowhere() {
+        for address in [
+            "",
+            "doma:settings",
+            "doma:settings/",
+            "doma:history",
+            "doma:settingsx/git",
+            "~/notes.txt",
+            "settings.nothing.here",
+            "/etc/passwd",
+        ] {
+            assert_eq!(read(address), None, "{address}");
+        }
+    }
+}
