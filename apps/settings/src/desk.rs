@@ -133,7 +133,27 @@ impl Desk {
             Some(cx.watch(|sender| {
                 service.watch(Sender::new(move |news| sender.send(Msg::News(news))))
             }));
-        self.read(cx);
+        match self.status.computers.is_empty() {
+            true => self.read_together(cx),
+            false => self.read(cx),
+        }
+    }
+
+    /// The first reading of all. The settings come after the names of the computers: these add a line to some pages, and
+    /// that would move buttons that can be used already.
+    fn read_together(&mut self, cx: &mut Cx<Msg>) {
+        let asked = self.setups.next();
+        self.setups_asked = asked;
+        let (setup, own) = (self.service.setup(), self.service.own());
+        let (status_asked, status) = (self.statuses.next(), self.service.status());
+        let sender = cx.sender();
+        let status = async move {
+            sender.send(Msg::Status(status_asked, status.await.map(Box::new)));
+        };
+        cx.ask(async move {
+            let (setup, own, ()) = tokio::join!(setup, own, status);
+            Msg::Setup(asked, setup.map(|setup| (Box::new(setup), own.ok())))
+        });
     }
 
     fn read(&mut self, cx: &mut Cx<Msg>) {
@@ -565,6 +585,18 @@ mod tests {
     }
 
     #[test]
+    fn nothing_can_be_used_before_the_computers_are_known() {
+        let fake = Fake::new();
+        fake.hold("status");
+        let mut bench = bench(fake);
+        bench.settle();
+        assert!(bench.frame.desk().setup().is_none());
+        bench.fake.release("status");
+        bench.settle();
+        assert!(bench.frame.desk().several() && shown(&bench));
+    }
+
+    #[test]
     fn the_computers_of_last_time_count_until_there_is_an_answer() {
         let saved = ready().frame.save();
         let fake = Fake::with(PROFILE, &["desktop"]);
@@ -572,7 +604,7 @@ mod tests {
         let pages = || -> Vec<Box<dyn crate::page::AnyPage>> { vec![Box::new(Blank { seen: 0 })] };
         let mut bench = Bench::start(fake, pages(), Some(&saved), &[]);
         bench.settle();
-        assert!(bench.frame.desk().several());
+        assert!(bench.frame.desk().several() && shown(&bench));
         bench.fake.release("status");
         bench.settle();
         assert!(!bench.frame.desk().several());
