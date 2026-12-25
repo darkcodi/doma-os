@@ -341,6 +341,7 @@ const PROGRAMS: &[(&str, &str)] = &[
     (
         "disko",
         r#"
+case "$*" in *--dry-run*) echo /nix/store/disko; exit 0;; esac
 layout="${last%.nix}.json"
 cp "$layout" "$root/layout.json"
 seq=$(sed 's|.*by-diskseq/\([0-9]*\)".*|\1|' "$layout")

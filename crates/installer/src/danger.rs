@@ -212,6 +212,23 @@ pub fn partition(
     }
     std::fs::create_dir_all(&places.target).map_err(at(&places.target))?;
 
+    // disko has its script built on the spot. If something for that is missing, the disk is still whole.
+    agreed(places, consent)?;
+    let disko = || {
+        Call::new("disko")
+            .args([
+                "--mode",
+                "destroy,format,mount",
+                "--yes-wipe-all-disks",
+                "--root-mountpoint",
+            ])
+            .arg(&places.target)
+    };
+    disko()
+        .arg("--dry-run")
+        .arg(folder.join("layout.nix"))
+        .run(places, job, "prepare the partitioning")?;
+
     clear_leftovers(places, &consent.disk, job)?;
     close_old(places, consent, job)?;
     let claim = Claim::new(places, consent)?;
@@ -220,14 +237,7 @@ pub fn partition(
     job.say(format!("Erasing {}", claim.disk.model));
     // disko has to open the disk itself, and it takes the path that never leads to another one.
     drop(claim);
-    Call::new("disko")
-        .args([
-            "--mode",
-            "destroy,format,mount",
-            "--yes-wipe-all-disks",
-            "--root-mountpoint",
-        ])
-        .arg(&places.target)
+    disko()
         .arg(folder.join("layout.nix"))
         .follow(places, job, "partition the disk", |line| {
             let said = [

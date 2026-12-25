@@ -576,6 +576,18 @@ fn after_a_failure_everything_can_be_tried_again() {
     it.installer.install(confirmed, &quiet()).unwrap();
 }
 
+/// disko writes nothing before its script is ready, and Doma doesn't say that it has.
+#[test]
+fn a_drive_that_cant_partition_changes_nothing() {
+    let it = Try::offline();
+    let confirmed = it.up_to_confirm(new("thinkpad"));
+    it.computer.fail("disko", "error: sgdisk is missing");
+    let job = Job::new(|report| assert_ne!(report, Report::DiskChanged));
+    let error = it.installer.install(confirmed, &job).unwrap_err();
+    assert_eq!(error.details, "error: sgdisk is missing");
+    assert!(it.untouched());
+}
+
 #[test]
 fn without_encryption_if_the_owner_wants_that() {
     let it = Try::offline();
