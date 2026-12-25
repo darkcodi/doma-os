@@ -811,6 +811,9 @@ fn affected(args: &Test, paths: &[PathBuf]) -> Option<BTreeSet<String>> {
 
 pub fn replay(args: &Again) -> Result<Said> {
     fs::metadata(&args.file).map_err(Error::reading(&args.file))?;
+    if crate::dev::is_source_bundle(&args.file)? {
+        return crate::dev::replay(&args.file);
+    }
     let state = paths::state()?.join("replays");
     make(&state)?;
     let place = tempfile::tempdir_in(&state).map_err(Error::writing(&state))?;

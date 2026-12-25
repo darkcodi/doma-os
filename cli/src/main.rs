@@ -1,6 +1,7 @@
 //! The doma command (docs/DEVELOPMENT.md, "The commands"). For people, coding agents and CI.
 
 mod builds;
+mod dev;
 mod error;
 mod files;
 mod mcp;
@@ -41,6 +42,8 @@ enum Command {
     Test(testing::Test),
     /// Run a recorded failure again. Always prints JSON
     Replay(testing::Again),
+    /// Take one change from a failing case to a commit
+    Dev(dev::Args),
 }
 
 fn main() -> ExitCode {
@@ -58,6 +61,7 @@ fn main() -> ExitCode {
         Command::Screen(args) => screen::run(args),
         Command::Test(args) => testing::test(&args),
         Command::Replay(args) => testing::replay(&args),
+        Command::Dev(args) => dev::run(args, json),
     };
     finish(done, json)
 }

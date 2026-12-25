@@ -14,6 +14,7 @@ workspace = true
 base64 = "0.22"
 clap.workspace = true
 doma-bus.workspace = true
+doma-dev.workspace = true
 doma-profile.workspace = true
 doma-profile-service = { path = "../services/profile-service" }
 doma-screens.workspace = true
@@ -47,3 +48,8 @@ path = "../services/profile-service/src/main.rs"
 [[example]]
 name = "doma-fake-screen"
 path = "../crates/screens/src/bin/doma-fake-screen.rs"
+
+# Cargo starts every compiler of a task through it.
+[[example]]
+name = "doma-slot"
+path = "../crates/dev/src/bin/doma-slot.rs"
