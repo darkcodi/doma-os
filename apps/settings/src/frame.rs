@@ -8,6 +8,7 @@ use crate::words::Clock;
 use doma_toolkit::{Event, View, ViewCx, WindowSpec};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
+use std::time::Duration;
 
 pub enum Msg {
     Desk(desk::Msg),
@@ -15,12 +16,19 @@ pub enum Msg {
     Page(&'static str, AnyMessage),
     /// Another app was asked to open something.
     Opened(Result<(), Fault>),
+    /// The window has waited long enough for its last changes.
+    CloseNow,
 }
+
+/// How long the window stays for its last changes. Usually they are written before anybody sees that it waits.
+const LAST_CHANGES: Duration = Duration::from_secs(5);
 
 pub struct Frame {
     desk: Desk,
     pages: Vec<Box<dyn AnyPage>>,
     at: usize,
+    /// The window should close once its last changes are written. How many had been refused before.
+    closing: Option<u64>,
     closed: bool,
 }
 
@@ -32,6 +40,7 @@ impl Frame {
             desk: Desk::new(service, clock),
             pages,
             at: 0,
+            closing: None,
             closed: false,
         }
     }
@@ -83,6 +92,7 @@ impl Frame {
             return false;
         };
         if at != self.at {
+            self.with_page(cx, |page, desk, cx| page.leave(desk, cx));
             self.pages[self.at].hide();
             self.at = at;
             // It was about something on the other page.
@@ -245,12 +255,55 @@ impl Frame {
             }
             Msg::Opened(Ok(())) => {}
             Msg::Opened(Err(fault)) => self.desk.report(fault),
+            Msg::CloseNow => {
+                if self.closing.is_some() {
+                    self.close();
+                }
+            }
         }
+        self.close_if_done();
+    }
+
+    /// The person wants the window closed. What was typed is saved first, and what was clicked is written, so the window can
+    /// stay for a moment. It stays open if that doesn't work, or if there is a question to answer. Asked a second time, it
+    /// closes whatever happens. [`Frame::is_closed`] says when it has.
+    pub fn close_wanted(&mut self, cx: &mut Cx<Msg>) {
+        if self.closing.is_some() {
+            return self.close();
+        }
+        let refused = self.desk.refusals();
+        self.with_page(cx, |page, desk, cx| page.leave(desk, cx));
+        if self.desk.keep_first().is_some() {
+            return;
+        }
+        self.closing = Some(refused);
+        cx.after(LAST_CHANGES, Msg::CloseNow);
+        self.close_if_done();
+    }
+
+    fn close_if_done(&mut self) {
+        if let Some(refused) = self.closing
+            && !self.closed
+            && !self.desk.is_busy()
+        {
+            match self.desk.refusals() == refused {
+                true => self.close(),
+                // The window says what didn't work.
+                false => self.closing = None,
+            }
+        }
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed
     }
 
     /// The window closes. Nothing goes on out of sight.
     pub fn close(&mut self) {
         self.pages[self.at].hide();
+        for page in &mut self.pages {
+            page.close();
+        }
         self.desk.stop();
         self.closed = true;
     }

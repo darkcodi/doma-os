@@ -91,6 +91,7 @@ pub struct Git {
     checked: Option<String>,
     copied: bool,
     chooser: Option<Chooser>,
+    in_view: bool,
 }
 
 impl Git {
@@ -106,6 +107,7 @@ impl Git {
             checked: None,
             copied: false,
             chooser: None,
+            in_view: false,
         }
     }
 
@@ -160,7 +162,29 @@ impl Git {
         field.problem = None;
     }
 
-    /// `Return` in the field, or the focus goes somewhere else.
+    /// Something is typed that the profile doesn't have yet.
+    fn is_unsaved(&self, which: Which, desk: &Desk) -> bool {
+        let saved = saved(which, desk).unwrap_or_default();
+        self.of(which)
+            .typed
+            .as_deref()
+            .is_some_and(|typed| typed.trim() != saved)
+    }
+
+    /// The person comes back to the window, maybe from the Git host's page with its settings. What was wrong there may be
+    /// right now.
+    pub fn look_again(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        let wrong = match &self.check {
+            Check::None | Check::Asking => false,
+            Check::Done(repository) => !repository.reachable || repository.open_to_strangers,
+            Check::Failed(_) => true,
+        };
+        if wrong && desk.setup().is_some() {
+            self.check(desk, cx);
+        }
+    }
+
+    /// `Return` in the field, or the keyboard goes somewhere else.
     pub fn commit(&mut self, which: Which, desk: &Desk, cx: &mut Cx<Msg>) {
         let now = saved(which, desk).unwrap_or_default().to_owned();
         let field = self.of_mut(which);
@@ -228,6 +252,10 @@ impl Git {
             return Some((Tone::Warning, problem.clone()));
         }
         desk.setup()?;
+        if self.is_unsaved(which, desk) {
+            let words = "Not saved yet. Press Return to save it.";
+            return Some((Tone::Plain, words.into()));
+        }
         let known = saved(which, desk).is_some();
         let (tone, words) = match which {
             Which::Public if known => (Tone::Plain, "Holds only what you reviewed in Share."),
@@ -392,13 +420,20 @@ impl Page for Git {
     }
 
     fn show(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.in_view = true;
         self.read(desk, cx);
         if desk.setup().is_some() {
             self.check(desk, cx);
         }
     }
 
+    fn leave(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.commit(Which::Private, desk, cx);
+        self.commit(Which::Public, desk, cx);
+    }
+
     fn hide(&mut self) {
+        self.in_view = false;
         self.copied = false;
         self.chooser = None;
     }
@@ -436,13 +471,23 @@ impl Page for Git {
                     }
                     Err(fault) if fault.kind == FaultKind::Declined => field.typed = None,
                     // What was typed stays, so that a typo is quickly mended.
-                    Err(fault) => field.problem = Some(fault.text),
+                    Err(fault) => {
+                        field.problem = Some(fault.text.clone());
+                        // On another page, nobody sees the field.
+                        if !self.in_view {
+                            let text =
+                                format!("The address on the page Git isn't saved. {}", fault.text);
+                            cx.report(Fault { text, ..fault });
+                        }
+                    }
                 }
             }
             Msg::Key(Ok(public)) => {
                 cx.copy(public.trim_end());
                 self.copied = true;
                 self.read(desk, cx);
+                // There may have been none before, and the page said so.
+                self.look_again(desk, cx);
             }
             Msg::Chosen(Ok(())) => {
                 self.read(desk, cx);
@@ -828,6 +873,130 @@ mod tests {
                 .contains("public repository")
         );
         assert!(bench.fake.sent("check_repository").is_empty());
+    }
+
+    const NEW: &str = "git@codeberg.org:studio/two.git";
+
+    #[test]
+    fn an_address_says_that_it_isnt_saved_until_it_is() {
+        let (mut bench, _home) = bench(Fake::new());
+        bench.on::<Git>(|page, desk, _| page.edit(Which::Private, NEW, desk));
+        assert_eq!(
+            standing(&bench, Which::Private),
+            (
+                Tone::Plain,
+                "Not saved yet. Press Return to save it.".into()
+            )
+        );
+        bench.on::<Git>(|page, desk, cx| page.commit(Which::Private, desk, cx));
+        bench.settle();
+        assert_eq!(standing(&bench, Which::Private).0, Tone::Good);
+        assert_eq!(bench.fake.sent("check_repository").last().unwrap(), NEW);
+    }
+
+    #[test]
+    fn turning_the_page_or_closing_saves_what_was_typed() {
+        for closes in [false, true] {
+            let (bench, _home) = bench(Fake::new());
+            let folders = page(&bench).folders.clone();
+            let pages: Vec<Box<dyn crate::page::AnyPage>> = vec![
+                Box::new(Git::new(folders)),
+                Box::new(crate::pages::services::Services::new()),
+            ];
+            let mut bench = Bench::new(Fake::new(), pages);
+            bench.settle();
+            bench.fake.hold("apply");
+            bench.on::<Git>(|page, desk, _| page.edit(Which::Private, NEW, desk));
+            bench.act(|frame, cx| match closes {
+                true => frame.close_wanted(cx),
+                false => {
+                    frame.turn_to("services", cx);
+                }
+            });
+            bench.settle();
+            // The window waits until it is written.
+            assert!(!bench.frame.is_closed());
+            bench.fake.release("apply");
+            bench.settle();
+            assert!(bench.fake.file("doma.toml").contains(NEW));
+            assert_eq!(bench.frame.is_closed(), closes);
+        }
+    }
+
+    #[test]
+    fn a_window_with_an_address_that_cant_be_saved_stays_open_once() {
+        let (mut bench, _home) = bench(Fake::new());
+        bench.fake.refuse("apply", "\"codeberg\" isn't an address.");
+        bench.on::<Git>(|page, desk, _| page.edit(Which::Private, "codeberg", desk));
+        bench.act(|frame, cx| frame.close_wanted(cx));
+        bench.settle();
+        assert!(!bench.frame.is_closed());
+        assert_eq!(standing(&bench, Which::Private).0, Tone::Warning);
+        // Nobody has to mend it. A profile service that says nothing doesn't keep the window either.
+        bench.fake.hold("apply");
+        bench.act(|frame, cx| frame.close_wanted(cx));
+        bench.settle();
+        assert!(!bench.frame.is_closed());
+        bench.act(|frame, cx| frame.close_wanted(cx));
+        assert!(bench.frame.is_closed());
+    }
+
+    #[test]
+    fn a_refusal_after_turning_the_page_shows_there() {
+        let (bench, home) = bench(Fake::new());
+        let folders = page(&bench).folders.clone();
+        let pages: Vec<Box<dyn crate::page::AnyPage>> = vec![
+            Box::new(Git::new(folders)),
+            Box::new(crate::pages::services::Services::new()),
+        ];
+        let mut bench = Bench::new(Fake::new(), pages);
+        bench.settle();
+        bench.fake.refuse("apply", "\"codeberg\" isn't an address.");
+        bench.on::<Git>(|page, desk, _| page.edit(Which::Private, "codeberg", desk));
+        bench.act(|frame, cx| {
+            frame.turn_to("services", cx);
+        });
+        bench.settle();
+        assert_eq!(
+            bench.frame.desk().trouble().unwrap().text,
+            "The address on the page Git isn't saved. \"codeberg\" isn't an address."
+        );
+        drop(home);
+    }
+
+    #[test]
+    fn what_was_wrong_is_looked_at_again_after_copying_the_key_and_coming_back() {
+        let private = "git@codeberg.org:studio/doma-profile.git";
+        let fake = Fake::new();
+        fake.world().git.key = None;
+        let answer = |error: Option<&str>| Repository {
+            reachable: error.is_none(),
+            open_to_strangers: false,
+            error: error.map(str::to_owned),
+        };
+        let set = |fake: &Fake, error: Option<&str>| {
+            let answer = answer(error);
+            fake.world().repositories.insert(private.into(), answer);
+        };
+        set(&fake, Some("Your Git host doesn't know this computer yet."));
+        let (mut bench, _home) = bench(fake);
+        set(
+            &bench.fake,
+            Some("Add this computer's SSH key to your account there."),
+        );
+        bench.on::<Git>(|page, desk, cx| page.copy(desk, cx));
+        bench.settle();
+        assert!(standing(&bench, Which::Private).1.starts_with("Add this"));
+        // The owner adds it in the browser and comes back.
+        set(&bench.fake, None);
+        bench.on::<Git>(|page, desk, cx| page.look_again(desk, cx));
+        bench.settle();
+        assert_eq!(standing(&bench, Which::Private).0, Tone::Good);
+        // Nobody asks again about what is right.
+        let asked = bench.fake.sent("check_repository").len();
+        bench.on::<Git>(|page, desk, cx| page.look_again(desk, cx));
+        bench.settle();
+        assert_eq!(bench.fake.sent("check_repository").len(), asked);
     }
 
     #[test]

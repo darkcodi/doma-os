@@ -38,6 +38,13 @@ pub trait Page: 'static {
     /// The page comes into view. The time to ask for what it shows, and to start watching.
     fn show(&mut self, desk: &Desk, cx: &mut Cx<Self::Msg>);
 
+    /// Another page is about to take its place, or the window is about to close. The moment to save what was typed and has no
+    /// button of its own. [`Page::hide`] comes next. If the change is refused while the window closes, it stays open.
+    fn leave(&mut self, _desk: &Desk, _cx: &mut Cx<Self::Msg>) {}
+
+    /// The window closes. Called for every page, also those out of sight.
+    fn close(&mut self) {}
+
     /// Another page takes its place, or the window closes. A page out of sight does nothing: stop watching here, by
     /// dropping what [`Cx::watch`] returned.
     fn hide(&mut self) {}
@@ -340,6 +347,8 @@ pub type AnyMessage = Box<dyn Any + Send>;
 pub trait AnyPage: 'static {
     fn key(&self) -> &'static str;
     fn show(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
+    fn leave(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
+    fn close(&mut self);
     fn hide(&mut self);
     fn desk_changed(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn message(&mut self, message: AnyMessage, desk: &Desk, cx: &mut Cx<AnyMessage>);
@@ -368,6 +377,14 @@ impl<P: Page> AnyPage for P {
 
     fn show(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>) {
         cx.within(boxed, |cx| Page::show(self, desk, cx))
+    }
+
+    fn leave(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>) {
+        cx.within(boxed, |cx| Page::leave(self, desk, cx))
+    }
+
+    fn close(&mut self) {
+        Page::close(self)
     }
 
     fn hide(&mut self) {

@@ -69,6 +69,7 @@ fn address(page: &Git, which: Which, desk: &Desk, cx: &ViewCx) -> View {
         .text(Type::Mono)
         .enabled(desk.setup().is_some())
         .profile_key(key)
+        .tells_leave()
         .grow();
     let last = page
         .last(which, desk)
@@ -111,8 +112,9 @@ pub fn event(page: &mut Git, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     };
     match (which, event.id.as_str(), &event.what) {
         (Some(which), _, What::Change(Value::Text(text))) => page.edit(which, text.as_str(), desk),
-        (Some(which), _, What::Submit | What::Active(false)) => page.commit(which, desk, cx),
+        (Some(which), _, What::Submit | What::Leave) => page.commit(which, desk, cx),
         (Some(which), _, What::Cancel) => page.undo(which),
+        (_, "", What::Active(true)) => page.look_again(desk, cx),
         (_, "settings.git.copy-key", What::Activate) => page.copy(desk, cx),
         (_, "settings.git.choose-key", What::Activate) => page.open_chooser(cx),
         _ => {}
