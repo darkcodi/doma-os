@@ -100,6 +100,35 @@ fn a_window_without_answers_still_says_something() {
 }
 
 #[test]
+fn a_service_that_cant_say_what_is_new_says_so() {
+    let mut doma = FakeDoma::new();
+    let sentence = "Doma can't look for updates on this computer.";
+    // It is asked at the start, and again with the first state.
+    for _ in 0..2 {
+        doma.refuse.push_back((
+            |ask| *ask == Ask::Updates,
+            Trouble::new(Kind::Gone, sentence),
+        ));
+    }
+    let mut world = World::new(doma);
+    assert_eq!(world.window().nothing.as_deref(), Some(sentence));
+    world.app.told(Told::Changed);
+    world.settle();
+    assert_eq!(world.window().rows.len(), 10);
+    world.doma.refuse.push_back((
+        |ask| *ask == Ask::Updates,
+        Trouble::new(Kind::Gone, sentence),
+    ));
+    world.app.told(Told::Changed);
+    world.settle();
+    assert_eq!(
+        world.window().rows.len(),
+        10,
+        "what was found before is still true"
+    );
+}
+
+#[test]
 fn one_of_each_is_said_in_the_singular() {
     let mut doma = FakeDoma::with(&["desktop"]);
     doma.updates.list.truncate(3);

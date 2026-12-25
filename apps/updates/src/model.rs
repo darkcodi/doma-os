@@ -64,6 +64,8 @@ struct Saved {
 pub struct Model {
     work: Work,
     updates: Option<Updates>,
+    /// Why nobody can say what is new.
+    unknown: Option<String>,
     /// The question what the last look found is under way.
     asking: bool,
     asking_again: bool,
@@ -157,11 +159,12 @@ impl Model {
             (Ask::Updates, reply) => {
                 self.asking = false;
                 match reply {
-                    Ok(Reply::Updates(updates)) => self.updates = Some(updates),
-                    Err(trouble) if self.updates.is_none() && trouble.kind != Kind::Gone => {
-                        self.work.complain(None, trouble.text);
-                        self.updates = Some(Updates::default());
+                    Ok(Reply::Updates(updates)) => {
+                        self.updates = Some(updates);
+                        self.unknown = None;
                     }
+                    // What was found before is still true.
+                    Err(trouble) if self.updates.is_none() => self.unknown = Some(trouble.text),
                     _ => {}
                 }
                 if std::mem::take(&mut self.asking_again) {
@@ -362,10 +365,12 @@ impl Model {
             can_check: self.work.is_there() && !self.checking && going.is_none(),
             nothing: list.is_empty().then(|| match (&self.updates, &going) {
                 (_, Some(_)) => "New versions of Doma and what comes with it".into(),
-                (None, None) if self.work.service_trouble().is_none() => {
-                    "Asking what is new".into()
-                }
-                (None, None) => String::new(),
+                // It stands across the window already.
+                (None, None) if self.work.service_trouble().is_some() => String::new(),
+                (None, None) => self
+                    .unknown
+                    .clone()
+                    .unwrap_or_else(|| "Asking what is new".into()),
                 (Some(_), None) => "Nothing new".into(),
             }),
             rows: list
