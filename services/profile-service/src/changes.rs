@@ -12,35 +12,48 @@ use doma_history::{Cancel, Pushed};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The last answer to [`status`], so that nobody waits for Git to open a menu.
 #[derive(Default)]
 pub struct Keeper {
-    last: Mutex<Option<Status>>,
-    /// Doma itself has changed something since.
-    stale: AtomicBool,
+    known: Mutex<Known>,
     /// Whoever is looking right now.
     looking: tokio::sync::Mutex<()>,
     /// Somebody waits to look after that.
     next: AtomicBool,
 }
 
+#[derive(Default)]
+struct Known {
+    /// Nothing while the last answer isn't true any more. Then whoever asks waits for the next one.
+    last: Option<Status>,
+    /// How often Doma itself has changed something. An answer that was begun before that is old when it is there.
+    changes: u64,
+}
+
 impl Keeper {
     /// The last answer isn't true any more.
     pub fn is_stale(&self) {
-        self.stale.store(true, Ordering::SeqCst);
+        let mut known = self.known();
+        known.last = None;
+        known.changes += 1;
     }
 
     fn last(&self) -> Option<Status> {
-        match self.stale.load(Ordering::SeqCst) {
-            true => None,
-            false => self
-                .last
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
+        self.known().last.clone()
+    }
+
+    /// Keeps an answer, unless something has changed since `changes`.
+    fn keep(&self, changes: u64, status: &Status) {
+        let mut known = self.known();
+        if known.changes == changes {
+            known.last = Some(status.clone());
         }
+    }
+
+    fn known(&self) -> MutexGuard<'_, Known> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -80,13 +93,10 @@ pub async fn status(service: &Arc<Service>) -> Result<Status> {
 async fn look(service: &Arc<Service>) -> Result<Status> {
     let keeper = &service.keeper;
     // From here on, whatever changes makes this answer old.
-    keeper.stale.store(false, Ordering::SeqCst);
+    let changes = keeper.known().changes;
     let status = service.apart(compute).await;
     match &status {
-        Ok(status) => {
-            let mut last = keeper.last.lock().unwrap_or_else(PoisonError::into_inner);
-            *last = Some(status.clone());
-        }
+        Ok(status) => keeper.keep(changes, status),
         Err(_) => keeper.is_stale(),
     }
     status
@@ -402,4 +412,31 @@ pub fn undo(service: &Service, change: &str) -> Result<()> {
     }
     service.tell(News::Status);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_status_is_never_told_again() {
+        let keeper = Keeper::default();
+        let status = Status::default();
+        keeper.keep(0, &status);
+        assert!(keeper.last().is_some());
+
+        // A version was activated. Two programs ask at once, and the second must not get what the first one waits to
+        // replace.
+        keeper.is_stale();
+        let changes = keeper.known().changes;
+        assert!(keeper.last().is_none());
+
+        // Something changes while the first one still looks.
+        keeper.is_stale();
+        keeper.keep(changes, &status);
+        assert!(keeper.last().is_none());
+        let changes = keeper.known().changes;
+        keeper.keep(changes, &status);
+        assert!(keeper.last().is_some());
+    }
 }
