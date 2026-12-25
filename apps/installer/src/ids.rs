@@ -6,8 +6,6 @@ pub const STATUS: &str = "installer.status";
 pub const BACK: &str = "installer.back";
 pub const NEXT: &str = "installer.next";
 pub const CANCEL: &str = "installer.cancel";
-/// Why the next step has to wait.
-pub const WHY: &str = "installer.why";
 pub const NOTICE: &str = "installer.notice";
 pub const NOTICE_SHOW: &str = "installer.notice.show";
 /// `installer.step.hardware` and so on: [`step`].
@@ -15,6 +13,9 @@ pub const STEPS: &str = "installer.steps";
 
 pub const SOURCE_DRIVE: &str = "installer.source.drive";
 pub const SOURCE_REPOSITORY: &str = "installer.source.repository";
+/// Why the drive can't be read, and the button that reads it again.
+pub const SOURCE_PROBLEM: &str = "installer.source.problem";
+pub const SOURCE_AGAIN: &str = "installer.source.again";
 
 pub const NETWORK_LIST: &str = "installer.network.list";
 pub const NETWORK_STATE: &str = "installer.network.state";
@@ -29,6 +30,7 @@ pub const REPOSITORY_COPY_KEY: &str = "installer.repository.copy-key";
 pub const REPOSITORY_CONNECT: &str = "installer.repository.connect";
 pub const REPOSITORY_STATE: &str = "installer.repository.state";
 pub const REPOSITORY_VERSIONS: &str = "installer.repository.versions";
+pub const REPOSITORY_PUSH: &str = "installer.repository.push";
 
 pub const COMPUTER_NEW: &str = "installer.computer.new";
 pub const COMPUTER_NAME: &str = "installer.computer.name";
@@ -55,7 +57,6 @@ pub const FILES_LEAVE_OUT: &str = "installer.files.leave-out";
 pub const SECRETS_KEY: &str = "installer.secrets.recovery-key";
 pub const SECRETS_OPEN: &str = "installer.secrets.open";
 pub const SECRETS_STATE: &str = "installer.secrets.state";
-pub const SECRETS_PUSH: &str = "installer.secrets.push";
 
 pub const DISK_LIST: &str = "installer.disk.list";
 pub const DISK_AGAIN: &str = "installer.disk.again";
@@ -63,6 +64,8 @@ pub const DISK_NOW: &str = "installer.disk.now";
 pub const DISK_PLAN: &str = "installer.disk.plan";
 
 pub const CONFIRM_SUMMARY: &str = "installer.confirm.summary";
+/// Which version goes to the owner's repository.
+pub const CONFIRM_PUSH: &str = "installer.confirm.push";
 pub const CONFIRM_ENCRYPT: &str = "installer.confirm.encrypt";
 pub const CONFIRM_PASSPHRASE: &str = "installer.confirm.passphrase";
 pub const CONFIRM_REPEAT: &str = "installer.confirm.repeat";

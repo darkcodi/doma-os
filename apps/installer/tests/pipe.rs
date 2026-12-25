@@ -2,8 +2,8 @@
 
 use doma_installer_app::engine::*;
 use doma_installer_app::fake::{self, FakeComputer, Script};
-use doma_installer_app::remote::{Remote, serve};
-use std::io::pipe;
+use doma_installer_app::remote::{Link, Remote, serve};
+use std::io::{ErrorKind, pipe};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -14,7 +14,19 @@ fn far(script: Script) -> (Remote, Arc<FakeComputer>, std::thread::JoinHandle<()
     let (from, there_out) = pipe().unwrap();
     let engine = computer.clone();
     let thread = std::thread::spawn(move || serve(engine, there_in, there_out));
-    (Remote::over(from, to), computer, thread)
+    (at(Link::over(from, to)), computer, thread)
+}
+
+/// An engine that is there already.
+fn at(link: Link) -> Remote {
+    let link = Mutex::new(Some(link));
+    let once = move || {
+        link.lock()
+            .unwrap()
+            .take()
+            .ok_or(ErrorKind::NotFound.into())
+    };
+    Remote::new(once)
 }
 
 fn quiet() -> Job {
@@ -83,7 +95,7 @@ fn reports_come_through_and_a_job_can_be_stopped() {
 fn an_engine_that_is_gone_is_a_sentence_and_no_silence() {
     let (from, there_out) = pipe().unwrap();
     let (there_in, to) = pipe().unwrap();
-    let remote = Arc::new(Remote::over(from, to));
+    let remote = Arc::new(at(Link::over(from, to)));
     let own = remote.clone();
     let asking = std::thread::spawn(move || own.check_hardware(&quiet()));
     // It reads the question and dies.
@@ -102,7 +114,7 @@ fn the_engine_ends_with_its_window() {
         pace: Duration::from_millis(5),
         ..Script::default()
     });
-    let remote = Arc::new(remote);
+    assert!(remote.check_hardware(&quiet()).is_ok());
     drop(remote);
     thread.join().unwrap();
     assert!(computer.written.lock().unwrap().is_empty());
@@ -112,4 +124,20 @@ fn the_engine_ends_with_its_window() {
 fn a_secret_never_shows_up_in_words() {
     let secret = Secret::new("ship ahoy");
     assert_eq!(format!("{secret:?}"), "Secret(…)");
+}
+
+#[test]
+fn an_engine_that_cannot_start_says_why_and_is_tried_again() {
+    let tries = Arc::new(Mutex::new(0));
+    let count = tries.clone();
+    let remote = Remote::new(move || {
+        *count.lock().unwrap() += 1;
+        Err(std::io::Error::new(ErrorKind::NotFound, "sudo: not found"))
+    });
+    assert_eq!(*tries.lock().unwrap(), 0, "the window comes first");
+    for try_ in 1..=2 {
+        let trouble = remote.read_drive(&quiet()).unwrap_err();
+        assert!(trouble.message.contains("sudo: not found"), "{trouble:?}");
+        assert_eq!(*tries.lock().unwrap(), try_);
+    }
 }

@@ -835,3 +835,161 @@ fn the_owner_decides_whether_the_repository_changes() {
     bench.installing();
     assert!(!bench.orders[0].push);
 }
+
+/// From the first page to the last one, with the repository as the source.
+fn up_to_confirm_from_the_repository(bench: &mut Bench) {
+    bench
+        .settle()
+        .act(Act::Source(Source::Repository))
+        .hear(network(true))
+        .act(Act::Next)
+        .act(Act::Address(
+            "git@codeberg.org:studio/doma-profile.git".into(),
+        ))
+        .act(Act::Connect)
+        .settle();
+    bench
+        .act(Act::Next)
+        .act(Act::Next)
+        .type_password()
+        .act(Act::Next)
+        .settle();
+    bench.act(Act::Next).act(Act::Next);
+    bench
+        .act(Act::PickDisk(fake::disks()[0].id.clone()))
+        .settle()
+        .act(Act::Next)
+        .type_passphrase();
+    assert_eq!(bench.model.page(), Page::Confirm);
+}
+
+#[test]
+fn connecting_again_verifies_again() {
+    let mut bench = Bench::new();
+    up_to_confirm_from_the_repository(&mut bench);
+    // Is there something newer? The engine fetches the repository anew, and forgets what it knew about the old one.
+    bench
+        .act(Act::Go(Page::Repository))
+        .act(Act::Connect)
+        .say(good(&Ask::Versions {
+            address: String::new(),
+        }));
+    bench.settle();
+    assert!(bench.model.verified.ready().is_none());
+    bench.act(Act::Next).act(Act::Next).act(Act::Next);
+    assert!(
+        bench.ticket(|ask| matches!(ask, Ask::Verify(_))).is_some(),
+        "the same versions, and still everything has to be verified once more"
+    );
+    // Until that is done, nothing gets erased.
+    bench.act(Act::Go(Page::Confirm)).act(Act::Install);
+    assert_eq!(bench.model.question(), None);
+    bench
+        .settle()
+        .act(Act::Go(Page::Confirm))
+        .act(Act::Install)
+        .act(Act::Yes);
+    assert_eq!(bench.orders.len(), 1);
+}
+
+#[test]
+fn what_goes_to_the_repository_is_named_before_it_goes() {
+    let mut bench = Bench::new();
+    up_to_confirm_from_the_repository(&mut bench);
+    let pushed = |bench: &Bench| bench.model.pushed_version();
+    assert_eq!(pushed(&bench).as_deref(), Some("Add thinkpad-t460s"));
+    bench.act(Act::Push(false));
+    assert_eq!(pushed(&bench), None);
+    bench
+        .act(Act::Push(true))
+        .act(Act::PickComputer(Some("desktop".into())));
+    assert_eq!(
+        pushed(&bench).as_deref(),
+        Some("Install Doma on desktop again")
+    );
+    bench.act(Act::Source(Source::Drive));
+    assert_eq!(pushed(&bench), None);
+}
+
+#[test]
+fn the_hardware_can_be_looked_at_before_anything_is_filled_in() {
+    let mut bench = Bench::new();
+    let line = |bench: &Bench, key: &str| {
+        let lines = bench.model.outline();
+        lines.into_iter().find(|line| line.key == key).unwrap()
+    };
+    assert_eq!(line(&bench, "hardware").page, None, "nothing is known yet");
+    let mut hardware = fake::hardware();
+    hardware.checks[1].verdict = Verdict::Stops;
+    bench.say(Answer::Hardware(Ok(hardware))).settle();
+    bench.act(Act::Next);
+    assert_eq!(bench.model.page(), Page::Computer);
+
+    let about = bench.model.notice().unwrap().about.unwrap();
+    bench.act(Act::Go(about));
+    assert_eq!(bench.model.page(), Page::Hardware);
+    assert_eq!(line(&bench, "hardware").page, Some(Page::Hardware));
+    // Nothing on the way there counts as done, and nothing is verified for a computer without a name.
+    assert_eq!(line(&bench, "computer").mark, Mark::Ahead);
+    assert!(bench.open.is_empty(), "{:?}", bench.open);
+    assert_eq!(bench.model.save().page, Page::Computer);
+    bench.act(Act::Next);
+    assert_eq!(bench.model.page(), Page::Hardware, "it still stops");
+    bench.act(Act::Back);
+    assert_eq!(bench.model.page(), Page::Computer);
+
+    // Once it is put right, the way on leads back to what is still missing.
+    bench
+        .act(Act::Go(Page::Hardware))
+        .act(Act::CheckHardware)
+        .settle()
+        .act(Act::Next);
+    assert_eq!(bench.model.page(), Page::Computer);
+    bench.act(Act::Next);
+    assert_eq!(bench.model.page(), Page::Account);
+    // Later pages still have to wait.
+    bench.act(Act::Go(Page::Hardware)).act(Act::Go(Page::Disk));
+    assert_eq!(bench.model.page(), Page::Hardware);
+}
+
+#[test]
+fn a_drive_that_cannot_be_read_is_read_again() {
+    let mut bench = Bench::new();
+    let trouble = || {
+        Trouble::new(
+            TroubleKind::Other,
+            "The drive can't be read.",
+            "Plug it in again.",
+        )
+    };
+    bench
+        .say(Answer::Drive(Err(trouble())))
+        .say(Answer::Hardware(Err(trouble())))
+        .say(good(&Ask::Disks))
+        .act(Act::Next);
+    assert_eq!(bench.model.page(), Page::Desktop);
+    bench.act(Act::ReadDrive).act(Act::ReadDrive);
+    // What didn't work either is tried with it, and what did work isn't.
+    let asked: Vec<&Ask> = bench.open.iter().map(|(_, ask)| ask).collect();
+    assert_eq!(asked, [&Ask::Drive, &Ask::Hardware]);
+    bench.settle().act(Act::Next);
+    assert_eq!(bench.model.page(), Page::Computer);
+}
+
+#[test]
+fn the_live_desktop_can_go_on_after_the_installation() {
+    let mut bench = Bench::new();
+    bench.installing();
+    bench.report(|ask| matches!(ask, Ask::Install(_)), Report::DiskChanged);
+    bench.say(Answer::Installed(Ok(Installed::default())));
+    let saved = serde_json::to_value(bench.model.save()).unwrap();
+    bench.act(Act::Cancel);
+    assert!(bench.closed);
+    assert!(bench.open.is_empty(), "nothing restarts by itself");
+
+    // Opened again, it starts over and still knows about the disk.
+    let bench = Bench::saved(Some(&saved));
+    assert_eq!(bench.model.page(), Page::Desktop);
+    assert_eq!(bench.model.full_name(), "");
+    assert_eq!(bench.model.status(), "Samsung SSD 980 has been erased.");
+}

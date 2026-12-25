@@ -133,6 +133,8 @@ pub struct FakeComputer {
     pub calls: Mutex<Vec<String>>,
     /// The disks that were written to.
     pub written: Mutex<Vec<String>>,
+    /// What was verified last. Without it, nothing is installed.
+    verified: Mutex<Option<Wanted>>,
 }
 
 impl FakeComputer {
@@ -212,12 +214,14 @@ impl Engine for FakeComputer {
         Ok(GIT_KEY.into())
     }
     fn versions(&self, _: &str, job: &Job) -> Result<Vec<Version>, Trouble> {
+        *lock(&self.verified) = None;
         Ok(self.call("versions", job)?.versions)
     }
     fn read_version(&self, _: &str, _: &str, job: &Job) -> Result<Offer, Trouble> {
         Ok(self.call("read_version", job)?.repository)
     }
     fn verify(&self, wanted: &Wanted, job: &Job) -> Result<(), Trouble> {
+        *lock(&self.verified) = None;
         let script = self.call("verify", job)?;
         let far = script.drive.missing > 0 || matches!(wanted.desktop, Desktop::Repository { .. });
         let verb = if far { "Downloading" } else { "Checking" };
@@ -235,7 +239,9 @@ impl Engine for FakeComputer {
         let pieces: Vec<&str> = pieces.iter().map(String::as_str).collect();
         self.work(&script, job, &pieces, |progress| {
             job.report(Report::Progress(progress))
-        })
+        })?;
+        *lock(&self.verified) = Some(wanted.clone());
+        Ok(())
     }
     fn open_files(&self, passphrase: Option<&Secret>, job: &Job) -> Result<OpenedFiles, Trouble> {
         self.call("open_files", job)?;
@@ -245,6 +251,7 @@ impl Engine for FakeComputer {
         let mut script = lock(&self.script);
         if let Some(offer) = script.with_files.take() {
             script.drive.offer = offer;
+            *lock(&self.verified) = None;
         }
         Ok(OpenedFiles {
             count: 2318,
@@ -264,6 +271,13 @@ impl Engine for FakeComputer {
     }
     fn install(&self, order: &Order, job: &Job) -> Result<Installed, Trouble> {
         let script = self.call("install", job)?;
+        if lock(&self.verified).as_ref() != Some(&order.wanted) {
+            return Err(Trouble::new(
+                TroubleKind::Other,
+                "This desktop hasn't been verified yet. No disk has been changed.",
+                "Go back to that step.",
+            ));
+        }
         let steps: [(Step, &[&str]); 3] = [
             (
                 Step::Partition,

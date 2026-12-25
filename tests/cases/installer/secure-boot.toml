@@ -14,6 +14,20 @@ target = { id = "installer.notice.show" }
 timeout-ms = 20000
 
 [[step]]
+do = "click"
+target = { id = "installer.notice.show" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.hardware.secure-boot" }
+until = { value = "stops" }
+timeout-ms = 5000
+
+[[step]]
+do = "click"
+target = { id = "installer.back" }
+
+[[step]]
 do = "wait"
 target = { id = "installer.next" }
 until = { disabled = false }

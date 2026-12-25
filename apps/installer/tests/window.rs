@@ -5,7 +5,9 @@
 use doma_installer_app::engine::*;
 use doma_installer_app::fake::{self, FakeComputer, Script};
 use doma_installer_app::ids;
+use doma_installer_app::networks::Networks;
 use doma_installer_app::view::{APP, Installer};
+use doma_platform::network::Network;
 use doma_toolkit::{Harness, WindowSpec};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,9 +23,15 @@ fn quick(name: &str) -> Script {
 }
 
 fn open(script: Script) -> (App, Arc<FakeComputer>) {
+    open_with(
+        script,
+        Networks::new(|| async { Some(Arc::new(fake::networks()) as Arc<dyn Network>) }),
+    )
+}
+
+fn open_with(script: Script, network: Networks) -> (App, Arc<FakeComputer>) {
     let computer = Arc::new(FakeComputer::new(script));
     let engine = computer.clone();
-    let network = Arc::new(fake::networks());
     let app = Harness::new(APP, move |start, cx| {
         Installer::new(engine.clone(), network.clone(), start, cx)
     });
@@ -131,6 +139,7 @@ fn a_whole_installation_by_mouse() {
         *computer.written.lock().unwrap(),
         [fake::disks()[0].id.clone()]
     );
+    assert!(!app.node(ids::CANCEL).disabled);
     app.click(ids::RESTART);
     app.wait();
     assert_eq!(
@@ -181,6 +190,9 @@ fn moving_to_a_new_laptop() {
     look(&mut app, "20-files");
     assert!(app.node(ids::NEXT).disabled);
     fill(&mut app, ids::FILES_PASSPHRASE, "wrong");
+    app.press("Return");
+    app.wait();
+    assert!(app.node(ids::FILES_PASSPHRASE).focused);
     app.click(ids::FILES_OPEN);
     app.wait();
     look(&mut app, "21-wrong-passphrase");
@@ -189,7 +201,9 @@ fn moving_to_a_new_laptop() {
             .name
             .contains("isn't the passphrase")
     );
-    fill(&mut app, ids::FILES_PASSPHRASE, fake::FILES_PASSPHRASE);
+    // The keyboard is where it was, although the button had it in the meantime.
+    app.press("Ctrl+A");
+    app.type_text(fake::FILES_PASSPHRASE);
     app.press("Return");
     app.wait();
     look(&mut app, "22-files-open");
@@ -204,6 +218,15 @@ fn moving_to_a_new_laptop() {
     app.wait();
     app.click(ids::NEXT);
     look(&mut app, "26-secrets");
+    fill(&mut app, ids::SECRETS_KEY, "harbor lamp");
+    app.press("Return");
+    app.wait();
+    look(&mut app, "26-wrong-key");
+    app.press("Ctrl+A");
+    app.type_text(fake::RECOVERY_KEY);
+    app.press("Ctrl+A");
+    app.press("Delete");
+    assert!(app.node(ids::SECRETS_KEY).focused);
     app.click(ids::NEXT);
     app.click(&ids::disk(0));
     app.wait();
@@ -279,6 +302,22 @@ fn from_the_owners_repository() {
     look(&mut app, "36-versions");
     app.click(ids::NEXT);
     look(&mut app, "37-computer");
+    app.click(ids::NEXT);
+    passwords(&mut app);
+    app.click(ids::NEXT);
+    app.wait();
+    app.click(ids::NEXT);
+    look(&mut app, "38-push");
+    app.click(ids::NEXT);
+    app.click(&ids::disk(0));
+    app.wait();
+    app.click(ids::NEXT);
+    look(&mut app, "39-confirm-push");
+    assert!(
+        app.node(ids::CONFIRM_PUSH)
+            .name
+            .contains("Add thinkpad-t460s")
+    );
 }
 
 #[test]
@@ -286,6 +325,10 @@ fn what_stands_in_the_way() {
     let (mut app, _) = open(quick("secure-boot"));
     app.wait();
     look(&mut app, "40-notice");
+    app.click(ids::NOTICE_SHOW);
+    look(&mut app, "40-shown");
+    assert!(app.has(&ids::hardware("secure-boot")));
+    app.click(ids::BACK);
     app.click(ids::NEXT);
     app.click(ids::NEXT);
     fill(&mut app, ids::ACCOUNT_FULL_NAME, "Ana");
@@ -430,4 +473,150 @@ fn a_restarted_window_goes_on() {
         app.node(ids::COMPUTER_NAME).value.as_deref(),
         Some("workshop")
     );
+}
+
+/// A repository without secrets gets a new version all the same, so the owner has to see it.
+#[test]
+fn a_push_is_never_hidden() {
+    let mut script = quick("repository");
+    script.repository.locked_secrets = false;
+    let (mut app, _) = open(script);
+    app.wait();
+    app.click(ids::SOURCE_REPOSITORY);
+    app.click(ids::NEXT);
+    app.wait_until("the networks", |app| app.has(ids::NETWORK_LIST));
+    let list = app.node(ids::NETWORK_LIST);
+    let open_one = list.children.iter().find(|row| row.name == "Harbor Cafe");
+    app.click(&open_one.expect("a network without a password").id.clone());
+    app.click(ids::NETWORK_JOIN);
+    app.wait_until("a connection", |app| !app.node(ids::NEXT).disabled);
+    app.click(ids::NEXT);
+    app.wait();
+    fill(
+        &mut app,
+        ids::REPOSITORY_ADDRESS,
+        "git@codeberg.org:a/b.git",
+    );
+    app.press("Return");
+    app.wait();
+    app.click(ids::NEXT);
+    app.click(ids::NEXT);
+    passwords(&mut app);
+    app.click(ids::NEXT);
+    app.wait();
+    app.click(ids::NEXT);
+    assert_eq!(app.node(ids::REPOSITORY_PUSH).checked, Some(true));
+    app.click(ids::REPOSITORY_PUSH);
+    app.click(ids::NEXT);
+    app.click(&ids::disk(0));
+    app.wait();
+    app.click(ids::NEXT);
+    assert!(app.has(ids::CONFIRM_SUMMARY) && !app.has(ids::CONFIRM_PUSH));
+}
+
+#[test]
+fn the_window_waits_neither_for_the_network_nor_for_the_drive() {
+    let never = Networks::new(|| std::future::pending());
+    let (mut app, _) = open_with(quick("offline"), never);
+    app.wait();
+    // An installation from a full drive needs no network.
+    to_the_disks(&mut app);
+    assert!(app.has(ids::DRIVE_STATE));
+
+    let mut script = quick("offline");
+    let trouble = Trouble::new(
+        TroubleKind::Other,
+        "The part of the installer that does the work isn't running, and this sentence is longer than one line.",
+        "Close the installer and open it again.",
+    );
+    script.refuse.insert("read_drive", [trouble].into());
+    let nothing = Networks::new(|| async { None });
+    let (mut app, _) = open_with(script, nothing);
+    app.wait();
+    look(&mut app, "80-no-drive");
+    let words = app.node(ids::SOURCE_PROBLEM).name;
+    assert!(words.contains("open it again"), "{words}");
+    assert!(app.node(ids::NEXT).disabled);
+    app.click(ids::SOURCE_AGAIN);
+    app.wait();
+    assert!(!app.has(ids::SOURCE_PROBLEM) && !app.node(ids::NEXT).disabled);
+    app.click(ids::SOURCE_REPOSITORY);
+    app.click(ids::NEXT);
+    look(&mut app, "81-no-network-service");
+    let state = app.node(ids::NETWORK_STATE).name;
+    assert!(state.contains("isn't running"), "{state}");
+}
+
+#[test]
+fn apps_are_unticked_with_the_keyboard() {
+    let (mut app, _) = open(quick("long"));
+    app.wait();
+    app.click(ids::NEXT);
+    // One step for all of them, and one to the buttons below.
+    app.press("Tab");
+    assert!(app.node(ids::COMPUTER_APPS).focused);
+    for _ in 0..3 {
+        app.press("Down");
+    }
+    let third = ids::app("package-3");
+    assert_eq!(app.node(&third).checked, Some(true));
+    app.press("Space");
+    look(&mut app, "71-unticked");
+    assert_eq!(app.node(&third).checked, Some(false));
+    app.press("Space");
+    assert_eq!(app.node(&third).checked, Some(true));
+    // A click ticks too, and the arrow keys go on from there.
+    app.click(&ids::app("package-1"));
+    app.press("Down");
+    app.press("Space");
+    let ticked = |app: &App, n: u32| app.node(&ids::app(&format!("package-{n}"))).checked;
+    assert_eq!(
+        (ticked(&app, 1), ticked(&app, 2)),
+        (Some(false), Some(false))
+    );
+    app.press("Tab");
+    assert!(app.node(ids::CANCEL).focused);
+    app.press("Shift+Tab");
+    app.press("Return");
+    assert!(app.has(ids::ACCOUNT_PASSWORD));
+}
+
+#[test]
+fn a_window_that_was_closed_with_the_keyboard_opens_again() {
+    let (mut app, _) = open(quick("offline"));
+    app.wait();
+    while !app.node(ids::CANCEL).focused {
+        app.press("Tab");
+    }
+    let saved = app.saved();
+    app.press("Return");
+    assert!(app.has_quit());
+    app.restart_with(saved);
+    app.wait();
+    app.press("Return");
+    assert!(!app.has_quit(), "Cancel had the keyboard again");
+    assert!(app.has(ids::COMPUTER_NAME));
+}
+
+#[test]
+fn stopping_says_what_becomes_of_the_disk() {
+    let (mut app, computer) = open(quick("offline"));
+    to_the_disks(&mut app);
+    app.click(ids::NEXT);
+    app.click(&ids::disk(0));
+    app.wait();
+    app.click(ids::NEXT);
+    app.click(ids::CONFIRM_ENCRYPT);
+    app.wait();
+    computer.script.lock().unwrap().pace = Duration::from_millis(400);
+    app.click(ids::CONFIRM_INSTALL);
+    app.click(ids::QUESTION_YES);
+    app.click(ids::CANCEL);
+    let words = app.node("installer.question.more").name;
+    assert!(words.contains("Nothing has been written"), "{words}");
+    // The question is still open when the disk is erased, and tells the truth again.
+    app.wait_until("the disk", |app| {
+        let words = app.node("installer.question.more").name;
+        words.contains("The disk isn't complete")
+    });
 }

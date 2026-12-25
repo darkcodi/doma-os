@@ -22,6 +22,7 @@ pub mod engine;
 pub mod fake;
 pub mod ids;
 pub mod model;
+pub mod networks;
 pub mod real;
 pub mod remote;
 pub mod run;

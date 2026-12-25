@@ -48,3 +48,36 @@ impl Control for Fill {
         cx.fill(place, color);
     }
 }
+
+/// A check box in a row of a list. The list has the keyboard, so `Tab` passes hundreds of these in one step.
+#[derive(Debug, PartialEq)]
+pub struct Tick(CheckBox);
+
+impl Tick {
+    #[track_caller]
+    pub fn view(id: String, words: &str, on: bool) -> View {
+        let tick = Tick(CheckBox {
+            kind: CheckKind::Check,
+            on,
+            neighbors: None,
+        });
+        View::of(id, Kit::CheckBox, tick)
+            .name(words)
+            .checked(on)
+            .child(text(words).role(Role::None).grow())
+    }
+}
+
+impl Control for Tick {
+    fn lay(&self, view: &View, look: &Look) -> Lay {
+        self.0.lay(view, look)
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        self.0.draw(cx);
+    }
+
+    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        self.0.input(input, cx)
+    }
+}

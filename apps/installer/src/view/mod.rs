@@ -5,10 +5,10 @@ mod parts;
 
 use crate::engine::{Engine, Secret, Trouble, TroubleKind};
 use crate::ids;
-use crate::model::{Act, Answer, Load, Mark, Model, News, Outline, Question, Saved, Source};
+use crate::model::{Act, Answer, Load, Mark, Model, News, Outline, Page, Question, Saved, Source};
+use crate::networks::Networks;
 use crate::run::{ForWindow, Runner};
 use crate::words;
-use doma_platform::network::Network;
 use doma_toolkit::*;
 use std::sync::Arc;
 
@@ -24,19 +24,26 @@ const ASK: &str = "question";
 pub struct Installer {
     model: Model,
     runner: Runner,
-    network: Arc<dyn Network>,
+    network: Networks,
+    /// Where the keyboard is in the list of apps.
+    app: Selection,
     closed: bool,
 }
 
 impl Installer {
     pub fn new(
         engine: Arc<dyn Engine>,
-        network: Arc<dyn Network>,
+        network: Networks,
         start: Start,
         cx: &mut Cx<News>,
     ) -> Installer {
-        let mut state = network.state();
+        let finding = network.clone();
         cx.listen(move |sender| async move {
+            let Some(network) = finding.get().await else {
+                sender.send(News::Network(Box::default()));
+                return;
+            };
+            let mut state = network.state();
             loop {
                 let now = state.borrow_and_update().clone();
                 sender.send(News::Network(Box::new(now)));
@@ -52,8 +59,11 @@ impl Installer {
             model,
             runner,
             network,
+            app: Selection::none(),
             closed: false,
         };
+        // Not where it was the last time. That may have been Cancel, and `Return` would close the window again.
+        cx.focus(MAIN, pages::first_field(&installer.model));
         installer.hand_out(work, cx);
         installer
     }
@@ -68,9 +78,7 @@ impl Installer {
         let work = self.model.act(act);
         self.hand_out(work, cx);
         if self.model.page() != page {
-            if let Some(first) = pages::first_field(&self.model) {
-                cx.focus(MAIN, first);
-            }
+            cx.focus(MAIN, pages::first_field(&self.model));
         } else if self.model.question().is_some() && !asked {
             // The careful answer has the keyboard first.
             cx.focus(ASK, ids::QUESTION_NO);
@@ -86,16 +94,24 @@ impl Installer {
                 ForWindow::Join(ticket, id, password) => {
                     let network = self.network.clone();
                     cx.spawn(async move {
-                        let joined = network
-                            .join(&id, password.as_ref().map(Secret::expose))
-                            .await;
+                        let joined = match network.get().await {
+                            Some(network) => {
+                                network
+                                    .join(&id, password.as_ref().map(Secret::expose))
+                                    .await
+                            }
+                            None => Err(no_service()),
+                        };
                         News::Answer(ticket, Box::new(Answer::Joined(joined.map_err(trouble))))
                     });
                 }
                 ForWindow::LookForNetworks(ticket) => {
                     let network = self.network.clone();
                     cx.spawn(async move {
-                        let looked = network.scan().await;
+                        let looked = match network.get().await {
+                            Some(network) => network.scan().await,
+                            None => Err(no_service()),
+                        };
                         News::Answer(ticket, Box::new(Answer::Looked(looked.map_err(trouble))))
                     });
                 }
@@ -215,7 +231,7 @@ impl Installer {
 }
 
 /// Wide enough for the longest step.
-const OUTLINE: f32 = 176.0;
+const OUTLINE: f32 = 188.0;
 
 impl App for Installer {
     type Msg = News;
@@ -242,13 +258,13 @@ impl App for Installer {
             return self
                 .model
                 .question()
-                .map_or_else(View::new, |question| pages::question(question));
+                .map_or_else(View::new, |question| pages::question(&self.model, question));
         }
         let margin = look.size.settings.pages_margin;
         let [above, side] = look.size.settings.padding;
         let page = column([
             pages::notice(&self.model).unwrap_or_default(),
-            pages::page(&self.model, cx),
+            pages::page(&self.model, &self.app, cx),
         ])
         .gap(look.size.settings.gap)
         .paddings(above, side, above, side)
@@ -267,6 +283,9 @@ impl App for Installer {
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<News>) {
+        if self.in_the_apps(&event, cx) {
+            return;
+        }
         if let Some(act) = act_of(&self.model, &event) {
             self.act(act, cx);
         }
@@ -274,8 +293,13 @@ impl App for Installer {
 
     fn message(&mut self, news: News, cx: &mut Cx<News>) {
         self.runner.heard(&news);
+        let before = pages::refused(&self.model);
         let work = self.model.hear(news);
         self.hand_out(work, cx);
+        // To type it again, wherever the button that tried it was.
+        if let (None, Some(field)) = (before, pages::refused(&self.model)) {
+            cx.focus(MAIN, field);
+        }
     }
 
     fn row_of(&self, _: &str, list: &str, name: &str) -> Option<usize> {
@@ -309,6 +333,43 @@ impl App for Installer {
     fn save(&self) -> serde_json::Value {
         serde_json::to_value::<Saved>(self.model.save()).unwrap_or_default()
     }
+}
+
+impl Installer {
+    /// The list of apps to untick. It has one place for the keyboard, the arrow keys go through it, and `Space` ticks.
+    fn in_the_apps(&mut self, event: &Event, cx: &mut Cx<News>) -> bool {
+        if self.model.page() != Page::Computer || self.model.known.is_some() {
+            return false;
+        }
+        match (event.id.as_str(), &event.what) {
+            (ids::COMPUTER_APPS, What::Select(row)) => self.app = row.clone(),
+            ("", What::Key(press)) if event.window == MAIN && press.is(Key::Char(' ')) => {
+                let row = self.app.lead.or(self.app.single());
+                let Some(app) = row.and_then(|row| self.model.offered_apps().get(row)) else {
+                    return false;
+                };
+                let act = Act::App {
+                    name: app.name.clone(),
+                    wanted: !self.model.has_app(&app.name),
+                };
+                self.act(act, cx);
+            }
+            (id, What::Change(Value::Bool(_))) => {
+                // A click on one ticks it, and the arrow keys go on from there.
+                let mut apps = self.model.offered_apps().iter();
+                if let Some(row) = apps.position(|app| ids::app(&app.name) == id) {
+                    self.app = Selection::one(row);
+                }
+                return false;
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+fn no_service() -> doma_platform::Error {
+    doma_platform::Error::Unavailable("The network service isn't running.".into())
 }
 
 fn trouble(error: doma_platform::Error) -> Trouble {
@@ -364,13 +425,7 @@ fn act_of(model: &Model, event: &Event) -> Option<Act> {
         }
         What::Open(_) if id == ids::NETWORK_LIST => Some(Act::Join),
         What::Open(_) if matches!(id, ids::DISK_LIST | ids::REPOSITORY_VERSIONS) => Some(Act::Next),
-        What::Open(row) if id == ids::COMPUTER_APPS => {
-            let app = model.offered_apps().get(*row)?;
-            Some(Act::App {
-                name: app.name.clone(),
-                wanted: !model.has_app(&app.name),
-            })
-        }
+        What::Open(_) if id == ids::COMPUTER_APPS && model.known.is_none() => Some(Act::Next),
         What::Activate | What::Change(Value::Bool(_)) => Some(match id {
             ids::NEXT => Act::Next,
             ids::BACK => Act::Back,
@@ -378,6 +433,7 @@ fn act_of(model: &Model, event: &Event) -> Option<Act> {
             ids::NOTICE_SHOW => Act::Go(model.notice()?.about?),
             ids::SOURCE_DRIVE => Act::Source(Source::Drive),
             ids::SOURCE_REPOSITORY => Act::Source(Source::Repository),
+            ids::SOURCE_AGAIN => Act::ReadDrive,
             ids::NETWORK_SHOW => Act::ShowNetworks,
             ids::NETWORK_JOIN => Act::Join,
             ids::NETWORK_LOOK => Act::LookForNetworks,
@@ -389,7 +445,7 @@ fn act_of(model: &Model, event: &Event) -> Option<Act> {
             ids::FILES_OPEN => Act::OpenFiles,
             ids::FILES_LEAVE_OUT => Act::LeaveFilesOut(!model.files_left_out),
             ids::SECRETS_OPEN => Act::OpenSecrets,
-            ids::SECRETS_PUSH => Act::Push(!model.pushes()),
+            ids::REPOSITORY_PUSH => Act::Push(!model.pushes()),
             ids::DISK_AGAIN => Act::LookForDisks,
             ids::CONFIRM_ENCRYPT => Act::Encrypt(!model.encrypted()),
             ids::CONFIRM_INSTALL => Act::Install,

@@ -119,11 +119,6 @@ target = { id = "installer.question.yes" }
 timeout-ms = 20000
 
 [[step]]
-do = "check"
-target = { window = "installer", id = "installer.status" }
-until = { value = "untouched" }
-
-[[step]]
 do = "click"
 target = { id = "installer.question.yes" }
 

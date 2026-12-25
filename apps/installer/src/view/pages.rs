@@ -1,28 +1,49 @@
 //! What each page shows.
 
-use super::parts::{form, group, progress};
+use super::parts::{Tick, form, group, progress};
 use super::state_of;
-use crate::engine::{App as Program, Disk, Installed, Part as Piece, Verdict};
+use crate::engine::{
+    App as Program, Disk, Installed, Part as Piece, Trouble, TroubleKind, Verdict,
+};
 use crate::ids;
 use crate::model::{Load, Model, Page, Question, Source, Work};
 use crate::words::{self, contents, count, size, some_of};
 use doma_platform::network::{Link, Online, Security};
 use doma_toolkit::*;
 
-/// The field that has the keyboard when a page opens.
-pub fn first_field(model: &Model) -> Option<&'static str> {
-    Some(match model.page() {
+/// What has the keyboard when a page opens. `Return` goes on from all of them, once the page is done.
+pub fn first_field(model: &Model) -> &'static str {
+    match model.page() {
+        Page::Desktop if model.source == Source::Drive => ids::SOURCE_DRIVE,
+        Page::Desktop => ids::SOURCE_REPOSITORY,
         Page::Repository => ids::REPOSITORY_ADDRESS,
         Page::Computer if model.known.is_none() => ids::COMPUTER_NAME,
         Page::Account if model.account_is_known() => ids::ACCOUNT_PASSWORD,
         Page::Account => ids::ACCOUNT_FULL_NAME,
+        Page::Hardware
+            if !model.hardware.is_waiting() && model.obstacle_on(Page::Hardware).is_some() =>
+        {
+            ids::HARDWARE_AGAIN
+        }
         Page::Disk => ids::DISK_LIST,
         Page::Confirm if model.encrypted() => ids::CONFIRM_PASSPHRASE,
-        _ => return None,
-    })
+        _ => ids::NEXT,
+    }
 }
 
-pub fn page(model: &Model, cx: &ViewCx) -> View {
+/// The field on this page with a passphrase, a password or a key that turned out to be wrong.
+pub fn refused(model: &Model) -> Option<&'static str> {
+    let wrong = |why: Option<&Trouble>| why.is_some_and(|w| w.kind == TroubleKind::WrongSecret);
+    match model.page() {
+        Page::Desktop if wrong(model.files.trouble()) => Some(ids::FILES_PASSPHRASE),
+        Page::Network if wrong(model.joining.trouble()) => Some(ids::NETWORK_PASSWORD),
+        Page::Drive if wrong(model.secrets.trouble()) => Some(ids::SECRETS_KEY),
+        _ => None,
+    }
+}
+
+/// `app` is where the keyboard is in the list of apps.
+pub fn page(model: &Model, app: &Selection, cx: &ViewCx) -> View {
     let look = cx.look();
     if model.installed.is_some() {
         return done(model, look);
@@ -34,7 +55,7 @@ pub fn page(model: &Model, cx: &ViewCx) -> View {
         Page::Desktop => desktop(model),
         Page::Network => network(model, cx),
         Page::Repository => repository(model, cx),
-        Page::Computer => computer(model, cx),
+        Page::Computer => computer(model, app, cx),
         Page::Account => account(model),
         Page::Hardware => hardware(model),
         Page::Drive => drive(model),
@@ -49,6 +70,7 @@ pub fn buttons(model: &Model) -> Vec<View> {
     if model.installed.is_some() {
         let waiting = model.restarting.is_waiting();
         return vec![
+            button(ids::CANCEL, "Close").on_escape().disabled(waiting),
             button(ids::RESTART, "Restart")
                 .on_return()
                 .disabled(waiting),
@@ -70,10 +92,16 @@ pub fn buttons(model: &Model) -> Vec<View> {
         ];
     }
     let own = own_button(model).is_some();
-    let next = if model.page() == Page::Confirm {
-        button(ids::CONFIRM_INSTALL, "Install…").disabled(model.obstacle().is_some())
+    let last = model.page() == Page::Confirm;
+    let (next, why) = if last {
+        (button(ids::CONFIRM_INSTALL, "Install…"), model.obstacle())
     } else {
-        button(ids::NEXT, "Next").disabled(model.obstacle_on(model.page()).is_some())
+        (button(ids::NEXT, "Next"), model.obstacle_on(model.page()))
+    };
+    let next = next.disabled(why.is_some());
+    let next = match why {
+        Some(why) => next.tooltip(why),
+        None => next,
     };
     vec![
         button(ids::CANCEL, "Cancel").on_escape(),
@@ -175,10 +203,7 @@ fn desktop(model: &Model) -> Vec<View> {
             }
             about
         }),
-        Load::Failed(trouble) => (
-            "The desktop on this drive".into(),
-            format!("{} {}", trouble.message, trouble.fix),
-        ),
+        Load::Failed(_) => ("The desktop on this drive".into(), "Can't be read.".into()),
         _ => (
             "The desktop on this drive".into(),
             "Reading the drive…".into(),
@@ -220,6 +245,12 @@ fn desktop(model: &Model) -> Vec<View> {
             ],
         ),
     ];
+    if model.source == Source::Drive
+        && let Some(trouble) = trouble(ids::SOURCE_PROBLEM, &model.drive)
+    {
+        parts.push(trouble);
+        parts.push(row([button(ids::SOURCE_AGAIN, "Try again")]));
+    }
     if let Some(missing) = model
         .drive
         .ready()
@@ -273,7 +304,9 @@ fn files(model: &Model) -> Option<View> {
                     password_field(ids::FILES_PASSPHRASE, model.files_passphrase.expose())
                         .name("Passphrase")
                         .hint("Passphrase")
-                        .disabled(closed)
+                        .disabled(model.files_left_out)
+                        // Turned off, it would lose the keyboard, and a wrong passphrase couldn't be typed again.
+                        .when(waiting, View::read_only)
                         .grow(),
                     inner(
                         model,
@@ -514,7 +547,7 @@ fn repository(model: &Model, cx: &ViewCx) -> Vec<View> {
     parts
 }
 
-fn computer(model: &Model, cx: &ViewCx) -> Vec<View> {
+fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Vec<View> {
     let Some(offer) = model.offer() else {
         return vec![
             heading("Which computer is this?"),
@@ -589,17 +622,19 @@ fn computer(model: &Model, cx: &ViewCx) -> Vec<View> {
                 .id(ids::app(&app.name))
                 .name(app.title.as_str());
         }
-        row([check_box(
+        let tick = Tick::view(
             ids::app(&app.name),
             app.title.as_str(),
             model.has_app(&app.name),
-        )
-        .grow()])
-        .paddings(0.0, 8.0, 0.0, 8.0)
+        );
+        row([tick.grow()]).paddings(0.0, 8.0, 0.0, 8.0)
     };
+    let nobody = Selection::none();
+    let app = if model.known.is_some() { &nobody } else { app };
     parts.push(
         List::new(ids::COMPUTER_APPS, apps.len())
             .name(title)
+            .selection(app)
             .show(cx, line)
             .surface(Part::Sunk)
             .min_height(64.0)
@@ -745,7 +780,7 @@ fn drive(model: &Model) -> Vec<View> {
         Load::Failed(why) => {
             parts.extend(trouble(ids::DRIVE_STATE, &model.verified));
             let mut buttons = vec![button(ids::DRIVE_AGAIN, "Try again")];
-            if why.kind == crate::engine::TroubleKind::Network {
+            if why.kind == TroubleKind::Network {
                 buttons.push(button(ids::NETWORK_SHOW, "Networks…"));
             }
             parts.push(row(buttons).gap(9.0));
@@ -787,7 +822,7 @@ fn drive(model: &Model) -> Vec<View> {
                     password_field(ids::SECRETS_KEY, model.recovery_key.expose())
                         .name("Recovery key")
                         .hint("Recovery key")
-                        .disabled(waiting)
+                        .when(waiting, View::read_only)
                         .grow(),
                     inner(
                         model,
@@ -800,14 +835,15 @@ fn drive(model: &Model) -> Vec<View> {
             );
             inside.extend(trouble(ids::SECRETS_STATE, &model.secrets));
         }
-        if model.can_push() {
-            inside.push(check_box(
-                ids::SECRETS_PUSH,
-                "Add this computer to my repository, so that the others know it",
-                model.pushes(),
-            ));
-        }
         parts.push(group("installer.secrets", "Your secrets", inside));
+    }
+    if model.can_push() {
+        let push = check_box(
+            ids::REPOSITORY_PUSH,
+            "Add this computer to it, so that your other computers know it",
+            model.pushes(),
+        );
+        parts.push(group("installer.push", "Your repository", [push]));
     }
     parts
 }
@@ -957,7 +993,7 @@ fn confirm(model: &Model) -> Vec<View> {
     let disk = model.disk();
     let gone = disk.map(contents).unwrap_or_default();
     let line = |words: String| text(words).grow();
-    let pairs = [
+    let mut pairs = vec![
         ("Desktop", line(format!("{name}, {from}"))),
         ("Computer", line(computer)),
         ("Signs in", line(model.login().to_string())),
@@ -971,6 +1007,13 @@ fn confirm(model: &Model) -> Vec<View> {
         ),
         ("Erases", line(gone).ink(Paint::No)),
     ];
+    if let Some(version) = model.pushed_version() {
+        let words = format!("“{version}” to your repository");
+        pairs.push((
+            "Pushes",
+            label(ids::CONFIRM_PUSH, words).value("pushes").grow(),
+        ));
+    }
     let keyboard = offer
         .map(|offer| offer.keyboard.as_str())
         .unwrap_or_default();
@@ -1211,7 +1254,7 @@ fn notes(installed: &Installed) -> Vec<String> {
 }
 
 /// The questions, as every question in Doma: an icon on a strip, words, and the careful answer as the default.
-pub fn question(question: &Question) -> View {
+pub fn question(model: &Model, question: &Question) -> View {
     let (picture, title, more, yes, no) = match question {
         Question::Erase(disk) => (
             "disk",
@@ -1223,10 +1266,17 @@ pub fn question(question: &Question) -> View {
             "Erase and install",
             "Cancel",
         ),
-        Question::Stop => (
+        Question::Stop if model.has_written() => (
             "warn",
             "Stop in the middle?".into(),
             "The disk isn't complete then, and this computer can't start from it until you install something.".into(),
+            "Stop",
+            "Go on",
+        ),
+        Question::Stop => (
+            "warn",
+            "Stop here?".into(),
+            "Nothing has been written yet, so the computer stays as it was.".into(),
             "Stop",
             "Go on",
         ),

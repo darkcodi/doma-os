@@ -128,6 +128,8 @@ pub enum Act {
     Password(Secret),
     PasswordAgain(Secret),
 
+    /// Read the drive again, after that didn't work.
+    ReadDrive,
     CheckHardware,
     Verify,
     FilesPassphrase(Secret),
@@ -286,6 +288,8 @@ impl Work {
 #[derive(Debug, Clone, Default)]
 pub struct Model {
     page: Page,
+    /// Where the owner was before looking at a page whose turn it isn't yet. The way on and the way back lead there.
+    came_from: Option<Page>,
     tickets: u64,
 
     pub hardware: Load<Hardware>,
@@ -376,8 +380,7 @@ impl Model {
         }
         let mut out = Vec::new();
         model.check_hardware(&mut out);
-        let ticket = model.ask(&mut out, Ask::Drive);
-        model.drive = Load::Waiting(ticket, Progress::default());
+        model.read_drive(&mut out);
         model.look_for_disks(&mut out);
         if model.source == Source::Repository {
             model.fetch_key(&mut out);
@@ -404,9 +407,15 @@ impl Model {
         } else if self.work.is_some() {
             self.act_at_work(act, &mut out);
         } else if self.installed.is_some() {
-            if act == Act::Restart && !self.restarting.is_waiting() {
-                let ticket = self.ask(&mut out, Ask::Restart);
-                self.restarting = Load::Waiting(ticket, Progress::default());
+            match act {
+                _ if self.restarting.is_waiting() => {}
+                Act::Restart => {
+                    let ticket = self.ask(&mut out, Ask::Restart);
+                    self.restarting = Load::Waiting(ticket, Progress::default());
+                }
+                // The live desktop goes on, and can be restarted at any time.
+                Act::Cancel => self.close(&mut out),
+                _ => {}
             }
         } else {
             self.act_before(act, &mut out);
@@ -422,7 +431,7 @@ impl Model {
         match act {
             Act::Next => self.next(),
             Act::Back => self.back(),
-            Act::Go(page) if self.reachable(page) => self.turn_to(page),
+            Act::Go(page) if self.reachable(page) => self.go(page),
             Act::Cancel => {
                 self.stop_everything(out);
                 self.close(out);
@@ -488,6 +497,16 @@ impl Model {
             Act::Password(password) => self.password = password,
             Act::PasswordAgain(password) => self.password_again = password,
 
+            Act::ReadDrive if matches!(self.drive, Load::Failed(_)) => {
+                self.read_drive(out);
+                // Whatever was in the way there was often in the way here, too.
+                if matches!(self.hardware, Load::Failed(_)) {
+                    self.check_hardware(out);
+                }
+                if matches!(self.disks, Load::Failed(_)) {
+                    self.look_for_disks(out);
+                }
+            }
             Act::CheckHardware if !self.hardware.is_waiting() => self.check_hardware(out),
             Act::Verify if self.verified.trouble().is_some() => self.verified = Load::Idle,
             Act::FilesPassphrase(passphrase) => {
@@ -599,7 +618,7 @@ impl Model {
             passphrase: self.encrypted().then(|| self.passphrase.clone()),
             take_files: self.takes_files() && self.files.ready().is_some(),
             recovery_key: self.secrets.ready().map(|()| self.recovery_key.clone()),
-            push: self.can_push() && self.pushes(),
+            push: self.pushed_version().is_some(),
             confirmed,
         })
     }
@@ -871,6 +890,11 @@ impl Model {
         out.extend(self.reading_again.take().map(Do::Stop));
     }
 
+    fn read_drive(&mut self, out: &mut Vec<Do>) {
+        let ticket = self.ask(out, Ask::Drive);
+        self.drive = Load::Waiting(ticket, Progress::default());
+    }
+
     fn check_hardware(&mut self, out: &mut Vec<Do>) {
         let ticket = self.ask(out, Ask::Hardware);
         self.hardware = Load::Waiting(ticket, Progress::default());
@@ -908,6 +932,9 @@ impl Model {
         }
         self.fetch_key(out);
         self.drop_load(out, |m| &mut m.offer);
+        // The engine fetches the repository anew, and nothing that it verified before counts any more.
+        self.drop_load(out, |m| &mut m.verified);
+        self.wanted = None;
         let ticket = self.ask(out, Ask::Versions { address });
         self.versions = Load::Waiting(ticket, Progress::default());
     }
@@ -1053,7 +1080,7 @@ impl Model {
         {
             self.open_files(out);
         }
-        if self.page > Page::Computer {
+        if self.page > Page::Computer && self.came_from.is_none() {
             let wanted = self.wanted();
             if wanted != self.wanted {
                 self.drop_load(out, |m| &mut m.verified);

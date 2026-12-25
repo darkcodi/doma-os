@@ -1,0 +1,279 @@
+# docs/INSTALLER.md, "Installing": "It can also start from your own profile repository."
+schema = 1
+title = "From the owner's repository over a new Wi-Fi network, with a second look for newer versions"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["installer", "repository"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "installer.source.drive" }
+until = { value = "ready" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.source.repository" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.network.list" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { name = "Atelier", role = "list-item" }
+
+[[step]]
+do = "type"
+text = "not this one"
+target = { id = "installer.network.password" }
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "installer.network.problem" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "atelier2026"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "installer.network.state" }
+until = { value = "online" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "type"
+text = "git@codeberg.org:studio/doma-profile.git"
+target = { id = "installer.repository.address" }
+
+[[step]]
+do = "click"
+target = { id = "installer.repository.connect" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "type"
+text = "ship ahoy"
+target = { id = "installer.account.password" }
+
+[[step]]
+do = "type"
+text = "ship ahoy"
+target = { id = "installer.account.repeat" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.drive.state" }
+until = { value = "ready" }
+timeout-ms = 60000
+
+[[step]]
+do = "check"
+target = { id = "installer.repository.push" }
+until = { checked = true }
+
+# Back to see whether there is something newer. Everything is verified again, and the way to the end stays open.
+[[step]]
+do = "click"
+target = { id = "installer.step.desktop" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.repository.connect" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.repository.connect" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.drive.state" }
+until = { value = "ready" }
+timeout-ms = 60000
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "click"
+target = { id = "installer.disk.1" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "check"
+target = { id = "installer.confirm.push" }
+until = { value = "pushes" }
+
+[[step]]
+do = "click"
+target = { id = "installer.confirm.encrypt" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.confirm.install" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.confirm.install" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.question.yes" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.question.yes" }
+
+[[expect]]
+do = "wait"
+target = { id = "installer.done" }
+until = { value = "done" }
+timeout-ms = 60000

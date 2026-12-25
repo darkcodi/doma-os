@@ -34,6 +34,7 @@ fn anything(dice: &mut Dice, late: bool) -> Act {
         11 => Act::Go(dice.pick(&[
             Page::Desktop,
             Page::Computer,
+            Page::Hardware,
             Page::Drive,
             Page::Disk,
             Page::Confirm,
@@ -71,6 +72,7 @@ fn anything(dice: &mut Dice, late: bool) -> Act {
             Act::OtherDisk,
             Act::Restart,
             Act::LeaveFilesOut(true),
+            Act::ReadDrive,
         ]),
         _ => Act::Install,
     }

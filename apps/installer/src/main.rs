@@ -4,6 +4,7 @@
 
 use doma_installer_app::engine::Engine;
 use doma_installer_app::fake::{self, FakeComputer};
+use doma_installer_app::networks::Networks;
 use doma_installer_app::real::Real;
 use doma_installer_app::remote::{self, ENGINE, Remote};
 use doma_installer_app::view::{APP, Installer};
@@ -18,18 +19,13 @@ fn main() -> ExitCode {
     {
         return engine();
     }
-    let (engine, network): (Arc<dyn Engine>, Arc<dyn Network>) = match pretended() {
-        Some(computer) => {
-            let _runtime = doma_toolkit::enter_runtime();
-            (Arc::new(computer), Arc::new(fake::networks()))
-        }
-        None => match (Remote::start(), network()) {
-            (Ok(engine), Some(network)) => (Arc::new(engine), Arc::new(network)),
-            (Err(error), _) => {
-                return refuse(&format!("The installer can't start its engine: {error}"));
-            }
-            (_, None) => return refuse("The installer can't reach the system bus."),
-        },
+    // Neither the engine nor the network has to be there for the window to open. It says what is missing.
+    let (engine, network): (Arc<dyn Engine>, Networks) = match pretended() {
+        Some(computer) => (
+            Arc::new(computer),
+            Networks::new(|| async { Some(Arc::new(fake::networks()) as Arc<dyn Network>) }),
+        ),
+        None => (Arc::new(Remote::default()), Networks::new(network)),
     };
     doma_toolkit::run(APP, move |start, cx| {
         Installer::new(engine.clone(), network.clone(), start, cx)
@@ -55,17 +51,14 @@ fn engine() -> ExitCode {
     }
 }
 
-fn network() -> Option<NetworkManager> {
-    let _runtime = doma_toolkit::enter_runtime();
-    let (send, receive) = std::sync::mpsc::channel();
-    tokio::spawn(async move {
-        let network = match zbus::Connection::system().await {
-            Ok(bus) => Some(NetworkManager::start(&bus).await),
-            Err(_) => None,
-        };
-        let _ = send.send(network);
-    });
-    receive.recv().ok().flatten()
+async fn network() -> Option<Arc<dyn Network>> {
+    match zbus::Connection::system().await {
+        Ok(bus) => Some(Arc::new(NetworkManager::start(&bus).await)),
+        Err(error) => {
+            eprintln!("doma-installer: the system bus can't be reached: {error}");
+            None
+        }
+    }
 }
 
 /// Tests use a computer that isn't there: `doma-installer moving` is one of the [`fake::scenario`]s. Only on a virtual

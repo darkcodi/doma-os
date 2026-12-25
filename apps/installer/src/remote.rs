@@ -145,8 +145,15 @@ fn receive<T: DeserializeOwned>(from: &mut impl BufRead) -> Option<T> {
 
 /// The window's side.
 pub struct Remote {
+    /// `None` until the first request.
+    link: Mutex<Option<Link>>,
+    start: Box<dyn Fn() -> std::io::Result<Link> + Send + Sync>,
+}
+
+/// A way to an engine that runs.
+pub struct Link {
     shared: Arc<Shared>,
-    child: Mutex<Option<Child>>,
+    child: Option<Child>,
 }
 
 struct Shared {
@@ -161,9 +168,9 @@ struct Calls {
     waiting: HashMap<u64, Sender<FromEngine>>,
 }
 
-impl Remote {
+impl Link {
     /// Starts the engine with all rights. The live system asks for no password.
-    pub fn start() -> std::io::Result<Remote> {
+    fn start() -> std::io::Result<Link> {
         let program = std::env::current_exe()?;
         let mut command = if rustix::process::geteuid().is_root() {
             Command::new(program)
@@ -176,17 +183,21 @@ impl Remote {
             .arg(ENGINE)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .spawn()?;
+            .spawn()
+            .map_err(|error| {
+                let name = command.get_program().display();
+                std::io::Error::new(error.kind(), format!("{name}: {error}"))
+            })?;
         let (Some(to), Some(from)) = (child.stdin.take(), child.stdout.take()) else {
             return Err(std::io::Error::other("the engine has no pipes"));
         };
-        let remote = Remote::over(from, to);
-        *lock(&remote.child) = Some(child);
-        Ok(remote)
+        let mut link = Link::over(from, to);
+        link.child = Some(child);
+        Ok(link)
     }
 
     /// Talks to an engine at the other end of any two pipes.
-    pub fn over(from: impl Read + Send + 'static, to: impl Write + Send + 'static) -> Remote {
+    pub fn over(from: impl Read + Send + 'static, to: impl Write + Send + 'static) -> Link {
         let shared = Arc::new(Shared {
             to: Mutex::new(Some(Box::new(to))),
             calls: Mutex::default(),
@@ -213,26 +224,58 @@ impl Remote {
             *lock(&own.to) = None;
             lock(&own.calls).waiting.clear();
         });
-        Remote {
+        Link {
             shared,
-            child: Mutex::new(None),
+            child: None,
+        }
+    }
+}
+
+impl Default for Remote {
+    fn default() -> Remote {
+        Remote::new(Link::start)
+    }
+}
+
+impl Remote {
+    /// The first request starts the engine, so nobody waits for it before there is a window. If it can't be started, the
+    /// next request tries again.
+    pub fn new(start: impl Fn() -> std::io::Result<Link> + Send + Sync + 'static) -> Remote {
+        Remote {
+            link: Mutex::new(None),
+            start: Box::new(start),
         }
     }
 
+    fn shared(&self) -> Result<Arc<Shared>, Trouble> {
+        let mut link = lock(&self.link);
+        if let Some(link) = &*link {
+            return Ok(link.shared.clone());
+        }
+        let new = (self.start)().map_err(|error| {
+            Trouble::new(
+                TroubleKind::Other,
+                format!("The part of the installer that does the work can't start. {error}."),
+                "Try again. If that doesn't help, restart from the drive.",
+            )
+        })?;
+        Ok(link.insert(new).shared.clone())
+    }
+
     fn call<T: DeserializeOwned>(&self, call: Call, job: &Job) -> Result<T, Trouble> {
+        let shared = self.shared()?;
         let (sender, news) = channel();
         let id = {
-            let mut calls = lock(&self.shared.calls);
+            let mut calls = lock(&shared.calls);
             calls.last += 1;
             let id = calls.last;
             calls.waiting.insert(id, sender);
             id
         };
-        if !self.shared.send(&ToEngine::Call { id, call }) {
-            lock(&self.shared.calls).waiting.remove(&id);
+        if !shared.send(&ToEngine::Call { id, call }) {
+            lock(&shared.calls).waiting.remove(&id);
             return Err(gone());
         }
-        let shared = self.shared.clone();
         job.on_stop(move || {
             shared.send(&ToEngine::Stop { id });
         });
@@ -264,11 +307,11 @@ impl Shared {
     }
 }
 
-impl Drop for Remote {
+impl Drop for Link {
     fn drop(&mut self) {
         // Closing the pipe asks the engine to end.
         *lock(&self.shared.to) = None;
-        if let Some(mut child) = lock(&self.child).take() {
+        if let Some(mut child) = self.child.take() {
             let _ = child.wait();
         }
     }

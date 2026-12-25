@@ -57,9 +57,16 @@ impl Saved {
 
 impl Model {
     pub fn save(&self) -> Saved {
+        if self.installed.is_some() {
+            // Whoever opens the installer again starts over. The disk stays erased.
+            return Saved {
+                erased: self.erased.clone(),
+                ..Saved::default()
+            };
+        }
         let typed = |field: &Typed| field.by_owner.then(|| field.text.clone());
         Saved {
-            page: self.page,
+            page: self.came_from.unwrap_or(self.page),
             source: self.source,
             address: self.address.clone(),
             version: self.version.clone(),

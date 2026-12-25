@@ -238,6 +238,14 @@ impl Model {
         !self.not_pushed
     }
 
+    /// The message of the version that the installation adds to the owner's repository. `None` if it pushes nothing.
+    pub fn pushed_version(&self) -> Option<String> {
+        (self.can_push() && self.pushes()).then(|| match &self.known {
+            None => format!("Add {}", self.computer_name()),
+            Some(name) => format!("Install Doma on {name} again"),
+        })
+    }
+
     pub fn is_online(&self) -> bool {
         // A network of one's own can have a Git host without the rest of the internet.
         let online = self.network.as_ref().map(|network| network.online);
@@ -383,21 +391,37 @@ impl Model {
         upto.into_iter().find_map(|page| self.obstacle_on(page))
     }
 
-    /// Everything before this page is done.
+    /// Whether the owner can go there now.
     pub fn reachable(&self, page: Page) -> bool {
-        let pages = self.pages();
-        pages.contains(&page)
+        // Nothing has to be filled in to see what the check of the hardware found.
+        let known =
+            page == Page::Hardware && matches!(self.hardware, Load::Ready(_) | Load::Failed(_));
+        self.pages().contains(&page)
             && self.work.is_none()
             && self.installed.is_none()
-            && pages
-                .iter()
-                .take_while(|before| **before < page)
-                .all(|before| self.obstacle_on(*before).is_none())
+            && (known || self.is_its_turn(page))
+    }
+
+    /// Everything before this page is done.
+    fn is_its_turn(&self, page: Page) -> bool {
+        let mut before = self.pages().into_iter().take_while(|p| *p < page);
+        before.all(|page| self.obstacle_on(page).is_none())
+    }
+
+    pub(super) fn go(&mut self, page: Page) {
+        let back = self.came_from.unwrap_or(self.page);
+        let early = !self.is_its_turn(page) && back < page;
+        self.turn_to(page);
+        self.came_from = early.then_some(back);
     }
 
     pub(super) fn next(&mut self) {
         // The page itself decides, not one before it: a list that is being read again must not hold up everything.
         if self.obstacle_on(self.page).is_some() {
+            return;
+        }
+        if let Some(page) = self.came_from {
+            self.turn_to(page);
             return;
         }
         let online = self.is_online();
@@ -411,6 +435,10 @@ impl Model {
     }
 
     pub(super) fn back(&mut self) {
+        if let Some(page) = self.came_from {
+            self.turn_to(page);
+            return;
+        }
         let online = self.is_online();
         let before = |page: &Page| *page < self.page && !(online && *page == Page::Network);
         if let Some(back) = self.pages().into_iter().rfind(before) {
@@ -420,6 +448,7 @@ impl Model {
 
     pub(super) fn turn_to(&mut self, page: Page) {
         self.page = page;
+        self.came_from = None;
         self.notice = None;
     }
 
@@ -508,7 +537,8 @@ impl Model {
             Page::Desktop => *p <= Page::Repository,
             page => *p == page,
         });
-        let done = page < self.page && parts.all(|page| self.obstacle_on(page).is_none());
+        let so_far = self.came_from.unwrap_or(self.page);
+        let done = page < so_far && parts.all(|page| self.obstacle_on(page).is_none());
         if done { Mark::Done } else { Mark::Ahead }
     }
 }
