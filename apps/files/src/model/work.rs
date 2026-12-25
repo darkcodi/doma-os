@@ -35,6 +35,8 @@ pub struct Job {
     /// Somebody has closed the progress window. The work goes on.
     pub hidden: bool,
     pub stopping: bool,
+    /// It has taken long enough for a window, but a question is open. The progress shows once that is answered.
+    late: bool,
     /// The window it began in.
     parent: Option<String>,
     /// A kept folder that gets another place, from and to.
@@ -415,6 +417,7 @@ impl Files {
                 for_all: false,
                 hidden: false,
                 stopping: false,
+                late: false,
                 parent: key.map(String::from),
                 relocates: order.hold,
                 empties_clip,
@@ -435,7 +438,12 @@ impl Files {
 
     /// It takes long enough to be worth a window.
     pub(super) fn show_work(&mut self, id: u64) {
-        let Some(work) = self.works.get(&id) else {
+        let asks = self.has_question();
+        if let Some(work) = self.works.get_mut(&id) {
+            // A window that opens now would cover the question, and take the keyboard from it.
+            work.late = asks;
+        }
+        let Some(work) = self.works.get(&id).filter(|_| !asks) else {
             return;
         };
         let key = format!("work-{id}");
@@ -473,6 +481,11 @@ impl Files {
     }
 
     // Questions.
+
+    fn has_question(&self) -> bool {
+        let asks = |window: &Window| matches!(window.what, Show::Question(_));
+        self.windows.iter().any(asks)
+    }
 
     pub(super) fn asked(&mut self, id: u64, question: Question) {
         let Some(work) = self.works.get_mut(&id) else {
@@ -533,6 +546,12 @@ impl Files {
                 answer,
                 all,
             });
+        }
+        if !self.has_question() {
+            let late = self.works.iter().filter(|(_, work)| work.late);
+            for id in late.map(|(id, _)| *id).collect::<Vec<_>>() {
+                self.wait_for(id);
+            }
         }
     }
 
@@ -648,6 +667,7 @@ impl Files {
                 for_all: false,
                 hidden: false,
                 stopping: false,
+                late: false,
                 parent: key.map(String::from),
                 relocates: false,
                 empties_clip: false,

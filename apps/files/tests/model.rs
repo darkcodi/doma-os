@@ -758,6 +758,33 @@ fn long_work_shows_how_far_it_is_and_short_work_doesnt() {
     assert_eq!(s.files.windows().len(), 1);
 }
 
+#[test]
+fn progress_never_covers_a_question() {
+    let mut s = home();
+    s.open("~");
+    s.open("~/Scratch");
+    s.write("~/Scratch/shopping.txt", "the older one");
+    s.select("~", &["shopping.txt", "studio-notes.txt"]);
+    s.click("~", "files.copy");
+    s.click("~/Scratch", "files.paste");
+    let question = s.last().key.clone();
+    let shows = |s: &Stage| {
+        let shows = |w: &&doma_files::model::Window| matches!(w.what, Show::Progress(_));
+        s.files.windows().iter().filter(shows).count()
+    };
+    // Something else that takes long doesn't cover it either.
+    s.hold(|ask| matches!(ask, Ask::Transfer { .. }));
+    s.choose("~", "Projects", "files.duplicate");
+    s.time_passes();
+    assert_eq!((shows(&s), &s.last().key), (0, &question));
+    s.click(&question, "question.skip");
+    assert_eq!(shows(&s), 0, "it may be over in a moment");
+    s.time_passes();
+    assert_eq!(shows(&s), 1);
+    s.release();
+    assert_eq!(shows(&s), 0);
+    assert!(s.exists("~/Projects copy") && s.exists("~/Scratch/studio-notes.txt"));
+}
 
 #[test]
 fn work_that_was_cut_off_is_named_and_leaves_nothing_behind() {
