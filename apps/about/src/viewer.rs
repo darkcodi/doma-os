@@ -186,7 +186,10 @@ impl Desktop {
         // While the desktop inside follows a new size, a pixel more or less is no reason to blur everything.
         let by = if (by - 1.0).abs() < 0.01 { 1.0 } else { by };
         let size = Size::new((own.0 * by).round() as i32, (own.1 * by).round() as i32);
-        (Rect::new(0, 0, room.width, room.height).centered(size), by)
+        let middle = Rect::new(0, 0, room.width, room.height).centered(size);
+        // One that is a little too large goes beyond the end of the window, and never over the bar.
+        let at = (middle.x.max(0), middle.y.max(0));
+        (Rect::new(at.0, at.1, size.width, size.height), by)
     }
 
     fn point(&self, at: Point, room: Size) -> Did {

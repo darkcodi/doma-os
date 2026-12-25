@@ -289,6 +289,22 @@ fn a_preview_from_start_to_end() {
     let (mut app, service) = opened(Fake::default());
     let mut machine = preview(&mut app, &service, &folder);
     picture(&mut app, "preview");
+    // The bar goes on from the frame that the compositor draws, and ends where the well with the picture begins.
+    let shown = app.picture_of("preview-1");
+    let row = |y: usize| shown.pixels[y * shown.width as usize + 500];
+    let light = [0xc9, 0x83, 0xae, 255];
+    assert_eq!(row(0), light, "the light line on top");
+    assert_eq!(row(30), [0x4e, 0x12, 0x38, 255], "the edge of the well");
+    let well: Vec<_> = (1..30).map(row).collect();
+    assert!(
+        !well.contains(&light) && !well.contains(&row(40)),
+        "only stripes"
+    );
+    assert_eq!(
+        (shown.width, shown.height),
+        (880, 579),
+        "900 x 590 with the frame"
+    );
     let frames: Vec<&str> = app
         .told_desktop
         .iter()
