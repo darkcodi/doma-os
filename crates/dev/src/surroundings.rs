@@ -4,6 +4,7 @@ use crate::engine::Programs;
 use crate::error::{Error, Result};
 use crate::process::{Cancel, Deadline, Stream, run, which};
 use crate::sandbox::{CARGO, HOME, PROGRAMS, SLOTS, SOURCE, Sandbox, TARGET, TOOLCHAIN};
+use crate::slots::Slots;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -284,20 +285,24 @@ impl Surroundings {
         programs: &Programs,
         room: &Room,
         target: &Path,
-        slots: &Path,
+        slots: &Slots,
         urgent: bool,
-    ) -> Sandbox {
-        self.inside(programs, room)
+    ) -> Result<Sandbox> {
+        let sandbox = self
+            .inside(programs, room)
             .read(&programs.slot, format!("{PROGRAMS}/doma-slot"))
-            .read(slots, SLOTS)
+            .read(slots.folder(), SLOTS)
             .write(target, TARGET)
             .device("/dev/kvm")
             .set("CARGO_TARGET_DIR", TARGET)
             .set("CARGO_NET_OFFLINE", "true")
             .set("RUSTC_WRAPPER", format!("{PROGRAMS}/doma-slot"))
+            // More of them would only wait.
+            .set("CARGO_BUILD_JOBS", slots.usable(urgent)?.to_string())
             .set("DOMA_SLOTS", SLOTS)
             .set("DOMA_SLOTS_URGENT", if urgent { "1" } else { "0" })
-            .set("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1")
+            .set("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1");
+        Ok(sandbox)
     }
 
     /// Downloads what the lock file names. The only step with a network. It runs nothing from the source, and Cargo

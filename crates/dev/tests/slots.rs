@@ -220,6 +220,14 @@ fn mistakes_are_explained() {
     }
 }
 
+/// Somebody anywhere on this computer waits for this very file.
+fn is_waited_for(slot: &Path) -> bool {
+    let inode = std::os::unix::fs::MetadataExt::ino(&fs::metadata(slot).unwrap());
+    let locks = fs::read_to_string("/proc/locks").unwrap();
+    let mut waiting = locks.lines().filter(|line| line.contains("->"));
+    waiting.any(|line| line.contains(&format!(":{inode} ")))
+}
+
 /// Cargo really goes through it: with one slot taken for good, a check can't compile.
 #[test]
 fn compilers_of_a_check_count() {
@@ -230,17 +238,14 @@ fn compilers_of_a_check_count() {
         &task.worktree.join("crates/alone/src/lib.rs"),
         "pub fn one() {}\n",
     );
-    let holder = Holder::new(&project.folder.path().join("state/slots"), &[], true);
+    let slots = project.folder.path().join("state/slots");
+    let holder = Holder::new(&slots, &[], true);
     holder.wait();
     std::thread::scope(|scope| {
         let check = scope.spawn(|| project.check(&task, &[], &[]));
         // A compiler inside the sandbox waits for the slot outside.
         let deadline = std::time::Instant::now() + Duration::from_secs(60);
-        while !fs::read_to_string("/proc/locks")
-            .unwrap()
-            .lines()
-            .any(|line| line.contains("->"))
-        {
+        while !is_waited_for(&slots.join("slot-1")) {
             assert!(std::time::Instant::now() < deadline && !check.is_finished());
             std::thread::yield_now();
         }

@@ -456,9 +456,9 @@ impl Engine {
             &self.programs,
             &Room::reading(&source),
             &target,
-            self.slots.folder(),
+            &self.slots,
             false,
-        );
+        )?;
         let mut stages = Stages {
             sandbox: sandbox.set("DOMA_SLOTS_LOG", format!("{TARGET}/waited")),
             deadline: Deadline::after(Duration::from_secs(options.seconds)),

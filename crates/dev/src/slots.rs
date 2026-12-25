@@ -71,6 +71,16 @@ impl Slots {
         crate::places::write_json(&self.folder.join("limit"), &slots)
     }
 
+    /// How many of them a check, or urgent work, can have at the same time.
+    pub(crate) fn usable(&self, urgent: bool) -> Result<usize> {
+        let limit = self.limit()?;
+        Ok(if urgent {
+            limit
+        } else {
+            limit - reserved(limit)
+        })
+    }
+
     pub(crate) fn folder(&self) -> &Path {
         &self.folder
     }

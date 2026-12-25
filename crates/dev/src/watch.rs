@@ -625,13 +625,8 @@ impl Bench<'_> {
             write: true,
             home: Some(&self.room),
         };
-        let sandbox = surroundings.sandbox(
-            &engine.programs,
-            &room,
-            &self.target,
-            engine.slots.folder(),
-            true,
-        );
+        let sandbox =
+            surroundings.sandbox(&engine.programs, &room, &self.target, &engine.slots, true)?;
         // Running programs load a color by themselves, even if a check would test some package for it.
         let reload = plan.reload && order.shown.is_some();
         // Only the programs that the case uses, if the map knows them.

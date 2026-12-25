@@ -181,13 +181,7 @@ impl Engine {
             home: Some(&room),
         };
         let sandbox = surroundings
-            .sandbox(
-                &self.programs,
-                &sandbox_room,
-                &target,
-                self.slots.folder(),
-                true,
-            )
+            .sandbox(&self.programs, &sandbox_room, &target, &self.slots, true)?
             .read(&place, "/doma/task")
             .set(VARIABLE, SOCKET)
             .set("DOMA_TASK_NAME", &task.task)
