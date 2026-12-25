@@ -65,6 +65,13 @@ pub trait App: Sized + 'static {
         Vec::new()
     }
 
+    /// Commands that Search should find in this window although its menu bar doesn't have them, such as what only the menu of a
+    /// selected file offers. A menu that isn't shown anywhere.
+    fn more_commands(&self, window: &str) -> Vec<Menu> {
+        let _ = window;
+        Vec::new()
+    }
+
     /// The row of a list that has this name, so that a test can find one that is scrolled out of sight.
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize> {
         let _ = (window, list, name);

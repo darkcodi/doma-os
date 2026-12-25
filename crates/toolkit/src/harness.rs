@@ -680,6 +680,11 @@ impl<A: App> Harness<A> {
         }
     }
 
+    /// What Search finds in the menus of a window.
+    pub fn commands(&self, window: &str) -> Vec<doma_desktop::Command> {
+        self.host.commands(window)
+    }
+
     /// Uses a control's own action instead of the pointer, as `doma screen invoke` does.
     pub fn invoke(
         &mut self,

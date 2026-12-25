@@ -174,11 +174,17 @@ impl Host {
                     add(&menu.items, &menu.title, &mut list);
                 }
             }
+            let mut more = Vec::new();
+            for menu in self.app.more_commands(window) {
+                add(&menu.items, &menu.title, &mut more);
+            }
+            more.retain(|new| list.iter().all(|command| command.id != new.id));
+            list.extend(more);
         }
         list
     }
 
-    /// Uses a command of the menu bar while the menu is closed.
+    /// Uses a command of the menu bar while the menu is closed, or one of [`App::more_commands`](crate::App::more_commands).
     fn use_command(&mut self, win: usize, id: &str) -> Option<Result<(), Refusal>> {
         fn find<'a>(items: &'a [MenuItem], id: &str) -> Option<&'a MenuItem> {
             items.iter().find_map(|item| {
@@ -194,14 +200,18 @@ impl Host {
             .iter()
             .filter(|element| element.view.role == Role::Is(Kit::MenuItem))
             .filter_map(|element| element.view.control.as_ref()?.menu())
-            .find_map(|menu| find(&menu.items, id))?;
+            .find_map(|menu| find(&menu.items, id))
+            .cloned()
+            .or_else(|| {
+                let more = self.app.more_commands(&self.wins[win].spec.key);
+                more.iter().find_map(|menu| find(&menu.items, id)).cloned()
+            })?;
         if !item.can_be_chosen() {
             return Some(Err(Refusal::new(
                 "disabled",
                 format!("\"{id}\" is turned off at the moment."),
             )));
         }
-        let item = item.clone();
         self.use_item(win, &item, "");
         Some(Ok(()))
     }

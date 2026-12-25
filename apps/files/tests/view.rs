@@ -511,6 +511,30 @@ fn a_frame_around_files_selects_them() {
 }
 
 #[test]
+fn search_finds_what_only_the_menu_of_a_folder_has() {
+    let mut s = home("commands");
+    let window = s.app.windows()[0].key.clone();
+    let keep = "files.keep-after-reboot";
+    let offers = |s: &Screen| {
+        let commands = s.app.commands(&window);
+        let names: Vec<_> = commands.iter().map(|command| &command.id).collect();
+        assert!((1..names.len()).all(|at| !names[..at].contains(&names[at])));
+        commands.iter().any(|command| command.id == keep)
+    };
+    assert!(!offers(&s), "nothing is selected");
+    s.app.click("files.item.Scratch");
+    assert!(offers(&s));
+    s.app.invoke(&window, keep, "click", None).unwrap();
+    s.app.wait();
+    let rule = s
+        .service()
+        .kept()
+        .iter()
+        .any(|kept| kept.ends_with("Scratch"));
+    assert!(rule || !offers(&s));
+}
+
+#[test]
 fn questions_look_like_the_mock() {
     let mut s = home("questions");
     s.menu("files.item.shopping.txt", "files.include-in-repo");

@@ -10,7 +10,7 @@ use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use serde_json::Value;
 
 use crate::{
-    app::{App, Cx, Mailbox, MenuItem, Start, ViewCx, Waker, WindowSpec, Wish},
+    app::{App, Cx, Mailbox, Menu, MenuItem, Start, ViewCx, Waker, WindowSpec, Wish},
     collections::Carried,
     event::Event,
     view::View,
@@ -59,6 +59,7 @@ pub(crate) trait AnyApp {
     fn windows(&self) -> Vec<WindowSpec>;
     fn view(&self, window: &str, cx: &ViewCx) -> View;
     fn menu(&self, window: &str, id: &str) -> Vec<MenuItem>;
+    fn more_commands(&self, window: &str) -> Vec<Menu>;
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize>;
     fn stays(&self) -> bool;
     fn save(&self) -> Value;
@@ -168,6 +169,10 @@ impl<A: App> AnyApp for Runner<A> {
 
     fn menu(&self, window: &str, id: &str) -> Vec<MenuItem> {
         self.app.menu(window, id)
+    }
+
+    fn more_commands(&self, window: &str) -> Vec<Menu> {
+        self.app.more_commands(window)
     }
 
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize> {

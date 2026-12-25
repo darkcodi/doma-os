@@ -648,6 +648,15 @@ impl<W: World> App for FilesApp<W> {
         items.into_iter().map(menu_item).collect()
     }
 
+    /// **Keep after reboot**, **Include in repo** and the rest of the menu of what is selected.
+    fn more_commands(&self, window: &str) -> Vec<Menu> {
+        let key = self.key_of(window);
+        let folder = self.files.folder(key).filter(|_| key != DESK);
+        let chosen = folder.is_some_and(|folder| !folder.chosen().is_empty());
+        let menu = chosen.then(|| Menu::new("files.menu.selected", "File", self.menu(window, "")));
+        menu.into_iter().collect()
+    }
+
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let (window, id) = (self.key_of(&event.window), event.id.as_str());
         match event.what {
