@@ -240,7 +240,11 @@ fn leave_out_those_with_a_profile(
 ) -> Result<()> {
     let mut own = Vec::new();
     for case in chosen.values() {
-        if says_something(&Fixture::named(fixtures, &case.fixture)?.folder.join("profile")) {
+        if says_something(
+            &Fixture::named(fixtures, &case.fixture)?
+                .folder
+                .join("profile"),
+        ) {
             own.push(case.name.clone());
         }
     }
