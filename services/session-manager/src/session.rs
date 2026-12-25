@@ -1654,12 +1654,19 @@ struct PrivateBus {
 }
 
 /// What a virtual screen inherits. Everything else could lead out of it, such as the socket of an SSH agent.
+///
+/// The folders in here are those that `doma screen` has made for this screen. The compositor puts its pictures there, and
+/// the stand-ins for tests keep folders there.
 const INHERITED: &[&str] = &[
     "DOMA_CLOCK",
+    "DOMA_CONFIRM",
     "DOMA_FOREIGN",
     "DOMA_LOG",
+    "DOMA_LOGS",
     "DOMA_LOOK",
     "DOMA_NIX",
+    "DOMA_PERSISTENT",
+    "DOMA_PICTURES",
     "DOMA_SEED",
     "FONTCONFIG_FILE",
     "LANG",
