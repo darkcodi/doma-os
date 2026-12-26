@@ -1,8 +1,8 @@
 //! The page Bluetooth as it looks.
 
 use doma_toolkit::{
-    Column, Columns, Event, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx, What,
-    column, group, named, paragraph, row, switch, text, text_field,
+    Column, Columns, Event, Kit, List, Paint, Part, Selection, Value, View, ViewCx, What, column,
+    group, named, paragraph, row, switch, text, text_field,
 };
 
 use super::{foot, inner_gap, instead};
