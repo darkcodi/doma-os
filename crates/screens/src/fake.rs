@@ -214,6 +214,7 @@ impl FakeScreen {
             minimized: false,
             maximized: false,
             attention: false,
+            icon: None,
         };
         self.windows.insert(
             0,

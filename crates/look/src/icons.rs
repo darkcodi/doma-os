@@ -56,6 +56,7 @@ const SAME: &[(&str, &str)] = &[
     ("tray-battery-full", "tray-battery"),
     ("tray-volume-muted", "tray-muted"),
     ("warn", "warning"),
+    ("welcome", "doma"),
     ("window", "app"),
 ];
 

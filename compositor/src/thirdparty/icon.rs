@@ -16,7 +16,7 @@ use smithay::{
     },
 };
 
-use crate::{notice::Notice, picture::Picture, state::State, wm::WindowId};
+use crate::{picture::Picture, state::State, wm::WindowId};
 
 /// The largest side of an icon that is still read. Nobody shows bigger ones.
 const LARGEST: i32 = 512;
@@ -117,9 +117,8 @@ impl State {
 
 impl XdgToplevelIconHandler for State {
     fn set_icon(&mut self, _: XdgToplevel, surface: WlSurface) {
-        // It counts from the next commit on, which follows right away and before anybody hears this.
+        // It counts from the next commit on, which follows right away and before the end of this turn.
         if let Some(window) = self.windows.of_surface(&surface) {
-            self.tell(Notice::WindowChanged(window));
             self.after_turn
                 .push(Box::new(move |state| state.dress_icon(window)));
         }

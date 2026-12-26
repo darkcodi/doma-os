@@ -52,6 +52,8 @@ pub(super) struct Shown {
     pub scale: f32,
     /// The compositor has said how large it may be. Nothing is shown before.
     pub configured: bool,
+    /// The icon that the compositor knows of, by its name.
+    icon: Option<String>,
     /// The last picture isn't on the display yet, so another one would be in vain.
     pub frame_pending: bool,
     /// Draw at once, because the compositor waits for the new size.
@@ -193,6 +195,7 @@ impl Shell {
             fraction,
             scale,
             configured: false,
+            icon: None,
             frame_pending: false,
             hurry: false,
             hidden: false,
@@ -500,6 +503,24 @@ impl Shell {
             let own = (own.0 as u32, own.1 as u32);
             window.set_min_size(Some(own));
             window.set_max_size(Some(own));
+        }
+        if self.shown[at].icon != spec.icon
+            && let Some(icons) = &self.icons
+        {
+            let icon = spec.icon.clone().map(|name| {
+                let icon = icons.create_icon(&self.qh, ());
+                icon.set_name(name);
+                icon
+            });
+            icons.set_icon(window.xdg_toplevel(), icon.as_ref());
+            if let Some(icon) = icon {
+                icon.destroy();
+            }
+            self.shown[at].icon = spec.icon.clone();
+            // It counts from the next commit on. A new window makes one anyway.
+            if self.shown[at].configured {
+                self.shown[at].commit();
+            }
         }
         let (temporary, key) = (spec.temporary, spec.key.clone());
         if let Some(desktop) = &mut self.desktop {

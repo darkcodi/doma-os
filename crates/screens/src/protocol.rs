@@ -75,6 +75,9 @@ pub struct Window {
     /// It wants to be looked at, and hasn't been yet.
     #[serde(default)]
     pub attention: bool,
+    /// The name of an icon that this window has instead of the one of its app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// Finds one control. Everything given has to match. An app's name as `window` means its active window.

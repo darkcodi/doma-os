@@ -128,6 +128,11 @@ impl Windows {
     pub fn info(&self, id: WindowId) -> Option<Info> {
         self.wm.info(id)
     }
+
+    /// The name of the icon that the window brought.
+    pub fn icon_name(&self, id: WindowId) -> Option<String> {
+        self.icons.get(&id)?.name.clone()
+    }
 }
 
 pub(crate) fn from_rect(rect: wm::Rect) -> Rectangle<i32, Logical> {
@@ -735,6 +740,7 @@ impl State {
             None => self.windows.icons.remove(&id),
         };
         self.redraw_frame(id);
+        self.tell(Notice::WindowChanged(id));
     }
 
     /// Another text for [`Dress::label`]. An empty one takes it away.

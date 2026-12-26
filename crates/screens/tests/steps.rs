@@ -208,7 +208,11 @@ fn the_example_from_the_docs() {
     assert_eq!(reply.results.len(), 8);
     // An action returns what it changed: the menu that opened, and the status that is different.
     let changed = &reply.results[0].changed;
-    assert!(changed.iter().any(|n| n.id == "explorer.keep-after-restart"));
+    assert!(
+        changed
+            .iter()
+            .any(|n| n.id == "explorer.keep-after-restart")
+    );
     let changed = &reply.results[1].changed;
     let status = changed
         .iter()

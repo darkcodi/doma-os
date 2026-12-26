@@ -53,6 +53,7 @@ fn window(window: &protocol::Window) -> Window {
         maximized: window.maximized,
         parent: window.parent,
         attention: window.attention,
+        icon: window.icon.clone(),
     }
 }
 

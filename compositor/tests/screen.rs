@@ -962,7 +962,11 @@ fn dragging_scrolling_and_clicking_twice() {
     // Far down in the list. It is brought into view first.
     let clicked = agent.click(json!({"id": "explorer.row.8"}));
     assert_eq!(clicked.node.unwrap().bounds.y, 170.0);
-    assert!(agent.value("explorer.heard").ends_with("click explorer.row.8"));
+    assert!(
+        agent
+            .value("explorer.heard")
+            .ends_with("click explorer.row.8")
+    );
 
     // Only now, so that the second window isn't in the way.
     agent.ok(json!({"do": "open", "target": sample}));

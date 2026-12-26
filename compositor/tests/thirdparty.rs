@@ -810,6 +810,8 @@ fn a_window_can_have_an_icon_of_its_own_and_ring_the_bell() {
         .call(move |state| state.window_icon(id))
         .expect("an icon");
     assert_eq!(icon.name.as_deref(), Some("face-smile"));
+    let shown = session.call(move |state| state.windows.icon_name(id));
+    assert_eq!(shown.as_deref(), Some("face-smile"), "in the title");
     assert_eq!(icon.pictures.len(), 1);
     assert_eq!(icon.pictures[0].0.pixel(8, 8), Some(RED));
 

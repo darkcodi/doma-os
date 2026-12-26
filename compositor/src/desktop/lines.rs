@@ -634,6 +634,7 @@ impl State {
             minimized: info.minimized,
             maximized: info.maximized,
             attention: info.attention,
+            icon: self.windows.icon_name(info.id),
         }
     }
 

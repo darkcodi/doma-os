@@ -54,6 +54,8 @@ pub struct Window {
     pub parent: Option<u64>,
     /// It wants to be looked at, and hasn't been yet.
     pub attention: bool,
+    /// The name of an icon that it has instead of the one of its app.
+    pub icon: Option<String>,
 }
 
 /// A line in the list of running apps.
@@ -180,7 +182,12 @@ impl Windows {
                     id: window.id,
                     title: title(&window.title, &app.name),
                     app: app.name.clone(),
-                    icon: one.then(|| app.icon.clone()),
+                    icon: one.then(|| {
+                        let own = window.icon.as_deref().and_then(|wanted| {
+                            doma_look::icon_names().find(|icon| *icon == wanted)
+                        });
+                        own.map_or_else(|| app.icon.clone(), Icon::look)
+                    }),
                     front: front == Some(window.id),
                     minimized: window.minimized,
                     attention: window.attention

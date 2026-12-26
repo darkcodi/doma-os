@@ -58,6 +58,10 @@ use wayland_protocols::{
             zxdg_imported_v2::{self, ZxdgImportedV2},
             zxdg_importer_v2::{self, ZxdgImporterV2},
         },
+        toplevel_icon::v1::client::{
+            xdg_toplevel_icon_manager_v1::{self, XdgToplevelIconManagerV1},
+            xdg_toplevel_icon_v1::{self, XdgToplevelIconV1},
+        },
         toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::{self, XdgToplevelTagManagerV1},
     },
 };
@@ -505,6 +509,9 @@ silent! {
     ZxdgImportedV2 => zxdg_imported_v2::Event,
     WpFractionalScaleManagerV1 => wp_fractional_scale_manager_v1::Event,
     XdgToplevelTagManagerV1 => xdg_toplevel_tag_manager_v1::Event,
+    // It says which sizes are shown. Icons go by their names here.
+    XdgToplevelIconManagerV1 => xdg_toplevel_icon_manager_v1::Event,
+    XdgToplevelIconV1 => xdg_toplevel_icon_v1::Event,
     ZwpKeyboardShortcutsInhibitManagerV1 => zwp_keyboard_shortcuts_inhibit_manager_v1::Event,
     ZwpKeyboardShortcutsInhibitorV1 => zwp_keyboard_shortcuts_inhibitor_v1::Event,
 }

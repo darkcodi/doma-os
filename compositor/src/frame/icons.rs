@@ -15,14 +15,6 @@ use crate::thirdparty::icon::Icon;
 /// For an app that has none.
 const PLAIN: &str = "app";
 
-/// Doma's own apps whose icon has another name.
-const OWN: [(&str, &str); 4] = [
-    ("about", "doma"),
-    ("welcome", "doma"),
-    ("preview", "window"),
-    ("installer", "installer"),
-];
-
 /// Larger files aren't icons.
 const MOST_BYTES: u64 = 4 << 20;
 
@@ -83,9 +75,8 @@ impl Icons {
             return known.clone();
         }
         let last = app.rsplit('.').next().unwrap_or(app).to_lowercase();
-        let other = OWN.iter().find(|(id, _)| *id == app).map(|(_, icon)| *icon);
         let picture = self
-            .named(other.unwrap_or(&last), scale)
+            .named(&last, scale)
             .or_else(|| {
                 let name = self
                     .name_in_menu(app)

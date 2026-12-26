@@ -33,6 +33,7 @@ fn windows() -> ToProgram {
         minimized: false,
         maximized: false,
         attention: false,
+        icon: None,
     });
     ToProgram::Windows {
         list: list.collect(),

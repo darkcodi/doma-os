@@ -286,6 +286,7 @@ impl Desk<'_> {
             minimized: false,
             maximized: false,
             attention: false,
+            icon: None,
         };
         match &listed.what {
             What::Window(info) => Window {
@@ -299,6 +300,7 @@ impl Desk<'_> {
                 minimized: info.minimized,
                 maximized: info.maximized,
                 attention: info.attention,
+                icon: self.state.windows.icon_name(info.id),
                 ..window
             },
             What::Layer(layer, shown) => Window {

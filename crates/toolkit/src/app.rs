@@ -150,6 +150,8 @@ pub struct WindowSpec {
     pub temporary: bool,
     /// It is a dialog of a window of another program: the handle that `xdg_foreign` gave that one.
     pub of_another: Option<String>,
+    /// The icon in the title and in the taskbar, by its name in the look. Without one, it is the icon of the app.
+    pub icon: Option<String>,
 }
 
 /// How large a window opens.
@@ -241,6 +243,15 @@ impl WindowSpec {
             resizable: true,
             temporary: false,
             of_another: None,
+            icon: None,
+        }
+    }
+
+    /// Another icon in the title and in the taskbar than that of the app, such as the one of the folder it shows.
+    pub fn icon(self, name: impl Into<String>) -> WindowSpec {
+        WindowSpec {
+            icon: Some(name.into()),
+            ..self
         }
     }
 

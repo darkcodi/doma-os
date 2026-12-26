@@ -53,6 +53,7 @@ use wayland_protocols::{
     },
     xdg::{
         foreign::zv2::client::zxdg_importer_v2::ZxdgImporterV2,
+        toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1,
         toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1,
     },
 };
@@ -163,6 +164,7 @@ pub(crate) struct Shell {
     viewporter: Option<WpViewporter>,
     fractions: Option<WpFractionalScaleManagerV1>,
     tags: Option<XdgToplevelTagManagerV1>,
+    icons: Option<XdgToplevelIconManagerV1>,
     importer: Option<ZxdgImporterV2>,
     inhibit: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
 
@@ -241,6 +243,7 @@ fn start<A: App>(
         viewporter: globals.bind(&qh, 1..=1, ()).ok(),
         fractions: globals.bind(&qh, 1..=1, ()).ok(),
         tags: globals.bind(&qh, 1..=1, ()).ok(),
+        icons: globals.bind(&qh, 1..=1, ()).ok(),
         importer: globals.bind(&qh, 1..=1, ()).ok(),
         inhibit: globals.bind(&qh, 1..=1, ()).ok(),
         host,
