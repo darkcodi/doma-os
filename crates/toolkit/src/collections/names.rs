@@ -22,8 +22,8 @@ pub fn item_name(name: impl Into<String>) -> View {
         .surface(Part::ItemName)
         .paddings(0.0, 3.0, 0.0, 3.0)
         .height(16.0);
-    // As wide as the name in a column that is wider.
-    crate::row([name])
+    // As wide as the name in a column that is wider, and no wider than one that isn't.
+    crate::row([name]).min_width(0.0)
 }
 
 /// An icon of 16 and the name of an item, as they stand in the first column of every list, in small icons and in trees.
