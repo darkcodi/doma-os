@@ -38,10 +38,12 @@
   doma.finished =
     let
       programs = listed.${pkgs.stdenv.hostPlatform.system} or null;
-      # Tests put another Doma in its place.
-      needs = map (
-        program: if program == config.doma.build.doma then config.doma.package else program
-      ) config.doma.build.finished;
+      # Those of `finished` in `../package.nix` that are in this system. A preview has no greeter, for example.
+      needs = [
+        config.doma.package
+      ]
+      ++ lib.optional config.services.greetd.enable config.services.greetd.package
+      ++ lib.optionals config.boot.plymouth.enable config.boot.plymouth.themePackages;
       name = builtins.unsafeDiscardStringContext;
     in
     if programs == null then
