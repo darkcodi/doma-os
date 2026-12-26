@@ -25,6 +25,9 @@ use tempfile::TempDir;
 
 pub const PATIENCE: Duration = Duration::from_secs(30);
 
+/// Behind everything.
+pub const DESK: [u8; 4] = [0x3a, 0x6e, 0xa5, 255];
+
 pub struct Stage {
     remote: Remote,
     asks: Option<Fake>,
@@ -166,17 +169,13 @@ impl Stage {
         }
     }
 
-    /// The part of the display that is brighter than the black behind everything, and than a shadow on it: left, top,
-    /// right and bottom.
+    /// The part of the display that shows something else than the blue behind everything: left, top, right and bottom.
     pub fn lit(&self) -> Option<(u32, u32, u32, u32)> {
         let picture = self.display();
         let mut lit = None;
         for y in 0..picture.height {
             for x in 0..picture.width {
-                if picture
-                    .pixel(x, y)
-                    .is_some_and(|[r, g, b, _]| r.max(g).max(b) > 60)
-                {
+                if picture.pixel(x, y).is_some_and(|pixel| pixel != DESK) {
                     let (left, top, right, bottom) = lit.unwrap_or((x, y, x, y));
                     lit = Some((left.min(x), top.min(y), right.max(x), bottom.max(y)));
                 }

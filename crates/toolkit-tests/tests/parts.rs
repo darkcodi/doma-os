@@ -182,7 +182,7 @@ fn a_bar_waits_for_its_display() {
     let shows = |stage: &Stage| {
         let picture = stage.picture_of_display("HEADLESS-2");
         // One pixel inside of its corner.
-        picture.pixel(600 - 6 - 164 + 40, 4 + 5) != Some([0, 0, 0, 255])
+        picture.pixel(600 - 6 - 164 + 40, 4 + 5) != Some(stage::DESK)
     };
     stage.wait_for("the bar is on its display", || shows(&stage));
     assert_eq!(stage.lit(), None);

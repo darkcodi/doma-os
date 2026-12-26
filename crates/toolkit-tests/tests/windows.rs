@@ -7,6 +7,7 @@ use doma_desktop::{Client, ClientEvent, ToCompositor, ToProgram};
 use stage::Stage;
 
 const ALT: u32 = 56;
+const TAB: u32 = 15;
 const K: u32 = 37;
 const N: u32 = 49;
 const ESC: u32 = 1;
@@ -88,6 +89,19 @@ fn a_menu_works_with_keys_alone_and_goes_away_with_escape() {
     app.press(&[DOWN]);
     app.press(&[RETURN]);
     assert!(stage.place("Second").is_some());
+}
+
+#[test]
+fn a_tap_on_alt_goes_to_the_menus_and_a_switch_of_windows_does_not() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    app.press(&[ALT]);
+    assert!(app.has("sample.ask"));
+    app.press(&[ALT]);
+    assert!(!app.has("sample.ask"));
+    // The compositor keeps Tab for itself. With one window, the same one has the keyboard afterwards.
+    app.press(&[ALT, TAB]);
+    assert!(!app.has("sample.ask"));
 }
 
 #[test]
