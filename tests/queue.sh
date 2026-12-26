@@ -33,7 +33,7 @@ command -v ionice > /dev/null && gently+=(ionice -c 3)
 command -v choom > /dev/null && gently+=(choom -n 700 --)
 # A limit that holds for all places together, whatever a command starts. Where systemd doesn't run, the places have to do.
 if [ -z "${DOMA_QUEUE_DIR:-}" ] && systemctl --user set-property --runtime doma-builds.slice \
-  MemoryMax=60% MemorySwapMax=5% CPUQuota=$((processors * 90))% TasksMax=6000 2> /dev/null; then
+  MemoryMax=50% MemorySwapMax=5% CPUQuota=$((processors * 90))% TasksMax=6000 2> /dev/null; then
   # Newer ones would replace `${name}` in the words of the command.
   as_it_is=(); [[ $(systemd-run --help) = *--expand-environment* ]] && as_it_is=(--expand-environment=no)
   gently=(systemd-run --user --scope --quiet --collect "${as_it_is[@]}" --slice=doma-builds.slice -- "${gently[@]}")

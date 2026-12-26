@@ -20,12 +20,15 @@ image=docker.io/nixos/nix:2.36.1
 repository=$(git rev-parse --show-toplevel)
 history=$(realpath "$(git rev-parse --git-common-dir)")
 
-# A part of the computer, so that its owner can go on working. A VM test needs about 8 GB together with its build.
+# Most of the processors, because whatever else wants one goes first (cpu-shares: a tenth of the usual weight). The memory is
+# what tests/queue.sh leaves of 90%. A VM test needs about 8 GB together with its build.
 processors=$(getconf _NPROCESSORS_ONLN)
 gigabytes=$(awk '/^MemTotal/ { print int($2 / 1000000) }' /proc/meminfo)
-memory=$((gigabytes * 3 / 10)); [ "$memory" -ge 8 ] || memory=8
+memory=$((gigabytes * 4 / 10)); [ "$memory" -ge 8 ] || memory=8
 [ "$memory" -le $((gigabytes * 6 / 10)) ] || memory=$((gigabytes * 6 / 10))
-cores=$((processors * 4 / 10)); [ "$cores" -ge 1 ] || cores=1
+cores=$((processors * 85 / 100)); [ "$cores" -ge 1 ] || cores=1
+# Each of Doma's programs is a build of its own. Most of one runs on a single processor, and it takes up to 3 GB.
+jobs=$((memory / 5)); [ "$jobs" -le "$cores" ] || jobs=$cores
 
 options=(
   --memory="${memory}g" --pids-limit=3000 --cpus="$cores" --cpu-shares=100
@@ -44,7 +47,7 @@ settings="experimental-features = nix-command flakes
 build-users-group = nixbld
 sandbox = true
 sandbox-fallback = false
-max-jobs = 2
+max-jobs = $jobs
 cores = $cores
 keep-outputs = true"
 made=$(printf '%s\n' "$image" "$settings" "${options[@]}" | sha256sum | cut -c1-16)
