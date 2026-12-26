@@ -272,6 +272,13 @@ pub(crate) mod tests {
         other[3].1 = "a newer one";
         let both = [Part::Screen { asks: true }, Part::Start];
         assert_eq!(compared("fixes 1", &other), both);
+        // Something can be put behind it, too.
+        let folder = tempfile::tempdir().unwrap();
+        let (one, more) = (folder.path().join("one"), folder.path().join("more"));
+        let whole = initrd("fixes 1", &same);
+        std::fs::write(&one, &whole).unwrap();
+        std::fs::write(&more, [whole, cpio(&[("etc/more", "")])].concat()).unwrap();
+        assert_eq!(differing(&one, &more).unwrap(), [Part::Start].into());
         // A file that is gone counts as well.
         assert_eq!(compared("fixes 1", &same[..3]), [Part::Start]);
     }

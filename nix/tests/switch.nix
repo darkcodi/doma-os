@@ -97,7 +97,7 @@
           # It leaves a mark in every system that is made with it. Nix finds it by its hash and needs no network.
           machine.succeed(
               "cp -r --no-preserve=ownership ${inputs.self} /tmp/source && chmod -R u+w /tmp/source",
-              "sed -i '$ s|^}|  environment.etc.made-with.text = \"the author\";\\n  boot.initrd.systemd.contents.\"/etc/made-with\".text = \"the author\";\\n}|' /tmp/source/nix/tests/lib/in-a-test.nix",
+              "sed -i '$ s|^}|  environment.etc.made-with.text = \"the author\";\\n}|' /tmp/source/nix/tests/lib/in-a-test.nix",
               "grep made-with /tmp/source/nix/tests/lib/in-a-test.nix",
           )
           nix = "nix --extra-experimental-features nix-command"
@@ -147,8 +147,15 @@
           made_from = use_theirs("")
           assert made_from["nodes"]["doma"]["locked"]["narHash"] == their_source, made_from["nodes"]["doma"]
           machine.succeed("grep -Fx 'the author' /run/current-system/etc/made-with")
+          assert pending() == [], pending()
 
-      with subtest("It is active, and what it starts the computer with shows after a restart"):
+      with subtest("The tray says so if the computer was started with something else than what it would start with now"):
+          # Putting another initrd together takes tools that this computer doesn't have. So it gets another past instead.
+          machine.succeed(
+              "cp -a $(readlink -f /run/booted-system) /run/before && chmod u+w /run/before && rm /run/before/initrd",
+              "cd /tmp && (cat /run/booted-system/initrd; echo source/flake.nix | cpio -o -H newc) > /run/before/initrd",
+              "ln -sfn /run/before /run/booted-system",
+          )
           click("deskbar", id="deskbar.changes")
           shows("tray", {"name": "Starts after a restart"}, id="tray.state.next-start-initrd")
           shows("tray", {"disabled": False}, id="tray.restart")

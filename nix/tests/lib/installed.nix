@@ -98,7 +98,6 @@ let
       [
         other.system.build.toplevel
         other.system.build.etc
-        other.system.build.initialRamdisk
         other.system.path
       ]
       ++ lib.filter (source: source ? inputDerivation) (
