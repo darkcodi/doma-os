@@ -1898,11 +1898,17 @@ impl Engine {
             return Flow::Wait(Some(*until));
         }
         let after = screen.costs();
+        // And first at the end, for the same reason as in `Measurement::start`.
+        let own = std::process::id();
+        let mut ours = start.end(own);
         let programs = after
             .programs
             .iter()
             .filter_map(|program| {
-                let mut stats = start.end(program.pid)?;
+                let mut stats = match program.pid == own {
+                    true => ours.take()?,
+                    false => start.end(program.pid)?,
+                };
                 let before = costs.programs.iter().find(|p| p.pid == program.pid);
                 stats.frames = program
                     .frames

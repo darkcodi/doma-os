@@ -152,6 +152,10 @@ pub struct Measurement {
 impl Measurement {
     /// Reads the counters of these processes. The ones that can't be read are left out.
     pub fn start(pids: impl IntoIterator<Item = u32>) -> Measurement {
+        let own = std::process::id();
+        let mut pids: Vec<u32> = pids.into_iter().collect();
+        // Ourselves last: on a busy computer, reading about the others puts us to sleep now and then.
+        pids.sort_by_key(|pid| *pid == own);
         Measurement {
             readings: pids
                 .into_iter()
