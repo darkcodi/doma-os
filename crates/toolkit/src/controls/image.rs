@@ -60,13 +60,27 @@ impl Control for Icon {
     fn draw(&self, cx: &mut DrawCx) {
         let state = IconState {
             temporary: self.temporary,
-            light: if self.dims && cx.mood().selected {
+            light: if self.dims && cx.mood().selected && cx.mood().active {
                 Light::Selected
             } else {
                 Light::Normal
             },
         };
-        cx.icon(&self.name, self.size, state, cx.inner());
+        let place = cx.inner();
+        // On small icons of items the clock hangs one pixel below.
+        let below = self.temporary && self.dims && self.size <= cx.look.size.icon_small;
+        if below && !cx.mood().disabled {
+            let icon = IconState {
+                temporary: false,
+                ..state
+            };
+            cx.icon(&self.name, self.size, icon, place);
+            let line = cx.px(1.0);
+            let clock = place.translate(0, line);
+            cx.icon("badge-clock", self.size, IconState::default(), clock);
+        } else {
+            cx.icon(&self.name, self.size, state, place);
+        }
     }
 }
 

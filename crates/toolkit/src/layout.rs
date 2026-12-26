@@ -57,8 +57,8 @@ pub(crate) struct Element {
     pub clip: Rect,
     /// For scroll views.
     pub scroll: Option<Scrolled>,
-    /// There is a scroll bar, as far as the last attempt to lay everything out knows.
-    pub has_bar: bool,
+    /// There is a scroll bar below and at the right, as far as the last attempt to lay everything out knows.
+    pub has_bar: [bool; 2],
 }
 
 /// Where a scroll view is and what it could show.
@@ -66,14 +66,31 @@ pub(crate) struct Element {
 pub(crate) struct Scrolled {
     /// The part of the control that shows content, without what sticks to its top.
     pub port: Rect,
-    /// The bar, if it has one.
+    /// The bar at the right, if it has one. Beside what sticks to the top there is none.
     pub bar: Option<Rect>,
+    /// The bar below.
+    pub across: Option<Rect>,
     /// The whole content.
     pub content: Size,
     pub at: Point,
 }
 
 impl Scrolled {
+    /// How much of the content would show without bars.
+    pub fn room(&self) -> Size {
+        let (down, across) = (self.bar, self.across);
+        Size::new(
+            self.port.width + down.map_or(0, |bar| bar.width),
+            self.port.height + across.map_or(0, |bar| bar.height),
+        )
+    }
+
+    /// The bars it has, and whether each is the one that goes across.
+    pub fn bars(&self) -> impl Iterator<Item = (bool, Rect)> {
+        let down = self.bar.map(|bar| (false, bar));
+        down.into_iter().chain(self.across.map(|bar| (true, bar)))
+    }
+
     /// The furthest it can go.
     pub fn most(&self) -> Point {
         Point::new(
@@ -175,7 +192,7 @@ fn add(
         inner: Rect::EMPTY,
         clip: Rect::EMPTY,
         scroll: None,
-        has_bar: false,
+        has_bar: [false; 2],
     });
     for (place, child) in children.into_iter().enumerate() {
         add(child, Some(at), place, inherited, look, elements, seen);
@@ -202,20 +219,33 @@ pub(crate) fn lay_out(
 ) -> Size {
     for element in elements.iter_mut() {
         let scroll = element.view.scroll;
-        element.has_bar = scroll.is_some_and(|scroll| scroll.down && !scroll.when_needed);
+        // The bar below is only there while something doesn't fit.
+        element.has_bar = [
+            false,
+            scroll.is_some_and(|scroll| scroll.down && !scroll.when_needed),
+        ];
     }
-    let size = attempt(elements, width, height, cx);
-    // Whether a bar is needed only shows once everything has its place. With it, there is less room.
-    let mut again = false;
-    for element in elements.iter_mut() {
-        let wants = element.view.scroll.is_some_and(|scroll| scroll.down) && !element.has_bar;
-        if wants && element.scroll.is_some_and(|scrolled| scrolled.most().y > 0) {
-            element.has_bar = true;
-            again = true;
+    let mut size = attempt(elements, width, height, cx);
+    // Whether a bar is needed only shows once everything has its place. With it there is less room, and that may be
+    // the reason for the other one.
+    for _ in 0..2 {
+        let mut again = false;
+        for element in elements.iter_mut() {
+            let (Some(scroll), Some(scrolled)) = (element.view.scroll, element.scroll) else {
+                continue;
+            };
+            let most = scrolled.most();
+            let needed = [
+                element.has_bar[0] || scroll.across && most.x > 0,
+                element.has_bar[1] || scroll.down && most.y > 0,
+            ];
+            again |= needed != element.has_bar;
+            element.has_bar = needed;
         }
-    }
-    if again {
-        return attempt(elements, width, height, cx);
+        if !again {
+            break;
+        }
+        size = attempt(elements, width, height, cx);
     }
     size
 }
@@ -507,14 +537,12 @@ fn style_of(elements: &[Element], at: usize, cx: &LayoutCx) -> Style {
         _ => {}
     }
     if scroll.is_some() {
-        style.overflow = taffy::Point {
-            x: taffy::Overflow::Hidden,
-            y: if elements[at].has_bar {
-                taffy::Overflow::Scroll
-            } else {
-                taffy::Overflow::Hidden
-            },
-        };
+        // A bar takes room, which is what this says.
+        let [x, y] = elements[at].has_bar.map(|has_bar| match has_bar {
+            true => taffy::Overflow::Scroll,
+            false => taffy::Overflow::Hidden,
+        });
+        style.overflow = taffy::Point { x, y };
         style.scrollbar_width = px(cx.look.size.scroll.width, scale) as f32;
     } else if lay.clip {
         style.overflow = taffy::Point {
@@ -554,6 +582,22 @@ fn to_align(align: Align) -> AlignItems {
     }
 }
 
+/// How much wider something is because it reaches over a scroll bar: the names of columns, and in them the last cell if it
+/// takes what is left.
+fn above_bar(elements: &[Element], at: usize, thick: i32) -> i32 {
+    let own = &elements[at];
+    let sticks = |at: usize| {
+        let parent = elements[at].parent.map(|parent| &elements[parent]);
+        elements[at].view.sticky && parent.is_some_and(|parent| parent.has_bar[1])
+    };
+    let is_last = |parent: usize| elements[parent].end == own.end && own.lay.grow.is_some();
+    let reaches = sticks(at)
+        || own
+            .parent
+            .is_some_and(|parent| sticks(parent) && is_last(parent));
+    if reaches { thick } else { 0 }
+}
+
 /// Adds up the places, and moves what is scrolled.
 fn place(
     elements: &mut [Element],
@@ -585,7 +629,14 @@ fn place(
                 let mut clip = parent.clip;
                 if let Some(scrolled) = &parent.scroll {
                     if elements[at].view.sticky {
-                        clip = clip.intersect(parent.rect);
+                        // It goes on above the bar.
+                        let right = scrolled
+                            .bar
+                            .map_or(scrolled.port.right(), |bar| bar.right());
+                        let port = scrolled.port;
+                        let place = Rect::from_edges(port.x, parent.rect.y, right, port.y);
+                        clip = clip.intersect(place);
+                        origin = origin.offset(-scrolled.at.x, 0);
                     } else {
                         clip = clip.intersect(scrolled.port);
                         origin = origin.offset(-scrolled.at.x, -scrolled.at.y);
@@ -601,12 +652,14 @@ fn place(
                 (origin, clip)
             }
         };
-        let rect = Rect::new(
+        let mut rect = Rect::new(
             origin.x + whole(x) - whole(from_x),
             origin.y + whole(y) - whole(from_y),
             whole(x + layout.size.width) - whole(x),
             whole(y + layout.size.height) - whole(y),
         );
+        let more = above_bar(elements, at, px(cx.look.size.scroll.width, cx.scale));
+        rect.width += more;
         let inside = rect.inset_by(
             whole(layout.border.left),
             whole(layout.border.top),
@@ -614,20 +667,14 @@ fn place(
             whole(layout.border.bottom),
         );
         let scroll = elements[at].view.scroll.map(|scroll| {
-            let width = px(cx.look.size.scroll.width, cx.scale).min(inside.width);
-            let bar = elements[at].has_bar.then(|| {
-                Rect::from_edges(
-                    inside.right() - width,
-                    inside.y,
-                    inside.right(),
-                    inside.bottom(),
-                )
-            });
+            let thick = px(cx.look.size.scroll.width, cx.scale);
+            let [across, down] = elements[at].has_bar;
+            let taken = |has_bar: bool, room: i32| if has_bar { thick.min(room) } else { 0 };
             let mut port = Rect::from_edges(
                 inside.x,
                 inside.y,
-                bar.map_or(inside.right(), |bar| bar.x),
-                inside.bottom(),
+                inside.right() - taken(down, inside.width),
+                inside.bottom() - taken(across, inside.height),
             );
             // What sticks to the top isn't part of what scrolls.
             let stuck: i32 = children(elements, at)
@@ -637,6 +684,10 @@ fn place(
                 .sum();
             port.y += stuck.min(port.height);
             port.height -= stuck.min(port.height);
+            let bar =
+                down.then(|| Rect::from_edges(port.right(), port.y, inside.right(), port.bottom()));
+            let across = across
+                .then(|| Rect::from_edges(port.x, port.bottom(), port.right(), inside.bottom()));
             let content = Size::new(
                 whole(layout.scroll_width()) + port.width,
                 match scroll.part {
@@ -647,6 +698,7 @@ fn place(
             let mut scrolled = Scrolled {
                 port,
                 bar,
+                across,
                 content,
                 at: Point::default(),
             };
@@ -668,7 +720,7 @@ fn place(
         element.inner = inside.inset_by(
             whole(layout.padding.left),
             whole(layout.padding.top),
-            whole(layout.padding.right),
+            whole(layout.padding.right) + if element.view.sticky { more } else { 0 },
             whole(layout.padding.bottom),
         );
         element.clip = clip;

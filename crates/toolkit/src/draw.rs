@@ -364,6 +364,11 @@ impl DrawCx<'_> {
         }
     }
 
+    /// A dotted line around a box.
+    pub(crate) fn dots(&mut self, line: Dots, rect: Rect) {
+        dots(line, rect, self.scale, &mut self.ops);
+    }
+
     /// A dotted line of one pixel, across or down, such as between the items of a tree. The first pixel is drawn.
     pub fn dotted(&mut self, line: Rect, color: Color) {
         dotted(line, color, self.scale, &mut self.ops);
@@ -578,7 +583,8 @@ impl DrawCx<'_> {
 pub(crate) fn tone(look: &Look, paint: Paint, mood: Mood) -> Color {
     let paint = match paint {
         Paint::Ink if mood.on_selection => Paint::SelectInk,
-        Paint::InkSoft | Paint::InkHint | Paint::Yes | Paint::Warn | Paint::No
+        Paint::Encrypted if mood.on_selection => Paint::SelectInk,
+        Paint::InkSoft | Paint::InkHint | Paint::InkOff | Paint::Yes | Paint::Warn | Paint::No
             if mood.on_selection =>
         {
             Paint::SelectInkSoft

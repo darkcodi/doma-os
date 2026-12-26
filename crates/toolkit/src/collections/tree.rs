@@ -106,6 +106,7 @@ impl Branches {
             twig.lay.width = Some(Len::Px((own + 1 - first) as f32 * look.size.list.twig));
             whole.children.push(twig);
         }
+        let named = view.has_name();
         let mut inner = view;
         // The row is what is found and selected. What the app made is only its content.
         for field in [&mut whole.id, &mut whole.name] {
@@ -124,6 +125,9 @@ impl Branches {
         whole.drop_target = std::mem::take(&mut inner.drop_target);
         whole.lay.height = inner.lay.height.take();
         whole.expanded = open;
+        if named {
+            inner.lay.min_width = Some(Len::Auto);
+        }
         whole.child(inner.grow())
     }
 }

@@ -404,20 +404,26 @@ impl TextEngine {
             // Fitted letters add up to whole pixels but for tiny errors, which are no reason for another line.
             let more = if snap { 0.2 } else { 0.0 };
             let room = spec.width.map(|width| width as f32 + more);
-            layout.break_all_lines(room.filter(|_| !one_line));
             if !one_line && spec.align != TextAlign::Start {
                 let align = match spec.align {
                     TextAlign::Center => Alignment::Center,
                     _ => Alignment::End,
                 };
+                // Counts for the lines that are broken after this.
                 layout.set_alignment(align, AlignmentOptions::default());
             }
+            layout.break_all_lines(room.filter(|_| !one_line));
             // Of letters that aren't fitted, the last bit may not be cut off.
             let width = if snap {
                 layout.width().round()
             } else {
                 (layout.width() - 0.01).ceil()
             };
+            // Lines in the middle or at the right stand in all of the room, as soon as there are several.
+            let room = spec
+                .width
+                .filter(|_| !one_line && spec.align != TextAlign::Start && layout.len() > 1);
+            let width = room.map_or(width, |room| width.max(room as f32));
             let size = Size::new(width as i32, layout.height().round() as i32);
             let own = layout.first_baseline().map(|own| own.round() as i32);
             Laid {

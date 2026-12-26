@@ -55,6 +55,22 @@ pub fn named_with(icon: View, name: impl Into<String>) -> View {
         .paddings(0.0, 0.0, 0.0, 2.0)
 }
 
+/// The same while the name is changed: a [`rename_field`](crate::rename_field) stands where the name was.
+///
+/// ```
+/// use doma_toolkit::{icon, rename_field, renamed, View, ViewCx};
+/// # fn first(cx: &ViewCx) -> View {
+/// renamed(icon("folder", 16.0), rename_field("explorer.rename", "Scratch", cx))
+/// # }
+/// ```
+#[track_caller]
+pub fn renamed(icon: View, field: View) -> View {
+    crate::row([icon, field])
+        .align(Align::Center)
+        .gap(2.0)
+        .paddings(0.0, 0.0, 0.0, 2.0)
+}
+
 impl View {
     /// The name of an encrypted item is green, in [`named`], [`item_name`] and [`icon_cell`](crate::icon_cell).
     pub fn encrypted(mut self, encrypted: bool) -> View {
@@ -66,7 +82,7 @@ impl View {
 
     /// Calls this for every name of an item in here.
     pub(crate) fn each_name(&mut self, change: &mut impl FnMut(&mut View)) {
-        if matches!(self.surface, Some(Part::ItemName | Part::IconLabel)) {
+        if self.is_name() && self.surface.is_some_and(|part| part != Part::Naming) {
             change(self);
         }
         for child in &mut self.children {
@@ -74,20 +90,44 @@ impl View {
         }
     }
 
+    /// It is the icon or the name of an item, or the field in which the name is changed.
+    pub(crate) fn is_name(&self) -> bool {
+        self.dims()
+            || matches!(
+                self.surface,
+                Some(Part::ItemName | Part::IconLabel | Part::DeskLabel | Part::Naming)
+            )
+    }
+
+    /// An icon that shows whether its item is selected.
+    fn dims(&self) -> bool {
+        self.control
+            .as_ref()
+            .and_then(|control| control.as_any().downcast_ref::<Icon>())
+            .is_some_and(|icon| icon.dims)
+    }
+
     /// Whether there is an [`item_name`] in it, however deep. A row with one gets [`Part::Item`] behind it.
     pub fn has_name(&self) -> bool {
-        self.surface == Some(Part::ItemName) || self.children.iter().any(View::has_name)
+        self.surface.is_some() && self.is_name() || self.children.iter().any(View::has_name)
+    }
+
+    /// Makes it an item of a list or an icon view. `lead` says that the keyboard is at it.
+    pub(super) fn as_item(mut self, at: usize, lead: bool) -> View {
+        self.item = Some(at);
+        self.by_name = self.has_name();
+        if self.by_name {
+            self.each_name(&mut |name| name.lead = Some(lead));
+        } else {
+            self.lead = Some(lead);
+        }
+        self
     }
 
     /// The names and icons in it show that the item is selected. The lists do this by themselves. It is for a control of
     /// your own that shows items.
     pub fn select_names(&mut self, selected: bool) {
-        let dims = self
-            .control
-            .as_ref()
-            .and_then(|control| control.as_any().downcast_ref::<Icon>())
-            .is_some_and(|icon| icon.dims);
-        if dims || matches!(self.surface, Some(Part::ItemName | Part::IconLabel)) {
+        if self.is_name() && self.surface != Some(Part::Naming) {
             self.selected = selected;
         }
         for child in &mut self.children {

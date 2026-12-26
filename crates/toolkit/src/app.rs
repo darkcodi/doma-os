@@ -18,7 +18,7 @@ use serde_json::Value;
 use crate::{
     collections::Carried,
     event::{Event, Shortcut},
-    geometry::Size,
+    geometry::{Point, Size},
     look::{Look, Picture},
     style::Len,
     view::{View, parse},
@@ -561,8 +561,9 @@ pub struct ViewCx<'a> {
     pub(crate) keyboard: Keyboard,
     pub(crate) display: (f32, f32),
     pub(crate) now: jiff::ZonedDateTime,
-    /// For each scroll view: how far it is scrolled down, and how much of its content shows, in physical pixels.
-    pub(crate) scrolled: HashMap<String, (i32, Size)>,
+    /// For each scroll view: how far it is scrolled, how much of its content shows, and how much would without its bars, in
+    /// physical pixels.
+    pub(crate) scrolled: HashMap<String, (Point, Size, Size)>,
     /// What the view was told, so that it is asked again when that isn't enough any more.
     pub(crate) told: RefCell<Vec<Told>>,
     /// The window, and a number that is higher for each view.
@@ -571,8 +572,20 @@ pub struct ViewCx<'a> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Told {
-    Part { id: String, part: Range<i32> },
-    Width { id: String, width: i32 },
+    /// From top to bottom, or from left to right.
+    Part {
+        id: String,
+        part: Range<i32>,
+        across: bool,
+    },
+    Room {
+        id: String,
+        room: Size,
+    },
+    Width {
+        id: String,
+        width: i32,
+    },
     Size,
     Active,
     Keyboard,
@@ -650,21 +663,53 @@ impl ViewCx<'_> {
         let (at, height) = self
             .scrolled
             .get(scroll_id)
-            .map_or((0, self.px(self.size.1)), |(at, port)| (*at, port.height));
+            .map_or((0, self.px(self.size.1)), |(at, port, _)| {
+                (at.y, port.height)
+            });
+        self.told_part(scroll_id, at, height, false)
+    }
+
+    /// The same from left to right, for what scrolls in that direction.
+    pub fn visible_across(&self, scroll_id: &str) -> Range<i32> {
+        let (at, width) = self
+            .scrolled
+            .get(scroll_id)
+            .map_or((0, self.px(self.size.0)), |(at, port, _)| {
+                (at.x, port.width)
+            });
+        self.told_part(scroll_id, at, width, true)
+    }
+
+    fn told_part(&self, scroll_id: &str, at: i32, long: i32, across: bool) -> Range<i32> {
         let more = self.px(120.0);
-        let part = (at - more).max(0)..at + height + more;
+        let part = (at - more).max(0)..at + long + more;
         self.told.borrow_mut().push(Told::Part {
             id: scroll_id.to_string(),
             part: part.clone(),
+            across,
         });
         part
+    }
+
+    /// The room of a scroll view, with that of its bars. The view is made again when that is different.
+    pub(crate) fn room(&self, scroll_id: &str) -> Size {
+        let window = || Size::new(self.px(self.size.0), self.px(self.size.1));
+        let room = self
+            .scrolled
+            .get(scroll_id)
+            .map_or_else(window, |(_, _, room)| *room);
+        self.told.borrow_mut().push(Told::Room {
+            id: scroll_id.to_string(),
+            room,
+        });
+        room
     }
 
     /// How wide the content of a scroll view shows, in physical pixels. The view is made again when that is different.
     pub fn visible_width(&self, scroll_id: &str) -> i32 {
         let width = self.scrolled.get(scroll_id).map_or_else(
             || self.px(self.size.0) - self.px(self.look.size.scroll.width),
-            |(_, port)| port.width,
+            |(_, port, _)| port.width,
         );
         self.told.borrow_mut().push(Told::Width {
             id: scroll_id.to_string(),

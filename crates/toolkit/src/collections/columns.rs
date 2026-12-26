@@ -156,8 +156,15 @@ impl Columns {
         self.list.iter().filter(|column| !column.hidden)
     }
 
-    /// The columns there is room for in the list with this ID. In a narrow window they go from the right.
-    /// Use the result for [`List::columns`](crate::List::columns) and for the rows.
+    /// How wide all of them are together, if none takes the room that is left. Then the list scrolls to the right.
+    pub(super) fn wide(&self) -> Option<f32> {
+        let mut shown = self.shown();
+        let grows = self.shown().any(|column| column.grows);
+        (!grows && shown.next().is_some()).then(|| self.shown().map(|column| column.width).sum())
+    }
+
+    /// The columns there is room for in the list with this ID. In a narrow window they go from the right, if one of
+    /// them grows. Otherwise all stay, and the list scrolls to the right. Use the result for [`List::columns`](crate::List::columns) and for the rows.
     pub fn fit(&self, cx: &ViewCx, list: &str) -> Columns {
         self.fitting(cx.visible_width(list) as f32 / cx.scale())
     }
@@ -166,6 +173,9 @@ impl Columns {
     pub fn fitting(&self, width: f32) -> Columns {
         let mut columns = self.clone();
         columns.room = Some(width);
+        if self.wide().is_some() {
+            return columns;
+        }
         let mut left = width;
         let mut full = false;
         for (at, column) in columns.list.iter_mut().enumerate() {
@@ -184,7 +194,7 @@ impl Columns {
     #[track_caller]
     pub fn row(&self, cx: &ViewCx, cells: impl IntoIterator<Item = View>) -> View {
         let pad = cx.look().size.list.padding;
-        row(self
+        let mut row = row(self
             .list
             .iter()
             .zip(cells)
@@ -192,7 +202,9 @@ impl Columns {
             .map(|(column, cell)| {
                 let cell = cell.when(column.right, View::text_right);
                 sized(column, cell, pad)
-            }))
+            }));
+        row.lay.min_width = self.wide().map(Len::Px);
+        row
     }
 
     /// Widths and order, to be saved in [`App::save`](crate::App::save).
@@ -244,10 +256,15 @@ impl Columns {
         Some((at, right))
     }
 
-    /// Moves the line at the right of a column. One side gets what the other one gives, so the others stay where
-    /// they are.
+    /// Moves the line at the right of a column, and with it those behind it. If one of the columns takes what is left,
+    /// one side gets what the other one gives instead, so the others stay where they are.
     fn pulled(&self, at: usize, by: f32) -> Columns {
         let mut next = self.clone();
+        if self.wide().is_some() {
+            let own = &mut next.list[at];
+            own.width = (own.width + by).max(own.least);
+            return next;
+        }
         let Some((left, right)) = self.neighbors(at) else {
             return next;
         };
@@ -281,10 +298,12 @@ impl Columns {
         next
     }
 
-    /// Both columns beside a line are as wide as in the beginning.
+    /// The column before a line is as wide as in the beginning, or both beside it if they share the room.
     fn reset(&self, at: usize) -> Columns {
         let mut next = self.clone();
-        if let Some((left, right)) = self.neighbors(at) {
+        if self.wide().is_some() {
+            next.list[at].width = self.widths[at];
+        } else if let Some((left, right)) = self.neighbors(at) {
             for at in [left, right] {
                 next.list[at].width = self.widths[at];
             }
@@ -299,6 +318,7 @@ impl Columns {
             .filter(|at| !self.list[*at].hidden)
             .collect();
         let pad = look.size.list.padding;
+        let grows = shown.iter().any(|at| self.list[*at].grows);
         let cells = shown.iter().enumerate().map(|(place, at)| {
             let column = &self.list[*at];
             let backwards = self
@@ -322,7 +342,8 @@ impl Columns {
             let before = place
                 .checked_sub(1)
                 .map(|place| divider(shown[place], true));
-            let after = (place + 1 < shown.len()).then(|| divider(*at, false));
+            // The last one has a line too, unless the names end there.
+            let after = (place + 1 < shown.len() || !grows).then(|| divider(*at, false));
             let cell = View::of(
                 format!("{list}.column.{}", column.id),
                 Kit::ColumnHeader,
@@ -346,16 +367,26 @@ impl Columns {
             sized(column, cell, pad)
         });
         // What is left beside the last column is one more cell, without a name.
+        let line = shown.last().filter(|_| !grows).map(|last| {
+            let divider = Divider {
+                list: list.to_string(),
+                columns: columns.clone(),
+                edge: *last,
+            };
+            let view = View::of("", crate::Role::None, divider).width(GRIP);
+            view.pinned(-1.0, 0.0, Len::Auto, 0.0)
+        });
         let rest = View::new()
             .surface(Part::HeaderCell)
             .align_self(Align::Stretch)
+            .children(line)
             .grow();
-        let grows = shown.iter().any(|at| self.list[*at].grows);
         let cells: Vec<View> = cells.collect();
         let cells = cells.into_iter().chain((!grows).then_some(rest));
         let mut header = row(cells).surface(Part::Header).role(Kit::Row);
         header.id = format!("{list}.columns");
         header.name = "Columns".into();
+        header.lay.min_width = self.wide().map(Len::Px);
         header.control = Some(Rc::new(HeaderRow {
             list: list.to_string(),
             columns,
@@ -460,6 +491,10 @@ impl Control for HeaderRow {
         false
     }
 
+    fn draw(&self, cx: &mut DrawCx) {
+        super::list::draw_above_bar(cx);
+    }
+
     fn draw_over(&self, cx: &mut DrawCx) {
         if !cx.mood().shows_focus {
             return;
@@ -539,8 +574,10 @@ impl Control for HeaderCell {
         let name = TextSpec::new(self.columns.list[self.at].title.as_str(), cx.text_style());
         let words = cx.lay_out_as(&name.within(place.width));
         let size = words.size();
+        // The sign stands behind the name, also where that is at the right.
+        let sign = self.backwards.map_or(0, |_| cx.px(8.0 + 8.0));
         let x = if self.columns.list[self.at].right {
-            place.right() - size.width
+            (place.right() - size.width - sign).max(place.x)
         } else {
             place.x
         };
@@ -552,11 +589,7 @@ impl Control for HeaderCell {
             } else {
                 signs::SORT_UP
             };
-            let x = if self.columns.list[self.at].right {
-                x - cx.px(16.0)
-            } else {
-                x + size.width + cx.px(8.0)
-            };
+            let x = x + size.width + cx.px(8.0);
             let ink = cx.ink();
             cx.pixels(sign, Point::new(x, rect.y + cx.px(6.0)), ink);
         }

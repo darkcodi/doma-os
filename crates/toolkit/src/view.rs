@@ -115,6 +115,12 @@ pub struct View {
     pub sticky: bool,
     /// Something can be dropped into it. See [`View::takes_drops`].
     pub drop_target: bool,
+    /// Which item of a list or an icon view it is.
+    pub(crate) item: Option<usize>,
+    /// It is an item whose icon and name are all of it that can be clicked. The rest belongs to the list.
+    pub(crate) by_name: bool,
+    /// For what shows that an item is selected: whether the keyboard is at this item. That one has a dotted line.
+    pub(crate) lead: Option<bool>,
     pub control: Option<Rc<dyn Control>>,
     pub children: Vec<View>,
     /// Where in the source it was made. Only in development builds.
@@ -152,6 +158,7 @@ impl View {
             && self.scroll == other.scroll
             && self.sticky == other.sticky
             && self.drop_target == other.drop_target
+            && (self.item, self.by_name, self.lead) == (other.item, other.by_name, other.lead)
             && match (&self.control, &other.control) {
                 (None, None) => true,
                 (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a.same(&**b),

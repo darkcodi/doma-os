@@ -7,7 +7,7 @@ use crate::{
     app::{Holds, MenuItem, Told},
     collections::{Carried, taken},
     control::{Ask, Cursor, Input, InputCx, MenuPlace, px},
-    controls::{BarHit, bar_hit, bar_parts},
+    controls::{BarHit, along, bar_hit, bar_parts},
     event::{Key, KeyPress, Mods, MouseButton, What},
     geometry::{Point, Rect},
     layout::children,
@@ -138,7 +138,10 @@ impl Host {
                     let at = at.offset(-origin.x, -origin.y);
                     self.dispatch_one(win, element, &Input::Move { at });
                 }
-                HeldBy::Thumb(grip) => self.drag_thumb(win, element, at.y - grip),
+                HeldBy::Thumb { across, from } => {
+                    let at = if across { at.x } else { at.y };
+                    self.drag_thumb(win, element, across, at - from);
+                }
                 HeldBy::Bar { .. } => {}
             }
             self.wins[win].needs(Mark::Paint);
@@ -368,59 +371,52 @@ impl Host {
         let (Some(scrolled), Some(scroll)) = (own.scroll, own.view.scroll) else {
             return false;
         };
+        // A wheel also turns what only goes to the right.
+        let dx = if scroll.down || dx != 0 { dx } else { dy };
         let x = scrolled.at.x + if scroll.across { dx } else { 0 };
         let y = scrolled.at.y + if scroll.down { dy } else { 0 };
         self.scroll_to(win, element, x, y)
     }
 
-    fn bar_of(&self, win: usize, element: usize) -> Option<crate::controls::BarParts> {
+    fn bar_of(
+        &self,
+        win: usize,
+        element: usize,
+        across: bool,
+    ) -> Option<crate::controls::BarParts> {
         let own = &self.wins[win].elements[element];
         let scrolled = own.scroll.as_ref()?;
-        Some(bar_parts(
-            scrolled.bar?,
-            scrolled,
-            &self.look,
-            self.wins[win].scale,
-        ))
+        let (_, bar) = scrolled.bars().find(|(other, _)| *other == across)?;
+        let scale = self.wins[win].scale;
+        Some(bar_parts(across, bar, scrolled, &self.look, scale))
     }
 
     fn press_bar(&mut self, win: usize, chain: &[usize], at: Point) -> bool {
         for element in chain.iter().copied() {
             let own = &self.wins[win].elements[element];
-            if !own
-                .scroll
-                .and_then(|scrolled| scrolled.bar)
-                .is_some_and(|bar| bar.contains(at))
-            {
-                continue;
-            }
+            let bar = own.scroll.and_then(|scrolled| {
+                let found = scrolled.bars().find(|(_, bar)| bar.contains(at));
+                found.map(|(across, _)| across)
+            });
+            let Some(across) = bar else { continue };
             let key = own.key;
-            let Some(parts) = self.bar_of(win, element) else {
+            let Some(parts) = self.bar_of(win, element, across) else {
                 return true;
             };
-            let by = match bar_hit(&parts, at) {
-                Some(BarHit::Up) => HeldBy::Bar {
-                    down: false,
-                    page: false,
+            let by = match (bar_hit(&parts, at), parts.thumb) {
+                (Some(BarHit::Step { on, page }), _) => HeldBy::Bar { across, on, page },
+                (Some(BarHit::Thumb), Some(thumb)) => HeldBy::Thumb {
+                    across,
+                    from: if across {
+                        at.x - thumb.x
+                    } else {
+                        at.y - thumb.y
+                    },
                 },
-                Some(BarHit::Down) => HeldBy::Bar {
-                    down: true,
-                    page: false,
-                },
-                Some(BarHit::PageUp) => HeldBy::Bar {
-                    down: false,
-                    page: true,
-                },
-                Some(BarHit::PageDown) => HeldBy::Bar {
-                    down: true,
-                    page: true,
-                },
-                Some(BarHit::Thumb) => {
-                    HeldBy::Thumb(at.y - parts.thumb.map_or(at.y, |thumb| thumb.y))
-                }
-                None => return true,
+                _ => return true,
             };
             self.wins[win].held = Some(Held { key, by });
+            self.wins[win].needs(Mark::Paint);
             if let HeldBy::Bar { .. } = by {
                 self.step_bar(win, element, by);
                 let id = self.wins[win].id;
@@ -432,19 +428,22 @@ impl Host {
     }
 
     fn step_bar(&mut self, win: usize, element: usize, by: HeldBy) {
-        let HeldBy::Bar { down, page } = by else {
+        let HeldBy::Bar { across, on, page } = by else {
             return;
         };
         let Some(scrolled) = self.wins[win].elements[element].scroll else {
             return;
         };
+        let port = scrolled.port;
+        let see = if across { port.width } else { port.height };
         let far = if page {
-            (scrolled.port.height * 9 / 10).max(1)
+            (see * 9 / 10).max(1)
         } else {
             px(self.look.size.scroll.step, self.wins[win].scale)
         };
-        let far = if down { far } else { -far };
-        self.scroll_to(win, element, scrolled.at.x, scrolled.at.y + far);
+        let far = if on { far } else { -far };
+        let (x, y) = if across { (far, 0) } else { (0, far) };
+        self.scroll_to(win, element, scrolled.at.x + x, scrolled.at.y + y);
     }
 
     /// The button is still held on an arrow or beside the thumb.
@@ -456,39 +455,41 @@ impl Host {
         let Some(element) = self.wins[win].element(held.key) else {
             return;
         };
-        if let HeldBy::Bar { down, page: true } = held.by {
+        let HeldBy::Bar { across, on, page } = held.by else {
+            return;
+        };
+        let parts = self.bar_of(win, element, across);
+        let hit = parts.and_then(|parts| bar_hit(&parts, self.wins[win].pointer?));
+        if hit == Some(BarHit::Step { on, page }) {
+            self.step_bar(win, element, held.by);
+        } else if page {
             // A page at a time, and only until the thumb is at the pointer.
-            let reached = match (self.wins[win].pointer, self.bar_of(win, element)) {
-                (Some(at), Some(parts)) => {
-                    let wanted = if down {
-                        BarHit::PageDown
-                    } else {
-                        BarHit::PageUp
-                    };
-                    bar_hit(&parts, at) != Some(wanted)
-                }
-                _ => true,
-            };
-            if reached {
-                return;
-            }
+            return;
         }
-        self.step_bar(win, element, held.by);
         self.alarm(REPEAT_EVERY, Alarm::Bar(id));
     }
 
-    fn drag_thumb(&mut self, win: usize, element: usize, top: i32) {
-        let Some(parts) = self.bar_of(win, element) else {
+    /// Moves the thumb of a bar until it begins at this place of the window.
+    fn drag_thumb(&mut self, win: usize, element: usize, across: bool, to: i32) {
+        let Some(parts) = self.bar_of(win, element, across) else {
             return;
         };
         let (Some(thumb), Some(scrolled)) = (parts.thumb, self.wins[win].elements[element].scroll)
         else {
             return;
         };
-        let room = i64::from((parts.track.height - thumb.height).max(1));
-        let far = i64::from((top - parts.track.y).max(0)).min(room);
-        let y = (far * i64::from(scrolled.most().y) + room / 2) / room;
-        self.scroll_to(win, element, scrolled.at.x, y as i32);
+        let ((start, length), (_, long)) = (along(across, parts.track), along(across, thumb));
+        let room = i64::from((length - long).max(1));
+        let far = i64::from((to - start).max(0)).min(room);
+        let most = scrolled.most();
+        let most = if across { most.x } else { most.y };
+        let at = ((far * i64::from(most) + room / 2) / room) as i32;
+        let (x, y) = if across {
+            (at, scrolled.at.y)
+        } else {
+            (scrolled.at.x, at)
+        };
+        self.scroll_to(win, element, x, y);
     }
 
     /// Gives input to the innermost control that wants it. Returns the key of the one that took it.

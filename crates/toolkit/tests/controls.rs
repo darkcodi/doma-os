@@ -191,7 +191,8 @@ fn a_scroll_bar_can_be_pulled_and_its_arrows_repeat() {
     // The thumb, all the way down and further.
     app.press("Tab");
     app.scroll("gallery.list", -10_000.0);
-    app.move_to(list.x + list.width - 8.0, list.y + 20.0);
+    // Below the names of the columns and the upper arrow.
+    app.move_to(list.x + list.width - 8.0, list.y + 40.0);
     app.press_button(MouseButton::Left);
     app.move_to(list.x + list.width - 8.0, list.y + 900.0);
     app.release_button(MouseButton::Left);

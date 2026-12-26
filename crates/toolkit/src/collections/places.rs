@@ -37,6 +37,8 @@ pub(crate) enum Shape {
         left: i32,
         across: usize,
     },
+    /// One below the other, and at the top of the next column when this many are.
+    Columns { cell: Size, left: i32, down: usize },
 }
 
 /// One group of items.
@@ -95,6 +97,11 @@ impl Places {
                 left,
                 across: across.max(1),
             },
+            Shape::Columns { cell, left, down } => Shape::Columns {
+                cell: Size::new(cell.width.max(1), cell.height.max(1)),
+                left,
+                down: down.max(1),
+            },
         };
         let mut places = Places {
             shape,
@@ -120,6 +127,7 @@ impl Places {
                 Shape::Cells { cell, gap, .. } => {
                     (lines * (cell.height + gap.height) - gap.height).max(0)
                 }
+                Shape::Columns { cell, down, .. } => used.min(down) as i32 * cell.height,
             };
             let lowest = put.places.iter().map(|place| place.bottom() - inside);
             let bottom = inside + lowest.fold(items, i32::max) + group.below;
@@ -198,6 +206,12 @@ impl Places {
                 cell.width,
                 cell.height,
             ),
+            Shape::Columns { cell, left, down } => Rect::new(
+                left + (number / down) as i32 * cell.width,
+                inside + (number % down) as i32 * cell.height,
+                cell.width,
+                cell.height,
+            ),
         }
     }
 
@@ -205,8 +219,11 @@ impl Places {
         self.put.get(group).filter(|put| !put.items.is_empty())
     }
 
-    /// How far right anything goes that was put somewhere by hand.
+    /// How far right anything goes that was put somewhere by hand, or what goes on in columns.
     pub fn width(&self) -> i32 {
+        if let Shape::Columns { cell, left, down } = self.shape {
+            return left + self.count().div_ceil(down) as i32 * cell.width;
+        }
         let all = self.put.iter().flat_map(|put| &put.places);
         all.map(|place| place.right()).max().unwrap_or(0)
     }
@@ -227,7 +244,7 @@ impl Places {
 
     fn side_by_side(&self) -> usize {
         match self.shape {
-            Shape::Rows { .. } => 1,
+            Shape::Rows { .. } | Shape::Columns { .. } => 1,
             Shape::Cells { across, .. } => across,
         }
     }
@@ -241,6 +258,7 @@ impl Places {
         match self.shape {
             Shape::Rows { height } => height,
             Shape::Cells { cell, gap, .. } => cell.height + gap.height,
+            Shape::Columns { cell, .. } => cell.height,
         }
     }
 
@@ -288,8 +306,13 @@ impl Places {
     fn in_grid(&self, group: usize, at: Point) -> Option<usize> {
         let span = &self.spans[group];
         let line = at.y.checked_sub(span.inside).filter(|y| *y >= 0)? / self.pitch();
+        if let Shape::Columns { cell, left, down } = self.shape {
+            let column = at.x.checked_sub(left).filter(|x| *x >= 0)? / cell.width;
+            let within = column as usize * down + line as usize;
+            return (line < down as i32 && within < span.count).then_some(span.first + within);
+        }
         let column = match self.shape {
-            Shape::Rows { .. } => 0,
+            Shape::Rows { .. } | Shape::Columns { .. } => 0,
             Shape::Cells {
                 cell,
                 gap,
@@ -312,8 +335,15 @@ impl Places {
         Some(item)
     }
 
-    /// The items of a group whose lines are between these heights.
+    /// The items of a group whose lines are between these heights. With columns, those whose columns are between these
+    /// places from left to right.
     pub fn between(&self, span: &Span, from: i32, to: i32) -> Range<usize> {
+        if let Shape::Columns { cell, left, down } = self.shape {
+            let column = |x: i32| (x - left).div_euclid(cell.width).max(0) as usize;
+            let (first, last) = (column(from) * down, (column(to - 1) + 1) * down);
+            let first = first.min(span.count);
+            return span.first + first..span.first + last.clamp(first, span.count);
+        }
         let (pitch, side) = (self.pitch(), self.side_by_side());
         let lines = self.lines(span.count) as i32;
         let first = ((from - span.inside).div_euclid(pitch)).clamp(0, lines) as usize;
@@ -350,8 +380,12 @@ impl Places {
 
     /// Every item that a frame touches, from the first one.
     pub fn within(&self, frame: Rect) -> impl Iterator<Item = usize> + '_ {
+        let (from, to) = match self.shape {
+            Shape::Columns { .. } => (frame.x, frame.right()),
+            _ => (frame.y, frame.bottom()),
+        };
         (0..self.spans.len())
-            .flat_map(move |group| self.seen(group, frame.y, frame.bottom()))
+            .flat_map(move |group| self.seen(group, from, to))
             .filter(move |item| self.of(*item).is_some_and(|place| place.intersects(frame)))
     }
 
@@ -361,6 +395,16 @@ impl Places {
             return self.nearest(from, across, down);
         }
         let count = self.count();
+        if let Shape::Columns { down: long, .. } = self.shape {
+            let next = from as i64 + i64::from(down) + i64::from(across) * long as i64;
+            // The last column may be shorter.
+            let last = (from / long + 1 < count.div_ceil(long)).then_some(count - 1);
+            return match usize::try_from(next) {
+                Ok(next) if next < count => Some(next),
+                Ok(_) if across > 0 => last,
+                _ => None,
+            };
+        }
         if across != 0 {
             let next = from.checked_add_signed(across as isize)?;
             return (next < count).then_some(next);

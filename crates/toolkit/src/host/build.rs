@@ -7,8 +7,9 @@ use doma_look::Fill;
 use super::{Content, Host, Mark, Win, WinId};
 use crate::{
     app::{Extent, Kind, Told, ViewCx},
+    collections::Items,
     control::{MeasureCx, px},
-    controls::{draw_bar, menu_view},
+    controls::{draw_bars, menu_view},
     draw::{DrawCx, Drawn, Mood, Op, difference, key_of, surface, tone},
     geometry::{Point, Rect, Region, Size},
     layout::{Element, LayoutCx, ScrollPos, flatten, lay_out},
@@ -115,7 +116,7 @@ impl Host {
                     .iter()
                     .filter_map(|element| {
                         let scrolled = element.scroll?;
-                        let at = (scrolled.at.y, scrolled.port.size());
+                        let at = (scrolled.at, scrolled.port.size(), scrolled.room());
                         Some((element.view.id.clone(), at))
                     })
                     .collect();
@@ -208,7 +209,9 @@ impl Host {
                 element.clip = element.clip.translate(dx, dy);
                 if let Some(scrolled) = &mut element.scroll {
                     scrolled.port = scrolled.port.translate(dx, dy);
-                    scrolled.bar = scrolled.bar.map(|bar| bar.translate(dx, dy));
+                    for bar in [&mut scrolled.bar, &mut scrolled.across] {
+                        *bar = bar.map(|bar| bar.translate(dx, dy));
+                    }
                 }
             }
         }
@@ -243,11 +246,15 @@ impl Host {
             element.scroll
         };
         win.told.iter().all(|told| match told {
-            Told::Part { id, part } => scrolled(id).is_none_or(|scrolled| {
-                let from = scrolled.at.y;
-                let to = (from + scrolled.port.height).min(scrolled.content.height);
+            Told::Part { id, part, across } => scrolled(id).is_none_or(|scrolled| {
+                let (at, port, content) = (scrolled.at, scrolled.port, scrolled.content);
+                let (from, to) = match across {
+                    true => (at.x, (at.x + port.width).min(content.width)),
+                    false => (at.y, (at.y + port.height).min(content.height)),
+                };
                 part.start <= from && to <= part.end
             }),
+            Told::Room { id, room } => scrolled(id).is_none_or(|scrolled| scrolled.room() == *room),
             Told::Width { id, width } => {
                 scrolled(id).is_none_or(|scrolled| scrolled.port.width == *width)
             }
@@ -378,6 +385,8 @@ impl Host {
         }
         let texts = self.texts.laid_out;
         let mut inks: Vec<Color> = Vec::with_capacity(win.elements.len());
+        // Whether a selection is navy there. In a list without the keyboard it is as grey as in an idle window.
+        let mut lit: Vec<bool> = Vec::with_capacity(win.elements.len());
         // Elements whose end hasn't come yet. What is above their children is drawn there.
         let mut open: Vec<usize> = Vec::new();
         let Win {
@@ -393,6 +402,7 @@ impl Host {
             ..
         } = win;
         let pointer = *pointer;
+        let keyboard = focus.and_then(|key| elements.iter().position(|own| own.key == key));
         for index in 0..=elements.len() {
             while let Some(last) = open.last().copied() {
                 if index < elements[last].end {
@@ -414,16 +424,17 @@ impl Host {
                         held,
                         *focus,
                         *ring,
-                        *active,
+                        lit[last],
                         pointer,
                         &open_menus,
                         *id,
                     ),
                 );
                 if let Some(scrolled) = &element.scroll
-                    && let Some(bar) = scrolled.bar
+                    && scrolled.bars().next().is_some()
                 {
-                    draw_bar(bar, scrolled, &mut cx);
+                    let held = held.filter(|held| held.key == element.key);
+                    draw_bars(scrolled, held.map(|held| held.by), pointer, &mut cx);
                     // On its own, because a control may cut off what it draws next.
                     list.push(Drawn {
                         key: key_of((element.key, "bar")),
@@ -445,13 +456,21 @@ impl Host {
             let Some(element) = elements.get(index) else {
                 break;
             };
+            let items = element
+                .view
+                .control
+                .as_ref()
+                .and_then(|control| control.as_any().downcast_ref::<Items>());
+            let has_keyboard = keyboard.is_none_or(|at| (index..element.end).contains(&at));
+            let above = element.parent.map_or(*active, |parent| lit[parent]);
+            lit.push(above && items.is_none_or(|items| items.lit || has_keyboard));
             let mood = mood_of(
                 element,
                 hover,
                 held,
                 *focus,
                 *ring,
-                *active,
+                lit[index],
                 pointer,
                 &open_menus,
                 *id,
@@ -488,6 +507,17 @@ impl Host {
                     mood.state()
                 };
                 surface(look.surface(part, state), element.rect, scale, &mut cx.ops);
+                // Among several that are selected, the dotted line says where the keyboard is.
+                let is_selected = state == State::Selected;
+                let dotted = match element.view.lead {
+                    Some(lead) => lead && mood.active && (is_selected || keyboard.is_some()),
+                    None => is_selected && element.view.is_name(),
+                };
+                if let Some(dots) = look.surface(part, State::Focus).dots.filter(|_| dotted) {
+                    let ink = look.color(Paint::Ink);
+                    let color = if is_selected { dots.color } else { ink };
+                    cx.dots(doma_look::Dots { color, ..dots }, element.rect);
+                }
             }
             if let Some(control) = &element.view.control {
                 control.draw(&mut cx);

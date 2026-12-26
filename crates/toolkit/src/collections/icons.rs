@@ -1,7 +1,7 @@
 //! Items as icons with their names below, side by side.
 
 use super::{
-    items::cells,
+    items::{cells, columns},
     list::{Base, Group, shared},
 };
 use crate::{
@@ -47,7 +47,7 @@ pub enum IconView {
     Large,
     /// Icons of 16 with their names beside, row by row. Make the items with [`named`](crate::named).
     Small,
-    /// The same column by column, scrolling to the right.
+    /// The same column by column, scrolling to the right. Without groups.
     List,
 }
 
@@ -99,12 +99,11 @@ impl Icons {
             IconView::Large => look.size.cells.cell,
             IconView::Small | IconView::List => [look.size.cells.small, look.size.row],
         };
-        let shape = cells(
-            [width, height],
-            look,
-            cx.visible_width(&self.base.id),
-            |px| cx.px(px),
-        );
+        let (size, id) = ([width, height], &self.base.id);
+        let shape = match self.view {
+            IconView::List => columns(size, self.base.count, cx, cx.room(id)),
+            _ => cells(size, look, cx.visible_width(id), |px| cx.px(px)),
+        };
         self.base.show(
             cx,
             shape,
@@ -144,10 +143,23 @@ pub fn picture_cell(picture: View, name: &str, cx: &ViewCx) -> View {
         .text_center()
         .surface(Part::IconLabel)
         .paddings(0.0, 3.0, 1.0, 3.0)
-        .max_width(sizes.label);
+        .max_width(sizes.label)
+        // In the middle, and if that is between two pixels, further right.
+        .margins(0.0, 0.0, 0.0, 1.0);
     column([picture, label])
         .align(Align::Center)
         .gap(sizes.icon_gap)
         .paddings(sizes.top, 0.0, 0.0, 0.0)
         .name(name)
+}
+
+/// A cell while its name is changed: a [`rename_field`](crate::rename_field) stands where the name was.
+#[track_caller]
+pub fn renamed_cell(picture: View, field: View, cx: &ViewCx) -> View {
+    let sizes = &cx.look().size.cells;
+    let field = super::rename::in_middle(field).max_width(sizes.cell[0]);
+    column([picture, field])
+        .align(Align::Center)
+        .gap(sizes.icon_gap)
+        .paddings(sizes.top, 0.0, 0.0, 0.0)
 }

@@ -337,8 +337,9 @@ text = "control"
 [surface.item-name]                                    # the name in it: 16 high, 3 px beside the words
 ink = "@ink"
 text = "control"
-selected = { fill = "@select", ink = "@select-ink", dots = { color = "@select-dots" } }
-idle = { fill = "@select-idle", ink = "@ink", dots = { color = "#00000000" } }
+selected = { fill = "@select", ink = "@select-ink" }
+idle = { fill = "@select-idle", ink = "@ink" }
+focus = { dots = { color = "@select-dots" } }          # the one the keyboard is at. Black if it isn't selected
 [surface.icon-label]                                   # the name under an icon
 like = "item-name"
 text = "label"

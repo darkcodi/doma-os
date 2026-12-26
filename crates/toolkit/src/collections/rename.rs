@@ -10,9 +10,14 @@ use crate::{
     geometry::Size,
     look::{Look, Part},
     style::Lay,
+    text::TextSpec,
     text_input::text_field,
     view::{View, Words},
 };
+
+/// Beside the name there is room for the next letter, and an empty field is still a field.
+const MORE: f32 = 9.0;
+const LEAST: f32 = 40.0;
 
 /// A field that stands where the name of a row or an icon is, while it is changed. Put it into the row instead of the
 /// text, and give it the keyboard with [`Cx::focus`](crate::Cx::focus). The name without its ending is selected.
@@ -33,10 +38,25 @@ pub fn in_place(field: View, cx: &ViewCx) -> View {
     let mut field = field
         .height(height)
         .surface(Part::Naming)
-        .paddings(0.0, 2.0, 0.0, 2.0);
+        .paddings(0.0, 3.0, 0.0, 3.0);
     if let Some(control) = field.control.take() {
-        field.control = Some(Rc::new(InPlace(control)));
+        field.control = Some(Rc::new(InPlace(control, MORE)));
     }
+    field
+}
+
+/// The same field with its words in the middle, for below an icon.
+pub(super) fn in_middle(field: View) -> View {
+    let own = field.control.as_ref();
+    let own = own.and_then(|control| control.as_any().downcast_ref::<InPlace>());
+    let Some(InPlace(control, _)) = own else {
+        return field;
+    };
+    // The room for the next letter is on both sides.
+    let before = (MORE / 2.0).ceil();
+    let control = InPlace(control.clone(), MORE - before);
+    let mut field = field.paddings(0.0, 3.0, 0.0, 3.0 + before);
+    field.control = Some(Rc::new(control));
     field
 }
 
@@ -56,11 +76,15 @@ fn stem(name: &str) -> usize {
 
 /// A field that ends with `Return`, `Esc` or a click elsewhere, whatever buttons the window has.
 #[derive(Debug)]
-struct InPlace(Rc<dyn Control>);
+struct InPlace(
+    Rc<dyn Control>,
+    /// How much wider than its words it is.
+    f32,
+);
 
 impl PartialEq for InPlace {
     fn eq(&self, other: &InPlace) -> bool {
-        self.0.same(&*other.0)
+        self.0.same(&*other.0) && self.1 == other.1
     }
 }
 
@@ -103,8 +127,16 @@ impl Control for InPlace {
         self.0.surface(view)
     }
 
+    /// As wide as the name, and it grows while one types.
     fn measure(&self, view: &View, space: Space, cx: &mut MeasureCx) -> Size {
-        self.0.measure(view, space, cx)
+        let least = self.0.measure(view, space, cx);
+        let name = view.value.as_deref().unwrap_or_default();
+        let name = cx.text(&TextSpec::new(name, cx.text_style())).size();
+        let width = (name.width + cx.px(self.1)).max(cx.px(LEAST));
+        Size::new(
+            space.width.limit().map_or(width, |most| width.min(most)),
+            least.height,
+        )
     }
 
     fn baseline(&self, view: &View, cx: &mut MeasureCx) -> Option<i32> {

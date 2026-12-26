@@ -540,11 +540,14 @@ impl InputCx<'_> {
         port.translate(-self.rect.x, -self.rect.y)
     }
 
-    /// Whether there is more of its content below, or above if this is less than 0.
-    pub fn can_scroll(&self, down: i32) -> bool {
-        self.scrolled.is_some_and(|scrolled| {
-            let to = (scrolled.at.y + down).clamp(0, scrolled.most().y);
-            to != scrolled.at.y
+    /// How much of this way its content can still be scrolled, to the right and down.
+    pub fn can_scroll_by(&self, by: Point) -> Point {
+        self.scrolled.map_or(Point::default(), |scrolled| {
+            let (at, most) = (scrolled.at, scrolled.most());
+            Point::new(
+                (at.x + by.x).clamp(0, most.x) - at.x,
+                (at.y + by.y).clamp(0, most.y) - at.y,
+            )
         })
     }
 

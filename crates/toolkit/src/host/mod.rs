@@ -180,11 +180,16 @@ pub(crate) struct Held {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum HeldBy {
     Button(MouseButton),
-    /// The thumb of a scroll bar, this far from its top.
-    Thumb(i32),
+    /// The thumb of a scroll bar, this far from its beginning.
+    Thumb {
+        across: bool,
+        from: i32,
+    },
     /// An arrow or the track of a scroll bar, that goes on while it is held.
     Bar {
-        down: bool,
+        across: bool,
+        /// Down or to the right.
+        on: bool,
         page: bool,
     },
 }

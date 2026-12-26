@@ -1,0 +1,373 @@
+//! Lists, trees and icon views beside the design, pixel by pixel.
+//!
+//! The pictures in `design/` are cut out of `design/index.html`, made by a browser with `design/fonts.conf`: what is in
+//! the window of Explorer, without its bars and its side pane.
+
+use std::path::Path;
+
+use doma_toolkit::*;
+
+const APP: AppInfo = AppInfo {
+    id: "lists",
+    name: "Lists",
+};
+
+struct File {
+    name: &'static str,
+    icon: &'static str,
+    size: &'static str,
+    kind: &'static str,
+    changed: &'static str,
+    kept: bool,
+    repository: &'static str,
+}
+
+const fn file(
+    name: &'static str,
+    icon: &'static str,
+    size: &'static str,
+    kind: &'static str,
+    changed: &'static str,
+    kept: bool,
+    repository: &'static str,
+) -> File {
+    File {
+        name,
+        icon,
+        size,
+        kind,
+        changed,
+        kept,
+        repository,
+    }
+}
+
+const FILES: [File; 13] = [
+    file("Builds", "folder", "", "Folder", "Today 10:15", false, ""),
+    file("Desktop", "desktop", "", "Folder", "Today 13:20", true, ""),
+    file(
+        "Documents",
+        "documents",
+        "",
+        "Folder",
+        "Yesterday",
+        true,
+        "",
+    ),
+    file(
+        "Downloads",
+        "downloads",
+        "",
+        "Folder",
+        "Today 09:41",
+        true,
+        "",
+    ),
+    file("Music", "music", "", "Folder", "2 December", true, ""),
+    file("Pictures", "pictures", "", "Folder", "Yesterday", true, ""),
+    file(
+        "Projects",
+        "projects",
+        "",
+        "Folder",
+        "Today 13:52",
+        true,
+        "Included",
+    ),
+    file("Renders", "folder", "", "Folder", "Today 12:30", false, ""),
+    file("Scratch", "folder", "", "Folder", "Today 13:58", false, ""),
+    file("Videos", "videos", "", "Folder", "9 December", true, ""),
+    file(
+        "recovery-codes.txt",
+        "key-file",
+        "1 KB",
+        "Key",
+        "4 November",
+        true,
+        "Encrypted",
+    ),
+    file(
+        "shopping.txt",
+        "text",
+        "1 KB",
+        "Text",
+        "Yesterday",
+        false,
+        "",
+    ),
+    file(
+        "studio-notes.txt",
+        "text",
+        "3 KB",
+        "Text",
+        "Today 08:55",
+        true,
+        "Included",
+    ),
+];
+
+/// Where each file is when the largest one comes first.
+const BY_SIZE: [usize; 13] = [12, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+/// The windows: name, width, height.
+const WINDOWS: &[(&str, f32, f32)] = &[
+    ("details", 620.0, 337.0),
+    ("idle", 620.0, 337.0),
+    ("scrolled", 614.0, 177.0),
+    ("naming", 614.0, 295.0),
+    ("tree", 176.0, 318.0),
+    ("icons", 554.0, 295.0),
+    ("icons-idle", 554.0, 295.0),
+    ("icon-naming", 554.0, 295.0),
+    ("small", 554.0, 295.0),
+    ("list", 554.0, 137.0),
+];
+
+struct Lists {
+    selection: Vec<(&'static str, Selection)>,
+}
+
+impl Lists {
+    fn new() -> Lists {
+        let named = |name: &str| FILES.iter().position(|file| file.name == name);
+        let chosen = [
+            ("details", "Projects"),
+            ("idle", "Scratch"),
+            ("scrolled", "shopping.txt"),
+            ("naming", "Scratch"),
+            ("icons", "Scratch"),
+            ("icons-idle", "Scratch"),
+            ("icon-naming", "Scratch"),
+            ("small", "recovery-codes.txt"),
+            ("list", "Music"),
+        ];
+        Lists {
+            selection: chosen
+                .map(|(window, name)| {
+                    let at = named(name).expect("a file");
+                    let at = match window {
+                        "idle" => BY_SIZE.iter().position(|file| *file == at).unwrap(),
+                        _ => at,
+                    };
+                    (window, Selection::one(at))
+                })
+                .into(),
+        }
+    }
+
+    fn selection(&self, window: &str) -> &Selection {
+        let own = self.selection.iter().find(|(name, _)| *name == window);
+        &own.expect("a window with files").1
+    }
+
+    fn details(&self, window: &str, cx: &ViewCx) -> View {
+        let columns = Columns::new([
+            Column::new("name", "Name", 176.0),
+            Column::new("size", "Size", 64.0).right(),
+            Column::new("type", "Type", 66.0),
+            Column::new("changed", "Changed", 100.0),
+            Column::new("after", "After restart", 88.0),
+            Column::new("repository", "Repository", 80.0),
+        ]);
+        let columns = match window {
+            "idle" => columns.sorted_backwards_by("size"),
+            _ => columns.sorted_by("name"),
+        };
+        List::new("lists.items", FILES.len())
+            .columns(&columns)
+            .selection(self.selection(window))
+            .many()
+            .show(cx, |at| {
+                let file = match window {
+                    "idle" => &FILES[BY_SIZE[at]],
+                    _ => &FILES[at],
+                };
+                let name = if window == "naming" && file.name == "Scratch" {
+                    naming(file, cx)
+                } else {
+                    named(file.icon, file.name, !file.kept)
+                        .encrypted(file.repository == "Encrypted")
+                };
+                let after = if file.kept {
+                    text("Kept").ink(Paint::InkOff)
+                } else {
+                    text("Erased")
+                };
+                columns
+                    .row(
+                        cx,
+                        [
+                            name,
+                            text(file.size),
+                            text(file.kind),
+                            text(file.changed),
+                            after,
+                            text(file.repository),
+                        ],
+                    )
+                    .id(format!("lists.item.{}", file.name))
+                    .name(file.name)
+            })
+            .surface(Part::Item)
+            .bar_when_needed()
+    }
+
+    fn icons(&self, window: &str, cx: &ViewCx) -> View {
+        let view = match window {
+            "small" => IconView::Small,
+            "list" => IconView::List,
+            _ => IconView::Large,
+        };
+        Icons::new("lists.items", FILES.len())
+            .view(view)
+            .selection(self.selection(window))
+            .many()
+            .show(cx, |at| {
+                let file = &FILES[at];
+                let item = if view != IconView::Large {
+                    named(file.icon, file.name, !file.kept)
+                        .encrypted(file.repository == "Encrypted")
+                } else if window == "icon-naming" && file.name == "Scratch" {
+                    icon_cell_naming(file, cx)
+                } else {
+                    icon_cell(file.icon, file.name, !file.kept, cx)
+                };
+                item.id(format!("lists.item.{}", file.name)).name(file.name)
+            })
+            .bar_when_needed()
+    }
+
+    fn tree(&self, cx: &ViewCx) -> View {
+        let (rows, branches) = tree_rows(
+            ["Doma"],
+            |node| match *node {
+                "Doma" => Some(vec!["Home", "Trash"]),
+                "Home" => {
+                    let folders = FILES.iter().filter(|file| file.kind == "Folder");
+                    Some(folders.map(|file| file.name).collect())
+                }
+                "Documents" | "Pictures" | "Projects" | "Scratch" => Some(vec!["more"]),
+                _ => None,
+            },
+            |node| matches!(*node, "Doma" | "Home"),
+        );
+        List::new("lists.tree", rows.len())
+            .tree(&branches)
+            .selection(&Selection::one(1))
+            .show(cx, |at| {
+                let file = FILES.iter().find(|file| file.name == rows[at]);
+                let icon = match rows[at] {
+                    "Doma" => "computer",
+                    "Home" => "home",
+                    "Trash" => "trash",
+                    _ => file.map_or("folder", |file| file.icon),
+                };
+                named(icon, rows[at], file.is_some_and(|file| !file.kept))
+                    .id(format!("lists.tree.{}", rows[at]))
+            })
+            .bar_when_needed()
+    }
+}
+
+fn naming(file: &File, cx: &ViewCx) -> View {
+    let icon = icon_as(Icon {
+        name: file.icon.into(),
+        size: 16.0,
+        temporary: !file.kept,
+        dims: true,
+    });
+    renamed(icon, rename_field("lists.naming", file.name, cx))
+}
+
+fn icon_cell_naming(file: &File, cx: &ViewCx) -> View {
+    let icon = icon_as(Icon {
+        name: file.icon.into(),
+        size: 32.0,
+        temporary: !file.kept,
+        dims: true,
+    });
+    renamed_cell(icon, rename_field("lists.naming", file.name, cx), cx)
+}
+
+impl App for Lists {
+    type Msg = ();
+
+    fn windows(&self) -> Vec<WindowSpec> {
+        let window = |(key, width, height): &(&str, f32, f32)| {
+            WindowSpec::new(*key, "Lists", *width, *height + 23.0)
+        };
+        WINDOWS.iter().map(window).collect()
+    }
+
+    fn view(&self, window: &str, cx: &ViewCx) -> View {
+        let view = match window {
+            "tree" => self.tree(cx),
+            "details" | "idle" | "scrolled" | "naming" => self.details(window, cx),
+            _ => self.icons(window, cx),
+        };
+        // Below the picture there is something else that can have the keyboard.
+        let button = button("lists.other", "Other").rigid();
+        column([view, button]).surface(Part::Pane)
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx<()>) {
+        if let What::Select(next) = event.what {
+            for (window, selection) in &mut self.selection {
+                if *window == event.window {
+                    *selection = next.clone();
+                }
+            }
+        }
+    }
+}
+
+/// How many pixels of a window differ from the design by more than a little.
+fn compare(app: &mut Harness<Lists>, window: &str) -> usize {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/design/{window}.png"));
+    let design = image::open(&path)
+        .expect("the picture of the design")
+        .into_rgba8();
+    let ours = app.picture_of(window);
+    let (width, height) = design.dimensions();
+    assert_eq!((ours.width, ours.height), (width, height + 23), "{window}");
+    let mut shown = image::RgbaImage::new(width, height * 3);
+    let mut wrong = 0;
+    for (at, wanted) in design.pixels().enumerate() {
+        let (x, y) = (at as u32 % width, at as u32 / width);
+        let own = ours.pixels[at];
+        let far = (0..3).map(|part| own[part].abs_diff(wanted[part])).max();
+        let mark = far.unwrap_or(0).saturating_mul(8);
+        shown.put_pixel(x, y, image::Rgba(own));
+        shown.put_pixel(x, y + height, *wanted);
+        shown.put_pixel(x, y + 2 * height, image::Rgba([mark, mark, mark, 255]));
+        wrong += usize::from(mark > 16);
+    }
+    // For somebody who wants to see it: ours, the design, and the difference below each other.
+    if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
+        let file = Path::new(&folder).join(format!("{window}.png"));
+        shown.save(file).expect("a folder for the pictures");
+    }
+    wrong
+}
+
+#[test]
+fn lists_look_like_the_design() {
+    let mut app = Harness::new(APP, |_, _| Lists::new());
+    let mut wrong = Vec::new();
+    for (window, _, _) in WINDOWS {
+        app.activate_window(window);
+        if *window == "tree" {
+            app.click("lists.other");
+        }
+        if *window == "scrolled" {
+            app.scroll("lists.items", 72.0);
+        }
+        if window.contains("idle") {
+            app.activate_window("tree");
+        }
+        wrong.push((*window, compare(&mut app, window)));
+    }
+    // The edges of large icons are smooth, and a browser does that a little differently.
+    wrong.retain(|(window, pixels)| *pixels > if window.contains("icon") { 150 } else { 0 });
+    assert_eq!(wrong, [], "pixels differ from the design");
+}

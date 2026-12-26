@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::places::{Places, Shape};
 use crate::{
+    app::ViewCx,
     control::{Control, Input, InputCx, MeasureCx, step},
     draw::{DrawCx, Op},
     event::{Key, KeyPress, Mods, MouseButton, Selection, What},
@@ -32,6 +33,8 @@ pub struct Items {
     pub(super) drops: Drops,
     /// Items can be put anywhere in their group. Its corner is this far above its first item.
     pub(super) free: Option<i32>,
+    /// The selection stays navy while the keyboard is somewhere else in the window.
+    pub(crate) lit: bool,
     /// For a tree: about the item the keyboard is at.
     pub(super) branch: Option<Lead>,
 }
@@ -135,7 +138,7 @@ struct Over {
 
 impl Items {
     fn is_grid(&self) -> bool {
-        matches!(self.places.shape, Shape::Cells { .. })
+        !matches!(self.places.shape, Shape::Rows { .. })
     }
 
     fn select(&self, item: usize, mods: Mods, cx: &mut InputCx) {
@@ -279,22 +282,28 @@ impl Items {
         true
     }
 
-    /// Goes on by itself while the pointer is above or below what shows, or nearer to its edge than `near`.
+    /// Goes on by itself while the pointer is beyond what shows, or nearer to its edge than `near`.
     fn scroll_at_edge(&self, at: Point, near: i32, cx: &mut InputCx) {
         let shows = cx.shows();
-        let (top, bottom) = (shows.y, shows.bottom());
-        let by = if at.y < top + near {
-            at.y - top - near
-        } else if at.y > bottom - near {
-            at.y - bottom + near
-        } else {
-            0
-        };
         // Slower near the edge, but never slower than a third of a line.
         let least = (self.places.pitch() / 3).max(1);
-        let by = by.signum() * by.abs().max(least) * i32::from(by != 0);
-        if by != 0 && cx.can_scroll(by) {
-            cx.scroll_by(0, by);
+        let beyond = |at: i32, from: i32, to: i32| {
+            let by = if at < from + near {
+                at - from - near
+            } else if at > to - near {
+                at - to + near
+            } else {
+                0
+            };
+            by.signum() * by.abs().max(least)
+        };
+        let by = Point::new(
+            beyond(at.x, shows.x, shows.right()),
+            beyond(at.y, shows.y, shows.bottom()),
+        );
+        let can = cx.can_scroll_by(by);
+        if can != Point::default() {
+            cx.scroll_by(can.x, can.y);
             cx.wake_after(SCROLLING);
         }
     }
@@ -417,6 +426,17 @@ impl Items {
             Key::Down => arrow(0, 1),
             Key::Left if self.is_grid() => arrow(-1, 0),
             Key::Right if self.is_grid() => arrow(1, 0),
+            Key::PageUp | Key::PageDown if matches!(self.places.shape, Shape::Columns { .. }) => {
+                let Shape::Columns { cell, down, .. } = self.places.shape else {
+                    return None;
+                };
+                let page = (cx.port().width / cell.width).max(1) as usize * down;
+                let lead = lead.unwrap_or(0);
+                Some(match press.key {
+                    Key::PageUp => lead.saturating_sub(page),
+                    _ => (lead + page).min(count - 1),
+                })
+            }
             Key::PageUp => Some(lead.map_or(0, |at| self.places.far(at, -page))),
             Key::PageDown => Some(lead.map_or(0, |at| self.places.far(at, page))),
             Key::Home | Key::End => step(press, lead, count, 1),
@@ -682,7 +702,13 @@ impl Control for Items {
 
     fn place_across(&self, item: usize) -> Option<(i32, i32)> {
         let place = self.places.of(item).filter(|_| self.is_grid())?;
-        Some((place.x, place.width))
+        // The first ones with what is beside them.
+        let from = if place.x < place.width / 4 {
+            0
+        } else {
+            place.x
+        };
+        Some((from, place.right() - from))
     }
 
     fn describe(&self, node: &mut accesskit::Node) {
@@ -691,6 +717,19 @@ impl Control for Items {
             node.set_multiselectable();
         }
     }
+}
+
+/// Small icons below each other, and then in the next column. `room` is what the view has without its bars.
+pub(super) fn columns(size: [f32; 2], count: usize, cx: &ViewCx, room: Size) -> Shape {
+    let cell = Size::new(cx.px(size[0]).max(1), cx.px(size[1]).max(1));
+    let [above, left] = cx.look().size.cells.small_padding.map(|side| cx.px(side));
+    let fit = |height: i32| ((height - 2 * above) / cell.height).max(1) as usize;
+    let mut down = fit(room.height);
+    if left + count.div_ceil(down) as i32 * cell.width > room.width {
+        // The bar below takes some of the room.
+        down = fit(room.height - cx.px(cx.look().size.scroll.width));
+    }
+    Shape::Columns { cell, left, down }
 }
 
 /// How many cells of this width fit beside each other. For [`Icons`](crate::Icons).

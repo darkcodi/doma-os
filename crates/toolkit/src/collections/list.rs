@@ -65,6 +65,12 @@ pub(super) struct Base {
     pub carries: bool,
     pub drops: Vec<String>,
     pub groups: Vec<Group>,
+    pub lit: bool,
+    /// Room above the first row and at the left of all, in logical pixels.
+    pub above: f32,
+    pub beside: f32,
+    /// Rows are at least this wide, whatever shows of them. 0 is as wide as what is in them.
+    pub wide: Option<f32>,
     /// Items can be put anywhere, and these were: where they are in their group, in logical pixels.
     pub free: Option<Vec<(usize, (f32, f32))>>,
 }
@@ -87,6 +93,13 @@ macro_rules! shared {
             /// More than one can be selected: with `Shift` and `Ctrl`, and with a frame pulled around them.
             pub fn many(mut self) -> $name {
                 self.base.many = true;
+                self
+            }
+
+            /// The selection stays navy while another control of the window has the keyboard, such as the field that
+            /// finds something in this list. Otherwise it is grey then, as in a window without the keyboard.
+            pub fn stays_lit(mut self) -> $name {
+                self.base.lit = true;
                 self
             }
 
@@ -184,13 +197,25 @@ impl List {
 
     /// Makes the rows that show. The list fills the room it gets.
     #[track_caller]
-    pub fn show(self, cx: &ViewCx, mut row: impl FnMut(usize) -> View) -> View {
+    pub fn show(mut self, cx: &ViewCx, mut row: impl FnMut(usize) -> View) -> View {
         let logical = self.row_height.unwrap_or(cx.look().size.row);
         let height = cx.px(logical).max(1);
         let part = self.part;
         let header = match &self.columns {
             Some(columns) => Some(columns.header(&self.base.id, cx.look())),
             None => self.header,
+        };
+        // Below the names of columns and at the top and left of a tree there is a line of ground.
+        let line = cx.look().size.list.top;
+        self.base.above = if header.is_some() || self.branches.is_some() {
+            line
+        } else {
+            0.0
+        };
+        self.base.beside = if self.branches.is_some() { line } else { 0.0 };
+        self.base.wide = match (&self.columns, &self.branches) {
+            (Some(columns), _) => columns.wide(),
+            (None, branches) => branches.as_ref().map(|_| 0.0),
         };
         let branches = self.branches;
         let list = self.base.id.clone();
@@ -207,6 +232,11 @@ impl List {
                     view.select_names(selected);
                 }
                 if let Some(branches) = &branches {
+                    // Whoever wants to read a long name scrolls to the right.
+                    view.each_name(&mut |name| {
+                        name.lay.min_width = Some(Len::Auto);
+                        name.lay.shrink = Some(0.0);
+                    });
                     view = branches.indent(view, at, &list, cx.look());
                 }
                 if view.surface.is_none() {
@@ -248,6 +278,7 @@ impl Base {
     ) -> View {
         let edge = match shape {
             Shape::Rows { .. } => 0,
+            Shape::Columns { .. } => cx.px(cx.look().size.cells.small_padding[0]),
             Shape::Cells { cell, .. } => {
                 let sizes = &cx.look().size.cells;
                 let is_large = cell.height > cx.px(sizes.cell[1]) / 2;
@@ -258,7 +289,8 @@ impl Base {
                 })
             }
         };
-        let plain = self.groups.is_empty();
+        let in_columns = matches!(shape, Shape::Columns { .. });
+        let plain = self.groups.is_empty() || in_columns;
         let groups = if plain {
             vec![Group::new(self.count)]
         } else {
@@ -269,7 +301,9 @@ impl Base {
             .enumerate()
             .map(|(at, group)| Around {
                 count: group.count,
-                above: cx.px(group.head_height(at == 0, cx.look())) + edge,
+                above: cx.px(group.head_height(at == 0, cx.look()))
+                    + edge
+                    + if at == 0 { cx.px(self.above) } else { 0 },
                 below: cx.px(group.below) + edge,
             })
             .collect();
@@ -277,19 +311,28 @@ impl Base {
         let put = self.free.into_iter().flatten();
         let put = put.map(|(item, (x, y))| (item, Point::new(cx.px(x), cx.px(y))));
         let places = Places::with(shape, &around, edge, put.collect());
-        let visible = cx.visible(&self.id);
+        let visible = match in_columns {
+            true => cx.visible_across(&self.id),
+            false => cx.visible(&self.id),
+        };
         // An icon may be further right than the window is wide now.
         let width = places.width();
         let across = width > 0 && width > cx.visible_width(&self.id);
+        let wide = if across {
+            Some(logical(width, cx))
+        } else {
+            self.wide.map(Len::Px)
+        };
         // What the selection is asked for once per item, never more often than there are items to see.
         let selected = |at: usize| self.selection.contains(at);
+        let lead = self.selection.lead;
         let mut into = Vec::new();
         let mut children: Vec<View> = header.map(View::sticky).into_iter().collect();
         let mut start = 0;
         let rows = matches!(shape, Shape::Rows { .. });
         let drops = !self.drops.is_empty();
         let mut make = |at: usize| {
-            let view = item(at, selected(at));
+            let view = item(at, selected(at)).as_item(at, lead == Some(at));
             if drops && view.drop_target {
                 into.push(at);
             }
@@ -299,7 +342,11 @@ impl Base {
             // Without a ground there is only what shows, and the numbers say what is above and below.
             let shows = places.between(&places.spans[0], visible.start, visible.end);
             start = places.of(shows.start).map_or(0, |place| place.y);
-            children.extend(shows.map(&mut make));
+            children.extend(shows.map(|at| {
+                let mut row = make(at);
+                row.lay.margin[3] = Some(Len::Px(self.beside));
+                row
+            }));
         } else {
             let last = groups.len() - 1;
             for (at, (group, span)) in groups.into_iter().zip(places.spans.clone()).enumerate() {
@@ -323,8 +370,8 @@ impl Base {
                 };
                 ground.lay.min_height = Some(logical(span.bottom - span.top, cx));
                 ground.lay.shrink = Some(0.0);
-                if across {
-                    ground.lay.min_width = Some(logical(width, cx));
+                if wide.is_some() {
+                    ground.lay.min_width = wide;
                 }
                 if plain {
                     ground.id.clear();
@@ -345,6 +392,7 @@ impl Base {
                 groups: grounds,
             },
             free,
+            lit: self.lit,
             branch,
             places,
         };
@@ -354,8 +402,8 @@ impl Base {
             .children(children)
             .grow();
         view.scroll = Some(Scroll {
-            across,
-            down: true,
+            across: across || in_columns || wide.is_some(),
+            down: !in_columns,
             part: (plain && rows).then_some(Virtual { start, total }),
             ..Scroll::default()
         });
@@ -577,6 +625,15 @@ pub fn header(cells: impl IntoIterator<Item = View>) -> View {
     header
 }
 
+/// Above a scroll bar the names go on with a cell without one. If the last cell takes the room that is left, it covers this.
+pub(super) fn draw_above_bar(cx: &mut DrawCx) {
+    let (whole, inner) = (cx.rect(), cx.inner());
+    let place = Rect::from_edges(inner.right(), whole.y, whole.right(), whole.bottom());
+    if !place.is_empty() {
+        cx.surface_as(Part::HeaderCell, State::Rest, place);
+    }
+}
+
 #[derive(Debug, PartialEq)]
 struct PlainHeader;
 
@@ -586,5 +643,9 @@ impl Control for PlainHeader {
             height: Some(Len::Px(look.size.list.header)),
             ..Lay::default()
         }
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        draw_above_bar(cx);
     }
 }
