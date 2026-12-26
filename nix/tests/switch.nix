@@ -97,7 +97,7 @@
           # It leaves a mark in every system that is made with it. Nix finds it by its hash and needs no network.
           machine.succeed(
               "cp -r --no-preserve=ownership ${inputs.self} /tmp/source && chmod -R u+w /tmp/source",
-              "sed -i '$ s|^}|  environment.etc.made-with.text = \"the author\";\\n}|' /tmp/source/nix/tests/lib/in-a-test.nix",
+              "sed -i '$ s|^}|  environment.etc.made-with.text = \"the author\";\\n  boot.initrd.systemd.contents.\"/etc/made-with\".text = \"the author\";\\n}|' /tmp/source/nix/tests/lib/in-a-test.nix",
               "grep made-with /tmp/source/nix/tests/lib/in-a-test.nix",
           )
           nix = "nix --extra-experimental-features nix-command"
@@ -140,11 +140,19 @@
           made_from = use_theirs(f"--build {own_build}")
           assert made_from["nodes"]["doma"]["locked"]["narHash"] == my_source, made_from["nodes"]["doma"]
           assert their_source not in json.dumps(made_from)
+          assert pending() == [], pending()
           machine.fail("test -e /run/current-system/etc/made-with")
 
       with subtest("On the author's build it is the other one, so the test can tell them apart"):
           made_from = use_theirs("")
           assert made_from["nodes"]["doma"]["locked"]["narHash"] == their_source, made_from["nodes"]["doma"]
           machine.succeed("grep -Fx 'the author' /run/current-system/etc/made-with")
+
+      with subtest("It is active, and what it starts the computer with shows after a restart"):
+          click("deskbar", id="deskbar.changes")
+          shows("tray", {"name": "Starts after a restart"}, id="tray.state.next-start-initrd")
+          shows("tray", {"disabled": False}, id="tray.restart")
+          photo("07-shows-at-the-next-start")
+          assert pending() == ["What starts the computer"], pending()
     '';
 }
