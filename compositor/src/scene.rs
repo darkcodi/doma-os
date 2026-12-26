@@ -579,8 +579,14 @@ fn tree<R>(
         Rectangle::from_extremities(view.place(within.loc), view.place(within.loc + within.size));
     let all: Vec<WaylandSurfaceRenderElement<R>> =
         render_elements_from_surface_tree(renderer, surface, place, view.scale, 1.0, kind);
-    let cut = |element| CropRenderElement::from_element(element, view.scale, within);
-    elements.extend(all.into_iter().filter_map(cut).map(Element::Cut));
+    // The shadow is in the window's own surface. What an app has put onto that may reach beyond the window on purpose.
+    let own = Id::from_wayland_resource(surface);
+    elements.extend(all.into_iter().filter_map(|element| {
+        if *element.id() != own {
+            return Some(Element::Surface(element));
+        }
+        CropRenderElement::from_element(element, view.scale, within).map(Element::Cut)
+    }));
 }
 
 /// Windows share their pictures, and a long edge has the same one several times. The damage tracker takes all of them for one

@@ -537,6 +537,29 @@ fn an_app_can_vanish_at_any_moment() {
 }
 
 #[test]
+fn the_shadow_of_an_app_is_cut_off_at_its_frame() {
+    let session = Session::start("800x600");
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    // Around its content, it draws 30 pixels more.
+    app.xdg_surface("One").set_window_geometry(30, 30, 240, 140);
+    app.surface("One").commit();
+    app.roundtrip();
+    session.put("One", 100, 100);
+    session.rest();
+    let picture = session.picture("HEADLESS-1");
+    assert_eq!(picture.pixel(102, 102), Some(RED));
+    assert_eq!(picture.pixel(338, 238), Some(RED));
+    for (x, y) in [(90, 170), (350, 170), (220, 250)] {
+        assert_ne!(
+            picture.pixel(x, y),
+            Some(RED),
+            "beside the frame at {x}, {y}"
+        );
+    }
+}
+
+#[test]
 fn a_subsurface_moves_with_its_window() {
     let session = Session::start("800x600");
     let mut app = session.app();
