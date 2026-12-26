@@ -192,6 +192,7 @@ fn foot(window: &Window) -> View {
         text("If you don't like it, the version before is in").rigid(),
         link("updates.history", "History")
             .text(Type::Control)
+            .align_self(Align::Center)
             .margins(0.0, 0.0, 0.0, 4.0)
             .rigid(),
         text(".").rigid(),
