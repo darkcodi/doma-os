@@ -37,12 +37,12 @@ let
   nix = pkgs.writeShellScriptBin "nix" ''
     for word; do
       case "$word" in
-        path:*'#nixosConfigurations.installer.config.system.build.domaImage.drvPath')
+        path:*'#nixosConfigurations.installer')
           folder=''${word#path:}
           ${pkgs.diffutils}/bin/diff -u <(${pkgs.jq}/bin/jq -S . ${folder}/setup.json) \
             <(${pkgs.jq}/bin/jq -S . "''${folder%%#*}/setup.json") >&2 ||
             { echo "error: ${place}/setup.json isn't what doma.toml beside it leads to" >&2; exit 1; }
-          echo '"${builtins.unsafeDiscardStringContext live.drvPath}"'
+          echo '{"plan":"${builtins.unsafeDiscardStringContext live.drvPath}","listed":null}'
           exit
           ;;
         '${builtins.unsafeDiscardStringContext live.drvPath}^out')

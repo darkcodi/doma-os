@@ -54,18 +54,23 @@
 
       with subtest("The right one opens the session. Until the desktop is there, the display is blue and never black"):
           machine.send_chars("amber\n")
-          seen, begin = [], time.monotonic()
+          seen, corners, begin = [], set(), time.monotonic()
           while time.monotonic() - begin < 15:
-              _, found = pixels()
+              at, (_, found) = time.monotonic() - begin, pixels()
               # The upper right corner, where neither the dialog nor an icon is.
-              seen.append(found[1200 * 3 : 1200 * 3 + 3].hex())
+              seen.append((round(at, 1), found[1200 * 3 : 1200 * 3 + 3].hex()))
+              # The upper left one, where a console has its cursor.
+              corners.add(len({found[at : at + 24] for at in range(0, 16 * 1280 * 3, 1280 * 3)}))
               if len(seen) % 10 == 0:
                   machine.screenshot(f"02-between-{len(seen):03}")
               time.sleep(0.05)
-          machine.log(f"what showed: {[color for at, color in enumerate(seen) if at == 0 or seen[at - 1] != color]}")
+          machine.log(f"what showed: {[one for last, one in zip([(0, "")] + seen, seen) if last[1] != one[1]]}")
           # The display itself may need a moment when somebody else takes it over.
-          black = [at for at, color in enumerate(seen) if color == "000000"]
-          assert len(black) <= 2, f"it was black in {len(black)} of {len(seen)} pictures: {seen}"
+          black_since = None
+          for at, color in seen:
+              black_since = None if color != "000000" else at if black_since is None else black_since
+              assert black_since is None or at - black_since < 0.5, f"it was black: {seen}"
+          assert corners == {1}, "the cursor of the console showed"
 
       with subtest("There is the taskbar and, without a profile, the first question"):
           desktop_is_up("amber")
