@@ -1,8 +1,8 @@
 # Status
 
-What works on 25 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
+What works on 26 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
 
-**Doma runs in virtual machines, from the installer to the desktop. On a real computer it has only run from memory so far,** on the ThinkPad on 25 and 26 December, started out of another Linux. The desktop comes up with a screen that is bright enough, and the keys for the volume and the brightness work. The first release is [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
+**Doma runs in virtual machines, from the installer to the desktop, and since 26 December it is installed on the ThinkPad.** The installer was started out of another Linux, without a USB drive. The desktop comes up with a screen that is bright enough, and the keys for the volume and the brightness work. 0.1.0 asks for the passphrase of the disk on a plain console. The [screen of its own](DESIGN.md#unlocking-the-disk) came after that release, and so far only virtual machines have shown it (`vm-unlock`, `vm-install`). The first release is [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
 
 ## What works
 
@@ -73,7 +73,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M4: First boot | Done, in a VM |
 | M5: Clicks become a commit | Works in a VM. Tests 13, 25 and 26 are open in part |
 | M6: A desktop from a link | Works. Test 18 is done for everything but images |
-| M7: Real hardware | Only what a VM can show, and one start on the ThinkPad. No sleep, dock, radio or battery was tried |
+| M7: Real hardware | Only what a VM can show, and one installation on the ThinkPad. No sleep, dock, radio or battery was tried |
 | M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
 | M9: One click to Doma | The first release is out, and the switch from another Linux works, with a script (`vm-from-linux`). The rest isn't started |
 | M10: Loose ends | Not started. It gathers what is missing below |
