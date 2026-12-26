@@ -669,6 +669,17 @@ fn in_its_row(
     Some((top + above as f32, half))
 }
 
+/// How long the content of a scroll view is. Each row in it is a whole number of pixels, and so is the room for all of them. At
+/// 125%, ten rows can be a few pixels longer than a room that was made for ten rows. That is no reason for a scroll bar.
+fn fitting(content: i32, room: i32, scale: f32) -> i32 {
+    let rounded = if scale == 1.0 { 0 } else { px(2.0, scale) };
+    if (room..=room + rounded).contains(&content) {
+        room
+    } else {
+        content
+    }
+}
+
 /// Adds up the places, and moves what is scrolled.
 fn place(
     elements: &mut [Element],
@@ -766,11 +777,19 @@ fn place(
             let across = across
                 .then(|| Rect::from_edges(port.x, port.bottom(), port.right(), inside.bottom()));
             let content = Size::new(
-                whole(layout.scroll_width()) + port.width,
+                fitting(
+                    whole(layout.scroll_width()) + port.width,
+                    port.width,
+                    cx.scale,
+                ),
                 match scroll.part {
                     Some(part) => part.total + whole(layout.padding.top + layout.padding.bottom),
                     None => whole(layout.scroll_height()) + port.height,
                 },
+            );
+            let content = Size::new(
+                content.width,
+                fitting(content.height, port.height, cx.scale),
             );
             let mut scrolled = Scrolled {
                 port,
