@@ -563,7 +563,11 @@ mod tests {
 
     impl Program {
         fn run(script: &str, folder: &std::path::Path) -> Self {
-            let mut child = Command::new("bash")
+            Program::of("bash".as_ref(), script, folder)
+        }
+        /// The same with a copy of the shell.
+        fn of(shell: &std::ffi::OsStr, script: &str, folder: &std::path::Path) -> Self {
+            let mut child = Command::new(shell)
                 .args(["-c", script])
                 .env("FOLDER", folder)
                 .stdin(Stdio::piped())
@@ -638,22 +642,27 @@ mod tests {
     #[test]
     fn finds_a_running_program_and_a_mapped_file() {
         let (dir, _) = folder();
-        let sleep = dir.path().join("inner/my-own-program-with-a-name");
-        fs::copy("/usr/bin/sleep", &sleep).unwrap();
+        let own = dir.path().join("inner/my-own-program-with-a-name");
+        // The shell works under any name. Many of the small programs don't.
+        let shell = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|folder| folder.join("bash"))
+            .find(|shell| shell.is_file())
+            .unwrap();
+        // Not by this process: the other tests start programs meanwhile, and those would have the copy open for writing.
+        let copied = Command::new("cp").args([&shell, &own]).status().unwrap();
+        assert!(copied.success());
         let stat = disk::stat(
             rustix::fs::CWD,
-            &CString::new(sleep.to_str().unwrap()).unwrap(),
+            &CString::new(own.to_str().unwrap()).unwrap(),
         );
         let stat = stat.unwrap();
         let target = Target::new(HashSet::from([(stat.device, stat.inode)]), None);
-        let mut child = Command::new(&sleep).arg("1000").spawn().unwrap();
-        // `spawn` returns once the program runs.
+        let program = Program::of(own.as_os_str(), "echo ready; read", dir.path());
         let held = find(&target).unwrap();
         assert_eq!(held.names(), "my-own-program-with-a-name");
         assert!(held.holders[0].holds.contains(&Hold::Program));
         assert!(held.holders[0].holds.len() > 1, "mapped too: {held:?}");
-        child.kill().unwrap();
-        child.wait().unwrap();
+        drop(program);
         assert!(find(&target).unwrap().is_empty());
     }
 
