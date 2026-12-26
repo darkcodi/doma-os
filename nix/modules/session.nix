@@ -185,7 +185,7 @@ in
   services.speechd.enable = false;
 
   # How other apps look: light, with the letters and pointers of Doma's own. They keep their inside, and what the owner sets
-  # for them goes first.
+  # for them goes first. Their letters are smooth: GTK cuts off parts of those that are stored in the font as pixels.
   fonts = {
     enableDefaultPackages = true;
     packages = [
@@ -209,14 +209,6 @@ in
             <test name="prgname" compare="not_contains"><string>electron</string></test>
             <test name="family"><string>sans-serif</string></test>
             <edit name="family" mode="prepend" binding="same"><string>Tahoma</string></edit>
-          </match>
-          <!-- Small letters are pixel by pixel, as they are in the font. -->
-          <match target="font">
-            <test name="family"><string>Tahoma</string></test>
-            <test name="pixelsize" compare="more_eq"><double>10.5</double></test>
-            <test name="pixelsize" compare="less"><double>16.5</double></test>
-            <edit name="embeddedbitmap" mode="assign"><bool>true</bool></edit>
-            <edit name="antialias" mode="assign"><bool>false</bool></edit>
           </match>
         </fontconfig>
       '';
