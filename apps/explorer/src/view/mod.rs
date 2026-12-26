@@ -416,7 +416,7 @@ impl<W: World> ExplorerApp<W> {
         let (width, height) = cx.window_size();
         let px = |side: f32| u32::try_from(cx.px(side)).unwrap_or(0);
         let size = (px(width), px(height));
-        if size.0 == 0 || size.1 == 0 {
+        if size.0 == 0 || size.1 == 0 || cx.is_trial() {
             return None;
         }
         let turn = self.looks;

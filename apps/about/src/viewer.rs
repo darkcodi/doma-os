@@ -163,7 +163,7 @@ impl Viewer {
         let room = |side: f32| (side * cx.scale()).round().max(1.0) as u32;
         let wanted = (room(width - around.0), room(height - around.1));
         // The desktop inside follows the window. Asking again for the same changes nothing.
-        if self.asked.replace(wanted) != wanted {
+        if !cx.is_trial() && self.asked.replace(wanted) != wanted {
             self.say(Say::Size {
                 width: wanted.0,
                 height: wanted.1,
