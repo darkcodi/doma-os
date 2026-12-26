@@ -1,4 +1,4 @@
-# How Doma looks: every color, font, size and spacing of the approved design (design/ in the repository).
+# How Doma looks: every color, font, edge, size and spacing of the approved design (design/ in the repository).
 #
 # Sizes are logical pixels. "@name" stands for the color of that name in [color]. A color can have a fourth
 # pair of digits for how opaque it is.
@@ -7,80 +7,85 @@
 # color never needs a compiler. A mistake here is reported with its line, and the last good look stays.
 
 [color]
-# Surfaces: one warm grey, its light side and its two shadows
-face = "#dedbd4"
-face-up = "#eeece7"       # the top of a raised control, and menus
-face-down = "#cfcbc2"     # pressed, or a recessed strip
-light = "#fcfbf8"         # 1 px, facing the light
-shade = "#b3aea3"         # 1 px, facing away
-shade-deep = "#8b867b"    # the inner line of a recess
-edge = "#55514a"          # the outline of anything raised
-edge-idle = "#87827a"     # the outline of a window in the back
+# Surfaces: one grey, its light side and its two shadows
+face = "#d4d0c8"          # windows, buttons, bars
+light = "#ffffff"         # lines that face the light
+shadow = "#808080"        # lines that face away, and the ground behind pictures
+dark = "#404040"          # the outermost line below and to the right
 doc = "#ffffff"           # where content sits
-row-line = "#eeebe4"      # between tall rows on doc
-arrow = "#4b4740"         # the triangles in scroll bars and drop-downs
-desk = "#46708f"          # behind the wallpaper, until it is drawn
-fade = "#14181c"          # signing in and out goes through this
+desk = "#3a6ea5"          # the desktop
+fade = "#000000"          # signing in and out goes through this
 night = "#0b1626"         # around the houses until the disk is open, see nix/splash
 
 # Text
-ink = "#1d1b18"
-ink-soft = "#625d54"
-ink-off = "#969085"
-ink-hint = "#7d776b"      # what an empty field asks for
-ink-strip = "#3b3832"     # on list headers and in the tray
-ink-status = "#48443c"    # on status bars
-ink-idle = "#6a655c"      # on the tab of a window in the back
-ink-desk = "#ffffff"      # on the wallpaper
+ink = "#000000"
+ink-soft = "#404040"      # a line that explains
+ink-off = "#808080"       # what can't be used now, with a white copy one pixel below. Also "Kept" in a list
+ink-hint = "#6e6e6e"      # what an empty field asks for
+ink-desk = "#ffffff"      # on the desktop
+link = "#0033cc"
+encrypted = "#0b7a0b"     # the name of an encrypted item
 
-# The tab
-tab = "#ffca1c"
-tab-light = "#ffe998"
-tab-shade = "#dd9f00"
-tab-edge = "#6b5312"
-tab-idle = "#e9e6e0"
-
-# One selection color, everywhere
-select = "#2f5c8f"
+# One selection color, everywhere. In a window without the keyboard it is grey
+select = "#0a246a"
 select-ink = "#ffffff"
-select-ink-soft = "#d5e2ef"
-select-soft = "#dbe5ef"
-search-ink-soft = "#cfdeed" # the same as select-ink-soft, in Search
-mark = "#1f4fa8"          # the cross in a check box, the dot in a radio button
-yes = "#2f6b28"
-warn = "#a4500b"
-no = "#a8341e"
-preview = "#8f2f6b"
-preview-light = "#b5528f"
+select-ink-soft = "#d5dcea"
+select-dots = "#f5db95"   # the dotted line around the selected item with the keyboard
+select-idle = "#d4d0c8"
 
-# The signature: hatching means "this won't last", solid ground means it stays
-kept = "#f0b429"
-kept-with = "#f7e2ac"
-hatch-ground = "#f7f5ef"
-hatch-line = "#ddd6c6"
-hatch-strong = "#0000003d"
+# Title bars, from left to right
+title-from = "#0a246a"
+title-to = "#a6caf0"
+title-ink = "#ffffff"
+title-idle-from = "#808080"
+title-idle-to = "#c0c0c0"
+title-idle-ink = "#d4d0c8"
+preview-from = "#5e1a43"  # somebody else's desktop
+preview-to = "#c983ae"
+
+# Signs
+mark = "#000000"          # ticks, dots and the triangles in buttons
+yes = "#0a5f0a"
+warn = "#7a4300"
+no = "#a0140a"
+tip = "#ffffe1"           # tooltips and balloons
+tip-edge = "#000000"
+pane-top = "#cfdff4"      # the side pane begins with this and becomes white
+version = "#f0b429"       # what isn't committed yet, on the line of History
+version-edge = "#9a6a08"
 
 # What takes up the disk, in Settings
-storage-apps = "#7f9db8"
+storage-apps = "#2f62b8"
+storage-kept = "#f0b429"
 
 # The terminal
-term-ground = "#1f2321"
-term-ink = "#d9ddd3"
-term-green = "#8fd18a"
-term-blue = "#8fb9e0"
+term-ground = "#000000"
+term-ink = "#d4d0c8"
+term-green = "#7fc97f"
+term-blue = "#8fb4e8"
 term-yellow = "#f0c453"
+# old: use the ones above
+shade = "#808080"         # shadow
+shade-deep = "#808080"    # shadow
+edge = "#404040"          # dark
+face-up = "#d4d0c8"       # face
+face-down = "#d4d0c8"     # face
+arrow = "#000000"         # mark
+ink-strip = "#000000"     # ink
+ink-idle = "#d4d0c8"      # title-idle-ink
+search-ink-soft = "#d5dcea" # select-ink-soft
+tab = "#f0b429"           # version
+tab-idle = "#d4d0c8"      # face
+kept = "#f0b429"          # storage-kept
 
 # ---------------------------------------------------------------- type
 
 [font]
-ui = "IBM Plex Sans"
+ui = "Tahoma"
 mono = "IBM Plex Mono"
 files = [
-  "IBMPlexSans-Regular.ttf",
-  "IBMPlexSans-Italic.ttf",
-  "IBMPlexSans-Medium.ttf",
-  "IBMPlexSans-SemiBold.ttf",
-  "IBMPlexSans-Bold.ttf",
+  "tahoma.ttf",
+  "tahomabd.ttf",
   "IBMPlexMono-Regular.ttf",
   "IBMPlexMono-SemiBold.ttf",
 ]
@@ -99,663 +104,874 @@ Hans = { family = "Noto Sans CJK SC" }
 Hant = { family = "Noto Sans CJK TC" }
 
 # family is ui or mono. line is the height of a line. digits = "even" makes all digits equally wide.
+# There are two weights: 400 and 700. Nearly everything is 12 high.
 [text]
-body = { size = 13, line = 16, weight = 400 }
-strong = { size = 13, line = 16, weight = 600 }
-number = { size = 13, line = 16, weight = 400, digits = "even" }
-small = { size = 12, line = 16, weight = 400 }
-small-strong = { size = 12, line = 14, weight = 600 }
-tab = { size = 13, line = 16, weight = 600 }
-header = { size = 12, line = 18, weight = 400 }
-key = { size = 11, line = 14, weight = 500 }
+body = { size = 12, line = 16, weight = 400 }                       # sentences
+strong = { size = 12, line = 16, weight = 700 }
+number = { size = 12, line = 16, weight = 400, digits = "even" }
+control = { size = 12, line = 17, weight = 400 }                    # one line in a control, a row or a bar: in the middle of it, the letters stand where the design has them
+control-strong = { size = 12, line = 17, weight = 700 }             # the default command, the title in front, the start button
+label = { size = 12, line = 14, weight = 400 }                      # the name under an icon, in up to two lines
+clock = { size = 12, line = 17, weight = 400, digits = "even" }
+title = { size = 15, line = 18, weight = 700 }                      # the name of an app in Software
+heading = { size = 18, line = 22, weight = 700 }                    # the name of a page or a folder
+banner = { size = 34, line = 38, weight = 700 }                     # "Doma" when signing in
+stripe = { size = 16, line = 22, weight = 700 }                     # reads upwards beside the main menu
+stripe-version = { size = 16, line = 22, weight = 400 }
+screen-number = { size = 28, line = 30, weight = 700 }              # on the displays in Settings
+screen-name = { size = 12, line = 14, weight = 400 }
+sum = { size = 15, line = 18, weight = 700 }                        # the result of a sum in Search
+search = { size = 12, line = 17, weight = 400 }
+search-mark = { size = 12, line = 17, weight = 700 }                # the letters of a result that fit
+editor = { size = 12, line = 16, weight = 400 }
+editor-strong = { size = 12, line = 16, weight = 700 }
+mono = { family = "mono", size = 13, line = 17, weight = 400 }
+diff = { family = "mono", size = 12, line = 16, weight = 400 }
+diff-strong = { family = "mono", size = 12, line = 16, weight = 600 }
+# old: use the ones above
+small = { size = 12, line = 16, weight = 400 }                      # body
+small-strong = { size = 12, line = 16, weight = 700 }               # strong
+lead = { size = 12, line = 16, weight = 700 }                       # strong
+header = { size = 12, line = 17, weight = 400 }                     # control
+key = { size = 12, line = 17, weight = 400 }                        # control
+desk = { size = 12, line = 14, weight = 400 }                       # label
+tab = { size = 12, line = 17, weight = 700 }                        # control-strong
 badge = { size = 12, line = 14, weight = 700 }
-desk = { size = 13, line = 16, weight = 500 }                       # under the icons on the desktop
-deskbar-menu = { size = 14, line = 16, weight = 700 }
-clock = { size = 13, line = 16, weight = 600, digits = "even" }     # in the Deskbar
-lead = { size = 14, line = 16, weight = 600 }                       # the first line of History, Updates and signing in
-title = { size = 16, line = 20, weight = 600 }                      # the name of an app in Software
-welcome = { size = 18, line = 22, weight = 700 }
-about = { size = 20, line = 24, weight = 700 }
-search = { size = 18, line = 23, weight = 400 }
-search-mark = { size = 13, line = 16, weight = 700 }                # the letters of a result that fit
-sum = { size = 15, line = 16, weight = 600 }                        # the result of a sum in Search
-screen-number = { size = 18, line = 20, weight = 600 }              # on the displays in Settings
-screen-name = { size = 12, line = 15, weight = 400 }
-cover-clock = { size = 60, line = 62, weight = 600, digits = "even" } # greeter and lock screen
-cover-date = { size = 15, line = 20, weight = 500 }
-editor = { size = 13, line = 19, weight = 400 }
-editor-strong = { size = 13, line = 19, weight = 600 }
-mono = { family = "mono", size = 12, line = 16, weight = 400 }
-diff = { family = "mono", size = 12, line = 17, weight = 400 }
-diff-strong = { family = "mono", size = 12, line = 17, weight = 600 }
-
-# ---------------------------------------------------------------- icons
-
-[icon]
-# How wide the outline is, in units of the 32 unit drawing, for icons up to a size. Half of it shows.
-outline = [[16, 2.9], [24, 2.5], [47, 2.1], [1024, 1.7]]
-shadow-from = 28                                       # smaller icons have no shadow on the ground
-# How something is drawn that won't last: pale, with a dashed outline
-temporary = { saturation = 0.45, brightness = 1.06, outline = "#5d5748", dash = [2.6, 1.9] }
-selected = 0.72                                        # how bright a selected icon still is
-selected-on-desk = 0.75
-off = 0.38                                             # how opaque a glyph of the tray is while its thing is off
-
-# Names that show the drawing of another icon
-[icon.same]
-about = "doma"
-appearance = "viewer"
-changes = "git"
-cleared = "trash"
-computers = "laptop"
-displays = "display"
-package = "archive"
-preview = "window"
-sound = "speaker"
-storage = "disk"
+deskbar-menu = { size = 12, line = 17, weight = 700 }               # control-strong
+welcome = { size = 18, line = 22, weight = 700 }                    # heading
+about = { size = 18, line = 22, weight = 700 }                      # heading
+cover-clock = { size = 34, line = 38, weight = 700, digits = "even" }
+cover-date = { size = 15, line = 18, weight = 400 }
 
 # ---------------------------------------------------------------- surfaces
 #
 # A surface is a box with, from the bottom up:
-#   shadow   soft shadows, for windows and menus
+#   shadow   soft shadows
 #   outer    1 px lines just outside the border. start is above and to the left, end below and to the right
 #   ring     lines all around, outside the border: color, width, and the gap to the border
-#   border   1 px, all around or by side
+#   border   1 px, all around or by side: the outermost line
 #   fill     inside the border: a color, or colors with their places going down, right or to the corner
 #   pattern  over the fill
-#   inner    1 px lines just inside the border, start over end
-# radius rounds the border. ink is the color of text on it, and text its style.
-# "like" starts from another surface. The states hover, pressed, selected, disabled and focus change only
-# what they name.
+#   inner    1 px lines just inside the border
+#   core     1 px lines just inside inner
+#   dots     a dotted line of 1 px: its color, and how far inside the box it is
+# Where lines meet in a corner, right and bottom win. What is in the box begins after its lines, and the padding of
+# a control is counted from the edge of the box, so it has room for them.
+# ink is the color of text on it, and text its style.
+# "like" starts from another surface. The states hover, pressed, selected, idle, disabled and focus change only what
+# they name. idle is selected in a window without the keyboard, and starts from selected.
+
+# The seven edges everything is made of
+[surface.window]                                       # raised, with a dark line outside: windows, menus, scroll bars
+border = { start = "@face", end = "@dark" }
+fill = "@face"
+inner = { start = "@light", end = "@shadow" }
+[surface.button]
+border = { start = "@light", end = "@dark" }
+fill = "@face"
+inner = { end = "@shadow" }
+ink = "@ink"
+text = "control"
+pressed = { border = "@shadow", inner = {} }
+disabled = { ink = "@ink-off" }
+focus = { dots = { color = "@ink", inset = 4 } }
+[surface.button-default]                               # Return presses it
+like = "button"
+border = "@ink"
+inner = { start = "@light", end = "@dark" }
+core = { end = "@shadow" }
+pressed = { border = "@ink", inner = "@shadow", core = {} }
+[surface.sunk]                                         # where lists and content sit
+border = { start = "@shadow", end = "@light" }
+fill = "@doc"
+inner = { start = "@dark", end = "@face" }
+[surface.panel]                                        # a flat hollow of one line: in a status bar, the tray
+border = { start = "@shadow", end = "@light" }
+[surface.flat]                                         # raised by one line: a tool under the pointer, a grip
+border = { start = "@light", end = "@shadow" }
+[surface.held]                                         # a button that stays down: the start button, the window in front
+border = { start = "@dark", end = "@light" }
+fill = "@face"
+inner = { start = "@shadow", end = "@face" }
 
 # Windows
 [surface.frame]
-border = "@edge-idle"
-fill = "@face"
-inner = { start = "@light", end = "@shade" }
-shadow = [{ x = 1, y = 2, blur = 0, color = "#14181e33" }, { x = 0, y = 7, blur = 18, color = "#14181e38" }]
-[surface.frame-front]
-like = "frame"
-border = "@edge"
-[surface.well]
-border = { start = "@shade", end = "@light" }
-fill = "@face"
-[surface.well-front]
-like = "well"
-border = { start = "@shade-deep", end = "@light" }
-[surface.frame-preview]
-like = "frame"
-border = "#4e1238"
-fill = "@preview"
-pattern = { stripes = 8, color = "#7c2459" }
-inner = { start = "#c983ae", end = "#5e1a43" }
-ink = "#ffffff"
-text = "body"
-[surface.well-preview]
-like = "well"
-border = { start = "#4e1238", end = "#c983ae" }
-
-# Tabs. The tab in front of its stack covers the top line of the frame, and has no dark line there: it opens into it
-[surface.tab]
-border = { top = "@edge-idle", left = "@edge-idle", right = "@edge-idle", bottom = "@tab-idle" }
-fill = "@tab-idle"
-inner = { start = "#fbfaf7", right = "#c4bfb4" }
-ink = "@ink-idle"
-text = "tab"
-[surface.tab-front]
-like = "tab"
-border = { top = "@edge", left = "@edge", right = "@edge", bottom = "#ffd747" }
-fill = { down = [["#ffd849", 0.0], ["@tab", 0.6]] }
-inner = { start = "@tab-light", right = "@tab-shade" }
-ink = "@ink"
-[surface.tab-behind]                                   # behind another tab of its stack
-like = "tab"
-border = "@edge-idle"
-fill = "#d5d1c8"
-[surface.tab-behind-front]                             # the same, in the stack in front
-like = "tab-behind"
-border = "@edge"
-[surface.tab-target]                                   # a tab dragged here would join the stack
-like = "tab"
-fill = "@select-soft"
-ring = [{ color = "@select", width = 2 }]
-[surface.tab-temporary]                                # over a tab whose window shows something temporary
-pattern = { diagonal = 6, color = "@hatch-strong" }
-[surface.tab-box]                                      # the close and zoom boxes
-border = "#a19b8e"
-fill = { corner = [["#f7f5f0", 0.0], ["#cfcac0", 1.0]] }
-inner = { start = "#ffffff" }
-hover = { border = "#a9a395", fill = { corner = [["#fffffc", 0.0], ["#d9d4ca", 1.0]] } }
-pressed = { fill = "#b98600" }
-[surface.tab-box-front]
-border = "#8d6a08"
-fill = { corner = [["#fff3bd", 0.0], ["#f0b000", 1.0]] }
-inner = { start = "#fffbe6" }
-hover = { border = "#946f08", fill = { corner = [["#ffffc6", 0.0], ["#fcb900", 1.0]] }, inner = { start = "#fffff2" } }
-pressed = { fill = "#b98600" }
+like = "window"
+[surface.title]                                        # selected is the window in front
+fill = { right = [["@title-idle-from", 0.0], ["@title-idle-to", 1.0]] }
+ink = "@title-idle-ink"
+text = "control"
+selected = { fill = { right = [["@title-from", 0.0], ["@title-to", 1.0]] }, ink = "@title-ink", text = "control-strong" }
+[surface.title-preview]                                # somebody else's desktop
+like = "title"
+selected = { fill = { right = [["@preview-from", 0.0], ["@preview-to", 1.0]] } }
+[surface.title-button]
+like = "button"
 
 # Menus
 [surface.menu-bar]
-border = { bottom = "@shade" }
-fill = { down = [["#e9e7e1", 0.0], ["#dcd9d1", 1.0]] }
-inner = { top = "@light" }
-outer = { bottom = "#ffffff99" }
+ink = "@ink"
+text = "control"
 [surface.menu-title]
 ink = "@ink"
-text = "body"
-hover = { fill = "@face-down", inner = "#0000001a" }
-selected = { fill = "@select", ink = "@select-ink" }
+text = "control"
+hover = { border = { start = "@light", end = "@shadow" } }
+selected = { border = { start = "@shadow", end = "@light" } }
 [surface.menu]
-like = "frame"
-border = "@edge"
-fill = "@face-up"
+like = "window"
 [surface.menu-item]
 ink = "@ink"
-text = "body"
+text = "control"
 selected = { fill = "@select", ink = "@select-ink" }
 disabled = { ink = "@ink-off" }
-[surface.key]
-border = "#a7a195"
-radius = 2
-fill = { down = [["#fdfcfa", 0.0], ["#e6e3dc", 1.0]] }
-outer = { bottom = "#a7a195" }
-ink = "@ink-soft"
-text = "key"
-selected = { border = "#9db7d3", fill = "#00000000", outer = { bottom = "#9db7d3" }, ink = "@select-ink" }
+[surface.menu-stripe]                                  # beside the main menu, with "Doma" reading upwards
+fill = "@select"
+ink = "@select-ink"
+text = "stripe"
+[surface.tip]
+border = "@tip-edge"
+fill = "@tip"
+ink = "@ink"
+[surface.balloon]                                      # its tail is drawn by the toolkit
+like = "tip"
+
+# Bars
+[surface.tool-bar]                                     # a line above it, then the tools
+border = { top = "@shadow" }
+inner = { top = "@light" }
+text = "control"
+[surface.tool]
+ink = "@ink"
+text = "control"
+hover = { border = { start = "@light", end = "@shadow" } }
+pressed = { border = { start = "@shadow", end = "@light" } }
+selected = { border = { start = "@shadow", end = "@light" }, fill = "@face", pattern = { checks = 1, color = "@light" } }
+disabled = { ink = "@ink-off" }
+[surface.grip]
+like = "flat"
+[surface.status-bar]
+text = "control"
+[surface.status-panel]
+like = "panel"
+text = "control"
 
 # Controls
-[surface.button]
-border = "@edge"
-radius = 2
-fill = { down = [["@light", 0.0], ["#e8e5de", 0.55], ["#dad6cd", 1.0]] }
-inner = { start = "#ffffff", end = "#bdb8ad" }
-outer = { start = "#55514a2e", end = "#ffffffbf" }
-ink = "@ink"
-text = "body"
-hover = { fill = { down = [["#ffffff", 0.0], ["#f0eee8", 0.55], ["#e3e0d8", 1.0]] } }
-pressed = { fill = { down = [["#c5c0b5", 0.0], ["#d4d0c7", 1.0]] }, inner = { start = "#a29c90", end = "#ece9e3" } }
-selected = { fill = { down = [["#c5c0b5", 0.0], ["#d4d0c7", 1.0]] }, inner = { start = "#a29c90", end = "#ece9e3" } }
-disabled = { border = "@ink-off", fill = "@face-up", inner = {}, ink = "@ink-off" }
-focus = { ring = [{ color = "@select", width = 2, gap = 1 }] }
-[surface.button-default]                               # Return presses it
-like = "button"
-outer = {}
-ring = [{ color = "@face-down", width = 2 }, { color = "@edge", width = 1, gap = 2 }]
-text = "strong"
-pressed = { fill = { down = [["#c5c0b5", 0.0], ["#d4d0c7", 1.0]] }, inner = { start = "#a29c90" } }
-disabled = { border = "@ink-off", fill = "@face-up", inner = {}, ink = "@ink-off", outer = { start = "#55514a2e", end = "#ffffffbf" }, ring = [] }
-focus = { ring = [{ color = "@face-down", width = 2 }, { color = "@edge", width = 1, gap = 2 }, { color = "@select", width = 2, gap = 3 }] }
 [surface.drop-down]
-like = "button"
+like = "field"
+[surface.drop-button]                                  # the arrow in a field that opens a choice
+like = "window"
+pressed = { border = "@shadow", inner = {} }
+disabled = { ink = "@ink-off" }
 [surface.field]
-border = { start = "@shade-deep", end = "@light" }
-fill = "@doc"
-inner = { start = "#d9d5cc" }
-outer = { start = "#0000000d" }
-ring = [{ color = "@shade", width = 1 }]
+like = "sunk"
 ink = "@ink"
-text = "body"
-focus = { ring = [{ color = "@select", width = 2 }] }
-[surface.check]                                        # also the ring of a radio button, as a circle
-border = "@edge"
-fill = "@doc"
-inner = { start = "#cbc6bb" }
-outer = { end = "#ffffffcc" }
+text = "control"
+disabled = { fill = "@face", ink = "@ink-off" }
+[surface.check]                                        # the box of 13 by 13
+like = "sunk"
 ink = "@mark"
-[surface.radio]
-border = "@edge"
-fill = "@doc"
-inner = { start = "#cbc6bb" }
-ink = "@mark"
-[surface.focus]                                        # around a check box or radio button with its words
-ring = [{ color = "@select", width = 2, gap = 1 }]
-[surface.slider]
-border = { start = "@shade-deep", end = "@light" }
-fill = "#c9c4b9"
-selected = { fill = "@select" }                        # the part before the knob
+pressed = { fill = "@face" }
+disabled = { fill = "@face", ink = "@ink-off" }
+[surface.radio]                                        # a circle of 12 by 12 that the toolkit draws in these colors
+like = "check"
+[surface.focus]                                        # around the words of a check box, or a page of a sheet
+focus = { dots = { color = "@ink", inset = 0 } }
+[surface.slider]                                       # the track, 4 px high
+like = "sunk"
 [surface.slider-knob]
-border = "@edge"
-radius = 2
-fill = { right = [["@light", 0.0], ["#d9d5cc", 1.0]] }
-inner = { start = "#ffffff", end = "#bdb8ad" }
+like = "button"
 [surface.progress]
-border = { start = "@shade-deep", end = "@light" }
-fill = "@doc"
-ring = [{ color = "@shade", width = 1 }]
-[surface.progress-bar]
-fill = { down = [["#6a93c0", 0.0], ["@select", 1.0]] }
-inner = { top = "#a9c3de" }
-[surface.group]                                        # a box around controls that belong together
-border = "@shade"
-inner = { start = "@light" }
-outer = { end = "@light" }
-text = "strong"
-[surface.sunk]                                         # where lists and content sit
-border = { start = "@shade-deep", end = "@light" }
-fill = "@doc"
-ring = [{ color = "@shade", width = 1 }]
+border = { start = "@shadow", end = "@light" }
+fill = "@face"
+[surface.progress-bar]                                 # drawn in blocks
+fill = "@select"
+[surface.group]                                        # an etched box around controls that belong together
+border = { start = "@shadow", end = "@light" }
+inner = { start = "@light", end = "@shadow" }
+text = "body"
 [surface.separator]
-border = { top = "@shade", bottom = "@light" }
+border = { top = "@shadow", bottom = "@light" }
+[surface.sheet]                                        # the page below the tabs
+like = "button"
+text = "body"
+pressed = {}
+disabled = { ink = "@ink" }
+focus = {}
+[surface.sheet-tab]                                    # its rounded corners are drawn by the toolkit
+fill = "@face"
+ink = "@ink"
+text = "control"
+disabled = { ink = "@ink-off" }
 
 # Scroll bars
 [surface.scroll-bar]
-border = { left = "@shade" }
-fill = "@face-down"
-disabled = { fill = "@face" }                          # everything fits
+fill = "@face"
 [surface.scroll-track]
-fill = "#c7c2b7"
-pattern = { checks = 1, color = "#d3cfc6" }
-disabled = { fill = "@face", pattern = {} }
+fill = "@face"
+pattern = { checks = 1, color = "@light" }
+pressed = { fill = "@dark", pattern = {} }
+disabled = { fill = "@face", pattern = {} }            # everything fits
 [surface.scroll-up]
-border = { bottom = "@shade" }
-fill = { right = [["#f3f1ec", 0.0], ["#d6d2c9", 1.0]] }
-inner = { start = "#ffffff" }
-ink = "@arrow"
-disabled = { ink = "#4b474059" }
+like = "window"
+ink = "@mark"
+pressed = { border = "@shadow", inner = {} }
+disabled = { ink = "@ink-off" }
 [surface.scroll-down]
 like = "scroll-up"
-border = { top = "@shade" }
 [surface.scroll-thumb]
-border = { top = "@shade-deep", bottom = "@shade-deep" }
-fill = { right = [["#f3f1ec", 0.0], ["#d6d2c9", 1.0]] }
-inner = { start = "#ffffff", end = "#bab5aa" }
+like = "window"
 
 # Lists
-[surface.header]
-border = { bottom = "@shade-deep" }
-fill = { down = [["#f0eee9", 0.0], ["#d9d5cc", 1.0]] }
-inner = { top = "#ffffff" }
-ink = "@ink-strip"
-text = "header"
+[surface.header]                                       # also what is left beside the last cell
+like = "button"
+pressed = {}
+focus = {}
 [surface.header-cell]
-border = { left = "#ffffff", right = "@shade" }
-[surface.row]
+like = "button"
+focus = {}
+[surface.row]                                          # a row that is selected as a whole: results of Search, a drop-down
 ink = "@ink"
-text = "body"
+text = "control"
 selected = { fill = "@select", ink = "@select-ink" }
-focus = { ring = [{ color = "@select", width = 2, gap = -2 }] }   # also where something would be dropped
-[surface.row-tall]                                     # apps in Software, services in Settings
-like = "row"
-border = { bottom = "@row-line" }
-[surface.status-bar]
-border = { top = "@shade" }
-inner = { top = "@light" }
-ink = "@ink-status"
-text = "small"
-[surface.icon-label]                                   # the name under an icon in a folder
+idle = { fill = "@select-idle", ink = "@ink" }
+focus = { dots = { color = "@select-dots", inset = 0 } }   # also where something would be dropped
+[surface.item]                                         # a row or cell where only the name shows the selection
 ink = "@ink"
-text = "body"
+text = "control"
+[surface.item-name]                                    # the name in it: 16 high, 3 px beside the words
+ink = "@ink"
+text = "control"
 selected = { fill = "@select", ink = "@select-ink" }
-[surface.icon-label-temporary]
-like = "icon-label"
-fill = "#f9f7f1"
+idle = { fill = "@select-idle", ink = "@ink" }
+focus = { dots = { color = "@select-dots", inset = 0 } }
+[surface.icon-label]                                   # the name under an icon
+like = "item-name"
+text = "label"
 [surface.desk-label]                                   # the name under an icon on the desktop
+like = "icon-label"
 ink = "@ink-desk"
-text = "desk"
-shadow = [{ x = 0, y = 1, blur = 0, color = "#0000008c" }, { x = 0, y = 0, blur = 3, color = "#00000073" }]
-selected = { fill = "@select", shadow = [] }
-
-# Kept and temporary
-[surface.kept]
+idle = { fill = "@select-idle", ink = "@ink" }
+[surface.naming]                                       # the field in which a name is changed in place
+border = "@ink"
 fill = "@doc"
-[surface.temporary]
-fill = "@hatch-ground"
-pattern = { diagonal = 8, color = "@hatch-line" }
-[surface.ledge]                                        # the edge between both. kept-line px of kept are above it
-border = { top = "@edge", bottom = "@shade" }          # the upper line is 2 px
-fill = { down = [["#e6e1d4", 0.0], ["#dcd6c7", 1.0]] }
-pattern = { diagonal = 6, color = "@hatch-strong" }
-inner = { top = "#fffdf6" }
-text = "small"
-[surface.ledge-label]
-fill = "#e3decf"
-ring = [{ color = "#e3decf", width = 1 }]
-[surface.peg-kept]
-border = "@edge"
-fill = "@kept"
-inner = { start = "#ffe9a8" }
-selected = { inner = {} }
-[surface.peg-kept-with]
-border = "@edge"
-fill = "@kept-with"
-selected = { fill = "#cfddeb" }
-[surface.peg-temporary]
-border = "#77715f"
-dashed = true
-fill = "@doc"
-selected = { border = "#ffffff", fill = "#00000000" }
-[surface.visiting]                                     # looking at an earlier version
-like = "temporary"
-border = { bottom = "@shade-deep" }
-[surface.visiting-label]
-fill = "@hatch-ground"
-ring = [{ color = "@hatch-ground", width = 2 }]
+ink = "@ink"
+text = "control"
+[surface.row-tall]                                     # apps in Software, services in Settings: an icon and two lines
+like = "item"
+text = "body"
 
-# Deskbar
-[surface.deskbar]
-border = { left = "@edge", bottom = "@edge" }
+# Beside a list
+[surface.pane]                                         # the ground of the side pane
+fill = "@doc"
+text = "body"
+[surface.pane-top]                                     # its first 120 px
+fill = { down = [["@pane-top", 0.0], ["@doc", 1.0]] }
+[surface.pane-side]                                    # over all of it, from 60 px on
+fill = { right = [["#ffffff00", 0.0], ["#ffffff", 1.0]] }
+[surface.pane-rule]                                    # the line below its heading
+fill = { right = [["@select", 0.0], ["#0a246a00", 1.0]] }
+[surface.pane-cap]                                     # "Folders" and its x, above the tree
+border = { bottom = "@shadow" }
 fill = "@face"
-inner = { left = "@light", bottom = "@shade" }
-shadow = [{ x = 1, y = 2, blur = 0, color = "#14181e33" }, { x = 0, y = 7, blur = 18, color = "#14181e38" }]
-[surface.deskbar-menu]
-border = { bottom = "@shade-deep" }
-fill = { down = [["#f6f4f0", 0.0], ["#d9d5cc", 1.0]] }
-inner = { top = "#ffffff", bottom = "#c9c4ba" }
-ink = "@ink"
-text = "deskbar-menu"
-hover = { fill = { down = [["#ffffff", 0.0], ["#e3e0d8", 1.0]] } }
-selected = { fill = "@select", inner = {}, ink = "@select-ink" }
-[surface.deskbar-tray]
-border = { start = "@shade-deep", end = "@light" }
-fill = "#d3cfc6"
-ink = "@ink-strip"
-text = "clock"
-[surface.deskbar-glyph]
-ink = "@ink-strip"
-hover = { fill = "@face-up" }
-[surface.deskbar-changes]
-ink = "@ink"
-text = "body"
-hover = { border = "@shade", fill = "@face-up" }
-selected = { border = "@shade", fill = "@hatch-ground", pattern = { diagonal = 8, color = "@hatch-line" } } # visiting
-[surface.badge]
-border = "@tab-edge"
-fill = "@tab"
-inner = { start = "@tab-light" }
-ink = "@ink"
-text = "badge"
-[surface.workspace]
-border = { start = "@shade-deep", end = "@light" }
-fill = "#7f97a8"
-selected = { fill = "#55809f", ring = [{ color = "@edge", width = 1 }] }
-[surface.workspace-window]
-border = "@edge"
-fill = "#e9e6df"
-selected = { fill = "@tab" }
-[surface.deskbar-apps]
-border = { top = "@shade" }
-inner = { top = "@light" }
-[surface.deskbar-app]
-ink = "@ink"
-text = "body"
-hover = { fill = "@face-up" }
-selected = { fill = "#c6c1b6", inner = { start = "#aaa59a", end = "#ebe8e2" }, text = "strong" }
-disabled = { ink = "@ink-soft" }                       # hidden: its name stands in brackets
+text = "control"
+[surface.divider]                                      # between two parts whose widths can be changed, 4 px
+border = { left = "@face", right = "@shadow" }
+inner = { left = "@light" }
+fill = "@face"
 
-# Search
-[surface.search]
-like = "frame-front"
-shadow = [{ x = 1, y = 2, blur = 0, color = "#14181e33" }, { x = 0, y = 7, blur = 18, color = "#14181e38" }, { x = 0, y = 20, blur = 50, color = "#0a0e144d" }]
-[surface.search-field]
-border = "@shade-deep"
+# Wizards and signing in
+[surface.banner]
+border = { bottom = "@shadow" }
 fill = "@doc"
-ring = [{ color = "@select", width = 2 }]
 ink = "@ink"
-text = "search"
-[surface.search-row]
-like = "row"
+[surface.banner-rule]                                  # 4 px at the bottom of the banner
+fill = { right = [["@select", 0.0], ["@doc", 1.0]] }
+
+# The taskbar
+[surface.taskbar]
+border = { top = "@face" }
+fill = "@face"
+inner = { top = "@light" }
+text = "control"
+[surface.start]                                        # selected while its menu is open
+like = "button"
+text = "control-strong"
+selected = { border = { start = "@dark", end = "@light" }, inner = { start = "@shadow", end = "@face" } }
+[surface.task]                                         # the button of a window. selected is the one in front
+like = "button"
+selected = { border = { start = "@dark", end = "@light" }, inner = { start = "@shadow", end = "@face" }, pattern = { checks = 1, color = "@light" }, text = "control-strong" }
+[surface.quick]                                        # a small icon that opens something
+hover = { border = { start = "@light", end = "@shadow" } }
+pressed = { border = { start = "@shadow", end = "@light" } }
+[surface.tray]
+like = "panel"
+text = "clock"
+[surface.tray-sign]
+ink = "@ink"
 
 # Parts of single apps
-[surface.alert-strip]                                  # on the left of questions, from BeOS
-border = { right = "@shade" }
-fill = "@face-down"
-outer = { right = "@light" }
-[surface.section]                                      # from the second section of a window on
-border = { top = "@shade" }
-inner = { top = "@light" }
-[surface.version]                                      # a version on the line of History
-border = "@edge"
-fill = "#ffffff"
-[surface.version-pushed]
-like = "version"
-fill = "#a9a498"
-[surface.version-here]
-like = "version"
-fill = "@tab"
-inner = { start = "@tab-light" }
-[surface.version-line]
-fill = "@shade-deep"
-selected = { fill = "#a9c3de" }
+[surface.search]
+like = "window"
+[surface.search-field]
+like = "field"
+[surface.search-row]
+like = "row"
+[surface.version]                                      # a version on the line of History, 5 by 5
+border = "@select"
+fill = "@doc"
+selected = { border = "@version-edge", fill = "@version" } # what isn't committed yet
+[surface.version-line]                                 # dotted, drawn by History in this color
+fill = "@shadow"
 [surface.diff]
 fill = "@doc"
 ink = "@ink"
 text = "diff"
 [surface.diff-file]
-border = { bottom = "@shade" }
-fill = "@face-up"
+border = { bottom = "@shadow" }
+fill = "@face"
 ink = "@ink"
-text = "diff-strong"
+text = "control-strong"
 [surface.diff-added]
 like = "diff"
-fill = "#e0efd9"
+fill = "#dff2dc"
 [surface.diff-removed]
 like = "diff"
-fill = "#f8e0d9"
+fill = "#fbe1dc"
 [surface.picture]                                      # a picture inside a window
-border = "@edge"
-ring = [{ color = "@light", width = 1 }]
+like = "sunk"
 [surface.wallpaper]                                    # one of the wallpapers in Settings
-like = "picture"
-text = "body"
-selected = { ring = [{ color = "@select", width = 3 }], text = "strong" }
+like = "sunk"
+selected = { ring = [{ color = "@select", width = 2 }] }
 [surface.desk-plan]                                    # where the displays stand
 like = "sunk"
-fill = "#c9c4ba"
-pattern = { grid = 16, color = "#ffffff47" }
-[surface.screen]
-border = "@edge"
-fill = { down = [["#5a5750", 0.0], ["#2f2d28", 1.0]] }
-inner = { start = "#8f8a80" }
-shadow = [{ x = 2, y = 3, blur = 0, color = "#0000002e" }]
-ink = "#ffffff"
-selected = { ring = [{ color = "@tab", width = 2 }] }
-[surface.warning]                                      # a row of Share that needs a decision
-border = { bottom = "#e9dfc4" }
-fill = "#fff4d6"
-selected = { fill = "#ffffff" }                        # decided
+fill = "@shadow"
+[surface.screen]                                       # one display on it
+border = "#1f4569"
+fill = "@desk"
+inner = { start = "#7fa6cc", end = "#2c5b8c" }
+ink = "@ink-desk"
+selected = { border = "@light", inner = "@light" }
+[surface.warning]                                      # a row that needs a decision
+fill = "@tip"
+selected = { fill = "@doc" }                           # decided
 [surface.viewer]
-fill = "#8e8a81"
+fill = "@shadow"
 [surface.viewer-picture]
-border = "#3b3832"
 [surface.terminal]
 fill = "@term-ground"
 ink = "@term-ink"
 text = "mono"
+[surface.storage]                                      # the bar with what takes up the disk
+like = "sunk"
 [surface.storage-cleared]
-fill = "@face-down"
-pattern = { diagonal = 6, color = "@hatch-strong" }
+fill = "@shadow"
 [surface.storage-temporary]
-fill = "@hatch-ground"
-pattern = { diagonal = 6, color = "@hatch-strong" }
+fill = "@face"
+pattern = { checks = 1, color = "@shadow" }
 
 # ---------------------------------------------------------------- sizes
 
 [size]
 unit = 4                  # most spacing is a multiple of it
-control = 22              # the height of buttons, fields and drop-downs
-row = 20                  # one line of a list
-corner = 2                # the only rounding there is
-icon-small = 16           # in lists
-icon-medium = 20          # in menus, Search and Settings
+control = 23              # the height of push buttons
+row = 18                  # one line of a list
+icon-small = 16           # in lists, menus and bars
 icon = 32
-icon-desk = 48
-glyph = 14                # in the tray
+icon-large = 48
+corner = 0                # old: nothing is round
+icon-medium = 16          # old: there are only small and large icons
+icon-desk = 32            # old: icon
+glyph = 16                # old: signs in the tray are icons
 
-[size.window]
-border = 1
-frame = 3                 # from the border to the well
-well = 1                  # the border of the well
-min-width = 220
-min-height = 120
-margin = 4                # a new window keeps this distance from the edges of the screen
-below-tab = 26            # and this one from the top
-cascade = 24
-grip = 17                 # the corner that resizes
-grip-mark = 10
-grip-inset = 5
+[size.window]             # everything around what an app shows
+frame = 4                 # its two lines and 2 px of face
+title = 18
+title-below = 1           # face between the title bar and the window
+title-left = 2
+title-gap = 3             # from the icon to the words
+title-right = 58          # room for the three buttons
+button = [16, 14]
+button-top = 2
+button-right = 2
+button-gap = 2            # between maximize and close. minimize and maximize touch
+corner = 13               # the grip in the lower right corner
+min-width = 180
+min-height = 80
+cascade = 24              # each new window this much lower and further right
+drag-after = 4            # a press becomes a drag after moving this far
 side = 6                  # how wide the invisible edges for resizing are
 side-outside = 2          # how much of that is outside the frame
-drag-after = 4            # a press becomes a drag after moving this far
+grip = 16                 # how much of the lower right corner resizes both ways
+margin = 0                # old, down to grip-inset
+below-tab = 0
+border = 1
+well = 0
+grip-mark = 13
+grip-inset = 0
+
+[size.menu]
+bar = 20
+title = 18                # one word in the menu bar
+title-padding = 6
+bar-top = 1               # above it
+emblem = [38, 20]         # the logo at the right end of Explorer's menu bar
+min-width = 0
+padding = 3               # around the lines, with the edge
+item = 19
+mark = 20                 # room for a tick, a dot or a small icon
+mark-top = 6              # where the tick begins
+mark-left = 7
+icon-left = 2
+keys-gap = 24             # from the name to the keys
+keys-right = 14           # from the keys to the arrow
+arrow = 14                # room for the arrow of a submenu
+arrow-left = 5
+right = 3
+separator = 9
+separator-side = 1
+separator-line = 3        # from its top to the line
+heading = [2, 8]          # above and below, left and right
+big-item = 32             # in the main menu, with icons of 32
+big-mark = 42             # room for the icon
+big-icon-left = 4
+big-width = 168
+app-item = 20             # in the submenus of the main menu
+app-mark = 24
+app-icon-left = 3
+stripe = 22               # the navy stripe of the main menu
+stripe-gap = 1
+item-left = 2             # old, down to icon-gap
+item-left-icons = 3
+item-right = 3
+icon-gap = 5
+
+[size.tool]               # a tool bar
+bar = 26                  # without the line above
+line = 2                  # the line above
+grip-room = 9             # at the left, with the grip in it
+grip = 3
+grip-left = 2
+grip-inset = 2            # above and below the grip
+height = 22               # one tool
+top = 1
+padding = 3
+gap = 4                   # from the icon to the words
+words-right = 2
+drop = 5                  # the small triangle
+drop-left = 4
+drop-right = 1
+separator = 20            # the height of the line between tools
+separator-side = 3
+address = 24              # the address row without the line above
+address-gap = 6
+
+[size.button]
+min-width = 75
+padding = 10
+gap = 4                   # from the icon to the words
+between = 6               # two buttons beside each other
+icon-width = 22           # a button with only an icon, such as the one beside a field
+padding-small = 10        # old: padding
+default-side = 0          # old
+[size.field]
+height = 21
+padding = 5               # with the edge
+drop = [16, 17]           # the button with the arrow in a drop-down
+icon-gap = 3
+row-min = 3               # the least number of lines in a drop-down's list
+[size.check]
+size = 13
+round = 12
+gap = 6
+row = 17
+top = 2                   # from the top of the line to the box
+cross = 7                 # the tick
+dot = 4
+[size.slider]
+height = 24
+track = 4
+knob = [11, 21]
+notch = 0                 # old
+track-top = 10
+knob-top = 1
+[size.progress]
+height = 16
+block = 8
+block-gap = 2
+height-small = 12
+[size.group]
+top = 16
+side = 12
+bottom = 12
+above = 7                 # room for the title, which sits on the line
+title-left = 8
+title-padding = 3
+[size.sheet]              # a property sheet
+tab = 20
+tab-padding = 9
+tab-front = 2             # the front one is this much higher and wider on each side
+tabs-left = 2
+page = 12                 # inside the page
+around = [7, 6]           # around everything: above and below, left and right
+above-buttons = 7
+[size.scroll]
+width = 16
+arrow = 16
+thumb-min = 12
+step = 36                 # one click on an arrow
+triangle = [7, 4]
+lines = 0                 # old
+lines-side = 0            # old
+[size.list]
+header = 19
+padding = 6               # left and right in each column
+gap = 2                   # from the icon to the name
+name-padding = 3          # beside the words of a name
+name = 16                 # how high a name is
+item-left = 2             # before the icon
+top = 1                   # above the first row
+status = 20
+status-top = 2
+status-gap = 2            # between two panels
+status-padding = 5
+status-min = 92           # the least width of a panel after the first
+twig = 19                 # one step of a tree
+twig-box = 9              # the box with the plus or minus
+item-padding = 6          # old: padding
+status-left = 5           # old
+status-right = 18         # old
+[size.cells]              # large and small icons
+cell = [92, 74]
+top = 3
+icon-gap = 4
+padding = [6, 2]          # around all: above, left
+small = 168               # the width of a small icon with its name
+small-padding = [2, 1]
+label = 90                # the most a name takes
+[size.pane]
+width = 186
+sky = 120                 # how far down the pale blue goes
+fade = 60                 # from here to the right it becomes white
+top = 10
+left = 10
+heading-gap = 3
+rule = 1
+about = [9, 3, 6, 11]     # around the text: top, right, bottom, left
+folders = 176
+cap = 19
+divider = 4
+[size.balloon]
+padding = [8, 9]          # above and below, left and right
+gap = 8
+tail = [14, 14]
+width = 320               # the most
+[size.wizard]
+banner = 96               # at the top
+side = 164                # at the left
+padding = 16
+rule = 4
+foot = 47                 # the line and the buttons
+[size.message]            # a message box
+icon-gap = 14
+padding = [14, 14, 12, 12]
+second = 8                # between the two paragraphs
+buttons = 95              # each of them
+width = 402
+height = 125
+[size.taskbar]
+height = 30
+top = 4
+side = 2
+button = 24
+button-width = 160        # the most
+button-gap = 3
+start-padding = [4, 6]
+start-gap = 4
+quick = 22
+tray-padding = 7
+tray-gap = 4
+tray-step = 20            # from the middle of a sign to the middle of the next
+switcher = 32             # icons of Alt+Tab
+level = [220, 40]         # the slider of a key: its width, and how far above the bar
+
+[size.desk]               # the icons on the desktop
+cell = [75, 75]
+left = 4
+top = 12
+label-gap = 5
+label-padding = 3
+icon-width = 75           # old
+icon-right = 79           # old
+step = 75                 # old
+trash-bottom = 88         # old
+
+[size.search]
+width = 420
+padding = 11
+field = 21
+field-gap = 8
+row = 18
+row-padding = 3
+row-gap = 4
+top = 0.2                 # of the height of the screen
+hint-gap = 14
+hint-above = 8
+
+[size.software]
+list = 340
+field = 230
+row = 40
+row-gap = 6
+row-padding = 4
+between = 14
+detail-gap = 12
+detail-icon = 32
+picture = 154
+
+[size.changes]
+section = [8, 8, 8, 8]    # top, right, bottom, left
+heading-below = 4
+line = 18
+line-gap = 8
+
+[size.history]
+row = 18
+line-left = 12
+line-width = 24
+version = 7               # with its edge
+version-here = 7
+day = 92
+message-min = 120
+computer = 72
+effect = 104
+
+[size.diff]
+left = 8
+right = 8
+file = [2, 6]             # above and below, left and right
+context = 3               # unchanged lines around a change
+
+[size.settings]
+pages = 138               # the list on the left
+page-row = 39
+pages-gap = 12
+padding = [8, 8]          # above and below, left and right
+gap = 15                  # between two boxes
+label = 76
+label-gap = [8, 7]        # across, down
+wallpaper = [150, 94]
+wallpaper-gap = [12, 10]
+wallpaper-name = 4
+desk-plan = 146
+storage-bar = 18
+pages-margin = 8          # old
+wallpaper-ring = 2        # old
+screen-frame = 0          # old
+
+[size.sign-in]            # signing in, and the lock screen
+window = [396, 252]       # without its frame
+banner = 96
+padding = [16, 16, 12, 16]
+label = 76
+line-gap = 8
+language = [20, 16]
+button = 80
+fade = 280                # milliseconds
+
+[size.editor]
+padding = [5, 8]
+[size.terminal]
+padding = [5, 7]
+cursor = [8, 15]
+[size.viewer]
+margin = 8
+
+# The size of a new window, without its frame: 8 less across and 27 less down than in design/windows.js
+[size.open]
+explorer = [744, 413]
+properties = [404, 417]
+software = [722, 519]
+settings = [632, 397]
+history = [552, 403]
+changes = [440, 303]
+diff = [560, 420]
+updates = [520, 380]
+share = [660, 470]
+about = [472, 369]
+origin = [470, 420]       # Doma build
+trash = [520, 300]
+cleared = [520, 300]
+terminal = [512, 293]
+editor = [492, 293]
+viewer = [480, 360]
+preview = [900, 590]
+welcome = [495, 360]
+install = [402, 150]
+installer = [495, 360]
+get-changes = [452, 300]
+layout = [402, 160]
+source = [430, 222]
+files = [744, 413]        # old, down to rename
+folder = [744, 413]
+folder-icons = [744, 413]
+include = [402, 200]
+include-warning = [402, 236]
+earlier = [430, 236]
+rename = [364, 128]
+
+# ================================================================ old
+#
+# What the design before had, so that everything compiles until its owner has replaced it. Nothing new uses it, and
+# at the end it goes, with its names in names.rs and size.rs.
+
+[surface.frame-front]
+like = "window"
+[surface.frame-preview]
+like = "window"
+[surface.well]
+[surface.well-front]
+[surface.well-preview]
+[surface.tab]
+like = "title"
+[surface.tab-front]
+like = "title"
+fill = { right = [["@title-from", 0.0], ["@title-to", 1.0]] }
+ink = "@title-ink"
+text = "control-strong"
+[surface.tab-behind]
+like = "title"
+[surface.tab-behind-front]
+like = "title"
+[surface.tab-target]
+like = "title"
+[surface.tab-temporary]
+[surface.tab-box]
+like = "button"
+[surface.tab-box-front]
+like = "button"
+[surface.key]
+ink = "@ink"
+text = "control"
+selected = { ink = "@select-ink" }
+[surface.icon-label-temporary]
+like = "icon-label"
+[surface.kept]
+fill = "@doc"
+[surface.temporary]
+fill = "@doc"
+[surface.ledge]
+[surface.ledge-label]
+fill = "@face"
+[surface.peg-kept]
+[surface.peg-kept-with]
+[surface.peg-temporary]
+[surface.visiting]
+[surface.visiting-label]
+[surface.deskbar]
+like = "taskbar"
+[surface.deskbar-menu]
+like = "start"
+[surface.deskbar-tray]
+like = "tray"
+[surface.deskbar-glyph]
+like = "tray-sign"
+[surface.deskbar-changes]
+like = "quick"
+[surface.badge]
+border = "@ink"
+fill = "@tip"
+ink = "@ink"
+text = "badge"
+[surface.workspace]
+like = "panel"
+[surface.workspace-window]
+like = "button"
+[surface.deskbar-apps]
+[surface.deskbar-app]
+like = "task"
+[surface.alert-strip]
+[surface.section]
+border = { top = "@shadow" }
+inner = { top = "@light" }
+[surface.version-pushed]
+like = "version"
+[surface.version-here]
+like = "version"
 
 [size.preview]
-bar = 30                  # above the picture, instead of the frame
-frame = 8                 # left, right and below
+bar = 30
+frame = 8
 gap = 10
-
 [size.tab]
-height = 21               # its last pixel covers the top border of the frame
+height = 19
 behind = 19
-overlap = 1               # with the frame, and with the next tab
+overlap = 1
 padding = 5
 padding-bottom = 1
 gap = 7
 title-max = 230
-close = 11
-zoom-width = 13
-zoom-height = 11
-zoom-back = [11, 10]      # at the lower right
-zoom-front = [9, 8]       # at the upper left
-box-behind = 0.75         # how opaque the boxes are on a tab behind another
-
-[size.menu]
-bar = 22
-bar-padding = 4
-title = 21
-title-padding = 8
-title-top = 2
-min-width = 170
-padding = 3
-item = 21
-item-icons = 24           # in the Deskbar menu
-item-left = 5
-item-left-icons = 7
-item-right = 8
-mark = 17                 # room for the check mark
-icon-gap = 7
-keys-gap = 22             # from the name to the keys
-separator = 7
-separator-side = 2
-separator-line = 3        # from its top to the line
-heading = [3, 8]          # above and below, left and right
+close = 14
+zoom-width = 16
+zoom-height = 14
+zoom-back = [11, 10]
+zoom-front = [9, 8]
+box-behind = 1
 [size.key]
-height = 15
-min-width = 15
-padding = 3
-gap = 2
-
-[size.button]
-min-width = 74
-padding = 12
-padding-small = 8         # buttons marked small have no smallest width
-gap = 5
-default-side = 3          # extra room beside the default button for its ring
-between = 9               # two buttons in the lower right corner
+height = 17
+min-width = 0
+padding = 0
+gap = 0
 [size.drop-down]
-left = 8
-right = 22
-gap = 6
-arrow = [8, 5]
-arrow-right = 7
-arrow-top = 8
-[size.field]
-padding = 6
-[size.check]
-size = 13
-gap = 7
-cross = 9
-dot = 7
-row = 20
-[size.slider]
-height = 18
-track = 5
-track-top = 7
-knob = [12, 17]
-knob-top = 1
-notch = 7                 # the line on the knob
-[size.progress]
-height = 10
-height-small = 7          # in the Deskbar
-[size.group]
-top = 14
-side = 12
-bottom = 12
-above = 8                 # room for the title, which sits on the border
-title-left = 8
-title-padding = 5
-[size.scroll]
-width = 15
-arrow = 15
-triangle = [8, 5]
-thumb-min = 18
-lines = 8                 # the height of the lines on the thumb
-lines-side = 4
-step = 40                 # one click on an arrow
-[size.list]
-header = 19
-padding = 8               # left and right in each column
-item-padding = 7          # in lists without columns
-gap = 7
-status = 21
-status-left = 7
-status-right = 22         # leaves the grip free
-status-gap = 8
-
-# A question: an icon on a strip, words, buttons in the lower right
+left = 5
+right = 18
+gap = 3
+arrow = [7, 4]
+arrow-right = 5
+arrow-top = 7
 [size.alert]
-strip = 38
-strip-wide = 62           # Welcome and About Doma
-icon-left = 14
-icon-top = 13
-body = [14, 14, 13, 34]   # top, right, bottom, left
-width = 410
-height = 150
-
+strip = 0
+strip-wide = 0
+icon-left = 12
+icon-top = 14
+body = [14, 14, 12, 12]
+width = 402
+height = 125
 [size.files]
-name-min = 130
-kept = 140
-repository = 78
-size = 78
-changed = 98
-icon-gap = 6
-kept-below = 5            # room below the last kept item
-temporary-below = 6
-ledge = 20
-ledge-whole = 22          # when everything in a folder is temporary
-ledge-line = 2
-ledge-gap = 3
-kept-line = 3
+name-min = 120
+kept = 88
+repository = 80
+size = 64
+changed = 100
+icon-gap = 2
+kept-below = 0
+temporary-below = 0
+ledge = 0
+ledge-whole = 0
+ledge-line = 0
+ledge-gap = 0
+kept-line = 0
 peg = 9
-peg-gap = 6
-cell = [92, 66]
-cell-top = 4
-cell-gap = 5              # from the icon to the name
-cells-gap = [2, 4]        # across, down
-cells-padding = [8, 10]
-label-padding = 4
-
-[size.desk]
-icon-width = 84
-icon-right = 98           # from the Deskbar to the left side of the icons
-top = 14
-step = 82
-trash-bottom = 88
-label-gap = 3
-label-padding = 5
-
+peg-gap = 4
+cell = [92, 74]
+cell-top = 3
+cell-gap = 4
+cells-gap = [0, 0]
+cells-padding = [6, 2]
+label-padding = 3
 [size.deskbar]
 width = 164
 bottom = 3
 left = 1
-menu = 27
-menu-left = 6
-menu-right = 8
-menu-gap = 7
-tray = 23
-tray-left = 3
-tray-right = 6
-tray-glyph = 18
-tray-gap = 1
-side-left = 3             # the parts below the menu button keep these distances
+menu = 24
+menu-left = 4
+menu-right = 6
+menu-gap = 4
+tray = 24
+tray-left = 7
+tray-right = 7
+tray-glyph = 16
+tray-gap = 4
+side-left = 3
 side-right = 4
 above-part = 3
 changes = 22
@@ -765,123 +981,22 @@ badge = [17, 16]
 badge-padding = 4
 progress-above = 4
 progress-below = 2
-workspaces = 26
-workspaces-gap = 3
-workspaces-above = 4
+workspaces = 0
+workspaces-gap = 0
+workspaces-above = 0
 apps-above = 5
 apps-padding = 3
-app = 21
+app = 24
 app-padding = 6
-app-gap = 6
-window = 19               # one of several windows of an app
+app-gap = 4
+window = 24
 window-left = 28
-level = [260, 32]         # the slider of a key: its width, and how far above the bottom of the display
-
-[size.search]
-width = 520
-top = 0.17                # of the height of the screen
-padding = 9
-field = 34
-field-gap = 9
-row = 26
-row-padding = 8
-row-gap = 9
-hint-gap = 14
-hint-above = 8
-
-[size.software]
-list = 324
-field = 326
-row = 42
-row-gap = 10
-row-padding = 9
-between = 14
-detail-gap = 9
-detail-icon = 56
-picture = 170
-
-[size.changes]
-section = [9, 12, 10, 12] # top, right, bottom, left
-heading-below = 5
-line = 22
-line-gap = 8
-
-[size.history]
-row = 23
-line-left = 12
-line-width = 26
-version = 9
-version-here = 13
-day = 72
-message-min = 120
-computer = 78
-effect = 100
-
-[size.diff]
-left = 8
-right = 12
-file = [3, 9]             # above and below, left and right
-context = 3               # unchanged lines around a change
-
-[size.settings]
-pages = 128               # the list on the left
-pages-margin = 9
-page-row = 24
-padding = [12, 14]        # above and below, left and right
-gap = 10
-label = 118
-label-gap = [10, 8]       # across, down
-wallpaper = [218, 136]
-wallpaper-gap = [14, 12]
-wallpaper-name = 6
-wallpaper-ring = 3
-desk-plan = 206
-screen-frame = 4
-storage-bar = 24
-
-[size.cover]              # the greeter and the lock screen
-window = [344, 134]
-window-below = 20         # lower than the middle by this much
-clock-above = 158         # from the top of the window to the top of the clock, with window-below
+level = [220, 40]
+[size.cover]
+window = [396, 252]
+window-below = 0
+clock-above = 158
 tab-padding = 9
 corner = [16, 14]
-who = [18, 16]
-fade = 280                # milliseconds
-
-[size.editor]
-padding = [10, 14]
-[size.terminal]
-padding = [6, 8]
-cursor = [7, 14]
-[size.viewer]
-margin = 8
-
-# The size of a new window, without its tab
-[size.open]
-files = [628, 392]
-folder = [598, 300]
-folder-icons = [500, 292]
-software = [716, 500]
-settings = [640, 486]
-history = [548, 404]
-changes = [448, 470]
-diff = [520, 470]
-updates = [540, 402]
-share = [684, 498]
-about = [500, 476]
-origin = [486, 454]       # Doma build
-trash = [440, 264]
-cleared = [520, 300]
-terminal = [520, 300]
-editor = [470, 330]
-viewer = [380, 296]
-preview = [900, 590]
-welcome = [560, 222]
-install = [384, 158]
-include = [400, 200]
-include-warning = [400, 236]
-earlier = [430, 236]
-rename = [364, 128]
-get-changes = [452, 292]
-layout = [400, 158]
-source = [430, 222]
+who = [16, 16]
+fade = 280

@@ -9,7 +9,7 @@ use std::{
     sync::Arc,
 };
 
-use doma_look::{Fill, Pattern, Sides, Surface};
+use doma_look::{Dots, Fill, Pattern, Sides, Surface};
 use vello_cpu::kurbo::{BezPath, Shape};
 
 use crate::{
@@ -61,6 +61,12 @@ pub enum Op {
         /// The colors of its parts that have one of their own.
         tones: Vec<(Paint, Color)>,
     },
+    /// A text that reads from the bottom to the top. `rect` is as wide as the text is high.
+    Upwards {
+        text: TextLayout,
+        rect: Rect,
+        ink: Color,
+    },
     /// A picture in exactly the size of `rect`.
     Picture {
         picture: Arc<Picture>,
@@ -84,6 +90,7 @@ impl Op {
             | Op::Shade { rect, .. }
             | Op::Tile { rect, .. }
             | Op::Outline { rect, .. }
+            | Op::Upwards { rect, .. }
             | Op::Picture { rect, .. } => *rect,
             Op::Shadow { rect, blur, .. } => rect.inset(-(blur.ceil() as i32) - 1),
             Op::Text { text, at, .. } => text.ink().translate(at.x, at.y),
@@ -217,6 +224,8 @@ impl Mood {
     pub fn state(self) -> State {
         if self.disabled {
             State::Disabled
+        } else if self.selected && !self.active {
+            State::Idle
         } else if self.selected {
             State::Selected
         } else if self.pressed {
@@ -345,11 +354,56 @@ impl DrawCx<'_> {
         );
     }
 
-    /// The line around a box that has the keyboard, as the look has it for this part.
+    /// The dotted line around a box that has the keyboard, as the look has it for this part.
     pub fn focus_ring(&mut self, part: Part, rect: Rect) {
         let look = self.look;
         let focus = look.surface(part, State::Focus);
         rings(focus, rect, self.scale, &mut self.ops);
+        if let Some(line) = focus.dots {
+            dots(line, rect, self.scale, &mut self.ops);
+        }
+    }
+
+    /// A dotted line of one pixel, across or down, such as between the items of a tree. The first pixel is drawn.
+    pub fn dotted(&mut self, line: Rect, color: Color) {
+        dotted(line, color, self.scale, &mut self.ops);
+    }
+
+    /// Pixel by pixel, as the signs of the design are drawn: a string for each row, and a letter for each color. `c` is
+    /// `ink`, `#` the color of marks, `g` shadow, `d` dark, `w` light, `f` face and `n` the selection. Anything else stays empty.
+    /// Its corner is at `at`, and a pixel becomes as large as the scale is.
+    pub fn pixels(&mut self, rows: &[&str], at: Point, ink: Color) {
+        let one = |at: usize| (at as f32 * self.scale).round() as i32;
+        let mut ops = Vec::new();
+        for (y, row) in rows.iter().enumerate() {
+            let letters = row.as_bytes();
+            let mut x = 0;
+            while x < letters.len() {
+                let letter = letters[x];
+                let long = letters[x..].iter().take_while(|l| **l == letter).count();
+                let color = match letter {
+                    b'c' => Some(ink),
+                    b'#' => Some(self.look.color(Paint::Mark)),
+                    b'g' => Some(self.look.color(Paint::Shadow)),
+                    b'd' => Some(self.look.color(Paint::Dark)),
+                    b'w' => Some(self.look.color(Paint::Light)),
+                    b'f' => Some(self.look.color(Paint::Face)),
+                    b'n' => Some(self.look.color(Paint::Select)),
+                    _ => None,
+                };
+                if let Some(color) = color {
+                    let rect = Rect::from_edges(
+                        at.x + one(x),
+                        at.y + one(y),
+                        at.x + one(x + long),
+                        at.y + one(y + 1),
+                    );
+                    ops.push(Op::Fill { rect, color });
+                }
+                x += long;
+            }
+        }
+        self.ops.append(&mut ops);
     }
 
     /// Lays a text out in the style of this place, on one line.
@@ -375,7 +429,17 @@ impl DrawCx<'_> {
             .paints()
             .into_iter()
             .map(|paint| (paint, self.color(paint)))
-            .collect();
+            .collect::<Vec<_>>();
+        // What can't be used looks pressed into the ground: a light copy one pixel further down and right.
+        if self.mood.disabled && ink == self.look.color(Paint::InkOff) {
+            let (line, light) = (self.px(1.0), self.look.color(Paint::Light));
+            self.ops.push(Op::Text {
+                text: text.clone(),
+                at: at.offset(line, line),
+                ink: light,
+                tones: tones.iter().map(|(paint, _)| (*paint, light)).collect(),
+            });
+        }
         self.ops.push(Op::Text {
             text: text.clone(),
             at,
@@ -384,14 +448,47 @@ impl DrawCx<'_> {
         });
     }
 
-    /// An icon in the middle of this place. The size is in logical pixels.
-    pub fn icon(&mut self, name: &str, size: f32, state: IconState, place: Rect) {
+    /// Two texts after each other that read upwards from the bottom of the control: the stripe of the main menu.
+    pub fn upwards(&mut self, name: &str, more: &str) {
+        let (rect, ink, light) = (self.rect, self.ink, self.color(Paint::TitleTo));
+        let mut bottom = rect.bottom() - self.px(7.0);
+        for (words, style, ink) in [
+            (name, Type::Stripe, ink),
+            (more, Type::StripeVersion, light),
+        ] {
+            if words.is_empty() {
+                continue;
+            }
+            let text = self.lay_out_as(&TextSpec::new(words, style));
+            let size = text.size();
+            let x = rect.x + (rect.width - size.height).div_euclid(2);
+            let place = Rect::new(x, bottom - size.width, size.height, size.width);
+            self.ops.push(Op::Upwards {
+                text,
+                rect: place,
+                ink,
+            });
+            bottom = place.y - self.px(5.0);
+        }
+    }
+
+    /// An icon in the middle of this place. The size is in logical pixels. In a control that is off, it is grey.
+    pub fn icon(&mut self, name: &str, size: f32, mut state: IconState, place: Rect) {
+        if self.mood.disabled {
+            state.light = Light::Off;
+        }
         let picture = self.art.icon(name, size, self.scale, state);
         self.picture_in_middle(picture, place);
     }
 
     /// A drawing in one color in the middle of this place. The width is in logical pixels.
     pub fn glyph(&mut self, name: &str, width: f32, color: Color, place: Rect) {
+        if self.mood.disabled && color == self.look.color(Paint::InkOff) {
+            let light = self.look.color(Paint::Light);
+            let picture = self.art.glyph(name, width, self.scale, light);
+            let line = self.px(1.0);
+            self.picture_in_middle(picture, place.translate(line, line));
+        }
         let picture = self.art.glyph(name, width, self.scale, color);
         self.picture_in_middle(picture, place);
     }
@@ -462,11 +559,13 @@ impl DrawCx<'_> {
         self.ops.push(op);
     }
 
-    /// The state for an icon here: darker on the desktop and in icon views while selected.
+    /// The state for an icon here. If its name shows the selection (`dims`), it is tinted while selected.
     pub fn icon_state(&self, temporary: bool, dims: bool) -> IconState {
         IconState {
             temporary,
-            light: if dims && self.mood.selected {
+            light: if self.mood.disabled {
+                Light::Off
+            } else if dims && self.mood.selected && self.mood.active {
                 Light::Selected
             } else {
                 Light::default()
@@ -517,14 +616,17 @@ pub fn surface(surface: &Surface, rect: Rect, scale: f32, ops: &mut Vec<Op>) {
     outer_lines(&surface.outer, rect, line, surface.radius * scale, ops);
     rings(surface, rect, scale, ops);
 
-    let side = |color: Option<Color>| if color.is_some() { line } else { 0 };
     let border = surface.border;
-    let inside = rect.inset_by(
-        side(border.left),
-        side(border.top),
-        side(border.right),
-        side(border.bottom),
-    );
+    let within = |sides: &Sides, rect: Rect| {
+        let side = |color: Option<Color>| if color.is_some() { line } else { 0 };
+        rect.inset_by(
+            side(sides.left),
+            side(sides.top),
+            side(sides.right),
+            side(sides.bottom),
+        )
+    };
+    let inside = within(&border, rect);
     let ground = if surface.dashed { rect } else { inside };
     match &surface.fill {
         Fill::None => {}
@@ -550,6 +652,9 @@ pub fn surface(surface: &Surface, rect: Rect, scale: f32, ops: &mut Vec<Op>) {
         });
     }
     sides(&surface.inner, inside, line, ops);
+    if !surface.core.is_none() {
+        sides(&surface.core, rect.inset(line * 2), line, ops);
+    }
 
     let same = [border.top, border.right, border.bottom, border.left]
         .iter()
@@ -571,9 +676,46 @@ pub fn surface(surface: &Surface, rect: Rect, scale: f32, ops: &mut Vec<Op>) {
     } else {
         sides(&border, rect, line, ops);
     }
+    if let Some(line) = surface.dots {
+        dots(line, rect, scale, ops);
+    }
 }
 
-/// Lines along the sides, inside `rect`. Above and left win where they meet the others.
+/// Every second pixel all around, beginning in the upper left corner.
+fn dots(line: Dots, rect: Rect, scale: f32, ops: &mut Vec<Op>) {
+    let (rect, one) = (
+        rect.inset((line.inset * scale).round() as i32),
+        px(1.0, scale),
+    );
+    if rect.is_empty() {
+        return;
+    }
+    let across = Rect::new(rect.x, rect.y, rect.width, one);
+    let down = Rect::new(rect.x, rect.y, one, rect.height);
+    dotted(across, line.color, scale, ops);
+    dotted(
+        across.translate(0, rect.height - one),
+        line.color,
+        scale,
+        ops,
+    );
+    dotted(down, line.color, scale, ops);
+    dotted(down.translate(rect.width - one, 0), line.color, scale, ops);
+}
+
+fn dotted(line: Rect, color: Color, scale: f32, ops: &mut Vec<Op>) {
+    if !line.is_empty() {
+        ops.push(Op::Tile {
+            rect: line,
+            // The first square of a chessboard is empty, so it begins one earlier.
+            origin: Point::new(line.x - px(1.0, scale), line.y),
+            pattern: Pattern::Checks { size: 1.0, color },
+            scale,
+        });
+    }
+}
+
+/// Lines along the sides, inside `rect`. Right and below win where they meet the others.
 fn sides(sides: &Sides, rect: Rect, line: i32, ops: &mut Vec<Op>) {
     let mut add = |color: Option<Color>, rect: Rect| {
         if let Some(color) = color.filter(|color| color.a > 0)
@@ -584,28 +726,31 @@ fn sides(sides: &Sides, rect: Rect, line: i32, ops: &mut Vec<Op>) {
     };
     let taken = |color: Option<Color>| if color.is_some() { line } else { 0 };
     // No pixel is painted twice, so that see-through colors stay even.
-    let (left, top) = (taken(sides.left), taken(sides.top));
-    add(sides.top, Rect::new(rect.x, rect.y, rect.width, line));
-    add(
-        sides.left,
-        Rect::from_edges(rect.x, rect.y + top, rect.x + line, rect.bottom()),
-    );
+    let (right, bottom) = (taken(sides.right), taken(sides.bottom));
     add(
         sides.right,
-        Rect::from_edges(
-            (rect.right() - line).max(rect.x + left),
-            rect.y + top,
-            rect.right(),
-            rect.bottom(),
-        ),
+        Rect::from_edges(rect.right() - line, rect.y, rect.right(), rect.bottom()),
     );
     add(
         sides.bottom,
         Rect::from_edges(
-            rect.x + left,
-            (rect.bottom() - line).max(rect.y + top),
-            rect.right() - taken(sides.right),
+            rect.x,
+            rect.bottom() - line,
+            rect.right() - right,
             rect.bottom(),
+        ),
+    );
+    add(
+        sides.top,
+        Rect::from_edges(rect.x, rect.y, rect.right() - right, rect.y + line),
+    );
+    add(
+        sides.left,
+        Rect::from_edges(
+            rect.x,
+            rect.y + taken(sides.top),
+            rect.x + line,
+            rect.bottom() - bottom,
         ),
     );
 }

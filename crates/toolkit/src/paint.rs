@@ -198,6 +198,7 @@ impl Painter {
                 self.letters
                     .draw(text, *at, (*ink, tones), bounds, canvas, &mut pen);
             }
+            Op::Upwards { text, rect, ink } => self.upwards(text, *rect, *ink, bounds, canvas),
             Op::Outline { .. } => {
                 // Only the corners are round. Everything between them is copied.
                 let (corners, straight) = corners(op);
@@ -212,6 +213,45 @@ impl Painter {
             Op::Path { .. } | Op::Shadow { .. } => self.shape(op, bounds, canvas),
             _ => self.copy(op, bounds, canvas),
         }
+    }
+
+    /// Draws a text as always, and copies it turned to the left.
+    fn upwards(
+        &mut self,
+        text: &crate::text::TextLayout,
+        rect: Rect,
+        ink: Color,
+        bounds: Rect,
+        canvas: &mut Band,
+    ) {
+        let (width, height) = (rect.height, rect.width);
+        let mut lying = vec![0; (width * height * 4) as usize];
+        let mut band = Band {
+            pixels: &mut lying,
+            width,
+            top: 0,
+            height,
+        };
+        let mut pen = Pen {
+            context: &mut self.context,
+            resources: &mut self.resources,
+        };
+        let all = Rect::new(0, 0, width, height);
+        self.letters.draw(
+            text,
+            crate::geometry::Point::default(),
+            (ink, &[]),
+            all,
+            &mut band,
+            &mut pen,
+        );
+        let from = lying.as_chunks::<4>().0;
+        for_rows(canvas, bounds, |y, row| {
+            let along = rect.bottom() - 1 - y;
+            for (pixel, x) in row.as_chunks_mut::<4>().0.iter_mut().zip(bounds.x..) {
+                over(pixel, from[((x - rect.x) * width + along) as usize]);
+            }
+        });
     }
 
     /// Everything on whole pixels.

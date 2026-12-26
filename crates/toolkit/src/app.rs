@@ -325,15 +325,21 @@ impl WindowSpec {
 /// One line of a menu.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MenuItem {
-    /// Tells the app what was chosen: `files.keep-after-reboot`.
+    /// Tells the app what was chosen: `explorer.keep-after-restart`.
     pub id: String,
     pub text: String,
     pub kind: MenuKind,
     /// Shown at the right, and works while the menu is closed if it is in a menu bar.
     pub keys: Option<Shortcut>,
     pub disabled: bool,
-    /// `Some` leaves room for a check mark and says whether it is there.
+    /// Whether there is a tick before it. `None` if it isn't something that is on or off.
     pub checked: Option<bool>,
+    /// The sign for `checked` is a dot: one of several.
+    pub dot: bool,
+    /// What a double-click does. Its name is bold.
+    pub bold: bool,
+    /// Large, with an icon of 32, as in the main menu.
+    pub big: bool,
     /// The name of an icon from the look.
     pub icon: Option<String>,
     /// Instead of `icon`: the icon of a program that isn't part of Doma.
@@ -352,9 +358,8 @@ pub enum MenuKind {
     Line,
     /// Words that can't be chosen.
     Heading,
-    /// Stands for the other windows this one can be stacked with. They are filled in when the menu opens, below `text`
-    /// as a heading.
-    OtherWindows,
+    /// The stripe at the left of the main menu. See [`MenuItem::stripe`].
+    Stripe,
 }
 
 impl MenuItem {
@@ -381,7 +386,37 @@ impl MenuItem {
         }
     }
 
+    /// The stripe at the left of the main menu, with these words reading upwards. It comes first in the menu.
+    ///
+    /// ```
+    /// # use doma_toolkit::MenuItem;
+    /// let menu = vec![
+    ///     MenuItem::stripe("Doma", "1.0"),
+    ///     MenuItem::submenu("menu.apps", "Apps", [MenuItem::new("menu.app.firefox", "Firefox").icon("browser")])
+    ///         .icon("apps")
+    ///         .big(),
+    ///     MenuItem::line(),
+    ///     MenuItem::new("menu.settings", "Settings").icon("settings").big(),
+    /// ];
+    /// ```
+    pub fn stripe(name: impl Into<String>, version: impl Into<String>) -> MenuItem {
+        MenuItem {
+            kind: MenuKind::Stripe,
+            children: vec![MenuItem::new("", version)],
+            text: name.into(),
+            ..MenuItem::default()
+        }
+    }
+
     /// Opens another menu beside it.
+    ///
+    /// ```
+    /// # use doma_toolkit::MenuItem;
+    /// MenuItem::submenu("explorer.view.sort", "Sort by", [
+    ///     MenuItem::new("explorer.sort.name", "Name").chosen(true),
+    ///     MenuItem::new("explorer.sort.size", "Size").chosen(false),
+    /// ]);
+    /// ```
     pub fn submenu(
         id: impl Into<String>,
         text: impl Into<String>,
@@ -409,8 +444,28 @@ impl MenuItem {
         self.disabled(!enabled)
     }
 
+    /// Something that is on or off, with a tick while it is on.
     pub fn checked(mut self, checked: bool) -> MenuItem {
         self.checked = Some(checked);
+        self
+    }
+
+    /// One of several, with a dot before the one that is chosen, such as the views of Explorer.
+    pub fn chosen(mut self, chosen: bool) -> MenuItem {
+        self.checked = Some(chosen);
+        self.dot = true;
+        self
+    }
+
+    /// What a double-click does. Its name is bold, and it comes first in the menu of a right click.
+    pub fn bold(mut self) -> MenuItem {
+        self.bold = true;
+        self
+    }
+
+    /// Large, with its icon in 32 pixels, as in the main menu.
+    pub fn big(mut self) -> MenuItem {
+        self.big = true;
         self
     }
 
@@ -425,7 +480,7 @@ impl MenuItem {
         self
     }
 
-    /// Choosing it does this to the window, and the app isn't told. See [`Menu::window`].
+    /// Choosing it does this to the window, and the app isn't told.
     pub fn does(mut self, action: WindowAction) -> MenuItem {
         self.does = Some(action);
         self
@@ -466,28 +521,23 @@ impl Menu {
         }
     }
 
-    /// The menu "Window", the last one in every menu bar: zoom, hide, and stacks. The toolkit does all of it, so the app
-    /// gets no events. `app` is the first part of the app's IDs, such as `files`.
+    /// The menu "Help", the last one in a menu bar. Its item is `<app>.about`, and the app opens About Doma for it.
     ///
     /// ```
     /// # use doma_toolkit::{Menu, MenuItem, menu_bar};
     /// menu_bar([
-    ///     Menu::new("files.menu.file", "File", [MenuItem::new("files.close", "Close").keys("Alt+W")]),
-    ///     Menu::window("files"),
+    ///     Menu::new("notes.menu.file", "File", [MenuItem::new("notes.close", "Close").keys("Alt+W")]),
+    ///     Menu::help("notes"),
     /// ]);
     /// ```
-    pub fn window(app: &str) -> Menu {
-        let id = |name: &str| format!("{app}.window.{name}");
-        Menu::new(
-            format!("{app}.menu.window"),
-            "Window",
-            [
-                MenuItem::new(id("maximize"), "Maximize").does(WindowAction::Maximize),
-                MenuItem::new(id("minimize"), "Minimize")
-                    .keys("Alt+M")
-                    .does(WindowAction::Minimize),
-            ],
-        )
+    pub fn help(app: &str) -> Menu {
+        let about = MenuItem::new(format!("{app}.about"), "About Doma");
+        Menu::new(format!("{app}.menu.help"), "Help", [about])
+    }
+
+    /// Old: there is no menu "Window" any more, and a menu bar leaves this one out.
+    pub fn window(_app: &str) -> Menu {
+        Menu::default()
     }
 }
 

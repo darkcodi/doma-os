@@ -34,34 +34,38 @@ fn problem(from: &str, to: &str) -> String {
 #[test]
 fn it_says_what_the_design_says() {
     let look = Look::built_in();
-    assert_eq!(look.color(Paint::Face), color("#dedbd4"));
-    assert_eq!(look.color(Paint::Tab), color("#ffca1c"));
+    assert_eq!(look.color(Paint::Face), color("#d4d0c8"));
+    assert_eq!(look.color(Paint::Select), color("#0a246a"));
     let body = look.text(Type::Body);
     assert_eq!(
         (body.family, body.size, body.line, body.weight),
-        (Family::Ui, 13.0, 16.0, 400)
+        (Family::Ui, 12.0, 16.0, 400)
     );
     assert!(look.text(Type::Clock).even_digits && !body.even_digits);
     assert_eq!(
         (look.family(Type::Body), look.family(Type::Diff)),
-        ("IBM Plex Sans", "IBM Plex Mono")
+        ("Tahoma", "IBM Plex Mono")
     );
+    let size = &look.size;
     assert_eq!(
-        (look.size.control, look.size.tab.height, look.size.menu.item),
-        (22.0, 21.0, 21.0)
+        (
+            size.control,
+            size.window.title,
+            size.menu.item,
+            size.taskbar.height
+        ),
+        (23.0, 18.0, 19.0, 30.0)
     );
-    assert_eq!(look.size.open.settings, [640.0, 486.0]);
 }
 
-/// Every color of the approved design is in the look, and the other way round nothing is made up.
+/// Every color of the approved design is in the look, down to the insides of other people's apps.
 #[test]
 fn every_color_of_the_design_is_there() {
     let css = fs::read_to_string(assets().join("../../../design/style.css"))
         .expect("the design is there");
-    // From here on come the insides of other people's apps.
     let css = &css[..css
-        .find("/* ---------- third-party")
-        .expect("the part about third-party apps")];
+        .find("/* ---- The browser")
+        .expect("the part about the browser")];
     let ours = file().to_lowercase();
     let mut missing: Vec<&str> = Vec::new();
     for (at, _) in css.match_indices('#') {
@@ -74,100 +78,72 @@ fn every_color_of_the_design_is_there() {
             missing.push(&css[at..at + 7]);
         }
     }
-    // Said by a line that nothing uses, and a color that the next one covers.
-    missing.retain(|c| !matches!(*c, "#dcd6c8" | "#20261f"));
+    // For icons that nobody has drawn yet.
+    missing.retain(|c| *c != "#E00000");
     assert!(missing.is_empty(), "{missing:?}");
 }
 
-/// The mock was changed after its numbers were first written down, so the two are compared.
+/// The design counts the frame and the title bar with the window: 8 across and 27 down.
 #[test]
 fn windows_open_as_large_as_in_the_design() {
-    let read = |name: &str| {
-        fs::read_to_string(assets().join("../../../design").join(name))
-            .expect("the design is there")
-    };
-    let design = read("apps.js") + &read("main.js");
-    // The sizes of a window are between `size:` and `title:`, sometimes several with the condition for each.
-    let sizes = |window: &str| -> Vec<f32> {
-        let (_, app) = design
-            .split_once(&format!("APP.{window} = {{"))
-            .unwrap_or_else(|| panic!("the design has no window {window}"));
-        let (_, from) = app.split_once("size:").expect("a size");
-        let (sizes, _) = from.split_once("title:").expect("a title");
-        let digits = sizes.split(|c: char| !c.is_ascii_digit());
-        digits.filter_map(|n| n.parse().ok()).collect()
-    };
-    let (look, open) = (Look::built_in(), &Look::built_in().size.open);
+    let design = fs::read_to_string(assets().join("../../../design/windows.js"))
+        .expect("the design is there");
+    let open = &Look::built_in().size.open;
     for (window, ours) in [
-        ("rename", open.rename),
-        ("trash", open.trash),
-        ("earlier", open.earlier),
-        ("cleared", open.cleared),
-        ("software", open.software),
-        ("install", open.install),
-        ("diff", open.diff),
-        ("merge", open.get_changes),
-        ("history", open.history),
+        ("explorer", open.explorer),
+        ("props", open.properties),
+        ("changes", open.changes),
         ("settings", open.settings),
-        ("layout", open.layout),
-        ("updates", open.updates),
-        ("share", open.share),
         ("about", open.about),
-        ("origin", open.origin),
-        ("source", open.source),
-        ("preview", open.preview),
+        ("history", open.history),
+        ("software", open.software),
         ("terminal", open.terminal),
-        ("editor", open.editor),
-        ("viewer", open.viewer),
-        ("welcome", open.welcome),
     ] {
-        assert_eq!(sizes(window), ours, "{window}");
+        let (_, from) = design
+            .split_once(&format!("WIN.{window} = {{"))
+            .unwrap_or_else(|| panic!("the design has no window {window}"));
+        let (_, from) = from.split_once("size: [").expect("a size");
+        let (size, _) = from.split_once(']').expect("its end");
+        let size: Vec<f32> = size
+            .split(',')
+            .filter_map(|n| n.trim().parse().ok())
+            .collect();
+        assert_eq!(size, [ours[0] + 8.0, ours[1] + 27.0], "{window}");
     }
-    let folders = [open.files, open.folder_icons, open.folder];
-    assert_eq!(sizes("files"), folders.as_flattened());
-    let [width, warning] = open.include_warning;
-    assert_eq!(sizes("include"), [width, warning, open.include[1]]);
-    assert_eq!(open.include[0], width);
-
-    let picture = format!(
-        "class=\"shot\" style=\"height:{}px",
-        look.size.software.picture
-    );
-    assert!(design.contains(&picture), "no {picture} in the design");
-}
-
-/// `#search mark` in the design: the letters that were typed, in the name of what was found.
-#[test]
-fn what_fits_in_search_is_bold() {
-    let look = Look::built_in();
-    let bold = doma_look::TextStyle {
-        weight: 700,
-        ..look.text(Type::Body)
-    };
-    assert_eq!(look.text(Type::SearchMark), bold);
 }
 
 #[test]
 fn states_change_only_what_they_name() {
     let look = Look::built_in();
-    let (rest, hover, off) = (
-        look.surface(Part::Button, State::Rest),
-        look.surface(Part::Button, State::Hover),
-        look.surface(Part::Button, State::Disabled),
-    );
-    assert_ne!(rest.fill, hover.fill);
-    assert_eq!(
-        (rest.border, &rest.inner, &rest.outer, rest.radius),
-        (hover.border, &hover.inner, &hover.outer, 2.0)
-    );
-    assert_eq!(
-        (off.inner, off.ink, off.outer),
-        (Sides::NONE, look.color(Paint::InkOff), rest.outer)
-    );
+    let button = |state| look.surface(Part::Button, state);
+    let (rest, pressed) = (button(State::Rest), button(State::Pressed));
+    assert_eq!(pressed.border, Sides::all(look.color(Paint::Shadow)));
+    assert_eq!((pressed.inner, &pressed.fill), (Sides::NONE, &rest.fill));
+    assert_eq!(button(State::Disabled).ink, look.color(Paint::InkOff));
+    assert_eq!(button(State::Disabled).border, rest.border);
     // Nothing is said about a separator that is pressed.
     assert_eq!(
         look.surface(Part::Separator, State::Pressed),
         look.surface(Part::Separator, State::Rest)
+    );
+}
+
+#[test]
+fn a_selection_becomes_grey_when_the_window_loses_the_keyboard() {
+    let look = Look::built_in();
+    let name = |state| look.surface(Part::ItemName, state);
+    assert_eq!(
+        name(State::Selected).fill,
+        Fill::Solid(look.color(Paint::Select))
+    );
+    assert_eq!(
+        name(State::Idle).fill,
+        Fill::Solid(look.color(Paint::SelectIdle))
+    );
+    // Whatever says nothing about it stays as it is when selected.
+    assert_eq!(
+        look.surface(Part::Tool, State::Idle),
+        look.surface(Part::Tool, State::Selected)
     );
 }
 
@@ -179,68 +155,40 @@ fn surfaces_take_over_from_others() {
         look.surface(Part::ButtonDefault, State::Rest),
     );
     assert_eq!((&default.fill, default.ink), (&button.fill, button.ink));
-    assert_eq!((default.text, default.ring.len()), (Type::Strong, 2));
-    // Hovering comes along too.
+    // A black line, and the button within.
+    assert_eq!(default.border, Sides::all(look.color(Paint::Ink)));
+    assert_eq!(default.inner, button.border);
+    assert_eq!(default.core, button.inner);
+    assert_eq!(button.lines(), [1.0, 2.0, 2.0, 1.0]);
+    assert_eq!(default.lines(), [2.0, 3.0, 3.0, 2.0]);
+    // Through two steps.
+    let label = look.surface(Part::DeskLabel, State::Selected);
     assert_eq!(
-        look.surface(Part::ButtonDefault, State::Hover).fill,
-        look.surface(Part::Button, State::Hover).fill
+        (&label.fill, label.text),
+        (&Fill::Solid(look.color(Paint::Select)), Type::Label)
     );
-    // Through two steps, with one side of the border named on its own.
-    let behind = look.surface(Part::TabBehindFront, State::Rest);
-    assert_eq!(
-        (behind.border, behind.text),
-        (Sides::all(color("#55514a")), Type::Tab)
-    );
-    let front = look.surface(Part::TabFront, State::Rest);
-    assert_eq!(
-        (front.border.bottom, front.border.top),
-        (Some(color("#ffd747")), Some(color("#55514a")))
-    );
-    assert_eq!(front.fill.at(0.0), color("#ffd849"));
-    assert_eq!(front.fill.at(1.0), look.color(Paint::Tab));
 }
 
 #[test]
 fn everything_can_be_read_on_its_ground() {
     let look = Look::built_in();
-    let ground = |part, state| look.surface(part, state).fill.at(0.5);
-    let doc = look.color(Paint::Doc);
+    let color = |paint| look.color(paint);
+    let (face, doc) = (color(Paint::Face), color(Paint::Doc));
     let pairs = [
-        (look.color(Paint::Ink), look.color(Paint::Face), 7.0),
-        (look.color(Paint::InkSoft), look.color(Paint::Face), 4.5),
-        (look.color(Paint::InkSoft), doc, 4.5),
-        (look.color(Paint::InkHint), doc, 4.0),
-        (look.color(Paint::Yes), look.color(Paint::Face), 4.5),
-        (look.color(Paint::Warn), look.color(Paint::Face), 4.0),
-        (look.color(Paint::No), look.color(Paint::Face), 4.5),
-        (look.color(Paint::SelectInk), look.color(Paint::Select), 4.5),
-        (
-            look.color(Paint::SelectInkSoft),
-            look.color(Paint::Select),
-            4.5,
-        ),
-        (look.color(Paint::Ink), look.color(Paint::Tab), 7.0),
-        (look.color(Paint::InkIdle), look.color(Paint::TabIdle), 4.5),
-        (
-            look.color(Paint::TermInk),
-            look.color(Paint::TermGround),
-            7.0,
-        ),
-        (
-            look.surface(Part::FramePreview, State::Rest).ink,
-            ground(Part::FramePreview, State::Rest),
-            4.5,
-        ),
-        (
-            look.surface(Part::StatusBar, State::Rest).ink,
-            look.color(Paint::Face),
-            4.5,
-        ),
-        (
-            look.surface(Part::Header, State::Rest).ink,
-            ground(Part::Header, State::Rest),
-            4.5,
-        ),
+        (color(Paint::Ink), face, 7.0),
+        (color(Paint::InkSoft), face, 4.5),
+        (color(Paint::InkHint), doc, 4.5),
+        (color(Paint::Link), doc, 4.5),
+        (color(Paint::Encrypted), doc, 4.5),
+        (color(Paint::Yes), face, 4.5),
+        (color(Paint::Warn), face, 4.5),
+        (color(Paint::No), face, 4.5),
+        (color(Paint::SelectInk), color(Paint::Select), 7.0),
+        (color(Paint::SelectInkSoft), color(Paint::Select), 4.5),
+        (color(Paint::Ink), color(Paint::SelectIdle), 7.0),
+        (color(Paint::Ink), color(Paint::Tip), 7.0),
+        (color(Paint::InkDesk), color(Paint::Desk), 4.5),
+        (color(Paint::TermInk), color(Paint::TermGround), 7.0),
     ];
     for (ink, ground, least) in pairs {
         assert!(
@@ -261,30 +209,30 @@ fn mistakes_are_named_with_their_line() {
         )
     );
     assert!(
-        problem("tab = \"#ffca1c\"", "tab = \"yellow\"").contains(&format!(
-            "look.toml:{}: \"yellow\" is not a color. Write it like \"#ffca1c\"",
-            line_of("tab = \"#ffca1c\"")
+        problem("select = \"#0a246a\"", "select = \"navy\"").contains(&format!(
+            "look.toml:{}: \"navy\" is not a color. Write it like \"#0a246a\"",
+            line_of("select = \"#0a246a\"")
         ))
     );
-    assert_eq!(problem("fade = \"#14181c\"", ""), "[color] lacks \"fade\"");
+    assert_eq!(problem("fade = \"#000000\"", ""), "[color] lacks \"fade\"");
     let twice = problem(
-        "mark = \"#1f4fa8\"",
-        "mark = \"#1f4fa8\"\nmork = \"#1f4fa8\"",
+        "mark = \"#000000\"",
+        "mark = \"#000000\"\nmork = \"#000000\"",
     );
     assert_eq!(
         twice,
         format!(
             "look.toml:{}: nothing uses \"mork\" in [color]",
-            line_of("mark = \"#1f4fa8\"") + 1
+            line_of("mark = \"#000000\"") + 1
         )
     );
-    assert!(problem("radius = 2", "radios = 2").contains("radios"));
-    assert!(problem("control = 22", "control = \"big\"").contains("look.toml:"));
+    assert!(problem("core = {}", "cores = {}").contains("cores"));
+    assert!(problem("control = 23", "control = \"big\"").contains("look.toml:"));
     assert_eq!(
-        problem("control = 22", "control = -22"),
-        "look.toml: size.control is -22. Sizes go from 0 to 10000"
+        problem("control = 23", "control = -23"),
+        "look.toml: size.control is -23. Sizes go from 0 to 10000"
     );
-    assert!(problem("zoom-back = [11, 10]", "zoom-back = [11]").contains("look.toml:"));
+    assert!(problem("button = [16, 14]", "button = [16]").contains("look.toml:"));
     assert!(
         problem("like = \"button\"", "like = \"buton\"")
             .contains("is like \"buton\", which doesn't exist")
@@ -296,14 +244,14 @@ fn mistakes_are_named_with_their_line() {
         )
         .contains("is like itself in the end")
     );
-    assert!(problem("text = \"key\"", "text = \"keys\"").contains("[text] has no style \"keys\""));
-    assert!(problem("[\"@tab\", 0.6]", "[\"@tab\", 1.6]").contains("go up from 0 to 1"));
     assert!(
-        problem("{ diagonal = 6, ", "{ diagonal = 6, checks = 2, ").contains("only one pattern")
+        problem("text = \"stripe\"", "text = \"strips\"")
+            .contains("[text] has no style \"strips\"")
     );
+    assert!(problem("[\"@title-to\", 1.0]", "[\"@title-to\", 1.6]").contains("go up from 0 to 1"));
+    assert!(problem("{ checks = 1, ", "{ diagonal = 6, checks = 1, ").contains("only one pattern"));
     assert!(
-        problem("\"IBMPlexSans-Bold.ttf\"", "\"../../etc/passwd\"")
-            .contains("isn't the name of a file")
+        problem("\"tahomabd.ttf\"", "\"../../etc/passwd\"").contains("isn't the name of a file")
     );
     assert!(problem("\n[color]\n", "\n[color\n").starts_with("look.toml:"));
 }
@@ -414,15 +362,18 @@ fn a_broken_file_leaves_the_look_that_is_compiled_in() {
 
     fs::write(
         folder.path().join("look.toml"),
-        file().replace("#ffca1c", "#00ff00"),
+        file().replace("#0a246a", "#00ff00"),
     )
     .expect("written");
     let (look, problem) = place.load();
-    assert_eq!((look.color(Paint::Tab), problem), (color("#00ff00"), None));
+    assert_eq!(
+        (look.color(Paint::Select), problem),
+        (color("#00ff00"), None)
+    );
 
     fs::write(folder.path().join("look.toml"), "[color]\nface = 3").expect("written");
     let (look, problem) = place.load();
-    assert_eq!(look.color(Paint::Tab), color("#ffca1c"));
+    assert_eq!(look.color(Paint::Select), color("#0a246a"));
     assert!(
         problem
             .expect("a number is no color")
@@ -483,7 +434,7 @@ fn the_fonts_have_the_names_and_characters_the_look_counts_on() {
             .expect("a family");
         let weight = font.attributes().weight.value() as u16;
         if family == look.font.ui {
-            has(&font, "Łódź Straße Ελλάδα Београд “…” → × ÷ ² 0123456789");
+            has(&font, "Łódź Straße Београд “…” × ÷ ² 0123456789");
         }
         found.push((family, weight));
     }

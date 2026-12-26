@@ -15,7 +15,6 @@ use crate::{Color, Paint, Part, State, Surface, Type};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub font: Fonts,
-    pub icon: IconRules,
     pub size: Sizes,
     colors: Vec<Color>,
     texts: Vec<TextStyle>,
@@ -111,34 +110,6 @@ impl TryFrom<TextTable> for TextStyle {
     }
 }
 
-/// How icons are drawn at each size and in each state.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct IconRules {
-    /// The outline for icons up to a size, in units of the drawing.
-    pub outline: Vec<(f32, f32)>,
-    /// Icons from this size on have a shadow on the ground.
-    pub shadow_from: f32,
-    pub temporary: Pale,
-    /// How bright a selected icon still is.
-    pub selected: f32,
-    pub selected_on_desk: f32,
-    /// How opaque a glyph is while its thing is off.
-    pub off: f32,
-    /// Other names for icons.
-    pub same: BTreeMap<String, String>,
-}
-
-/// How something is drawn that won't last.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Pale {
-    pub saturation: f32,
-    pub brightness: f32,
-    pub outline: Color,
-    pub dash: [f32; 2],
-}
-
 /// What is wrong with a look file, one sentence each, with the place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LookError {
@@ -167,7 +138,6 @@ struct File {
     color: BTreeMap<Spanned<String>, Color>,
     font: Fonts,
     text: BTreeMap<Spanned<String>, TextStyle>,
-    icon: IconRules,
     surface: BTreeMap<Spanned<String>, SurfaceTable>,
     size: Sizes,
 }
@@ -178,7 +148,7 @@ struct File {
 struct SurfaceTable {
     like: Option<String>,
     rest: Changes,
-    states: [Changes; 5],
+    states: [Changes; STATES - 1],
 }
 
 macro_rules! raw_surface {
@@ -190,6 +160,7 @@ macro_rules! raw_surface {
             #[serde(default)] hover: Changes,
             #[serde(default)] pressed: Changes,
             #[serde(default)] selected: Changes,
+            #[serde(default)] idle: Changes,
             #[serde(default)] disabled: Changes,
             #[serde(default)] focus: Changes,
             $($field: Option<$kind>),*
@@ -199,7 +170,7 @@ macro_rules! raw_surface {
                 SurfaceTable {
                     like: raw.like,
                     rest: Changes { $($field: raw.$field),* },
-                    states: [raw.hover, raw.pressed, raw.selected, raw.disabled, raw.focus],
+                    states: [raw.hover, raw.pressed, raw.selected, raw.idle, raw.disabled, raw.focus],
                 }
             }
         }
@@ -207,7 +178,8 @@ macro_rules! raw_surface {
 }
 raw_surface!(
     shadow: Vec<crate::Shadow>, outer: crate::Sides, ring: Vec<crate::Ring>, border: crate::Sides, dashed: bool,
-    fill: crate::Fill, pattern: crate::Pattern, inner: crate::Sides, radius: f32, ink: Color, text: Type
+    fill: crate::Fill, pattern: crate::Pattern, inner: crate::Sides, core: crate::Sides, dots: crate::Dots, radius: f32,
+    ink: Color, text: Type
 );
 
 const STATES: usize = State::ALL.len();
@@ -286,16 +258,6 @@ impl Look {
                 ));
             }
         });
-        let icon = &file.icon;
-        if icon.outline.is_empty() || !icon.outline.is_sorted_by(|a, b| a.0 < b.0) {
-            problems.push(format!("{name}: icon.outline needs sizes that go up"));
-        }
-        let light = [icon.selected, icon.selected_on_desk, icon.off];
-        if light.iter().any(|l| !(0.0..=1.0).contains(l)) {
-            problems.push(format!(
-                "{name}: selected, selected-on-desk and off in [icon] go from 0 to 1"
-            ));
-        }
         for file in file
             .font
             .files
@@ -313,7 +275,6 @@ impl Look {
         }
         Ok(Look {
             font: file.font,
-            icon: file.icon,
             size: file.size,
             colors,
             texts,
@@ -337,7 +298,8 @@ impl Look {
         }
     }
 
-    /// How a part looks. A state the look says nothing about is the same as [`State::Rest`].
+    /// How a part looks. A state the look says nothing about is the same as [`State::Rest`], and [`State::Idle`] then the
+    /// same as [`State::Selected`].
     pub fn surface(&self, part: Part, state: State) -> &Surface {
         &self.surfaces[part as usize * STATES + state as usize]
     }
@@ -429,7 +391,7 @@ fn states(part: Part, tables: &[SurfaceTable]) -> Result<[Changes; STATES], Stri
         chain.push(next);
     }
     // From the one it all starts with to the part itself.
-    let (mut rest, mut states) = (Changes::default(), [const { None::<Changes> }; 5]);
+    let (mut rest, mut states) = (Changes::default(), [const { None::<Changes> }; STATES - 1]);
     for part in chain.iter().rev() {
         let table = &tables[*part as usize];
         rest = table.rest.over(&rest);
@@ -437,7 +399,10 @@ fn states(part: Part, tables: &[SurfaceTable]) -> Result<[Changes; STATES], Stri
             *state = Some(more.over(&state.take().unwrap_or_default()));
         }
     }
-    let [hover, pressed, selected, disabled, focus] =
-        states.map(|s| s.unwrap_or_default().over(&rest));
-    Ok([rest, hover, pressed, selected, disabled, focus])
+    let [hover, pressed, selected, idle, disabled, focus] = states.map(|s| s.unwrap_or_default());
+    // Something selected stays so when its window loses the keyboard, only in other colors.
+    let idle = idle.over(&selected);
+    let states = [hover, pressed, selected, idle, disabled, focus].map(|s| s.over(&rest));
+    let [hover, pressed, selected, idle, disabled, focus] = states;
+    Ok([rest, hover, pressed, selected, idle, disabled, focus])
 }

@@ -4,7 +4,7 @@ use serde::{Deserialize, Deserializer, de};
 
 use crate::{Color, Picture, Type};
 
-/// How a box looks, from the bottom up: shadow, outer lines, rings, border, fill, pattern, inner lines.
+/// How a box looks, from the bottom up: shadow, outer lines, rings, border, fill, pattern, inner lines, dots.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Surface {
     pub shadow: Vec<Shadow>,
@@ -12,18 +12,50 @@ pub struct Surface {
     /// `top` and `left`, and down and right in the color of `bottom` and `right`.
     pub outer: Sides,
     pub ring: Vec<Ring>,
-    /// One pixel wide.
+    /// The outermost line of the box, one pixel wide. In all lines, `right` and `bottom` win where they meet the others.
     pub border: Sides,
     /// The border is made of short dashes.
     pub dashed: bool,
     pub fill: Fill,
     pub pattern: Pattern,
-    /// Lines of one pixel just inside the border. Where they meet, `top` and `left` win.
+    /// Lines of one pixel just inside the border.
     pub inner: Sides,
+    /// Lines of one pixel just inside `inner`.
+    pub core: Sides,
+    /// The dotted line around what has the keyboard.
+    pub dots: Option<Dots>,
     pub radius: f32,
     /// The color of text on it.
     pub ink: Color,
     pub text: Type,
+}
+
+impl Surface {
+    /// How many lines the box has on each side. What is in it begins after them: top, right, bottom, left.
+    pub fn lines(&self) -> [f32; 4] {
+        let count = |side: fn(&Sides) -> Option<Color>| {
+            let all = [&self.border, &self.inner, &self.core];
+            all.iter()
+                .rposition(|sides| side(sides).is_some())
+                .map_or(0.0, |at| (at + 1) as f32)
+        };
+        [
+            count(|s| s.top),
+            count(|s| s.right),
+            count(|s| s.bottom),
+            count(|s| s.left),
+        ]
+    }
+}
+
+/// A line of single pixels, every second one, all around.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dots {
+    pub color: Color,
+    /// How far inside the box it is.
+    #[serde(default)]
+    pub inset: f32,
 }
 
 /// A color for each side, or none.
@@ -212,6 +244,8 @@ pub(crate) struct Changes {
     pub fill: Option<Fill>,
     pub pattern: Option<Pattern>,
     pub inner: Option<Sides>,
+    pub core: Option<Sides>,
+    pub dots: Option<Dots>,
     pub radius: Option<f32>,
     pub ink: Option<Color>,
     pub text: Option<Type>,
@@ -222,7 +256,8 @@ impl Changes {
     pub fn over(&self, below: &Changes) -> Changes {
         macro_rules! first { ($($field:ident),*) => { Changes { $($field: self.$field.clone().or_else(|| below.$field.clone())),* } } }
         first!(
-            shadow, outer, ring, border, dashed, fill, pattern, inner, radius, ink, text
+            shadow, outer, ring, border, dashed, fill, pattern, inner, core, dots, radius, ink,
+            text
         )
     }
 
@@ -236,6 +271,8 @@ impl Changes {
             fill: self.fill.unwrap_or_default(),
             pattern: self.pattern.unwrap_or_default(),
             inner: self.inner.unwrap_or_default(),
+            core: self.core.unwrap_or_default(),
+            dots: self.dots,
             radius: self.radius.unwrap_or_default(),
             ink: self.ink.unwrap_or(ink),
             text: self.text.unwrap_or_default(),

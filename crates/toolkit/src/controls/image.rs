@@ -112,7 +112,7 @@ impl Control for Glyph {
         let own = cx.glyph_size(&self.name).map_or(14.0, |(width, _)| width);
         let mut color = self.paint.map_or(cx.ink(), |paint| cx.color(paint));
         if self.off {
-            color = color.faded(cx.look.icon.off);
+            color = cx.color(crate::look::Paint::InkOff);
         }
         let place = cx.inner();
         cx.glyph(&self.name, self.width.unwrap_or(own), color, place);

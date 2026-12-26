@@ -10,8 +10,8 @@
 //! let place = LookPlace::find();
 //! let (look, problem) = place.load();
 //! assert!(problem.is_none());
-//! assert_eq!(look.color(Paint::Tab).to_string(), "#ffca1c");
-//! assert_eq!(look.surface(Part::Button, State::Hover).radius, 2.0);
+//! assert_eq!(look.color(Paint::Face).to_string(), "#d4d0c8");
+//! assert_eq!(look.surface(Part::Sunk, State::Rest).lines(), [2.0; 4]);
 //!
 //! let mut icons = Icons::new(&look, &place);
 //! let home = icons.icon("home", 48.0, 1.5, IconState::default());
@@ -48,9 +48,9 @@ mod watch;
 pub use color::Color;
 pub use draw::Picture;
 pub use icons::{IconState, Icons, Light, icon_names};
-pub use look::{Fallback, Family, Fonts, IconRules, Look, LookError, Pale, TextStyle};
+pub use look::{Fallback, Family, Fonts, Look, LookError, TextStyle};
 pub use names::{Paint, Part, State, Type};
 pub use pixels::Pixels;
 pub use place::{FontFile, LookPlace, WALLPAPERS, glyph_names};
-pub use surface::{Fill, Pattern, Ring, Shadow, Sides, Stop, Surface};
+pub use surface::{Dots, Fill, Pattern, Ring, Shadow, Sides, Stop, Surface};
 pub use watch::Watch;

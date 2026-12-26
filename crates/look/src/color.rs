@@ -77,7 +77,7 @@ impl FromStr for Color {
     fn from_str(text: &str) -> Result<Color, String> {
         let wrong = || {
             format!(
-                "\"{text}\" is not a color. Write it like \"#ffca1c\", or \"#ffca1c80\" for half opaque"
+                "\"{text}\" is not a color. Write it like \"#0a246a\", or \"#0a246a80\" for half opaque"
             )
         };
         let digits = text.strip_prefix('#').ok_or_else(wrong)?;

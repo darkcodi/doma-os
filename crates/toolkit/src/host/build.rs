@@ -479,7 +479,11 @@ impl Host {
             if let Some(part) = element.surface {
                 // A box that is only a drawing follows the row it is in.
                 let state = if element.on_selection && element.view.control.is_none() {
-                    State::Selected
+                    if mood.active {
+                        State::Selected
+                    } else {
+                        State::Idle
+                    }
                 } else {
                     mood.state()
                 };
@@ -491,8 +495,11 @@ impl Host {
                     let part = element
                         .surface
                         .filter(|part| {
-                            look.surface(*part, State::Focus).ring
-                                != look.surface(*part, State::Rest).ring
+                            let (focus, rest) = (
+                                look.surface(*part, State::Focus),
+                                look.surface(*part, State::Rest),
+                            );
+                            (&focus.ring, focus.dots) != (&rest.ring, rest.dots)
                         })
                         .unwrap_or(Part::Focus);
                     cx.focus_ring(part, element.rect);
@@ -579,7 +586,8 @@ fn mood_of(
                     .as_ref()
                     .is_some_and(|control| control.always_shows_focus())),
         active,
-        on_selection: element.on_selection,
+        // In a window without the keyboard, the selection is grey, and words on it stay black.
+        on_selection: element.on_selection && active,
     }
 }
 

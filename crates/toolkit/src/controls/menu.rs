@@ -5,12 +5,12 @@ use accesskit::Role as Kit;
 use crate::{
     app::{Menu, MenuItem, MenuKind},
     control::{Control, Input, InputCx, MeasureCx, MenuPlace, Space},
-    controls::image::whole_in,
+    controls::{image::whole_in, signs},
     draw::DrawCx,
     event::{Key, MouseButton},
     geometry::{Point, Rect, Size},
-    look::{IconState, Look, Paint, Part, State, Type},
-    style::{Align, Flow, Lay, Len},
+    look::{IconState, Look, Paint, Part, Type},
+    style::{Align, Lay, Len},
     text::TextSpec,
     view::{Scroll, View},
 };
@@ -19,15 +19,19 @@ use crate::{
 ///
 /// ```
 /// use doma_toolkit::{Menu, MenuItem, menu_bar};
-/// menu_bar([Menu::new("files.menu.file", "File", [
-///     MenuItem::new("files.new-folder", "New folder").keys("Alt+N"),
-///     MenuItem::line(),
-///     MenuItem::new("files.close", "Close").keys("Alt+W"),
-/// ])]);
+/// menu_bar([
+///     Menu::new("explorer.menu.file", "File", [
+///         MenuItem::new("explorer.new-folder", "New folder").keys("Alt+N"),
+///         MenuItem::line(),
+///         MenuItem::new("explorer.close", "Close").keys("Alt+W"),
+///     ]),
+///     Menu::help("explorer"),
+/// ]);
 /// ```
 #[track_caller]
 pub fn menu_bar(menus: impl IntoIterator<Item = Menu>) -> View {
-    let menus: Vec<Menu> = menus.into_iter().collect();
+    let menus = menus.into_iter().filter(|menu| !menu.id.is_empty());
+    let menus: Vec<Menu> = menus.collect();
     let order: Vec<String> = menus.iter().map(|menu| menu.id.clone()).collect();
     let titles = menus.into_iter().map(|menu| {
         let title = menu.title.clone();
@@ -55,10 +59,9 @@ struct MenuBar;
 impl Control for MenuBar {
     fn lay(&self, _: &View, look: &Look) -> Lay {
         let sizes = &look.size.menu;
-        let side = Some(Len::Px(sizes.bar_padding));
         Lay {
             height: Some(Len::Px(sizes.bar)),
-            padding: [None, side, None, side],
+            padding: [Some(Len::Px(sizes.bar_top)), None, None, None],
             shrink: Some(0.0),
             ..Lay::default()
         }
@@ -96,7 +99,7 @@ impl Control for MenuTitle {
         let side = Some(Len::Px(sizes.title_padding));
         Lay {
             height: Some(Len::Px(sizes.title)),
-            padding: [Some(Len::Px(sizes.title_top)), side, None, side],
+            padding: [None, side, None, side],
             shrink: Some(0.0),
             ..Lay::default()
         }
@@ -113,7 +116,9 @@ impl Control for MenuTitle {
 
     fn draw(&self, cx: &mut DrawCx) {
         let name = cx.lay_out(&self.menu.title);
-        cx.text(&name, cx.inner().origin());
+        let (rect, inner) = (cx.rect(), cx.inner());
+        let y = rect.y + (rect.height - name.size().height).div_euclid(2);
+        cx.text(&name, Point::new(inner.x, y));
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
@@ -171,7 +176,7 @@ impl Control for MenuTitle {
 /// An open menu as a view.
 pub(crate) fn menu_view(items: &[MenuItem], hot: Option<usize>, look: &Look) -> View {
     let sizes = &look.size.menu;
-    // A menu where everything has an icon shows large ones and needs no room for check marks.
+    // In a menu where everything has an icon, such as the apps, the lines are a little higher.
     let icons = items.iter().any(MenuItem::has_icon)
         && items
             .iter()
@@ -179,19 +184,26 @@ pub(crate) fn menu_view(items: &[MenuItem], hot: Option<usize>, look: &Look) -> 
     let lines = items.iter().enumerate().map(|(at, item)| {
         let role = match (item.kind, item.checked) {
             (MenuKind::Item, None) => Kit::MenuItem.into(),
+            (MenuKind::Item, Some(_)) if item.dot => Kit::MenuItemRadio.into(),
             (MenuKind::Item, Some(_)) => Kit::MenuItemCheckBox.into(),
-            (MenuKind::Heading, _) => Kit::Label.into(),
-            (MenuKind::Line | MenuKind::OtherWindows, _) => crate::view::Role::None,
+            (MenuKind::Heading | MenuKind::Stripe, _) => Kit::Label.into(),
+            (MenuKind::Line, _) => crate::view::Role::None,
         };
+        let stripe = item.kind == MenuKind::Stripe;
+        let opens = !item.children.is_empty() && !stripe;
         let mut view = View::of(
             item.id.clone(),
             role,
             MenuLine {
                 item: MenuItem {
-                    children: Vec::new(),
+                    children: if stripe {
+                        item.children.clone()
+                    } else {
+                        Vec::new()
+                    },
                     ..item.clone()
                 },
-                opens: !item.children.is_empty(),
+                opens,
                 icons,
             },
         )
@@ -200,13 +212,19 @@ pub(crate) fn menu_view(items: &[MenuItem], hot: Option<usize>, look: &Look) -> 
         .selected(hot == Some(at));
         view.checked = item.checked;
         view.profile_key = item.profile_key.clone();
-        view.expanded = (!item.children.is_empty()).then_some(false);
+        view.expanded = opens.then_some(false);
         view
     });
+    let padding = sizes.padding;
+    let left = if items.iter().any(|item| item.kind == MenuKind::Stripe) {
+        padding + sizes.stripe + sizes.stripe_gap
+    } else {
+        padding
+    };
     let mut menu = crate::column(lines)
         .role(Kit::Menu)
         .surface(Part::Menu)
-        .padding(sizes.padding)
+        .paddings(padding, padding, padding, left)
         .min_width(sizes.min_width);
     // Only while it is longer than the display.
     menu.scroll = Some(Scroll {
@@ -228,19 +246,23 @@ pub(crate) struct MenuLine {
 }
 
 impl MenuLine {
-    fn left(&self, look: &Look) -> f32 {
-        if self.icons {
-            look.size.menu.item_left_icons
+    /// The room for a tick or an icon, and where in it the icon begins.
+    fn mark(&self, look: &Look) -> (f32, f32) {
+        let sizes = &look.size.menu;
+        if self.item.big {
+            (sizes.big_mark, sizes.big_icon_left)
+        } else if self.icons {
+            (sizes.app_mark, sizes.app_icon_left)
         } else {
-            look.size.menu.item_left + look.size.menu.mark
+            (sizes.mark, sizes.icon_left)
         }
     }
 
-    fn icon_size(&self, look: &Look) -> f32 {
-        if self.icons {
-            look.size.icon_medium
+    fn style(&self, plain: Type) -> Type {
+        if self.item.bold {
+            Type::ControlStrong
         } else {
-            look.size.icon_small
+            plain
         }
     }
 }
@@ -248,121 +270,140 @@ impl MenuLine {
 impl Control for MenuLine {
     fn lay(&self, _: &View, look: &Look) -> Lay {
         let sizes = &look.size.menu;
-        let (height, margin) = match self.item.kind {
-            MenuKind::Line => (Some(sizes.separator), sizes.separator_side),
-            MenuKind::OtherWindows => (Some(0.0), 0.0),
-            MenuKind::Heading => (None, 0.0),
-            MenuKind::Item if self.icons => (Some(sizes.item_icons), 0.0),
-            MenuKind::Item => (Some(sizes.item), 0.0),
-        };
-        let side = Some(Len::Px(margin));
+        let px = |length: f32| Some(Len::Px(length));
         let mut lay = Lay {
-            height: height.map(Len::Px),
-            margin: [None, side, None, side],
             shrink: Some(0.0),
             ..Lay::default()
         };
-        if self.item.kind == MenuKind::Heading {
-            let [down, across] = sizes.heading;
-            lay.padding = [down, across, down, across].map(|px| Some(Len::Px(px)));
+        match self.item.kind {
+            MenuKind::Line => {
+                lay.height = px(sizes.separator);
+                let side = px(sizes.separator_side);
+                lay.margin = [None, side, None, side];
+            }
+            MenuKind::Heading => {
+                let [down, across] = sizes.heading;
+                lay.padding = [down, across, down, across].map(px);
+            }
+            MenuKind::Stripe => {
+                lay.width = px(sizes.stripe);
+                let edge = Len::Px(sizes.padding);
+                lay.place = Some([edge, edge, Len::Auto, edge]);
+            }
+            MenuKind::Item if self.item.big => {
+                lay.height = px(sizes.big_item);
+                lay.min_width = px(sizes.big_width);
+            }
+            MenuKind::Item if self.icons => lay.height = px(sizes.app_item),
+            MenuKind::Item => lay.height = px(sizes.item),
         }
         lay
     }
 
     fn surface(&self, _: &View) -> Option<Part> {
-        (self.item.kind == MenuKind::Item).then_some(Part::MenuItem)
+        match self.item.kind {
+            MenuKind::Item => Some(Part::MenuItem),
+            MenuKind::Stripe => Some(Part::MenuStripe),
+            _ => None,
+        }
     }
 
     fn measure(&self, view: &View, _: Space, cx: &mut MeasureCx) -> Size {
-        let look = cx.look;
+        let sizes = &cx.look.size.menu;
         let style = match self.item.kind {
-            MenuKind::Line | MenuKind::OtherWindows => return Size::ZERO,
+            MenuKind::Line | MenuKind::Stripe => return Size::ZERO,
             MenuKind::Heading => {
                 return cx
-                    .text(&TextSpec::new(view.name.as_str(), Type::Small))
+                    .text(&TextSpec::new(view.name.as_str(), Type::Body))
                     .size();
             }
-            MenuKind::Item => cx.text_style(),
+            MenuKind::Item => self.style(cx.text_style()),
         };
         let words = cx.text(&TextSpec::new(view.name.as_str(), style)).size();
-        let mut width = cx.px(self.left(look)) + words.width + cx.px(look.size.menu.item_right);
-        if self.item.has_icon() {
-            width += cx.px(self.icon_size(look)) + cx.px(look.size.menu.icon_gap);
-        }
+        let mut width = cx.px(self.mark(cx.look).0) + words.width;
         if let Some(keys) = &self.item.keys {
-            width += cx.px(look.size.menu.keys_gap) + keys_width(&keys.names(), cx);
-        } else if self.opens {
-            width += cx.px(look.size.menu.keys_gap) + cx.px(5.0);
+            let keys = keys_text(&keys.names());
+            let keys = cx.text(&TextSpec::new(keys.as_str(), cx.text_style()));
+            width += cx.px(sizes.keys_gap) + keys.size().width + cx.px(sizes.keys_right);
+        } else if !self.opens && !self.item.big && !self.icons {
+            width += cx.px(sizes.keys_gap) + cx.px(sizes.keys_right);
         }
+        width += cx.px(sizes.arrow) + cx.px(sizes.right);
         Size::new(width, words.height)
     }
 
     fn draw(&self, cx: &mut DrawCx) {
         let look = cx.look;
+        let sizes = &look.size.menu;
         let rect = cx.rect();
         match self.item.kind {
             MenuKind::Line => {
                 let line = cx.px(1.0);
-                let y = rect.y + cx.px(look.size.menu.separator_line);
-                let (dark, light) = (cx.color(Paint::Shade), cx.color(Paint::Light));
+                let y = rect.y + cx.px(sizes.separator_line);
+                let (dark, light) = (cx.color(Paint::Shadow), cx.color(Paint::Light));
                 cx.fill(Rect::new(rect.x, y, rect.width, line), dark);
                 cx.fill(Rect::new(rect.x, y + line, rect.width, line), light);
                 return;
             }
             MenuKind::Heading => {
-                let words = cx.lay_out_as(&TextSpec::new(self.item.text.as_str(), Type::Small));
+                let words = cx.lay_out_as(&TextSpec::new(self.item.text.as_str(), Type::Body));
                 let soft = cx.color(Paint::InkSoft);
                 cx.text_in(&words, cx.inner().origin(), soft);
                 return;
             }
-            MenuKind::OtherWindows => return,
+            MenuKind::Stripe => {
+                let version = self.item.children.first().map(|item| item.text.as_str());
+                cx.upwards(&self.item.text, version.unwrap_or_default());
+                return;
+            }
             MenuKind::Item => {}
         }
-        let left = cx.px(look.size.menu.item_left);
-        if self.item.checked == Some(true) {
-            let mark = cx.px(look.size.menu.mark);
-            let color = if cx.mood().on_selection {
-                cx.ink()
-            } else {
-                cx.color(Paint::Mark)
-            };
-            let place = Rect::new(rect.x + left, rect.y, mark, rect.height);
-            cx.glyph("check", 13.0, color, place);
-        }
-        let mut x = rect.x + cx.px(self.left(look));
+        let ink = cx.ink();
+        let (mark, icon_left) = self.mark(look);
         if self.item.has_icon() {
-            let size = self.icon_size(look);
-            let place = Rect::new(x, rect.y, cx.px(size), rect.height);
+            let size = if self.item.big {
+                look.size.icon
+            } else {
+                look.size.icon_small
+            };
+            let place = Rect::new(rect.x + cx.px(icon_left), rect.y, cx.px(size), rect.height);
             if let Some(picture) = &self.item.picture {
                 let place = place.centered(Size::new(place.width, place.width));
                 cx.picture(picture.clone(), whole_in(picture, place));
             } else if let Some(name) = &self.item.icon {
                 cx.icon(name, size, IconState::default(), place);
             }
-            x += cx.px(size) + cx.px(look.size.menu.icon_gap);
-        }
-        let words = cx.lay_out(&self.item.text);
-        let y = rect.y + (rect.height - words.size().height).div_euclid(2);
-        cx.text(&words, Point::new(x, y));
-        let right = rect.right() - cx.px(look.size.menu.item_right);
-        if let Some(keys) = &self.item.keys {
-            let names = keys.names();
-            let width = keys_width(&names, &mut cx.measure());
-            let place = Rect::new(right - width, rect.y, width, rect.height);
-            let state = if cx.mood().on_selection {
-                State::Selected
+        } else if self.item.checked == Some(true) {
+            let sign = if self.item.dot {
+                signs::DOT
             } else {
-                State::Rest
+                signs::TICK
             };
-            draw_keys(&names, place, state, cx);
-        } else if self.opens {
-            let width = cx.px(5.0);
-            let ink = cx.ink();
-            cx.sign(
-                "right",
-                ink,
-                Rect::new(right - width, rect.y, width, rect.height),
+            let at = Point::new(
+                rect.x + cx.px(sizes.mark_left),
+                rect.y + cx.px(sizes.mark_top),
             );
+            cx.pixels(sign, at, ink);
+        }
+        let style = self.style(cx.text_style());
+        let words = cx.lay_out_as(&TextSpec::new(self.item.text.as_str(), style));
+        let y = rect.y + (rect.height - words.size().height).div_euclid(2);
+        cx.text(&words, Point::new(rect.x + cx.px(mark), y));
+        let arrow = rect.right() - cx.px(sizes.right) - cx.px(sizes.arrow);
+        if let Some(keys) = &self.item.keys {
+            // They stand below each other, so their room begins where the widest of the menu begins. That is only known
+            // to the menu, and right-aligned they look the same in most.
+            let keys = cx.lay_out(&keys_text(&keys.names()));
+            let x = arrow - cx.px(sizes.keys_right) - keys.size().width;
+            cx.text(&keys, Point::new(x, y));
+        }
+        if self.opens {
+            let (_, high) = signs::size(signs::RIGHT);
+            let at = Point::new(
+                arrow + cx.px(sizes.arrow_left),
+                rect.y + (rect.height - cx.px(high)).div_euclid(2),
+            );
+            cx.pixels(signs::RIGHT, at, ink);
         }
     }
 
@@ -371,88 +412,15 @@ impl Control for MenuLine {
     }
 }
 
-fn keys_width(names: &[String], cx: &mut MeasureCx) -> i32 {
-    let gap = cx.px(cx.look.size.key.gap);
-    let caps: i32 = names.iter().map(|name| cap_size(name, cx).width).sum();
-    caps + gap * (names.len() as i32 - 1).max(0)
+/// Keys as a menu writes them: `Alt+F4`.
+fn keys_text(names: &[String]) -> String {
+    names.join("+")
 }
 
-fn cap_size(name: &str, cx: &mut MeasureCx) -> Size {
-    let sizes = &cx.look.size.key;
-    let (least, padding, height) = (sizes.min_width, sizes.padding, sizes.height);
-    let words = cx.text(&TextSpec::new(name, Type::Key)).size().width;
-    let border = cx.px(1.0) * 2;
-    Size::new(
-        (words + cx.px(padding) * 2 + border).max(cx.px(least)),
-        cx.px(height),
-    )
-}
-
-fn draw_keys(names: &[String], place: Rect, state: State, cx: &mut DrawCx) {
-    let gap = cx.px(cx.look.size.key.gap);
-    let mut x = place.x;
-    for name in names {
-        let size = cap_size(name, &mut cx.measure());
-        let rect = Rect::new(
-            x,
-            place.y + (place.height - size.height).div_euclid(2),
-            size.width,
-            size.height,
-        );
-        draw_cap(name, rect, state, cx);
-        x += size.width + gap;
-    }
-}
-
-fn draw_cap(name: &str, rect: Rect, state: State, cx: &mut DrawCx) {
-    cx.surface_as(Part::Key, state, rect);
-    let words = cx.lay_out_as(&TextSpec::new(name, Type::Key));
-    let ink = cx.look.surface(Part::Key, state).ink;
-    let line = cx.px(1.0);
-    let x = rect.centered(words.size()).x;
-    cx.text_in(&words, Point::new(x, rect.y + line), ink);
-}
-
-/// The picture of one key.
-#[derive(Debug, Clone, PartialEq)]
-pub struct KeyCap;
-
-impl Control for KeyCap {
-    fn lay(&self, _: &View, _: &Look) -> Lay {
-        Lay {
-            shrink: Some(0.0),
-            ..Lay::default()
-        }
-    }
-
-    fn measure(&self, view: &View, _: Space, cx: &mut MeasureCx) -> Size {
-        cap_size(&view.name, cx)
-    }
-
-    fn draw(&self, cx: &mut DrawCx) {
-        let state = if cx.mood().on_selection {
-            State::Selected
-        } else {
-            State::Rest
-        };
-        let name = cx.view().name.clone();
-        draw_cap(&name, cx.inner(), state, cx);
-    }
-}
-
-/// Keys as small pictures, as in menus and Settings: `key_caps("Super+B")`. `between` stands between them, such as `+`.
+/// Keys as words, as in menus and Settings: `key_caps("Super+B")`. `between` stands between them, such as ` + `.
 #[track_caller]
 pub fn key_caps(keys: &str, between: &str) -> View {
-    let mut caps: Vec<View> = Vec::new();
-    for name in keys.split('+') {
-        if !caps.is_empty() && !between.is_empty() {
-            caps.push(crate::text(between));
-        }
-        caps.push(View::of("", Kit::Label, KeyCap).name(name.trim()));
-    }
-    let mut view = crate::row(caps)
-        .gap(if between.is_empty() { 2.0 } else { 4.0 })
-        .name(keys);
-    view.lay.flow = Some(Flow::Row);
-    view
+    let between = if between.is_empty() { "+" } else { between };
+    let names: Vec<&str> = keys.split('+').map(str::trim).collect();
+    crate::text(names.join(between)).name(keys)
 }

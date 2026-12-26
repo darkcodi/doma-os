@@ -365,16 +365,14 @@ fn style_of(elements: &[Element], at: usize, cx: &LayoutCx) -> Style {
         // A margin that isn't set is none, and one that is `Auto` takes the room that is left.
         len.map_or(length(0.0), |len| side(Some(len)))
     };
-    let border = element
-        .surface
-        .map(|part| cx.look.surface(part, State::Rest).border)
-        .unwrap_or_default();
-    let line_width = |color: Option<doma_look::Color>| -> LengthPercentage {
-        length(if color.is_some() {
-            px(1.0, scale) as f32
-        } else {
-            0.0
-        })
+    // The lines of the box. A padding is counted from its edge, so it has room for them.
+    let lines = element.surface.map_or([0.0; 4], |part| {
+        let lines = cx.look.surface(part, State::Rest).lines();
+        lines.map(|count| count * px(1.0, scale) as f32)
+    });
+    let padding = |at: usize| match lay.padding[at] {
+        Some(Len::Px(logical)) => length((px(logical, scale) as f32 - lines[at]).max(0.0)),
+        other => fixed(other),
     };
     let flow = lay.flow.unwrap_or_default();
     let scroll = element.view.scroll;
@@ -405,10 +403,10 @@ fn style_of(elements: &[Element], at: usize, cx: &LayoutCx) -> Style {
             height: side(lay.max_height),
         },
         padding: taffy::Rect {
-            top: fixed(lay.padding[0]),
-            right: fixed(lay.padding[1]),
-            bottom: fixed(lay.padding[2]),
-            left: fixed(lay.padding[3]),
+            top: padding(0),
+            right: padding(1),
+            bottom: padding(2),
+            left: padding(3),
         },
         margin: taffy::Rect {
             top: margin(lay.margin[0]),
@@ -417,10 +415,10 @@ fn style_of(elements: &[Element], at: usize, cx: &LayoutCx) -> Style {
             left: margin(lay.margin[3]),
         },
         border: taffy::Rect {
-            top: line_width(border.top),
-            right: line_width(border.right),
-            bottom: line_width(border.bottom),
-            left: line_width(border.left),
+            top: length(lines[0]),
+            right: length(lines[1]),
+            bottom: length(lines[2]),
+            left: length(lines[3]),
         },
         flex_grow: lay.grow.unwrap_or(0.0),
         flex_shrink: lay.shrink.unwrap_or(1.0),
