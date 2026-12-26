@@ -201,10 +201,14 @@ in
         <?xml version="1.0"?>
         <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
         <fontconfig>
-          <!-- The name that Qt has for the font of the desktop. Web pages say `sans-serif`, and are none of Doma's business. -->
+          <!-- Qt and others ask for any font without serifs. Web pages do, too, but they are none of Doma's business. -->
           <match target="pattern">
-            <test name="family"><string>Sans Serif</string></test>
-            <edit name="family" mode="prepend" binding="strong"><string>Tahoma</string></edit>
+            <test name="prgname" compare="not_contains"><string>firefox</string></test>
+            <test name="prgname" compare="not_contains"><string>chrom</string></test>
+            <test name="prgname" compare="not_contains"><string>brave</string></test>
+            <test name="prgname" compare="not_contains"><string>electron</string></test>
+            <test name="family"><string>sans-serif</string></test>
+            <edit name="family" mode="prepend" binding="same"><string>Tahoma</string></edit>
           </match>
           <!-- Small letters are pixel by pixel, as they are in the font. -->
           <match target="font">
