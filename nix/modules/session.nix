@@ -243,29 +243,30 @@ in
       }
     ];
   };
-  environment.etc = lib.genAttrs [ "xdg/gtk-3.0/settings.ini" "xdg/gtk-4.0/settings.ini" ] (_: {
-    text = ''
-      [Settings]
-      gtk-font-name=Tahoma 9
-      gtk-cursor-theme-name=doma
-      gtk-application-prefer-dark-theme=false
-      gtk-decoration-layout=:
-    '';
-  })
-  // {
-    # Firefox would draw a second button to close it, and round corners inside the frame. The owner can still choose that.
-    "firefox/policies/policies.json" = lib.mkIf (!config.programs.firefox.enable) {
-      text = builtins.toJSON {
-        policies = {
-          DisableAppUpdate = true;
-          Preferences."browser.tabs.inTitlebar" = {
-            Value = 0;
-            Status = "default";
+  environment.etc =
+    lib.genAttrs [ "xdg/gtk-3.0/settings.ini" "xdg/gtk-4.0/settings.ini" ] (_: {
+      text = ''
+        [Settings]
+        gtk-font-name=Tahoma 9
+        gtk-cursor-theme-name=doma
+        gtk-application-prefer-dark-theme=false
+        gtk-decoration-layout=:
+      '';
+    })
+    // {
+      # Firefox would draw a second button to close it, and round corners inside the frame. The owner can still choose that.
+      "firefox/policies/policies.json" = lib.mkIf (!config.programs.firefox.enable) {
+        text = builtins.toJSON {
+          policies = {
+            DisableAppUpdate = true;
+            Preferences."browser.tabs.inTitlebar" = {
+              Value = 0;
+              Status = "default";
+            };
           };
         };
       };
     };
-  };
 
   # Older apps talk to an X server. This one is a client of Doma's compositor.
   environment.systemPackages = [

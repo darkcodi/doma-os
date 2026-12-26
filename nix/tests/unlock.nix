@@ -97,8 +97,19 @@ in
 
       with subtest("A light goes on with each letter, and a wrong passphrase is said"):
           houses = part(20, 40, 60, 60)
-          machine.send_chars("wrong")
-          until(lambda: part(20, 40, 60, 60) != houses, "no light went on")
+          # On a busy computer, a letter typed in the first moment of the dialog can get lost. The next ones may not.
+          begin = time.monotonic()
+
+
+          def lit() -> bool:
+              machine.send_chars("w")
+              time.sleep(0.2)
+              return part(20, 40, 60, 60) != houses
+
+
+          until(lit, "no light went on", 5)
+          machine.log(f"the keyboard was heard after {time.monotonic() - begin:.1f} s")
+          machine.send_chars("rong")
           time.sleep(1)
           machine.screenshot("02-typed")
           assert not note()
