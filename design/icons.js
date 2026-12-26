@@ -218,6 +218,8 @@
     wifi: '<path d="M1.300 5.200a8.100 8.100 0 0 1 11.400 0M3.400 7.600a5.100 5.100 0 0 1 7.200 0M5.400 9.800a2.300 2.300 0 0 1 3.200 0" /><circle cx="7" cy="11.700" r=".7" fill="currentColor" stroke="none"/>',
     volume: '<path d="M1.500 5.200v3.600h2.300L7 11.500v-9L3.800 5.200z" fill="currentColor" stroke-linejoin="round"/><path d="M9 5a3 3 0 0 1 0 4M10.800 3.200a5.500 5.500 0 0 1 0 7.600"/>',
     moon: '<path d="M10.800 8.800A5 5 0 0 1 5.200 2.700a4.900 4.900 0 1 0 5.600 6.100z" fill="currentColor" stroke-linejoin="round"/>',
+    sun: '<circle cx="7" cy="7" r="2.500" fill="currentColor"/><path d="M7 1.200v1.400M7 11.400v1.400M1.200 7h1.400M11.400 7h1.400M2.900 2.900l1 1M10.100 10.100l1 1M11.100 2.900l-1 1M3.900 10.100l-1 1"/>',
+    battery: '<rect x="1.500" y="3.500" width="10" height="7" rx=".6" stroke-width="1"/><path d="M12 5.500h1.500v3H12z" fill="currentColor" stroke="none"/><rect x="3" y="5" width="5.500" height="4" fill="currentColor" stroke="none"/>',
     bt: '<path d="M4 4.200l6 5.600L7 12.500v-11l3 2.700-6 5.600" stroke-linejoin="round"/>',
     branch: '<circle cx="4" cy="3" r="1.500"/><circle cx="4" cy="11" r="1.500"/><circle cx="10" cy="4.500" r="1.500"/><path d="M4 4.500v5M10 6c0 2.500-6 1-6 3.500"/>',
     bolt: '<path d="M7.800 1.200L3 7.800h3.400L5.800 12.800 11 6H7.400z" fill="currentColor" stroke-linejoin="round" stroke-width=".6"/>',

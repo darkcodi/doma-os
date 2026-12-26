@@ -77,6 +77,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | Decision | More |
 | --- | --- |
 | The owner's desktop PC comes first, then a Lenovo ThinkPad T460s | [Below](#the-first-computers) |
+| The brightness of a built-in screen shares one sign in the tray with the night light: a sun, or a moon while the night light is on | The scene `laptop` of the [design](../design/README.md) |
 | Disks are encrypted by default. Secure Boot has to be off, and dual boot isn't supported | [Installer](INSTALLER.md#installing) |
 | disko lays out disks | [Installer](INSTALLER.md#installing) |
 | The offline image carries the tools to build the last parts | [Below](#building-on-the-spot-offline) |
