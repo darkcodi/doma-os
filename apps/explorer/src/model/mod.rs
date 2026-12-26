@@ -344,9 +344,20 @@ impl Explorer {
 
     /// Reads a folder again, after something in it has changed.
     fn read_again(&mut self, path: &Path) {
+        self.read_those(|folder| folder.path == path);
+    }
+
+    /// Searches again where this folder is one of those below: nobody watches all of them.
+    fn find_again(&mut self, path: &Path) {
+        self.read_those(|folder| {
+            folder.finding.is_some() && folder.path != path && path.starts_with(&folder.path)
+        });
+    }
+
+    fn read_those(&mut self, is_one: impl Fn(&Folder) -> bool) {
         let turn = self.turn();
         let mut read = false;
-        for folder in self.folders_mut().filter(|folder| folder.path == path) {
+        for folder in self.folders_mut().filter(|folder| is_one(folder)) {
             if matches!(folder.reading, Reading::Early | Reading::Slow) {
                 // One look at a time. The one after this will find everything.
                 folder.again = true;

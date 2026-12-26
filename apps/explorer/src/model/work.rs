@@ -234,6 +234,9 @@ impl Explorer {
                 self.entries_follow(from, to);
                 self.moved(from, to);
                 self.appears(to);
+                if let Some(folder) = to.parent() {
+                    self.find_again(folder);
+                }
             }
             Err(why) => {
                 let name = name_of(from);
@@ -702,6 +705,7 @@ impl Explorer {
         }
         for source in sources {
             self.read_again(&source);
+            self.find_again(&source);
         }
         if !done.notes.is_empty() {
             let title = work.title();

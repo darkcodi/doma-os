@@ -261,6 +261,8 @@ fn the_tree_opens_the_way_and_follows_changes() {
 #[test]
 fn a_search_goes_through_all_folders_below() {
     let mut s = home();
+    // Otherwise the first thing in the Trash makes a folder in the home folder, and that is noticed.
+    std::fs::create_dir_all(s.path("~/.local/share/Trash/files")).unwrap();
     s.open("~");
     s.click("~", "explorer.search");
     s.files.typed("~", "explorer.search.words", "SCRIPT");
