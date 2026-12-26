@@ -207,6 +207,9 @@ impl Changes {
         let mut names: BTreeMap<String, usize> = BTreeMap::new();
         let row = |change: &Uncommitted| {
             let name = control_name(&change.difference.key);
+            let computers = &change.difference.computers;
+            let place = and(&computers.iter().map(|name| plain(name)).collect::<Vec<_>>());
+            let text = change.difference.text.as_str();
             // Two computers can have the same setting changed, each in its own way.
             let nth = names
                 .entry(name.clone())
@@ -219,10 +222,15 @@ impl Changes {
                     nth => format!("changes.change.{name}.{nth}"),
                 },
                 key: change.difference.key.clone(),
-                text: change.difference.text.clone(),
-                place: match &change.difference.computers[..] {
-                    [] => "every computer".into(),
-                    names => and(&names.iter().map(|name| plain(name)).collect::<Vec<_>>()),
+                // The computer has a column of its own.
+                text: text
+                    .strip_suffix(&format!(" on {place}"))
+                    .unwrap_or(text)
+                    .into(),
+                place: if computers.is_empty() {
+                    "every computer".into()
+                } else {
+                    place
                 },
                 time: change
                     .when

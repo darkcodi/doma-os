@@ -55,7 +55,7 @@ fn it_shows_the_design() {
     assert_eq!(
         texts(&shown.changes),
         [
-            "Blender installed on desktop",
+            "Blender installed",
             "Super + B opens Blender",
             "Wallpaper: harbor.jpg"
         ]
