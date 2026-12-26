@@ -127,7 +127,10 @@ pub struct Changes {
     get_after_visit: bool,
     /// What else to discard after the one that is under way. The service takes them one by one.
     discarding: Vec<String>,
-    /// What was discarded may need a build, such as an app that goes again.
+    /// The change that is being undone was discarded, and has no failed build.
+    discards: bool,
+    /// Build once it is discarded, such as when an app goes again. Not if something else waits for a build: when that
+    /// begins is up to the owner.
     build_next: bool,
     diff: Option<Diff>,
     merge: Option<Merge>,
@@ -711,7 +714,9 @@ impl Changes {
         ids.reverse();
         if let Some(first) = ids.pop() {
             self.discarding = ids;
-            self.build_next = true;
+            self.discards = true;
+            let mut pending = self.pending().iter();
+            self.build_next = !pending.any(|pending| pending.state == PendingState::Waiting);
             asks.push(self.service.call(Call::Undo(first)));
         }
     }
@@ -810,11 +815,15 @@ impl Changes {
             (Call::Undo(_), result) => match result {
                 Ok(_) => match self.discarding.pop() {
                     Some(next) => asks.push(self.service.call(Call::Undo(next))),
-                    None => self.changed_here(asks),
+                    None => {
+                        self.discards = false;
+                        self.changed_here(asks);
+                    }
                 },
                 Err(failure) => {
                     self.discarding.clear();
-                    let title = if std::mem::take(&mut self.build_next) {
+                    self.build_next = false;
+                    let title = if std::mem::take(&mut self.discards) {
                         "Discard changes"
                     } else {
                         "Undo"

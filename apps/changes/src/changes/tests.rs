@@ -423,6 +423,36 @@ fn undo_takes_the_change_out_of_the_profile() {
 }
 
 #[test]
+fn discarding_builds_only_what_it_causes_itself() {
+    let blender = |changes: &Changes| {
+        let mut all = changes.uncommitted().iter();
+        let change = all.find(|change| change.difference.key == "software.apps.blender");
+        change.unwrap().id.clone()
+    };
+    let discard = |bench: &mut Bench, changes: &mut Changes| {
+        let id = blender(changes);
+        act(bench, changes, Action::Discard(vec![id]));
+        let question = changes.alert().unwrap().buttons[0].choice.clone();
+        act(bench, changes, Action::Choose(question));
+    };
+    // It is active, so it has to go from the system, too.
+    let mut world = World::studio();
+    world.pending.clear();
+    let (mut bench, mut changes) = open(world);
+    discard(&mut bench, &mut changes);
+    assert_eq!(count_of(&bench, |call| *call == Call::Build), 1);
+
+    // Something else waits, and nobody has asked for that yet.
+    let mut world = World::studio();
+    world.pending.clear();
+    world.edit_all(|setup| setup.system.kernel = doma_profile::Kernel::Latest);
+    world.wait_for("system.kernel", PendingState::Waiting);
+    let (mut bench, mut changes) = open(world);
+    discard(&mut bench, &mut changes);
+    assert_eq!(count_of(&bench, |call| *call == Call::Build), 0);
+}
+
+#[test]
 fn a_kernel_waits_for_a_restart_and_nothing_is_lost_on_the_way() {
     let mut world = World::new();
     world.edit_all(|setup| setup.system.kernel = doma_profile::Kernel::Latest);

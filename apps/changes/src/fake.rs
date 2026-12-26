@@ -583,7 +583,24 @@ impl World {
                 };
                 let old = self.shows().setups.clone();
                 carry_all(&old, &mut self.work, &key);
+                let known = self.pending.len();
                 self.pending.retain(|pending| pending.difference.key != key);
+                // An app that runs already goes only with a build.
+                if self.pending.len() == known && key.starts_with("software.apps.") {
+                    self.pending.push(Pending {
+                        difference: Difference {
+                            text: "An app removed".into(),
+                            key,
+                            activation: Activation::Rebuild,
+                            sensitive: false,
+                            computers: Vec::new(),
+                        },
+                        state: PendingState::Waiting,
+                        snapshot: None,
+                        error: None,
+                        log: None,
+                    });
+                }
                 self.signals.push_back(Signal::Status);
                 Ok(Reply::Nothing)
             }
