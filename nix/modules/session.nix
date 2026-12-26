@@ -229,12 +229,16 @@ in
     enable = true;
     profiles.user.databases = [
       {
-        settings."org/gnome/desktop/interface" = {
-          color-scheme = "prefer-light";
-          cursor-theme = "doma";
-          document-font-name = "Tahoma 9";
-          font-name = "Tahoma 9";
-          monospace-font-name = "IBM Plex Mono 10";
+        settings = {
+          "org/gnome/desktop/interface" = {
+            color-scheme = "prefer-light";
+            cursor-theme = "doma";
+            document-font-name = "Tahoma 9";
+            font-name = "Tahoma 9";
+            monospace-font-name = "IBM Plex Mono 10";
+          };
+          # Every window has a title bar from Doma. Without this, Firefox has a second button to close it.
+          "org/gnome/desktop/wm/preferences".button-layout = ":";
         };
       }
     ];
@@ -245,6 +249,7 @@ in
       gtk-font-name=Tahoma 9
       gtk-cursor-theme-name=doma
       gtk-application-prefer-dark-theme=false
+      gtk-decoration-layout=:
     '';
   });
 
