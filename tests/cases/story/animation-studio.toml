@@ -94,6 +94,11 @@ target = { id = "install.confirm" }
 
 # It builds by itself, and Your changes shows how far it is and what it is about.
 [[step]]
+do = "wait"
+target = { id = "taskbar.changes" }
+timeout-ms = 10000
+
+[[step]]
 do = "click"
 target = { id = "taskbar.changes" }
 
