@@ -106,6 +106,19 @@ pub const ROUND: Sign = &[
     "..wwffffww",
     "....wwww",
 ];
+/// What is white in it, for while it is pressed.
+pub const ROUND_INSIDE: Sign = &[
+    "",
+    "",
+    "....cccc",
+    "...cccccc",
+    "..cccccccc",
+    "..cccccccc",
+    "..cccccccc",
+    "..cccccccc",
+    "...cccccc",
+    "....cccc",
+];
 /// The point in the middle of the chosen one.
 pub const POINT: Sign = &[".cc.", "cccc", "cccc", ".cc."];
 

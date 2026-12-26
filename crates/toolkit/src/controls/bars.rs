@@ -11,7 +11,7 @@ use crate::{
     draw::DrawCx,
     event::{Key, MouseButton, What},
     geometry::{Point, Rect, Size},
-    look::{IconState, Look, Part, State},
+    look::{IconState, Look, Paint, Part, State},
     style::{Align, Lay, Len},
     text::TextSpec,
     text_input::text_field,
@@ -418,6 +418,10 @@ impl Control for Tool {
                 cx.inner().right() - cx.px(sizes.drop + sizes.drop_right),
                 rect.y + cx.px(10.0),
             );
+            if cx.mood().disabled {
+                let (line, light) = (cx.px(1.0), cx.color(Paint::Light));
+                cx.pixels(signs::DROP, at.offset(line, line), light);
+            }
             let ink = cx.ink();
             cx.pixels(signs::DROP, at, ink);
         }

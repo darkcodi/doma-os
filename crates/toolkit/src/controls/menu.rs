@@ -326,7 +326,7 @@ impl Control for MenuLine {
             let keys = keys_text(&keys.names());
             let keys = cx.text(&TextSpec::new(keys.as_str(), cx.text_style()));
             width += cx.px(sizes.keys_gap) + keys.size().width + cx.px(sizes.keys_right);
-        } else if !self.opens && !self.item.big && !self.icons {
+        } else if !self.opens && !self.item.big {
             width += cx.px(sizes.keys_gap) + cx.px(sizes.keys_right);
         }
         width += cx.px(sizes.arrow) + cx.px(sizes.right);
@@ -402,7 +402,7 @@ impl Control for MenuLine {
             let (_, high) = signs::size(signs::RIGHT);
             let at = Point::new(
                 arrow + cx.px(sizes.arrow_left),
-                rect.y + (rect.height - cx.px(high)).div_euclid(2),
+                rect.y + (rect.height - cx.px(high) + i32::from(self.item.big)).div_euclid(2),
             );
             cx.pixels(signs::RIGHT, at, ink);
         }

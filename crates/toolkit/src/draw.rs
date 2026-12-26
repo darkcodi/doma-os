@@ -466,7 +466,8 @@ impl DrawCx<'_> {
             }
             let text = self.lay_out_as(&TextSpec::new(words, style));
             let size = text.size();
-            let x = rect.x + (rect.width - size.height).div_euclid(2);
+            // The letters stand on a line that is 16 from the left.
+            let x = rect.x + self.px(16.0) - text.baseline();
             let place = Rect::new(x, bottom - size.width, size.height, size.width);
             self.ops.push(Op::Upwards {
                 text,

@@ -167,7 +167,7 @@ like = "button"
 border = "@ink"
 inner = { start = "@light", end = "@dark" }
 core = { end = "@shadow" }
-pressed = { border = "@ink", inner = "@shadow", core = {} }
+pressed = { border = "@shadow", inner = {}, core = {} }
 [surface.sunk]                                         # where lists and content sit
 border = { start = "@shadow", end = "@light" }
 fill = "@doc"
@@ -267,7 +267,7 @@ disabled = { ink = "@ink-off" }
 like = "sunk"
 ink = "@mark"
 pressed = { fill = "@face" }
-disabled = { fill = "@face", ink = "@ink-off" }
+disabled = { ink = "@ink-off" }
 [surface.radio]                                        # a circle of 12 by 12 that the toolkit draws in these colors
 like = "check"
 [surface.focus]                                        # around the words of a check box, or a page of a sheet
@@ -284,7 +284,7 @@ fill = "@select"
 [surface.group]                                        # an etched box around controls that belong together
 border = { start = "@shadow", end = "@light" }
 inner = { start = "@light", end = "@shadow" }
-text = "body"
+text = "label"                                         # its title
 [surface.separator]
 border = { top = "@shadow", bottom = "@light" }
 [surface.sheet]                                        # the page below the tabs
@@ -585,6 +585,7 @@ size = 13
 round = 12
 gap = 6
 row = 17
+row-round = 18            # its words begin 2 further down
 top = 2                   # from the top of the line to the box
 cross = 7                 # the tick
 dot = 4
@@ -673,7 +674,7 @@ gap = 8                   # from the icons to the words
 words = 22
 words-side = 4
 [size.balloon]
-padding = [8, 9]          # above and below, left and right
+padding = [9, 10]         # above and below, left and right, with the edge
 gap = 8
 tail = [14, 14]
 width = 320               # the most

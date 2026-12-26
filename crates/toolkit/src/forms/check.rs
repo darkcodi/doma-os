@@ -87,13 +87,13 @@ pub fn check_box_with(
     beside: View,
     on: bool,
 ) -> View {
-    boxed(CheckKind::Check, id, name, beside, on)
+    boxed(CheckKind::Check, id, name, beside.grow(), on)
 }
 
 /// A radio button with something else than words beside it.
 #[track_caller]
 pub fn radio_with(id: impl Into<String>, name: impl Into<String>, beside: View, on: bool) -> View {
-    boxed(CheckKind::Radio, id, name, beside, on)
+    boxed(CheckKind::Radio, id, name, beside.grow(), on)
 }
 
 #[track_caller]
@@ -124,7 +124,7 @@ fn boxed(
     View::of(id, role, control)
         .name(name)
         .checked(on)
-        .child(beside.grow())
+        .child(beside)
 }
 
 /// Radio buttons that belong together, below each other. They can be inside of other boxes, such as with an
@@ -243,11 +243,16 @@ impl Control for CheckBox {
                 ..Lay::default()
             };
         }
+        let (row, top, mark) = match self.kind {
+            CheckKind::Radio => (sizes.row_round, sizes.top, sizes.round),
+            _ => (sizes.row, 0.0, sizes.size),
+        };
+        let px = |length: f32| Some(Len::Px(length));
         Lay {
             flow: Some(Flow::Row),
             align: Some(Align::Start),
-            min_height: Some(Len::Px(sizes.row)),
-            padding: [None, None, None, Some(Len::Px(sizes.size + sizes.gap))],
+            min_height: px(row),
+            padding: [px(top), None, None, px(mark + sizes.gap)],
             ..Lay::default()
         }
     }
@@ -264,7 +269,7 @@ impl Control for CheckBox {
             State::Rest
         };
         if self.kind == CheckKind::Radio {
-            let place = Point::new(rect.x, rect.y + cx.px(sizes.top + 1.0));
+            let place = Point::new(rect.x, rect.y + cx.px(sizes.top * 2.0));
             draw_round(place, state, self.on, cx);
         } else {
             let size = cx.px(sizes.size);
@@ -326,6 +331,10 @@ impl Control for CheckBox {
 /// A round choice, pixel by pixel.
 fn draw_round(at: Point, state: State, on: bool, cx: &mut DrawCx) {
     cx.pixels(signs::ROUND, at, Color::TRANSPARENT);
+    if state == State::Pressed {
+        let fill = cx.look.surface(Part::Radio, state).fill.at(0.0);
+        cx.pixels(signs::ROUND_INSIDE, at, fill);
+    }
     if on {
         let ink = cx.look.surface(Part::Radio, state).ink;
         cx.pixels(signs::POINT, at.offset(cx.px(4.0), cx.px(4.0)), ink);

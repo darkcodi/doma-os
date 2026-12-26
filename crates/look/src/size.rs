@@ -83,7 +83,7 @@ sizes! {
     }
     /// Check boxes and round choices.
     CheckSize {
-        size: f32, round: f32, gap: f32, row: f32, top: f32, cross: f32, dot: f32,
+        size: f32, round: f32, gap: f32, row: f32, row_round: f32, top: f32, cross: f32, dot: f32,
     }
     /// Sliders.
     SliderSize {

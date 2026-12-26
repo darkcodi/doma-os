@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// How far the tail reaches out of the box.
-const TAIL: f32 = 12.0;
+const TAIL: f32 = 13.0;
 
 /// Something short that the desktop has to say: an icon of 16, a bold line, and what that means. A click anywhere tells the
 /// app [`What::Activate`]. More, such as a row of buttons, goes in with [`View::child`]: it stands below the words.
@@ -32,7 +32,7 @@ const TAIL: f32 = 12.0;
 /// .tail_at(116.0);
 /// ```
 ///
-/// It is the whole content of a window that is a part of the desktop. The room for its tail, 12 px, is below it.
+/// It is the whole content of a window that is a part of the desktop. The room for its tail, 13 px, is below it.
 #[track_caller]
 pub fn balloon(
     id: impl Into<String>,
@@ -103,7 +103,7 @@ impl Control for Balloon {
         let (ground, edge) = (cx.color(Paint::Tip), cx.color(Paint::TipEdge));
         // Its right side stands upright, and its left side comes down to it. At the top it is open to the balloon.
         let tip = rect.right() - cx.px(from_right);
-        let top = whole.bottom() - 2 * one;
+        let top = whole.bottom() - one;
         for line in 0..14 {
             let y = top + line * one;
             let left = tip - (13 - line) * one;

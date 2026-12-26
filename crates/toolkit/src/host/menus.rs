@@ -5,7 +5,7 @@ use accesskit::Role as Kit;
 use super::{Content, Host, Mark, OpenMenu, Win, WinId};
 use crate::{
     app::{Extent, Kind, MenuItem, MenuKind, WindowSpec},
-    control::{Input, MenuPlace},
+    control::{Input, MenuPlace, px},
     event::{Key, KeyPress, What},
     geometry::{Point, Rect},
     memory::Memory,
@@ -247,7 +247,10 @@ impl Host {
         let Some(line) = self.wins[parent].elements.get(item + 1) else {
             return false;
         };
-        let anchor = line.rect;
+        // Its first line stands beside this one, so its edge is a little higher.
+        let edge = px(self.look.size.menu.padding, self.wins[parent].scale);
+        let own = line.rect;
+        let anchor = Rect::new(own.x, own.y - edge, own.width, own.height + edge);
         self.add_menu(
             parent,
             anchor,
