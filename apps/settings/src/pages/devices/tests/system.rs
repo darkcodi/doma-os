@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use doma_platform::bluetooth::{Bluetooth, FakeBluetooth};
 use doma_platform::network::{FakeNetwork, Network};
 use doma_profile::Display;
-use doma_toolkit::Picture;
 use zeroize::Zeroizing;
 
 use super::displays_page::Desktop;
@@ -97,10 +96,5 @@ impl System for Computer {
 
     fn saved_displays(&self) -> Answer<Vec<Display>> {
         self.answer(|kept| kept.displays.clone())
-    }
-
-    fn wallpaper(&self, _: Option<&str>) -> Option<Arc<Picture>> {
-        let look = doma_look::LookPlace::find();
-        look.wallpaper("default", 160, 100).map(Arc::new)
     }
 }

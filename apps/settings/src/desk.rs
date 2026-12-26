@@ -69,6 +69,8 @@ pub struct Desk {
     /// `confirmed` with every click on top.
     shown: Option<Setup>,
     status: Status,
+    /// The status has arrived, so that what it says is true.
+    status_known: bool,
     /// What this computer has for itself, by the profile service.
     own_confirmed: Vec<String>,
     /// The same with every click on top.
@@ -97,6 +99,7 @@ impl Desk {
             confirmed: None,
             shown: None,
             status: Status::default(),
+            status_known: false,
             own_confirmed: Vec::new(),
             own: Vec::new(),
             clicks: Vec::new(),
@@ -223,6 +226,11 @@ impl Desk {
     /// What Your changes shows. Never older than the last news.
     pub fn status(&self) -> &Status {
         &self.status
+    }
+
+    /// How many changes of the profile are in no commit yet. `None` until that is known.
+    pub fn uncommitted(&self) -> Option<usize> {
+        self.status_known.then_some(self.status.uncommitted.len())
     }
 
     /// Why nothing can be shown, or why the last change didn't work.
@@ -352,9 +360,10 @@ impl Desk {
             }
             Msg::Status(asked, answer) => {
                 let Ok(status) = answer else { return false };
-                if !self.statuses.is(asked) || self.status == *status {
+                if !self.statuses.is(asked) || self.status_known && self.status == *status {
                     return false;
                 }
+                self.status_known = true;
                 self.status = *status;
             }
             Msg::Applied(id, answer) => match answer {

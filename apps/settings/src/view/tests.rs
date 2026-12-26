@@ -11,8 +11,9 @@ use crate::pages::of_the_profile;
 use crate::service::{Fault, News};
 use crate::testing::{Fake, NOW, PROFILE};
 use crate::words::Clock;
-use doma_bus::types::{Asking, Cleared, Repository};
+use doma_bus::types::{Asking, Cleared, Repository, Uncommitted};
 use doma_look::LookPlace;
+use doma_profile::{Activation, Difference};
 use doma_screens::protocol::Node;
 use doma_toolkit::{Harness, View, ViewCx, column, text};
 use std::collections::BTreeMap;
@@ -204,6 +205,34 @@ fn every_page_opens_with_a_click_and_with_the_keyboard() {
     screen.press("S");
     screen.press("Alt+W");
     assert!(screen.app.has_quit());
+}
+
+#[test]
+fn what_isnt_committed_is_a_click_away() {
+    let fake = fake();
+    let change = |id: &str| Uncommitted {
+        id: id.into(),
+        difference: Difference {
+            key: id.into(),
+            text: "Wallpaper: harbor.jpg".into(),
+            activation: Activation::Live,
+            sensitive: false,
+            computers: Vec::new(),
+        },
+        files: Vec::new(),
+    };
+    let mut screen = Screen::at(fake, "doma:settings/displays");
+    assert_eq!(screen.name("settings.committed"), "Everything is committed");
+    screen.fake.world().status.uncommitted = vec![change("1"), change("2")];
+    screen.fake.tell(News::Status);
+    screen.app.wait();
+    assert_eq!(
+        screen.name("settings.changes"),
+        "2 changes are not committed"
+    );
+    screen.picture("two-changes");
+    screen.click("settings.changes");
+    assert_eq!(screen.fake.sent("open"), ["changes "]);
 }
 
 #[test]
@@ -429,7 +458,9 @@ fn storage_shows_what_wont_last() {
     assert_eq!(screen.value("settings.storage.versions"), "30 days");
     assert!(screen.profile().contains("versions-days = 30"));
     screen.picture("storage-30");
-    screen.click("settings.storage.temporary.Scratch");
+    screen
+        .app
+        .double_click("settings.storage.temporary.Scratch");
     screen.click("settings.storage.show-cleared");
     assert_eq!(
         screen.fake.sent("open"),

@@ -27,6 +27,16 @@ pub const SAVE: &str = "settings.displays.save";
 pub const AGAIN: &str = "settings.displays.try-again";
 pub const TROUBLE: &str = "settings.displays.trouble";
 pub const NIGHT_LIGHT: &str = "settings.night-light";
+/// When night light is on.
+pub const HOURS: &str = "settings.night-light.hours";
+
+/// The hours to choose from. A profile can have others, and then those are in the menu too.
+const HOURS_OFFERED: [(&str, &str); 4] = [
+    ("18:00", "08:00"),
+    ("20:00", "07:00"),
+    ("21:00", "06:00"),
+    ("22:00", "06:00"),
+];
 
 /// How long a new layout stays without a yes.
 pub const SECONDS: u32 = 15;
@@ -232,7 +242,7 @@ impl Displays {
         Displays {
             known: Known::NotYet,
             picked: saved.selected,
-            plane: Cell::new((464.0, 205.0)),
+            plane: Cell::new((466.0, 146.0)),
             drag: None,
             wanted: None,
             trial: None,
@@ -327,7 +337,8 @@ impl Displays {
         let Some(moved) = which.iter().position(|&i| i == drag.screen) else {
             return Vec::new();
         };
-        let (left, top) = self.dragged(&drag, &pictured(&now));
+        // The picture stops at the edge of the plane, but the pointer can go further, and it says where the screen goes.
+        let (left, top) = (drag.from.0 + drag.by.0, drag.from.1 + drag.by.1);
         let x = drag.fit.on_desktop(left - drag.fit.x);
         let y = drag.fit.on_desktop(top - drag.fit.y);
         put(&mut now, &which, &arrange::drop_at(&rects, moved, x, y));
@@ -347,8 +358,11 @@ impl Displays {
         self.propose(now)
     }
 
-    /// Picks a value from one of the menus of the selected screen.
+    /// Picks a value from one of the menus: of the selected screen, or of night light.
     pub fn choose(&mut self, id: &str, at: usize) -> Vec<Ask> {
+        if id == HOURS {
+            return self.set_hours(at);
+        }
         let Some(selected) = self.selected() else {
             return Vec::new();
         };
@@ -468,6 +482,31 @@ impl Displays {
             Night::Warmer => changes.push(set("night-light.warmth", Night::WARMER.into())),
         }
         vec![Ask::Change(changes)]
+    }
+
+    fn set_hours(&mut self, at: usize) -> Vec<Ask> {
+        let Some((light, computers)) = &self.night else {
+            return Vec::new();
+        };
+        let Some((from, to)) = hours(light).into_iter().nth(at) else {
+            return Vec::new();
+        };
+        let set = |key: &str, value: &str| Change::Set {
+            key: key.into(),
+            value: value.into(),
+            computers: computers.clone(),
+        };
+        let mut changes = Vec::new();
+        if light.from != from {
+            changes.push(set("night-light.from", &from));
+        }
+        if light.to != to {
+            changes.push(set("night-light.to", &to));
+        }
+        match changes.is_empty() {
+            true => Vec::new(),
+            false => vec![Ask::Change(changes)],
+        }
     }
 
     // What the system says.
@@ -704,10 +743,20 @@ impl Displays {
         self.night.as_ref().map(|(light, _)| Night::of(light))
     }
 
-    /// When night light is on: `From 20:00 to 07:00`.
-    pub fn night_hours(&self) -> Option<String> {
+    /// When night light is on: `From 20:00 to 07:00`, and the other hours to choose.
+    pub fn night_hours(&self) -> Option<Choice> {
         let (light, _) = self.night.as_ref()?;
-        Some(format!("From {} to {}", light.from, light.to))
+        let hours = hours(light);
+        let now = |(from, to): &(String, String)| *from == light.from && *to == light.to;
+        Some(Choice {
+            id: HOURS,
+            name: "When",
+            at: hours.iter().position(now).unwrap_or(0),
+            options: hours
+                .iter()
+                .map(|(from, to)| format!("From {from} to {to}"))
+                .collect(),
+        })
     }
 
     // The rest is for the functions above.
@@ -829,6 +878,20 @@ const ROTATIONS: [(u16, &str); 4] = [
     (180, "Upside down"),
     (270, "Turned left"),
 ];
+
+/// The hours that are offered, and those that count now.
+fn hours(light: &NightLight) -> Vec<(String, String)> {
+    let mut hours: Vec<(String, String)> = HOURS_OFFERED
+        .iter()
+        .map(|(from, to)| ((*from).to_owned(), (*to).to_owned()))
+        .collect();
+    let now = (light.from.clone(), light.to.clone());
+    if !hours.contains(&now) {
+        hours.push(now);
+        hours.sort();
+    }
+    hours
+}
 
 /// A click isn't quite still either.
 fn is_still(dx: f64, dy: f64) -> bool {

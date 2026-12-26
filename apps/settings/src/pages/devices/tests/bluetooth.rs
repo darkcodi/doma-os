@@ -304,7 +304,7 @@ fn compares_a_code() {
     page.question("55", Question::Same("493021".into()));
     assert_eq!(near(&page).text, "Does Ana's phone show the code 493 021?");
     let ids: Vec<&str> = near(&page).buttons.iter().map(|b| b.id).collect();
-    assert_eq!(ids, [NO, YES]);
+    assert_eq!(ids, [YES, NO]);
     assert_eq!(page.yes(), [Ask::Answer(Answer::Yes)]);
     system.catch_up(&mut page);
     assert_eq!(page.near(), None);

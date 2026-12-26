@@ -1,9 +1,9 @@
 //! The page Wi-Fi as it looks.
 
 use doma_toolkit::{
-    Event, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx, What, button, check_box,
-    column, form, glyph, group, label, line, paragraph, password_field, row, switch, text,
-    text_field,
+    Column, Columns, Event, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx, What,
+    button, check_box, column, form, glyph, group, label, line, named_with, note, paragraph,
+    password_field, row, switch, text, text_field,
 };
 
 use super::{foot, inner_gap, instead};
@@ -45,7 +45,7 @@ fn box_of(details: Details, model: &Wifi, cx: &ViewCx) -> View {
     let facts = (!details.facts.is_empty()).then(|| {
         form(details.facts.into_iter().map(|(name, value)| {
             let id = format!("settings.wifi.{}", name.to_lowercase());
-            line(text(name).soft(), label(id, value).text(Type::Number))
+            line(text(name), label(id, value).text(Type::Number))
         }))
     });
     let words = details
@@ -68,15 +68,12 @@ fn box_of(details: Details, model: &Wifi, cx: &ViewCx) -> View {
     let include = details.include.map(|include| {
         let words = "Include the password in my repository, always encrypted";
         let sizes = &cx.look().size.check;
-        let below = paragraph("Your other computers then connect by themselves.");
+        let below = note("Your other computers then connect by themselves.");
         column([
             check_box(wifi::INCLUDE, words, include.on)
                 .enabled(include.enabled)
                 .profile_key(format!("wifi.{}", details.title)),
-            below
-                .soft()
-                .small()
-                .paddings(0.0, 0.0, 0.0, sizes.size + sizes.gap),
+            below.paddings(0.0, 0.0, 0.0, sizes.size + sizes.gap),
         ])
     });
     let mend = details.mend;
@@ -144,24 +141,29 @@ pub(crate) fn event(page: &mut WifiPage, event: &Event, cx: &mut Cx<Msg>) {
 }
 
 fn networks(rows: &[Row], dimmed: bool, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size.list;
     let selected = rows.iter().position(|row| row.selected);
+    let columns = Columns::new([
+        Column::growing("name", "Network", 160.0).unsorted(),
+        Column::new("status", "Status", 150.0).unsorted(),
+    ])
+    .fit(cx, wifi::NETWORKS);
     List::new(wifi::NETWORKS, rows.len())
         .name("Networks")
         .selection(&Selection::maybe(selected))
+        .columns(&columns)
         .show(cx, |at| {
             let network = &rows[at];
-            row([
-                glyph(format!("signal-{}", network.bars)),
-                text(network.name.as_str()).grow(),
-                text(network.status).soft().rigid(),
-            ])
-            .gap(sizes.gap)
-            .paddings(0.0, sizes.item_padding, 0.0, sizes.item_padding)
-            .id(network.id.as_str())
-            .name(network.name.as_str())
-            .value(network.status)
-            .when(dimmed && !network.selected, |view| view.ink(Paint::InkOff))
+            let bars = row([glyph(format!("signal-{}", network.bars))]).width(16.0);
+            let cells = [
+                named_with(bars, network.name.as_str()),
+                text(network.status),
+            ];
+            columns
+                .row(cx, cells)
+                .id(network.id.as_str())
+                .name(network.name.as_str())
+                .value(network.status)
+                .when(dimmed && !network.selected, |view| view.ink(Paint::InkOff))
         })
         .surface(Part::Sunk)
         .bar_when_needed()

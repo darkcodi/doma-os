@@ -239,6 +239,7 @@ fn connects_to_a_network_by_mouse_and_keyboard() {
     assert_eq!(
         settings.names("settings.wifi.networks"),
         [
+            "Columns",
             "Atelier",
             "Atelier Guests",
             "Harbor Cafe",
@@ -356,14 +357,12 @@ fn a_narrow_window_has_room_for_a_list_and_a_warning() {
     }
     settings.computer.kept().needs_recovery_key = true;
     let include = "settings.wifi.password-in-repo";
-    settings.until("the networks", "settings.wifi.networks", |list| {
-        list.rows == 8
-    });
+    settings.until("the last network", "settings.wifi.network.boat-2", |_| true);
     settings.app.click(include);
     settings.until("the way out", "settings.wifi.recovery-key", |_| true);
     let height = |settings: &Settings, id: &str| settings.app.node(id).bounds.height;
     let networks = height(&settings, "settings.wifi.networks");
-    assert!(networks >= 8.0 * 20.0 + 2.0, "{networks}");
+    assert!(networks >= 6.0 * 18.0 + 23.0, "{networks}");
     settings.picture("wifi-10-no-recovery-key");
 
     let mut settings = Settings::open("bluetooth");

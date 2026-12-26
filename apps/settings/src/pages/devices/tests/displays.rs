@@ -3,8 +3,8 @@ use doma_profile::{Change, Computers, Display, NightLight};
 use super::Mood;
 use crate::pages::devices::arrange::Towards;
 use crate::pages::devices::displays::{
-    Ask, Displays, Mode, Night, RATE, RESOLUTION, ROTATION, SCALE, SECONDS, Saved, Screen, Seen,
-    together,
+    Ask, Displays, HOURS, Mode, Night, RATE, RESOLUTION, ROTATION, SCALE, SECONDS, Saved, Screen,
+    Seen, together,
 };
 use crate::pages::devices::{Failure, Ticket};
 
@@ -211,7 +211,7 @@ fn page(system: &mut System) -> Displays {
 fn drag(page: &mut Displays) -> Vec<Ask> {
     page.grab(0);
     page.drag_to(150.0, 0.0);
-    page.drag_to(230.0, 0.0);
+    page.drag_to(250.0, 0.0);
     page.drop_here()
 }
 
@@ -226,7 +226,7 @@ fn shows_what_the_mock_shows() {
     let pictures = page.pictures();
     assert_eq!(pictures[0].id, "settings.displays.screen.1");
     assert_eq!(pictures[1].title, "Side 24");
-    assert_eq!((pictures[0].width, pictures[1].width), (148, 111));
+    assert_eq!((pictures[0].width, pictures[1].width), (160, 120));
     assert_eq!(pictures[0].left + pictures[0].width, pictures[1].left);
     let details = page.details().expect("a selected screen");
     assert_eq!(details.title, "1: Studio 27");
@@ -258,7 +258,7 @@ fn a_dragged_screen_is_on_trial_and_then_stays() {
     let mut system = System::new();
     let mut page = page(&mut system);
     page.grab(0);
-    page.drag_to(230.0, 20.0);
+    page.drag_to(250.0, 20.0);
     assert!(page.pictures()[0].dragged);
     let asks = page.drop_here();
     assert!(!page.pictures()[0].dragged);
@@ -571,7 +571,21 @@ fn night_light_is_one_of_three() {
     };
     page.profile(NightLight::default(), Computers::All);
     assert_eq!(page.night(), Some(Night::Off));
-    assert_eq!(page.night_hours().as_deref(), Some("From 20:00 to 07:00"));
+    let hours = page.night_hours().expect("hours");
+    assert_eq!(hours.options[hours.at], "From 20:00 to 07:00");
+    let night = |key: &str, value: &str| Change::Set {
+        key: key.into(),
+        value: value.into(),
+        computers: Computers::All,
+    };
+    assert_eq!(
+        page.choose(HOURS, 0),
+        [Ask::Change(vec![
+            night("night-light.from", "18:00"),
+            night("night-light.to", "08:00")
+        ])]
+    );
+    assert_eq!(page.choose(HOURS, hours.at), []);
     assert_eq!(
         page.set_night(Night::Warm),
         [Ask::Change(vec![set("night-light.on", true.into())])]

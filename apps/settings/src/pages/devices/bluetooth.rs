@@ -566,9 +566,9 @@ impl Bluetooth {
                 None => (format!("Pairing with {name}…"), vec![cancel]),
                 Some(Question::Same(code)) => (
                     format!("Does {name} show the code {}?", spaced(code)),
-                    vec![no, yes],
+                    vec![yes, no],
                 ),
-                Some(Question::Allow) => (format!("Pair with {name}?"), vec![no, yes]),
+                Some(Question::Allow) => (format!("Pair with {name}?"), vec![yes, no]),
                 Some(Question::TypeThere(code)) => (
                     format!("Type {} on {name}, then press Return there.", plain(code)),
                     vec![cancel],

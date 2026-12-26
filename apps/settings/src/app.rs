@@ -1,4 +1,5 @@
-//! The window of Settings, with the toolkit: the list of pages on the left, and the one that is open beside it.
+//! The window of Settings, with the toolkit: the list of pages on the left, the one that is open beside it, and what
+//! isn't committed yet below.
 
 use crate::desk::Desk;
 use crate::frame::{Frame, Msg};
@@ -8,8 +9,8 @@ use crate::service::{FaultKind, Service};
 use crate::view::parts;
 use crate::words::Clock;
 use doma_toolkit::{
-    Align, App, AppInfo, Choice, Cx, Event, Look, MenuItem, Mods, Start, View, ViewCx, What,
-    WindowSpec, alert, button, pages, row,
+    Align, App, AppInfo, Choice, Control, Cx, Event, GroupBox, Look, MenuItem, Mods, Start, View,
+    ViewCx, What, WindowSpec, alert, button, column, label, link, pages, row, status_bar,
 };
 use std::sync::Arc;
 
@@ -20,6 +21,8 @@ pub const APP: AppInfo = AppInfo {
 
 /// The question that comes before a change while an earlier version is in place.
 const KEEP_FIRST: &str = "keep-first";
+/// The link to the window with the changes.
+const CHANGES: &str = "settings.changes";
 
 pub struct Settings {
     frame: Frame,
@@ -89,16 +92,20 @@ impl Settings {
         let desk = self.frame.desk();
         let mut page = self.frame.current_page().view(desk, cx);
         page.children.extend(trouble(desk));
-        let page = page
-            .paddings(
-                sizes.padding[0],
-                sizes.padding[1],
-                sizes.padding[0],
-                sizes.padding[1],
-            )
-            .gap(sizes.gap)
+        for part in page.children.iter_mut().skip(1) {
+            // The title of a group stands in the gap above it.
+            let is_group = |control: &std::rc::Rc<dyn Control>| control.as_any().is::<GroupBox>();
+            if part.control.as_ref().is_some_and(is_group) {
+                part.lay.margin[0] = Some(0.0.into());
+            }
+        }
+        let [above, beside] = sizes.padding;
+        let whole = row([self.pages(cx), page.gap(sizes.gap).grow()])
+            .align(Align::Stretch)
+            .gap(sizes.pages_gap)
+            .paddings(above, beside, above, beside)
             .grow();
-        row([self.pages(cx), page]).align(Align::Stretch).grow()
+        column([whole, status(desk)])
     }
 
     fn keep_first(&self) -> View {
@@ -115,15 +122,30 @@ impl Settings {
             ),
             more,
             [
-                button("settings.keep-first.cancel", "Cancel")
-                    .on_escape()
-                    .disabled(question.busy),
                 button("settings.keep-first.keep", "Keep this version")
                     .on_return()
+                    .disabled(question.busy),
+                button("settings.keep-first.cancel", "Cancel")
+                    .on_escape()
                     .disabled(question.busy),
             ],
         )
     }
+}
+
+/// The strip at the bottom: when a change counts, and how many of them aren't in a commit.
+fn status(desk: &Desk) -> View {
+    let commit = match desk.uncommitted() {
+        None => label("settings.committed", ""),
+        Some(0) => label("settings.committed", "Everything is committed"),
+        Some(1) => link(CHANGES, "1 change is not committed"),
+        Some(n) => link(CHANGES, format!("{n} changes are not committed")),
+    };
+    status_bar([
+        label("settings.status", "Changes take effect at once"),
+        commit.margins(0.0, 13.0, 0.0, 0.0),
+    ])
+    .without_corner()
 }
 
 /// The line that says what didn't work.
@@ -144,7 +166,7 @@ impl App for Settings {
 
     fn windows(&self) -> Vec<WindowSpec> {
         let size = Look::built_in().size.open.settings;
-        let main = WindowSpec::framed(WINDOW, "Settings", size).min_size(560.0, 420.0);
+        let main = WindowSpec::new(WINDOW, "Settings", size[0], size[1]).min_size(560.0, size[1]);
         let desk = self.frame.desk();
         let question = desk
             .keep_first()
@@ -183,6 +205,9 @@ impl App for Settings {
             }
             // `Return` in the list goes on to the page.
             ("settings.pages", What::Open(_)) => {}
+            (CHANGES, What::Activate) => {
+                self.act(cx, |frame, cx| frame.open_app("changes", cx));
+            }
             ("settings.try-again", What::Activate) => {
                 self.act(cx, |frame, cx| {
                     frame.with_desk(cx, |desk, cx| desk.retry(cx))

@@ -2,13 +2,16 @@ use super::parts;
 use crate::desk::Desk;
 use crate::page::Cx;
 use crate::pages::services::{Service, Services};
-use doma_toolkit::{Event, Part, Value, View, What, check_box_with, column, label, row, text};
+use doma_toolkit::{
+    Align, Event, Part, Value, View, What, check_box_with, column, icon, label, row, text,
+};
 
 pub fn view(page: &Services, desk: &Desk) -> View {
     let switches = page.list(desk);
     // Few enough to fit into the smallest window.
     let list = column(switches.iter().map(line))
         .surface(Part::Sunk)
+        .paddings(5.0, 8.0, 5.0, 8.0)
         .clip()
         .grow();
     let about = "What runs in the background. Switching one on or off needs a short build.";
@@ -22,24 +25,22 @@ pub fn view(page: &Services, desk: &Desk) -> View {
 fn line(service: &Service) -> View {
     let id = format!("settings.service.{}", service.id);
     let words = column([text(service.name).strong(), text(service.about).soft()]);
+    let words = row([icon(service.icon, 32.0), words]).gap(8.0);
     let here = service
         .only_here
         .then_some((".only-here", parts::ONLY_HERE));
     let notes = [here, service.note.map(|note| (".note", note))];
     let notes = notes.into_iter().flatten().map(|(ending, words)| {
         let line = label(format!("{id}{ending}"), words);
-        line.soft().text_right()
+        line.text_right()
     });
     let notes = column(notes).rigid();
     let switch = check_box_with(id, service.name, words, service.on.unwrap_or(false))
         .disabled(service.on.is_none())
         .profile_key(service.key)
+        .align(Align::Center)
         .grow();
-    row([switch, notes])
-        .gap(9.0)
-        .surface(Part::RowTall)
-        .paddings(4.0, 9.0, 4.0, 9.0)
-        .rigid()
+    row([switch, notes]).gap(9.0).height(44.0).rigid()
 }
 
 pub fn event(page: &mut Services, event: &Event, desk: &Desk, cx: &mut Cx<()>) {

@@ -1,9 +1,9 @@
 //! The page Displays as it looks, and the window that asks whether a new layout stays.
 
 use doma_toolkit::{
-    Countdown, Event, Fit, Justify, Key, Kit, Look, MenuItem, Part, Phase, Type, Value, View,
-    ViewCx, What, WindowSpec, button, column, countdown, drop_down, form, group, image, label,
-    line, paragraph, radio, radios_across, row, spacer, stack, text,
+    Countdown, Event, Justify, Key, Kit, MenuItem, Part, Phase, Type, Value, View, ViewCx, What,
+    WindowSpec, button, column, countdown, drop_down, form, group, line, paragraph, radio,
+    radios_across, row, spacer, stack, text,
 };
 
 use super::instead;
@@ -17,19 +17,23 @@ use crate::view::parts::{self, warning};
 /// The key of the window **New display layout**.
 pub const LAYOUT: &str = "displays.layout";
 
-/// What the settings below the picture of the desk take, with the last sentence on two lines.
-const BELOW: f32 = 232.0;
+/// What the settings below the picture of the desk take, with the distances between them and the strip at the bottom.
+const BELOW: f32 = 234.0;
 /// What the choice between all computers and this one takes, if there are several.
-const SCOPE: f32 = 32.0;
+const SCOPE: f32 = 28.0;
+/// How wide the menus are: the first in a line, the second, and the one with the hours.
+const FIRST: f32 = 130.0;
+const SECOND: f32 = 84.0;
+const HOURS: f32 = 168.0;
 /// The picture is never smaller than this.
 const LEAST_PLANE: f32 = 120.0;
 
 pub(crate) fn view(page: &DisplaysPage, desk: &Desk, cx: &ViewCx) -> View {
     let model = &page.model;
-    let sizes = &cx.look().size.settings;
     let scope = parts::scope("night-light", &page.scope, desk);
     let plane = plane(cx, if scope.is_some() { SCOPE } else { 0.0 });
-    model.set_plane(f64::from(plane.0), f64::from(plane.1));
+    // Without the edge, which has two lines on each side.
+    model.set_plane(f64::from(plane.0) - 4.0, f64::from(plane.1) - 4.0);
     let screens = match model.words() {
         Some((text, again)) => {
             let again = again.then_some(displays::AGAIN);
@@ -40,16 +44,12 @@ pub(crate) fn view(page: &DisplaysPage, desk: &Desk, cx: &ViewCx) -> View {
             let selected = pictures.iter().filter(|picture| picture.selected);
             let others = pictures.iter().filter(|picture| !picture.selected);
             // The selected one is on top, also while it is dragged over another.
-            stack(
-                others
-                    .chain(selected)
-                    .map(|picture| screen(page, picture, cx)),
-            )
-            .id(displays::PLANE)
-            .role(Kit::Group)
-            .name("Your screens")
-            .surface(Part::DeskPlan)
-            .clip()
+            stack(others.chain(selected).map(screen))
+                .id(displays::PLANE)
+                .role(Kit::Group)
+                .name("Your screens")
+                .surface(Part::DeskPlan)
+                .clip()
         }
     };
     let trouble = model.trouble().map(|trouble| {
@@ -57,19 +57,17 @@ pub(crate) fn view(page: &DisplaysPage, desk: &Desk, cx: &ViewCx) -> View {
         if trouble.save {
             line.push(button(displays::SAVE, "Save it"));
         }
-        row(line).gap(sizes.gap)
+        row(line).gap(8.0)
     });
     let content = [
         Some(screens.height(plane.1).rigid()),
         trouble,
         model.details().map(box_of),
         Some(night(model, scope)),
-        Some(
-            paragraph(
-                "Drag a screen to where it stands on your desk. Displays belong to this computer.",
-            )
-            .soft(),
-        ),
+        Some(column([
+            paragraph("Drag a screen to where it stands on your desk."),
+            paragraph("Displays are only set for this computer."),
+        ])),
     ];
     column(content.into_iter().flatten())
 }
@@ -78,14 +76,14 @@ pub(crate) fn view(page: &DisplaysPage, desk: &Desk, cx: &ViewCx) -> View {
 fn plane(cx: &ViewCx, scope: f32) -> (f32, f32) {
     let sizes = &cx.look().size.settings;
     let window = cx.window_size();
-    let beside = sizes.pages_margin + sizes.pages + 2.0 * sizes.padding[1] + 1.0;
+    let beside = sizes.pages + sizes.pages_gap + 2.0 * sizes.padding[1];
     (
         (window.0 - beside).max(LEAST_PLANE),
         (window.1 - BELOW - scope).clamp(LEAST_PLANE, sizes.desk_plan),
     )
 }
 
-fn screen(page: &DisplaysPage, screen: &Picture, cx: &ViewCx) -> View {
+fn screen(screen: &Picture) -> View {
     let number = text(screen.number.to_string()).text(Type::ScreenNumber);
     let title = text(screen.title.as_str()).text(Type::ScreenName);
     let off = (!screen.on).then(|| text("Off").text(Type::ScreenName).text_center());
@@ -95,16 +93,8 @@ fn screen(page: &DisplaysPage, screen: &Picture, cx: &ViewCx) -> View {
             .chain(off),
     )
     .justify(Justify::Center);
-    let wallpaper = page.wallpaper().filter(|_| screen.on);
-    let wallpaper =
-        wallpaper.map(|picture| image(picture.clone(), Fit::Fill).pinned(0.0, 0.0, 0.0, 0.0));
-    let glass = stack(
-        wallpaper
-            .into_iter()
-            .chain([words.pinned(0.0, 0.0, 0.0, 0.0)]),
-    );
-    column([glass.clip().grow()])
-        .padding(cx.look().size.settings.screen_frame)
+    column([words.grow()])
+        .paddings(0.0, 0.0, 4.0, 0.0)
         .surface(Part::Screen)
         .selected(screen.selected)
         .size(screen.width as f32, screen.height as f32)
@@ -127,19 +117,26 @@ fn box_of(details: Details) -> View {
         ]);
         return group(id, details.title, [off]);
     }
-    let choice =
-        |choice: Choice| drop_down(choice.id, Some(choice.at), choice.options).name(choice.name);
     let resolution = row([
-        choice(details.resolution),
-        text("at").soft(),
-        choice(details.rate),
+        menu(details.resolution, FIRST),
+        text("at").width(12.0),
+        menu(details.rate, SECOND),
     ]);
-    let scale = row([choice(details.scale), choice(details.rotation)]);
+    // It stands below the refresh rate.
+    let rotation = menu(details.rotation, SECOND + 8.0).margins(0.0, 0.0, 0.0, 20.0);
+    let scale = row([menu(details.scale, FIRST), rotation]);
     let lines = form([
         line("Resolution", resolution.gap(8.0)),
         line("Scale", scale.gap(8.0)),
     ]);
     group(id, details.title, [lines])
+}
+
+fn menu(choice: Choice, width: f32) -> View {
+    drop_down(choice.id, Some(choice.at), choice.options)
+        .name(choice.name)
+        .width(width)
+        .rigid()
 }
 
 fn night(model: &Displays, scope: Option<View>) -> View {
@@ -150,23 +147,28 @@ fn night(model: &Displays, scope: Option<View>) -> View {
             .profile_key("night-light")
     });
     let choices = radios_across(displays::NIGHT_LIGHT, "Night light", choices);
-    let hours = model.night_hours().unwrap_or_default();
-    let hours = label("settings.night-light.hours", hours).soft();
+    let hours = model.night_hours().map(|hours| {
+        let menu = menu(hours, HOURS)
+            .enabled(night.is_some_and(|night| night != Night::Off))
+            .profile_key("night-light");
+        row([text("When"), menu]).gap(8.0).rigid()
+    });
+    let first = row([choices, spacer()].into_iter().chain(hours)).height(21.0);
     group(
         "settings.night-light.box",
         "Night light",
-        [row([choices, spacer(), hours])].into_iter().chain(scope),
+        [first].into_iter().chain(scope),
     )
+    .gap(7.0)
+    .paddings(14.0, 12.0, 10.0, 12.0)
 }
 
 /// The window that asks whether the layout stays, while one is on trial.
 pub(crate) fn windows(page: &DisplaysPage) -> Vec<WindowSpec> {
-    let question = page.model.countdown().map(|_| {
-        // As wide as in the mock, which counts the frame.
-        let sizes = &Look::built_in().size.window;
-        let frame = 2.0 * (sizes.border + sizes.frame + sizes.well);
-        WindowSpec::dialog(LAYOUT, "New display layout", WINDOW, 400.0 - frame)
-    });
+    let question = page
+        .model
+        .countdown()
+        .map(|_| WindowSpec::alert(LAYOUT, "New display layout", WINDOW));
     question.into_iter().collect()
 }
 
@@ -183,11 +185,11 @@ pub(crate) fn window_view(page: &DisplaysPage) -> View {
         trial.text,
         left,
         [
-            button(displays::REVERT, "Go back")
-                .on_escape()
-                .disabled(trial.busy),
             button(displays::CONFIRM, "Keep this layout")
                 .on_return()
+                .disabled(trial.busy),
+            button(displays::REVERT, "Go back")
+                .on_escape()
                 .disabled(trial.busy),
         ],
     )
@@ -261,7 +263,7 @@ fn on_screen(page: &mut DisplaysPage, screen: usize, what: &What, desk: &Desk, c
 }
 
 /// The menu of a screen.
-pub(crate) fn menu(page: &DisplaysPage, id: &str) -> Vec<MenuItem> {
+pub(crate) fn menu_of(page: &DisplaysPage, id: &str) -> Vec<MenuItem> {
     let pictures = page.model.pictures();
     let Some(screen) = number(id).and_then(|at| pictures.get(at)) else {
         return Vec::new();

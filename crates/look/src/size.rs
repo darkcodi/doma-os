@@ -173,8 +173,7 @@ sizes! {
     /// Settings.
     SettingsSize {
         pages: f32, page_row: f32, pages_gap: f32, padding: [f32; 2], gap: f32, label: f32, label_gap: [f32; 2],
-        wallpaper: [f32; 2], wallpaper_gap: [f32; 2], wallpaper_name: f32, desk_plan: f32, storage_bar: f32,
-        pages_margin: f32, wallpaper_ring: f32, screen_frame: f32,
+        preview: [f32; 2], desk_plan: f32, pie: [f32; 2], pie_height: f32,
     }
     /// Signing in and the lock screen.
     SignInSize {

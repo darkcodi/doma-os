@@ -3,95 +3,76 @@ use crate::desk::Desk;
 use crate::page::Cx;
 use crate::pages::shortcuts::{Does, Form, Row, Shortcuts};
 use doma_toolkit::{
-    Choice, Event, Key, List, Paint, Part, Selection, Track, Value, View, ViewCx, What, button,
-    buttons, column, drop_down, group, header, icon, key_caps, keys_field, label, row, text,
+    Choice, Column, Columns, Event, Key, List, Paint, Part, Selection, Track, Value, View, ViewCx,
+    What, button, buttons, column, drop_down, group, icon, item_name, keys_field, label, row, text,
 };
 
 const LIST: &str = "settings.shortcuts";
 const KEYS: &str = "settings.shortcut.keys";
 const OPEN: &str = "settings.shortcut.open";
-/// The columns: keys, what they do, whose they are.
-const KEYS_WIDE: f32 = 150.0;
-const WHOSE_WIDE: f32 = 100.0;
-/// With **Only on this computer** in it.
-const WHOSE_WIDER: f32 = 146.0;
-const ROW: f32 = 23.0;
+/// The columns: keys, and whose they are. What they do gets the room that is left.
+const KEYS_WIDE: f32 = 122.0;
+const WHOSE_WIDE: f32 = 134.0;
 const FIELD: f32 = 190.0;
 
 pub fn view(page: &Shortcuts, desk: &Desk, cx: &ViewCx) -> View {
-    let padding = cx.look().size.list.padding;
     let rows = page.rows(desk);
     let at = rows.iter().position(|r| Some(&*r.keys) == page.selected());
-    let cell = |words: &str| text(words).paddings(0.0, padding, 0.0, padding);
-    // Room for `Ctrl` + `Alt` + `Shift` + `Super` and a key, if somebody has one like that.
+    // Room for `Ctrl`, `Alt`, `Shift`, `Super` and a key, if somebody has one like that.
     let most = rows.iter().map(|row| row.keys.matches('+').count()).max();
-    let keys_wide = match most.unwrap_or_default() {
-        0..=2 => KEYS_WIDE,
-        3 => KEYS_WIDE + 50.0,
-        _ => KEYS_WIDE + 110.0,
+    let keys = match most.unwrap_or_default() {
+        0..=3 => KEYS_WIDE,
+        _ => KEYS_WIDE + 50.0,
     };
-    let whose_wide = match rows.iter().any(|row| row.only_here) {
-        true => WHOSE_WIDER,
-        false => WHOSE_WIDE,
-    };
+    let columns = Columns::new([
+        Column::new("keys", "Keys", keys).unsorted(),
+        Column::growing("does", "What they do", 120.0).unsorted(),
+        Column::new("whose", "Comment", WHOSE_WIDE).unsorted(),
+    ])
+    .fit(cx, LIST);
     let list = List::new(LIST, rows.len())
         .name("Shortcuts")
         .selection(&Selection::maybe(at))
-        .row_height(ROW)
-        .header(header([
-            cell("Keys").width(keys_wide).rigid(),
-            cell("What they do").grow(),
-            cell("").width(whose_wide).rigid(),
-        ]))
-        .show(cx, |at| line(at, &rows[at], (keys_wide, whose_wide), cx))
-        .surface(Part::Sunk);
+        .columns(&columns)
+        .show(cx, |at| line(at, &rows[at], &columns, cx))
+        .surface(Part::Sunk)
+        .bar_when_needed();
     let foot = buttons([
-        button("settings.shortcut.remove", "Remove").enabled(page.can_remove(desk)),
         button("settings.shortcut.add", "Add…")
             .enabled(page.form().is_none() && desk.setup().is_some()),
+        button("settings.shortcut.remove", "Remove").enabled(page.can_remove(desk)),
     ]);
     let form = page.form().map(|form| self::form(page, form, desk, cx));
+    // The buttons belong to the list, so they stand closer to it.
+    let list = column([list, foot]).gap(8.0).min_height(0.0).grow();
     column(
-        [list, foot]
+        [list]
             .into_iter()
             .chain(form)
             .chain(parts::scope("cut", &page.scope, desk)),
     )
 }
 
-fn line(at: usize, shortcut: &Row, (keys_wide, whose_wide): (f32, f32), cx: &ViewCx) -> View {
+fn line(at: usize, shortcut: &Row, columns: &Columns, cx: &ViewCx) -> View {
     let look = cx.look();
-    let padding = look.size.list.padding;
-    let picture = shortcut
-        .app
-        .as_deref()
-        .map(|app| icon(parts::app_icon(app), look.size.icon_small));
+    let picture = shortcut.app.as_deref();
+    let picture = picture.map(|app| icon(parts::app_icon(app), look.size.icon_small));
     let whose = match (shortcut.built_in, shortcut.only_here) {
         (true, _) => "Part of Doma",
         (_, true) => parts::ONLY_HERE,
         _ => "",
     };
-    let does = text(shortcut.text.as_str()).grow();
-    row([
-        row([key_caps(&shortcut.keys, "+")])
-            .paddings(0.0, padding, 0.0, padding)
-            .width(keys_wide)
-            .clip()
-            .rigid(),
-        row(picture.into_iter().chain([does]))
-            .gap(6.0)
-            .paddings(0.0, padding, 0.0, padding)
-            .grow(),
-        text(whose)
-            .soft()
-            .text_right()
-            .paddings(0.0, padding, 0.0, padding)
-            .width(whose_wide)
-            .rigid(),
-    ])
-    .id(format!("settings.shortcut.{at}"))
-    .name(format!("{} {}", shortcut.keys, shortcut.text))
-    .value(shortcut.keys.as_str())
+    let does = text(shortcut.text.as_str()).cut_middle().grow();
+    let cells = [
+        item_name(shortcut.keys.as_str()),
+        row(picture.into_iter().chain([does])).gap(4.0),
+        text(whose),
+    ];
+    columns
+        .row(cx, cells)
+        .id(format!("settings.shortcut.{at}"))
+        .name(format!("{} {}", shortcut.keys, shortcut.text))
+        .value(shortcut.keys.as_str())
 }
 
 fn form(page: &Shortcuts, form: &Form, desk: &Desk, cx: &ViewCx) -> View {
@@ -110,17 +91,17 @@ fn form(page: &Shortcuts, form: &Form, desk: &Desk, cx: &ViewCx) -> View {
         .width(FIELD);
     let opens = drop_down(OPEN, chosen, choices)
         .unchosen("Choose an app")
-        .min_width(FIELD);
+        .width(FIELD);
     let note = label(
         "settings.shortcut.note",
         page.note(desk).unwrap_or_default(),
     );
     let foot = row([
         note.wrapped().ink(Paint::Warn).grow(),
-        button("settings.shortcut.cancel", "Cancel").on_escape(),
         button("settings.shortcut.save", "Save")
             .on_return()
             .enabled(page.can_save(desk)),
+        button("settings.shortcut.cancel", "Cancel").on_escape(),
     ])
     .gap(cx.look().size.button.between)
     .margins(10.0, 0.0, 0.0, 0.0);
@@ -128,11 +109,7 @@ fn form(page: &Shortcuts, form: &Form, desk: &Desk, cx: &ViewCx) -> View {
         "settings.shortcut.new",
         "New shortcut",
         [
-            parts::labeled(
-                Track::Is(60.0.into()),
-                [("Keys", keys), ("Opens", opens)],
-                cx,
-            ),
+            parts::labeled(Track::Is(60.0.into()), [("Keys", keys), ("Opens", opens)]),
             foot,
         ],
     )

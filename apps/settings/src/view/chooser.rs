@@ -3,11 +3,13 @@ use crate::chooser::{Chooser, Wanted};
 use crate::folders::Folders;
 use doma_toolkit::{
     Event, Extent, Kind, List, Part, Role, Selection, View, ViewCx, What, WindowSpec, button,
-    column, icon, icon_button, label, row, spacer, text,
+    column, icon, label, named, row, spacer, text, tool,
 };
 use std::path::PathBuf;
 
 const LIST: &str = "settings.chooser.list";
+const WIDE: f32 = 420.0;
+const HIGH: f32 = 290.0;
 
 /// What a click in the chooser means for the page that has it.
 pub enum Done {
@@ -22,8 +24,8 @@ pub fn window(key: &str, title: &str, parent: &str) -> WindowSpec {
         kind: Kind::Dialog {
             parent: parent.into(),
         },
-        size: Extent::Fixed(420.0, 330.0),
-        ..WindowSpec::new(key, title, 420.0, 330.0)
+        size: Extent::Fixed(WIDE, HIGH),
+        ..WindowSpec::new(key, title, WIDE, HIGH)
     }
 }
 
@@ -43,26 +45,17 @@ pub fn view(chooser: &Chooser, folders: &Folders, other: Vec<View>, cx: &ViewCx)
         .show(cx, |at| {
             let entry = &chooser.entries()[at];
             let picture = if entry.folder { "folder" } else { file };
-            row([
-                icon(picture, look.size.icon_small),
-                text(entry.name.as_str()).cut_middle().grow(),
-            ])
-            .gap(look.size.list.gap)
-            .paddings(
-                0.0,
-                look.size.list.item_padding,
-                0.0,
-                look.size.list.item_padding,
-            )
-            .id(format!("settings.chooser.item.{}", entry.name))
-            .role(if entry.folder {
-                Role::Folder
-            } else {
-                Role::File
-            })
-            .name(entry.name.as_str())
+            named(picture, entry.name.as_str(), false)
+                .id(format!("settings.chooser.item.{}", entry.name))
+                .role(if entry.folder {
+                    Role::Folder
+                } else {
+                    Role::File
+                })
+                .name(entry.name.as_str())
         })
         .surface(Part::Sunk)
+        .bar_when_needed()
         .first_focus();
     let list = match chooser.note() {
         Some(note) if chooser.entries().is_empty() => {
@@ -80,14 +73,24 @@ pub fn view(chooser: &Chooser, folders: &Folders, other: Vec<View>, cx: &ViewCx)
     column(
         [
             row([
-                icon_button("settings.chooser.up", "folder-open", "Up")
+                text("Look in"),
+                row([
+                    icon("folder-open", 16.0),
+                    label("settings.chooser.folder", folders.short(chooser.folder()))
+                        .cut_middle()
+                        .grow(),
+                ])
+                .gap(4.0)
+                .surface(Part::Field)
+                .height(look.size.field.height)
+                .paddings(0.0, 5.0, 0.0, 4.0)
+                .grow(),
+                tool("settings.chooser.up", "up")
+                    .tip("Up")
                     .enabled(chooser.can_go_up())
                     .shortcut("Alt+Up"),
-                label("settings.chooser.folder", folders.short(chooser.folder()))
-                    .cut_middle()
-                    .grow(),
             ])
-            .gap(9.0)
+            .gap(8.0)
             .rigid(),
             list,
         ]
@@ -95,17 +98,16 @@ pub fn view(chooser: &Chooser, folders: &Folders, other: Vec<View>, cx: &ViewCx)
         .chain(more)
         .chain([row(other.into_iter().chain([
             spacer(),
-            button("settings.chooser.cancel", "Cancel").on_escape(),
             button("settings.chooser.choose", "Choose")
                 .on_return()
                 .enabled(at.is_some()),
+            button("settings.chooser.cancel", "Cancel").on_escape(),
         ]))
         .gap(look.size.button.between)
-        .paddings(2.0, 0.0, 0.0, 0.0)
         .rigid()]),
     )
-    .gap(9.0)
-    .padding(11.0)
+    .gap(8.0)
+    .padding(10.0)
 }
 
 /// Follows a click in the chooser. What the page has to do itself comes back.

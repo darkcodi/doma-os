@@ -15,6 +15,9 @@ use std::sync::Arc;
 
 const KEY: &str = "appearance.wallpaper";
 
+/// The list of pictures.
+pub const LIST: &str = "settings.wallpapers";
+
 /// What the owner sees without choosing anything.
 const DEFAULT: &str = "default";
 
@@ -518,15 +521,8 @@ impl Page for Appearance {
         }
     }
 
-    fn go_to(&mut self, place: &str, desk: &Desk, _: &mut Cx<Msg>) -> Option<String> {
-        if place != "wallpaper" {
-            return None;
-        }
-        let mut all = self.pictures.iter().flatten();
-        let id = all
-            .find(|p| self.is_chosen(p, desk))
-            .map_or(DEFAULT, |p| &*p.id);
-        Some(format!("settings.wallpaper.{id}"))
+    fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<Msg>) -> Option<String> {
+        (place == "wallpaper").then(|| LIST.to_owned())
     }
 
     fn save(&self) -> Value {
@@ -543,6 +539,11 @@ impl Page for Appearance {
 
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         view::appearance::event(self, event, desk, cx)
+    }
+
+    fn row_of(&self, list: &str, name: &str, _: &Desk) -> Option<usize> {
+        let mut all = self.pictures.iter().flatten();
+        all.position(|p| p.name == name).filter(|_| list == LIST)
     }
 
     fn windows(&self, _: &Desk) -> Vec<WindowSpec> {

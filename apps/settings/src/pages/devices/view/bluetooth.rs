@@ -1,8 +1,8 @@
 //! The page Bluetooth as it looks.
 
 use doma_toolkit::{
-    Event, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx, What, column, group, icon,
-    paragraph, row, switch, text, text_field,
+    Column, Columns, Event, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx, What,
+    column, group, named, paragraph, row, switch, text, text_field,
 };
 
 use super::{foot, inner_gap, instead};
@@ -13,10 +13,8 @@ use crate::pages::devices::bluetooth::{self, Bluetooth, Near, Row, Sort};
 use crate::pages::devices::bluetooth_page::{BluetoothPage, Msg};
 use crate::view::parts::warning;
 
-/// Rows with a device are as high as its icon needs.
-const ROW: f32 = 26.0;
 /// How wide the percents of a battery are.
-const BATTERY: f32 = 34.0;
+const BATTERY: f32 = 60.0;
 /// So many devices nearby show at once.
 const NEARBY: usize = 4;
 
@@ -38,10 +36,9 @@ pub(crate) fn view(page: &BluetoothPage, cx: &ViewCx) -> View {
         trouble.map(|text| warning(bluetooth::TROUBLE, text)),
         (!buttons.is_empty()).then(|| foot(buttons)),
         model.near().map(|near| box_of(near, model, cx)),
-        Some(
-            paragraph("Paired devices belong to this computer. They are not part of your profile.")
-                .soft(),
-        ),
+        Some(paragraph(
+            "Paired devices belong to this computer. They are not part of your profile.",
+        )),
     ];
     column(content.into_iter().flatten())
 }
@@ -49,8 +46,11 @@ pub(crate) fn view(page: &BluetoothPage, cx: &ViewCx) -> View {
 fn box_of(near: Near, model: &Bluetooth, cx: &ViewCx) -> View {
     let found = (!near.found.is_empty()).then(|| {
         let rows = near.found.len().min(NEARBY) as f32;
-        let border = 2.0 * cx.look().size.window.border;
-        devices(bluetooth::NEAR, "Near you", &near.found, false, cx).height(rows * ROW + border)
+        let sizes = &cx.look().size;
+        // The edge has two lines above and two below.
+        let around = sizes.list.header + 4.0;
+        devices(bluetooth::NEAR, "Near you", &near.found, false, cx)
+            .height(rows * sizes.row + around)
     });
     let code = near.code.then(|| {
         row([text_field(bluetooth::CODE, model.code())
@@ -129,32 +129,34 @@ pub(crate) fn row_of(page: &BluetoothPage, list: &str, name: &str) -> Option<usi
 }
 
 fn devices(id: &str, name: &str, rows: &[Row], dimmed: bool, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size;
     let selected = rows.iter().position(|row| row.selected);
+    // Of a device nearby, only its name is known.
+    let more = [
+        Column::new("status", "Status", 150.0).unsorted(),
+        Column::new("battery", "Battery", BATTERY)
+            .right()
+            .unsorted(),
+    ];
+    let more = more.into_iter().filter(|_| id != bluetooth::NEAR);
+    let first = Column::growing("name", "Device", 160.0).unsorted();
+    let columns = Columns::new(std::iter::once(first).chain(more)).fit(cx, id);
     List::new(id, rows.len())
         .name(name)
         .selection(&Selection::maybe(selected))
-        .row_height(ROW)
+        .columns(&columns)
         .show(cx, |at| {
             let device = &rows[at];
-            let battery = device.battery.as_deref().unwrap_or_default();
-            row([
-                icon(icon_of(device.sort), sizes.icon_medium),
-                text(device.name.as_str()).grow(),
-                text(device.status.as_str()).soft().rigid(),
-                text(battery)
-                    .soft()
-                    .text(Type::Number)
-                    .text_right()
-                    .width(BATTERY)
-                    .rigid(),
-            ])
-            .gap(sizes.list.gap)
-            .paddings(0.0, sizes.list.item_padding, 0.0, sizes.list.item_padding)
-            .id(device.id.as_str())
-            .name(device.name.as_str())
-            .value(device.status.as_str())
-            .when(dimmed && !device.selected, |view| view.ink(Paint::InkOff))
+            let cells = [
+                named(icon_of(device.sort), device.name.as_str(), false),
+                text(device.status.as_str()),
+                text(device.battery.as_deref().unwrap_or_default()).text(Type::Number),
+            ];
+            columns
+                .row(cx, cells)
+                .id(device.id.as_str())
+                .name(device.name.as_str())
+                .value(device.status.as_str())
+                .when(dimmed && !device.selected, |view| view.ink(Paint::InkOff))
         })
         .surface(Part::Sunk)
         .bar_when_needed()

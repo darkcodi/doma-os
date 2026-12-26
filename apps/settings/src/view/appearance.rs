@@ -1,95 +1,202 @@
 use super::{chooser, parts};
 use crate::desk::Desk;
 use crate::page::{Cx, WINDOW};
-use crate::pages::appearance::{Appearance, Msg, Picture};
+use crate::pages::appearance::{Appearance, LIST, Msg, Thumbnail};
 use doma_toolkit::{
-    Align, Choice, Event, Fit, Kit, Part, Value, View, ViewCx, What, WindowSpec, button, column,
-    drop_down, heading, image, row, scroll, spacer, text,
+    Align, Choice, Control, DrawCx, Event, Fit, Kit, Len, List, Paint, Part, Rect, Selection,
+    State, Value, View, ViewCx, What, WindowSpec, button, column, drop_down, heading, image, named,
+    row, stack, text,
 };
 
 const CHOOSER: &str = "appearance.chooser";
 const FIT: &str = "settings.wallpaper.fit";
-/// More pictures than this need a scroll bar in a window of the usual size.
-const ROOM_FOR: usize = 4;
+/// How wide the button and the menu beside the list are.
+const BESIDE: f32 = 128.0;
 
 pub fn view(page: &Appearance, desk: &Desk, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size.settings;
     let pictures = page.pictures().unwrap_or_default();
-    let ring = sizes.wallpaper_ring;
-    let all = row(pictures.iter().map(|p| picture(page, p, desk, cx)))
-        .wrap()
-        .align(Align::Start)
-        .gap(sizes.wallpaper_gap[0])
-        .line_gap(sizes.wallpaper_gap[1])
-        .paddings(1.0, ring, 1.0, ring);
-    // In a window of the usual size or a larger one, four pictures always fit.
-    let (width, height) = cx.window_size();
-    let usual = &cx.look().size.open.settings;
-    let window = &cx.look().size.window;
-    let frame = 2.0 * (window.border + window.frame + window.well);
-    let fits = width + frame >= usual[0] && height + frame >= usual[1];
-    let problem = page.problem(desk);
-    // What went wrong needs a line, too.
-    let scrolls = pictures.len() > ROOM_FOR || !fits || problem.is_some();
-    let all = if scrolls {
-        // The scroll bar takes some of the room for two pictures beside each other.
-        let closer = sizes.wallpaper_gap[0] - 2.0 * ring;
-        scroll("settings.wallpapers", all.gap(closer).padding(ring)).grow()
-    } else {
-        all.rigid()
-    };
+    let ready = desk.setup().is_some();
+    let chosen = pictures.iter().position(|p| page.is_chosen(p, desk));
+    let shown = chosen.and_then(|at| page.thumbnail(&pictures[at]));
+    let names = List::new(LIST, pictures.len())
+        .name("Wallpaper")
+        .selection(&Selection::maybe(chosen))
+        .show(cx, |at| {
+            let picture = &pictures[at];
+            named("image", picture.name.as_str(), false)
+                .id(format!("settings.wallpaper.{}", picture.id))
+                .name(picture.name.as_str())
+                .checked(chosen == Some(at))
+                .profile_key("appearance.wallpaper")
+        })
+        .surface(Part::Sunk)
+        .enabled(ready)
+        .bar_when_needed();
     let fits = page.fits(desk);
     let fit = fits.iter().position(|(fit, _)| *fit == page.fit(desk));
     let fits = fits
         .iter()
         .map(|(fit, words)| Choice::new(*words).id(format!("{FIT}.{}", name_of(*fit))));
-    let ready = desk.setup().is_some();
-    let choices = row([
+    let beside = column([
         button("settings.wallpaper.choose", "Choose a picture…").enabled(ready),
-        text("Fit").margins(0.0, 0.0, 0.0, 10.0),
+        text("Fit").margins(12.0, 0.0, 3.0, 0.0),
         drop_down(FIT, fit, fits)
             .name("Fit")
             .profile_key("appearance.wallpaper")
             .enabled(ready),
     ])
-    .gap(8.0)
-    .margins(4.0, 0.0, 0.0, 0.0)
+    .width(BESIDE)
     .rigid();
+    let problem = page.problem(desk);
     let problem = problem.map(|words| parts::warning("settings.wallpaper.problem", &words));
+    let below = column([
+        heading("Wallpaper").margins(0.0, 0.0, 4.0, 0.0).rigid(),
+        row([names, beside])
+            .align(Align::Stretch)
+            .gap(10.0)
+            .min_height(0.0)
+            .grow(),
+    ])
+    .min_height(0.0)
+    .grow();
     column(
-        [heading("Wallpaper"), all, choices]
+        [preview(shown, page.fit(desk), cx), below]
             .into_iter()
             .chain(problem)
-            .chain((!scrolls).then(spacer))
             .chain(parts::scope("wall", &page.scope, desk)),
     )
 }
 
-fn picture(page: &Appearance, picture: &Picture, desk: &Desk, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size.settings;
-    let chosen = page.is_chosen(picture, desk);
-    let small = page.thumbnail(picture);
-    let shown = small.map(|small| image(small.clone(), Fit::Fill).grow());
-    let frame = row(shown)
-        .align(Align::Stretch)
-        .surface(Part::Wallpaper)
-        .selected(chosen)
-        .size(sizes.wallpaper[0], sizes.wallpaper[1])
-        .rigid();
-    let name = text(picture.name.as_str())
-        .cut_middle()
-        .text_center()
-        .when(chosen, View::strong);
-    column([frame, name.margins(sizes.wallpaper_name, 0.0, 0.0, 0.0)])
-        .width(sizes.wallpaper[0])
-        .rigid()
-        .id(format!("settings.wallpaper.{}", picture.id))
-        .role(Kit::RadioButton)
-        .name(picture.name.as_str())
-        .checked(chosen)
-        .profile_key("appearance.wallpaper")
-        .enabled(desk.setup().is_some())
-        .clickable()
+/// A small screen that shows the wallpaper as the desktop does.
+fn preview(shown: Option<&Thumbnail>, fit: doma_profile::Fit, cx: &ViewCx) -> View {
+    let [width, height] = cx.look().size.settings.preview;
+    let whole = |picture: &Thumbnail| image(picture.clone(), Fit::Fill).pinned(0.0, 0.0, 0.0, 0.0);
+    let pictures: Vec<View> = match (shown, fit) {
+        (None, _) => Vec::new(),
+        (Some(picture), doma_profile::Fit::Tile) => (0..9)
+            .map(|at| {
+                let (across, down) = ((at % 3) as f32, (at / 3) as f32);
+                let (wide, high) = ((width / 3.0).ceil(), (height / 3.0).ceil());
+                image(picture.clone(), Fit::Stretch)
+                    .size(wide, high)
+                    .at(across * wide, down * high)
+            })
+            .collect(),
+        (Some(picture), doma_profile::Fit::Center) => vec![
+            image(picture.clone(), Fit::Stretch)
+                .size((width * 0.6).round(), (height * 0.6).round())
+                .at((width * 0.2).round(), (height * 0.2).round()),
+        ],
+        (Some(picture), _) => vec![whole(picture)],
+    };
+    let bar = View {
+        control: Some(std::rc::Rc::new(SmallTaskbar)),
+        ..View::new()
+    }
+    .height(6.0);
+    let glass = stack(
+        pictures
+            .into_iter()
+            .chain([bar.pinned(0.0, Len::Auto, 0.0, 0.0)]),
+    )
+    .surface(Part::Preview)
+    .clip()
+    .size(width, height);
+    let screen = View {
+        control: Some(std::rc::Rc::new(SmallScreen)),
+        ..View::new()
+    }
+    .child(glass.margins(CASE, CASE, 0.0, CASE).rigid())
+    .size(width + 2.0 * CASE, height + CASE + CHIN + FOOT)
+    .align_self(Align::Center)
+    .rigid();
+    screen
+        .id("settings.wallpaper.preview")
+        .role(Kit::Image)
+        .name("How the desktop looks")
+}
+
+/// The case around the small screen, the part below the glass, and what it stands on.
+const CASE: f32 = 10.0;
+const CHIN: f32 = 18.0;
+const FOOT: f32 = 13.0;
+
+/// The case and the foot of the screen in [`preview`].
+#[derive(Debug, PartialEq)]
+struct SmallScreen;
+
+impl Control for SmallScreen {
+    fn draw(&self, cx: &mut DrawCx) {
+        let (rect, line) = (cx.rect(), cx.px(1.0));
+        let (foot, case) = (cx.px(FOOT), cx.px(CASE));
+        let body = Rect::new(rect.x, rect.y, rect.width, rect.height - foot);
+        let middle = rect.x + rect.width / 2;
+        // From the back to the front: the plate, the neck, the case, and the edge of the glass.
+        let (wide, high) = (cx.px(84.0), cx.px(7.0));
+        let plate = Rect::new(middle - wide / 2, rect.bottom() - high, wide, high);
+        cx.surface_as(Part::Button, State::Rest, plate);
+        let neck = Rect::new(
+            middle - cx.px(18.0),
+            body.bottom() - line,
+            cx.px(36.0),
+            foot - high + 2 * line,
+        );
+        let (face, shadow) = (cx.color(Paint::Face), cx.color(Paint::Shadow));
+        cx.fill(neck, shadow);
+        cx.fill(neck.inset_by(line, 0, 3 * line, 0), face);
+        cx.surface_as(Part::Button, State::Rest, body);
+        let glass = Rect::from_edges(
+            body.x + case - 2 * line,
+            body.y + case - 2 * line,
+            body.right() - case + 2 * line,
+            body.bottom() - cx.px(CHIN) + 2 * line,
+        );
+        cx.surface_as(Part::Sunk, State::Rest, glass);
+        // The button that switches it on, and its light.
+        let button = Rect::new(
+            body.right() - case - cx.px(8.0),
+            body.bottom() - cx.px(11.0),
+            cx.px(8.0),
+            cx.px(5.0),
+        );
+        cx.surface_as(Part::Button, State::Rest, button);
+        let light = Rect::new(button.x - cx.px(7.0), button.y + line, 3 * line, 2 * line);
+        let yes = cx.color(Paint::Yes);
+        cx.fill(light, yes);
+    }
+}
+
+/// The bar at the bottom of the small screen, too small for more than its button and its signs.
+#[derive(Debug, PartialEq)]
+struct SmallTaskbar;
+
+impl Control for SmallTaskbar {
+    fn draw(&self, cx: &mut DrawCx) {
+        let (rect, line) = (cx.rect(), cx.px(1.0));
+        let (face, light, shadow) = (
+            cx.color(Paint::Face),
+            cx.color(Paint::Light),
+            cx.color(Paint::Shadow),
+        );
+        cx.fill(rect, face);
+        cx.fill(Rect::new(rect.x, rect.y, rect.width, line), light);
+        let button = Rect::new(rect.x + line, rect.y + 2 * line, 11 * line, 3 * line);
+        cx.fill(button, shadow);
+        cx.fill(Rect::new(button.x, button.y, 10 * line, 2 * line), light);
+        cx.fill(
+            Rect::new(button.x + line, button.y + line, 9 * line, line),
+            face,
+        );
+        let signs = Rect::new(
+            rect.right() - 16 * line,
+            rect.y + 2 * line,
+            15 * line,
+            3 * line,
+        );
+        cx.fill(signs, shadow);
+        cx.fill(signs.inset_by(line, line, 0, 0), light);
+        cx.fill(signs.inset_by(line, line, line, line), face);
+    }
 }
 
 /// As the profile writes it: `fill`.
@@ -125,9 +232,10 @@ pub fn event(page: &mut Appearance, event: &Event, desk: &Desk, cx: &mut Cx<Msg>
         }
         ("settings.wallpaper.choose", What::Activate) => page.open_chooser(cx),
         ("settings.same-as-others", What::Activate) => page.scope.same_as_others(desk, cx),
-        (_, What::Activate) => {
-            if let Some(picture) = id.strip_prefix("settings.wallpaper.") {
-                page.choose(picture, desk, cx);
+        (LIST, What::Select(selection)) => {
+            let picture = |at: usize| Some(page.pictures()?.get(at)?.id.clone());
+            if let Some(picture) = selection.single().and_then(picture) {
+                page.choose(&picture, desk, cx);
             }
         }
         _ => {}

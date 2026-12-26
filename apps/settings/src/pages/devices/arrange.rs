@@ -276,8 +276,8 @@ pub struct Fit {
     pub y: f64,
 }
 
-/// A screen of 2560 × 1440 is as large as in the mock, 148 pixels wide.
-const LARGEST: f64 = 148.0 / 2560.0;
+/// A screen of 2560 × 1440 is as large as in the mock, 160 pixels wide.
+const LARGEST: f64 = 160.0 / 2560.0;
 /// There has to be room around the screens, to drag one of them elsewhere.
 const ROOM: f64 = 20.0;
 
@@ -468,9 +468,10 @@ mod tests {
 
     #[test]
     fn the_picture_is_as_large_as_in_the_mock() {
-        let fit = Fit::new(&studio(), 464.0, 205.0);
+        let fit = Fit::new(&studio(), 462.0, 142.0);
         let (first, second) = (fit.on_page(&studio()[0]), fit.on_page(&studio()[1]));
-        assert_eq!((first.2, second.2), (148, 111));
+        assert_eq!(first, (91, 26, 160, 90), "93 and 28 with the edge");
+        assert_eq!(second.2, 120);
         assert_eq!(first.0 + first.2, second.0, "they touch");
         // One that is very wide still leaves room.
         let wide = [Rect::new(0, 0, 15360, 2160)];

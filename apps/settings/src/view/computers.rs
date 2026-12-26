@@ -4,16 +4,16 @@ use crate::page::{Cx, WINDOW};
 use crate::pages::computers::{Computers, EXPOSED, Msg, RECOVERY, REMOVE, Recovery, Row};
 use doma_bus::types::Exposed;
 use doma_toolkit::{
-    Align, Event, List, Part, Selection, Track, Type, Value, View, ViewCx, What, WindowSpec, alert,
-    button, check_box, column, dialog, form, grid, group, icon, label, long_text, paragraph, row,
-    spacer, text, text_field,
+    Align, Event, Icon, List, Part, Selection, Track, Type, Value, View, ViewCx, What, WindowSpec,
+    alert, button, check_box, column, dialog, form, grid, group, icon_as, item_name, label,
+    long_text, paragraph, row, spacer, text, text_field,
 };
 use zeroize::Zeroizing;
 
 const LIST: &str = "settings.computers";
 const NAME: &str = "settings.computer.name";
 const TYPED: &str = "settings.recovery.typed";
-const ROW: f32 = 42.0;
+const ROW: f32 = 40.0;
 /// Room for this many computers, however much stands below.
 const ALWAYS_SHOW: usize = 2;
 const LEAST: f32 = ALWAYS_SHOW as f32 * ROW + 2.0;
@@ -29,7 +29,7 @@ pub fn view(page: &Computers, desk: &Desk, cx: &ViewCx) -> View {
         .show(cx, |at| line(&rows[at], cx))
         .surface(Part::Sunk)
         .min_height(LEAST)
-        .when(rows.len() <= ALWAYS_SHOW, parts::without_bar);
+        .bar_when_needed();
     let by_itself = page.gets_by_itself(desk).map(|on| {
         let words = "Get changes from my other computers by itself";
         check_box("settings.computer.auto-get", words, on)
@@ -66,20 +66,34 @@ pub fn view(page: &Computers, desk: &Desk, cx: &ViewCx) -> View {
 
 fn line(computer: &Row, cx: &ViewCx) -> View {
     let look = cx.look();
-    let side = look.size.list.item_padding;
-    let picture = if computer.laptop { "laptop" } else { "display" };
-    let seen = (!computer.seen.is_empty()).then(|| text(computer.seen.as_str()).soft());
-    let name = text(computer.name.as_str()).strong();
+    let picture = Icon {
+        name: if computer.laptop {
+            "laptop"
+        } else {
+            "computer"
+        }
+        .into(),
+        size: look.size.icon,
+        temporary: false,
+        dims: true,
+    };
+    let seen = (!computer.seen.is_empty()).then(|| {
+        text(computer.seen.as_str())
+            .soft()
+            .margins(0.0, 0.0, 0.0, 3.0)
+    });
+    let words = [item_name(computer.name.as_str())].into_iter().chain(seen);
     row([
-        icon(picture, look.size.icon),
-        column([name].into_iter().chain(seen)).grow(),
+        icon_as(picture),
+        column(words).grow(),
         text(computer.about.as_str())
             .soft()
             .max_width(180.0)
+            .align_self(Align::Start)
             .rigid(),
     ])
-    .gap(look.size.list.gap)
-    .paddings(0.0, side, 0.0, side)
+    .gap(4.0)
+    .paddings(4.0, 8.0, 4.0, 4.0)
     .id(format!("settings.computer.{}", computer.name))
     .name(computer.name.as_str())
     .value(computer.seen.as_str())
@@ -95,8 +109,8 @@ fn asking(page: &Computers, cx: &ViewCx) -> Option<View> {
             .text(Type::Title)
             .value(asking.code.as_str()),
         spacer(),
-        button("settings.computer.decline", "Turn away").disabled(busy),
         button("settings.computer.allow", "Allow").disabled(busy),
+        button("settings.computer.decline", "Turn away").disabled(busy),
     ])
     .gap(cx.look().size.button.between)
     .margins(9.0, 0.0, 0.0, 0.0);
@@ -134,10 +148,10 @@ fn all_exposed(gone: &Exposed) -> View {
         "key",
         [parts::words("", words).strong(), list],
         [
+            button("settings.computer.exposed.changed", "I have changed them"),
             button("settings.computer.exposed.close", "Close")
                 .on_return()
                 .on_escape(),
-            button("settings.computer.exposed.changed", "I have changed them"),
         ],
     )
 }
@@ -263,10 +277,10 @@ pub fn window_view(page: &Computers, window: &str) -> View {
             format!("Remove {name} from your computers?"),
             "It can no longer read your passwords and encrypted files. What is on it stays there.",
             [
+                button("settings.computer.remove.confirm", "Remove"),
                 button("settings.computer.remove.cancel", "Cancel")
                     .on_return()
                     .on_escape(),
-                button("settings.computer.remove.confirm", "Remove"),
             ],
         ),
         (RECOVERY, _, Some(step)) => recovery(step),
@@ -308,18 +322,18 @@ fn recovery(step: &Recovery) -> View {
             dialog(
                 "key",
                 content.into_iter().chain(again),
-                [cancel(), next("Make a new key")],
+                [next("Make a new key"), cancel()],
             )
         }
         Recovery::Making => dialog(
             "key",
             [say("Making your key")],
-            [cancel(), next("Make a new key").disabled(true)],
+            [next("Make a new key").disabled(true), cancel()],
         ),
         Recovery::Words { words } => dialog(
             "key",
             [say("Write these words down, in this order."), sheet(words)],
-            [cancel(), next("I have written them down")],
+            [next("I have written them down"), cancel()],
         ),
         Recovery::Repeat {
             typed,
@@ -336,8 +350,8 @@ fn recovery(step: &Recovery) -> View {
                 content.into_iter().chain(wrong(problem)),
                 [
                     button("settings.recovery.back", "Show them again").disabled(*busy),
-                    cancel(),
                     next("Save").enabled(!*busy && !typed.trim().is_empty()),
+                    cancel(),
                 ],
             )
         }
@@ -354,8 +368,8 @@ fn recovery(step: &Recovery) -> View {
                 "key",
                 content.into_iter().chain(wrong(problem)),
                 [
-                    cancel(),
                     next("Open").enabled(!*busy && !typed.trim().is_empty()),
+                    cancel(),
                 ],
             )
         }

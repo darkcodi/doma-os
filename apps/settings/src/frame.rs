@@ -132,6 +132,12 @@ impl Frame {
         self.tell_page(cx);
     }
 
+    /// Opens another app, or shows it.
+    pub fn open_app(&mut self, app: &str, cx: &mut Cx<Msg>) {
+        let answer = self.desk.service().open(app.to_owned(), Vec::new());
+        cx.ask(async move { Msg::Opened(answer.await) });
+    }
+
     /// A page by its type, wherever it is in the list.
     pub fn page<P: Page>(&self) -> Option<&P> {
         self.pages

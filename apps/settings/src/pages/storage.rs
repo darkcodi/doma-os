@@ -34,7 +34,7 @@ impl Stays {
     }
 }
 
-/// What the bar shows, in bytes. `None` until it is known.
+/// What the pie shows, in bytes. `None` until it is known.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Parts {
     pub kept: Option<u64>,
@@ -65,6 +65,8 @@ pub struct Storage {
     rules: Option<Rules>,
     counts: Latest,
     clears: Latest,
+    /// The name of something that is gone after the next restart.
+    selected: Option<String>,
     go_on: Arc<AtomicBool>,
 }
 
@@ -79,6 +81,7 @@ impl Storage {
             rules: None,
             counts: Latest::default(),
             clears: Latest::default(),
+            selected: None,
             go_on: Arc::default(),
         }
     }
@@ -175,12 +178,27 @@ impl Storage {
         }
     }
 
-    /// Shows one of the temporary items where it is, in Explorer.
-    pub fn show_item(&mut self, name: &str, cx: &mut Cx<Msg>) {
-        cx.open("explorer", vec![format!("doma:explorer/show/~/{name}")]);
+    pub fn selected(&self) -> Option<&str> {
+        self.selected.as_deref()
     }
 
-    /// **Show what was cleared away…**
+    pub fn select(&mut self, at: usize) {
+        self.selected = self
+            .temporary()
+            .and_then(|items| Some(items.get(at)?.name.clone()));
+    }
+
+    /// Shows one of the temporary items where it is, in Explorer.
+    pub fn show_item(&mut self, at: usize, cx: &mut Cx<Msg>) {
+        if let Some(item) = self.temporary().and_then(|items| items.get(at)) {
+            cx.open(
+                "explorer",
+                vec![format!("doma:explorer/show/~/{}", item.name)],
+            );
+        }
+    }
+
+    /// **Show them…**
     pub fn show_cleared(&mut self, cx: &mut Cx<Msg>) {
         cx.open("explorer", vec!["doma:explorer/cleared-away".into()]);
     }
@@ -243,6 +261,10 @@ impl Page for Storage {
 
     fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
         view::storage::view(self, desk, cx)
+    }
+
+    fn row_of(&self, list: &str, name: &str, _: &Desk) -> Option<usize> {
+        view::storage::row_of(self, list, name)
     }
 
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -393,7 +415,11 @@ mod tests {
         let (mut bench, _home) = bench(Fake::new());
         bench.settle();
         bench.on::<Storage>(|page, _, cx| page.show_cleared(cx));
-        bench.on::<Storage>(|page, _, cx| page.show_item("shopping.txt", cx));
+        bench.on::<Storage>(|page, _, cx| {
+            let mut items = page.temporary().unwrap().iter();
+            let at = items.position(|item| item.name == "shopping.txt");
+            page.show_item(at.unwrap(), cx);
+        });
         assert_eq!(
             bench.fake.sent("open"),
             [

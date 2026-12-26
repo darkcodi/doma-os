@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use doma_profile::{Change, Computers};
-use doma_toolkit::{Event, MenuItem, Picture, View, ViewCx, WindowSpec};
+use doma_toolkit::{Event, MenuItem, View, ViewCx, WindowSpec};
 use serde_json::Value;
 
 use super::displays::{self, Ask, Displays, Seen, together};
@@ -22,8 +22,6 @@ pub enum Msg {
     Seen(Known<Seen>),
     Done(Ticket, Result<(), Failure>),
     Tick(u64),
-    /// The wallpaper of this name in the profile, small. `None` if it can't be shown.
-    Wallpaper(Option<String>, Option<Arc<Picture>>),
 }
 
 pub struct DisplaysPage {
@@ -35,8 +33,6 @@ pub struct DisplaysPage {
     starting: bool,
     visible: bool,
     watch: Option<Watch>,
-    /// What the pictures of the screens show, and the wallpaper it was made from.
-    wallpaper: Option<(Option<String>, Option<Arc<Picture>>)>,
 }
 
 impl DisplaysPage {
@@ -49,7 +45,6 @@ impl DisplaysPage {
             starting: false,
             visible: false,
             watch: None,
-            wallpaper: None,
         }
     }
 
@@ -162,23 +157,10 @@ impl DisplaysPage {
         }
     }
 
-    fn read(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+    fn read(&mut self, desk: &Desk) {
         let Some(setup) = desk.setup() else { return };
         self.model
             .profile(setup.night_light.clone(), self.scope.computers(desk));
-
-        let wallpaper = setup.appearance.wallpaper.as_ref();
-        let file = wallpaper.map(|wallpaper| wallpaper.file.clone());
-        if self.wallpaper.as_ref().is_none_or(|(old, _)| *old != file) {
-            // The old one stays until the new one is there.
-            let shown = self.wallpaper.take().and_then(|(_, picture)| picture);
-            self.wallpaper = Some((file.clone(), shown));
-            let system = self.system.clone();
-            cx.block(move || {
-                let picture = system.wallpaper(file.as_deref());
-                Msg::Wallpaper(file, picture)
-            });
-        }
     }
 
     /// Which computers night light is set for.
@@ -200,18 +182,13 @@ impl DisplaysPage {
                 }
             }
         }
-        self.read(desk, cx);
+        self.read(desk);
     }
 
     /// Night light is as on the other computers again.
     pub fn same_as_others(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         self.scope.same_as_others(desk, cx);
-        self.read(desk, cx);
-    }
-
-    /// What the pictures of the screens show.
-    pub fn wallpaper(&self) -> Option<&Arc<Picture>> {
-        self.wallpaper.as_ref()?.1.as_ref()
+        self.read(desk);
     }
 }
 
@@ -224,7 +201,7 @@ impl Page for DisplaysPage {
 
     fn show(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         self.visible = true;
-        self.read(desk, cx);
+        self.read(desk);
         self.follow(desk, cx);
     }
 
@@ -234,8 +211,8 @@ impl Page for DisplaysPage {
         self.rest();
     }
 
-    fn desk_changed(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
-        self.read(desk, cx);
+    fn desk_changed(&mut self, desk: &Desk, _: &mut Cx<Msg>) {
+        self.read(desk);
     }
 
     fn message(&mut self, message: Msg, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -256,13 +233,6 @@ impl Page for DisplaysPage {
                 self.act(desk, cx, |displays| displays.done(ticket, result));
             }
             Msg::Tick(round) => self.act(desk, cx, |displays| displays.tick(round)),
-            Msg::Wallpaper(file, picture) => {
-                if let Some((now, shown)) = &mut self.wallpaper
-                    && *now == file
-                {
-                    *shown = picture;
-                }
-            }
         }
     }
 
@@ -286,7 +256,7 @@ impl Page for DisplaysPage {
     }
 
     fn menu(&self, id: &str, _: &Desk) -> Vec<MenuItem> {
-        view::displays::menu(self, id)
+        view::displays::menu_of(self, id)
     }
 
     fn windows(&self, _: &Desk) -> Vec<WindowSpec> {

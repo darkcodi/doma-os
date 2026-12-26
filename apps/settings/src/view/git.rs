@@ -3,8 +3,8 @@ use crate::desk::Desk;
 use crate::page::{Cx, WINDOW};
 use crate::pages::git::{Git, Msg, Tone, Which};
 use doma_toolkit::{
-    Event, Track, Type, Value, View, ViewCx, What, WindowSpec, button, column, group, icon, label,
-    row, text_field,
+    Event, Track, Value, View, ViewCx, What, WindowSpec, button, column, group, icon, label, row,
+    text_field,
 };
 
 const CHOOSER: &str = "git.chooser";
@@ -23,9 +23,7 @@ pub fn view(page: &Git, desk: &Desk, cx: &ViewCx) -> View {
         label("settings.git.key", title).cut_middle().strong(),
         // Without a key there are words here, and all of them have to show.
         match whole {
-            Some(whole) => label("settings.git.fingerprint", print)
-                .text(Type::Mono)
-                .value(whole),
+            Some(whole) => label("settings.git.fingerprint", print).value(whole),
             None => parts::words("settings.git.fingerprint", print),
         }
         .soft(),
@@ -66,7 +64,6 @@ fn address(page: &Git, which: Which, desk: &Desk, cx: &ViewCx) -> View {
     let field = text_field(id, page.address(which, desk))
         .hint(hint)
         .invalid(page.has_problem(which))
-        .text(Type::Mono)
         .enabled(desk.setup().is_some())
         .profile_key(key)
         .tells_leave()
@@ -84,7 +81,7 @@ fn address(page: &Git, which: Which, desk: &Desk, cx: &ViewCx) -> View {
         };
         parts::tone(line, tone).value(value)
     });
-    let field = parts::labeled(Track::Is(LABEL.into()), [("Address", field)], cx);
+    let field = parts::labeled(Track::Is(LABEL.into()), [("Address", field)]);
     group(
         format!("{id}.box"),
         title,

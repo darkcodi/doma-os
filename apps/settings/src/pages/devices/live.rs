@@ -10,7 +10,6 @@ use doma_bus::types::Access;
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
 use doma_platform::network::{Network, NetworkManager};
 use doma_profile::Display;
-use doma_toolkit::Picture;
 use tokio::sync::OnceCell;
 use zbus::Connection;
 use zeroize::Zeroizing;
@@ -18,8 +17,6 @@ use zeroize::Zeroizing;
 use super::rehearsal::Rehearsal;
 use super::screens::{Compositor, Screens};
 use super::system::System;
-use super::wallpaper;
-use crate::folders::Folders;
 use crate::service::{Answer, Fault, FaultKind};
 
 /// A profile service that says nothing for this long won't. Encrypting for many computers takes a moment.
@@ -123,10 +120,6 @@ impl System for Live {
                 Fault::new("The profile service gave an answer that Settings can't read.")
             })
         })
-    }
-
-    fn wallpaper(&self, file: Option<&str>) -> Option<Arc<Picture>> {
-        wallpaper::small(&Folders::from_env().profile, file).map(Arc::new)
     }
 }
 

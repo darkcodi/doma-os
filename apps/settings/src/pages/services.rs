@@ -16,6 +16,7 @@ pub struct Service {
     pub id: &'static str,
     /// The setting it changes.
     pub key: &'static str,
+    pub icon: &'static str,
     pub name: &'static str,
     pub about: &'static str,
     /// `None` until the profile is there.
@@ -26,28 +27,33 @@ pub struct Service {
     pub only_here: bool,
 }
 
-const SERVICES: &[(&str, &str, &str, &str)] = &[
+/// ID, setting, icon, name, and what it does.
+const SERVICES: &[(&str, &str, &str, &str, &str)] = &[
     (
         "printing",
         "services.printing",
+        "print",
         "Printing",
         "Finds printers on your network",
     ),
     (
         "ssh",
         "services.remote-sign-in",
+        "terminal",
         "Sign-in from other computers",
         "Lets you in with your key, from the terminal",
     ),
     (
         "tailscale",
         "services.tailscale",
+        "web",
         "Private network",
         "Reaches your computers from anywhere, with Tailscale",
     ),
     (
         "search-index",
         "services.search-index",
+        "search",
         "Index files for Search",
         "Finds your files and folders by name",
     ),
@@ -70,9 +76,10 @@ impl Services {
         SERVICES
             .iter()
             .filter(|(_, key, ..)| doma_profile::setting_for(key).is_some())
-            .map(|&(id, key, name, about)| Service {
+            .map(|&(id, key, icon, name, about)| Service {
                 id,
                 key,
+                icon,
                 name,
                 about,
                 on: desk.setup().map(|setup| is_on(setup, key)),

@@ -57,6 +57,9 @@ version-edge = "#9a6a08"
 # What takes up the disk, in Settings
 storage-apps = "#2f62b8"
 storage-kept = "#f0b429"
+storage-temporary = "#c8372d"
+storage-cleared = "#8fa3b8"
+storage-free = "#ffffff"
 
 # The terminal
 term-ground = "#000000"
@@ -441,9 +444,8 @@ like = "diff"
 fill = "#fbe1dc"
 [surface.picture]                                      # a picture inside a window
 like = "sunk"
-[surface.wallpaper]                                    # one of the wallpapers in Settings
-like = "sunk"
-selected = { ring = [{ color = "@select", width = 2 }] }
+[surface.preview]                                      # the small screen in Settings, below its wallpaper
+fill = "@desk"
 [surface.desk-plan]                                    # where the displays stand
 like = "sunk"
 fill = "@shadow"
@@ -463,13 +465,6 @@ fill = "@shadow"
 fill = "@term-ground"
 ink = "@term-ink"
 text = "mono"
-[surface.storage]                                      # the bar with what takes up the disk
-like = "sunk"
-[surface.storage-cleared]
-fill = "@shadow"
-[surface.storage-temporary]
-fill = "@face"
-pattern = { checks = 1, color = "@shadow" }
 
 # ---------------------------------------------------------------- sizes
 
@@ -771,14 +766,10 @@ padding = [8, 8]          # above and below, left and right
 gap = 15                  # between two boxes
 label = 76
 label-gap = [8, 7]        # across, down
-wallpaper = [150, 94]
-wallpaper-gap = [12, 10]
-wallpaper-name = 4
+preview = [160, 100]      # the glass of the small screen that shows the wallpaper
 desk-plan = 146
-storage-bar = 18
-pages-margin = 8          # old
-wallpaper-ring = 2        # old
-screen-frame = 0          # old
+pie = [160, 82]           # what takes up the disk, seen from above and in front
+pie-height = 12
 
 [size.sign-in]            # signing in, and the lock screen
 window = [396, 252]       # without its frame

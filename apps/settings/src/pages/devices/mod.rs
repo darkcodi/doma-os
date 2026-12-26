@@ -18,7 +18,6 @@ mod request;
 pub mod screens;
 pub mod system;
 pub mod view;
-mod wallpaper;
 pub mod wifi;
 pub mod wifi_page;
 
