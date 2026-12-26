@@ -30,6 +30,11 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("XF86AudioLowerVolume", "volume-down"),
     ("XF86AudioMute", "mute"),
     ("XF86AudioMicMute", "mute-microphone"),
+    ("XF86AudioPlay", "play"),
+    ("XF86AudioPause", "pause"),
+    ("XF86AudioStop", "stop"),
+    ("XF86AudioNext", "next-track"),
+    ("XF86AudioPrev", "previous-track"),
     ("XF86MonBrightnessUp", "brightness-up"),
     ("XF86MonBrightnessDown", "brightness-down"),
 ];

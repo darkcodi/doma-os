@@ -11,6 +11,7 @@ use crate::machine::{
     Answer, Code, Effect, Event, Exit, How, Instance, Machine, Refusal, Request, Signal, Start,
     Ticket,
 };
+use crate::media;
 use crate::night::{self, NightLight};
 use crate::plan::{Kind, Plan, ReadyWhen, Role, Socket};
 use crate::process::{self, Environment, Program, Started};
@@ -194,6 +195,8 @@ struct Session {
     warmth: Option<u32>,
     no_profile: bool,
     bus: Option<Connection>,
+    /// What the keys for play and pause were for the last time.
+    player: media::Last,
     logind: Option<Logind>,
     inhibitor: Option<OwnedFd>,
     /// Held until this process ends, so that the computer waits for apps to save before it goes down.
@@ -377,6 +380,7 @@ async fn session(
         warmth: None,
         no_profile: false,
         bus,
+        player: media::Last::default(),
         logind,
         inhibitor: inhibitor.take(),
         shutdown: shutdown.take(),
@@ -1508,8 +1512,7 @@ impl Session {
             .iter()
             .find(|(keys, _)| keys == id)
             .map(|(_, action)| action.clone());
-        let harmless =
-            matches!(&action, Some(Action::Do(what)) if setup::is_for_the_computer(what));
+        let harmless = matches!(&action, Some(Action::Do(what)) if setup::is_for_the_computer(what) || media::method(what).is_some());
         if self.machine.locked() && !harmless {
             return;
         }
@@ -1545,6 +1548,10 @@ impl Session {
             "nothing" => return,
             what if setup::is_for_the_computer(what) => {
                 self.tell_deskbar(what.to_owned());
+                return;
+            }
+            what if media::method(what).is_some() => {
+                self.tell_player(what);
                 return;
             }
             "lock" => {
@@ -1593,6 +1600,18 @@ impl Session {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => tracing::warn!("the shortcut for a window did nothing: {e}"),
                 Err(_) => tracing::warn!("the compositor doesn't list its windows"),
+            }
+        });
+    }
+
+    fn tell_player(&self, what: &str) {
+        let (Some(bus), Some(method)) = (self.bus.clone(), media::method(what)) else {
+            return;
+        };
+        let player = self.player.clone();
+        tokio::spawn(async move {
+            if let Err(error) = media::tell(bus, method, player).await {
+                tracing::warn!("no player did {method}: {error}");
             }
         });
     }

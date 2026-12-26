@@ -1328,3 +1328,62 @@ async fn missing_surroundings_are_explained() {
         assert!(!content && text.contains(says), "{text}");
     }
 }
+
+/// An app that plays something.
+struct Player {
+    name: &'static str,
+    playing: bool,
+    told: tokio::sync::mpsc::UnboundedSender<(&'static str, &'static str)>,
+}
+
+#[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+impl Player {
+    fn play_pause(&mut self) {
+        self.playing = !self.playing;
+        self.told.send((self.name, "play or pause")).unwrap();
+    }
+
+    fn next(&self) {
+        self.told.send((self.name, "next")).unwrap();
+    }
+
+    #[zbus(property)]
+    fn playback_status(&self) -> &str {
+        if self.playing { "Playing" } else { "Paused" }
+    }
+}
+
+#[tokio::test]
+async fn the_key_for_play_is_for_whatever_plays() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    let (told, mut hears) = tokio::sync::mpsc::unbounded_channel();
+    let mut players = Vec::new();
+    let address = format!("unix:path={}", stage.path("bus").display());
+    for (name, playing) in [("browser", false), ("music", true)] {
+        let player = Player {
+            name,
+            playing,
+            told: told.clone(),
+        };
+        let bus = zbus::connection::Builder::address(address.as_str())
+            .name(format!("org.mpris.MediaPlayer2.{name}"))
+            .serve_at("/org/mpris/MediaPlayer2", player);
+        players.push(bus.build().await.unwrap());
+    }
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage.started("deskbar").await;
+    let mut press = async |keys: &str| {
+        stage.say(&compositor, json!({"type": "shortcut", "id": keys}));
+        let heard = tokio::time::timeout(std::time::Duration::from_secs(20), hears.recv());
+        heard.await.expect("no player heard the key").unwrap()
+    };
+    assert_eq!(press("XF86AudioPlay").await, ("music", "play or pause"));
+    // Both are silent now, and it goes on where it stopped.
+    assert_eq!(press("XF86AudioPlay").await, ("music", "play or pause"));
+    assert_eq!(press("XF86AudioNext").await, ("music", "next"));
+    // Without it, the other one is left.
+    players.pop().unwrap().close().await.unwrap();
+    assert_eq!(press("XF86AudioPlay").await, ("browser", "play or pause"));
+}

@@ -33,6 +33,11 @@ fn is_for_the_computer(key: Keysym) -> bool {
             | keysyms::KEY_XF86AudioLowerVolume
             | keysyms::KEY_XF86AudioMute
             | keysyms::KEY_XF86AudioMicMute
+            | keysyms::KEY_XF86AudioPlay
+            | keysyms::KEY_XF86AudioPause
+            | keysyms::KEY_XF86AudioStop
+            | keysyms::KEY_XF86AudioNext
+            | keysyms::KEY_XF86AudioPrev
             | keysyms::KEY_XF86MonBrightnessUp
             | keysyms::KEY_XF86MonBrightnessDown
     )
@@ -40,11 +45,13 @@ fn is_for_the_computer(key: Keysym) -> bool {
 
 /// Those that go on while they are held.
 fn goes_on(key: Keysym) -> bool {
-    is_for_the_computer(key)
-        && !matches!(
-            key.raw(),
-            keysyms::KEY_XF86AudioMute | keysyms::KEY_XF86AudioMicMute
-        )
+    matches!(
+        key.raw(),
+        keysyms::KEY_XF86AudioRaiseVolume
+            | keysyms::KEY_XF86AudioLowerVolume
+            | keysyms::KEY_XF86MonBrightnessUp
+            | keysyms::KEY_XF86MonBrightnessDown
+    )
 }
 
 impl State {

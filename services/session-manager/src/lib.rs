@@ -29,6 +29,8 @@ pub mod link;
 #[cfg(feature = "manager")]
 pub mod machine;
 #[cfg(feature = "manager")]
+pub mod media;
+#[cfg(feature = "manager")]
 pub mod night;
 #[cfg(feature = "manager")]
 pub mod plan;
