@@ -270,7 +270,7 @@ impl Control for Area {
     fn draw_over(&self, cx: &mut DrawCx) {
         if !self.accepts.is_empty() && cx.state::<Landing>().0 {
             let place = cx.rect();
-            cx.focus_ring(Part::Row, place);
+            cx.focus_ring(Part::Focus, place);
         }
     }
 

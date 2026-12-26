@@ -669,8 +669,9 @@ impl Control for Items {
         if pulled.is_none() && (target == Target::default() || target.place) {
             // The selected item shows where the keyboard is. Without one, the list itself has to.
             if cx.mood().shows_focus && self.selection.is_empty() {
-                let place = cx.rect().inset(cx.px(1.0));
-                cx.focus_ring(Part::Row, place);
+                // Inside of the two lines around a list.
+                let place = cx.rect().inset(cx.px(2.0));
+                cx.focus_ring(Part::Focus, place);
             }
             return;
         }
