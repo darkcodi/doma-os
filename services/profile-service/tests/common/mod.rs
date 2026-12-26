@@ -94,7 +94,15 @@ impl Computer {
             .await
             .unwrap();
         self.service = Some(self.command().spawn().unwrap());
-        in_time(owners.next()).await.unwrap();
+        // The end of the one before may only be told now.
+        while in_time(owners.next())
+            .await
+            .unwrap()
+            .args()
+            .unwrap()
+            .new_owner
+            .is_none()
+        {}
     }
 
     fn command(&self) -> Command {

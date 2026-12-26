@@ -321,6 +321,7 @@ mod tests {
         for before in [third, second, first] {
             put_back(&mut now, before);
         }
+        now.group();
         assert_eq!(now, all(3, &[1, 2, 3, 5, 6]));
     }
 
@@ -329,10 +330,12 @@ mod tests {
         let before = all(1, &[1, 2]);
         let mut now = before.clone();
         put_back(&mut now, before.clone());
+        now.group();
         assert_eq!(now, before);
         let mut now = SavedWindows::new(Vec::new(), None, 9);
         put_back(&mut now, before.clone());
         put_back(&mut now, before.clone());
+        now.group();
         assert_eq!(now, before);
     }
 }
