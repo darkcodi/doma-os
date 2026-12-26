@@ -112,6 +112,7 @@ number = { size = 12, line = 16, weight = 400, digits = "even" }
 control = { size = 12, line = 17, weight = 400 }                    # one line in a control, a row or a bar: in the middle of it, the letters stand where the design has them
 control-strong = { size = 12, line = 17, weight = 700 }             # the default command, the title in front, the start button
 label = { size = 12, line = 14, weight = 400 }                      # the name under an icon, in up to two lines
+note = { size = 12, line = 15, weight = 400 }                       # an explanation below a check box
 clock = { size = 12, line = 17, weight = 400, digits = "even" }
 title = { size = 15, line = 18, weight = 700 }                      # the name of an app in Software
 heading = { size = 18, line = 22, weight = 700 }                    # the name of a page or a folder
@@ -331,10 +332,10 @@ like = "scroll-up"
 like = "window"
 
 # Lists
-[surface.header]                                       # also what is left beside the last cell
-like = "button"
-pressed = {}
-focus = {}
+[surface.header]                                       # the ground of the cells
+fill = "@face"
+ink = "@ink"
+text = "control"
 [surface.header-cell]
 like = "button"
 focus = {}

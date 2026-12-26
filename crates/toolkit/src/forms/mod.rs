@@ -22,7 +22,7 @@ pub use check::{
 pub use dialog::{Countdown, alert, buttons, countdown, dialog};
 pub use drop_down::{Choice, DropDown, drop_down};
 pub use empty::{empty, problem};
-pub use form::{Form, GroupBox, form, group, heading, line};
+pub use form::{Form, GroupBox, facts, form, group, heading, line};
 pub use pages::{pages, tabs};
 pub use progress::{Progress, progress};
 pub use sheet::{sheet, sheet_buttons};

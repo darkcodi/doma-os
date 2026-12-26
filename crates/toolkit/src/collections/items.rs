@@ -697,7 +697,12 @@ impl Control for Items {
 pub(super) fn cells(size: [f32; 2], look: &Look, width: i32, px: impl Fn(f32) -> i32) -> Shape {
     let cell = Size::new(px(size[0]), px(size[1]));
     let gap = Size::ZERO;
-    let left = px(look.size.cells.padding[1]);
+    let sizes = &look.size.cells;
+    let left = px(if size[1] == sizes.cell[1] {
+        sizes.padding[1]
+    } else {
+        sizes.small_padding[1]
+    });
     Shape::Cells {
         cell,
         gap,

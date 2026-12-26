@@ -255,7 +255,15 @@ impl Base {
     ) -> View {
         let edge = match shape {
             Shape::Rows { .. } => 0,
-            Shape::Cells { .. } => cx.px(cx.look().size.cells.padding[1]),
+            Shape::Cells { cell, .. } => {
+                let sizes = &cx.look().size.cells;
+                let is_large = cell.height > cx.px(sizes.cell[1]) / 2;
+                cx.px(if is_large {
+                    sizes.padding[0]
+                } else {
+                    sizes.small_padding[0]
+                })
+            }
         };
         let plain = self.groups.is_empty();
         let groups = if plain {

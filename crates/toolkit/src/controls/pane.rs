@@ -106,7 +106,7 @@ pub fn link(id: impl Into<String>, words: impl Into<String>) -> View {
 /// One or several lines of an explanation, in dark grey, as below a check box.
 #[track_caller]
 pub fn note(words: impl Into<String>) -> View {
-    paragraph(words).soft()
+    paragraph(words).soft().text(Type::Note)
 }
 
 #[derive(Debug, PartialEq)]

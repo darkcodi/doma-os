@@ -120,6 +120,8 @@ impl Control for Banner {
         Lay {
             flow: Some(Flow::Column),
             height: Some(Len::Px(height)),
+            // The line at the bottom doesn't move what is in the middle.
+            padding: [Some(Len::Px(0.0)); 4],
             shrink: Some(0.0),
             ..Lay::default()
         }

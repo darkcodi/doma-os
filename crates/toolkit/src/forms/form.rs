@@ -133,6 +133,25 @@ pub fn form(lines: impl IntoIterator<Item = [View; 2]>) -> View {
     }
 }
 
+/// What is known about something, line by line: a word and what it is.
+///
+/// ```
+/// use doma_toolkit::facts;
+/// facts([("Type:", "Folder"), ("Location:", "/home/ana"), ("Contains:", "126 files, 1 folder")]);
+/// ```
+#[track_caller]
+pub fn facts<'a>(lines: impl IntoIterator<Item = (&'a str, &'a str)>) -> View {
+    let cells = lines
+        .into_iter()
+        .flat_map(|(what, value)| [text(what), text(value).cut_middle()]);
+    View {
+        control: Some(std::rc::Rc::new(Form { labels: None })),
+        ..View::new().children(cells)
+    }
+    .gap(0.0)
+    .line_gap(2.0)
+}
+
 impl View {
     /// How wide the column of labels in a [`form`] is: a width, or [`Track::Fit`] for as wide as the longest one.
     pub fn label_width(mut self, labels: Track) -> View {

@@ -99,6 +99,7 @@ names! {
         Control = "control",
         ControlStrong = "control-strong",
         Label = "label",
+        Note = "note",
         Clock = "clock",
         Title = "title",
         Heading = "heading",

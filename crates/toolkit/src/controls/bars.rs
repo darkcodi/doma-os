@@ -127,8 +127,11 @@ pub fn address_bar(
 /// ```
 #[track_caller]
 pub fn field_box(picture: Option<String>, field: View, drop: Option<&str>) -> View {
-    let field = field.surface(Part::Plain).height(17.0);
-    let picture = picture.map(|name| icon(name, 16.0).margins(0.0, 0.0, 0.0, 2.0));
+    let field = field
+        .surface(Part::Plain)
+        .height(17.0)
+        .paddings(0.0, 3.0, 0.0, 3.0);
+    let picture = picture.map(|name| icon(name, 16.0).margins(1.0, 0.0, 0.0, 2.0));
     let drop = drop.map(|id| View::of(id, Kit::Button, DropButton).name("Show more"));
     let mut whole = crate::row(picture.into_iter().chain([field]).chain(drop))
         .surface(Part::Field)
@@ -294,8 +297,8 @@ impl Control for Logo {
 
     fn draw(&self, cx: &mut DrawCx) {
         let size = cx.look.size.icon_small;
-        let place = cx.inner().inset_by(0, 0, 0, 0);
-        let place = Rect::new(place.x + cx.px(10.0), place.y, cx.px(size), place.height);
+        let place = cx.inner();
+        let place = Rect::new(place.x + cx.px(11.0), place.y, cx.px(size), place.height);
         cx.icon("doma", size, IconState::default(), place);
     }
 }

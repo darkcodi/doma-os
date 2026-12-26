@@ -213,7 +213,7 @@ impl Places {
 
     /// How many cells fit side by side.
     pub fn across(width: i32, left: i32, cell: i32, gap: i32) -> usize {
-        ((width - 2 * left + gap) / (cell + gap).max(1)).max(1) as usize
+        ((width - left + gap) / (cell + gap).max(1)).max(1) as usize
     }
 
     pub fn count(&self) -> usize {
