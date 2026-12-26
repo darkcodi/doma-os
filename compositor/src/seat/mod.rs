@@ -28,6 +28,7 @@ use smithay::{
         pointer::{AxisFrame, PointerHandle},
         touch::TouchHandle,
     },
+    reexports::calloop::RegistrationToken,
     reexports::wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
     utils::{Logical, Point},
 };
@@ -160,6 +161,8 @@ pub struct Seat {
     tapped: bool,
     /// Keys whose press didn't go to an app. Their release doesn't either.
     swallowed: HashSet<Keycode>,
+    /// The key whose shortcut goes on while it is held. The last one that was pressed.
+    going_on: Option<(Keycode, RegistrationToken)>,
     /// The lights on the keyboard, until the backend has set them.
     pub(crate) leds: Option<LedState>,
     /// The surface under the first finger.
@@ -196,6 +199,7 @@ impl Seat {
             tap: Tap::default(),
             tapped: false,
             swallowed: HashSet::new(),
+            going_on: None,
             leds: None,
             touched: None,
             hover: pointer::Hover::default(),

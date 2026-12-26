@@ -75,6 +75,9 @@ impl State {
             }
             self.run_shortcut(found);
         }
+        if !pressed && self.seat.going_on.is_some_and(|(key, _)| key == code) {
+            self.go_no_further();
+        }
         if std::mem::take(&mut self.seat.tapped) {
             self.tell(Notice::SuperTapped);
             self.expect_search();
@@ -124,16 +127,27 @@ impl State {
 
     /// Repeats a shortcut until its key is let go.
     fn go_on(&mut self, code: Keycode, id: String) {
+        self.go_no_further();
         let timer = Timer::from_duration(HELD);
         let held = self.loop_handle.insert_source(timer, move |_, _, state| {
+            // For a keyboard that was pulled out.
             if !state.seat.keyboard.pressed_keys().contains(&code) {
+                state.seat.going_on = None;
                 return TimeoutAction::Drop;
             }
             state.tell(Notice::Shortcut(id.clone()));
             TimeoutAction::ToDuration(AGAIN)
         });
-        if let Err(error) = held {
-            tracing::warn!("a key that is held does nothing more: {error}");
+        match held {
+            Ok(timer) => self.seat.going_on = Some((code, timer)),
+            Err(error) => tracing::warn!("a key that is held does nothing more: {error}"),
+        }
+    }
+
+    /// Ends what [`go_on`](State::go_on) has begun.
+    fn go_no_further(&mut self) {
+        if let Some((_, timer)) = self.seat.going_on.take() {
+            self.loop_handle.remove(timer);
         }
     }
 

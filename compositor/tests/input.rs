@@ -2,7 +2,10 @@
 
 mod common;
 
-use std::{sync::mpsc::Receiver, time::Duration};
+use std::{
+    sync::mpsc::Receiver,
+    time::{Duration, Instant},
+};
 
 use common::{
     app::{App, Seen},
@@ -295,6 +298,18 @@ fn a_key_for_the_volume_goes_on_while_it_is_held_and_behind_the_lock_screen() {
     // Three times as long as it takes between two of them.
     let later = session.notices.recv_timeout(Duration::from_millis(300));
     assert!(!later.is_ok_and(|notice| is(&notice, "louder")));
+
+    // Each press waits by itself, however soon it comes after the last one.
+    let begin = Instant::now();
+    session.tap(keys::VOLUME_UP);
+    session.inputs([key_down(keys::VOLUME_UP)]);
+    let louder = |notice: &Notice| is(notice, "louder");
+    session.until("the first press", louder);
+    session.until("the second one", louder);
+    session.until("it goes on", louder);
+    session.until("and on", louder);
+    assert!(begin.elapsed() >= Duration::from_millis(600));
+    session.inputs([key_up(keys::VOLUME_UP)]);
 }
 
 #[test]
