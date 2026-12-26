@@ -65,6 +65,8 @@ A build isn't official because it is called `1.0`: GitHub also hands out the com
 - Those of another repository are used for one build only: the system you chose to run, and only if the review and `flake.lock` name that repository. Never for a preview, or for a desktop that you only look at.
 - GitHub sees which programs a computer looks for and cache.nixos.org doesn't have.
 
+**Security fixes for the libraries in Doma's programs come with a new Doma.** An update of nixpkgs brings the fixes for your apps and the rest of the system. Doma's own programs [keep the libraries they were made with](ARCHITECTURE.md#finished-programs). So a hole in one of those is a reason for a new release.
+
 **About Doma and Updates ask the Git host** for its releases, branches and newest commits, without an account and without saying who asks.
 
 Opening isn't trusting yet. Images from a profile are therefore decoded in a process that can't reach your files. (Proposed, too)

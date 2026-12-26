@@ -10,6 +10,14 @@ in
       description = "Doma's programs.";
     };
 
+    build = mkOption {
+      type = types.raw;
+      description = ''
+        Everything that this Doma build makes itself (`nix/package.nix`). It has its own versions of all libraries, so an
+        update of the owner's packages changes nothing in here.
+      '';
+    };
+
     setup = mkOption {
       type = types.raw;
       description = ''

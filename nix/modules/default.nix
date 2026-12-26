@@ -1,7 +1,16 @@
-# Everything that makes a NixOS system a Doma system. `inputs` are those of this Doma build, and `doma` finds its programs
-# for a platform.
-{ inputs, doma }:
-{ lib, pkgs, ... }:
+# Everything that makes a NixOS system a Doma system. `inputs` are those of this Doma build, `own` are the sources of what
+# its programs are made with (`../own.nix`), and `builds` has the programs for each platform (`../package.nix`).
+{
+  inputs,
+  own,
+  builds,
+}:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 {
   imports = [
     inputs.agenix.nixosModules.default
@@ -22,7 +31,8 @@
     ./storage.nix
   ];
 
-  doma.package = lib.mkDefault doma.${pkgs.stdenv.hostPlatform.system};
+  doma.build = builds.${pkgs.stdenv.hostPlatform.system};
+  doma.package = lib.mkDefault config.doma.build.doma;
   # What a first profile pins its versions with. A system that was made from a folder has the lock file of that one.
   doma.recorded."flake.lock" = lib.mkDefault (
     builtins.toFile "flake.lock" (
@@ -34,7 +44,10 @@
   );
 
   # An installed computer has to be able to work out its next version without a network.
-  doma.sources = lib.mapAttrsToList (_: input: input.outPath) (removeAttrs inputs [ "self" ]) ++ [
-    inputs.self.outPath
-  ];
+  doma.sources = lib.unique (
+    lib.mapAttrsToList (_: input: input.outPath) (removeAttrs inputs [ "self" ])
+    ++ [ inputs.self.outPath ]
+    # These are others as soon as the owner has updated the packages.
+    ++ lib.attrValues own
+  );
 }

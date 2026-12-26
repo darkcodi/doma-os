@@ -1,6 +1,7 @@
 # Doma's programs. All of them come from one Cargo workspace, and from one build of it.
 {
   pkgs,
+  # Its source.
   crane,
   lib ? pkgs.lib,
 }:
@@ -8,7 +9,7 @@ let
   # The toolchain of rust-toolchain.toml. nixpkgs has several, and its default one is older.
   wanted = (lib.importTOML ../rust-toolchain.toml).toolchain.channel;
   rust = pkgs."rustPackages_${lib.replaceStrings [ "." ] [ "_" ] (lib.versions.majorMinor wanted)}";
-  craneLib = (crane.mkLib pkgs).overrideScope (
+  craneLib = (import crane { inherit pkgs; }).overrideScope (
     _: _: {
       inherit (rust)
         cargo
@@ -374,6 +375,19 @@ let
     deps = devDeps;
     profile = "dev";
   };
+
+  # Doma as it is installed.
+  doma = whole { extras = true; } released;
+  # greetd puts the display into text mode, for greeters that are made of text. That shows a black console, until Doma's
+  # greeter has drawn itself a second or two later.
+  greetd = pkgs.greetd.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace greetd/src/server.rs greetd/src/session/worker.rs \
+        --replace-fail "KdMode::Text" "KdMode::Graphics"
+    '';
+  });
+  # What shows while the computer starts.
+  splash = pkgs.callPackage ./splash { };
 in
 {
   inherit
@@ -383,10 +397,18 @@ in
     releaseDeps
     devDeps
     testTools
+    doma
+    greetd
+    splash
     ;
 
-  # Doma as it is installed.
-  doma = whole { extras = true; } released;
+  # Everything in a system that nobody but Doma offers ready-made (`nix/programs.sh`).
+  finished = [
+    doma
+    greetd
+    splash.theme
+  ];
+
   # The same without the slow optimizations, for tests in a virtual machine while something is being written.
   doma-quick = whole { extras = true; } quick;
   # Only what the system itself needs: enough for tests about starting, signing in and kept folders.

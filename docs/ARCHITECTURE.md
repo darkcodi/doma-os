@@ -140,7 +140,7 @@ Compiling Doma takes a laptop a long time. A repository can therefore offer its 
 
 - **They are in two entries.** `programs-releases` has those of the releases, and they stay for good. `programs-main` has those of the main branch, and old ones are deleted after 60 days. Neither entry is a version of Doma, and Doma never offers one as such.
 - **Nix asks cache.nixos.org first,** then both entries. What none of them has is compiled.
-- **They only fit the same packages.** After an update of nixpkgs they have to be packed again, or Doma is compiled.
+- **They fit every profile.** An update of nixpkgs changes your apps and the system. Doma's programs keep the libraries they were made with, which are those in the `flake.lock` of Doma's source. So nothing has to be packed again, and [fixes for those libraries](SECURITY.md#sensitive-settings) come with a new Doma.
 - **A fork's programs are only used for a system you chose to run,** see [Security](SECURITY.md#sensitive-settings).
 - **If GitHub can't be reached,** Doma's own builds go on without it after a while.
 

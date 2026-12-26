@@ -4,6 +4,9 @@
   pkgs,
   nixosSystem,
   fromFolder,
+  # What this Doma build makes itself, and the same for a profile that has another nixpkgs.
+  finished,
+  finishedElsewhere,
 }:
 let
   inherit (pkgs) lib;
@@ -454,6 +457,25 @@ let
           "doma-folders-boot.service"
         ]
       ];
+    };
+
+    # Or every update of the owner's packages would compile Doma again (docs/ARCHITECTURE.md, "Finished programs").
+    finished-programs-fit-every-profile = {
+      expr = finishedElsewhere.text;
+      expected = toString finished;
+    };
+    a-system-has-the-finished-programs = {
+      expr = [
+        plain.doma.package
+        plain.services.greetd.package
+      ]
+      ++ plain.boot.plymouth.themePackages;
+      expected = finished;
+    };
+    # Doma's selection of firmware isn't there, so anything made from it would be made on every computer.
+    microcode-comes-from-the-cache-of-nixos = {
+      expr = lib.elem "${pkgs.microcode-amd}/amd-ucode.img" (map toString plain.boot.initrd.prepend);
+      expected = true;
     };
 
     # Folders as Doma writes them for a version.

@@ -7,7 +7,7 @@
   ...
 }:
 let
-  splash = pkgs.callPackage ../splash { };
+  inherit (config.doma.build) splash;
   inherit (config.services.xserver) xkb;
   first = list: lib.head (lib.splitString "," list);
   words = splash.words {
@@ -67,14 +67,7 @@ in
     # starts, and only ends once somebody can sign in, or once a session has begun that nobody had to sign in to.
     services.greetd = {
       greeterManagesPlymouth = true;
-      # greetd puts the display into text mode, for greeters that are made of text. That shows a black console, until
-      # Doma's greeter has drawn itself a second or two later.
-      package = pkgs.greetd.overrideAttrs (old: {
-        postPatch = (old.postPatch or "") + ''
-          substituteInPlace greetd/src/server.rs greetd/src/session/worker.rs \
-            --replace-fail "KdMode::Text" "KdMode::Graphics"
-        '';
-      });
+      package = config.doma.build.greetd;
     };
     systemd = {
       services = {

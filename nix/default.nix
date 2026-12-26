@@ -7,19 +7,32 @@ let
     "x86_64-linux"
     "aarch64-linux"
   ];
-  pkgsFor = forEach (system: inputs.nixpkgs.legacyPackages.${system});
+  # What Doma's programs are made with, whatever the profile has.
+  own = lib.genAttrs [ "nixpkgs" "crane" ] (import ./own.nix { inherit inputs; });
+  pkgsFor = forEach (
+    system:
+    # Most of the time both are the same, and then one is enough.
+    if own.nixpkgs == inputs.nixpkgs.outPath then
+      inputs.nixpkgs.legacyPackages.${system}
+    else
+      import own.nixpkgs {
+        inherit system;
+        config = { };
+        overlays = [ ];
+      }
+  );
   buildFor = forEach (
     system:
     import ./package.nix {
       pkgs = pkgsFor.${system};
-      inherit (inputs) crane;
+      inherit (own) crane;
     }
   );
 
   # Everything that makes a NixOS system a Doma system.
   module = import ./modules {
-    inherit inputs;
-    doma = lib.mapAttrs (_: build: build.doma) buildFor;
+    inherit inputs own;
+    builds = buildFor;
   };
   # The platform is one of the settings.
   nixosSystem =
@@ -181,24 +194,10 @@ in
       deps-dev = build.devDeps;
 
       # A list of everything that a computer with Doma needs and that takes a compiler, for `nix/programs.sh`. If only one of
-      # them is missing there, every computer downloads a compiler for it. What cache.nixos.org has may be in here as well.
-      finished =
-        let
-          example = exampleFor system { };
-        in
-        pkgs.writeText "doma-finished" (
-          toString (
-            [
-              build.doma
-              example.config.services.greetd.package
-              # The small programs that start others with more rights. There is no other way to name them.
-              example.config.systemd.services.suid-sgid-wrappers.script
-            ]
-            ++ example.config.boot.plymouth.themePackages
-            # Made from Doma's selection of firmware.
-            ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 example.pkgs.microcode-amd
-          )
-        );
+      # them is missing there, every computer downloads a compiler for it. So none of them depends on the packages of a
+      # profile, and whatever else a system takes from Doma is at cache.nixos.org or needs no compiler. (NixOS itself always
+      # makes two starters for Perl on the spot, and gets gcc for them.)
+      finished = pkgs.writeText "doma-finished" (toString build.finished);
 
       # A machine to look around in: `nix run .#vm`. The account is amber, and so is the password. Its disk is the file
       # doma.qcow2 in the folder it is started from.
@@ -252,6 +251,20 @@ in
       settings = import ./checks/settings.nix {
         pkgs = pkgsFor.${system};
         inherit nixosSystem fromFolder;
+        inherit (buildFor.${system}) finished;
+        # What the programs are for a profile with other packages. That takes no second nixpkgs: it only counts that it is
+        # a different one, and that nothing is taken from it.
+        finishedElsewhere =
+          (import ./. {
+            inputs = inputs // {
+              nixpkgs = {
+                inherit (inputs.nixpkgs) lib;
+                outPath = "/another/nixpkgs";
+                narHash = "another";
+                legacyPackages = throw "Doma's programs take something from the nixpkgs of the profile.";
+              };
+            };
+          }).packages.${system}.finished;
       };
       firmware = import ./checks/firmware.nix {
         pkgs = pkgsFor.${system};
