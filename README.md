@@ -1,4 +1,4 @@
-<img src="crates/look/assets/icons/doma.svg" width="96" alt="The Doma logo: a blue, a yellow and a red house side by side">
+<img src="crates/look/assets/icons/64/doma.svg" width="96" alt="The Doma logo: a blue, a yellow and a red house side by side">
 
 # Doma OS
 
