@@ -21,7 +21,11 @@ use doma_screens::protocol::{Rect, Window};
 use serde::Serialize;
 use smithay::{
     input::keyboard::Layout,
-    reexports::calloop::{Interest, Mode, PostAction, generic::Generic},
+    reexports::{
+        calloop::{Interest, Mode, PostAction, generic::Generic},
+        wayland_server::Resource,
+    },
+    utils::SERIAL_COUNTER,
 };
 
 use crate::{
@@ -32,7 +36,7 @@ use crate::{
     wm::{self, Info, WindowId},
 };
 
-/// Search that opens later than this after a tap on `Super` would only surprise.
+/// A main menu that opens later than this after a tap on `Super` would only surprise.
 const STILL_WANTED: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
@@ -498,7 +502,7 @@ impl State {
                 Topic::Displays => Some(self.describe_displays()),
                 Topic::Shortcuts if !self.desktop.lines.is_session(id) => continue,
                 Topic::Super => {
-                    // Right after sign-in, a tap is quicker than Search.
+                    // Right after sign-in, a tap is quicker than the taskbar.
                     let tapped = self.desktop.lines.tapped.take();
                     tapped
                         .filter(|at| at.elapsed() < STILL_WANTED && !self.is_covered())
@@ -566,14 +570,38 @@ impl State {
 
     /// `Super` was tapped. Whoever listens usually opens something, and an open menu would keep the keyboard from it.
     pub(super) fn super_tapped(&mut self) {
-        if self.desktop.lines.is_watched(Topic::Super) {
-            self.dismiss_popups();
-            self.desktop.lines.tell(Topic::Super, &ToProgram::Super);
-        } else {
-            // The next tap would close Search again.
+        let lines = &self.desktop.lines;
+        if !lines.is_watched(Topic::Super) {
+            // The next tap would close it again.
             let tapped = &mut self.desktop.lines.tapped;
             *tapped = tapped.is_none().then(Instant::now);
+            return;
         }
+        // The taskbar opens the main menu, and only a program that has the keyboard may open one that takes keys.
+        let taskbar = lines
+            .programs
+            .values()
+            .any(|program| program.app == "taskbar" && program.watches.contains(&Topic::Super))
+            .then(|| self.taskbar())
+            .flatten();
+        let menu = self
+            .popup_grab
+            .as_ref()
+            .and_then(|grab| grab.current_grab());
+        let is_open = match (&menu, &taskbar) {
+            (Some(menu), Some(taskbar)) => menu.id().same_client_as(&taskbar.id()),
+            _ => false,
+        };
+        self.dismiss_popups();
+        if is_open {
+            // The tap was for closing it.
+            return self.menu_is_ready();
+        }
+        if taskbar.is_some() {
+            self.focused_layer = taskbar;
+            self.update_keyboard_focus(SERIAL_COUNTER.next_serial());
+        }
+        self.desktop.lines.tell(Topic::Super, &ToProgram::Super);
     }
 
     /// Only the session manager can watch these.

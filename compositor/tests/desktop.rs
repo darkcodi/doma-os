@@ -1219,6 +1219,28 @@ mod lines {
     }
 
     #[test]
+    fn a_tap_on_super_gives_the_taskbar_the_keyboard_for_its_menu() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        let mut parts = Part::connect(&session.shell_socket());
+        let edge = Spot::new(Layer::Top, (0, 30)).at(Anchor::Bottom | Anchor::Left | Anchor::Right);
+        parts.layer("taskbar", edge.with_keys(), GREEN);
+        app.until("the window has the keyboard", |app| {
+            app.saw(&Seen::KeyboardEnter("One".into()))
+        });
+        let mut desk = Desk::of(&session, "taskbar");
+        desk.watch(&[Topic::Super]);
+        session.tap(keys::SUPER);
+        desk.until("the tap arrives", |line| {
+            (*line == ToProgram::Super).then_some(())
+        });
+        parts.until("the taskbar has the keyboard", |parts| {
+            parts.saw(&Seen::KeyboardEnter("taskbar".into()))
+        });
+    }
+
+    #[test]
     fn letters_after_a_tap_on_super_wait_for_search() {
         let session = start(&["800x600"]);
         let mut app = session.app();

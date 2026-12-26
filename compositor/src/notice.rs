@@ -24,11 +24,6 @@ pub enum Notice {
     ActiveChanged(Option<WindowId>),
     /// The remembered places of windows are different. [`Wm::save_places`](crate::wm::Wm::save_places) has them all.
     PlacesChanged,
-    /// An app wants the menu of its window here, on the desktop. It drew its own title bar and got a right click on it.
-    WindowMenu {
-        window: WindowId,
-        at: (i32, i32),
-    },
     /// A display came, went or changed.
     DisplaysChanged,
     /// The session is covered from now on, or not any more.

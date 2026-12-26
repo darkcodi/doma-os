@@ -13,7 +13,7 @@ use std::{
 use doma_desktop::ProgramId;
 use doma_screens::{Code, Refusal, protocol::Node};
 
-/// A program that got no input itself may take this long to answer. After that nobody waits for it any more, so that a Deskbar
+/// A program that got no input itself may take this long to answer. After that nobody waits for it any more, so that a taskbar
 /// that hangs doesn't stop a test of Files.
 const BYSTANDER: Duration = Duration::from_secs(1);
 /// The one that did get input may take this long. A step gives up before that and says who doesn't answer. After it, the
@@ -404,7 +404,7 @@ mod tests {
     }
 
     const FILES: u32 = 10;
-    const DESKBAR: u32 = 20;
+    const TASKBAR: u32 = 20;
 
     fn homes(_: u32) -> BTreeSet<String> {
         ["~".to_owned()].into()
@@ -480,17 +480,17 @@ mod tests {
     #[test]
     fn a_program_that_hangs_holds_up_only_its_own_input() {
         let mut ids = Ids::new();
-        let (files, deskbar) = (ids.next(), ids.next());
+        let (files, taskbar) = (ids.next(), ids.next());
         let (mut apps, now) = (Apps::default(), Instant::now());
         apps.came(files, FILES, "files");
-        apps.came(deskbar, DESKBAR, "deskbar");
+        apps.came(taskbar, TASKBAR, "taskbar");
         apps.asked(files, 1, now);
-        apps.asked(deskbar, 2, now);
+        apps.asked(taskbar, 2, now);
         apps.done(files, yes(1), |_| BTreeSet::new(), never);
         let end = now + BYSTANDER;
         assert_eq!(apps.busy(Some((FILES, now)), now), Busy::Until(end));
         assert_eq!(apps.busy(Some((FILES, now)), end), Busy::No);
-        let its_own = Some((DESKBAR, now));
+        let its_own = Some((TASKBAR, now));
         let limit = now + RECIPIENT;
         assert_eq!(apps.busy(its_own, end), Busy::Until(limit));
         assert_eq!(
@@ -505,11 +505,11 @@ mod tests {
         let mut ids = Ids::new();
         let (toolkit, own) = (ids.next(), ids.next());
         let mut apps = Apps::default();
-        apps.came(own, DESKBAR, "deskbar");
-        apps.came(toolkit, DESKBAR, "deskbar");
-        assert_eq!(apps.to_ask(&[(1, DESKBAR)]).len(), 2);
-        apps.tree(toolkit, "deskbar".into(), node(""), |_| BTreeSet::new());
-        assert_eq!(apps.to_ask(&[(1, DESKBAR)]), [toolkit]);
+        apps.came(own, TASKBAR, "taskbar");
+        apps.came(toolkit, TASKBAR, "taskbar");
+        assert_eq!(apps.to_ask(&[(1, TASKBAR)]).len(), 2);
+        apps.tree(toolkit, "taskbar".into(), node(""), |_| BTreeSet::new());
+        assert_eq!(apps.to_ask(&[(1, TASKBAR)]), [toolkit]);
     }
 
     #[test]

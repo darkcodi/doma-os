@@ -1,4 +1,4 @@
-//! Doma's own parts: the Deskbar, Search, notifications, the wallpaper, the lock screen and the greeter, and handing the
+//! Doma's own parts: the taskbar, Search, notifications, the wallpaper, the lock screen and the greeter, and handing the
 //! session to the next compositor.
 //!
 //! The parts connect through the second Wayland socket, where [`clients::is_part`](crate::clients::is_part) is true, and speak
@@ -30,7 +30,7 @@ use std::path::Path;
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
-pub(crate) use layers::is_deskbar;
+pub(crate) use layers::is_taskbar;
 
 use crate::{
     notice::Notice,

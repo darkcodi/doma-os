@@ -20,7 +20,7 @@ use smithay::{
     },
 };
 
-use crate::{notice::Notice, state::State, wm::Edges};
+use crate::{state::State, wm::Edges};
 
 pub(super) fn announce(display: &DisplayHandle) -> XdgShellState {
     XdgShellState::new_with_capabilities::<State>(
@@ -118,11 +118,7 @@ impl XdgShellHandler for State {
         if let Some(window) = self.windows.of_surface(surface.wl_surface())
             && let Some(content) = self.window_content(window)
         {
-            let at = content.loc + location;
-            self.tell(Notice::WindowMenu {
-                window,
-                at: (at.x, at.y),
-            });
+            self.open_window_menu(window, (content.loc + location).to_f64());
         }
     }
 

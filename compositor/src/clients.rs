@@ -1,7 +1,7 @@
 //! The programs that are connected.
 //!
 //! There are two doors, and sandboxes make more of them for their apps. Apps come through the usual one. Doma's own parts, such
-//! as the Deskbar and the lock screen, come through another socket and see the private protocols as well. A global that is
+//! as the taskbar and the lock screen, come through another socket and see the private protocols as well. A global that is
 //! meant for them only is announced with a filter: `|client| clients::is_part(client)`.
 
 use std::{

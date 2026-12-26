@@ -90,7 +90,7 @@ impl State {
         }
         if std::mem::take(&mut self.seat.tapped) {
             self.tell(Notice::SuperTapped);
-            self.expect_search();
+            self.expect_menu();
         }
         let held = keyboard.modifier_state();
         if !pressed && !held.logo && !held.alt {
@@ -297,7 +297,7 @@ impl State {
     pub fn focus_layer(&mut self, surface: Option<WlSurface>) {
         self.focused_layer = surface.filter(IsAlive::alive);
         self.update_keyboard_focus(SERIAL_COUNTER.next_serial());
-        self.search_is_ready();
+        self.menu_is_ready();
     }
 }
 

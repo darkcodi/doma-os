@@ -3,14 +3,14 @@
 //! | Part | Layer | Keys |
 //! | --- | --- | --- |
 //! | Wallpaper and the icons on it | background | After a click |
-//! | Deskbar | top | After a click |
+//! | Taskbar | top | After a click |
 //! | Notifications | overlay | None |
 //! | Search | overlay | At once |
 //! | Greeter | overlay | All of them |
 //!
 //! A part that lies over everything and takes keys was called by the person, so it gets the keyboard as soon as it shows. One
 //! that is always there has to be clicked first. Whoever has the keyboard loses it to the next click elsewhere, and knows by
-//! that when to close. A window that opens by itself is no click: it takes the keyboard from the Deskbar, but not from Search,
+//! that when to close. A window that opens by itself is no click: it takes the keyboard from the taskbar, but not from Search,
 //! where somebody may be typing.
 
 use smithay::{
@@ -94,7 +94,7 @@ impl State {
     pub(crate) fn leave_layer_for_new_window(&mut self) {
         let layer = self.focused_layer.as_ref();
         let place = layer.and_then(|surface| self.layer_of(surface));
-        if place.is_none_or(|(_, layer)| layer.layer() != Layer::Overlay || is_deskbar(&layer)) {
+        if place.is_none_or(|(_, layer)| layer.layer() != Layer::Overlay || is_taskbar(&layer)) {
             self.focused_layer = None;
         }
     }
@@ -144,10 +144,21 @@ impl State {
     }
 }
 
-/// The Deskbar lies over everything while somebody sees a window. Unlike other parts there, it has the keyboard only for as
+/// The taskbar lies over everything while somebody sees a window. Unlike other parts there, it has the keyboard only for as
 /// long as it is used.
-pub(crate) fn is_deskbar(layer: &LayerSurface) -> bool {
+pub(crate) fn is_taskbar(layer: &LayerSurface) -> bool {
     layer.namespace() == "taskbar"
+}
+
+impl State {
+    /// The surface of the taskbar, on whatever display it is.
+    pub(super) fn taskbar(&self) -> Option<WlSurface> {
+        self.displays.outputs().find_map(|output| {
+            let map = layer_map_for_output(output);
+            let taskbar = map.layers().find(|layer| is_taskbar(layer))?;
+            Some(taskbar.wl_surface().clone())
+        })
+    }
 }
 
 impl WlrLayerShellHandler for State {

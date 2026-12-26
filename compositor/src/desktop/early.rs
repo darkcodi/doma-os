@@ -1,5 +1,5 @@
-//! Letters that are typed right after a tap on `Super`. Search opens a moment later, and until then they would go to the
-//! window that is active, which may do something else with them. So they wait for Search.
+//! Letters that are typed right after a tap on `Super`. The main menu opens a moment later and passes them on to Search. Until
+//! then they would go to the window that is active, which may do something else with them. So they wait.
 
 use std::time::Duration;
 
@@ -14,7 +14,7 @@ use smithay::{
 
 use crate::state::State;
 
-/// Longer than Search takes, and shorter than anyone waits for a letter if it doesn't come at all.
+/// Longer than the menu takes, and shorter than anyone waits for a letter if it doesn't come at all.
 const PATIENCE: Duration = Duration::from_millis(400);
 
 /// Keys in the order they were pressed and released.
@@ -27,7 +27,7 @@ pub(super) struct Early {
 
 impl State {
     /// `Super` was tapped just now, and the next key may be meant for what opens.
-    pub(crate) fn expect_search(&mut self) {
+    pub(crate) fn expect_menu(&mut self) {
         if !self.desktop.lines.is_watched(Topic::Super) || self.desktop.early.timer.is_some() {
             return;
         }
@@ -50,8 +50,8 @@ impl State {
         early.timer.is_some()
     }
 
-    /// Search has opened or closed.
-    pub(crate) fn search_is_ready(&mut self) {
+    /// The menu or Search has opened or closed.
+    pub(crate) fn menu_is_ready(&mut self) {
         if let Some(timer) = self.desktop.early.timer.take() {
             self.loop_handle.remove(timer);
             self.type_early_keys();

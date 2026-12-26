@@ -13,7 +13,7 @@ use smithay::{
 
 use smithay::wayland::shell::wlr_layer::Layer;
 
-use crate::{desktop::is_deskbar, scene::Item, state::State};
+use crate::{desktop::is_taskbar, scene::Item, state::State};
 
 impl State {
     pub(super) fn open_popup(&mut self, popup: PopupSurface) {
@@ -151,6 +151,7 @@ impl State {
         keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
         pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
         self.popup_grab = Some(grab);
+        self.menu_is_ready();
     }
 
     /// Only a program that is being used may take the keyboard and the pointer.
@@ -188,11 +189,11 @@ impl State {
         if keyboard.with_grab(|_, grab| grab.is::<PopupKeyboardGrab<State>>()) == Some(true) {
             keyboard.unset_grab(self);
         }
-        // A click on the Deskbar gave it the keyboard for its menu. The next key is for the window again.
+        // A click on the taskbar gave it the keyboard for its menu. The next key is for the window again.
         if let Some(bar) = self.focused_layer.clone()
             && self
                 .layer_of(&bar)
-                .is_some_and(|(_, bar)| bar.layer() == Layer::Top || is_deskbar(&bar))
+                .is_some_and(|(_, bar)| bar.layer() == Layer::Top || is_taskbar(&bar))
         {
             self.focused_layer = None;
         }
