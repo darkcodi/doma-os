@@ -15,7 +15,7 @@ use crate::night::{self, NightLight};
 use crate::plan::{Kind, Plan, ReadyWhen, Role, Socket};
 use crate::process::{self, Environment, Program, Started};
 use crate::saved::Saved;
-use crate::setup::{Action, Keyboard, Setup};
+use crate::setup::{self, Action, Keyboard, Setup};
 use crate::sockets::{self, DISPLAY, Sockets, Which};
 use crate::surroundings::{self, LoginNews, Logind, PATIENCE, Shared, within};
 use crate::windows;
@@ -1502,15 +1502,17 @@ impl Session {
     // ---- Apps ----
 
     fn shortcut(&mut self, id: &str) {
-        if self.machine.locked() {
-            return;
-        }
         let action = self
             .setup
             .shortcuts
             .iter()
             .find(|(keys, _)| keys == id)
             .map(|(_, action)| action.clone());
+        let harmless =
+            matches!(&action, Some(Action::Do(what)) if setup::is_for_the_computer(what));
+        if self.machine.locked() && !harmless {
+            return;
+        }
         match action {
             Some(Action::Do(what)) => self.act(&what),
             Some(Action::Run(command)) => self.run_command(&command),
@@ -1541,6 +1543,10 @@ impl Session {
     fn act(&mut self, what: &str) {
         let to_window = match what {
             "nothing" => return,
+            what if setup::is_for_the_computer(what) => {
+                self.tell_deskbar(what.to_owned());
+                return;
+            }
             "lock" => {
                 let nobody = Waiting::Nobody("The screen isn't locked".into());
                 self.ask(Request::Lock, nobody);
@@ -1587,6 +1593,32 @@ impl Session {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => tracing::warn!("the shortcut for a window did nothing: {e}"),
                 Err(_) => tracing::warn!("the compositor doesn't list its windows"),
+            }
+        });
+    }
+
+    fn tell_deskbar(&self, what: String) {
+        let Some(bus) = self.bus.clone() else {
+            return;
+        };
+        tokio::spawn(async move {
+            let (values, about) = (Vec::new(), HashMap::new());
+            let words: (
+                &str,
+                Vec<zbus::Variant<'_>>,
+                HashMap<&str, zbus::Variant<'_>>,
+            ) = (what.as_str(), values, about);
+            let told = bus.call_method(
+                Some("os.doma.App.deskbar"),
+                "/os/doma/App/deskbar",
+                Some("org.freedesktop.Application"),
+                "ActivateAction",
+                &words,
+            );
+            match tokio::time::timeout(PATIENCE, told).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::warn!("the key for {what} did nothing: {e}"),
+                Err(_) => tracing::warn!("the key for {what} did nothing: the Deskbar is silent"),
             }
         });
     }

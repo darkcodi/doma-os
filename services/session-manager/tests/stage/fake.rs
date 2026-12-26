@@ -197,7 +197,7 @@ async fn play(open: Vec<RawFd>) -> i32 {
             Err(_) => return 1,
         }
     }
-    if ["files", "search"].contains(&&*name) && does != "deaf" {
+    if ["files", "search", "deskbar"].contains(&&*name) && does != "deaf" {
         let app = Application {
             report: report.clone(),
         };
@@ -315,6 +315,15 @@ struct Application {
 impl Application {
     fn activate(&self, _about: HashMap<String, zbus::OwnedVariant>) {
         let _ = self.report.send(json!({"what": "activate"}));
+    }
+
+    fn activate_action(
+        &self,
+        name: String,
+        _values: Vec<zbus::OwnedVariant>,
+        _about: HashMap<String, zbus::OwnedVariant>,
+    ) {
+        let _ = self.report.send(json!({"what": "action", "name": name}));
     }
 
     fn open(&self, files: Vec<String>, about: HashMap<String, zbus::OwnedVariant>) {

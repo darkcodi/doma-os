@@ -775,7 +775,10 @@ async fn startup_entries_and_shortcuts_come_from_the_profile() {
     assert_eq!(list[1], json!({"id": "Super+T", "keys": "Super+T"}));
     // Below them the ones that Doma has from the start.
     assert_eq!(list[2]["keys"], "Super+Q");
-    assert_eq!(list.len(), 7);
+    let on_the_keyboard = list
+        .iter()
+        .filter(|line| line["keys"].as_str().unwrap().starts_with("XF86"));
+    assert_eq!((list.len(), on_the_keyboard.count()), (13, 6));
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+B"}));
     let blender = stage.started("blender").await;
     assert_eq!(blender.env("XDG_ACTIVATION_TOKEN"), "token-from-compositor");
@@ -841,9 +844,24 @@ async fn what_doma_does_itself_is_a_shortcut_away() {
     stage.say(&compositor, json!({"type": "shortcut", "id": "Print"}));
     let portal = stage.started("portal").await;
     assert_eq!(portal.data["args"], json!(["picture"]));
+    let louder = json!({"type": "shortcut", "id": "XF86AudioRaiseVolume"});
+    stage.say(&compositor, louder);
+    assert_eq!(
+        stage.wait("deskbar", "action").await.data["name"],
+        "volume-up"
+    );
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+L"}));
     stage.started("lock").await;
     assert!(stage.session().await.locked().await.unwrap());
+    // Behind the lock screen, only the keys for the computer itself do something.
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+2"}));
+    let brighter = json!({"type": "shortcut", "id": "XF86MonBrightnessUp"});
+    stage.say(&compositor, brighter);
+    assert_eq!(
+        stage.wait("deskbar", "action").await.data["name"],
+        "brightness-up"
+    );
+    assert!(!stage.has_heard(|h| h.what == "show-workspace"));
 }
 
 #[tokio::test]

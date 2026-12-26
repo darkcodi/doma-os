@@ -387,6 +387,8 @@ pub mod keys {
     pub const B: u32 = 48;
     pub const ALT: u32 = 56;
     pub const F2: u32 = 60;
+    pub const VOLUME_UP: u32 = 115;
+    pub const MUTE: u32 = 113;
     pub const RIGHT_ARROW: u32 = 106;
     pub const LEFT_ARROW: u32 = 105;
     pub const SUPER: u32 = 125;

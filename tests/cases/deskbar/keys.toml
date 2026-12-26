@@ -1,0 +1,30 @@
+# From the key on the keyboard, over the compositor and the session manager, to the sound. No window has to be in front.
+schema = 1
+title = "The keys for the volume change it"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "tray.volume" }
+until = { value = "62%" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "XF86AudioRaiseVolume"
+
+[[step]]
+do = "wait"
+target = { window = "deskbar", id = "tray.volume" }
+until = { value = "67%" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "XF86AudioMute"
+
+[[expect]]
+do = "wait"
+target = { window = "deskbar", id = "tray.volume" }
+until = { value = "Off" }
+timeout-ms = 10000

@@ -1,7 +1,7 @@
 //! Doma's own services on the session bus: the profile service, the session manager and the notifications.
 
 use super::{Tell, refusal};
-use crate::model::tray::Night;
+use crate::model::tray::{Key, Night};
 use crate::model::{News, Refusal};
 use doma_bus::types::{Job, Missed, Shared, Status};
 use doma_bus::{NotificationsProxy, ProfileProxy, SessionProxy, SharingProxy};
@@ -207,7 +207,12 @@ impl Application {
         (self.0)(News::Called);
     }
 
-    fn activate_action(&self, _name: String, _values: Vec<zbus::OwnedVariant>, _about: About) {}
+    /// The session manager passes on the keys for the volume and the brightness.
+    fn activate_action(&self, name: String, _values: Vec<zbus::OwnedVariant>, _about: About) {
+        if let Some(key) = Key::named(&name) {
+            (self.0)(News::Key(key));
+        }
+    }
 }
 
 /// Lets a shortcut lead to the Deskbar, for those who have no pointer at hand.

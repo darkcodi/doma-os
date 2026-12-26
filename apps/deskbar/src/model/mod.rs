@@ -23,7 +23,7 @@ use jiff::ZonedDateTime;
 use menu::{Entry, Menu};
 use serde_json::json;
 use std::collections::BTreeMap;
-use tray::{Battery, Bluetooth, Item, ItemStatus, Network, Night, Sign, Sound, System, Wish};
+use tray::{Battery, Bluetooth, Item, ItemStatus, Key, Network, Night, Sign, Sound, System, Wish};
 use windows::{Area, Page, Row, Window, Windows};
 
 /// Joins an order and its answer.
@@ -41,6 +41,8 @@ pub enum News {
     WindowClosed(u64),
     /// Somebody asked for the Deskbar itself, with a shortcut. It takes the keyboard, or gives it back.
     Called,
+    /// A key for the volume or the brightness was pressed.
+    Key(Key),
     /// `current` counts from 1.
     Workspaces {
         current: u32,
@@ -424,6 +426,7 @@ impl Deskbar {
             News::Windows(windows) => self.windows.set(windows),
             News::Window(window) => self.windows.change(window),
             News::WindowClosed(id) => self.windows.close(id),
+            News::Key(key) => return self.key(key),
             News::Called => {
                 self.by_key = !self.by_key;
                 self.front_before = self.windows.front();
@@ -590,6 +593,10 @@ impl Deskbar {
             }
             Order::System(Wish::Volume(_)) => "The volume didn't change".into(),
             Order::System(Wish::Output(_)) => "The sound still comes from the same place".into(),
+            Order::System(Wish::Mute(_)) => "The sound didn't change".into(),
+            Order::System(Wish::Microphone) => "The microphone didn't change".into(),
+            // A key that is held would say it ten times a second. The log has the reason.
+            Order::System(Wish::Light(_)) => return None,
             Order::AnswerMissed(..) => "The notification couldn't be opened".into(),
             Order::StopSharing(_) => "The app may still see your screen".into(),
             Order::Window(..)
@@ -682,6 +689,30 @@ impl Deskbar {
                 self.one(Order::ForgetMissed(ids))
             }
         }
+    }
+
+    /// Does what is on the key.
+    fn key(&mut self, key: Key) -> Vec<Sent> {
+        let sound = self.system().sound;
+        let wish = match (key, sound) {
+            (Key::Louder | Key::Quieter, Some(sound)) => {
+                Wish::Volume(sound.beside(key == Key::Louder))
+            }
+            (Key::Mute, Some(sound)) => Wish::Mute(!sound.muted),
+            // There is nothing that makes a sound.
+            (Key::Louder | Key::Quieter | Key::Mute, None) => return Vec::new(),
+            (Key::Microphone, _) => Wish::Microphone,
+            (Key::Brighter | Key::Darker, _) => Wish::Light(key == Key::Brighter),
+        };
+        if let Wish::Light(_) = wish {
+            // One step after the other. A key that is held brings the next one soon.
+            let is_light = |order: &Order| matches!(order, Order::System(Wish::Light(_)));
+            return match self.waiting.values().any(is_light) {
+                true => Vec::new(),
+                false => self.one(Order::System(wish)),
+            };
+        }
+        self.wish(wish)
     }
 
     fn wish(&mut self, wish: Wish) -> Vec<Sent> {

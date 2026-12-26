@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::sync::mpsc::Receiver;
+use std::{sync::mpsc::Receiver, time::Duration};
 
 use common::{
     app::{App, Seen},
@@ -269,6 +269,32 @@ fn shortcuts_from_outside_are_taken_and_the_app_sees_nothing_of_them() {
         ],
         "neither half of a shortcut"
     );
+}
+
+#[test]
+fn a_key_for_the_volume_goes_on_while_it_is_held_and_behind_the_lock_screen() {
+    let session = Session::start("800x600");
+    session.call(|state| {
+        let list = [("louder", "XF86AudioRaiseVolume"), ("off", "XF86AudioMute")];
+        let list = list.map(|(id, keys)| (id.to_owned(), keys.to_owned()));
+        assert!(state.seat.shortcuts.set(list).is_empty());
+        state.cover();
+    });
+    let is = |notice: &Notice, id: &str| *notice == Notice::Shortcut(id.into());
+    session.inputs([key_down(keys::MUTE), key_down(keys::VOLUME_UP)]);
+    let mut off = 0;
+    for _ in 0..4 {
+        session.until("it is louder once more", |notice| {
+            off += usize::from(is(notice, "off"));
+            is(notice, "louder")
+        });
+    }
+    assert_eq!(off, 1, "that would go back and forth");
+    session.inputs([key_up(keys::VOLUME_UP), key_up(keys::MUTE)]);
+    commands(&session.notices);
+    // Three times as long as it takes between two of them.
+    let later = session.notices.recv_timeout(Duration::from_millis(300));
+    assert!(!later.is_ok_and(|notice| is(&notice, "louder")));
 }
 
 #[test]

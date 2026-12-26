@@ -3,6 +3,7 @@
 use super::{Tell, refusal};
 use crate::model::tray::{self, Use, Wish};
 use crate::model::{News, Refusal};
+use doma_platform::backlight::{Backlight, FakeBacklight, SystemBacklight};
 use doma_platform::bluetooth::{
     BlueZ, Bluetooth, BluetoothState, FakeBluetooth, FakeDevice, Radio, Sort,
 };
@@ -22,6 +23,18 @@ pub struct System {
     pub sound: Arc<dyn Sound>,
     pub power: Arc<dyn Power>,
     pub region: Arc<dyn Region>,
+    pub light: Arc<dyn Backlight>,
+}
+
+/// Where the keys for the brightness stop, in percent. The eye sees the first steps better than the last ones, and below
+/// 5% some screens can't be read any more.
+const LIGHT: [u8; 11] = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+
+fn next_light(now: u8, up: bool) -> Option<u8> {
+    match up {
+        true => LIGHT.into_iter().find(|step| *step > now),
+        false => LIGHT.into_iter().rev().find(|step| *step < now),
+    }
 }
 
 impl System {
@@ -30,11 +43,13 @@ impl System {
         let bus = zbus::Connection::system().await?;
         // One that is slow doesn't make the others wait.
         let region = SystemRegion::start(&bus);
-        let (network, bluetooth, sound, power) = tokio::join!(
+        let session = std::env::var("XDG_SESSION_ID").ok();
+        let (network, bluetooth, sound, power, light) = tokio::join!(
             NetworkManager::start(&bus),
             BlueZ::start(&bus),
             PipeWire::start(),
             UPower::start(&bus),
+            SystemBacklight::start(&bus, session.as_deref()),
         );
         Ok(System {
             network: Arc::new(network),
@@ -42,6 +57,7 @@ impl System {
             sound: Arc::new(sound),
             power: Arc::new(power),
             region: Arc::new(region),
+            light: Arc::new(light),
         })
     }
 
@@ -105,6 +121,7 @@ impl System {
             sound: Arc::new(speakers),
             power: Arc::new(FakePower::new()),
             region: Arc::new(FakeRegion::new()),
+            light: Arc::new(FakeBacklight::new()),
         }
     }
 
@@ -141,6 +158,31 @@ impl System {
                     (Ok(()), true) => self.sound.set_muted(&output.id, false).await,
                     (volume, _) => volume,
                 }
+            }
+            Wish::Mute(muted) => {
+                let output = self.sound.state().borrow().output().cloned();
+                match output {
+                    Some(output) => self.sound.set_muted(&output.id, muted).await,
+                    None => return Err(refusal("There is nothing that makes a sound.")),
+                }
+            }
+            Wish::Microphone => {
+                let input = self.sound.state().borrow().input().cloned();
+                match input {
+                    Some(input) => self.sound.set_muted(&input.id, !input.muted).await,
+                    // A key for nothing.
+                    None => Ok(()),
+                }
+            }
+            Wish::Light(up) => {
+                let screens = self.light.state().borrow().screens.clone();
+                let mut result = Ok(());
+                for screen in screens {
+                    if let Some(percent) = next_light(screen.percent, up) {
+                        result = result.and(self.light.set(&screen.id, percent).await);
+                    }
+                }
+                result
             }
             Wish::Output(id) => self.sound.choose(&id).await,
             // The profile service does this one.
@@ -311,8 +353,35 @@ mod tests {
 
         system.make(Wish::Volume(20)).await.unwrap();
         assert_eq!(speakers(&system.sound.state().borrow()).unwrap().volume, 20);
+        system.make(Wish::Mute(true)).await.unwrap();
+        assert!(speakers(&system.sound.state().borrow()).unwrap().muted);
         system.make(Wish::Output("built-in".into())).await.unwrap();
         assert_eq!(speakers(&system.sound.state().borrow()).unwrap().volume, 40);
+    }
+
+    #[tokio::test]
+    async fn the_keys_for_the_brightness_go_all_the_way_in_steps() {
+        let system = System::pretend().await;
+        let mut light = system.light.state();
+        let mut now = || light.borrow_and_update().screens[0].percent;
+        assert_eq!(now(), 60);
+        let mut seen = Vec::new();
+        for up in [false, true] {
+            for _ in 0..12 {
+                system.make(Wish::Light(up)).await.unwrap();
+                seen.push(now());
+            }
+        }
+        seen.dedup();
+        assert_eq!(
+            seen,
+            [
+                50, 40, 30, 20, 10, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100
+            ]
+        );
+        // Where the kernel left it, in between and too dark.
+        assert_eq!((next_light(1, true), next_light(1, false)), (Some(5), None));
+        assert_eq!(next_light(62, false), Some(60));
     }
 
     #[test]

@@ -19,14 +19,34 @@ pub enum Action {
 }
 
 /// Shortcuts that Doma has from the start. One of the owner's on the same keys comes first, and `nothing` turns one off.
-/// Settings lists the same ones.
+/// Settings lists the same ones, except for the keys that have a picture on them of what they do.
 const BUILT_IN: &[(&str, &str)] = &[
     ("Super+Q", "close-window"),
     ("Super+1", "workspace-1"),
     ("Super+2", "workspace-2"),
     ("Super+3", "workspace-3"),
     ("Super+4", "workspace-4"),
+    ("XF86AudioRaiseVolume", "volume-up"),
+    ("XF86AudioLowerVolume", "volume-down"),
+    ("XF86AudioMute", "mute"),
+    ("XF86AudioMicMute", "mute-microphone"),
+    ("XF86MonBrightnessUp", "brightness-up"),
+    ("XF86MonBrightnessDown", "brightness-down"),
 ];
+
+/// Whether this is about the computer itself. The Deskbar does it, because it knows the sound and the screen. A lock screen
+/// doesn't stand in the way: nobody types a password on a screen that is too dark to see.
+pub fn is_for_the_computer(action: &str) -> bool {
+    matches!(
+        action,
+        "volume-up"
+            | "volume-down"
+            | "mute"
+            | "mute-microphone"
+            | "brightness-up"
+            | "brightness-down"
+    )
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Setup {

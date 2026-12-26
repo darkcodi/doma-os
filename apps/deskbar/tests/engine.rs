@@ -11,6 +11,7 @@ use doma_deskbar::model::menu::Menu;
 use doma_deskbar::model::tray::{Night, Wish};
 use doma_deskbar::model::{Act, Deskbar, How, News, Order, Sent};
 use doma_platform::Error;
+use doma_platform::backlight::FakeBacklight;
 use doma_platform::bluetooth::FakeBluetooth;
 use doma_platform::network::{FakeNetwork, Security};
 use doma_platform::power::FakePower;
@@ -52,6 +53,7 @@ impl Running {
                 sound: Arc::new(FakeSound::new()),
                 power: Arc::new(FakePower::new()),
                 region: Arc::new(FakeRegion::new()),
+                light: Arc::new(FakeBacklight::new()),
             }))),
             places: Places::from_environment(|_| None),
             items: vec![],

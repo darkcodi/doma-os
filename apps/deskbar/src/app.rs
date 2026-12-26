@@ -408,12 +408,7 @@ impl Bar {
                 let up = dy < 0.0;
                 if id == "tray.volume" {
                     if let Some(sound) = self.model.system().sound {
-                        let volume = if up {
-                            sound.volume.saturating_add(5).min(100.max(sound.volume))
-                        } else {
-                            sound.volume.saturating_sub(5)
-                        };
-                        self.act(Act::Wish(Wish::Volume(volume)), cx);
+                        self.act(Act::Wish(Wish::Volume(sound.beside(up))), cx);
                     }
                 } else if let Some(Which::Item(key)) = self.model.menu_of(id) {
                     let by = dy.round().clamp(-1000.0, 1000.0) as i32;

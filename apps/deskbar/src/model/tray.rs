@@ -210,14 +210,58 @@ pub struct ItemEntry {
     pub children: Vec<ItemEntry>,
 }
 
+impl Sound {
+    /// The volume one step up or down.
+    pub fn beside(&self, up: bool) -> u8 {
+        match up {
+            true => self.volume.saturating_add(5).min(100.max(self.volume)),
+            false => self.volume.saturating_sub(5),
+        }
+    }
+}
+
+/// What is on some keys of a keyboard, wherever the keyboard goes at the moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    Louder,
+    Quieter,
+    Mute,
+    Microphone,
+    Brighter,
+    Darker,
+}
+
+impl Key {
+    /// By the name that the session manager has for it (`services/session-manager/src/setup.rs`).
+    pub fn named(name: &str) -> Option<Key> {
+        Some(match name {
+            "volume-up" => Key::Louder,
+            "volume-down" => Key::Quieter,
+            "mute" => Key::Mute,
+            "mute-microphone" => Key::Microphone,
+            "brightness-up" => Key::Brighter,
+            "brightness-down" => Key::Darker,
+            _ => return None,
+        })
+    }
+}
+
 /// Something the owner chose, shown at once and until the computer has answered.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Wish {
     Wifi(bool),
     Join(String),
     Bluetooth(bool),
-    Device { id: String, connect: bool },
+    Device {
+        id: String,
+        connect: bool,
+    },
     Volume(u8),
+    Mute(bool),
+    /// Mutes the microphone, or lets it hear again.
+    Microphone,
+    /// Makes the screen of a laptop a step brighter, or darker.
+    Light(bool),
     Output(String),
     Night(Night),
 }
@@ -271,6 +315,13 @@ impl Wish {
                     sound.muted = false;
                 }
             }
+            Wish::Mute(muted) => {
+                if let Some(sound) = &mut system.sound {
+                    sound.muted = *muted;
+                }
+            }
+            // The tray doesn't show them.
+            Wish::Microphone | Wish::Light(_) => {}
             Wish::Output(id) => {
                 for output in system.sound.iter_mut().flat_map(|s| &mut s.outputs) {
                     output.chosen = output.id == *id;

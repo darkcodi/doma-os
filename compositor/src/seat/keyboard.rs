@@ -1,9 +1,14 @@
 //! Keys: shortcuts, the tap on `Super`, layouts, and which surface they go to.
 
+use std::time::Duration;
+
 use smithay::{
     backend::input::{InputTime, KeyState, Keycode},
-    input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState},
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms},
+    reexports::{
+        calloop::timer::{TimeoutAction, Timer},
+        wayland_server::protocol::wl_surface::WlSurface,
+    },
     utils::{IsAlive, SERIAL_COUNTER, Serial},
 };
 
@@ -15,6 +20,32 @@ use crate::{notice::Notice, options::Keyboard, scene::Item, state::State};
 
 /// The kernel counts keys from 0, X11 and Wayland from 8.
 const OFFSET: u32 = 8;
+
+/// How long a key for the volume or the brightness is held until it goes on by itself, and how fast it does then.
+const HELD: Duration = Duration::from_millis(500);
+const AGAIN: Duration = Duration::from_millis(100);
+
+/// Keys that are about the computer and not about an app. They also work while the screen is locked.
+fn is_for_the_computer(key: Keysym) -> bool {
+    matches!(
+        key.raw(),
+        keysyms::KEY_XF86AudioRaiseVolume
+            | keysyms::KEY_XF86AudioLowerVolume
+            | keysyms::KEY_XF86AudioMute
+            | keysyms::KEY_XF86AudioMicMute
+            | keysyms::KEY_XF86MonBrightnessUp
+            | keysyms::KEY_XF86MonBrightnessDown
+    )
+}
+
+/// Those that go on while they are held.
+fn goes_on(key: Keysym) -> bool {
+    is_for_the_computer(key)
+        && !matches!(
+            key.raw(),
+            keysyms::KEY_XF86AudioMute | keysyms::KEY_XF86AudioMicMute
+        )
+}
 
 impl State {
     pub(crate) fn key(&mut self, key: u32, pressed: bool, time: InputTime) {
@@ -38,7 +69,10 @@ impl State {
         let found = keyboard.input(self, code, state, serial, time, |state, modifiers, key| {
             state.understand(code, pressed, alone, ours, modifiers, key)
         });
-        if let Some(Some(found)) = found {
+        if let Some(Some((found, goes_on))) = found {
+            if let (Match::Set(id), true) = (&found, goes_on) {
+                self.go_on(code, id.clone());
+            }
             self.run_shortcut(found);
         }
         if std::mem::take(&mut self.seat.tapped) {
@@ -50,7 +84,8 @@ impl State {
         }
     }
 
-    /// Decides about a key while Smithay holds the keyboard. `Intercept` keeps it from the app, with the shortcut it belongs to.
+    /// Decides about a key while Smithay holds the keyboard. `Intercept` keeps it from the app, with the shortcut it belongs to
+    /// and whether that goes on while the key is held.
     fn understand(
         &mut self,
         code: Keycode,
@@ -59,7 +94,7 @@ impl State {
         ours: bool,
         modifiers: &ModifiersState,
         key: KeysymHandle<'_>,
-    ) -> FilterResult<Option<Match>> {
+    ) -> FilterResult<Option<(Match, bool)>> {
         let symbol = key.modified_sym();
         if !pressed {
             // The app saw Super go down, so it also sees it come up.
@@ -76,14 +111,30 @@ impl State {
         if self.seat.drag.is_some() && symbol == Keysym::Escape {
             found = Some(Match::BuiltIn(BuiltIn::PutBack));
         }
-        if found.is_none() && ours {
+        let locked = self.is_covered() && !self.greeter;
+        if found.is_none() && (ours || locked && is_for_the_computer(symbol)) {
             found = self.seat.shortcuts.find(&readings(modifiers, &key));
         }
         if found.is_none() {
             return FilterResult::Forward;
         }
         self.seat.swallowed.insert(code);
-        FilterResult::Intercept(found)
+        FilterResult::Intercept(found.map(|found| (found, goes_on(symbol))))
+    }
+
+    /// Repeats a shortcut until its key is let go.
+    fn go_on(&mut self, code: Keycode, id: String) {
+        let timer = Timer::from_duration(HELD);
+        let held = self.loop_handle.insert_source(timer, move |_, _, state| {
+            if !state.seat.keyboard.pressed_keys().contains(&code) {
+                return TimeoutAction::Drop;
+            }
+            state.tell(Notice::Shortcut(id.clone()));
+            TimeoutAction::ToDuration(AGAIN)
+        });
+        if let Err(error) = held {
+            tracing::warn!("a key that is held does nothing more: {error}");
+        }
     }
 
     fn run_shortcut(&mut self, found: Match) {
