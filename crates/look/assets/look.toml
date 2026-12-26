@@ -773,6 +773,7 @@ app-padding = 6
 app-gap = 6
 window = 19               # one of several windows of an app
 window-left = 28
+level = [260, 32]         # the slider of a key: its width, and how far above the bottom of the display
 
 [size.search]
 width = 520

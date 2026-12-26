@@ -127,7 +127,7 @@ sizes! {
     }
     /// The Deskbar.
     DeskbarSize {
-        width: f32, bottom: f32, left: f32, menu: f32, menu_left: f32, menu_right: f32, menu_gap: f32, tray: f32,
+        level: [f32; 2], width: f32, bottom: f32, left: f32, menu: f32, menu_left: f32, menu_right: f32, menu_gap: f32, tray: f32,
         tray_left: f32, tray_right: f32, tray_glyph: f32, tray_gap: f32, side_left: f32, side_right: f32,
         above_part: f32, changes: f32, changes_padding: [f32; 2], changes_gap: f32, badge: [f32; 2],
         badge_padding: f32, progress_above: f32, progress_below: f32, workspaces: f32, workspaces_gap: f32,

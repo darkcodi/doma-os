@@ -8,7 +8,7 @@ use crate::model::tray::{DARKEST, Picture as ItemPicture, Wish};
 use crate::model::windows::Row;
 use crate::model::{Act, Deskbar, ItemUse, News, Reply, Sent};
 use crate::pictures::{self, Pictures};
-use crate::view::{BELOW_TRAY, Shown, place_of};
+use crate::view::{Shown, place_of};
 use doma_desktop::ToProgram;
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
@@ -534,15 +534,13 @@ impl App for Bar {
             windows.push(WindowSpec::popup(popup.key(), BAR, anchor, Extent::Fit));
         }
         if self.level.is_some() {
-            let sizes = &look.size.deskbar;
-            // Beside the signs. A menu may cover the Deskbar, but this one comes without a click.
-            let (top, right) = (sizes.menu + sizes.above_part, sizes.width + BELOW_TRAY);
             let bar = doma_toolkit::Bar {
                 name: LEVEL.into(),
                 // A film that fills the display is where the keys are used most.
                 layer: Layer::Overlay,
-                sides: [true, true, false, false],
-                margins: [top.into(), right.into(), 0.0.into(), 0.0.into()],
+                // In the middle, where it covers nothing of the Deskbar.
+                sides: [false, false, true, false],
+                margins: [0.0, 0.0, look.size.deskbar.level[1], 0.0].map(Into::into),
                 ..doma_toolkit::Bar::default()
             };
             windows.push(WindowSpec::bar(LEVEL, bar, Extent::Fit));
@@ -567,8 +565,7 @@ impl App for Bar {
             (QUESTION, _, Some(question)) => shown.question(&question, cx),
             (LEVEL, ..) => {
                 let entries = self.level.iter().flat_map(|menu| self.model.menu(menu));
-                let slider = entries.filter(|entry| matches!(entry.kind, Sort::Slider(..)));
-                shown.popup(&slider.collect::<Vec<_>>(), cx)
+                shown.level(entries, cx)
             }
             (_, Some(popup), _) => shown.popup(&self.model.menu(&popup.menu), cx),
             _ => View::new(),

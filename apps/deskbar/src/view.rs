@@ -13,7 +13,7 @@ use doma_toolkit::*;
 use std::sync::Arc;
 
 /// From a sign in the tray to its menu.
-pub const BELOW_TRAY: f32 = 4.0;
+const BELOW_TRAY: f32 = 4.0;
 /// The month below the clock ends where the clock does. This wide it is on most days.
 const MONTH_WIDTH: f32 = 207.0;
 /// So many lines of a missed notification show at once. Longer ones scroll.
@@ -473,6 +473,21 @@ impl Shown<'_> {
             .padding(sizes.padding)
     }
 
+    /// The slider alone, while a key moves it.
+    pub fn level(&self, entries: impl Iterator<Item = Entry>, cx: &ViewCx) -> View {
+        let size = &cx.look().size;
+        let sliders = entries.filter_map(|entry| match entry.kind {
+            Sort::Slider(value, silent) => {
+                Some(level(&entry, value, silent, size.deskbar.level[0], cx))
+            }
+            _ => None,
+        });
+        column(sliders)
+            .role(Kit::Menu)
+            .surface(Part::Menu)
+            .padding(size.menu.padding)
+    }
+
     fn line(&self, entry: &Entry, cx: &ViewCx) -> View {
         let look = cx.look();
         let sizes = &look.size.menu;
@@ -526,7 +541,7 @@ impl Shown<'_> {
                 Kit::MenuItemRadio,
             ),
             Sort::Command => usable(marked(false, vec![words]).height(sizes.item), Kit::MenuItem),
-            Sort::Slider(value, silent) => level(entry, *value, *silent, cx),
+            Sort::Slider(value, silent) => level(entry, *value, *silent, 196.0, cx),
             Sort::Month(month) => calendar(month),
             Sort::Message {
                 text,
@@ -684,7 +699,7 @@ fn count(number: usize, what: &str) -> String {
     }
 }
 
-fn level(entry: &Entry, value: u8, silent: bool, cx: &ViewCx) -> View {
+fn level(entry: &Entry, value: u8, silent: bool, width: f32, cx: &ViewCx) -> View {
     let says = if silent {
         "Silent".to_owned()
     } else {
@@ -705,7 +720,7 @@ fn level(entry: &Entry, value: u8, silent: bool, cx: &ViewCx) -> View {
         .margins(5.0, 0.0, 0.0, 0.0),
     ])
     .paddings(6.0, 10.0, 8.0, 10.0)
-    .width(196.0)
+    .width(width)
     .min_width(cx.look().size.menu.min_width)
 }
 
