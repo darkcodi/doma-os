@@ -32,7 +32,6 @@ doma-snapshot.workspace = true
 doma-updates.workspace = true
 futures-util = { version = "0.3", default-features = false }
 hex.workspace = true
-image.workspace = true
 jiff.workspace = true
 rustix.workspace = true
 serde.workspace = true

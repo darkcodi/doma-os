@@ -38,7 +38,7 @@ in
       group = "greeter";
       mode = "0755";
     };
-    # What it shows: a copy of the owner's wallpaper and name, which the profile service puts here.
+    # What it shows: the owner's name, which the profile service puts here.
     "/persistent/doma/greeter".d = {
       user = config.doma.owner;
       group = "users";

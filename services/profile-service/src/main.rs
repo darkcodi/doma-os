@@ -18,22 +18,12 @@ const LAST_ANSWERS: Duration = Duration::from_secs(5);
 #[derive(Parser)]
 #[command(version)]
 struct Line {
-    #[command(subcommand)]
-    work: Option<Work>,
     /// The system that is running. /run/current-system, unless named, and the made-up one on a virtual screen.
     #[arg(long)]
     system: Option<PathBuf>,
     /// The file that says who owns this computer.
     #[arg(long, default_value = "/etc/doma/system.json")]
     about: PathBuf,
-}
-
-/// What the service has other processes of its own for.
-#[derive(clap::Subcommand)]
-enum Work {
-    /// Writes a picture as PNG, no larger than a display.
-    #[command(hide = true)]
-    ShrinkPicture { from: PathBuf, to: PathBuf },
 }
 
 fn main() -> ExitCode {
@@ -48,11 +38,7 @@ fn main() -> ExitCode {
         // If the log can't be written, on a full disk for example, the service goes on without it.
         .log_internal_errors(false)
         .init();
-    let done = match &line.work {
-        Some(Work::ShrinkPicture { from, to }) => upkeep::shrink(from, to),
-        None => serve(line),
-    };
-    match done {
+    match serve(line) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             eprintln!("{failure}");

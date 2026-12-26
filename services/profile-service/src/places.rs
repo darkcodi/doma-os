@@ -17,7 +17,7 @@ pub struct Places {
     pub system: PathBuf,
     /// Says who owns this computer and which Doma build it runs. Written by Doma's NixOS modules.
     pub about: PathBuf,
-    /// Where the greeter finds the wallpaper. Not there on a virtual screen.
+    /// Where the greeter finds out who signs in here. Not there on a virtual screen.
     pub greeter: PathBuf,
     /// The programs of this Doma build, next to this one.
     pub programs: PathBuf,

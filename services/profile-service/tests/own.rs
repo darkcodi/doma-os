@@ -641,26 +641,14 @@ async fn folders_at_risk_have_files_that_would_be_gone() {
 }
 
 #[tokio::test]
-async fn the_greeter_gets_a_copy_of_the_wallpaper() {
+async fn the_greeter_hears_who_signs_in() {
     let text = format!("{PROFILE}\n[account]\nname = \"amber\"\nfull-name = \"Amber\"\n");
     let computer = Computer::with(&text).await;
-    let mut picture = std::io::Cursor::new(Vec::new());
-    let pixels = image::RgbImage::from_pixel(8, 4, image::Rgb([1, 2, 3]));
-    pixels
-        .write_to(&mut picture, image::ImageFormat::Jpeg)
-        .unwrap();
-    computer.write("harbor.jpg", picture.into_inner());
-    let value = json!({"file": "~/harbor.jpg", "fit": "center"});
-    computer
-        .apply(&[set("appearance.wallpaper", value)])
-        .await
-        .unwrap();
-    let folder = computer.outside("persistent/doma/greeter");
+    let file = computer.outside("persistent/doma/greeter/greeter.json");
     let known = in_time(async {
         loop {
-            let text = std::fs::read(folder.join("greeter.json")).unwrap_or_default();
-            let known: serde_json::Value = serde_json::from_slice(&text).unwrap_or_default();
-            if known["wallpaper"].is_string() {
+            let text = std::fs::read(&file).unwrap_or_default();
+            if let Ok(known) = serde_json::from_slice::<serde_json::Value>(&text) {
                 return known;
             }
             tokio::task::yield_now().await;
@@ -671,12 +659,7 @@ async fn the_greeter_gets_a_copy_of_the_wallpaper() {
         known["users"],
         json!([{"name": "amber", "full-name": "Amber"}])
     );
-    assert_eq!(
-        (&known["fit"], &known["keyboard"]),
-        (&json!("center"), &json!("us"))
-    );
-    let copy = image::open(folder.join(known["wallpaper"].as_str().unwrap())).unwrap();
-    assert_eq!((copy.width(), copy.height()), (8, 4));
+    assert_eq!(known["keyboard"], json!("us"));
 }
 
 #[tokio::test]
