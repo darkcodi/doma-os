@@ -42,8 +42,16 @@ fn windows() -> ToProgram {
 
 fn open() -> (Window, FakeAround) {
     let (mut app, around) = closed();
-    app.from_desktop(&ToProgram::Super);
+    around.ask(&mut app, Input::Toggle);
     (app, around)
+}
+
+#[test]
+fn it_goes_on_with_what_was_typed_in_the_main_menu() {
+    let (mut app, around) = closed();
+    around.ask(&mut app, Input::Begin("b".into()));
+    app.type_text("le");
+    assert_eq!(app.node(ids::INPUT).value.as_deref(), Some("ble"));
 }
 
 fn told(app: &mut Window) -> Vec<ToCompositor> {
@@ -79,7 +87,7 @@ fn chosen(app: &Window) -> usize {
 
 #[test]
 fn a_tap_opens_it_and_one_can_type_at_once() {
-    let (mut app, _) = open();
+    let (mut app, around) = open();
     assert!(app.node(ids::INPUT).focused);
     look(&mut app, "empty");
     app.type_text("bl");
@@ -101,7 +109,7 @@ fn a_tap_opens_it_and_one_can_type_at_once() {
     app.set_scale(1.0);
     assert!(app.repaint(ids::SEARCH).1 <= 2);
 
-    app.from_desktop(&ToProgram::Super);
+    around.ask(&mut app, Input::Toggle);
     assert!(app.windows().is_empty());
     assert!(!app.has_quit());
 }
@@ -124,7 +132,7 @@ fn the_keyboard_does_everything() {
     let robot = "~/Projects/film/robot.blend";
     assert_eq!(around.opened(), opened("explorer", &[robot]));
 
-    app.from_desktop(&ToProgram::Super);
+    around.ask(&mut app, Input::Toggle);
     app.press("Escape");
     assert!(app.windows().is_empty());
 }
@@ -190,7 +198,7 @@ fn a_sum_goes_to_the_clipboard() {
 
 #[test]
 fn windows_and_commands_go_through_the_compositor() {
-    let (mut app, _) = open();
+    let (mut app, around) = open();
     app.type_text("harbor mus");
     told(&mut app);
     app.press("Return");
@@ -206,7 +214,7 @@ fn windows_and_commands_go_through_the_compositor() {
     }
     app.from_desktop(&home);
     told(&mut app);
-    app.from_desktop(&ToProgram::Super);
+    around.ask(&mut app, Input::Toggle);
     let asked = told(&mut app).into_iter().find_map(|line| match line {
         ToCompositor::Commands { request, id: 2 } => Some(request),
         _ => None,
@@ -306,12 +314,12 @@ fn it_goes_on_after_a_restart() {
 
 #[test]
 fn a_locked_session_shows_nothing() {
-    let (mut app, _) = open();
+    let (mut app, around) = open();
     app.from_desktop(&ToProgram::Lock {
         state: LockState::Covered,
     });
     assert!(app.windows().is_empty());
-    app.from_desktop(&ToProgram::Super);
+    around.ask(&mut app, Input::Toggle);
     assert!(app.windows().is_empty());
 }
 

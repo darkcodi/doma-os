@@ -206,6 +206,17 @@ impl FakeAround {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Somebody outside wants something of Search, such as opening it.
+    pub fn ask(
+        &self,
+        app: &mut doma_toolkit::Harness<crate::app::Search<FakeAround>>,
+        input: Input,
+    ) {
+        let sender = self.lock().sender.clone();
+        sender.expect("it has begun").send(Msg::In(input));
+        app.settle();
+    }
+
     /// How files answer from now on.
     pub fn set_manner(&self, manner: Manner) {
         self.lock().manner = manner;

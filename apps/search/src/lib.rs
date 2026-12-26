@@ -1,4 +1,4 @@
-//! Search: tap `Super` and type.
+//! Search: tap `Super` and type, or choose it in the main menu.
 //!
 //! [`model`] has everything Search knows and decides, and draws nothing. [`app`] is the window. Around them, [`files`]
 //! keeps an index of the home folder, [`installed`] follows the installed apps, and [`outside`] talks to Doma's

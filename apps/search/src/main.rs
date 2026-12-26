@@ -1,4 +1,4 @@
-//! Tap `Super` and type. Runs for the whole session, so that it is there at once.
+//! Search. Runs for the whole session, so that it is there at once.
 
 use doma_search::app::{APP, Search};
 use doma_search::live::Live;

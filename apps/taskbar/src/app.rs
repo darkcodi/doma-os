@@ -9,7 +9,7 @@ use crate::model::windows::Row;
 use crate::model::{Act, ItemUse, News, Reply, Sent, Taskbar};
 use crate::pictures::{self, Pictures};
 use crate::view::{Shown, place_of};
-use doma_desktop::ToProgram;
+use doma_desktop::{ToCompositor, ToProgram};
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -23,6 +23,8 @@ pub const APP: AppInfo = AppInfo {
 };
 
 const BAR: &str = "taskbar";
+/// The button with the main menu.
+const START: &str = "taskbar.start";
 const QUESTION: &str = "question";
 /// The slider that shows while a key moves it.
 const LEVEL: &str = "taskbar.level";
@@ -430,6 +432,14 @@ impl Bar {
         }
         match event.what {
             What::Cancel => self.model.let_go(),
+            // Typing in the main menu means searching. What is typed until Search shows waits for it.
+            What::Key(press) if id == START => {
+                if let Key::Char(letter) = press.key {
+                    cx.desktop(ToCompositor::HoldKeys);
+                    self.act(Act::Search(letter.to_string()), cx);
+                    self.model.let_go();
+                }
+            }
             What::Activate => match id {
                 "taskbar.clock" => self.toggle_popup(id, Which::Clock, cx),
                 "tray.volume" => self.toggle_popup(id, Which::Volume, cx),
@@ -611,6 +621,13 @@ impl App for Bar {
     }
 
     fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Msg>) {
+        if *line == ToProgram::Super {
+            // The compositor has just given the bar the keyboard for this.
+            self.close_popup(cx);
+            let sent = self.model.opened(&Which::Doma);
+            self.send(sent, cx);
+            cx.open_menu(BAR, START);
+        }
         if let Some(news) = desktop::news(line) {
             self.hear(news, cx);
         }

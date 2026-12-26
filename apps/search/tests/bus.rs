@@ -242,7 +242,7 @@ async fn others_can_open_it() {
         .await
         .unwrap();
     let (tap, mut taps) = unbounded_channel();
-    let application = Application::new(move || tap.send(()).unwrap());
+    let application = Application::new(move |typed| tap.send(typed).unwrap());
     services.serve(application).await.unwrap();
 
     let other = bus.builder().build().await.unwrap();
@@ -258,5 +258,24 @@ async fn others_can_open_it() {
         )
         .await
         .unwrap();
-    assert_eq!(taps.recv().await, Some(()));
+    assert_eq!(taps.recv().await, Some(None));
+
+    // The main menu passes on what was typed there.
+    for (address, typed) in [
+        ("doma:search/a%20%C3%A9", "a é"),
+        ("doma:search/100%", "100%"),
+    ] {
+        let about: HashMap<&str, zbus::Variant> = HashMap::new();
+        other
+            .call_method(
+                Some(name),
+                "/os/doma/App/search",
+                Some(interface),
+                "Open",
+                &(vec![address], about),
+            )
+            .await
+            .unwrap();
+        assert_eq!(taps.recv().await, Some(Some(typed.into())));
+    }
 }

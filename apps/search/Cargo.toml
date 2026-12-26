@@ -1,6 +1,6 @@
 [package]
 name = "doma-search"
-description = "Tap Super and type"
+description = "Finds files, apps, settings and commands"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

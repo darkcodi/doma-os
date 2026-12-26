@@ -146,12 +146,12 @@ type About = HashMap<String, zbus::OwnedVariant>;
 /// Search as other programs see it, through the
 /// [standard interface](https://specifications.freedesktop.org/desktop-entry-spec/latest/dbus.html).
 pub struct Application {
-    tap: Box<dyn Fn() + Send + Sync>,
+    tap: Box<dyn Fn(Option<String>) + Send + Sync>,
 }
 
 impl Application {
-    /// `tap` is called when Search should open, or go away again.
-    pub fn new(tap: impl Fn() + Send + Sync + 'static) -> Application {
+    /// `tap` is called when Search should open, or go away again. With words, it opens with these.
+    pub fn new(tap: impl Fn(Option<String>) + Send + Sync + 'static) -> Application {
         Application { tap: Box::new(tap) }
     }
 }
@@ -159,13 +159,30 @@ impl Application {
 #[zbus::interface(name = "org.freedesktop.Application")]
 impl Application {
     fn activate(&self, _about: About) {
-        (self.tap)();
+        (self.tap)(None);
     }
 
-    /// Search has nothing to do with files that somebody hands to it.
-    fn open(&self, _files: Vec<String>, _about: About) {
-        (self.tap)();
+    /// `doma:search/fire` opens it with this text. Search has nothing to do with files.
+    fn open(&self, files: Vec<String>, _about: About) {
+        let typed = files.iter().find_map(|name| name.strip_prefix(ADDRESS));
+        (self.tap)(typed.map(from_address));
     }
+}
+
+/// What others open Search with, before the text.
+const ADDRESS: &str = "doma:search/";
+
+/// The text in an address, where `%20` stands for a space.
+fn from_address(address: &str) -> String {
+    let (mut rest, mut text) = (address.as_bytes(), Vec::new());
+    while let [first, more @ ..] = rest {
+        let digit = |at: usize| more.get(at).and_then(|d| char::from(*d).to_digit(16));
+        (rest, _) = match (first, digit(0), digit(1)) {
+            (b'%', Some(high), Some(low)) => (&more[2..], text.push((high * 16 + low) as u8)),
+            _ => (more, text.push(*first)),
+        };
+    }
+    String::from_utf8_lossy(&text).into_owned()
 }
 
 /// The sentence for the owner.

@@ -47,6 +47,9 @@ pub enum ToCompositor {
     WindowMenu { id: u64 },
     /// Minimizes every window, or brings those back if none is left to see.
     ToggleDesktop,
+    /// Something that takes the keyboard opens in a moment, such as Search after a letter in the main menu. What is typed
+    /// until then waits for it, for less than half a second.
+    HoldKeys,
     /// Use this one of the keyboard layouts that are set, counted from 0. Also works while the session is covered.
     SetLayout { layout: u32 },
     /// The commands in the menus of a window, for Search. Answered with [`Commands`]. The compositor asks the window's program
@@ -128,6 +131,7 @@ impl ToCompositor {
             | ToCompositor::OwnWindow { .. }
             | ToCompositor::WindowMenu { .. }
             | ToCompositor::ToggleDesktop
+            | ToCompositor::HoldKeys
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }

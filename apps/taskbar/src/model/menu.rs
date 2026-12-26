@@ -567,7 +567,7 @@ fn message_buttons(missed: &Missed) -> Vec<Entry> {
 }
 
 /// A name as a part of an address, where some letters mean something.
-fn in_address(name: &str) -> String {
+pub(super) fn in_address(name: &str) -> String {
     let mut address = String::new();
     for byte in name.bytes() {
         match byte {

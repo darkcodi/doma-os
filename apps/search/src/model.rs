@@ -50,8 +50,10 @@ pub struct Command {
 /// Something happened.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
-    /// `Super` was tapped, or somebody asked for Search.
+    /// Somebody asked for Search, or for putting it away.
     Toggle,
+    /// Somebody has begun to type elsewhere, and goes on here: a letter in the main menu.
+    Begin(String),
     /// `Esc`, a click elsewhere, or the lock screen.
     Close,
     Type(String),
@@ -323,6 +325,16 @@ impl Model {
         match input {
             Input::Toggle if self.open => self.close(&mut effects),
             Input::Toggle => self.show(&mut effects),
+            Input::Begin(typed) => {
+                if !self.open {
+                    self.show(&mut effects);
+                }
+                if self.open {
+                    self.set_text(&typed);
+                    self.ask_files(&mut effects);
+                    self.rebuild();
+                }
+            }
             Input::Close => self.close(&mut effects),
             Input::Type(typed) if self.open && typed != self.typed => {
                 self.set_text(&typed);

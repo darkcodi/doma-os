@@ -1,6 +1,6 @@
 //! The window of Search: a part of the desktop that is there while it is open, and gone otherwise.
 //!
-//! The program itself stays, so that a tap on `Super` finds it ready.
+//! The program itself stays, so that a letter typed in the main menu finds it ready.
 
 use crate::apps::Picture as Drawing;
 use crate::controls::{Hit, Rows};
@@ -72,7 +72,7 @@ impl<A: Around> Search<A> {
         let mut model = Model::new(start.saved.as_ref(), notation);
         around.begin(cx);
         cx.desktop(ToCompositor::Watch {
-            what: vec![Topic::Windows, Topic::Super, Topic::Lock],
+            what: vec![Topic::Windows, Topic::Lock],
         });
         let effects = model.begin(cx.now().timestamp().as_second());
         let mut search = Search {
@@ -319,7 +319,6 @@ impl<A: Around> App for Search<A> {
 
     fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Msg>) {
         let input = match line {
-            ToProgram::Super => Input::Toggle,
             ToProgram::Windows { list } => Input::Windows(list.iter().map(window).collect()),
             ToProgram::WindowChanged { window: one } => Input::WindowChanged(window(one)),
             ToProgram::WindowClosed { id } => Input::WindowClosed(*id),

@@ -9,7 +9,7 @@ use doma_screens::protocol;
 /// What the taskbar wants to hear from the compositor.
 pub fn watch() -> ToCompositor {
     ToCompositor::Watch {
-        what: vec![Topic::Windows, Topic::Displays],
+        what: vec![Topic::Windows, Topic::Displays, Topic::Super],
     }
 }
 

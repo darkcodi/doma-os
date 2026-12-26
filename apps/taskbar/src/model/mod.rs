@@ -180,6 +180,8 @@ pub enum Act {
     Open(String),
     /// A page of Settings.
     Settings(String),
+    /// Opens Search with this text.
+    Search(String),
     /// The part about changes.
     Changes,
     /// A click on a window's line: shows it, or hides the one in front.
@@ -615,6 +617,13 @@ impl Taskbar {
             Act::Settings(page) => self.one(Order::Open {
                 app: "settings".into(),
                 files: vec![format!("doma:settings/{page}")],
+            }),
+            Act::Search(text) => self.one(Order::Open {
+                app: "search".into(),
+                files: match text.as_str() {
+                    "" => Vec::new(),
+                    text => vec![format!("doma:search/{}", menu::in_address(text))],
+                },
             }),
             Act::Changes => self.one(Order::Open {
                 app: "changes".into(),

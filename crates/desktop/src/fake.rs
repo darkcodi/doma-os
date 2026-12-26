@@ -462,6 +462,7 @@ impl State {
             ToCompositor::Hello { .. }
             | ToCompositor::Done(_)
             | ToCompositor::WindowMenu { .. }
+            | ToCompositor::HoldKeys
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
