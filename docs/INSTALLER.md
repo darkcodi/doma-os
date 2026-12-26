@@ -1,6 +1,6 @@
 # Installer
 
-The first image is in [release 0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0). It hasn't been on a real computer yet. This page describes how Doma gets onto a USB drive and from there onto a computer.
+The first image is in [release 0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0). It has started on one laptop, and nobody has installed it on a real computer yet. This page describes how Doma gets onto a USB drive and from there onto a computer.
 
 The same image does three things: it boots a live desktop, installs Doma, and carries a complete profile, so the new machine ends up with the desktop you exported.
 
@@ -59,7 +59,7 @@ The computer has to start with UEFI. Turn off Secure Boot in its firmware first.
 The drive offers two choices, and the second is also inside the live desktop:
 
 - **Try Doma** starts a temporary session. It doesn't write to the internal disks. On a lightweight drive, the apps come with the download in step 2. You can then try them and cancel the installation.
-- **Install Doma** starts the installation.
+- **Install Doma** starts the installation. On the live desktop it is an icon, and the first line in the Doma menu.
 
 ## Without a USB drive
 

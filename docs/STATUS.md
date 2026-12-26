@@ -2,7 +2,7 @@
 
 What works on 25 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
 
-**Doma runs in virtual machines, from the installer to the desktop. It has never started on a real computer.** The first release is [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
+**Doma runs in virtual machines, from the installer to the desktop. On a real computer it has only started once,** on the ThinkPad on 25 December, from memory and out of another Linux. The desktop came up and shut down again. The screen was too dark, the keys for the volume and the brightness did nothing, and nobody could find the installer. Release 0.1.1 is about that, and hasn't been on a real computer yet. The first release is [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
 
 ## What works
 
@@ -73,7 +73,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M4: First boot | Done, in a VM |
 | M5: Clicks become a commit | Works in a VM. Tests 13, 25 and 26 are open in part |
 | M6: A desktop from a link | Works. Test 18 is done for everything but images |
-| M7: Real hardware | Only what a VM can show. No real graphics card, sleep, dock, radio or battery was tried |
+| M7: Real hardware | Only what a VM can show, and one start on the ThinkPad. No sleep, dock, radio or battery was tried |
 | M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
 | M9: One click to Doma | The first release is out, and the switch from another Linux works, with a script (`vm-from-linux`). The rest isn't started |
 | M10: Loose ends | Not started. It gathers what is missing below |
@@ -83,7 +83,8 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 ## What is missing
 
 - **A real Git host.** Pushing and getting changes used local servers without a sign-in. The search for updates has asked the real GitHub and NixOS once and found nothing newer, so installing an update was only tried with a made-up internet.
-- **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and is in the release. It hasn't been on a real computer yet.
+- **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and is in the release. Nobody has installed it on a real computer yet.
+- **A slider for the brightness.** Only the keys of a laptop change it. The keys for play and pause do nothing.
 - **Other people's apps come at their versions.** Doma can't check whether that version of nixpkgs comes from NixOS, and the review says so.
 - **Previews:** the clipboard, sound, USB and graphics card weren't tried, and no app can be installed in one.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
