@@ -52,8 +52,24 @@
           photo("02-wrong-password")
           machine.fail("loginctl list-sessions --no-legend | grep amber")
 
-      with subtest("The right one opens the session, with the taskbar and, without a profile, the first question"):
-          sign_in()
+      with subtest("The right one opens the session. Until the desktop is there, the display is blue and never black"):
+          machine.send_chars("amber\n")
+          seen, begin = [], time.monotonic()
+          while time.monotonic() - begin < 15:
+              _, found = pixels()
+              # The upper right corner, where neither the dialog nor an icon is.
+              seen.append(found[1200 * 3 : 1200 * 3 + 3].hex())
+              if len(seen) % 10 == 0:
+                  machine.screenshot(f"02-between-{len(seen):03}")
+              time.sleep(0.05)
+          machine.log(f"what showed: {[color for at, color in enumerate(seen) if at == 0 or seen[at - 1] != color]}")
+          # The display itself may need a moment when somebody else takes it over.
+          black = [at for at, color in enumerate(seen) if color == "000000"]
+          assert len(black) <= 2, f"it was black in {len(black)} of {len(seen)} pictures: {seen}"
+
+      with subtest("There is the taskbar and, without a profile, the first question"):
+          desktop_is_up("amber")
+          wait_for_window("taskbar")
           wait_for_window("desktop")
           shows("welcome", id="welcome.start-fresh")
           photo("03-welcome")

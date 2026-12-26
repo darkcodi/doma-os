@@ -31,6 +31,16 @@ in
     # The greeter's user has no home folder, so what its compositor remembers goes to the folder below.
     settings.default_session.command = lib.mkDefault "${pkgs.coreutils}/bin/env DOMA_STATE=/run/doma-greeter/state ${package}/bin/doma-session-manager --greeter";
   };
+  # While the greeter goes and the session comes, nobody draws, and the console shows for a moment. So its ground is the blue of
+  # the desktop, and the others are colors that can be read on it.
+  console.colors =
+    let
+      inherit (lib.importTOML ../../crates/look/assets/look.toml) color;
+    in
+    lib.mkDefault (
+      [ (lib.removePrefix "#" color.desk) ]
+      ++ lib.splitString " " "ffc0b8 c0f0b0 ffe0a0 c8dcff f4c8f4 b8f0f4 ffffff b8cce4 ffd8d0 d8ffc8 fff0c0 e0ecff ffe0ff d8ffff ffffff"
+    );
   systemd.tmpfiles.settings.doma = {
     # Where the greeter says that it is there, see `boot.nix`.
     "/run/doma-greeter".d = {

@@ -64,12 +64,12 @@ def where(window: str, user: str = "amber", **target: Any) -> tuple[float, float
     while True:
         bounds = shows(window, {"disabled": False}, user=user, **target)["bounds"]
         shown = [found for found in windows(user) if found["visible"]]
-        # Another window could be in the way, and get the click. Bars are always in front, and have no tab.
-        active = [found for found in shown if found["active"] and found["tab"]["width"]]
+        # Another window could be in the way, and get the click. Bars are always in front, and have no title.
+        active = [found for found in shown if found["active"] and found["title-bar"]["width"]]
         front = [
             found["bounds"]
             for found in shown
-            if found["app"] == window and (found in active or not active or not found["tab"]["width"])
+            if found["app"] == window and (found in active or not active or not found["title-bar"]["width"])
         ]
         if front and (bounds, front[0]) == before:
             return (
