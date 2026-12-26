@@ -95,6 +95,9 @@ impl State {
                     self.end_loose();
                 } else if !self.is_on_menu(at) {
                     self.close_window_menu();
+                    // What is under the pointer has to know before it is clicked.
+                    let time = self.now();
+                    self.move_pointer(at, time);
                     return Some(input);
                 }
                 self.seat.hover.swallowed.push(button);
