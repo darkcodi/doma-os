@@ -29,12 +29,10 @@ pub enum FontFile {
 }
 
 impl LookPlace {
-    /// The folder in `DOMA_LOOK`, else `../share/doma/look` beside the program, else this crate's own folder in
+    /// The folder in `DOMA_LOOK`, else `share/doma/look` in the build of the program, else this crate's own folder in
     /// development builds. If there is none of them, what is compiled in.
     pub fn find() -> LookPlace {
-        let beside = env::current_exe()
-            .ok()
-            .and_then(|p| Some(p.parent()?.parent()?.join("share/doma/look")));
+        let beside = doma_beside::build().map(|build| build.join("share/doma/look"));
         let source =
             cfg!(debug_assertions).then(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"));
         let named = env::var_os("DOMA_LOOK")

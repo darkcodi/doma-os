@@ -95,7 +95,8 @@ impl Caller {
     }
 }
 
-/// Whether this is one of the programs that came with this one.
+/// Whether this is one of the programs that came with this one. `programs` can have links to them, and a program that runs is
+/// known by where it really is.
 fn is_ours(programs: &Path, program: &Path) -> bool {
     let name = program.file_name().and_then(|name| name.to_str());
     // Nix can put a small starter in front of a program, which then is `.doma-files-wrapped`.
@@ -105,8 +106,12 @@ fn is_ours(programs: &Path, program: &Path) -> bool {
             .and_then(|n| n.strip_suffix("-wrapped"));
         inner.unwrap_or(name)
     });
+    let Some(name) = name.filter(|name| *name != COMMAND && name.starts_with("doma-")) else {
+        return false;
+    };
+    let linked = programs.join(name).canonicalize().ok();
     program.parent() == Some(programs)
-        && name.is_some_and(|name| name != COMMAND && name.starts_with("doma-"))
+        || linked.is_some_and(|linked| linked.parent() == program.parent())
 }
 
 #[cfg(test)]
@@ -124,5 +129,33 @@ mod tests {
         assert!(!ours("/nix/store/x-doma/bin/sub/doma-tray"));
         assert!(!ours("/usr/bin/python3"));
         assert!(!ours("/nix/store/x-doma/bin/doma-tray (deleted)/../bash"));
+    }
+
+    #[test]
+    fn a_link_in_the_build_makes_a_program_ours() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().canonicalize().unwrap();
+        for bin in ["doma/bin", "tray/bin", "cli/bin", "other/bin"] {
+            std::fs::create_dir_all(store.join(bin)).unwrap();
+        }
+        for (program, linked) in [
+            ("tray/bin/doma-tray", true),
+            ("cli/bin/doma", true),
+            ("other/bin/doma-tray", false),
+            ("other/bin/doma-files", false),
+        ] {
+            std::fs::write(store.join(program), "").unwrap();
+            if linked {
+                let name = Path::new(program).file_name().unwrap();
+                std::os::unix::fs::symlink(store.join(program), store.join("doma/bin").join(name))
+                    .unwrap();
+            }
+        }
+        let ours = |path: &str| is_ours(&store.join("doma/bin"), &store.join(path));
+        assert!(ours("tray/bin/doma-tray"));
+        assert!(ours("tray/bin/.doma-tray-wrapped"));
+        assert!(!ours("cli/bin/doma"));
+        assert!(!ours("other/bin/doma-tray"));
+        assert!(!ours("other/bin/doma-files"));
     }
 }

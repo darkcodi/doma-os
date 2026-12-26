@@ -38,6 +38,7 @@ manager = [
 [dependencies]
 anyhow = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
+doma-beside.workspace = true
 doma-bus = { workspace = true, optional = true }
 futures-util = { version = "0.3", default-features = false, optional = true }
 jiff = { workspace = true, optional = true }

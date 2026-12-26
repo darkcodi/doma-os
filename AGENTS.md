@@ -66,6 +66,7 @@ cargo fmt -p doma-files
 | `crates/bus` | `doma-bus` | The D-Bus interfaces and what travels over them | None of its own. The services test it |
 | `crates/desktop` | `doma-desktop` | The lines on `desktop.sock`, between the compositor and Doma's programs | Every line there and back, and a stand-in for the compositor |
 | `crates/screens` | `doma-screens` | Virtual screens, cases, fixtures and replays | Against `doma-fake-screen`, which stands in for the compositor |
+| `crates/beside` | `doma-beside` | Finds the build that a program belongs to. In a build, `bin` has links, and each program is in a folder of its own | Made-up builds |
 | `crates/look` | `doma-look` | Colors, sizes, fonts, icons and wallpapers as data | Draws every icon |
 | `crates/toolkit` | `doma-toolkit` | Controls, layout, text and windows for every app | Without a display. `crates/toolkit-tests` (`doma-toolkit-tests`) tries it in the real compositor |
 | `crates/platform` | `doma-platform` | Wi-Fi, Bluetooth, sound, power, drives, sign-out | One contract for the stand-in and for a mock of the real service |

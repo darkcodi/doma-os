@@ -155,7 +155,7 @@ fn run(arguments: Arguments) -> Result<()> {
 
 /// The build that this program is part of.
 fn own_build() -> Result<PathBuf> {
-    let program = std::env::current_exe().context("This program can't be found.")?;
+    let program = doma_beside::program().context("This program can't be found.")?;
     match program.parent() {
         Some(folder) if folder.file_name() == Some("bin".as_ref()) => {
             Ok(folder.parent().unwrap_or(Path::new("/")).to_owned())

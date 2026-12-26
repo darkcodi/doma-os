@@ -25,7 +25,7 @@ static OPEN: Semaphore = Semaphore::const_new(AT_ONCE);
 ///
 /// A window that crashed counts as an error and never as an answer. The text is for the log.
 pub async fn ask(request: &Request) -> Result<Answer, String> {
-    let program = std::env::current_exe()
+    let program = doma_beside::program()
         .map_err(|error| format!("This program can't find itself: {error}"))?;
     ask_with(window(&program, &crate::screen::socket()), request).await
 }

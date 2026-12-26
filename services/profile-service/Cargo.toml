@@ -20,6 +20,7 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 doma-activation-helper = { path = "../activation-helper" }
+doma-beside.workspace = true
 doma-bus.workspace = true
 doma-history.workspace = true
 # Finishes bootable images. Installs nothing here.

@@ -137,10 +137,10 @@ impl Options {
     }
 }
 
-/// The folder this program is in.
+/// The folder with the programs of the build that this one belongs to.
 fn beside() -> Result<PathBuf> {
-    let own = std::env::current_exe().and_then(|own| own.canonicalize());
-    let own = own.map_err(|e| Error::failed(format!("This program can't find itself: {e}.")))?;
+    let own = doma_beside::program()
+        .map_err(|e| Error::failed(format!("This program can't find itself: {e}.")))?;
     Ok(own.parent().unwrap_or(Path::new("/")).to_owned())
 }
 

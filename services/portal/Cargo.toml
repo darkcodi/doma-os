@@ -14,6 +14,7 @@ workspace = true
 name = "doma_portal"
 
 [dependencies]
+doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-files = { path = "../../apps/files" }

@@ -89,11 +89,9 @@ fn open_shelf() -> Result<Arc<dyn Shelf>, String> {
         .map_err(|error| error.to_string())
 }
 
-/// `share/doma` beside the folder of the program.
+/// `share/doma` in the build that this program belongs to.
 fn shipped() -> PathBuf {
-    let program = std::env::current_exe().unwrap_or_default();
-    let package = program.ancestors().nth(2).map(PathBuf::from);
-    package.unwrap_or_default().join("share/doma")
+    doma_beside::build().unwrap_or_default().join("share/doma")
 }
 
 fn cache() -> PathBuf {

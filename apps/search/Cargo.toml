@@ -14,6 +14,7 @@ workspace = true
 name = "doma_search"
 
 [dependencies]
+doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
 # Files says what a file is, and Settings what can be found in it.

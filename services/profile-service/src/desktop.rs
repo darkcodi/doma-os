@@ -20,8 +20,7 @@ pub async fn follow(service: Arc<Service>) {
         match renew(&service).await {
             Ok(None) => {}
             Ok(Some(build)) => {
-                let own = std::env::current_exe().and_then(|program| program.canonicalize());
-                if own.is_ok_and(|own| !own.starts_with(&build)) {
+                if service.places.programs != build.join("bin") {
                     service.jobs.over(&[]).await;
                     tracing::info!("The next profile service takes over");
                     return;
@@ -51,8 +50,8 @@ async fn renew(service: &Arc<Service>) -> Result<Option<PathBuf>> {
     Ok(Some(wanted))
 }
 
-/// The build of Doma in a system, by where its programs really are. `None` if it has none.
+/// The build of Doma in a system, by where the links to its programs lead. `None` if it has none.
 fn build_in(system: &Path) -> Option<PathBuf> {
-    let program = system.join("sw/bin/doma-compositor").canonicalize().ok()?;
+    let program = doma_beside::in_build(&system.join("sw/bin/doma-compositor"))?;
     Some(program.parent()?.parent()?.to_owned())
 }

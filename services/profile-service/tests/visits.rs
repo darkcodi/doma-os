@@ -374,9 +374,14 @@ async fn another_build_of_the_desktop_takes_over_and_this_service_makes_room() {
         let program = session
             .computer
             .outside(&format!("{name}/bin/doma-compositor"));
-        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
-        std::fs::write(&program, "").unwrap();
         let build = program.parent().unwrap().parent().unwrap();
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(build.join("share/doma")).unwrap();
+        std::fs::write(build.join("share/doma/session.toml"), "").unwrap();
+        // The programs themselves are somewhere else, and the same in both.
+        let compositor = session.computer.outside("compositor");
+        std::fs::write(&compositor, "").unwrap();
+        std::os::unix::fs::symlink(&compositor, &program).unwrap();
         build.canonicalize().unwrap()
     });
     let (replaced, mut heard) = tokio::sync::mpsc::unbounded_channel();

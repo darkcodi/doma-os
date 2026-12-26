@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-beside.workspace = true
 doma-desktop.workspace = true
 # The card with the password, the clock and the names: the lock screen has the same ones.
 doma-lock = { path = "../lock" }

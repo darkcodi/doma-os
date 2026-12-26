@@ -897,6 +897,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-beside"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "doma-bus"
 version = "0.1.0"
 dependencies = [
@@ -912,6 +919,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "clap",
+ "doma-beside",
  "doma-bus",
  "doma-dev",
  "doma-profile",
@@ -1111,6 +1119,7 @@ dependencies = [
 name = "doma-greeter"
 version = "0.1.0"
 dependencies = [
+ "doma-beside",
  "doma-desktop",
  "doma-lock",
  "doma-look",
@@ -1229,6 +1238,7 @@ version = "0.1.0"
 name = "doma-look"
 version = "0.1.0"
 dependencies = [
+ "doma-beside",
  "image",
  "memmap2",
  "resvg",
@@ -1279,6 +1289,7 @@ dependencies = [
 name = "doma-portal"
 version = "0.1.0"
 dependencies = [
+ "doma-beside",
  "doma-bus",
  "doma-compositor",
  "doma-desktop",
@@ -1340,6 +1351,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "doma-activation-helper",
+ "doma-beside",
  "doma-bus",
  "doma-history",
  "doma-installer",
@@ -1389,6 +1401,7 @@ dependencies = [
 name = "doma-search"
 version = "0.1.0"
 dependencies = [
+ "doma-beside",
  "doma-bus",
  "doma-desktop",
  "doma-files",
@@ -1443,6 +1456,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "doma-beside",
  "doma-bus",
  "futures-util",
  "jiff",
@@ -1530,6 +1544,7 @@ dependencies = [
 name = "doma-software"
 version = "0.1.0"
 dependencies = [
+ "doma-beside",
  "doma-bus",
  "doma-look",
  "doma-profile",

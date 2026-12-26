@@ -152,10 +152,7 @@ impl Around for Live {
 
 /// The best-known apps in the catalog. Software has all the others.
 fn offers(home: &Path) -> Vec<Offer> {
-    let shipped = std::env::current_exe()
-        .ok()
-        .and_then(|program| Some(program.parent()?.parent()?.join("share/doma")))
-        .unwrap_or_default();
+    let shipped = doma_beside::build().unwrap_or_default().join("share/doma");
     let cache = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|cache| cache.is_absolute())

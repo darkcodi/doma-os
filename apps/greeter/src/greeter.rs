@@ -267,7 +267,7 @@ pub fn session() -> (Vec<String>, Vec<String>) {
     let program = "doma-session-manager";
     let system = std::path::Path::new("/run/current-system/sw/bin").join(program);
     let beside = || {
-        let own = std::env::current_exe().ok()?;
+        let own = doma_beside::program().ok()?;
         Some(own.parent()?.join(program))
     };
     let path = if system.exists() {

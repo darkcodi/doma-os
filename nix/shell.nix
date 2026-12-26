@@ -4,7 +4,7 @@ pkgs.mkShell {
   name = "doma";
 
   # The libraries and the toolchain that the package is built with.
-  inputsFrom = [ build.doma.unwrapped ];
+  inputsFrom = [ build.releaseDeps ];
 
   packages =
     (with build.rust; [

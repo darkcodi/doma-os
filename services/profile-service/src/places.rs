@@ -48,7 +48,7 @@ impl Places {
             None => None,
         };
         let persistent = PathBuf::from(persistent.unwrap_or_else(|| "/persistent".into()));
-        let program = std::env::current_exe().map_err(Failure::io("/proc/self/exe"))?;
+        let program = doma_beside::program().map_err(Failure::io("/proc/self/exe"))?;
         Ok(Places {
             profile: or("DOMA_PROFILE", ".config/doma"),
             state: or("DOMA_STATE", ".local/state/doma"),

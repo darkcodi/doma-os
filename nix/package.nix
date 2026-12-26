@@ -1,4 +1,5 @@
-# Doma's programs. All of them come from one Cargo workspace, and from one build of it.
+# Doma's programs. All of them come from one Cargo workspace, but each has a build of its own, made from nothing but its own
+# source. So an edit in Files compiles Files, and computers download only that.
 {
   pkgs,
   # Its source.
@@ -92,6 +93,9 @@ let
       pname = "doma-release";
       doCheck = false;
       buildPhaseCargoCommand = "cargoWithProfile build --locked";
+      # Every program starts with a copy. Links to these files are there at once, and unpacking an archive takes seconds.
+      installCargoArtifactsMode = "use-symlink";
+      dontFixup = true;
     }
   );
   devDeps = craneLib.buildDepsOnly (
@@ -174,18 +178,80 @@ let
     ../cli
     ../compositor
   ]
-  ++
-    lib.concatMap
-      (
-        folder:
-        map (name: folder + "/${name}") (
-          lib.attrNames (lib.filterAttrs (_: kind: kind == "directory") (builtins.readDir folder))
+  ++ foldersIn ../apps
+  ++ foldersIn ../services;
+  foldersIn =
+    folder:
+    map (name: folder + "/${name}") (
+      lib.attrNames (lib.filterAttrs (_: kind: kind == "directory") (builtins.readDir folder))
+    );
+  # All crates of the workspace, by their names.
+  members = lib.listToAttrs (
+    map (
+      folder:
+      let
+        manifest = lib.importTOML (folder + "/Cargo.toml");
+      in
+      lib.nameValuePair manifest.package.name { inherit folder manifest; }
+    ) (crates ++ foldersIn ../crates)
+  );
+  # These crates and the ones of the workspace that they use, directly or not. What only their tests use doesn't count.
+  withWhatTheyUse =
+    names:
+    let
+      uses =
+        manifest:
+        lib.filter (name: members ? ${name}) (
+          lib.concatMap (
+            part:
+            lib.mapAttrsToList (name: wanted: wanted.package or name) (
+              part.dependencies or { } // part.build-dependencies or { }
+            )
+          ) ([ manifest ] ++ lib.attrValues manifest.target or { })
+        );
+      keys = map (key: {
+        inherit key;
+      });
+    in
+    map ({ key }: key) (
+      lib.genericClosure {
+        startSet = keys names;
+        operator = { key }: keys (uses members.${key}.manifest);
+      }
+    );
+  # What a crate reads from the folder of another one that it doesn't use.
+  readsToo.doma-compositor = ../services/app-proxy/protocol;
+  # The source of these crates, with what they use. Cargo wants to see the whole workspace, so of the other crates there is
+  # the manifest, and a program that does nothing. A change to their code changes nothing here, and tests aren't there at
+  # all.
+  sourceOf =
+    names:
+    let
+      needed = withWhatTheyUse names;
+      withoutTests =
+        name:
+        let
+          inherit (members.${name}) folder;
+        in
+        lib.foldl' (rest: part: files.difference rest (files.maybeMissing (folder + "/${part}"))) folder [
+          "benches"
+          "examples"
+          "tests"
+        ];
+    in
+    pkgs.runCommand "source" { } ''
+      cp -r --no-preserve=mode ${craneLib.mkDummySrc common} $out
+      cp -r --no-preserve=mode ${
+        source (
+          files.unions (
+            [ ../Cargo.toml ]
+            ++ map withoutTests needed
+            ++ lib.attrValues (lib.getAttrs (lib.filter (name: readsToo ? ${name}) needed) readsToo)
+          )
         )
-      )
-      [
-        ../apps
-        ../services
-      ];
+      }/. $out
+    '';
+
   # Its programs, as `{ package, name }`.
   programsOf =
     crate:
@@ -209,8 +275,6 @@ let
   programs = lib.filter (program: program.name != "doma-login-service") (
     lib.concatMap programsOf crates
   );
-  names = map (program: program.name) programs;
-
   # Bus names that a program answers to. The session's own bus starts these programs when somebody asks for them:
   # through systemd in a session, and directly on a virtual screen.
   onDemand = {
@@ -277,33 +341,50 @@ let
     pkgs.wayland
   ];
 
+  about = {
+    description = "The programs of Doma OS";
+    homepage = "https://github.com/${import ./repository.nix}";
+    license = lib.licenses.mit;
+    platforms = lib.platforms.linux;
+  };
+
+  # The crates that nearly every program shares, compiled once. A program that doesn't use all of them can't start from
+  # here, or it would be made again after a change to the others.
+  releaseToolkit = craneLib.mkCargoDerivation (
+    common
+    // {
+      pname = "doma-release-toolkit";
+      src = sourceOf [ "doma-toolkit" ];
+      cargoArtifacts = releaseDeps;
+      env.CARGO_PROFILE = "release";
+      buildPhaseCargoCommand = "cargoWithProfile build --locked --workspace --lib";
+      installCargoArtifactsMode = "use-symlink";
+      dontFixup = true;
+    }
+  );
+
   build =
     {
+      pname,
+      # What to build, from `programs`.
+      wanted,
       deps,
       profile,
-      pname ? "doma",
-      # Crates to build. All of them if there are none.
-      packages ? [ ],
+      src ? sourceOf (lib.unique (map (program: program.package) wanted)),
     }:
     craneLib.buildPackage (
       common
       // {
-        inherit pname;
+        inherit pname src;
         cargoArtifacts = deps;
         env.CARGO_PROFILE = profile;
-        cargoExtraArgs = lib.concatStringsSep " --package " ([ "--locked" ] ++ packages);
+        # With `--package`, Cargo would leave out what other crates want of the dependencies, and compile many of them again.
+        # Stand-ins for tests and tools for developing are in the workspace, too, so the programs have to be named.
+        cargoExtraArgs = lib.concatStringsSep " --bin " (
+          [ "--locked --workspace" ] ++ map (program: program.name) wanted
+        );
         # `checks` runs the tests, with everything they need around them.
         doCheck = false;
-        # Stand-ins for tests and tools for developing are in the workspace, too. In a real system, somebody could mistake
-        # one of them for the real thing.
-        postInstall = ''
-          for program in "$out"/bin/*; do
-            case " ${toString names} " in
-              *" ''${program##*/} "*) ;;
-              *) rm "$program" ;;
-            esac
-          done
-        '';
         postFixup = ''
           if [ -e $out/bin/doma-compositor ]; then
             patchelf --add-rpath ${opened} $out/bin/doma-compositor
@@ -320,31 +401,31 @@ let
             fi
           done
         '';
-        meta = {
-          description = "The programs of Doma OS";
-          homepage = "https://github.com/${import ./repository.nix}";
-          license = lib.licenses.mit;
-          platforms = lib.platforms.linux;
-        };
+        meta = about;
       }
     );
 
-  # The programs together with what they need beside them. The session manager finds its own build by where it is, so it
-  # has to be one folder with real files in `bin`.
+  # The programs together with what they need beside them. In `bin` there are links, so that a computer downloads only the
+  # programs that have changed. A program finds its way back here through the link it was started with (crates/beside).
   whole =
     { extras }:
-    built:
+    parts:
     pkgs.runCommand "doma-${common.version}"
       {
-        inherit (built) version meta;
+        inherit (common) version;
         pname = "doma";
-        passthru.unwrapped = built;
+        meta = about;
       }
       (
         ''
-          mkdir -p $out/share/dbus-1/services
-          cp -r ${built}/bin $out/bin
+          mkdir -p $out/bin $out/share/dbus-1/services
+          for part in ${toString parts}; do
+            ln -s $part/bin/* $out/bin/
+          done
           cp -r ${share}/share/* --no-preserve=mode $out/share/
+          # Fonts and pictures, which hardly ever change.
+          rm -r $out/share/doma/look
+          ln -s ${share}/share/doma/look $out/share/doma/look
         ''
         + lib.optionalString extras ''
           ln -s ${catalog} $out/share/doma/catalog.bin
@@ -367,17 +448,18 @@ let
   # All apps there are, for Software and Search.
   catalog = import ./catalog { inherit pkgs; };
 
-  released = build {
-    deps = releaseDeps;
-    profile = "release";
-  };
-  quick = build {
-    deps = devDeps;
-    profile = "dev";
-  };
+  # Each package with programs, in a build of its own.
+  released = lib.mapAttrs (
+    pname: wanted:
+    build {
+      inherit pname wanted;
+      deps = if lib.elem "doma-toolkit" (withWhatTheyUse [ pname ]) then releaseToolkit else releaseDeps;
+      profile = "release";
+    }
+  ) (lib.groupBy (program: program.package) programs);
 
   # Doma as it is installed.
-  doma = whole { extras = true; } released;
+  doma = whole { extras = true; } (lib.attrValues released);
   # greetd puts the display into text mode, for greeters that are made of text. That shows a black console, until Doma's
   # greeter has drawn itself a second or two later.
   greetd = pkgs.greetd.overrideAttrs (old: {
@@ -395,6 +477,7 @@ in
     rust
     common
     releaseDeps
+    releaseToolkit
     devDeps
     testTools
     doma
@@ -409,30 +492,35 @@ in
     splash.theme
   ];
 
-  # The same without the slow optimizations, for tests in a virtual machine while something is being written.
-  doma-quick = whole { extras = true; } quick;
+  # The same without the slow optimizations, for tests in a virtual machine while something is being written. One build makes
+  # all of them, because nobody downloads them.
+  doma-quick = whole { extras = true; } [
+    (build {
+      pname = "doma-quick";
+      wanted = programs;
+      src = source code;
+      deps = devDeps;
+      profile = "dev";
+    })
+  ];
   # Only what the system itself needs: enough for tests about starting, signing in and kept folders.
-  doma-system = whole { extras = false; } (build {
-    deps = devDeps;
-    profile = "dev";
-    pname = "doma-system";
-    packages = [
-      "doma-activation-helper"
-      "doma-folder-helper"
-      "doma-session-manager"
-    ];
-  });
+  doma-system = whole { extras = false; } [
+    (build {
+      pname = "doma-system";
+      wanted = lib.filter (
+        program:
+        lib.elem program.package [
+          "doma-activation-helper"
+          "doma-folder-helper"
+          "doma-session-manager"
+        ]
+      ) programs;
+      deps = devDeps;
+      profile = "dev";
+    })
+  ];
 
-  # Each program alone.
-  programs = lib.genAttrs (lib.unique (map (program: program.package) programs)) (
-    pname:
-    build {
-      inherit pname;
-      packages = [ pname ];
-      deps = releaseDeps;
-      profile = "release";
-    }
-  );
+  programs = released;
 
   # Calls everything of the installer that writes to a disk, for a test on disks that don't exist.
   virtual-disks = craneLib.buildPackage (
