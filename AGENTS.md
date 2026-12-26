@@ -73,7 +73,7 @@ cargo fmt -p doma-files
 | `crates/preview` | `doma-preview` | Boots somebody's desktop in a virtual machine | With a stand-in for QEMU |
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
 | `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
-| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests the scripts in `tests/` | On a bus of its own |
+| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests the scripts in `tests/` and `nix/programs.sh` | On a bus of its own |
 
 ## Services
 
