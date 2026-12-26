@@ -126,7 +126,10 @@ fn private_kib(smaps: &str) -> u64 {
             continue;
         }
         let counts = match first {
-            "Private_Dirty:" | "Swap:" => kind != Kind::Picture,
+            "Private_Dirty:" => kind == Kind::Own,
+            // Not what is dirty: a program in /tmp has no disk behind it, so all of its code would count.
+            "Anonymous:" => kind == Kind::File,
+            "Swap:" => kind != Kind::Picture,
             "Private_Clean:" => kind == Kind::Own,
             _ => false,
         };
@@ -342,10 +345,12 @@ mod tests {
 7f0000000000-7f0000001000 rw-p 00000000 00:00 0                          [heap]
 Private_Clean:         1 kB
 Private_Dirty:        10 kB
+Anonymous:            11 kB
 Swap:                  2 kB
 7f0000002000-7f0000003000 r-xp 00000000 08:01 5                          /usr/lib/libc.so.6
 Private_Clean:      1000 kB
-Private_Dirty:         4 kB
+Private_Dirty:      2000 kB
+Anonymous:             4 kB
 7f0000004000-7f0000005000 rw-s 00000000 00:01 9                          /memfd:wl_shm (deleted)
 Private_Dirty:      8000 kB
 7f0000006000-7f0000007000 rw-s 00000000 00:01 9                          /dev/dri/renderD128
