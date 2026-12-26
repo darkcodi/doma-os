@@ -9,7 +9,7 @@ use crate::model::tray::{DARKEST, Picture as ItemPicture, Wish};
 use crate::model::{Act, How, ItemUse, News, Reply, Sent, Taskbar};
 use crate::pictures::{self, Pictures};
 use crate::view::{Shown, place_of};
-use doma_desktop::{ToCompositor, ToProgram};
+use doma_desktop::ToProgram;
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -523,10 +523,9 @@ impl Bar {
         }
         match event.what {
             What::Cancel => self.model.let_go(),
-            // Typing in the main menu means searching. What is typed until Search shows waits for it.
+            // Typing in the main menu means searching. The compositor holds back what follows until Search shows.
             What::Key(press) if id == START => {
                 if let Key::Char(letter) = press.key {
-                    cx.desktop(ToCompositor::HoldKeys);
                     self.act(Act::Search(letter.to_string()), cx);
                     self.model.let_go();
                 }

@@ -244,11 +244,13 @@ impl KeyboardHandler for Shell {
         _: u32,
     ) {
         self.alt_alone = false;
+        let window = self.window_of(surface);
+        // The menu that is gone hung on another one, which gets the keyboard next.
+        if window.is_none() && self.host.menus_open() {
+            return;
+        }
         // The menu may be gone already, and the keyboard with it.
-        if self
-            .window_of(surface)
-            .is_none_or(|id| Some(id) == self.keyboard_on)
-        {
+        if window.is_none_or(|id| Some(id) == self.keyboard_on) {
             self.keyboard_on = None;
         }
     }

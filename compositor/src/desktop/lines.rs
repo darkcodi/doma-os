@@ -359,7 +359,6 @@ impl State {
                 self.toggle_desktop();
                 self.layout_changed();
             }
-            ToCompositor::HoldKeys => self.expect_menu(),
             ToCompositor::SetLayout { layout } => self.set_layout(layout),
             ToCompositor::Commands {
                 request,

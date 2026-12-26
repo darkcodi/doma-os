@@ -766,7 +766,6 @@ fn the_menu_opens_apps_and_ends_the_session() {
 #[test]
 fn super_opens_the_menu_and_a_letter_there_opens_search() {
     let mut desk = Desk::new();
-    desk.app.told_desktop.clear();
     desk.says(ToProgram::Super);
     assert!(!desk.app.open_menu().is_empty());
     desk.orders();
@@ -779,7 +778,6 @@ fn super_opens_the_menu_and_a_letter_there_opens_search() {
             files: vec!["doma:search/f".into()]
         }]
     );
-    assert_eq!(desk.app.told_desktop, [ToCompositor::HoldKeys]);
 }
 
 #[test]

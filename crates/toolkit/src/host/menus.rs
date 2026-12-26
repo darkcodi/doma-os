@@ -297,6 +297,10 @@ impl Host {
             return;
         };
         if !chosen.children.is_empty() {
+            // The pointer has opened it already on its way here.
+            if menu.hot == Some(item) && self.menus.len() > depth + 1 {
+                return;
+            }
             self.close_menus_from(depth + 1);
             self.set_hot(depth, Some(item));
             self.open_submenu(depth, item);
