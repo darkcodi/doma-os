@@ -403,9 +403,16 @@ fn balloons_come_one_at_a_time_and_not_to_someone_who_is_looking() {
     desk.app.pass(Duration::from_secs(5));
     assert!(!desk.app.has(BALLOON), "a notification is on the screen");
     shown.shown = false;
-    desk.hear(News::Missed(vec![shown]));
+    desk.hear(News::Missed(vec![shown.clone()]));
     desk.app.pass(Duration::from_secs(5));
     assert!(desk.app.has(BALLOON));
+    shown.shown = true;
+    desk.hear(News::Missed(vec![shown.clone()]));
+    assert!(!desk.app.has(BALLOON), "it gives way to the next notification");
+    shown.shown = false;
+    desk.hear(News::Missed(vec![shown]));
+    desk.app.pass(Duration::from_secs(5));
+    assert!(desk.app.has(BALLOON), "and comes back after it");
     desk.app.pass(Duration::from_secs(20));
 
     let mut status = changes(2);

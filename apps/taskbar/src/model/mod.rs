@@ -474,12 +474,22 @@ impl Taskbar {
 
     /// Something that a balloon should say now, unless a notification is on the screen: there is one balloon at a time.
     pub fn next_saying(&self) -> Option<Saying> {
-        if self.missed.iter().any(|missed| missed.shown) {
+        if self.is_notified() {
             return None;
         }
         self.sayings()
             .into_iter()
             .find(|saying| !self.said.contains(&saying.key))
+    }
+
+    /// A notification is on the screen.
+    fn is_notified(&self) -> bool {
+        self.missed.iter().any(|missed| missed.shown)
+    }
+
+    /// Makes room for a notification that has just come. What was being said comes again after it.
+    pub fn gives_way(&mut self, key: &str) -> bool {
+        self.is_notified() && self.said.remove(key)
     }
 
     fn sayings(&self) -> Vec<Saying> {
@@ -603,7 +613,15 @@ impl Taskbar {
         match news {
             News::Time(now) => self.now = now,
             News::Windows(windows) => self.windows.set(windows),
-            News::Window(window) => self.windows.change(window),
+            News::Window(window) => {
+                // An app that was installed since the last look, or its icon beside the main menu would come much later.
+                let is_new = self.windows.get(window.id).is_none();
+                let is_unknown = is_new && self.apps.find(&window.app).is_none();
+                self.windows.change(window);
+                if is_unknown {
+                    return self.one(Order::ReadApps);
+                }
+            }
             News::WindowClosed(id) => self.windows.close(id),
             News::Key(key) => return self.key(key),
             News::Called => {

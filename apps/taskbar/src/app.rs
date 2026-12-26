@@ -197,8 +197,10 @@ impl Bar {
 
     /// Keeps the balloon up to date, and gets the next one ready if there is something new to say.
     fn say(&mut self, cx: &mut Cx<Msg>) {
-        if let Some(balloon) = &self.balloon {
-            self.balloon = self.model.saying(&balloon.key);
+        if let Some(Saying { key, .. }) = self.balloon.take()
+            && !self.model.gives_way(&key)
+        {
+            self.balloon = self.model.saying(&key);
         }
         if self.balloon.is_none() && self.model.next_saying().is_some() {
             self.settling += 1;
@@ -208,7 +210,8 @@ impl Bar {
 
     fn say_now(&mut self, cx: &mut Cx<Msg>) {
         self.settling = self.settling.saturating_sub(1);
-        if self.settling > 0 || self.balloon.is_some() {
+        // It would lie half below a menu. After that, it is its turn.
+        if self.settling > 0 || self.balloon.is_some() || self.popup.is_some() {
             return;
         }
         let Some(saying) = self.model.next_saying() else {
@@ -359,6 +362,7 @@ impl Bar {
 
     fn close_popup(&mut self, cx: &mut Cx<Msg>) {
         if let Some(popup) = self.popup.take() {
+            self.say(cx);
             let sent = self.model.closed(&popup.menu);
             self.send(sent, cx);
         }
