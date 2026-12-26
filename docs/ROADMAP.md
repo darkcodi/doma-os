@@ -252,7 +252,8 @@ Proof outside of virtual machines and stand-ins:
 - Knowing for each app which folders it needs, so that installing it can keep them
 - Tiling windows
 - Starting Doma from Windows with an app like the one for Linux
-- Secure Boot: a key of its own for each computer, and a loader signed through Microsoft, so that nobody has to turn it off
+- Secure Boot with a key of its own for each computer, made during the installation. Only installing still needs it turned off
+- Getting Doma's first loader signed by Microsoft, so that Doma starts and installs with Secure Boot on. That takes a [public review of the loader](https://github.com/rhboot/shim-review), a certificate and a safe place for Doma's own signing key
 - More hardware, several people on one computer
 
 ## Where each promise is kept
