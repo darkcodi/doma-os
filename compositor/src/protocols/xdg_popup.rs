@@ -2,8 +2,8 @@
 
 use smithay::{
     desktop::{
-        PopupGrab, PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab,
-        PopupUngrabStrategy, find_popup_root_surface, get_popup_toplevel_coords,
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy,
+        find_popup_root_surface, get_popup_toplevel_coords,
     },
     input::pointer::Focus,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},

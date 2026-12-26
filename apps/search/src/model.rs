@@ -9,6 +9,7 @@ use crate::files::{Found, Hit};
 use crate::learn::Learned;
 use crate::rank::{Fit, Kind, Query, file_points};
 use crate::sum::{self, Notation};
+use doma_explorer::home::icon_in_home;
 use doma_explorer::kinds::{self, kind_of};
 use doma_profile::{FolderState, folder_state};
 use doma_settings::places::PLACES;
@@ -796,10 +797,10 @@ impl Model {
         };
         Row {
             kind: if hit.folder { Kind::Folder } else { Kind::File },
-            picture: Picture::look(if hit.folder {
-                "folder"
-            } else {
-                picture_of(&name)
+            picture: Picture::look(match (hit.folder, parent(&hit.path)) {
+                (true, "~") => icon_in_home(&name),
+                (true, _) => "folder",
+                (false, _) => picture_of(&name),
             }),
             marks: self.query.marks(&name),
             detail: match folder_of(&hit.path) {

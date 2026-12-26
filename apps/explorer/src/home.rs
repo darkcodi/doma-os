@@ -85,17 +85,8 @@ impl Home {
         let Some(name) = path.file_name() else {
             return "storage";
         };
-        if path.parent() != Some(&*self.0) {
-            return "folder";
-        }
         match name.to_str() {
-            Some("Desktop") => "desktop",
-            Some("Documents") => "documents",
-            Some("Downloads") => "downloads",
-            Some("Music") => "music",
-            Some("Pictures") => "pictures",
-            Some("Projects") => "projects",
-            Some("Videos") => "videos",
+            Some(name) if path.parent() == Some(&*self.0) => icon_in_home(name),
             _ => "folder",
         }
     }
@@ -109,6 +100,20 @@ impl Home {
             Ok(rest) => shown(rest.as_os_str()),
             Err(_) => shown(folder.as_os_str()),
         }
+    }
+}
+
+/// The icon of a folder with this name right in the home folder.
+pub fn icon_in_home(name: &str) -> &'static str {
+    match name {
+        "Desktop" => "desktop",
+        "Documents" => "documents",
+        "Downloads" => "downloads",
+        "Music" => "music",
+        "Pictures" => "pictures",
+        "Projects" => "projects",
+        "Videos" => "videos",
+        _ => "folder",
     }
 }
 

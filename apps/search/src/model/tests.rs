@@ -224,6 +224,17 @@ fn what_is_temporary_is_marked() {
 }
 
 #[test]
+fn folders_have_the_icons_that_explorer_gives_them() {
+    let mut desktop = Desktop::new();
+    let mut icon = |typed: &str| {
+        desktop.search_for(typed);
+        desktop.model.rows()[0].picture.clone()
+    };
+    assert_eq!(icon("projects"), Picture::look("projects"));
+    assert_eq!(icon("sketch"), Picture::look("folder"));
+}
+
+#[test]
 fn without_the_profile_nothing_is_called_temporary() {
     let mut desktop = Desktop::with(Model::new(None, Notation::Point));
     desktop.search_for("shopping");
