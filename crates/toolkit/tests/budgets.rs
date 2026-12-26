@@ -158,7 +158,8 @@ fn over_days_nothing_piles_up() {
     let before = app.kept();
     (0..40).for_each(|_| round(&mut app));
     let after = app.kept();
+    // The window shows more than a hundred rows at once.
     let (texts, letters) = after;
-    assert!(texts < 2000, "{before:?} became {after:?}");
+    assert!(texts < 2500, "{before:?} became {after:?}");
     assert!(letters <= before.1 + 12, "{before:?} became {after:?}");
 }

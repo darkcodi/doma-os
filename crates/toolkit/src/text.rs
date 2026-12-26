@@ -311,7 +311,7 @@ impl TextEngine {
     /// long list makes more than a hundred new ones for each picture.
     pub fn next_round(&mut self) {
         /// A window that something changes in again and again asks for all of its texts each time.
-        const LATELY: u32 = 16;
+        const LATELY: u32 = 8;
         self.round += 1;
         if self.cache.len() > self.most {
             let since = self.round.saturating_sub(LATELY);
