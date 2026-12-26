@@ -170,6 +170,7 @@ mod paint;
 mod runner;
 #[cfg(feature = "shell")]
 mod shell;
+mod strikes;
 mod style;
 mod text;
 mod text_input;

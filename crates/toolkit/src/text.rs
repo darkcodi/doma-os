@@ -10,7 +10,7 @@ use std::{
     sync::Arc,
 };
 
-use doma_look::{Family, FontFile, LookPlace};
+use doma_look::{Family, FontFile, LookPlace, TextStyle};
 use parley::{
     Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature,
     FontFeatures, FontStyle, FontWeight, FontWidth, LayoutContext, LineHeight,
@@ -21,8 +21,10 @@ use parley::{
 
 use crate::{
     fallback::Fallbacks,
+    fitting,
     geometry::{Rect, Size},
     look::{Look, Paint, Type},
+    strikes,
 };
 
 /// The color of a piece of text. `None` is the color of the place it is drawn in.
@@ -112,6 +114,7 @@ struct Laid {
     size: Size,
     cut: bool,
     snap: bool,
+    times: u8,
     /// How much lower than Parley puts it the text stands, so that it is as high as in the design.
     lower: i32,
 }
@@ -162,6 +165,11 @@ impl TextLayout {
         self.0.snap
     }
 
+    /// How many pixels of the screen a pixel of a pixel letter is wide and high. 0 where all letters are smooth.
+    pub(crate) fn times(&self) -> u8 {
+        self.0.times
+    }
+
     /// The colors that parts of it have of their own.
     pub(crate) fn paints(&self) -> Vec<Paint> {
         let mut paints = Vec::new();
@@ -187,11 +195,12 @@ impl TextLayout {
                 }
             }
         }
+        let more = i32::from(self.0.times.max(1));
         Rect::from_edges(
-            -2,
-            top.floor() as i32 - 1 + self.0.lower.min(0),
-            self.0.size.width + 3,
-            bottom.ceil() as i32 + 1 + self.0.lower.max(0),
+            -2 * more,
+            top.floor() as i32 - more + self.0.lower.min(0),
+            self.0.size.width + 3 * more,
+            bottom.ceil() as i32 + more + self.0.lower.max(0),
         )
     }
 }
@@ -204,7 +213,7 @@ pub struct TextEngine {
     fonts: FontContext,
     layouts: LayoutContext<Ink>,
     /// The family that stands in for a font at one size, with letters that are whole pixels wide.
-    fitted: HashMap<(String, u32, u16), Option<String>>,
+    fitted: HashMap<(String, Fit, u16), Option<String>>,
     /// How far below the top of its line a style stands at a scale, for the font of the interface.
     baselines: HashMap<(Type, u32), i32>,
     fallbacks: Fallbacks,
@@ -220,6 +229,18 @@ struct Remembered {
     layout: TextLayout,
     used: u32,
 }
+
+/// How wide the letters of a font are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Fit {
+    /// As in its pixel letters of this size, at any whole scale.
+    Pixels(u32),
+    /// The nearest whole number of pixels, at a size in parts of a pixel.
+    Rounded(u32),
+}
+
+/// Sizes are kept in these parts of a pixel.
+const PARTS: f32 = 64.0;
 
 /// Below this scale, letters are fitted to whole pixels, as in the approved design. Above it pixels are small enough
 /// for letters to stand where they belong.
@@ -313,9 +334,12 @@ impl TextEngine {
             Family::Mono => &look.font.mono,
         };
         let mut families = vec![FontFamilyName::Named(Cow::Owned(family.clone()))];
-        if scale < FREE_FROM
-            && let Some(fitted) = self.fit(family, style.size * scale, style.weight)
-        {
+        if let Some(fitted) = self.pixel_family(&style, look, scale).or_else(|| {
+            let pixels = Fit::Rounded((style.size * scale * PARTS).round() as u32);
+            (scale < FREE_FROM)
+                .then(|| self.fit(family, pixels, style.weight))
+                .flatten()
+        }) {
             families.insert(0, FontFamilyName::Named(Cow::Owned(fitted)));
         }
         let mut properties = vec![
@@ -332,6 +356,15 @@ impl TextEngine {
             features,
         ))));
         properties
+    }
+
+    /// The family with the widths of the pixel letters, if a style is drawn with them at this scale.
+    fn pixel_family(&mut self, style: &TextStyle, look: &Look, scale: f32) -> Option<String> {
+        strikes::times(scale)?;
+        let pixels = Fit::Pixels((style.size * PARTS).round() as u32);
+        (style.family == Family::Ui)
+            .then(|| self.fit(&look.font.ui, pixels, style.weight))
+            .flatten()
     }
 
     /// The text, laid out for this look and scale.
@@ -362,8 +395,12 @@ impl TextEngine {
         let one_line = spec.overflow != Overflow::Wrap;
         let baseline = self.baseline(spec.style, look, scale);
         let whole = self.build(&spec.text, &spec.spans, spec, look, scale);
+        let style = look.text(spec.style);
+        let snap = scale < FREE_FROM || self.pixel_family(&style, look, scale).is_some();
         let done = |mut layout: parley::Layout<Ink>, cut: bool| {
-            let room = spec.width.map(|width| width as f32);
+            // Fitted letters add up to whole pixels but for tiny errors, which are no reason for another line.
+            let more = if snap { 0.2 } else { 0.0 };
+            let room = spec.width.map(|width| width as f32 + more);
             layout.break_all_lines(room.filter(|_| !one_line));
             if !one_line && spec.align != TextAlign::Start {
                 let align = match spec.align {
@@ -372,8 +409,7 @@ impl TextEngine {
                 };
                 layout.set_alignment(align, AlignmentOptions::default());
             }
-            let snap = scale < FREE_FROM;
-            // Fitted letters add up to whole pixels but for tiny errors. Of others, the last bit may not be cut off.
+            // Of letters that aren't fitted, the last bit may not be cut off.
             let width = if snap {
                 layout.width().round()
             } else {
@@ -388,6 +424,7 @@ impl TextEngine {
                 size,
                 cut,
                 snap,
+                times: strikes::times(scale).unwrap_or(0),
             }
         };
         let laid = done(whole, false);
@@ -538,19 +575,18 @@ impl TextEngine {
     }
 
     /// The name of a family with the one font asked for, changed so that every letter is a whole number of pixels
-    /// wide at this size. `None` if the font isn't there.
-    fn fit(&mut self, family: &str, pixels: f32, weight: u16) -> Option<String> {
-        let steps = (pixels * 64.0).round() as u32;
-        let key = (family.to_string(), steps, weight);
+    /// wide at this size. `None` if the font isn't there, or has no pixel letters and should.
+    fn fit(&mut self, family: &str, fit: Fit, weight: u16) -> Option<String> {
+        let key = (family.to_string(), fit, weight);
         if let Some(known) = self.fitted.get(&key) {
             return known.clone();
         }
-        let made = self.make_fitted(family, steps, weight);
+        let made = self.make_fitted(family, fit, weight);
         self.fitted.insert(key, made.clone());
         made
     }
 
-    fn make_fitted(&mut self, family: &str, steps: u32, weight: u16) -> Option<String> {
+    fn make_fitted(&mut self, family: &str, fit: Fit, weight: u16) -> Option<String> {
         let wanted = FontWeight::new(f32::from(weight));
         let info = self.fonts.collection.family_by_name(family)?;
         let font = info
@@ -560,8 +596,11 @@ impl TextEngine {
             SourceKind::Memory(blob) => blob.data().to_vec(),
             SourceKind::Path(path) => std::fs::read(path).ok()?,
         };
-        let bytes = crate::fitting::whole_pixels(bytes, steps as f32 / 64.0)?;
-        let name = format!("{family} at {steps}/64 px, {weight}");
+        let bytes = match fit {
+            Fit::Pixels(size) => fitting::pixel_letters(bytes, size as f32 / PARTS)?,
+            Fit::Rounded(size) => fitting::whole_pixels(bytes, size as f32 / PARTS)?,
+        };
+        let name = format!("{family} {fit:?}, {weight}");
         let added = self.fonts.collection.register_fonts(
             Blob::new(Arc::new(bytes)),
             Some(FontInfoOverride {

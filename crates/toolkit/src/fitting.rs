@@ -4,6 +4,12 @@
 //! of each letter, and so did the browser in which the design was approved. Parley doesn't. But it takes widths from
 //! the font, so here they are rounded in a copy of the font: how wide each letter is, and how much closer some pairs
 //! stand. The drawings of the letters stay as they are.
+//!
+//! Pixel letters are as wide as whoever drew them says, and no pair stands closer. That is done here too.
+
+use skrifa::{FontRef, GlyphId};
+
+use crate::strikes;
 
 /// The font with whole widths at this size in pixels. `None` if the file isn't a TrueType or OpenType font.
 pub(crate) fn whole_pixels(mut font: Vec<u8>, pixels: f32) -> Option<Vec<u8>> {
@@ -30,6 +36,53 @@ pub(crate) fn whole_pixels(mut font: Vec<u8>, pixels: f32) -> Option<Vec<u8>> {
         }
     }
     Some(font)
+}
+
+/// The font with the widths of its pixel letters of this size, for whole pixels at any whole scale. No pair stands closer
+/// than others, and no letters are joined. `None` if it has no pixel letters of this size.
+pub(crate) fn pixel_letters(mut font: Vec<u8>, pixels: f32) -> Option<Vec<u8>> {
+    let count = usize::from(u16_at(&font, table(&font, b"hhea")? + 34)?);
+    let drawn: Vec<Option<f32>> = {
+        let font = FontRef::new(&font).ok()?;
+        let strike = strikes::find(&font, pixels)?;
+        (0..count as u32)
+            .map(|glyph| strike.get(GlyphId::new(glyph))?.advance)
+            .collect()
+    };
+    let head = table(&font, b"head")? + 18;
+    let units = f32::from(u16_at(&font, head)?);
+    // A pixel becomes a whole number of units, so that a long line has no rounding error. For that, the letters without
+    // pixels change their size by less than half a percent.
+    let pixel = (units / pixels).round();
+    put(&mut font, head, (pixel * pixels) as u16)?;
+    let widths = table(&font, b"hmtx")?;
+    for (glyph, drawn) in drawn.into_iter().enumerate() {
+        let at = widths + glyph * 4;
+        let outline = f32::from(u16_at(&font, at)?) * pixels / units;
+        let width = drawn.unwrap_or(outline.round()) * pixel;
+        put(&mut font, at, width.clamp(0.0, 65535.0) as u16)?;
+    }
+    if let Some(start) = table(&font, b"GPOS") {
+        for at in pair_distances(&font, start).unwrap_or_default() {
+            put(&mut font, at, 0)?;
+        }
+    }
+    if let Some(start) = table(&font, b"GSUB") {
+        split_joined(&mut font, start);
+    }
+    Some(font)
+}
+
+/// Gives the usual joined letters, such as "fi", the name of those that nobody gets without asking for them.
+fn split_joined(font: &mut [u8], gsub: usize) -> Option<()> {
+    let features = gsub + usize::from(u16_at(font, gsub + 6)?);
+    for feature in 0..usize::from(u16_at(font, features)?) {
+        let name = font.get_mut(features + 2 + feature * 6..)?.get_mut(..4)?;
+        if name == b"liga" || name == b"clig" {
+            name.copy_from_slice(b"dlig");
+        }
+    }
+    Some(())
 }
 
 fn u16_at(font: &[u8], at: usize) -> Option<u16> {

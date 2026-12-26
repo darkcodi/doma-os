@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use doma_look::{
-    Color, Family, Fill, FontFile, Look, LookPlace, Paint, Part, Pattern, Sides, State, Type,
+    Color, Family, Fill, FontFile, Look, LookPlace, Paint, Part, Pattern, Sides, State, TextStyle,
+    Type,
 };
 use rustix::event::{PollFd, PollFlags, poll};
 
@@ -544,43 +545,33 @@ fn a_program_hears_of_changes_and_of_nothing_else() {
     waits("a new drawing", true);
 }
 
-/// Where the browser that shows the design puts text in its line.
+/// Where the browser that shows the design puts text in its line, measured in its pictures.
 #[test]
 fn text_stands_where_the_design_has_it() {
-    let look = Look::built_in();
-    // Both families of the design reach this far above and below the baseline, in parts of their size.
-    let (up, down) = (1.025, 0.275);
+    // How far the font of the interface reaches above and below the baseline, in parts of its size.
+    let (up, down) = (2049.0 / 2048.0, 423.0 / 2048.0);
     let design = [
-        (Type::Body, 12.0),
-        (Type::Small, 12.0),
-        (Type::SmallStrong, 11.0),
-        (Type::Header, 13.0),
-        (Type::Key, 11.0),
-        (Type::Badge, 11.0),
-        (Type::DeskbarMenu, 13.0),
-        (Type::Title, 16.0),
-        (Type::Welcome, 17.0),
-        (Type::About, 19.0),
-        (Type::ScreenNumber, 16.0),
-        (Type::ScreenName, 12.0),
-        (Type::CoverClock, 53.0),
-        (Type::CoverDate, 15.0),
-        (Type::Editor, 14.0),
-        (Type::Mono, 12.0),
-        (Type::Diff, 13.0),
-        (Type::Sum, 13.0),
+        (11.0, 15.0, 12.0),
+        (12.0, 14.0, 12.0),
+        (12.0, 15.0, 12.0),
+        (12.0, 16.0, 13.0),
+        (12.0, 18.0, 14.0),
+        (12.0, 20.0, 15.0),
+        (15.0, 18.0, 15.0),
+        (18.0, 22.0, 19.0),
+        (18.0, 24.0, 20.0),
+        (28.0, 30.0, 27.0),
+        (34.0, 38.0, 33.0),
     ];
-    for (style, baseline) in design {
-        assert_eq!(
-            look.text(style).baseline(up, down, 1.0),
-            baseline,
-            "{}",
-            style.name()
-        );
+    for (size, line, baseline) in design {
+        let style = TextStyle {
+            size,
+            line,
+            ..Look::built_in().text(Type::Body)
+        };
+        for scale in [1.0, 1.5, 2.0] {
+            let wanted = f32::round(baseline * scale);
+            assert_eq!(style.baseline(up, down, scale), wanted, "{size}/{line}");
+        }
     }
-    let body = look.text(Type::Body);
-    assert_eq!(
-        (body.baseline(up, down, 1.5), body.baseline(up, down, 2.0)),
-        (18.0, 24.0)
-    );
 }

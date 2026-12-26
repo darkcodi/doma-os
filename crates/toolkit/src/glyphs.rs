@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use parley::PositionedLayoutItem;
+use skrifa::FontRef;
 use vello_cpu::{
     Glyph, PixmapMut, RasterizerSettings, RenderContext, ResetOptions, Resources, TargetInit,
     color::{AlphaColor, Srgb},
@@ -15,6 +16,7 @@ use crate::{
     geometry::{Point, Rect},
     look::{Color, Paint},
     paint::{Band, for_rows, over},
+    strikes,
     text::TextLayout,
 };
 
@@ -29,6 +31,8 @@ struct Key {
     size: u32,
     glyph: u32,
     part: u8,
+    /// How many pixels a pixel of a pixel letter is wide. 0 for smooth letters.
+    times: u8,
 }
 
 /// One letter, with its place from where it stands on the line.
@@ -103,6 +107,7 @@ impl Letters {
                         size: run.font_size().to_bits(),
                         glyph: glyph.id,
                         part: ((x - whole) * PARTS) as u8,
+                        times: text.times(),
                     };
                     let letter = self
                         .known
@@ -177,6 +182,20 @@ fn scale(part: u8, by: u8) -> u8 {
     ((product + (product >> 8)) >> 8) as u8
 }
 
+/// The letter as it is in the font for this size, pixel by pixel.
+fn pixel_letter(font: &FontData, key: &Key) -> Option<Letter> {
+    let pixels = f32::from_bits(key.size) / f32::from(key.times);
+    let font = FontRef::from_index(font.data.as_ref(), font.index).ok()?;
+    let drawn = strikes::letter(&strikes::find(&font, pixels)?, key.glyph, key.times)?;
+    Some(Letter {
+        left: drawn.left,
+        top: drawn.top,
+        width: drawn.width,
+        height: drawn.height,
+        pixels: Pixels::Mask(drawn.mask),
+    })
+}
+
 /// `None` for letters without a drawing, such as the space.
 fn draw_letter(
     font: &FontData,
@@ -185,6 +204,11 @@ fn draw_letter(
     room: &mut Vec<u8>,
     pen: &mut Pen,
 ) -> Option<Letter> {
+    if key.times > 0
+        && let Some(letter) = pixel_letter(font, key)
+    {
+        return Some(letter);
+    }
     let size = f32::from_bits(key.size);
     // No letter of any writing is larger than this around the place where it begins.
     let around = (size * 2.0).ceil() as i32 + 2;

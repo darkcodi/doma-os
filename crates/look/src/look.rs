@@ -69,8 +69,9 @@ impl TextStyle {
     /// the font reaches above and below that, in parts of its size. This is the rule of the browser that shows the
     /// design, so text in Doma is as high as there.
     pub fn baseline(&self, ascent: f32, descent: f32, scale: f32) -> f32 {
-        let (above, below) = ((ascent * self.size).round(), (descent * self.size).round());
-        let baseline = ((self.line - above - below) / 2.0 + above).floor();
+        // Both are rounded up, but not for less than a 64th of a pixel.
+        let whole = |part: f32| ((part * self.size * 64.0).round() / 64.0).ceil();
+        let baseline = ((self.line + whole(ascent) - whole(descent)) / 2.0).round();
         (baseline * scale).round()
     }
 }

@@ -27,6 +27,7 @@ jiff.workspace = true
 parley = { version = "0.14", default-features = false, features = ["std", "bytemuck"] }
 serde.workspace = true
 serde_json.workspace = true
+skrifa = "0.50"
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "content_size"] }
 thiserror.workspace = true
 tokio.workspace = true
