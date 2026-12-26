@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Activation, Computer, PROFILE, Prompt, error, git, in_time};
-use doma_bus::types::{JobState, PendingState, Status};
+use doma_bus::types::{JobState, PendingState, Status, Version};
 use doma_profile::{Change, Computers, Shortcut};
 use serde_json::json;
 use std::sync::Arc;
@@ -553,6 +553,61 @@ async fn a_failed_build_can_be_undone() {
         error(profile.undo("software.apps.krita").await).0,
         "NotFound"
     );
+}
+
+#[tokio::test]
+async fn a_file_goes_back_to_the_last_version_and_what_was_in_it_stays_in_history() {
+    let mut computer = Computer::empty().await;
+    let text = format!("{PROFILE}\n[files]\n\"~/notes\" = {{ include = true }}\n");
+    computer.write(".config/doma/doma.toml", text);
+    for (name, content) in [("a.txt", "first"), ("b.txt", "stays")] {
+        computer.write(&format!(".config/doma/home/notes/{name}"), content);
+        computer.write(&format!("notes/{name}"), content);
+    }
+    computer.commit_by_hand();
+    computer.start().await;
+    let profile = computer.proxy().await;
+    let of = |status: &Status, name: &str| {
+        let mut all = status.uncommitted.iter();
+        all.find(|c| c.difference.key.ends_with(name))
+            .map(|c| c.id.clone())
+    };
+
+    computer.write("notes/a.txt", "an edit that was wrong");
+    computer.write("notes/b.txt", "an edit that is right");
+    let status = computer
+        .status_until(|status| status.uncommitted.len() == 2)
+        .await;
+    in_time(profile.undo(&of(&status, "a.txt").unwrap()))
+        .await
+        .unwrap();
+    assert_eq!(computer.read("notes/a.txt"), "first");
+    assert_eq!(computer.read("notes/b.txt"), "an edit that is right");
+    let status = computer.status().await;
+    assert_eq!((of(&status, "a.txt"), status.uncommitted.len()), (None, 1));
+    let versions = in_time(profile.versions(5)).await.unwrap();
+    let versions: Vec<Version> = serde_json::from_str(&versions).unwrap();
+    let kept = format!("{}:home/notes/a.txt", versions[0].id);
+    assert_eq!(computer.git(&["show", &kept]), "an edit that was wrong");
+
+    // One that was deleted comes back.
+    std::fs::remove_file(computer.home("notes/a.txt")).unwrap();
+    let status = computer
+        .status_until(|status| of(status, "a.txt").is_some())
+        .await;
+    in_time(profile.undo(&of(&status, "a.txt").unwrap()))
+        .await
+        .unwrap();
+    assert_eq!(computer.read("notes/a.txt"), "first");
+
+    // A new one has nothing to go back to, and Doma doesn't delete it.
+    computer.write("notes/c.txt", "new");
+    let status = computer
+        .status_until(|status| of(status, "c.txt").is_some())
+        .await;
+    let refused = error(profile.undo(&of(&status, "c.txt").unwrap()).await);
+    assert!(refused.1.contains("is new"), "{refused:?}");
+    assert_eq!(computer.read("notes/c.txt"), "new");
 }
 
 #[tokio::test]

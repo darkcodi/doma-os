@@ -8,11 +8,11 @@ use crate::others;
 use crate::places::{Places, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
 use crate::{
-    included::{self, Found},
+    included::{self, Found, Stamp},
     others::git_host,
 };
 use doma_bus::types::{Status, Uncommitted};
-use doma_history::{Cancel, Pushed};
+use doma_history::{Cancel, Pushed, Repository};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -517,17 +517,10 @@ pub fn undo(service: &Service, change: &str) -> Result<()> {
                 .find(|known| known.difference.key == change)
         });
     if let Some(found) = found {
-        // Undoing the edit of a file would only change the copy in the repository.
-        if !found.files.is_empty()
-            && found.files.iter().all(|file| !file.ends_with(".toml"))
-            && found.difference.key.starts_with("files.")
-        {
-            return Err(Failure::refused(format!(
-                "{}. To get the file back as it was, choose Earlier versions in Explorer.",
-                found.difference.text
-            )));
+        match edited_file(found) {
+            Some(path) => undo_file(&writer, &loaded, &repository, found, path)?,
+            None => drop(repository.undo(std::slice::from_ref(&found.id))?),
         }
-        repository.undo(std::slice::from_ref(&found.id))?;
         writer.reload();
         service.tell(News::Status);
         return Ok(());
@@ -545,6 +538,48 @@ pub fn undo(service: &Service, change: &str) -> Result<()> {
         }
     }
     service.tell(News::Status);
+    Ok(())
+}
+
+/// The path of a file in the home folder, if a change is about its content and not about a line in the profile.
+fn edited_file(change: &Uncommitted) -> Option<&str> {
+    let path = change.difference.key.strip_prefix("files.")?;
+    let only_content = change.files.iter().all(|file| !file.ends_with(".toml"));
+    (only_content && !change.files.is_empty()).then_some(path)
+}
+
+/// Puts a file in the home folder back as it was in the last version. What was in it stays in History, in the version
+/// that [`Repository::undo`] makes.
+fn undo_file(
+    writer: &Writer,
+    loaded: &Loaded,
+    repository: &Repository,
+    change: &Uncommitted,
+    path: &str,
+) -> Result<()> {
+    let places = &writer.service.places;
+    let said = change.difference.text.strip_prefix(path);
+    if said.is_some_and(|how| how.starts_with(" added")) {
+        return Err(Failure::refused(format!(
+            "{path} is new, so there is nothing to go back to. Delete it in Explorer, or take the tick away from \
+             Include in repository."
+        )));
+    }
+    let now = || Stamp::of(&places.at_home(path));
+    let before = now();
+    // Whatever was written until this moment is in the version that keeps it.
+    gather(writer, loaded)?;
+    repository.undo(std::slice::from_ref(&change.id))?;
+    if now() != before {
+        return Err(Failure::refused(format!(
+            "{path} was changed again just now, so it stays as it is."
+        )));
+    }
+    for stored in &change.files {
+        if places.profile.join(stored).symlink_metadata().is_ok() {
+            arrivals::back_in_place(places, path, stored)?;
+        }
+    }
     Ok(())
 }
 

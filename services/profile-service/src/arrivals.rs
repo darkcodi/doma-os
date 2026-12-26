@@ -250,6 +250,31 @@ fn receive(places: &Places, repository: &Repository, file: &FileChange) -> Resul
     }
 }
 
+/// Writes a file into the home folder as its copy in the repository is now, in place of what is there.
+pub fn back_in_place(places: &Places, path: &str, stored: &str) -> Result<()> {
+    let of_one = stored
+        .strip_prefix("hosts/")
+        .and_then(|rest| rest.split_once('/'));
+    if of_one
+        .map_or(stored, |(_, rest)| rest)
+        .starts_with("secrets/")
+    {
+        secrets::open_at(places)?
+            .open_file(&places.home, path, Replace::Always)
+            .map_err(secrets::failure)?;
+        return Ok(());
+    }
+    let copy = places.profile.join(stored);
+    let about = std::fs::symlink_metadata(&copy).map_err(Failure::io(&copy))?;
+    if about.is_symlink() {
+        let to = std::fs::read_link(&copy).map_err(Failure::io(&copy))?;
+        put(places, path, Content::Link(&to))?;
+    } else {
+        put(places, path, Content::File(&copy))?;
+    }
+    Ok(())
+}
+
 /// Writes a file in one step, in place of an older version of it.
 fn put(places: &Places, path: &str, content: Content) -> Result<bool> {
     let home = Home::open(&places.home)?;
