@@ -1,113 +1,221 @@
-"""Draws the screen that asks for the passphrase of the disk, from Doma's own logo, wallpaper and font.
+"""Draws the screen that asks for the passphrase of the disk, from Doma's own logo, colors and font. See default.nix.
 
-draw.py ASSETS OUT      The folder `assets` of crates/look, and where the pictures go. See default.nix.
+draw.py theme ASSETS OUT                               What is the same on every computer
+draw.py words ASSETS OUT COMPUTER LAYOUT VARIANT RULES The two lines that are not: its name, and its keyboard
 """
 
 import re
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
-assets, out = Path(sys.argv[1]), Path(sys.argv[2])
+from pen import Pen
 
-# As in the scene `unlock` of the design, in its pixels. The script takes the size that suits the display.
-SIZES = {"1": 1, "15": 1.5, "2": 2, "3": 3}
-HOUSES = 164
-NIGHT = tomllib.loads((assets / "look.toml").read_text())["color"]["night"]
-# What the night makes of the colors of the houses.
-DUSK = (20, 34, 56)
+job, assets, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+Pen.use(assets / "fonts")
 
-FONT = 'font-family="IBM Plex Sans"'
-SHADOW = """<filter id="s" x="-20%" y="-100%" width="140%" height="300%">
-<feDropShadow dx="0" dy="1" stdDeviation="0" flood-color="#000" flood-opacity=".45"/>
-<feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#000" flood-opacity=".25"/></filter>"""
+color = tomllib.loads((assets / "look.toml").read_text())["color"]
+FACE, LIGHT, SHADOW, DARK = color["face"], color["light"], color["shadow"], color["dark"]
+NAVY, INK = color["title-from"], color["ink"]
+
+# How large things are, in hundredths. doma.script takes the one that suits the display.
+SIZES = 100, 150, 175, 200
 
 
-def render(svg: str, to: Path, zoom: float) -> None:
-    to.parent.mkdir(parents=True, exist_ok=True)
-    fonts = ["--skip-system-fonts", "--use-fonts-dir", str(assets / "fonts")]
-    subprocess.run(["resvg", *fonts, "--zoom", str(zoom), "-", str(to)], input=svg.encode(), check=True)
+def everywhere(name: str, width: float, height: float, draw) -> None:
+    for size in SIZES:
+        pen = Pen(width, height, size / 100)
+        draw(pen)
+        pen.save(out / str(size) / f"{name}.png")
 
 
-def everywhere(name: str, svg: str) -> None:
-    for folder, zoom in SIZES.items():
-        render(svg, out / folder / f"{name}.png", zoom)
+def words(name: str, text: str, ink: str = INK, bold: bool = False, width: int = 364) -> None:
+    """A line of 14 pixels. Its letters stand on the eleventh."""
+    everywhere(name, width, 14, lambda pen: pen.text(1, 11, text, ink, bold=bold))
 
 
-def picture(width: int, height: int, body: str) -> str:
-    size = f'width="{width}" height="{height}" viewBox="0 0 {width} {height}"'
-    return f'<svg xmlns="http://www.w3.org/2000/svg" {size}>{body}</svg>'
+# ---------------------------------------------------------------- one computer
 
+if job == "words":
+    computer, layout, variant, rules = sys.argv[4:]
+    # The name of a keyboard, and the short one that is on the sign for it.
+    parts = re.findall(r"<layout>(.*?)</layout>", (Path(rules) / "base.xml").read_text(), re.S)
+    item = r"<configItem[^>]*>\s*<name>{}</name>(.*?)</configItem>"
+    name, short = f"{layout} {variant}".strip(), layout[:2]
+    for part in parts:
+        if not (found := re.match(r"\s*" + item.format(re.escape(layout)), part, re.S)):
+            continue
+        items = [found[1]]
+        if variant and (found := re.search(r"<variant>\s*" + item.format(re.escape(variant)), part, re.S)):
+            items.insert(0, found[1])
+        for tag in "description", "shortDescription":
+            said = next((said[1] for text in items if (said := re.search(f"<{tag}>(.*?)</{tag}>", text))), None)
+            said = said and said.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+            name, short = (said or name, short) if tag == "description" else (name, said or short)
 
-def words(text: str) -> str:
-    """A line above or below the field. The middle of the picture is the middle of the words."""
-    style = f'{FONT} font-size="16" font-weight="600" fill="#fff" text-anchor="middle" filter="url(#s)"'
-    return picture(360, 40, f'<defs>{SHADOW}</defs><text x="180" y="25" {style}>{text}</text>')
+    def sign(pen: Pen) -> None:
+        text = short[:3].upper()
+        pen.box(0, 0, 20, 16, NAVY)
+        pen.text((21 - pen.wide(text, 11)) // 2, 11, text, LIGHT, 11)
+        pen.text(27, 12, name, INK)
 
+    everywhere("keyboard", 364, 18, sign)
+    words("computer", computer, width=288)
+    sys.exit()
 
-def badge(text: str, width: int) -> str:
-    style = f'{FONT} font-size="14" fill="#1d1b18" text-anchor="middle"'
-    box = f'<rect x=".5" y=".5" width="{width - 1}" height="21" fill="#ffca1c" stroke="#6b5312"/>'
-    return picture(width, 22, f'{box}<text x="{width / 2}" y="16" {style}>{text}</text>')
+# ---------------------------------------------------------------- the houses
 
-
-# --- The houses
-
-logo = (assets / "icons/doma.svg").read_text()
-# The large drawing. The small one, for lists, has no windows.
-start = logo.index('<g class="large">')
-large = logo[start : logo.index('<g class="small">')] if '<g class="small">' in logo else logo[start : logo.rindex("</svg>")]
-PANE = re.compile(r'<path[^>]*fill="#fff3c4"[^>]*/>|<rect[^>]*fill="#fff3c4"[^>]*/>')
-panes = PANE.findall(large)
+large = re.search(r"<svg[^>]*>(.*)</svg>", (assets / "icons/64/doma.svg").read_text(), re.S)[1]
+PANE = re.compile(r'<(?:path|rect)[^>]*fill="#fff3c4"[^>]*/>')
+panes = list(PANE.finditer(large))
 assert len(panes) == 8, f"the logo has {len(panes)} windows"
-# Its shadow makes it wider on one side. This is the middle of the houses themselves.
-MIDDLE = 17.32
-
-
-def houses(body: str) -> str:
-    size = f'width="{HOUSES}" height="{HOUSES}" viewBox="{MIDDLE - 16} 0 32 32"'
-    return f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" {size}>{body}</svg>'
+# What the night makes of their colors.
+DUSK = (12, 22, 48)
+dark_pane = "#26344f"
 
 
 def at_night(match: re.Match[str]) -> str:
-    color = [int(match[1][at : at + 2], 16) for at in (0, 2, 4)]
-    return "#" + "".join(f"{round(day * 0.3 + dusk * 0.7):02x}" for day, dusk in zip(color, DUSK))
+    day = (int(match[1][at : at + 2], 16) for at in (0, 2, 4))
+    return "#" + "".join(f"{round(a * 0.32 + b * 0.68):02x}" for a, b in zip(day, DUSK))
 
 
-unlit = large.replace("#fff3c4", "#34424d")
-everywhere("houses", houses(unlit))
-everywhere("houses-night", houses(re.sub(r"#([0-9a-f]{6})\b", at_night, unlit)))
-# Each window with the light on, and nothing else. The order is the one in which they light up.
-around = [found.span() for found in PANE.finditer(large)]
-for number, pane in enumerate(panes):
-    parts, last = [], 0
-    for index, (begin, end) in enumerate(around):
-        parts.append(large[last:begin])
-        parts.append(pane.replace("#fff3c4", "#ffe58a") if index == number else "")
-        last = end
-    parts.append(large[last:])
-    # What is left are groups and their places, without anything that is drawn.
-    kept = re.sub(r"<(use|path|rect|polygon|circle)\b(?![^>]*#ffe58a)[^>]*/>", "", "".join(parts))
-    everywhere(f"window-{number}", houses(kept))
+asleep = re.sub(r"#([0-9a-f]{6})\b", at_night, large.replace("#fff3c4", "#ff00ff")).replace(
+    at_night(re.match(r"#(.*)", "#ff00ff")), dark_pane
+)
 
-# --- The field and the words
 
-everywhere("ask", words("Passphrase of the disk"))
-everywhere("opening", words("Opening the disk"))
-everywhere("starting", words("Starting Doma"))
-everywhere("shutting-down", words("Shutting down"))
-everywhere("restarting", words("Restarting"))
-everywhere("wrong", badge("That isn’t the passphrase. Try again.", 262))
-field = """<rect width="286" height="28" fill="#fff"/><path d="M0 0H286L285 1H1V27L0 28z" fill="#8b867b"/>
-<path d="M286 0V28H0L1 27H285V1z" fill="#fcfbf8"/>"""
-everywhere("field", picture(286, 28, field))
-everywhere("bullet", picture(12, 12, '<circle cx="6" cy="6" r="3.6" fill="#1d1b18"/>'))
-everywhere("caret", picture(1, 18, '<rect width="1" height="18" fill="#1d1b18"/>'))
+def lamp(number: int) -> str:
+    """One window with the light on, and nothing else: groups and their places, without anything that is drawn."""
+    text = "".join(
+        large[last.end() if last else 0 : pane.start() if pane else None]
+        + (pane[0].replace("#fff3c4", "#ffdf70") if pane and index == number else "")
+        for index, (last, pane) in enumerate(zip([None, *panes], [*panes, None]))
+    )
+    return re.sub(r"<(use|path|rect|polygon|circle)\b(?![^>]*#ffdf70)[^>]*/>", "", text)
 
-# --- What is behind them
 
-wall = (assets / "wallpapers/default.svg").read_text()
-# In the shape of most displays. The script cuts off what is too much, as the desktop does.
-render(re.sub(r'<svg [^>]*>', '<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">', wall, count=1), out / "wall.png", 16 / 9)
-render(picture(4, 4, '<rect width="4" height="4" fill="%s"/>' % NIGHT), out / "night.png", 1)
+HOUSES = 9, 16, 64
+
+
+def houses(drawing: str):
+    return lambda pen: pen.put(*HOUSES, drawing, "0 0 32 32")
+
+
+# ---------------------------------------------------------------- the banner, from night to day
+
+BANNER = 396, 91
+
+
+def banner(sky, ground: str, drawing: str, ink: str):
+    def draw(pen: Pen) -> None:
+        sky(pen)
+        if ground:
+            pen.shape(f'<path d="M0 66C40 57 90 54 150 60S300 74 396 63V92H0Z" fill="{ground}"/>')
+        houses(drawing)(pen)
+        pen.text(92, 53, "Doma", ink, 34, bold=True)
+
+    return draw
+
+
+STARS = "28,9 61,5 104,20 131,8 152,33 178,14 203,27 226,7 239,40 262,18 281,33 297,6 322,45 377,12 385,38 214,47 118,41"
+
+
+def night(pen: Pen) -> None:
+    pen.fade(0, 0, *BANNER, "#040917", "#0a1a44", "#1d3f7c", down=True)
+    for number, star in enumerate(STARS.split()):
+        x, y = map(int, star.split(","))
+        pen.box(x, y, 1, 1, ("#ffffff", "#8fb4e8", "#c9d8f2")[number % 3])
+        if number % 5 == 0:
+            for left, up in (-1, 0), (1, 0), (0, -1), (0, 1):
+                pen.box(x + left, y + up, 1, 1, "#33528f")
+    pen.shape('<path d="M349 13a12 12 0 1 0 9 19a10 10 0 0 1-9-19z" fill="#fff3b0"/>')
+
+
+def dawn(pen: Pen) -> None:
+    pen.fade(0, 0, *BANNER, "#6f97cf", "#c9c7cf", "#ffdc73", "#ffc04a", down=True)
+    pen.shape('<circle cx="338" cy="62" r="17" fill="#fff3b0"/><circle cx="338" cy="62" r="14" fill="#fff"/>')
+
+
+everywhere("night", *BANNER, banner(night, color["night"], asleep, LIGHT))
+everywhere("dawn", *BANNER, banner(dawn, "#5d7f8c", large, INK))
+everywhere("day", *BANNER, banner(lambda pen: pen.box(0, 0, *BANNER, LIGHT), "", large, INK))
+for number in range(len(panes)):
+    everywhere(f"lamp-{number}", 80, 91, houses(lamp(number)))
+# The line below the banner. The script shows one half of it, and moves that while something is going on.
+everywhere("line", 2 * BANNER[0], 4, lambda pen: pen.fade(0, 0, 2 * BANNER[0], 4, NAVY, LIGHT, NAVY))
+
+# ---------------------------------------------------------------- the dialog
+
+WIDTH = 404
+
+
+def dialog(height: int, more):
+    def draw(pen: Pen) -> None:
+        pen.box(0, 0, WIDTH, height, FACE)
+        pen.edge(0, 0, WIDTH, height, (FACE, DARK), (LIGHT, SHADOW))
+        pen.fade(4, 4, WIDTH - 8, 18, color["title-from"], color["title-to"])
+        pen.box(4, 118, WIDTH - 8, 1, SHADOW)
+        more(pen)
+
+    return draw
+
+
+def rows(pen: Pen) -> None:
+    pen.text(21, 207, "Computer", INK)
+    pen.box(20, 227, 364, 1, SHADOW)
+    pen.box(20, 228, 364, 1, LIGHT)
+
+
+def field(pen: Pen) -> None:
+    pen.text(1, 14, "Passphrase", INK)
+    pen.box(76, 0, 288, 21, LIGHT)
+    pen.edge(76, 0, 288, 21, (SHADOW, LIGHT), (DARK, FACE))
+
+
+def note(pen: Pen) -> None:
+    """A balloon below the field, with its tail at the first letter."""
+    pen.box(0, 13, 288, 46, INK)
+    pen.box(1, 14, 286, 44, color["tip"])
+    for row in range(1, 14):
+        pen.box(14, row, row, 1, INK)
+        if row > 2:
+            pen.box(15, row, row - 2, 1, color["tip"])
+    pen.put(10, 19, 16, WARNING, "0 0 16 16")
+    pen.text(34, 30, "That isn’t the passphrase", INK, bold=True)
+    pen.text(34, 47, "Try again. Capital and small letters matter.", INK)
+
+
+WARNING = re.search(r"<svg[^>]*>(.*)</svg>", (assets / "icons/16/warning.svg").read_text(), re.S)[1]
+
+def farewell(title: str, said: str):
+    def draw(pen: Pen) -> None:
+        pen.text(8, 17, title, LIGHT, bold=True)
+        pen.text(21, 149, said, INK)
+
+    return draw
+
+
+everywhere("dialog", WIDTH, 279, dialog(279, rows))
+everywhere("shutting-down", WIDTH, 175, dialog(175, farewell("Shut down", "Shutting down")))
+everywhere("restarting", WIDTH, 175, dialog(175, farewell("Restart", "Restarting")))
+words("title-doma", "Doma", LIGHT, bold=True)
+words("title-unlock", "Unlock the disk", LIGHT, bold=True)
+everywhere("field", 364, 21, field)
+everywhere("note", 288, 59, note)
+words("ask", "The disk is encrypted. Type its passphrase to open it.")
+words("opening", "Opening the disk")
+words("starting", "Starting Doma")
+dot = Pen(1, 1, 1).wide("•")
+everywhere("dot", dot, 14, lambda pen: pen.text(0, 11, "•", INK))
+everywhere("caret", 1, 13, lambda pen: pen.box(0, 0, 1, 13, INK))
+
+# ---------------------------------------------------------------- the script, with the color of the desktop in it
+
+
+def parts_of(match: re.Match[str]) -> str:
+    value = color[match[1]]
+    return ", ".join(str(round(int(value[at : at + 2], 16) / 255, 4)) for at in (1, 3, 5))
+
+
+script = (Path(__file__).parent / "doma.script").read_text()
+(out / "doma.script").write_text(re.sub(r"@([a-z-]+)@", parts_of, script))

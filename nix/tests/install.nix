@@ -21,7 +21,6 @@ in
 {
   name = "doma-install";
   # The question for the passphrase comes before anything that could tell a test what is on the display.
-  enableOCR = true;
 
   nodes.machine = import ./lib/empty-computer.nix;
 
@@ -112,8 +111,7 @@ in
       with subtest("Without the drive, the computer asks for the passphrase and starts from its disk"):
           pull_out()
           machine.start()
-          # In the words of Doma's own screen. The console would ask for the passphrase, too.
-          machine.wait_for_text("(?i)passphrase of the disk", timeout=PATIENCE)
+          asked_for_passphrase()
           machine.screenshot("08-passphrase")
           machine.send_chars("${ofTheDisk}\n")
           sign_in("amber")

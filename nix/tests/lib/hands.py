@@ -2,6 +2,7 @@
 # `boots.py`. The machine needs `seen.nix` as its package.
 
 import tempfile
+from collections.abc import Callable
 
 # How long somebody would wait for anything on the display before they think that it is broken. This machine is slow.
 SOON = 60
@@ -92,13 +93,20 @@ def pixels() -> tuple[bytes, bytes]:
     return size, found
 
 
+def until(what: Callable[[], bool], problem: str, seconds: float = 20) -> None:
+    end = time.monotonic() + seconds
+    while not what():
+        assert time.monotonic() < end, problem
+        time.sleep(0.1)
+
+
 def photo(name: str) -> None:
     """A picture of the display, taken by the machine and not by Doma. Checks that there is something on it."""
     screen_settles()
     machine.screenshot(name)
     size, found = pixels()
     colors = {found[at : at + 3] for at in range(0, len(found) - 2, 3 * 97)}
-    assert len(colors) > 30, f"{name}: the display of {size.decode()} shows only {len(colors)} colors"
+    assert len(colors) > 8, f"{name}: the display of {size.decode()} shows only {len(colors)} colors"
 
 
 def screen_settles() -> None:
@@ -171,3 +179,33 @@ def sign_in(password: str = "amber") -> None:
     machine.send_chars(password + "\n")
     desktop_is_up("amber")
     wait_for_window("taskbar")
+
+
+# --- Before the desktop: the dialog for the passphrase of the disk. It is in the middle, and as large as that of the greeter
+
+WIDTH, HEIGHT = 404, 279
+
+
+def part(x: int, y: int, width: int, height: int, dialog: int = HEIGHT) -> list[bytes]:
+    """The rows of a part of the dialog, which is `dialog` pixels high."""
+    size, found = pixels()
+    across, down = (int(number) for number in size.split())
+    left, top = (across - WIDTH + 1) // 2 + x, (down - dialog + 1) // 2 + y
+    return [found[(row * across + left) * 3 :][: width * 3] for row in range(top, top + height)]
+
+
+def light(dialog: int = HEIGHT) -> float:
+    """How bright the sky in its banner is, from 0 to 255."""
+    sky = b"".join(part(220, 30, 100, 30, dialog))
+    return sum(sky) / max(1, len(sky))
+
+
+def asked_for_passphrase() -> None:
+    """Waits until the disk can be opened: it is night above the empty field. The words are too small for a program that
+    reads pictures, and the console would ask for the passphrase, too."""
+
+    def asks() -> bool:
+        rows = part(110, 168, 260, 13)
+        return 0 < light() < 60 and set(b"".join(rows)) == {0xFF}
+
+    until(asks, "nobody asks for the passphrase", PATIENCE.total_seconds())

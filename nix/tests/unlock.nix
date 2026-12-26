@@ -1,5 +1,5 @@
-# The screen that asks for the passphrase of the disk (nix/splash), on a computer with a German keyboard: a wrong one, the
-# right one, and then how bright it is until the greeter is there. No console may show in between.
+# The dialog that asks for the passphrase of the disk (nix/splash), on a computer with a German keyboard: a wrong one, the
+# right one, and then how bright its banner is until the greeter is there. No console may show in between.
 {
   pkgs,
   desktop,
@@ -17,10 +17,21 @@ let
     echo -n ${passphrase} | cryptsetup luksFormat --batch-mode --type luks2 --pbkdf argon2id --pbkdf-memory 65536 \
       --pbkdf-parallel 1 --pbkdf-force-iterations 4 --key-file - $out
   '';
+
+  # What has to be on the display, pixel by pixel: the pictures of the theme on the grey of the dialog.
+  expected =
+    { boot, environment, ... }:
+    pkgs.runCommand "expected" { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
+      mkdir $out
+      own=${environment.etc."plymouth/doma".source}/100
+      theme=${pkgs.lib.head boot.plymouth.themePackages}/share/plymouth/themes/doma/100
+      for picture in $own/computer $own/keyboard $theme/ask; do
+        magick $picture.png -background "#d4d0c8" -flatten -depth 8 $out/$(basename $picture).ppm
+      done
+    '';
 in
 {
   name = "doma-unlock";
-  enableOCR = true;
   nodes.machine =
     { lib, ... }:
     {
@@ -55,59 +66,48 @@ in
     };
 
   testScript =
+    { nodes, ... }:
     builtins.readFile ./lib/boots.py
     + builtins.readFile ./lib/hands.py
     + ''
 
 
-      def light() -> float:
-          """How bright the display is, from 0 to 255."""
-          _, found = pixels()
-          some = found[:: 3 * 331 + 1]
-          return sum(some) / max(1, len(some))
+      def is_there(name: str, x: int, y: int) -> bool:
+          """Whether this picture is in the dialog, pixel by pixel."""
+          with open(f"${expected nodes.machine}/{name}.ppm", "rb") as file:
+              _, size, _, wanted = file.read().split(b"\n", 3)
+          width, height = (int(number) for number in size.split())
+          return b"".join(part(x, y, width, height)) == wanted
 
 
       def note() -> bool:
-          """Whether there is a yellow note under the field. Its words are too small for a program that reads pictures."""
-          _, found = pixels()
-          yellow = sum(found[at : at + 3] == bytes((0xFF, 0xCA, 0x1C)) for at in range(0, len(found) - 2, 3))
-          return yellow > 1000
-
-
-      def name_is_there() -> bool:
-          """Whether something is written at the bottom right. It is night there, and the words are nearly white."""
-          size, found = pixels()
-          width, height = (int(number) for number in size.split())
-          rows = (found[(row * width + width - 120) * 3 : (row + 1) * width * 3] for row in range(height - 45, height))
-          return sum(value > 180 for row in rows for value in row) > 30
-
-
-      def until(what: bool, seconds: float = 20) -> None:
-          end = time.monotonic() + seconds
-          while note() != what:
-              assert time.monotonic() < end, f"the note is {'missing' if what else 'still there'}"
-              time.sleep(0.1)
+          """Whether there is a balloon under the field."""
+          rows = b"".join(part(100, 200, 280, 30))
+          return sum(rows[at : at + 3] == bytes((0xFF, 0xFF, 0xE1)) for at in range(0, len(rows) - 2, 3)) > 1000
 
 
       machine.start()
       with subtest("It is night, and the disk is asked for in the words of the owner's keyboard"):
-          machine.wait_for_text("(?i)passphrase of the disk", timeout=PATIENCE)
-          machine.wait_for_text("German", timeout=PATIENCE)
-          assert name_is_there(), "the name of the computer is missing at the bottom right"
-          night = light()
-          assert 10 < night < 60, night
+          until(lambda: is_there("ask", 20, 138), "nobody asks for the passphrase", PATIENCE.total_seconds())
           machine.screenshot("01-ask")
+          assert is_there("computer", 96, 196), "the name of the computer is missing"
+          assert is_there("keyboard", 20, 243), "the keyboard is missing"
+          night = light()
+          assert night < 60, night
 
-      with subtest("A wrong passphrase is said"):
+      with subtest("A light goes on with each letter, and a wrong passphrase is said"):
+          houses = part(20, 40, 60, 60)
           machine.send_chars("wrong")
+          until(lambda: part(20, 40, 60, 60) != houses, "no light went on")
           time.sleep(1)
           machine.screenshot("02-typed")
           assert not note()
           machine.send_chars("\n")
-          until(True)
+          until(note, "nobody says that it was wrong")
           machine.screenshot("03-wrong")
+          assert part(20, 40, 60, 60) == houses, "a light is still on"
           machine.send_chars("x")
-          until(False)
+          until(lambda: not note(), "the balloon is still there")
           machine.send_key("backspace")
 
       with subtest("The right one opens the disk. It gets day, and stays so until the greeter is there"):
@@ -124,6 +124,7 @@ in
           machine.screenshot("05-greeter")
           day = light()
           machine.log(f"night {night:.0f}, greeter {day:.0f}")
+          assert day > 250, "the banner of the greeter isn't where that of the splash was"
           # The display itself may need a moment when the greeter takes it over. A console in between takes far longer.
           brightest, dark_since = 0, None
           for at, bright in seen:
@@ -145,11 +146,12 @@ in
           seen = []
           try:
               while len(seen) < 300:
-                  seen.append(round(light()))
+                  # The dialog is smaller there.
+                  seen.append(round(light(175)))
                   time.sleep(0.05)
           except OSError:
               pass
-          assert any(abs(bright - night) < 6 for bright in seen), f"it never got night: {seen}"
+          assert any(0 < bright < 60 for bright in seen), f"it never got night: {seen}"
           machine.wait_for_shutdown(timeout=PATIENCE)
     '';
 }

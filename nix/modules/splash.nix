@@ -1,4 +1,4 @@
-# What shows until the desktop is there: three houses at night, and the question for the passphrase of the disk
+# What shows until the desktop is there: a dialog with three houses at night that asks for the passphrase of the disk
 # (nix/splash). Plymouth shows it.
 {
   config,
@@ -35,7 +35,7 @@ in
       plymouth = {
         theme = "doma";
         themePackages = [ splash.theme ];
-        font = "${../../crates/look/assets/fonts/IBMPlexSans-Regular.ttf}";
+        font = "${../../crates/look/assets/fonts/tahoma.ttf}";
         # The theme has pictures for large displays. Plymouth would only stretch the small ones.
         extraConfig = "DeviceScale=1";
       };

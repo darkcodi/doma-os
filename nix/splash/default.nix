@@ -7,49 +7,57 @@
 }:
 let
   assets = ../../crates/look/assets;
-  pictures = lib.fileset.toSource {
-    root = assets;
-    fileset = lib.fileset.unions [
-      fonts
-      (assets + "/icons/doma.svg")
-      (assets + "/look.toml")
-      (assets + "/wallpapers/default.svg")
-    ];
-  };
-  # One family in two weights is all that is written here.
-  fonts = lib.fileset.unions [
-    (assets + "/fonts/IBMPlexSans-Regular.ttf")
-    (assets + "/fonts/IBMPlexSans-SemiBold.ttf")
+  only =
+    root: files:
+    lib.fileset.toSource {
+      inherit root;
+      fileset = lib.fileset.unions files;
+    };
+  letters = [
+    (assets + "/fonts/tahoma.ttf")
+    (assets + "/fonts/tahomabd.ttf")
+    (assets + "/look.toml")
+  ];
+  scripts = only ./. [
+    ./doma.script
+    ./draw.py
+    ./pen.py
+  ];
+  draw = "python3 -B ${scripts}/draw.py";
+  nativeBuildInputs = [
+    python3Minimal
+    resvg
   ];
 in
 {
   # Read by every system that is made, so nothing in here is about one computer.
   theme =
-    runCommand "doma-splash"
-      {
-        nativeBuildInputs = [
-          python3Minimal
-          resvg
-        ];
-      }
-      ''
-        theme=$out/share/plymouth/themes/doma
-        mkdir -p $theme
-        python3 -I ${./draw.py} ${pictures} $theme
-        cp ${./doma.script} $theme/doma.script
-        cat > $theme/doma.plymouth << END
-        [Plymouth Theme]
-        Name=Doma
-        Description=Three houses at night, until the disk is open
-        ModuleName=script
+    let
+      pictures = only assets (
+        letters
+        ++ [
+          (assets + "/icons/16/warning.svg")
+          (assets + "/icons/64/doma.svg")
+        ]
+      );
+    in
+    runCommand "doma-splash" { inherit nativeBuildInputs; } ''
+      theme=$out/share/plymouth/themes/doma
+      mkdir -p $theme
+      ${draw} theme ${pictures} $theme
+      cat > $theme/doma.plymouth << END
+      [Plymouth Theme]
+      Name=Doma
+      Description=Three houses at night, until the disk is open
+      ModuleName=script
 
-        [script]
-        ImageDir=$theme
-        ScriptFile=$theme/doma.script
-        END
-      '';
+      [script]
+      ImageDir=$theme
+      ScriptFile=$theme/doma.script
+      END
+    '';
 
-  # The lines at the bottom: the name of the computer, and the first of its keyboard layouts.
+  # What is different on every computer: its name, and the first of its keyboard layouts.
   words =
     {
       computer,
@@ -59,19 +67,14 @@ in
     }:
     runCommand "doma-splash-words"
       {
-        nativeBuildInputs = [ resvg ];
-        inherit computer layout variant;
+        inherit
+          nativeBuildInputs
+          computer
+          layout
+          variant
+          ;
       }
       ''
-        list=${rules}/share/X11/xkb/rules/base.lst
-        keyboard=$(awk -v layout="$layout" -v variant="$variant" '
-          /^!/ { part = $2; next }
-          variant == "" && part == "layout" && $1 == layout { $1 = ""; print substr($0, 2); exit }
-          variant != "" && part == "variant" && $1 == variant && $2 == layout ":" { $1 = $2 = ""; print substr($0, 3); exit }
-        ' "$list")
-        [ -n "$keyboard" ] || keyboard="$layout $variant"
-        # Names such as "English (US, intl., with dead keys)" have no sign that means something in a picture, but may one day.
-        keyboard=''${keyboard//&/&amp;} keyboard=''${keyboard//</&lt;}
-        bash ${./words.sh} ${pictures}/fonts $out "$computer" "$keyboard"
+        ${draw} words ${only assets letters} $out "$computer" "$layout" "$variant" ${rules}/share/X11/xkb/rules
       '';
 }
