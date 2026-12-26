@@ -708,9 +708,12 @@ fn ready(status: &Status) -> Result<String> {
     let built = status.pending.iter().find_map(|p| p.snapshot.clone());
     built.ok_or_else(|| {
         let building = |p: &Pending| p.state == PendingState::Building;
-        match status.pending.as_slice() {
+        // What only shows at the next start is active already.
+        let waits = status.pending.iter();
+        let waits: Vec<&Pending> = waits.filter(|p| !p.shows_at_next_start()).collect();
+        match &waits[..] {
             [] => Error::not_found("Everything in your profile is active already."),
-            some if some.iter().any(building) => Error::new(
+            some if some.iter().copied().any(building) => Error::new(
                 "busy",
                 "It is still being built. \"doma profile build\" waits for its end.",
             ),

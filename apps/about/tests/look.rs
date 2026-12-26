@@ -231,11 +231,29 @@ fn a_new_build_waits_for_a_click() {
     service.tell(News::Changed);
     app.wait();
     picture(&mut app, "about-next-build");
+    assert!(!app.has("about.needs-restart"));
+    let why = "It needs a restart, because the kernel is new.";
+    service.with(|f| f.status.restart = Some(why.into()));
+    service.tell(News::StatusChanged);
+    app.wait();
+    assert_eq!(app.node("about.needs-restart").name, why);
+    picture(&mut app, "about-needs-restart");
     click(&mut app, "about.activate");
     assert_eq!(
         service.with(|f| f.done.last().cloned()),
         Some(Ask::Activate("sha256-77".into()))
     );
+    service.with(|f| f.status.pending = vec![pending(PendingState::NeedsRestart)]);
+    service.tell(News::StatusChanged);
+    let done = json!({"id": "activate-1", "kind": "activate", "state": "done", "text": ""});
+    service.tell(News::Job(serde_json::from_value(done).unwrap()));
+    app.wait();
+    assert_eq!(
+        app.node("about.next-build").name,
+        "codeberg.org/mira/doma starts with the next restart"
+    );
+    assert!(!app.has("about.needs-restart"));
+    picture(&mut app, "about-waits");
     service.with(|f| f.status.pending = vec![pending(PendingState::Failed)]);
     service.tell(News::StatusChanged);
     app.wait();

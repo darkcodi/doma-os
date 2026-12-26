@@ -430,6 +430,13 @@ impl World {
             },
             newest: news.then(|| self.remote[0].version.time.clone()),
             looked: self.looked.clone(),
+            restart: self
+                .pending
+                .iter()
+                .any(|p| {
+                    p.state == PendingState::Built && p.difference.activation == Activation::Reboot
+                })
+                .then(|| "It needs a restart, because the kernel is new.".into()),
             pending,
             uncommitted: changes.collect(),
             unpushed: unpushed.map(|made| made.version.message.clone()).collect(),
@@ -504,6 +511,8 @@ impl World {
                     version: self.shown(made),
                     differences,
                     older_apps: there.software.apps.iter().filter(stays).cloned().collect(),
+                    restart: (made.system != self.running())
+                        .then(|| "It needs a restart, because the kernel is different.".into()),
                 })))
             }
             Call::ChangesIn(id) => {

@@ -15,7 +15,11 @@ pub enum Going {
     /// In the profile, and nobody is building it.
     Waiting,
     /// These changes take effect together once they are activated.
-    Built { changes: Vec<String> },
+    Built {
+        changes: Vec<String>,
+        /// That it needs a restart, and why.
+        restart: Option<String>,
+    },
     Failed {
         text: String,
         /// The last lines of the build.
@@ -482,6 +486,10 @@ impl Work {
             PendingState::Waiting => Going::Waiting,
             PendingState::Built => Going::Built {
                 changes: self.together(pending),
+                restart: self
+                    .state
+                    .as_ref()
+                    .and_then(|state| state.status.restart.clone()),
             },
             PendingState::Failed => Going::Failed {
                 text: pending

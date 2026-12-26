@@ -240,7 +240,7 @@ fn a_restart_is_asked_for_before_anything_changes() {
     let now = shown(&app);
     assert!(
         now.sentence
-            .ends_with("and puts back an older system. It needs a restart."),
+            .ends_with("an older system. It needs a restart, because the kernel is different."),
         "{}",
         now.sentence
     );

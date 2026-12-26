@@ -331,7 +331,7 @@ fn going(going: &Going, _: &ViewCx) -> View {
             ])
             .gap(8.0),
         ]),
-        Going::Built { changes } => {
+        Going::Built { changes, restart } => {
             let mut lines = vec![text("Not active yet").strong()];
             lines.extend(
                 changes
@@ -348,6 +348,11 @@ fn going(going: &Going, _: &ViewCx) -> View {
                     .soft(),
                 );
             }
+            lines.extend(
+                restart
+                    .as_ref()
+                    .map(|restart| label("software.needs-restart", restart.as_str()).wrapped()),
+            );
             lines.push(
                 row([
                     state("Built.", "built").ink(Paint::Yes).grow(),

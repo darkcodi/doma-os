@@ -124,7 +124,9 @@ fn not_active(shown: &Shown, cx: &ViewCx) -> View {
         row([label("tray.waiting", shown.waiting_empty.as_str()).soft()]).min_height(sizes.line)
     } else {
         let rows = column(shown.waiting.iter().map(|waiting| waits(waiting, cx)));
-        let tall = |waiting: &Waiting| 1 + 2 * usize::from(waiting.error.is_some());
+        let tall = |waiting: &Waiting| {
+            1 + 2 * usize::from(waiting.error.is_some()) + usize::from(waiting.note.is_some())
+        };
         // The changes below need room, too, and so does the button that pushes.
         let strips = usize::from(shown.visit.is_some()) + usize::from(shown.notice.is_some());
         let room = cx.window_size().1 - REST - STRIP * strips as f32;
@@ -191,6 +193,14 @@ fn waits(waiting: &Waiting, cx: &ViewCx) -> View {
             .margins(1.0, 0.0, 4.0, left);
         // It belongs to the name, and the buttons to both.
         lines.insert(1, error);
+    }
+    if let Some(note) = &waiting.note {
+        lines.push(
+            paragraph(note.as_str())
+                .id("tray.needs-restart")
+                .soft()
+                .margins(1.0, 0.0, 4.0, left),
+        );
     }
     column(lines)
 }

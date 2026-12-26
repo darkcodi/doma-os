@@ -108,7 +108,7 @@ fn a_restart_asks_first() {
     assert!(
         app.node("history.effect")
             .name
-            .ends_with("It needs a restart.")
+            .ends_with("It needs a restart, because the kernel is different.")
     );
     picture(&mut app, "history-restart");
     app.click("history.go");

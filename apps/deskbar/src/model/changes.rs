@@ -161,8 +161,13 @@ impl Known {
                 );
             }
         }
-        if !in_state(PendingState::NeedsRestart).is_empty() {
-            return line("Waits for a restart".into(), Tone::Attention, None);
+        let waits = in_state(PendingState::NeedsRestart);
+        if !waits.is_empty() {
+            // A part that only shows at the next start is nothing that anybody has to see to.
+            return match waits.iter().all(|pending| pending.shows_at_next_start()) {
+                true => line("A part waits for a restart".into(), Tone::Plain, None),
+                false => line("Waits for a restart".into(), Tone::Attention, None),
+            };
         }
         if !in_state(PendingState::NeedsSignIn).is_empty() {
             return line("Waits for a sign-in".into(), Tone::Attention, None);
@@ -303,6 +308,12 @@ mod tests {
         assert_eq!(
             line(&known),
             Some(("Waits for a restart".into(), Tone::Attention))
+        );
+        let screen = pending("next-start.screen", "", PendingState::NeedsRestart);
+        known.status.as_mut().unwrap().pending = vec![screen];
+        assert_eq!(
+            line(&known),
+            Some(("A part waits for a restart".into(), Tone::Plain))
         );
     }
 

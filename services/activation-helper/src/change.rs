@@ -127,7 +127,7 @@ impl<'a> Changer<'a> {
         if when == When::Now {
             let reasons = machine::compare(self.places, &system)?;
             if !reasons.is_empty() {
-                return Err(Error::refused(machine::needs_restart(&reasons)));
+                return Err(Error::refused(machine::refusal(&reasons)));
             }
         }
 

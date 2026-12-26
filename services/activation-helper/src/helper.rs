@@ -260,6 +260,7 @@ impl Helper {
             // If NixOS can't tell what a switch would do, a restart is the way that always works.
             needs_restart: !reasons.is_empty() || restarts.is_none(),
             restarts: restarts.unwrap_or_default(),
+            reasons: machine::names(&reasons),
         })
     }
 

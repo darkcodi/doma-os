@@ -14,6 +14,8 @@ use crate::places::{Places, boot, git_key, write_whole};
 use crate::service::{Loaded, News, Now, Service, this_computer};
 use doma_activation_helper::flake::{Machine, Passwords};
 use doma_activation_helper::helper::prepared_id_with;
+use doma_activation_helper::initrd::{self, Part};
+use doma_activation_helper::machine::{self as systems_here, Differs};
 use doma_bus::ActivationProxy;
 use doma_bus::types::{Generation, Pending, PendingState, Prepared};
 use doma_profile::{
@@ -24,7 +26,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{Seek, Write};
 use std::os::fd::AsFd;
@@ -40,6 +42,15 @@ pub struct Builds {
     latest: Mutex<Latest>,
     /// Held while the helper is told that nothing waits for a restart any more.
     staying: tokio::sync::Mutex<()>,
+    next_start: Mutex<NextStart>,
+}
+
+/// What only shows at the next start of the computer. Working it out takes a moment, so it is kept.
+#[derive(Default)]
+struct NextStart {
+    /// The initrd that the computer was started with, and the one of the running system.
+    between: Option<(PathBuf, PathBuf)>,
+    parts: BTreeSet<Part>,
 }
 
 #[derive(Default)]
@@ -68,6 +79,12 @@ struct Failed {
 impl Builds {
     fn now(&self) -> MutexGuard<'_, Latest> {
         self.latest.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn next_start(&self) -> MutexGuard<'_, NextStart> {
+        self.next_start
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn begins(&self, key: &str, job: &str, alone: bool) {
@@ -125,6 +142,9 @@ pub struct Ready {
     /// Its place in the Nix store.
     pub system: PathBuf,
     pub needs_restart: bool,
+    /// Why, as in [`Prepared::reasons`].
+    #[serde(default)]
+    pub reasons: Vec<String>,
     /// The start of the computer in which it was made the next one to start.
     #[serde(default)]
     pub waits_since: Option<String>,
@@ -446,6 +466,87 @@ pub fn pending(service: &Service, loaded: &Loaded) -> Result<Vec<Pending>> {
         .collect())
 }
 
+/// Where the running system is, and the one that the computer was started with.
+pub fn on_the_disk(places: &Places) -> doma_activation_helper::places::Places {
+    doma_activation_helper::places::Places {
+        running: places.system.clone(),
+        booted: places.system.with_file_name("booted-system"),
+        ..doma_activation_helper::places::Places::default()
+    }
+}
+
+/// Why a system that is ready can only start with a restart. `None` if it can take over right away.
+pub fn why_restart(places: &Places, ready: &Ready) -> Option<Vec<String>> {
+    // The computer may have been started again since it was made ready. On a virtual screen, no system is on the disk.
+    let there = places.recorded("setup.json").exists() && ready.system.exists();
+    let now = there
+        .then(|| systems_here::compare(&on_the_disk(places), &ready.system).ok())
+        .flatten();
+    let unsure = ready.needs_restart && ready.reasons.is_empty();
+    let reasons = now.map_or_else(
+        || ready.reasons.clone(),
+        |reasons| systems_here::names(&reasons),
+    );
+    (unsure || !reasons.is_empty()).then_some(reasons)
+}
+
+/// What the owner should know before activating what is built: that it needs a restart, and why.
+pub fn restart(places: &Places, pending: &[Pending]) -> Option<String> {
+    let built = |pending: &&Pending| pending.state == PendingState::Built;
+    let snapshot = pending.iter().find(built)?.snapshot.as_ref()?;
+    let ready = systems(places)
+        .into_values()
+        .find(|ready| ready.snapshot == *snapshot)?;
+    let reasons = why_restart(places, &ready)?;
+    Some(systems_here::needs_restart(&reasons, Differs::New))
+}
+
+/// Parts of the running system that only show at the next start, such as the unlock screen. The system counts as active.
+///
+/// Looking into them goes on beside this, and everybody hears when there is something to show.
+pub fn at_the_next_start(service: &Arc<Service>) -> Vec<Pending> {
+    let between = initrd::two(&on_the_disk(&service.places));
+    let mut known = service.builds.next_start();
+    if known.between != between {
+        known.parts.clear();
+        known.between.clone_from(&between);
+        if let Some((booted, running)) = between {
+            let service = Arc::clone(service);
+            std::thread::spawn(move || {
+                let parts = initrd::differing(&booted, &running).unwrap_or_else(|error| {
+                    tracing::warn!("What shows at the next start isn't known: {error}");
+                    BTreeSet::new()
+                });
+                let news = !parts.is_empty();
+                let mut known = service.builds.next_start();
+                // There may have been another switch in the meantime.
+                if known.between != Some((booted, running)) {
+                    return;
+                }
+                known.parts = parts;
+                drop(known);
+                if news {
+                    service.tell(News::Status);
+                }
+            });
+        }
+    }
+    let pending = |part: &Part| Pending {
+        difference: Difference {
+            key: format!("{}{}", Pending::NEXT_START, part.name()),
+            text: part.text().into(),
+            activation: Activation::Reboot,
+            sensitive: false,
+            computers: Vec::new(),
+        },
+        state: PendingState::NeedsRestart,
+        snapshot: None,
+        error: None,
+        log: None,
+    };
+    known.parts.iter().map(pending).collect()
+}
+
 // Building.
 
 /// The profile of this computer, frozen, and the key of the system it leads to.
@@ -604,6 +705,7 @@ pub async fn build_now(service: &Arc<Service>, job: &Handle, wanted: &Wanted) ->
         prepared: prepared.id.clone(),
         system: prepared.system.clone().into(),
         needs_restart: prepared.needs_restart,
+        reasons: prepared.reasons.clone(),
         waits_since: None,
         made: timestamp(),
     };

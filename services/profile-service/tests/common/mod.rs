@@ -39,7 +39,7 @@ folders = [
 "#;
 
 pub struct Computer {
-    folder: tempfile::TempDir,
+    pub folder: tempfile::TempDir,
     bus: Child,
     address: String,
     service: Option<Child>,
@@ -508,6 +508,8 @@ pub struct Activation {
     pub tidied: Arc<Mutex<Vec<u32>>>,
     pub changed: Arc<Notify>,
     pub needs_restart: Arc<Mutex<bool>>,
+    /// Why. `None` is an older helper, which doesn't say.
+    pub reasons: Arc<Mutex<Option<Vec<String>>>>,
     /// The stored passwords that came along with each build that had any.
     pub passwords: Arc<Mutex<Vec<serde_json::Value>>>,
     prepared: Arc<Mutex<Vec<types::Prepared>>>,
@@ -556,14 +558,21 @@ impl Activation {
         if let Some(why) = self.fails.lock().unwrap().clone() {
             return Err(doma_bus::Error::BuildFailed(why));
         }
+        let reasons = self.reasons.lock().unwrap().clone();
+        let older = reasons.is_none();
         let prepared = types::Prepared {
             system: format!("/nix/store/{id}-nixos-system"),
             id,
             snapshot,
             needs_restart: *self.needs_restart.lock().unwrap(),
             restarts: Vec::new(),
+            reasons: reasons.unwrap_or_default(),
         };
-        let text = serde_json::to_string(&prepared).unwrap();
+        let mut text = serde_json::to_value(&prepared).unwrap();
+        if older {
+            text.as_object_mut().unwrap().remove("reasons");
+        }
+        let text = text.to_string();
         self.prepared.lock().unwrap().push(prepared);
         Ok(text)
     }

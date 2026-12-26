@@ -805,7 +805,7 @@ impl Timeline {
                 shown.older = older(&visit.older_apps);
                 let takes = match visit.version.reach {
                     Reach::RightAway => "",
-                    Reach::Restart => "It needs a restart.",
+                    Reach::Restart => visit.restart.as_deref().unwrap_or("It needs a restart."),
                     Reach::Build => {
                         "It takes longer, because Doma has to download or build it again."
                     }
@@ -835,7 +835,9 @@ impl Timeline {
         self.visiting().is_some()
             && self.status.as_ref().is_some_and(|status| {
                 let mut pending = status.pending.iter();
-                pending.any(|pending| pending.state == PendingState::NeedsRestart)
+                pending.any(|pending| {
+                    pending.state == PendingState::NeedsRestart && !pending.shows_at_next_start()
+                })
             })
     }
 

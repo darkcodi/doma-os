@@ -280,9 +280,9 @@ impl Shared {
         }
         let needs_restart = self.needs_restart(&checked.setup, &wishes);
         // Whoever compares the systems, as History does, finds the same there.
-        let differs = checked.system.join("kernel-params");
+        let differs = checked.system.join("kernel");
         match needs_restart {
-            true => fs::write(&differs, format!("version={}", checked.id))
+            true => fs::write(&differs, &checked.id)
                 .map_err(|e| Error::Failed(format!("{}: {e}", differs.display())))?,
             false => drop(fs::remove_file(&differs)),
         }
@@ -301,6 +301,7 @@ impl Shared {
             system: checked.system.display().to_string(),
             needs_restart,
             restarts: Vec::new(),
+            reasons: needs_restart.then(|| "kernel".into()).into_iter().collect(),
         })
     }
 

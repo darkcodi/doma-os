@@ -42,6 +42,8 @@ pub struct Waiting {
     pub percent: Option<u8>,
     /// What went wrong.
     pub error: Option<String>,
+    /// What to know before the click, such as that it needs a restart.
+    pub note: Option<String>,
     pub buttons: Vec<WaitingButton>,
 }
 
@@ -325,6 +327,7 @@ impl Changes {
                     row.state = "Built.".into();
                     row.tone = Tone::Good;
                     if here(PendingState::Built) {
+                        row.note = self.status.as_ref().and_then(|s| s.restart.clone());
                         row.buttons.push(button(
                             "tray.activate",
                             "Activate",

@@ -2,7 +2,7 @@
 //!
 //! With `DOMA_PICTURES=/some/folder`, every state is drawn into that folder to look at.
 
-use doma_bus::types::JobState;
+use doma_bus::types::{JobState, PendingState};
 use doma_software::fake::FakeDoma;
 use doma_software::service::{Ask, Kind, Services, Told, Trouble};
 use doma_toolkit::{Cx, Harness, Sender};
@@ -139,6 +139,36 @@ fn an_update_goes_in_by_clicking() {
     window.finish("job-3", JobState::Done, None);
     assert_eq!(window.title(), "Everything is up to date");
     window.picture("done");
+}
+
+#[test]
+fn a_restart_is_announced_before_the_click() {
+    let mut window = Window::open(FakeDoma::new());
+    // What the selected line says comes after it.
+    window.click("updates.item.firefox");
+    window.click("updates.install");
+    window.finish("job-1", JobState::Done, None);
+    let why = "It needs a restart, because the kernel is new.";
+    window
+        .fake
+        .doma(|doma| doma.status.restart = Some(why.into()));
+    window.finish("job-2", JobState::Done, None);
+    assert_eq!(window.title(), "Ready to activate");
+    let note = window.app.node("updates.note").name;
+    assert!(note.starts_with(&format!("{why} Closes")), "{note}");
+    window.picture("needs-restart");
+
+    window.fake.doma(|doma| {
+        doma.status.pending[0].state = PendingState::NeedsRestart;
+        doma.status.restart = None;
+    });
+    window.fake.tell(Told::Changed);
+    window.app.wait();
+    assert_eq!(window.title(), "Almost done");
+    let note = window.app.node("updates.note").name;
+    let finishes = "Ready. The next restart finishes it. Closes";
+    assert!(note.starts_with(finishes), "{note}");
+    window.picture("waits");
 }
 
 #[test]

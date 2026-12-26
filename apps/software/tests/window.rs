@@ -2,7 +2,7 @@
 //!
 //! With `DOMA_PICTURES=/some/folder`, every state is drawn into that folder to look at.
 
-use doma_bus::types::JobState;
+use doma_bus::types::{JobState, PendingState};
 use doma_software::fake::{FakeDesktop, FakeDoma, FakeShelf};
 use doma_software::service::{Ask, Kind, Told, Trouble};
 use doma_software::{APP, Software};
@@ -110,6 +110,32 @@ fn blender_is_installed_by_clicking() {
     window.picture("remove");
     window.click("alert.cancel");
     assert_eq!(window.app.active_window(), "software");
+}
+
+#[test]
+fn a_restart_is_announced_before_the_click() {
+    let mut window = Window::open(FakeDoma::new());
+    window.click("software.app.blender");
+    window.click("software.install");
+    window.click("install.confirm");
+    window.desktop.doma(|doma| {
+        doma.status.restart = Some("It needs a restart, because the kernel is new.".into());
+        doma.finish("job-1", JobState::Done, None);
+    });
+    window.app.wait();
+    assert_eq!(
+        window.name("software.needs-restart"),
+        "It needs a restart, because the kernel is new."
+    );
+    window.picture("needs-restart");
+    window.desktop.doma(|doma| {
+        doma.status.pending[0].state = PendingState::NeedsRestart;
+        doma.status.restart = None;
+    });
+    window.desktop.tell(Told::Changed);
+    window.app.wait();
+    assert!(!window.app.has("software.needs-restart"));
+    window.picture("waits");
 }
 
 #[test]

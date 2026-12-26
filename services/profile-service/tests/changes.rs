@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Activation, Computer, PROFILE, Prompt, error, git, in_time};
-use doma_bus::types::{JobState, PendingState};
+use doma_bus::types::{JobState, PendingState, Status};
 use doma_profile::{Change, Computers, Shortcut};
 use serde_json::json;
 use std::sync::Arc;
@@ -362,6 +362,9 @@ async fn a_kernel_waits_for_the_restart() {
     let job = in_time(profile.build()).await.unwrap();
     let end = listener.end_of(&job).await;
     let snapshot = end.result.unwrap()["snapshot"].as_str().unwrap().to_owned();
+    // This helper is an older one, and doesn't say why.
+    let restart = computer.status().await.restart;
+    assert_eq!(restart.as_deref(), Some("It needs a restart."));
     let job = in_time(profile.activate(&snapshot)).await.unwrap();
     let end = listener.end_of(&job).await;
     assert_eq!(
@@ -371,6 +374,106 @@ async fn a_kernel_waits_for_the_restart() {
     assert_eq!(helper.calls().last().unwrap(), "switch next-boot");
     let status = computer.status().await;
     assert_eq!(status.pending[0].state, PendingState::NeedsRestart);
+    assert_eq!(status.restart, None);
+}
+
+/// An update changes no setting, only the lock file.
+#[tokio::test]
+async fn an_update_with_a_new_kernel_says_so_before_and_after_the_click() {
+    let computer = committed(PROFILE).await;
+    let helper = Activation::default();
+    *helper.needs_restart.lock().unwrap() = true;
+    *helper.reasons.lock().unwrap() = Some(vec!["kernel".into()]);
+    let _bus = helper.on(&computer).await;
+    let (_prompt, _prompt_bus) = Prompt::on(&computer, "yes").await;
+    let profile = computer.proxy().await;
+    let mut listener = computer.listen().await;
+    computer.status().await;
+    let lock = r#"{"nodes": {"root": {}}, "root": "root", "version": 7}"#;
+    computer.write(".config/doma/flake.lock", lock);
+    let of_lock = |status: &Status, state| {
+        let mut pending = status.pending.iter();
+        pending.any(|pending| pending.difference.key == "lock" && pending.state == state)
+    };
+    computer
+        .status_until(|status| of_lock(status, PendingState::Waiting))
+        .await;
+    let job = in_time(profile.build()).await.unwrap();
+    let end = listener.end_of(&job).await;
+    let snapshot = end.result.unwrap()["snapshot"].as_str().unwrap().to_owned();
+    let status = computer.status().await;
+    assert!(of_lock(&status, PendingState::Built), "{status:?}");
+    assert_eq!(
+        status.restart.as_deref(),
+        Some("It needs a restart, because the kernel is new.")
+    );
+    let job = in_time(profile.activate(&snapshot)).await.unwrap();
+    listener.end_of(&job).await;
+    let status = computer.status().await;
+    assert!(of_lock(&status, PendingState::NeedsRestart), "{status:?}");
+}
+
+/// Everything is active, and only the first picture of the next start will be another one.
+#[tokio::test]
+async fn a_new_unlock_screen_shows_after_a_restart() {
+    let computer = committed(PROFILE).await;
+    let folder = computer.folder.path();
+    let start = |system: &str, picture: &str| {
+        // One entry of an archive as Linux wants it, and the end.
+        let entry = |name: &str, content: &str| {
+            let sizes = [
+                0o100_644,
+                0,
+                0,
+                0,
+                0,
+                content.len(),
+                0,
+                0,
+                0,
+                0,
+                name.len() + 1,
+                0,
+            ];
+            let sizes: String = sizes.iter().map(|size| format!("{size:08x}")).collect();
+            let padded = |mut text: String, before: usize| {
+                while !(before + text.len()).is_multiple_of(4) {
+                    text.push('\0');
+                }
+                text
+            };
+            let head = padded(format!("07070100000000{sizes}{name}\0"), 0);
+            head + &padded(content.to_owned(), 0)
+        };
+        let hash = system.chars().next().unwrap().to_string().repeat(32);
+        let theme = format!("nix/store/{hash}-doma-splash/night.png");
+        let whole = [
+            entry("etc/crypttab", "doma"),
+            entry(&theme, picture),
+            entry("TRAILER!!!", ""),
+        ];
+        std::fs::create_dir_all(folder.join(system)).unwrap();
+        std::fs::write(folder.join(system).join("initrd"), whole.concat()).unwrap();
+    };
+    start("booted-system", "three houses");
+    start("system", "three houses");
+    let _listener = computer.listen().await;
+    assert_eq!(computer.status().await.pending, []);
+
+    // A switch makes this another file. Here, it is the same one with something else in it.
+    let other = folder.join("system/initrd");
+    start("system", "four houses");
+    std::fs::rename(&other, folder.join("system/new")).unwrap();
+    std::os::unix::fs::symlink("new", &other).unwrap();
+    computer.write(".config/doma/doma.toml", computer.doma_toml() + "\n");
+    let status = computer
+        .status_until(|status| !status.pending.is_empty())
+        .await;
+    let [part] = &status.pending[..] else {
+        panic!("{status:?}");
+    };
+    assert_eq!(part.difference.text, "The unlock screen");
+    assert!(part.shows_at_next_start() && part.state == PendingState::NeedsRestart);
 }
 
 #[tokio::test]

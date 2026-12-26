@@ -282,6 +282,8 @@ pub struct Words {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NextBuild {
     pub text: String,
+    /// That it needs a restart, and why.
+    pub restart: Option<String>,
     pub percent: Option<u8>,
     pub can_activate: bool,
     pub failed: bool,
@@ -575,7 +577,9 @@ impl About {
             PendingState::NeedsRestart => (format!("{wanted} starts with the next restart"), false),
             PendingState::NeedsSignIn => (format!("{wanted} starts when you sign in again"), false),
         };
+        let can_activate = can_activate && pending.snapshot.is_some();
         Some(NextBuild {
+            restart: self.status.restart.clone().filter(|_| can_activate),
             // An address stays as it is.
             text: match text.strip_prefix("the ") {
                 Some(rest) => format!("The {rest}"),
@@ -586,7 +590,7 @@ impl About {
                 .as_ref()
                 .filter(|_| pending.state == PendingState::Building || activating)
                 .and_then(|job| job.percent),
-            can_activate: can_activate && pending.snapshot.is_some(),
+            can_activate,
             failed: pending.state == PendingState::Failed,
         })
     }

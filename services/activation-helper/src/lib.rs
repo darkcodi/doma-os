@@ -11,6 +11,7 @@
 //! | `programs` | Where the finished programs of a fork are |
 //! | `finished` | Whether those that were downloaded are the ones that the source names |
 //! | [`machine`] | What a switch would do, without doing it |
+//! | [`initrd`] | Which parts of a version only show at the next start |
 //! | [`generations`] | The versions on the disk |
 //! | `journal` | Which of them ran until when, and which didn't start |
 //! | [`change`] | The switch itself, and the way back when it fails |
@@ -23,6 +24,7 @@ mod finished;
 pub mod flake;
 pub mod generations;
 pub mod helper;
+pub mod initrd;
 mod journal;
 pub mod machine;
 mod nar;

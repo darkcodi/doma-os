@@ -379,9 +379,14 @@ impl Model {
             Some(Going::Note(_)) => "Almost done".into(),
             None => self.found(),
         };
-        let note = match &going {
+        // Whoever is about to activate it, or has done so, has to know that first, whatever is selected.
+        let first = match &going {
             Some(Going::Note(text)) => Some(text.clone()),
-            Some(Going::Built { changes }) => also(changes),
+            Some(Going::Built { restart, .. }) => restart.clone(),
+            _ => None,
+        };
+        let note = match &going {
+            Some(Going::Built { changes, .. }) => also(changes),
             _ => None,
         };
         let some_tested = list.iter().any(|update| update.tested);
@@ -421,7 +426,10 @@ impl Model {
                 .iter()
                 .map(|update| line(update, some_tested))
                 .collect(),
-            note: compiles.or(selected).or(note).or(untested),
+            note: match (first, compiles.or(selected).or(note).or(untested)) {
+                (Some(first), Some(note)) => Some(format!("{first} {note}")),
+                (first, note) => first.or(note),
+            },
             trouble,
             main,
             can_main,

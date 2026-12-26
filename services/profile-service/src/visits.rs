@@ -12,7 +12,9 @@ use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
 use crate::places::{Places, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
-use doma_activation_helper::machine::compare as compare_systems;
+use doma_activation_helper::machine::{
+    Differs, compare as compare_systems, needs_restart as needs_restart_because,
+};
 use doma_bus::ActivationProxy;
 use doma_bus::types::{Generation, Reach, Version, Visit};
 use doma_profile::Profile;
@@ -124,10 +126,7 @@ fn reach(places: &Places, ready: &builds::Ready) -> Reach {
 
 /// Whether the kernel, drivers or another core part differ from the running ones.
 fn needs_restart(places: &Places, system: &Path) -> bool {
-    let here = doma_activation_helper::places::Places {
-        running: places.system.clone(),
-        ..doma_activation_helper::places::Places::default()
-    };
+    let here = builds::on_the_disk(places);
     // If nobody can tell, a restart is the way that always works.
     compare_systems(&here, system).map_or(true, |reasons| !reasons.is_empty())
 }
@@ -144,6 +143,10 @@ pub fn compare(service: &Service, version: &str) -> Result<Visit> {
         && let Some(ready) = builds::systems(&service.places).get(&laid.key)
     {
         visit.version.reach = reach(&service.places, ready);
+        if visit.version.reach == Reach::Restart {
+            let reasons = builds::why_restart(&service.places, ready).unwrap_or_default();
+            visit.restart = Some(needs_restart_because(&reasons, Differs::Different));
+        }
     }
     Ok(visit)
 }

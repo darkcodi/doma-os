@@ -170,6 +170,8 @@ Updates checks for security fixes and tests new versions of what you have. If yo
 
 Which new Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from). For a branch on GitHub, Updates says what was added: the title of the newest commit, and how many more there are.
 
+Some updates need a restart, such as a new kernel. Updates, About Doma, Software and the tray say so before you choose **Activate**, and why. Such an update changes nothing until you restart. All others are active at once.
+
 If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) of a newer Doma, Updates and About Doma say: *There are newer changes, but their finished programs aren't there yet.* You can wait, or choose **Update** and let your computer compile Doma, which takes long.
 
 ### History
@@ -218,7 +220,7 @@ Some things stay as they are, whichever version you visit:
 The tray answers four questions, and keeps them apart because each has a different answer:
 
 - **What is new from my other computers?** Commits in your repository that this computer doesn't have yet. **Get changes** shows what they would change here, and puts them together with your own. If two computers changed the same setting or file, Doma asks which one to keep.
-- **What isn't active yet?** Changes that still need a build, a sign-in or a reboot.
+- **What isn't active yet?** Changes that still need a build, a sign-in or a restart. After an update, a part such as the unlock screen can be left over that only shows at the next start. It waits here with **Restart…**, and nothing else has to wait for it.
 - **What isn't committed?** Edits to the profile, and to the files you included, since the last commit.
 - **What isn't pushed?** Commits your repository doesn't have yet.
 

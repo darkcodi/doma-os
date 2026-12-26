@@ -172,8 +172,11 @@ History takes four steps ([proposed](DECISIONS.md#filled-in-by-these-docs)):
 | Apps and services | NixOS [switches the running system](https://nixos.org/manual/nixos/stable/#sec-switching-systems). Open apps keep their version until you close them, and changed services restart |
 | Doma's desktop | It is [replaced in place](#replacing-the-desktop-in-place) |
 | The kernel, drivers or a few core parts | The whole version waits for a restart, so that you never run a mix of two |
+| What only shows while the computer starts, such as the unlock screen and microcode | The version is active at once. The tray names this part until the next restart |
 
-Doma knows which case applies before you click. NixOS can list what a switch would do without doing it, and Doma compares the kernel and drivers with the ones that are running.
+Doma knows which case applies before you click. NixOS can list what a switch would do without doing it, and Doma compares the kernel and drivers with the ones that are running. If a restart is needed, **Activate** has a sentence beside it that says why, such as *It needs a restart, because the kernel is new.*
+
+After a switch, Doma compares the initrd that the computer was started with and the new one. The initrd is the small system that opens the disk. Doma looks at the files in it, because Nix often builds the same initrd again under another name. Firmware outside the initrd, and the boot menu, never count.
 
 ## Getting changes from your other computers
 

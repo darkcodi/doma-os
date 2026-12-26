@@ -429,6 +429,10 @@ fn a_kernel_waits_for_a_restart_and_nothing_is_lost_on_the_way() {
     world.wait_for("system.kernel", PendingState::Built);
     world.at_risk = vec!["~/Scratch".into()];
     let (mut bench, mut changes) = open(world);
+    assert_eq!(
+        shown(&bench, &changes).waiting[0].note.as_deref(),
+        Some("It needs a restart, because the kernel is new.")
+    );
     act(&mut bench, &mut changes, Action::Activate);
     assert_eq!(
         changes.alert().map(|alert| alert.title.as_str()),

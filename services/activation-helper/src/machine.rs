@@ -26,26 +26,86 @@ pub enum Reason {
 }
 
 impl Reason {
-    fn text(&self) -> &str {
+    /// For the bus. A core part has the name that NixOS gives it.
+    fn name(&self) -> &str {
         match self {
-            Reason::Kernel => "the kernel",
+            Reason::Kernel => "kernel",
             Reason::Drivers => "drivers",
-            Reason::KernelOptions => "how the kernel starts",
+            Reason::KernelOptions => "kernel-options",
             Reason::Core(name) => name,
         }
     }
 }
 
-/// A sentence for the owner that names what needs the restart.
-pub fn needs_restart(reasons: &[Reason]) -> String {
-    let parts: Vec<&str> = reasons.iter().map(Reason::text).collect();
-    let parts = match &parts[..] {
-        [] => "a core part".to_owned(),
-        [one] => (*one).to_owned(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+/// The names of the reasons, as they travel over the bus.
+pub fn names(reasons: &[Reason]) -> Vec<String> {
+    let kernel = reasons.contains(&Reason::Kernel);
+    reasons
+        .iter()
+        // Every kernel brings its own.
+        .filter(|reason| !(kernel && **reason == Reason::Drivers))
+        .map(|reason| reason.name().to_owned())
+        .collect()
+}
+
+/// These parts in plain words, and whether that is more than one thing.
+fn parts(names: &[String]) -> (String, bool) {
+    let mut parts: Vec<(&str, bool)> = Vec::new();
+    for name in names {
+        let part = match name.as_str() {
+            "kernel" => ("the kernel", false),
+            "drivers" => ("the drivers", true),
+            "kernel-options" => ("the kernel's options", true),
+            "graphics" => ("the graphics drivers", true),
+            "systemd" | INIT => ("systemd", false),
+            "dbus-implementation" => ("the message bus", false),
+            _ => ("a core part", false),
+        };
+        if !parts.contains(&part) {
+            parts.push(part);
+        }
+    }
+    match &parts[..] {
+        [] => ("a core part".into(), false),
+        [(one, many)] => ((*one).into(), *many),
+        [first @ .., (last, _)] => {
+            let first: Vec<&str> = first.iter().map(|(part, _)| *part).collect();
+            (format!("{} and {last}", first.join(", ")), true)
+        }
+    }
+}
+
+/// How a part differs from the running one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Differs {
+    /// In an update.
+    New,
+    /// In a version from History.
+    Different,
+}
+
+/// Tells the owner before the click that a version needs a restart, and why. Without a name, nobody knows why.
+pub fn needs_restart(names: &[String], differs: Differs) -> String {
+    if names.is_empty() {
+        return "It needs a restart.".into();
+    }
+    let (parts, many) = parts(names);
+    let are = if many { "are" } else { "is" };
+    let new = match differs {
+        Differs::New => "new",
+        Differs::Different => "different",
     };
+    format!("It needs a restart, because {parts} {are} {new}.")
+}
+
+/// For whoever tries to switch to such a version at once.
+pub fn refusal(reasons: &[Reason]) -> String {
+    let (parts, _) = parts(&names(reasons));
     format!("This version changes {parts}, so it can only start with a restart.")
 }
+
+/// The first program that starts. NixOS has a file of its own for that.
+const INIT: &str = "init";
 
 /// Compares a system with what is running. An empty answer means that it can be switched to right away.
 pub fn compare(places: &Places, system: &Path) -> Result<Vec<Reason>> {
@@ -72,7 +132,7 @@ pub fn compare(places: &Places, system: &Path) -> Result<Vec<Reason>> {
     // NixOS refuses to switch when either of these changes.
     if text(&running.join("init-interface-version")) != text(&system.join("init-interface-version"))
     {
-        reasons.push(Reason::Core("the first program that starts".into()));
+        reasons.push(Reason::Core(INIT.into()));
     }
     let now = inhibitors(&running)?;
     let then = inhibitors(system)?;
@@ -252,10 +312,40 @@ mod tests {
         .unwrap();
         let reasons = compare(&places, &new).unwrap();
         assert_eq!(
-            needs_restart(&reasons),
-            "This version changes the kernel, drivers, how the kernel starts, the first program that starts and dbus, \
-             so it can only start with a restart."
+            refusal(&reasons),
+            "This version changes the kernel, the kernel's options, systemd and a core part, so it can only start with \
+             a restart."
         );
+    }
+
+    #[test]
+    fn the_owner_learns_why() {
+        let say = |names: &[&str], differs| {
+            let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+            needs_restart(&names, differs)
+        };
+        let both = names(&[Reason::Kernel, Reason::Drivers]);
+        assert_eq!(
+            needs_restart(&both, Differs::New),
+            "It needs a restart, because the kernel is new."
+        );
+        assert_eq!(
+            say(&["graphics"], Differs::New),
+            "It needs a restart, because the graphics drivers are new."
+        );
+        assert_eq!(
+            say(
+                &["kernel", "graphics", "init", "systemd"],
+                Differs::Different
+            ),
+            "It needs a restart, because the kernel, the graphics drivers and systemd are different."
+        );
+        // From a newer helper.
+        assert_eq!(
+            say(&["something"], Differs::New),
+            "It needs a restart, because a core part is new."
+        );
+        assert_eq!(say(&[], Differs::New), "It needs a restart.");
     }
 
     #[test]

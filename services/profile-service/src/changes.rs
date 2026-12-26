@@ -114,6 +114,7 @@ async fn look(service: &Arc<Service>) -> Result<Status> {
     if service.is_on_the_bus() {
         let session = crate::desktop::waits_for_sign_in(service).await;
         status.pending.extend(session);
+        status.pending.extend(builds::at_the_next_start(service));
     }
     keeper.keep(changes, &status);
     if !busy {
@@ -258,6 +259,7 @@ fn compute(service: &Arc<Service>) -> Result<(Status, bool)> {
     }
     if let Now::Good(loaded) = &now {
         status.pending = builds::pending(service, loaded)?;
+        status.restart = builds::restart(places, &status.pending);
     }
     status.notice = notices.into_iter().next();
     Ok((status, busy))

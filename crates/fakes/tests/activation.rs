@@ -208,9 +208,10 @@ async fn another_kernel_needs_a_restart() {
     screen.wish("takes-ms = 1\nneeds-restart = true");
     let marked = prepare(&screen, &app).await.unwrap();
     assert!(marked.needs_restart);
+    assert_eq!(marked.reasons, ["kernel"]);
     // Somebody who compares the systems sees it as well, as with real ones.
     let differs = |prepared: &Prepared| {
-        fs::read(std::path::Path::new(&prepared.system).join("kernel-params")).is_ok()
+        fs::read(std::path::Path::new(&prepared.system).join("kernel")).is_ok()
     };
     assert!(differs(&marked) && differs(&prepared));
     // What runs already needs none. Only the next start changes, back to this version.

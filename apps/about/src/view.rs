@@ -352,6 +352,10 @@ pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
             parts.push(button(ids::ACTIVATE, "Activate"));
         }
         sources.push(row(parts).gap(10.0).min_height(26.0));
+        sources.extend(
+            next.restart
+                .map(|restart| label("about.needs-restart", restart).soft().wrapped()),
+        );
     }
     sources.push(separator().margins(8.0, 0.0, 8.0, 0.0));
     let (message, revision) = about.profile();

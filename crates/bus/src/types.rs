@@ -22,6 +22,8 @@ pub struct Status {
     pub looked: Option<String>,
     /// What isn't active yet?
     pub pending: Vec<Pending>,
+    /// What to know before activating what is built, as a sentence: that it needs a restart, and why.
+    pub restart: Option<String>,
     /// What isn't committed?
     pub uncommitted: Vec<Uncommitted>,
     /// What isn't pushed? Messages, the newest first.
@@ -51,6 +53,16 @@ pub struct Pending {
     /// What went wrong, in plain words, with the build's last lines in `log`.
     pub error: Option<String>,
     pub log: Option<String>,
+}
+
+impl Pending {
+    /// The keys of what is active, but has parts that only show at the next start of the computer, such as the unlock
+    /// screen. Their state is [`PendingState::NeedsRestart`], and nothing has to wait for them.
+    pub const NEXT_START: &str = "next-start.";
+
+    pub fn shows_at_next_start(&self) -> bool {
+        self.difference.key.starts_with(Pending::NEXT_START)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +137,9 @@ pub struct Visit {
     pub differences: Vec<Difference>,
     /// Apps that would become older and may not open their data.
     pub older_apps: Vec<String>,
+    /// That it needs a restart, and why, as a sentence. For [`Reach::Restart`].
+    #[serde(default)]
+    pub restart: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -414,6 +429,10 @@ pub struct Prepared {
     pub needs_restart: bool,
     /// Units that would restart, as NixOS reports them.
     pub restarts: Vec<String>,
+    /// Why it needs a restart: `kernel`, `drivers`, `kernel-options`, or the name that NixOS has for a core part. Empty if
+    /// it needs none, if nobody can tell, or if the helper is an older one.
+    #[serde(default)]
+    pub reasons: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -386,7 +386,8 @@ fn installing_asks_which_computers_builds_and_activates() {
     assert_eq!(
         world.going(),
         Some(Going::Built {
-            changes: vec!["Blender installed".into()]
+            changes: vec!["Blender installed".into()],
+            restart: None,
         })
     );
     // Not before the owner says so.
@@ -508,7 +509,8 @@ fn several_apps_share_a_build_and_activate_together() {
     assert_eq!(
         world.going(),
         Some(Going::Built {
-            changes: vec!["Blender installed".into(), "GIMP installed".into()]
+            changes: vec!["Blender installed".into(), "GIMP installed".into()],
+            restart: None,
         })
     );
 }
@@ -676,7 +678,8 @@ fn removing_works_the_same_way_in_reverse() {
     assert_eq!(
         world.going(),
         Some(Going::Built {
-            changes: vec!["Firefox removed".into()]
+            changes: vec!["Firefox removed".into()],
+            restart: None,
         })
     );
     world.app.activate();

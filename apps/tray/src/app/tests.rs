@@ -4,7 +4,7 @@ use super::*;
 use crate::fake::World;
 use crate::fake_bus::Stage;
 use crate::service::Call;
-use doma_bus::types::{PendingState, Question};
+use doma_bus::types::{Pending, PendingState, Question};
 use doma_screens::protocol::Node;
 
 fn open(stage: &Stage) -> Harness<Tray> {
@@ -167,6 +167,62 @@ fn a_build_fails_and_works_the_second_time() {
     app.click("tray.activate");
     app.wait_until("the switch", |app| app.has("tray.waiting"));
     assert_eq!(app.node("tray.waiting").name, "Everything is active");
+}
+
+#[test]
+fn what_needs_a_restart_says_so_before_and_after_the_click() {
+    let mut world = World::new();
+    world.edit_all(|setup| setup.system.kernel = doma_profile::Kernel::Latest);
+    world.wait_for("system.kernel", PendingState::Built);
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    assert_eq!(
+        app.node("tray.needs-restart").name,
+        "It needs a restart, because the kernel is new."
+    );
+    picture(&mut app, "changes-needs-restart");
+    app.click("tray.activate");
+    app.wait_until("the switch", |app| app.has("alert.later"));
+    picture(&mut app, "alert-restart");
+    app.click("alert.later");
+    app.wait_until("the restart", |app| app.has("tray.restart"));
+    assert!(!app.has("tray.needs-restart"));
+    picture(&mut app, "changes-waits");
+}
+
+#[test]
+fn a_part_that_shows_at_the_next_start_is_there_with_the_restart() {
+    let part = |key: &str, text: &str| Pending {
+        difference: doma_profile::Difference {
+            key: format!("{}{key}", Pending::NEXT_START),
+            text: text.into(),
+            activation: doma_profile::Activation::Reboot,
+            sensitive: false,
+            computers: Vec::new(),
+        },
+        state: PendingState::NeedsRestart,
+        snapshot: None,
+        error: None,
+        log: None,
+    };
+    let mut world = World::new();
+    world.pending = vec![part("screen", "The unlock screen")];
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    let state = "tray.state.next-start-screen";
+    assert_eq!(app.node(state).name, "Starts after a restart");
+    assert!(app.has("tray.restart"));
+    picture(&mut app, "changes-next-start");
+
+    let mut world = World::new();
+    world.pending = vec![
+        part("screen", "The unlock screen"),
+        part("microcode", "Microcode of the processor"),
+        part("initrd", "What starts the computer"),
+    ];
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    picture(&mut app, "changes-next-start-all");
 }
 
 #[test]
