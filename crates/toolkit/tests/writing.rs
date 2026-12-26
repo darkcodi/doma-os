@@ -210,7 +210,7 @@ fn the_mouse_selects_letters_words_and_everything() {
     app.press("Ctrl+C");
     assert_eq!(copied(&mut app), part);
 
-    app.double_click("writing.notes");
+    app.double_click("writing.address");
     app.press("Ctrl+C");
     let word = copied(&mut app);
     assert!(

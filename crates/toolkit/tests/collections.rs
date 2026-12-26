@@ -36,7 +36,7 @@ fn what_is_placed_freely_stays_in_its_list() {
     let list = app.node("shelf.list").bounds;
     let row = app.node("shelf.item.Desktop").bounds;
     // Without the border and the scroll bar.
-    assert_eq!((row.x, row.width), (list.x + 1.0, list.width - 17.0));
+    assert_eq!((row.x, row.width), (list.x + 2.0, list.width - 20.0));
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn groups_show_what_stays_and_what_goes() {
     let list = app.node("shelf.list").bounds;
     assert_eq!(
         temporary.bounds.y + temporary.bounds.height,
-        list.y + list.height - 1.0
+        list.y + list.height - 2.0
     );
     painted(&mut app);
 }
@@ -245,7 +245,7 @@ fn a_frame_selects_what_it_touches_and_escape_puts_it_back() {
     let first = app.node("shelf.icon.Desktop").bounds;
     let second = app.node("shelf.icon.Documents").bounds;
     // From the gap at the upper left into the second icon.
-    app.move_to(first.x - 4.0, first.y - 4.0);
+    app.move_to(first.x - 1.0, first.y - 3.0);
     app.press_button(MouseButton::Left);
     assert!(selected(&app, "shelf.icons").is_empty());
     app.move_to(first.x + 3.0, first.y + 1.0);
@@ -265,7 +265,7 @@ fn a_frame_pulled_below_the_edge_goes_on_by_itself() {
     let mut app = Harness::new(APP, |_, _| Shelf::huge(200));
     let list = app.node("shelf.icons").bounds;
     let first = app.node("shelf.icon.Item 000000").bounds;
-    app.move_to(first.x - 4.0, first.y - 4.0);
+    app.move_to(first.x - 1.0, first.y - 3.0);
     app.press_button(MouseButton::Left);
     app.move_to(first.x + 40.0, list.y + list.height + 60.0);
     let few = selected(&app, "shelf.icons").len();

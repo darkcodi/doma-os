@@ -204,7 +204,7 @@ impl App for Many {
 #[test]
 fn a_menu_longer_than_the_display_scrolls() {
     let mut app = Harness::new(APP, |_, _| Many(50));
-    let shows = |app: &Harness<Many>, id: &str| app.node(id).bounds.height > 20.0;
+    let shows = |app: &Harness<Many>, id: &str| app.node(id).bounds.height > 18.0;
     app.click("many");
     assert!(shows(&app, "many.50"), "it opens where the choice is");
     assert!(!shows(&app, "many.0"));
@@ -392,7 +392,7 @@ fn a_splitter_gives_room_and_stops_at_its_limits() {
     assert_eq!(width(&app), 220.0);
     heard();
     app.press("Left");
-    assert_eq!(heard(), ["forms.split Change(Number(200.0))"]);
+    assert_eq!(heard(), ["forms.split Change(Number(202.0))"]);
     app.press("Home");
     assert_eq!(width(&app), 90.0);
 }

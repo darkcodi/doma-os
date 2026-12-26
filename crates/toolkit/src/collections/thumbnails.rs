@@ -46,7 +46,7 @@ const LARGEST: u64 = 256 << 20;
 ///             let size = cx.look().size.icon;
 ///             let picture = self.small.get(cx, file, *changed, size);
 ///             let icon = Icon { name: "picture".into(), size, temporary: false, dims: true };
-///             picture_cell(thumbnail(picture, icon), "Photo", false, cx)
+///             picture_cell(thumbnail(picture, icon), "Photo", cx)
 ///         })
 ///     }
 /// }

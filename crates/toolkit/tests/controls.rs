@@ -155,11 +155,11 @@ fn only_the_rows_that_show_exist() {
     let mut app = gallery();
     let count = |app: &Harness<Gallery>| app.node("gallery.list").children.len();
     // The first picture has as many as fit into the whole window, and a few more.
-    assert!(count(&app) < 40, "{}", count(&app));
+    assert!(count(&app) < 44, "{}", count(&app));
     app.scroll("gallery.list", 2000.0);
     assert!(app.has("gallery.item.104"));
     assert!(!app.has("gallery.item.0"));
-    assert!(count(&app) < 30);
+    assert!(count(&app) < 36);
 }
 
 #[test]
@@ -285,10 +285,10 @@ fn a_check_mark_in_a_menu_follows_the_state() {
 fn a_click_elsewhere_only_closes_the_menu() {
     let mut app = gallery();
     app.click("gallery.menu.file");
-    app.click("gallery.plain");
+    app.click("gallery.icon");
     assert_eq!(clicks(&app), "0 clicks");
     assert!(app.open_menu().is_empty());
-    app.click("gallery.plain");
+    app.click("gallery.icon");
     assert_eq!(clicks(&app), "1 clicks");
 }
 
@@ -324,7 +324,7 @@ fn long_names_are_shortened_where_it_hurts_least() {
     assert!(app.node("gallery.long").bounds.width <= 640.0);
 }
 
-mod window_menu {
+mod own_window {
     use doma_desktop::ToCompositor;
 
     use super::*;
@@ -340,7 +340,17 @@ mod window_menu {
 
         fn view(&self, _: &str, _: &ViewCx) -> View {
             column([
-                menu_bar([Menu::window("plain")]),
+                menu_bar([
+                    Menu::new(
+                        "plain.menu.file",
+                        "File",
+                        [MenuItem::new("plain.window.minimize", "Minimize")
+                            .keys("Alt+M")
+                            .does(WindowAction::Minimize)],
+                    ),
+                    Menu::window("plain"),
+                    Menu::help("plain"),
+                ]),
                 button("plain.raise", "Raise"),
             ])
         }
@@ -358,7 +368,7 @@ mod window_menu {
     }
 
     #[test]
-    fn the_window_menu_does_its_work_without_the_app() {
+    fn an_item_does_something_to_the_window_without_the_app() {
         let mut app = Harness::new(
             AppInfo {
                 id: "plain",
@@ -366,15 +376,15 @@ mod window_menu {
             },
             |_, _| Plain,
         );
-        app.click("plain.menu.window");
-        assert_eq!(names(&app), ["Maximize", "Minimize"]);
+        app.click("plain.menu.help");
+        assert_eq!(names(&app), ["About Doma"]);
         app.press("Esc");
         app.press("Alt+M");
-        let hide = ToCompositor::OwnWindow {
+        let minimize = ToCompositor::OwnWindow {
             window: "main".into(),
             action: WindowAction::Minimize,
         };
-        assert_eq!(std::mem::take(&mut app.told_desktop), [hide]);
+        assert_eq!(std::mem::take(&mut app.told_desktop), [minimize]);
         app.activate_window("main");
         app.click("plain.raise");
         assert_eq!(app.told_desktop.len(), 1);

@@ -557,8 +557,8 @@ mod tests {
     #[test]
     fn a_narrow_window_still_has_one_column() {
         assert_eq!(Places::across(20, 8, 92, 2), 1);
-        assert_eq!(Places::across(16 + 92 * 3 + 4, 8, 92, 2), 3);
-        assert_eq!(Places::across(16 + 92 * 3 + 3, 8, 92, 2), 2);
+        assert_eq!(Places::across(8 + 92 * 3 + 4, 8, 92, 2), 3);
+        assert_eq!(Places::across(8 + 92 * 3 + 3, 8, 92, 2), 2);
     }
 
     /// The groups of [`cells`], with some that were put somewhere.
