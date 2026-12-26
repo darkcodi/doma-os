@@ -137,7 +137,7 @@ const SC = {
   settings() { S.set.page = 'displays'; openWin('settings', { x: cx(280), y: cy(130) }); },
   preview() { openFolder('~', { x: cx(30), y: cy(84) }); openWin('preview', { x: cx(200), y: cy(150), w: Math.min(940, innerWidth - 380), h: Math.min(620, innerHeight - 180) }); },
   unlock() { showUnlock(); }, greeter() { showCover('greeter'); }, lock() { SC.desktop(); showCover('lock'); },
-  welcome() { S.bare = 1; drawIcons(); openWin('welcome'); },
+  sources() { openWin('about', { x: cx(110), y: cy(90) }); openWin('origin', { data: { ...srcNow() }, x: cx(110) + 530, y: cy(90) + 40 }); }, welcome() { S.bare = 1; drawIcons(); openWin('welcome'); },
   thirdparty() { studio(); S.versions[0].m = { ...S.work }; openWin('firefox', { x: cx(36), y: cy(60), w: Math.min(790, cx(790)), h: Math.min(600, cy(600)) }); openWin('blender', { x: cx(372), y: cy(330), w: Math.min(800, cx(800)), h: Math.min(528, cy(528)) }); }
 };
 function scene(n) { reset(); refresh(); (SC[n] || SC.desktop)(); refresh(); }
