@@ -24,6 +24,8 @@ use crate::{
 const PARTS: f32 = 4.0;
 /// Enough for several sizes and writings. More than that starts anew.
 const MOST: usize = 8192;
+/// Without smoothing, a pixel is set if more than this is covered, of 255.
+const MOSTLY: u8 = 115;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
@@ -36,15 +38,15 @@ struct Key {
 }
 
 /// One letter, with its place from where it stands on the line.
-struct Letter {
-    left: i32,
-    top: i32,
-    width: i32,
-    height: i32,
-    pixels: Pixels,
+pub(crate) struct Letter {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    pub pixels: Pixels,
 }
 
-enum Pixels {
+pub(crate) enum Pixels {
     /// How much of each pixel is covered.
     Mask(Vec<u8>),
     /// A letter with colors of its own, such as an emoji.
@@ -126,12 +128,16 @@ impl Letters {
                 }
                 if glyphs.style().underline.is_some() {
                     let metrics = run.font_metrics();
-                    let y = (glyphs.baseline() - metrics.underline_offset).round() as i32;
+                    // As many whole pixels of its letters below them and thick as at a scale of 100%.
+                    let times = i32::from(text.times().max(1));
+                    let whole = |length: f32| (length / times as f32).round() as i32;
+                    let y = at.y + glyphs.baseline().round() as i32
+                        - whole(metrics.underline_offset) * times;
                     let line = Rect::from_edges(
                         at.x + glyphs.offset().round() as i32,
-                        at.y + y,
+                        y,
                         at.x + (glyphs.offset() + glyphs.advance()).round() as i32,
-                        at.y + y + (metrics.underline_size.round() as i32).max(1),
+                        y + whole(metrics.underline_size).max(1) * times,
                     );
                     let color = color.premultiplied();
                     for_rows(canvas, line.intersect(clip), |_, row| {
@@ -146,6 +152,29 @@ impl Letters {
 }
 
 impl Letter {
+    /// Each pixel becomes this many in both directions.
+    fn larger(self, times: i32) -> Letter {
+        let Pixels::Mask(mask) = &self.pixels else {
+            return self;
+        };
+        if times == 1 {
+            return self;
+        }
+        let (rows, each) = (mask.chunks(self.width as usize), times as usize);
+        let mask = rows
+            .flat_map(|row| std::iter::repeat_n(row, each))
+            .flatten()
+            .flat_map(|covered| std::iter::repeat_n(*covered, each))
+            .collect();
+        Letter {
+            left: self.left * times,
+            top: self.top * times,
+            width: self.width * times,
+            height: self.height * times,
+            pixels: Pixels::Mask(mask),
+        }
+    }
+
     fn copy(&self, place: Rect, color: Color, clip: Rect, canvas: &mut Band) {
         let part = place.intersect(clip);
         if part.is_empty() {
@@ -182,20 +211,6 @@ fn scale(part: u8, by: u8) -> u8 {
     ((product + (product >> 8)) >> 8) as u8
 }
 
-/// The letter as it is in the font for this size, pixel by pixel.
-fn pixel_letter(font: &FontData, key: &Key) -> Option<Letter> {
-    let pixels = f32::from_bits(key.size) / f32::from(key.times);
-    let font = FontRef::from_index(font.data.as_ref(), font.index).ok()?;
-    let drawn = strikes::letter(&strikes::find(&font, pixels)?, key.glyph, key.times)?;
-    Some(Letter {
-        left: drawn.left,
-        top: drawn.top,
-        width: drawn.width,
-        height: drawn.height,
-        pixels: Pixels::Mask(drawn.mask),
-    })
-}
-
 /// `None` for letters without a drawing, such as the space.
 fn draw_letter(
     font: &FontData,
@@ -204,12 +219,40 @@ fn draw_letter(
     room: &mut Vec<u8>,
     pen: &mut Pen,
 ) -> Option<Letter> {
-    if key.times > 0
-        && let Some(letter) = pixel_letter(font, key)
-    {
-        return Some(letter);
-    }
     let size = f32::from_bits(key.size);
+    let times = i32::from(key.times.max(1));
+    let small = size / times as f32;
+    let file = FontRef::from_index(font.data.as_ref(), font.index).ok()?;
+    let strike = (key.times > 0)
+        .then(|| strikes::find(&file, small))
+        .flatten();
+    let Some(strike) = strike else {
+        return smooth_letter(font, key, size, coords, room, pen);
+    };
+    let letter = match strikes::letter(&strike, key.glyph) {
+        Some(drawn) => drawn?,
+        // Nobody has drawn it in pixels, such as those with an accent of Czech. A smooth one would look gray in a word.
+        None => {
+            let mut letter = smooth_letter(font, key, small, coords, room, pen)?;
+            if let Pixels::Mask(mask) = &mut letter.pixels {
+                for covered in mask {
+                    *covered = if *covered > MOSTLY { 255 } else { 0 };
+                }
+            }
+            letter
+        }
+    };
+    Some(letter.larger(times))
+}
+
+fn smooth_letter(
+    font: &FontData,
+    key: &Key,
+    size: f32,
+    coords: &[i16],
+    room: &mut Vec<u8>,
+    pen: &mut Pen,
+) -> Option<Letter> {
     // No letter of any writing is larger than this around the place where it begins.
     let around = (size * 2.0).ceil() as i32 + 2;
     let (width, height) = (around * 3, around * 2 + around / 2);

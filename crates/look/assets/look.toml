@@ -91,6 +91,8 @@ Arab = { family = "IBM Plex Sans Arabic", files = ["IBMPlexSansArabic-Regular.tt
 Deva = { family = "IBM Plex Sans Devanagari", files = ["IBMPlexSansDevanagari-Regular.ttf", "IBMPlexSansDevanagari-SemiBold.ttf"] }
 Hebr = { family = "IBM Plex Sans Hebrew", files = ["IBMPlexSansHebrew-Regular.ttf", "IBMPlexSansHebrew-SemiBold.ttf"] }
 Thai = { family = "IBM Plex Sans Thai", files = ["IBMPlexSansThai-Regular.ttf", "IBMPlexSansThai-SemiBold.ttf"] }
+# Zyyy is no script: every letter and sign that the font of the interface lacks, such as Greek and arrows
+Zyyy = { family = "IBM Plex Sans", files = ["IBMPlexSans-Regular.ttf", "IBMPlexSans-Bold.ttf"] }
 Jpan = { family = "Noto Sans CJK JP" }
 Kore = { family = "Noto Sans CJK KR" }
 Hans = { family = "Noto Sans CJK SC" }

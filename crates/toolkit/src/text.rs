@@ -20,7 +20,7 @@ use parley::{
 };
 
 use crate::{
-    fallback::Fallbacks,
+    fallback::{self, Fallbacks},
     fitting,
     geometry::{Rect, Size},
     look::{Look, Paint, Type},
@@ -341,6 +341,9 @@ impl TextEngine {
                 .flatten()
         }) {
             families.insert(0, FontFamilyName::Named(Cow::Owned(fitted)));
+        }
+        if let Some(rest) = fallback::for_the_rest(look) {
+            families.push(FontFamilyName::Named(Cow::Owned(rest.to_string())));
         }
         let mut properties = vec![
             StyleProperty::FontFamily(FontFamily::List(Cow::Owned(families))),

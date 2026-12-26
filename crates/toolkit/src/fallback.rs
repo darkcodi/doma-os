@@ -1,6 +1,6 @@
 //! Fonts for writing that the font of the interface doesn't have.
 //!
-//! The ones for Arabic, Hebrew, Thai and Devanagari come with Doma. Those for Chinese, Japanese and Korean, and the
+//! The ones for Greek, Arabic, Hebrew, Thai and Devanagari come with Doma. Those for Chinese, Japanese and Korean, and the
 //! colored pictures in messages, are too large for that. They are the system's, and are looked for when the first text
 //! needs them: most programs never do.
 
@@ -53,6 +53,12 @@ impl Needs {
         }
         needs
     }
+}
+
+/// The family for single letters and signs that the font of the interface lacks, such as Greek and arrows.
+pub(crate) fn for_the_rest(look: &Look) -> Option<&str> {
+    // The name of any script in ISO 15924.
+    Some(&look.font.fallback.get("Zyyy")?.family)
 }
 
 impl Fallbacks {

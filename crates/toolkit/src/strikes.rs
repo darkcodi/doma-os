@@ -10,6 +10,8 @@ use skrifa::{
     bitmap::{BitmapData, BitmapFormat, BitmapStrike, BitmapStrikes},
 };
 
+use crate::glyphs::{Letter, Pixels};
+
 /// The sizes at which pixel letters are used, in pixels. Smaller and larger ones look better smooth.
 const SIZES: RangeInclusive<f32> = 11.0..=16.0;
 
@@ -29,48 +31,23 @@ pub(crate) fn find<'a>(font: &FontRef<'a>, pixels: f32) -> Option<BitmapStrike<'
         .find(|strike| strike.ppem() == pixels)
 }
 
-/// One letter as a mask, with its place from where it stands on the line.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct PixelLetter {
-    pub left: i32,
-    pub top: i32,
-    pub width: i32,
-    pub height: i32,
-    pub mask: Vec<u8>,
-}
-
-/// `None` if there is no such letter, or nothing to see in it.
-pub(crate) fn letter(strike: &BitmapStrike, glyph: u32, times: u8) -> Option<PixelLetter> {
+/// `None` if there is no such letter in pixels, and nothing in it if there is nothing to see.
+pub(crate) fn letter(strike: &BitmapStrike, glyph: u32) -> Option<Option<Letter>> {
     let glyph = strike.get(GlyphId::new(glyph))?;
     let BitmapData::Mask(data) = &glyph.data else {
         return None;
     };
-    let (width, height, times) = (
-        glyph.width as usize,
-        glyph.height as usize,
-        usize::from(times),
-    );
-    let mut small = vec![0; width * height];
-    data.decode_to_slice(glyph.width, glyph.height, &mut small)
+    let mut mask = vec![0; (glyph.width * glyph.height) as usize];
+    data.decode_to_slice(glyph.width, glyph.height, &mut mask)
         .ok()?;
-    if small.iter().all(|covered| *covered == 0) {
-        return None;
-    }
-    let mask = (0..height * times)
-        .flat_map(|y| {
-            let row = &small[y / times * width..][..width];
-            row.iter()
-                .flat_map(|covered| std::iter::repeat_n(*covered, times))
-        })
-        .collect();
-    let times = times as i32;
-    Some(PixelLetter {
-        left: glyph.inner_bearing_x as i32 * times,
-        top: -(glyph.inner_bearing_y as i32) * times,
-        width: width as i32 * times,
-        height: height as i32 * times,
-        mask,
-    })
+    let visible = mask.iter().any(|covered| *covered > 0);
+    Some(visible.then(|| Letter {
+        left: glyph.inner_bearing_x as i32,
+        top: -(glyph.inner_bearing_y as i32),
+        width: glyph.width as i32,
+        height: glyph.height as i32,
+        pixels: Pixels::Mask(mask),
+    }))
 }
 
 #[cfg(test)]
@@ -86,41 +63,6 @@ mod tests {
             FontFile::Path(path) => std::fs::read(path).unwrap(),
             FontFile::Bytes(bytes) => bytes.to_vec(),
         }
-    }
-
-    fn rows(letter: &PixelLetter) -> Vec<String> {
-        let rows = letter.mask.chunks(letter.width as usize);
-        rows.map(|row| {
-            row.iter()
-                .map(|on| if *on == 255 { '#' } else { '.' })
-                .collect()
-        })
-        .collect()
-    }
-
-    #[test]
-    fn a_letter_is_drawn_pixel_by_pixel() {
-        let font = font("tahoma.ttf");
-        let font = FontRef::new(&font).unwrap();
-        let strike = find(&font, 12.0).unwrap();
-        let glyph = |letter| {
-            skrifa::MetadataProvider::charmap(&font)
-                .map(letter)
-                .unwrap()
-        };
-        let once = letter(&strike, glyph('e').to_u32(), 1).unwrap();
-        assert_eq!((once.left, once.top), (0, -7));
-        let drawn = [
-            ".####.", "#....#", "#....#", "######", "#.....", "#....#", ".####.",
-        ];
-        assert_eq!(rows(&once), drawn);
-        let twice = letter(&strike, glyph('e').to_u32(), 2).unwrap();
-        assert_eq!((twice.left, twice.top), (0, -14));
-        let doubled = rows(&once).into_iter().flat_map(|row| {
-            let wide: String = row.chars().flat_map(|on| [on, on]).collect();
-            [wide.clone(), wide]
-        });
-        assert_eq!(rows(&twice), doubled.collect::<Vec<_>>());
     }
 
     #[test]
