@@ -251,7 +251,21 @@ in
       gtk-application-prefer-dark-theme=false
       gtk-decoration-layout=:
     '';
-  });
+  })
+  // {
+    # Firefox would draw a second button to close it, and round corners inside the frame. The owner can still choose that.
+    "firefox/policies/policies.json" = lib.mkIf (!config.programs.firefox.enable) {
+      text = builtins.toJSON {
+        policies = {
+          DisableAppUpdate = true;
+          Preferences."browser.tabs.inTitlebar" = {
+            Value = 0;
+            Status = "default";
+          };
+        };
+      };
+    };
+  };
 
   # Older apps talk to an X server. This one is a client of Doma's compositor.
   environment.systemPackages = [

@@ -422,8 +422,10 @@ let
         (lib.elem plain.doma.build.dress plain.fonts.packages)
         (lib.elem plain.doma.build.dress plain.environment.systemPackages)
         (lib.hasInfix "gtk-font-name=Tahoma 9" plain.environment.etc."xdg/gtk-3.0/settings.ini".text)
+        (lib.hasInfix "inTitlebar" plain.environment.etc."firefox/policies/policies.json".text)
       ];
       expected = [
+        true
         true
         true
         true
