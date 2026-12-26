@@ -28,16 +28,14 @@ impl History {
         let (timeline, asks) = Timeline::start(start.saved_as::<Saved>());
         desk::carry_out(asks, &link, cx);
         let sizes = &Look::built_in().size.history;
-        let columns = Columns::new(
-            [
-                ("line", "", sizes.line_width),
-                ("day", "Day", sizes.day),
-                ("version", "Version", sizes.message),
-                ("computer", "Made on", sizes.computer),
-                ("going", "Going there", sizes.effect),
-            ]
-            .map(|(id, title, width)| Column::new(id, title, width).unsorted()),
-        );
+        let column = |id: &str, title: &str, width: f32| Column::new(id, title, width).unsorted();
+        let columns = Columns::new([
+            column("line", "", sizes.line_width),
+            column("day", "Day", sizes.day),
+            column("version", "Version", sizes.message).gives(sizes.message_least),
+            column("computer", "Made on", sizes.computer),
+            column("going", "Going there", sizes.effect),
+        ]);
         History {
             timeline,
             link,
@@ -80,9 +78,10 @@ impl History {
         let sizes = &cx.look().size.history;
         let count = self.timeline.len();
         let above = self.timeline.above();
+        let columns = self.columns.fit(cx, "history.list");
         let list = List::new("history.list", (count + above).max(1))
             .name("Versions")
-            .columns(&self.columns)
+            .columns(&columns)
             .row_height(sizes.row)
             .selection(&Selection::maybe(self.timeline.picked_row()))
             .show(cx, |at| {
@@ -91,7 +90,7 @@ impl History {
                     Some(at) => self.timeline.row(at, cx.now()),
                 };
                 match version {
-                    Some(version) => self.version(&version, at, count + above, cx),
+                    Some(version) => row_of(&version, at, count + above, &columns, cx),
                     None => row([label("history.empty", shown.empty.as_str())]).paddings(
                         0.0,
                         0.0,
@@ -107,34 +106,36 @@ impl History {
             .min_height(sizes.list_min)
             .margins(top, right, bottom, left)
     }
+}
 
-    /// One version in the list, with its place on the line that goes through all of them.
-    fn version(&self, version: &Row, at: usize, count: usize, cx: &ViewCx) -> View {
-        let sizes = &cx.look().size.history;
-        let rail = Rail {
-            first: at == 0,
-            last: at + 1 == count,
-            here: version.here,
-            now: version.now,
-        };
-        let rail = View::of("", Role::None, rail)
-            .height(sizes.row)
-            .paddings(0.0, 0.0, 0.0, 0.0);
-        self.columns
-            .row(
-                cx,
-                [
-                    rail,
-                    text(version.day.as_str()),
-                    named(version.icon, version.title.as_str(), false).paddings(0.0, 0.0, 0.0, 5.0),
-                    text(version.computer.as_str()),
-                    text(version.reach),
-                ],
-            )
-            .id(version.control.as_str())
-            .name(version.title.as_str())
-            .value(version.reach)
-    }
+/// One version in the list, with its place on the line that goes through all of them.
+fn row_of(version: &Row, at: usize, count: usize, columns: &Columns, cx: &ViewCx) -> View {
+    let sizes = &cx.look().size.history;
+    let rail = Rail {
+        first: at == 0,
+        last: at + 1 == count,
+        here: version.here,
+        now: version.now,
+    };
+    let rail = View::of("", Role::None, rail)
+        .height(sizes.row)
+        .paddings(0.0, 0.0, 0.0, 0.0);
+    columns
+        .row(
+            cx,
+            [
+                rail,
+                text(version.day.as_str()),
+                named(version.icon, version.title.as_str(), false)
+                    .cut_end()
+                    .paddings(0.0, 0.0, 0.0, 5.0),
+                text(version.computer.as_str()),
+                text(version.reach),
+            ],
+        )
+        .id(version.control.as_str())
+        .name(version.title.as_str())
+        .value(version.reach)
 }
 
 /// A piece of the dotted line through all versions, with a mark for this one.
@@ -281,7 +282,7 @@ impl App for History {
                     + look.size.changes.line
                     + sizes.foot[2];
                 WindowSpec::new("main", "History", width, height + strips)
-                    .min_size(420.0, least + strips)
+                    .min_size(440.0, least + strips * 41.0 / 32.0)
             }),
             Window::Diff => Some({
                 let [width, height] = look.size.open.diff;

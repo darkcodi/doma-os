@@ -37,7 +37,9 @@ impl YourChanges {
         desk::carry_out(asks, &link, cx);
         let sizes = &Look::built_in().size.changes;
         let columns = Columns::new([
-            Column::new("change", "Change", sizes.change).unsorted(),
+            Column::new("change", "Change", sizes.change)
+                .gives(sizes.change_least)
+                .unsorted(),
             Column::new("where", "Where", sizes.place).unsorted(),
             Column::new("when", "When", sizes.time).unsorted(),
         ]);
@@ -105,13 +107,14 @@ impl YourChanges {
     fn list(&self, shown: &Shown, cx: &ViewCx) -> View {
         let sizes = &cx.look().size.changes;
         let count = shown.changes.len();
+        let columns = self.columns.fit(cx, "changes.changes");
         let list = List::new("changes.changes", count.max(1))
             .name("Not committed")
-            .columns(&self.columns)
+            .columns(&columns)
             .selection(&self.selection)
             .many();
         let list = list.show(cx, |at| match shown.changes.get(at) {
-            Some(change) => self.change(change, cx),
+            Some(change) => row_of(change, &columns, cx),
             None => row([label("changes.nothing", shown.changes_empty.as_str())]).paddings(
                 0.0,
                 0.0,
@@ -122,28 +125,6 @@ impl YourChanges {
         list.surface(Part::Sunk)
             .min_height(sizes.list_min)
             .bar_when_needed()
-    }
-
-    fn change(&self, change: &Row, cx: &ViewCx) -> View {
-        let icon = icon_as(Icon {
-            name: parts::change_icon(&change.key).into(),
-            size: 16.0,
-            temporary: false,
-            dims: true,
-        });
-        let tick = tick(change.control.as_str(), change.text.as_str(), change.ticked)
-            .profile_key(change.key.as_str());
-        let before = row([tick, icon]).gap(5.0).margins(0.0, 0.0, 0.0, 2.0);
-        self.columns
-            .row(
-                cx,
-                [
-                    named_with(before, change.text.as_str()),
-                    text(change.place.as_str()),
-                    text(change.time.as_str()),
-                ],
-            )
-            .name(change.text.as_str())
     }
 
     /// The room that the boxes and strips take, besides the lines of what isn't active yet.
@@ -182,11 +163,9 @@ impl YourChanges {
 
     fn least(&self) -> f32 {
         let look = Look::built_in();
-        let line = if self.changes.there().waiting > 0 {
-            look.size.changes.line
-        } else {
-            0.0
-        };
+        // A name with its buttons and two lines about what went wrong.
+        let lines = self.changes.there().waiting.min(3);
+        let line = lines as f32 * look.size.changes.line;
         least_height(look) + self.beside_the_list() + line
     }
 }
@@ -211,6 +190,29 @@ fn ink(tone: Tone, view: View) -> View {
         Tone::Good => view.ink(Paint::Yes),
         Tone::Bad => view.ink(Paint::Warn),
     }
+}
+
+/// One change that isn't committed.
+fn row_of(change: &Row, columns: &Columns, cx: &ViewCx) -> View {
+    let icon = icon_as(Icon {
+        name: parts::change_icon(&change.key).into(),
+        size: 16.0,
+        temporary: false,
+        dims: true,
+    });
+    let tick = tick(change.control.as_str(), change.text.as_str(), change.ticked)
+        .profile_key(change.key.as_str());
+    let before = row([tick, icon]).gap(5.0).margins(0.0, 0.0, 0.0, 2.0);
+    columns
+        .row(
+            cx,
+            [
+                named_with(before, change.text.as_str()).cut_end(),
+                text(change.place.as_str()),
+                text(change.time.as_str()),
+            ],
+        )
+        .name(change.text.as_str())
 }
 
 fn message(shown: &Shown, cx: &ViewCx) -> View {
@@ -392,13 +394,14 @@ fn merge_view(merge: &MergeShown, cx: &ViewCx) -> View {
             )],
         )
     });
-    let questions = column(questions).gap(20.0).margins(12.0, 0.0, 0.0, 0.0);
+    let questions = column(questions).gap(7.0);
     words.push(if merge.questions.len() > 3 {
         scroll("merge.questions", questions.paddings(0.0, 8.0, 0.0, 0.0))
             .height(260.0)
+            .margins(8.0, 0.0, 0.0, 0.0)
             .rigid()
     } else {
-        questions
+        questions.margins(8.0, 0.0, 0.0, 0.0)
     });
     if !merge.note.is_empty() {
         words.push(
@@ -465,9 +468,11 @@ impl App for YourChanges {
                 .map(|diff| parts::diff_window(&diff.diff, &diff.empty, &diff.footer)),
             "details" => self.changes.details_shown().map(|(name, log)| {
                 column([
-                    long_text("details.log", log)
+                    column([long_text("details.log", log)
                         .name("Details")
-                        .surface(Part::Diff),
+                        .surface(Part::Diff)])
+                    .surface(Part::Sunk)
+                    .grow(),
                     status_bar([label("details.footer", name)]),
                 ])
             }),

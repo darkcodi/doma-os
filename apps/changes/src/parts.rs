@@ -73,7 +73,7 @@ pub fn lines(id: &str, name: &str, items: &[Item], most: usize, cx: &ViewCx) -> 
     let look = cx.look();
     let side = look.size.list.item_padding;
     // A single line is as high as in any other list.
-    let above = 3.0;
+    let above = 1.0;
     let line = |words: View| {
         row([words.grow()])
             .min_height(look.size.row)
@@ -90,15 +90,18 @@ pub fn lines(id: &str, name: &str, items: &[Item], most: usize, cx: &ViewCx) -> 
     });
     let left_out = items.len().saturating_sub(LISTED);
     let more = (left_out > 0).then(|| line(text(format!("and {left_out} more")).strong()));
-    // The design leaves 4 pixels above and below the lines, beside the border.
-    scroll(id, column(shown.chain(more)).paddings(4.0, 0.0, 4.0, 0.0))
-        .name(name)
-        .role(Kit::List)
-        .bar_when_needed()
-        .surface(Part::Sunk)
-        .max_height(most as f32 * look.size.row + 10.0)
-        .share(0.0)
-        .rigid()
+    let around = look.size.list.top;
+    scroll(
+        id,
+        column(shown.chain(more)).paddings(around, 0.0, around, 0.0),
+    )
+    .name(name)
+    .role(Kit::List)
+    .bar_when_needed()
+    .surface(Part::Sunk)
+    .max_height(most as f32 * look.size.row + 4.0 + 2.0 * around)
+    .share(0.0)
+    .rigid()
 }
 
 /// The icon of an app, by its name in nixpkgs: `signal-desktop` has the one of Signal.
@@ -168,7 +171,10 @@ pub fn diff_window(diff: &str, empty: &str, footer: &str) -> View {
     } else {
         diff_view("diff.lines", diff)
     };
-    column([lines, status_bar([label("diff.footer", footer)])])
+    column([
+        column([lines]).surface(Part::Sunk).grow(),
+        status_bar([label("diff.footer", footer)]),
+    ])
 }
 
 #[cfg(test)]
