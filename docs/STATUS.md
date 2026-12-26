@@ -2,7 +2,7 @@
 
 What works on 25 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
 
-**Doma runs in virtual machines, from the installer to the desktop. On a real computer it has only started once,** on the ThinkPad on 25 December, from memory and out of another Linux. The desktop came up and shut down again. The screen was too dark, the keys for the volume and the brightness did nothing, and nobody could find the installer. Release 0.1.1 is about that, and hasn't been on a real computer yet. The first release is [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
+**Doma runs in virtual machines, from the installer to the desktop. On a real computer it has only started once,** on the ThinkPad on 25 December, from memory and out of another Linux. The desktop came up and shut down again. The screen was too dark, the keys for the volume and the brightness did nothing, and nobody could find the installer. All of that is fixed since, and 0.1.0 was released again with it. That one hasn't been on a real computer yet. The first release is [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
 
 ## What works
 
