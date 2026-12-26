@@ -16,6 +16,12 @@ do = "wait"
 target = { window = "confirm", id = "confirm.text" }
 timeout-ms = 20000
 
+# It is a message box: there is nothing to minimize.
+[[step]]
+do = "check"
+target = { window = "confirm", id = "window.confirm.minimize" }
+until = { gone = true }
+
 # `Return` is the safe answer.
 [[step]]
 do = "check"

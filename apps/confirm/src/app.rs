@@ -190,11 +190,7 @@ impl App for Confirm {
         let Some(ticket) = self.shown.filter(|_| !self.ended) else {
             return Vec::new();
         };
-        let width = Look::built_in().size.message.width;
-        let mut window = WindowSpec::new(key(ticket), "Allow this?", width, 0.0);
-        window.size = Extent::FitHeight(width);
-        window.resizable = false;
-        vec![window]
+        vec![WindowSpec::alert(key(ticket), "Allow this?", "")]
     }
 
     fn view(&self, _: &str, _: &ViewCx) -> View {

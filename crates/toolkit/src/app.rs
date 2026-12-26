@@ -263,7 +263,8 @@ impl WindowSpec {
         }
     }
 
-    /// A question that belongs to `parent`, as wide as this and as high as its content.
+    /// A question that belongs to `parent`, as wide as this and as high as its content. An empty `parent`: it belongs to no
+    /// window of this app, such as a question about another program.
     pub fn dialog(
         key: impl Into<String>,
         title: impl Into<String>,

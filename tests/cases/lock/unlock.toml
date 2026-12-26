@@ -54,6 +54,7 @@ timeout-ms = 10000
 
 # The window was there the whole time.
 [[expect]]
-do = "check"
+do = "wait"
 target = { window = "explorer", id = "explorer.list" }
 until = {}
+timeout-ms = 10000

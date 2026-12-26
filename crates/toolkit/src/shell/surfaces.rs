@@ -163,6 +163,13 @@ impl Shell {
                 if let Some(Role::Window(parent)) = parent.map(|at| &self.shown[at].role) {
                     window.set_parent(Some(parent));
                 }
+                // A question that belongs to no window still looks like one: its title only has the button to close it.
+                if let (Kind::Dialog { .. }, None, Some(dialogs)) =
+                    (&spec.kind, parent, &self.dialogs)
+                {
+                    let dialog = dialogs.get_xdg_dialog(window.xdg_toplevel(), &self.qh, ());
+                    dialog.set_modal();
+                }
                 if let (Some(importer), Some(handle)) = (&self.importer, &spec.of_another) {
                     // Not destroyed: that would part the two again.
                     let other = importer.import_toplevel(handle.clone(), &self.qh, ());

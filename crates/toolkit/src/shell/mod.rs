@@ -52,6 +52,7 @@ use wayland_protocols::{
         viewporter::client::wp_viewporter::WpViewporter,
     },
     xdg::{
+        dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1,
         foreign::zv2::client::zxdg_importer_v2::ZxdgImporterV2,
         toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1,
         toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1,
@@ -165,6 +166,7 @@ pub(crate) struct Shell {
     fractions: Option<WpFractionalScaleManagerV1>,
     tags: Option<XdgToplevelTagManagerV1>,
     icons: Option<XdgToplevelIconManagerV1>,
+    dialogs: Option<XdgWmDialogV1>,
     importer: Option<ZxdgImporterV2>,
     inhibit: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
 
@@ -246,6 +248,7 @@ fn start<A: App>(
         fractions: globals.bind(&qh, 1..=1, ()).ok(),
         tags: globals.bind(&qh, 1..=1, ()).ok(),
         icons: globals.bind(&qh, 1..=1, ()).ok(),
+        dialogs: globals.bind(&qh, 1..=1, ()).ok(),
         importer: globals.bind(&qh, 1..=1, ()).ok(),
         inhibit: globals.bind(&qh, 1..=1, ()).ok(),
         host,
