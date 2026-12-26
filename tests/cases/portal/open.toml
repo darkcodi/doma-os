@@ -5,7 +5,7 @@ fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["bash", "-c", '''printf '%s\n' '{"dialog":"explorer","asking":{"id":"org.mozilla.firefox","name":"Firefox"},"purpose":{"open":{"multiple":false}},"folder":"file:///"}' | doma-portal dialog > ~/answer.new && mv ~/answer.new ~/answer''']
+command = ["bash", "-c", '''printf '%s\n' '{"dialog":"files","asking":{"id":"org.mozilla.firefox","name":"Firefox"},"purpose":{"open":{"multiple":false}},"folder":"file:///"}' | doma-portal dialog > ~/answer.new && mv ~/answer.new ~/answer''']
 
 [[step]]
 do = "wait"

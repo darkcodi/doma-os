@@ -30,7 +30,7 @@ do = "run"
 command = ["history"]
 wait-ready = true
 
-# See files.at-rest: a minute after the last change the taskbar looks once more at what is new.
+# See explorer.at-rest: a minute after the last change the taskbar looks once more at what is new.
 [[step]]
 do = "settle"
 quiet-ms = 65000
