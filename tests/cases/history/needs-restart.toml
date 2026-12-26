@@ -93,13 +93,14 @@ target = { id = "history.go" }
 
 [[step]]
 do = "wait"
-target = { window = "history", id = "alert.more" }
-until = { name = "Nothing changes until then." }
+target = { window = "history", id = "alert.question" }
+until = { name = "“Start” starts after a restart." }
 timeout-ms = 20000
 
+# Nothing has changed yet.
 [[step]]
 do = "check"
-target = { id = "history.visiting" }
+target = { window = "#1", id = "history.visiting" }
 until = { gone = true }
 
 [[step]]

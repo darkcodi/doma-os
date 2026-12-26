@@ -183,6 +183,16 @@ fn a_long_history_costs_what_a_short_one_does() {
     app.press("End");
     app.wait();
     assert!(app.has("history.version.3005"));
+    // The columns make room for the bar, and long messages don't make the list wider.
+    let (list, row) = (
+        app.node("history.list").bounds,
+        app.node("history.version.3005").bounds,
+    );
+    assert!(row.x + row.width <= list.x + list.width);
+    assert!(
+        row.y + row.height > list.y + list.height - 5.0,
+        "no bar below"
+    );
     picture(&mut app, "history-long");
 }
 
