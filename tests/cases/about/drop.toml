@@ -13,6 +13,12 @@ do = "run"
 command = ["about"]
 wait-ready = true
 
+# Out of the way, so that the folder shows.
+[[step]]
+do = "drag"
+from = { id = "window.about.title" }
+to = { at = [1160, 440] }
+
 [[step]]
 do = "drag"
 from = { window = "explorer", name = "mira-desktop" }
