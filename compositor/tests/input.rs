@@ -758,11 +758,7 @@ fn an_app_has_its_own_pointer_only_while_it_is_there() {
     app.hide_cursor();
     assert_eq!(pointer(&session, 101, 103), Some(RED));
     session.input(motion(300.0, 400.0));
-    assert_eq!(
-        session.panel("HEADLESS-1").pixel(302, 404),
-        Some(BLACK),
-        "the arrow is black, and so is the desktop"
-    );
+    assert_eq!(pointer(&session, 302, 407), Some(WHITE), "the arrow");
 }
 
 #[test]

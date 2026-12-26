@@ -962,7 +962,7 @@ fn dragging_scrolling_and_clicking_twice() {
     // Far down in the list. It is brought into view first.
     let clicked = agent.click(json!({"id": "explorer.row.8"}));
     assert_eq!(clicked.node.unwrap().bounds.y, 170.0);
-    assert!(agent.value("explorer.heard").ends_with("click files.row.8"));
+    assert!(agent.value("explorer.heard").ends_with("click explorer.row.8"));
 
     // Only now, so that the second window isn't in the way.
     agent.ok(json!({"do": "open", "target": sample}));
@@ -1128,24 +1128,24 @@ fn a_new_look_shows_and_a_mistake_in_it_is_told() {
     screen.run("an_app_like_files");
     let mut agent = screen.agent();
     let file = screen.folder.path().join("look/look.toml");
-    let paint_tabs = |color: &str| {
-        let yellow = "\ntab = \"#ffca1c\"";
-        assert!(LOOK.contains(yellow), "tabs have another color now");
-        let new = LOOK.replace(yellow, &format!("\ntab = \"{color}\""));
+    let paint_titles = |color: &str| {
+        let navy = "\ntitle-from = \"#0a246a\"";
+        assert!(LOOK.contains(navy), "titles have another color now");
+        let new = LOOK.replace(navy, &format!("\ntitle-from = \"{color}\""));
         std::fs::write(&file, new).unwrap();
     };
-    let tab = windows(&mut agent).remove(0).title_bar;
-    let seen = json!({"do": "capture", "region": tab});
+    let title = windows(&mut agent).remove(0).title_bar;
+    let seen = json!({"do": "capture", "region": title});
     let look = json!({"do": "reload-look"});
-    let yellow = picture(&agent.ok(seen.clone()));
+    let navy = picture(&agent.ok(seen.clone()));
 
-    paint_tabs("#1c60ff");
+    paint_titles("#1c60ff");
     agent.ok(look.clone());
     assert_eq!(agent.value("explorer.heard"), "new look");
     let blue = picture(&agent.ok(seen.clone()));
-    assert!(blue.pixels != yellow.pixels, "the tab looks as before");
+    assert!(blue.pixels != navy.pixels, "the title looks as before");
 
-    paint_tabs("#1c60f");
+    paint_titles("#1c60f");
     let refused = agent.fails(look);
     assert_eq!(refused.code, "refused");
     assert!(refused.message.contains("look.toml"), "{refused:?}");
