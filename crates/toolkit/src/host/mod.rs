@@ -147,6 +147,7 @@ pub(crate) struct Win {
     /// The person chose the size.
     pub resized: bool,
     pub active: bool,
+    pub maximized: bool,
 
     pub pointer: Option<Point>,
     /// The controls under the pointer, the innermost first.
@@ -729,6 +730,7 @@ impl Host {
             memory,
             resized: false,
             active: false,
+            maximized: false,
             pointer: None,
             hover: Vec::new(),
             held: None,

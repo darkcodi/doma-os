@@ -46,6 +46,13 @@ impl Host {
         }
     }
 
+    /// The compositor says so together with the new size, which draws everything again.
+    pub fn set_maximized(&mut self, id: WinId, maximized: bool) {
+        if let Some(at) = self.at(id) {
+            self.wins[at].maximized = maximized;
+        }
+    }
+
     /// The window has the keyboard, or doesn't have it any more.
     pub fn set_active(&mut self, id: WinId, active: bool) {
         let Some(at) = self.at(id) else { return };

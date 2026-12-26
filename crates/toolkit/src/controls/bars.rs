@@ -571,7 +571,7 @@ impl Control for StatusBar {
     }
 
     fn draw_over(&self, cx: &mut DrawCx) {
-        if !self.corner {
+        if !self.corner || cx.mood().maximized {
             return;
         }
         let (width, height) = signs::size(signs::CORNER);

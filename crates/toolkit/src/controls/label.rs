@@ -232,7 +232,13 @@ impl Control for Label {
         let place = cx.inner();
         let spec = self.spec(cx.view(), cx.text_style(), Some(place.width));
         let text = cx.lay_out_as(&spec);
-        let at = placed(&text, place, self.align, self.overflow);
+        let mut at = placed(&text, place, self.align, self.overflow);
+        // The names in a list are higher than their box. Where a pixel of the design is no whole number of pixels, half
+        // of one more upwards would put them above the words of the other columns.
+        let over = text.size().height - place.height;
+        if over > 0 && over % 2 == 1 && cx.scale().fract() != 0.0 {
+            at.y += 1;
+        }
         cx.text(&text, at);
     }
 }

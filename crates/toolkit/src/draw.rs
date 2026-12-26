@@ -215,6 +215,8 @@ pub struct Mood {
     pub shows_focus: bool,
     /// Its window is the one with the keyboard.
     pub active: bool,
+    /// Its window fills the screen, so there is no edge to pull at.
+    pub maximized: bool,
     /// It is on something selected, so that softer colors have to be lighter.
     pub on_selection: bool,
 }

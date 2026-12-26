@@ -402,6 +402,7 @@ impl Host {
             focus,
             ring,
             active,
+            maximized,
             pointer,
             id,
             ..
@@ -430,6 +431,7 @@ impl Host {
                         *focus,
                         *ring,
                         lit[last],
+                        *maximized,
                         pointer,
                         &open_menus,
                         *id,
@@ -485,6 +487,7 @@ impl Host {
                 *focus,
                 *ring,
                 lit[index],
+                *maximized,
                 pointer,
                 &open_menus,
                 *id,
@@ -607,6 +610,7 @@ fn mood_of(
     focus: Option<u64>,
     ring: bool,
     active: bool,
+    maximized: bool,
     pointer: Option<Point>,
     open_menus: &[(u64, WinId)],
     win: WinId,
@@ -634,6 +638,7 @@ fn mood_of(
                     .as_ref()
                     .is_some_and(|control| control.always_shows_focus())),
         active,
+        maximized,
         // In a window without the keyboard, the selection is grey, and words on it stay black.
         on_selection: element.on_selection && active,
     }

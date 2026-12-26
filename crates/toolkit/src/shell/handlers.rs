@@ -231,6 +231,7 @@ impl WindowHandler for Shell {
         };
         let by_person = resizable && size != own;
         self.set_hidden(at, configure.state.contains(suspended()));
+        self.host.set_maximized(id, configure.is_maximized());
         self.configured(at, Some(size), by_person);
     }
 }
