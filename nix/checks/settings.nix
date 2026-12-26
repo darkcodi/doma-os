@@ -472,6 +472,7 @@ let
         [
           "flake.lock"
           "hardware.json"
+          "qemu"
           "setup.json"
           "snapshot.json"
         ]

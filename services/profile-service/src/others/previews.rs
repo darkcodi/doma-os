@@ -10,12 +10,13 @@ use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::Service;
 use crate::{Failure, Result};
+use doma_activation_helper::nix::Progress;
 use doma_bus::types::{PreviewRunning, SharedFile};
 use doma_preview::{End, Ended, Kept, News, Options, Preview, Programs, Request, System, Yours};
 use doma_snapshot::{Build, Snapshot};
 use serde_json::json;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::{oneshot, watch};
@@ -75,28 +76,61 @@ pub async fn start(service: &Arc<Service>, snapshot: &str) -> Result<String> {
     let order = Order::new("try", format!("Getting {title} ready")).about(snapshot.reference());
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
-        let system = make_system(&service, &snapshot, &handle).await?;
-        run(&service, snapshot, title, system, &handle).await
+        let programs = programs(&service, &handle).await?;
+        let system = make_system(&service, &snapshot, &programs, &handle).await?;
+        run(&service, snapshot, title, system, programs, &handle).await
     }))
+}
+
+/// What the machine is made of. QEMU takes a lot of space, so it comes with the first preview. The running system says which
+/// one it is, and never the setup that is tried, because QEMU is what stands between the two.
+async fn programs(service: &Arc<Service>, handle: &Handle) -> Result<Programs> {
+    let places = &service.places;
+    let nix = nix::nix(places)?;
+    let mut programs = Programs {
+        nix: nix.places.nix.join("nix"),
+        ..Programs::default()
+    };
+    let recorded = places.system.join("doma/qemu");
+    // Without one, it is on this computer already, such as where Doma is developed.
+    if let Ok(recorded) = std::fs::read_to_string(&recorded) {
+        let kept = kept(places)?.join("qemu");
+        let progress = handle.clone();
+        let fetch = async {
+            let say = |now: Progress| progress.say(now.text, now.percent);
+            let fetched = nix.fetch(Path::new(recorded.trim()), Some(&kept), say);
+            fetched.await.map_err(|why| {
+                Failure::failed(format!(
+                    "The first preview needs a network, because QEMU has to be downloaded for it.\n\n{why}"
+                ))
+            })
+        };
+        let folder = handle.unless_cancelled(fetch).await?;
+        programs.qemu = folder.join("bin").join(programs.qemu);
+    }
+    Ok(programs)
+}
+
+/// Links to what Nix has to keep for previews.
+fn kept(places: &Places) -> Result<PathBuf> {
+    let kept = places.state.join("previews");
+    std::fs::create_dir_all(&kept).map_err(Failure::io(&kept))?;
+    Ok(kept)
 }
 
 /// Builds or downloads the whole other system.
 async fn make_system(
     service: &Arc<Service>,
     snapshot: &Snapshot,
+    programs: &Programs,
     handle: &Handle,
 ) -> Result<System> {
     let places = &service.places;
     let nix = nix::nix(places)?;
     let plan = nix::work_out(places, &nix, snapshot, None, SYSTEM, handle).await?;
-    let kept = places.state.join("previews");
-    std::fs::create_dir_all(&kept).map_err(Failure::io(&kept))?;
     // **Use on This Machine** finds everything in place, so the last one that was tried stays on the disk.
-    let built = nix::build(&nix, &plan, Some(&kept.join("system")), handle).await?;
-    let programs = Programs {
-        nix: nix.places.nix.join("nix"),
-        ..Programs::default()
-    };
+    let built = nix::build(&nix, &plan, Some(&kept(places)?.join("system")), handle).await?;
+    let programs = programs.clone();
     service
         .apart(move |_| Ok(System::of(&programs, &built)?))
         .await
@@ -107,6 +141,7 @@ async fn run(
     snapshot: Snapshot,
     title: String,
     system: System,
+    programs: Programs,
     handle: &Handle,
 ) -> Result<serde_json::Value> {
     handle.check()?;
@@ -136,7 +171,7 @@ async fn run(
             author: Some(&snapshot),
             options: Options::default(),
         };
-        let machine = Preview::start(&places, &Programs::default(), request, move |news| {
+        let machine = Preview::start(&places, &programs, request, move |news| {
             match news {
                 News::NetworkLost => progress.say("The preview has no network any more", None),
                 News::Ended(ended) => {

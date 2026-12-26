@@ -36,13 +36,18 @@ in
     package
     pkgs.git
   ]
-  # The machine that a preview runs in, and what connects it (crates/preview/src/programs.rs).
+  # What connects the machine of a preview (crates/preview/src/programs.rs).
   ++ lib.optionals config.doma.previews [
     pkgs.bubblewrap
     pkgs.passt
-    (pkgs.callPackage ../qemu.nix { })
     pkgs.virtiofsd
   ];
+
+  # The machine itself takes several hundred megabytes. It comes over the network with the first preview, ready-made, and
+  # until then the system only knows which one it is.
+  doma.recorded = lib.mkIf config.doma.previews {
+    qemu = builtins.toFile "qemu" (builtins.unsafeDiscardStringContext "${lib.getBin pkgs.qemu_kvm}");
+  };
 
   # Finishes interrupted moves and shows the kept folders, before anyone can sign in and find them empty.
   systemd.services.doma-folders-boot = {

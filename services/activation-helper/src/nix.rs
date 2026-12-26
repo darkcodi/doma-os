@@ -171,15 +171,58 @@ impl Nix {
         &self,
         plan: &Plan,
         keep_at: Option<&Path>,
-        mut progress: impl FnMut(Progress),
+        progress: impl FnMut(Progress),
     ) -> Result<PathBuf> {
+        let mut target = OsString::from(&plan.0);
+        target.push("^out");
+        let answer = self.make(target, keep_at, progress).await?;
+        let answer = answer.map_err(|why| {
+            Error::build(format!(
+                "This version couldn't be built. The running system is unchanged.\n\n{why}"
+            ))
+        })?;
+
+        #[derive(Deserialize)]
+        struct Built {
+            outputs: HashMap<String, PathBuf>,
+        }
+        let odd = || Error::build("Nix didn't say what it has built.");
+        let built: Vec<Built> = serde_json::from_slice(&answer).map_err(|_| odd())?;
+        let [built] = &built[..] else {
+            return Err(odd());
+        };
+        // Some versions of Nix leave out the store's folder. `join` keeps a path that has it.
+        let result = built.outputs.get("out").ok_or_else(odd)?;
+        self.places.in_store(&self.places.store.join(result))
+    }
+
+    /// Downloads a path of the store that a package cache has, or finds it on the disk. `keep_at` is the same as for
+    /// [`build`](Nix::build).
+    pub async fn fetch(
+        &self,
+        path: &Path,
+        keep_at: Option<&Path>,
+        progress: impl FnMut(Progress),
+    ) -> Result<PathBuf> {
+        let path = self.places.in_store(path)?;
+        match self.make(path.clone().into(), keep_at, progress).await? {
+            Ok(_) => Ok(path),
+            Err(why) => Err(Error::build(why)),
+        }
+    }
+
+    /// Runs `nix build`. Returns its answer, or why it failed.
+    async fn make(
+        &self,
+        target: OsString,
+        keep_at: Option<&Path>,
+        mut progress: impl FnMut(Progress),
+    ) -> Result<std::result::Result<Vec<u8>, String>> {
         let mut arguments = common(&["build", "--json", "--log-format", "internal-json"]);
         match keep_at {
             Some(link) => arguments.extend(["--out-link".into(), link.into()]),
             None => arguments.push("--no-link".into()),
         }
-        let mut target = OsString::from(&plan.0);
-        target.push("^out");
         arguments.push(target);
         let job = Job {
             what: "build",
@@ -195,25 +238,10 @@ impl Nix {
             }
         });
         let finished = finished.await?;
-        if !finished.success {
-            return Err(Error::build(format!(
-                "This version couldn't be built. The running system is unchanged.\n\n{}",
-                watch.what_went_wrong(&finished)
-            )));
-        }
-
-        #[derive(Deserialize)]
-        struct Built {
-            outputs: HashMap<String, PathBuf>,
-        }
-        let odd = || Error::build("Nix didn't say what it has built.");
-        let built: Vec<Built> = serde_json::from_slice(&finished.answer).map_err(|_| odd())?;
-        let [built] = &built[..] else {
-            return Err(odd());
-        };
-        // Some versions of Nix leave out the store's folder. `join` keeps a path that has it.
-        let result = built.outputs.get("out").ok_or_else(odd)?;
-        self.places.in_store(&self.places.store.join(result))
+        Ok(match finished.success {
+            true => Ok(finished.answer),
+            false => Err(watch.what_went_wrong(&finished)),
+        })
     }
 
     /// Frees the space of everything that no generation, no prepared system and no running program needs.

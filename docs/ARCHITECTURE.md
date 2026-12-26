@@ -179,6 +179,7 @@ A push that finds newer versions in the repository offers to get them first.
 
 | The preview gets | How ([proposed](DECISIONS.md#filled-in-by-these-docs)) |
 | --- | --- |
+| The machine | QEMU. It takes a lot of space, so it comes over the network with your first preview. Your own system says which one, never the setup you try, because QEMU is what stands between the two |
 | Packages | The ones it needs, read-only, from your own Nix store. What is missing gets downloaded or built first, and **Use on This Machine** finds it all in place. The [NixOS module](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/virtualisation/qemu-vm.nix) for such VMs shares the whole store. That is too much, because it can hold sources of private projects |
 | Graphics | Your graphics card, through [virtio-gpu](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html). Drawn in software where there is none |
 | Network and clipboard | Yours |

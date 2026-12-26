@@ -58,7 +58,7 @@ in
     previews = mkOption {
       type = types.bool;
       default = true;
-      description = "Whether this system brings what **Try** starts another desktop with. It takes several hundred megabytes.";
+      description = "Whether **Try** can start another desktop here.";
     };
 
     owner = mkOption {

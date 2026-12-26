@@ -145,7 +145,6 @@ async fn somebody_elses_desktop_from_the_click_to_the_last_file() {
         ("DOMA_STORE", at("store")),
         ("DOMA_NIX", at("nix/nix")),
         ("XDG_RUNTIME_DIR", at("run")),
-        ("DOMA_QEMU", at("qemu")),
         ("DOMA_VIRTIOFSD", at("virtiofsd")),
         ("DOMA_BWRAP", at("bwrap")),
         ("DOMA_PASST", at("passt")),
@@ -161,6 +160,14 @@ async fn somebody_elses_desktop_from_the_click_to_the_last_file() {
     std::fs::create_dir(at("run")).unwrap();
     let store = at("store");
     let store = store.display();
+    // The running system names its QEMU, and nobody has downloaded that yet.
+    write(
+        at("system/doma/qemu"),
+        &format!("{store}/{HASH}-qemu"),
+        0o644,
+    );
+    let (qemu, arch) = (at("qemu"), std::env::consts::ARCH);
+    let qemu = qemu.display();
     write(
         at("nix/nix"),
         &format!(
@@ -168,6 +175,7 @@ async fn somebody_elses_desktop_from_the_click_to_the_last_file() {
 for word; do case "$word" in
   *#nixosConfigurations.preview.config.system.build.toplevel.drvPath) echo '"{store}/{HASH}-system.drv"'; exit;;
   "{store}/{HASH}-system.drv^out") echo '[{{"outputs":{{"out":"{store}/{HASH}-system"}}}}]'; exit;;
+  "{store}/{HASH}-qemu") mkdir -p "$word/bin" && cp {qemu} "$word/bin/qemu-system-{arch}"; exit;;
   path-info) echo "{store}/{HASH}-system"; exit;;
 esac; done
 echo "error: not expected: $*" >&2; exit 1

@@ -31,7 +31,7 @@ A preview works like a real desktop. It has your internet connection, network, g
 
 Closing the preview discards everything you didn't save. If you made or changed files in it, Doma lists them first, so that you can take them with you. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
-How long a preview takes to start depends on the build. An official release needs little more than downloads. A fork has to be compiled first.
+How long a preview takes to start depends on the build. An official release needs little more than downloads. A fork has to be compiled first. Your first preview also downloads the virtual machine, about 115 MB.
 
 ### 3. Save Profile As…
 
