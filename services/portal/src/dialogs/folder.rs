@@ -5,6 +5,7 @@
 use doma_explorer::disk::read::Entry;
 use doma_explorer::disk::{self, Stop, read};
 use doma_explorer::home::Home;
+use doma_explorer::kinds::folder_icon;
 use doma_explorer::rules::Rules;
 use std::ffi::{OsStr, OsString};
 use std::io::ErrorKind;
@@ -34,7 +35,7 @@ impl Why {
 pub struct Place {
     pub title: String,
     pub path: PathBuf,
-    /// Its name in the look: `home`, `folder`, `usb` or `disk`.
+    /// Its name in the look: such as `home`, `documents` or `usb`.
     pub icon: &'static str,
 }
 
@@ -140,8 +141,8 @@ impl Disk for RealDisk {
             .filter(|path| path.is_dir());
         places.extend(kept.map(|path| Place {
             title: self.home.title(&path),
+            icon: folder_icon(&self.home, &path),
             path,
-            icon: "folder",
         }));
         places.extend(drives(
             std::fs::read("/proc/self/mountinfo")
@@ -151,7 +152,7 @@ impl Disk for RealDisk {
         places.push(Place {
             title: "Doma".into(),
             path: "/".into(),
-            icon: "disk",
+            icon: "computer",
         });
         places
     }

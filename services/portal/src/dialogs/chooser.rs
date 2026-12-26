@@ -7,7 +7,7 @@ use super::folder::{Found, Place, Why};
 use super::{Answer, Choices, FilesRequest, Filter, Purpose, text, uri};
 use doma_explorer::disk::read::Entry;
 use doma_explorer::home::{Home, shown};
-use doma_explorer::kinds::{Kind, stem};
+use doma_explorer::kinds::{Kind, folder_icon, stem};
 use doma_explorer::rules::{InFolder, Lasting, Repo, Rules};
 use doma_explorer::words::{self, Now};
 use serde::{Deserialize, Serialize};
@@ -84,6 +84,7 @@ pub enum Act {
     Hidden(bool),
     /// By this, and whether the other way round.
     Sort(Sort, bool),
+    Shape(Shape),
     Choice {
         id: String,
         value: String,
@@ -103,6 +104,7 @@ pub enum Sort {
     AfterRestart,
     Repository,
     Size,
+    Type,
     Changed,
     /// Also for a word from another version of Doma.
     #[default]
@@ -110,15 +112,15 @@ pub enum Sort {
     Name,
 }
 
-/// How many files stand on which ground, from the top of the list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Zones {
-    /// They survive a restart, or nobody knows.
-    pub kept: usize,
-    /// They go. `None` if nothing in this folder does, and then there is no edge.
-    pub temporary: Option<usize>,
-    /// The profile has a say here, so the ground means something.
-    pub known: bool,
+/// How the files are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Shape {
+    Details,
+    /// Small icons with names, in columns. Also for a word from another version of Doma.
+    #[default]
+    #[serde(other)]
+    List,
 }
 
 /// One file or folder as it is shown, in the same words as in Explorer.
@@ -127,14 +129,16 @@ pub struct Row {
     pub id: String,
     pub name: String,
     pub kind: Kind,
+    /// The name of its icon.
+    pub icon: &'static str,
     pub folder: bool,
     pub temporary: bool,
-    pub lasting: String,
+    /// `Kept`, `Erased`, or nothing if the profile has no say here.
+    pub after_restart: &'static str,
     pub value: &'static str,
-    /// Kept only with its folder. Said more quietly.
-    pub inherited: bool,
     pub repo: &'static str,
     pub size: String,
+    pub type_: &'static str,
     pub changed: String,
     pub selected: bool,
 }
@@ -179,17 +183,20 @@ pub struct Chooser {
     entries: Vec<Entry>,
     /// Places in `entries`, in the order they are shown.
     order: Vec<usize>,
-    zones: Zones,
     reading: Reading,
     rules: Option<Rules>,
     in_folder: InFolder,
     pub places: Vec<Place>,
     selected: BTreeSet<OsString>,
     select_next: Option<OsString>,
+    /// What is in the field for the name.
     name: String,
+    /// The owner has typed it. Otherwise it follows what is selected.
+    typed: bool,
     hidden: bool,
     sort: Sort,
     backwards: bool,
+    shape: Shape,
     question: Option<Question>,
     notice: Option<String>,
 
@@ -216,6 +223,7 @@ pub struct Before {
     pub hidden: bool,
     pub sort: Sort,
     pub backwards: bool,
+    pub shape: Shape,
 }
 
 impl Chooser {
@@ -282,16 +290,17 @@ impl Chooser {
             forward: vec![],
             entries: vec![],
             order: vec![],
-            zones: Zones::default(),
             reading: Reading::Waiting,
             rules: None,
             places: vec![],
             selected: BTreeSet::new(),
             select_next: None,
             name,
+            typed: false,
             hidden: before.hidden,
             sort: before.sort,
             backwards: before.backwards,
+            shape: before.shape,
             question: None,
             notice: None,
             last: 0,
@@ -372,6 +381,10 @@ impl Chooser {
             }
             Act::Name(name) => {
                 self.name = name;
+                self.typed = true;
+                if matches!(self.purpose, Purpose::Open { .. }) {
+                    self.selected.clear();
+                }
                 self.notice = None;
                 self.stop_looking(out);
             }
@@ -388,6 +401,7 @@ impl Chooser {
                 (self.sort, self.backwards) = (sort, backwards);
                 self.arrange();
             }
+            Act::Shape(shape) => self.shape = shape,
             Act::Choice { id, value } => self.choices.set(&id, &value),
             Act::NewFolder if self.reading == Reading::Ready => {
                 self.question = Some(Question::NewFolder {
@@ -435,6 +449,18 @@ impl Chooser {
             News::Places(ticket, places) if self.asked_places == Some(ticket) => {
                 self.asked_places = None;
                 self.places = places;
+                // Not all of them fit beside the list, so what people need most comes first.
+                self.places.sort_by_key(|place| match place.icon {
+                    "home" => 0,
+                    "desktop" => 1,
+                    "documents" => 2,
+                    "downloads" => 3,
+                    "usb" => 4,
+                    "projects" => 5,
+                    "pictures" => 6,
+                    "computer" => 8,
+                    _ => 7,
+                });
             }
             News::FolderMade(ticket, made)
                 if self
@@ -590,8 +616,8 @@ impl Chooser {
         self.entries.clear();
         self.selected.clear();
         self.order.clear();
-        self.zones = Zones::default();
         self.again = false;
+        self.follow_selection();
         self.notice = None;
         self.reading = Reading::Waiting;
         self.in_folder = InFolder::new(self.rules.as_ref(), &self.home, &self.folder);
@@ -645,7 +671,7 @@ impl Chooser {
                         .is_none_or(|at| self.filters[at].fits(&entry.name.to_string_lossy()))))
     }
 
-    /// Orders what is shown, in the zones of Explorer: what is kept, then what goes.
+    /// Orders what is shown as Explorer does: folders first, and what is temporary among the others.
     fn arrange(&mut self) {
         self.in_folder = InFolder::new(self.rules.as_ref(), &self.home, &self.folder);
         let states: Vec<(Lasting, Repo)> = self
@@ -660,10 +686,14 @@ impl Chooser {
             let (x, y) = (&self.entries[*a], &self.entries[*b]);
             let by = match self.sort {
                 Sort::Name => Ordering::Equal,
-                Sort::AfterRestart => states[*a].0.words().cmp(&states[*b].0.words()),
+                Sort::AfterRestart => {
+                    let goes = |at: &usize| states[*at].0.is_temporary();
+                    goes(a).cmp(&goes(b))
+                }
                 Sort::Repository => states[*b].1.words().cmp(states[*a].1.words()),
                 Sort::Size if x.folder && y.folder => x.items.cmp(&y.items),
                 Sort::Size => x.size.cmp(&y.size),
+                Sort::Type => x.kind.words().cmp(y.kind.words()),
                 Sort::Changed => x.changed.cmp(&y.changed),
             };
             let by = by.then_with(|| natural(&x.name.to_string_lossy(), &y.name.to_string_lossy()));
@@ -671,19 +701,29 @@ impl Chooser {
                 .cmp(&x.folder)
                 .then(if self.backwards { by.reverse() } else { by })
         });
-        let (goes, stays): (Vec<usize>, Vec<usize>) = order
-            .into_iter()
-            .partition(|at| states[*at].0.is_temporary());
-        let edge = self.in_folder.most().is_temporary() || !goes.is_empty();
-        self.zones = Zones {
-            kept: stays.len(),
-            temporary: edge.then_some(goes.len()),
-            known: !matches!(self.in_folder.most(), Lasting::Unknown | Lasting::Elsewhere),
-        };
-        self.order = stays;
-        self.order.extend(goes);
+        self.order = order;
         let shown: BTreeSet<OsString> = self.shown().map(|entry| entry.name.clone()).collect();
         self.selected.retain(|name| shown.contains(name));
+        if !self.typed {
+            self.follow_selection();
+        }
+    }
+
+    /// Where files are opened, the field for the name says what is selected.
+    fn follow_selection(&mut self) {
+        let Purpose::Open { folders, .. } = self.purpose else {
+            return;
+        };
+        let chosen = self.chosen().into_iter().filter(|e| e.folder == folders);
+        let names: Vec<String> = chosen.map(|entry| shown(&entry.name)).collect();
+        self.typed = false;
+        self.name = match names.as_slice() {
+            [one] => one.clone(),
+            several => {
+                let several: Vec<String> = several.iter().map(|n| format!("“{n}”")).collect();
+                several.join(" ")
+            }
+        };
     }
 
     fn shown(&self) -> impl Iterator<Item = &Entry> {
@@ -705,6 +745,7 @@ impl Chooser {
             names.next_back().into_iter().collect()
         };
         self.notice = None;
+        self.follow_selection();
         // In a Save dialog, a click on a file means its name.
         if let Purpose::Save { .. } = self.purpose
             && let [row] = rows
@@ -726,6 +767,9 @@ impl Chooser {
             return false;
         }
         match self.purpose {
+            Purpose::Open { .. } if self.typed && !self.name.trim().is_empty() => {
+                self.target().is_ok()
+            }
             Purpose::Open { folders: false, .. } => !self.selected.is_empty(),
             Purpose::Open { folders: true, .. } | Purpose::SaveAll { .. } => {
                 self.reading == Reading::Ready
@@ -747,6 +791,9 @@ impl Chooser {
                 .collect()
         };
         match &self.purpose {
+            Purpose::Open { .. } if self.typed && !self.name.trim().is_empty() => {
+                self.look_at_target(out);
+            }
             Purpose::Open { folders: false, .. } => match (paths(false), paths(true).as_slice()) {
                 (files, []) => self.files_chosen(files, out),
                 // A folder is something to look into.
@@ -766,12 +813,7 @@ impl Chooser {
                 };
                 self.files_chosen(folders, out);
             }
-            Purpose::Save { .. } => {
-                if let Ok(target) = self.target() {
-                    let ticket = self.ask(out, Ask::LookAt(target.clone()));
-                    self.looking = Some((ticket, target));
-                }
-            }
+            Purpose::Save { .. } => self.look_at_target(out),
             Purpose::SaveAll { names } => {
                 let folder = chosen
                     .first()
@@ -785,12 +827,33 @@ impl Chooser {
         }
     }
 
+    /// What is there by the name that was typed?
+    fn look_at_target(&mut self, out: &mut Vec<Do>) {
+        if let Ok(target) = self.target() {
+            let ticket = self.ask(out, Ask::LookAt(target.clone()));
+            self.looking = Some((ticket, target));
+        }
+    }
+
     fn found(&mut self, path: PathBuf, found: Result<Found, Why>, out: &mut Vec<Do>) {
         let folder = path
             .parent()
             .map(|folder| self.home.title(folder))
             .unwrap_or_default();
+        let name = doma_explorer::home::name_of(&path);
+        let opens = match self.purpose {
+            Purpose::Open { folders, .. } => Some(folders),
+            _ => None,
+        };
         match found {
+            Ok(Found::File) if opens == Some(false) => self.files_chosen(vec![path], out),
+            Ok(Found::Folder) if opens == Some(true) => self.files_chosen(vec![path], out),
+            Ok(Found::File) if opens == Some(true) => {
+                self.notice = Some(format!("{name} is no folder."));
+            }
+            Ok(Found::Nothing) if opens.is_some() => {
+                self.notice = Some(format!("There is no {name} in {folder}."));
+            }
             Ok(Found::Nothing) => self.files_chosen(vec![path], out),
             Ok(Found::File) => self.question = Some(Question::Replace(path)),
             Ok(Found::Folder) => {
@@ -891,6 +954,9 @@ impl Chooser {
 
     /// What is wrong with the typed name.
     pub fn problem(&self) -> Option<String> {
+        if !self.typed && matches!(self.purpose, Purpose::Open { .. }) {
+            return None;
+        }
         self.target().err().filter(|problem| !problem.is_empty())
     }
 
@@ -948,6 +1014,31 @@ impl Chooser {
             .map(|path| (self.home.title(path), path.to_path_buf()))
             .collect()
     }
+    /// What **Look in** offers, from the outside in: the way to the folder that is open, then the other places. With it
+    /// goes which one is open.
+    pub fn look_in(&self) -> (Vec<Place>, usize) {
+        // The folder that holds the home folders says nothing to anybody.
+        let homes = self.home.path().parent();
+        let own = self.home.has(&self.folder);
+        let mut all: Vec<Place> = self
+            .way_up()
+            .into_iter()
+            .filter(|(_, path)| !own || path.parent().is_none() || Some(&**path) != homes)
+            .map(|(title, path)| Place {
+                title,
+                icon: folder_icon(&self.home, &path),
+                path,
+            })
+            .collect();
+        all.reverse();
+        let open = all.len() - 1;
+        for place in &self.places {
+            if all.iter().all(|known| known.path != place.path) {
+                all.push(place.clone());
+            }
+        }
+        (all, open)
+    }
     /// Which of the places is open.
     pub fn place(&self) -> Option<usize> {
         self.places
@@ -958,8 +1049,8 @@ impl Chooser {
     pub fn count(&self) -> usize {
         self.order.len()
     }
-    pub fn zones(&self) -> Zones {
-        self.zones
+    pub fn shape(&self) -> Shape {
+        self.shape
     }
     pub fn selected_rows(&self) -> Vec<usize> {
         let shown = self.shown().enumerate();
@@ -977,18 +1068,31 @@ impl Chooser {
         let entry = self.entry(row)?;
         let (lasting, repo) = self.in_folder.of(entry.name.to_str());
         let name = shown(&entry.name);
+        let kind = match entry.kind {
+            Kind::Text if repo == Repo::Encrypted => Kind::Key,
+            kind => kind,
+        };
         Some(Row {
             id: super::ids::chooser::item(&name),
-            kind: match entry.kind {
-                Kind::Text if repo == Repo::Encrypted => Kind::Key,
-                kind => kind,
+            icon: match kind {
+                Kind::Folder => folder_icon(&self.home, &self.folder.join(&entry.name)),
+                kind => kind.icon(),
             },
+            type_: entry.kind.words(),
+            kind,
             folder: entry.folder,
             temporary: lasting.is_temporary(),
-            lasting: lasting.words(),
+            after_restart: match lasting {
+                Lasting::Unknown | Lasting::Elsewhere => "",
+                Lasting::Temporary => "Erased",
+                _ => "Kept",
+            },
             value: lasting.value(),
-            inherited: matches!(lasting, Lasting::With(_)),
-            repo: repo.words(),
+            repo: match repo {
+                Repo::Included => "Included",
+                Repo::Encrypted => "Encrypted",
+                Repo::No | Repo::LeftOut => "",
+            },
             size: match entry.items {
                 _ if entry.broken => String::new(),
                 Some(items) if entry.folder => words::items(items),
@@ -1006,7 +1110,7 @@ impl Chooser {
         let about = |name: String, lasting: &Lasting| match lasting {
             Lasting::Unknown | Lasting::Elsewhere => (String::new(), ""),
             Lasting::Temporary => (
-                format!("{name}: Temporary, gone after the next restart"),
+                format!("{name} is temporary. It will be erased at the next restart."),
                 lasting.value(),
             ),
             lasting => (format!("{name}: {}", lasting.words()), lasting.value()),
@@ -1039,8 +1143,14 @@ impl Chooser {
     }
 
     /// For the next time.
-    pub fn look(&self) -> (bool, Sort, bool) {
-        (self.hidden, self.sort, self.backwards)
+    pub fn look(&self) -> Before {
+        Before {
+            folder: None,
+            hidden: self.hidden,
+            sort: self.sort,
+            backwards: self.backwards,
+            shape: self.shape,
+        }
     }
 }
 

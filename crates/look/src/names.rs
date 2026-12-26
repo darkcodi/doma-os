@@ -183,6 +183,8 @@ names! {
         PaneRule = "pane-rule",
         PaneCap = "pane-cap",
         Divider = "divider",
+        Places = "places",
+        Place = "place",
         Banner = "banner",
         BannerRule = "banner-rule",
         Taskbar = "taskbar",

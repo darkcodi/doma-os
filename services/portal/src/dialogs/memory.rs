@@ -24,6 +24,7 @@ struct Look {
     hidden: bool,
     sort: super::chooser::Sort,
     backwards: bool,
+    shape: super::chooser::Shape,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -74,15 +75,12 @@ impl Memory {
             hidden: self.look.hidden,
             sort: self.look.sort,
             backwards: self.look.backwards,
+            shape: self.look.shape,
         }
     }
 
-    pub fn used(
-        &mut self,
-        app: &str,
-        folder: Option<&Path>,
-        look: (bool, super::chooser::Sort, bool),
-    ) {
+    /// `look` says how the list was shown at the end.
+    pub fn used(&mut self, app: &str, folder: Option<&Path>, look: Before) {
         let turn = self
             .folders
             .values()
@@ -107,11 +105,11 @@ impl Memory {
                 .map(|(app, _)| app.clone());
             oldest.and_then(|app| self.folders.remove(&app));
         }
-        let (hidden, sort, backwards) = look;
         self.look = Look {
-            hidden,
-            sort,
-            backwards,
+            hidden: look.hidden,
+            sort: look.sort,
+            backwards: look.backwards,
+            shape: look.shape,
         };
     }
 }
@@ -120,6 +118,15 @@ impl Memory {
 mod tests {
     use super::super::chooser::Sort;
     use super::*;
+
+    fn how(hidden: bool, sort: Sort, backwards: bool) -> Before {
+        Before {
+            hidden,
+            sort,
+            backwards,
+            ..Before::default()
+        }
+    }
 
     #[test]
     fn every_app_has_a_folder_of_its_own() {
@@ -130,14 +137,14 @@ mod tests {
         memory.used(
             "org.mozilla.firefox",
             Some(Path::new("/home/ana/Downloads")),
-            (true, Sort::Changed, true),
+            how(true, Sort::Changed, true),
         );
         memory.used(
             "org.blender.Blender",
             Some(Path::new("/home/ana/Projects")),
-            (true, Sort::Changed, true),
+            how(true, Sort::Changed, true),
         );
-        memory.used("", Some(Path::new("/tmp")), (true, Sort::Changed, true));
+        memory.used("", Some(Path::new("/tmp")), how(true, Sort::Changed, true));
         memory.save(&file).unwrap();
         let memory = Memory::load(&file);
         let before = memory.before("org.mozilla.firefox");

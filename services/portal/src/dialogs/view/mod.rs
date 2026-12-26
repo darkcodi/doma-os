@@ -161,6 +161,13 @@ impl App for Dialog {
         }
     }
 
+    fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
+        match &self.what {
+            Shows::Files(files) => files.menu(),
+            _ => Vec::new(),
+        }
+    }
+
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let answer = match &mut self.what {
             Shows::Files(files) => files.event(event, cx),

@@ -375,6 +375,16 @@ border = { left = "@face", right = "@shadow" }
 inner = { left = "@light" }
 fill = "@face"
 
+[surface.places]                                       # large icons at the left of "Open" and "Save as"
+like = "sunk"
+fill = "@shadow"
+[surface.place]                                        # one of them
+ink = "@light"
+text = "label"
+hover = { border = { start = "@face", end = "@dark" } }
+selected = { border = { start = "@dark", end = "@face" }, fill = "#999999" }
+idle = { border = { start = "@dark", end = "@face" }, fill = "#999999" }
+
 # Wizards and signing in
 [surface.banner]
 border = { bottom = "@shadow" }

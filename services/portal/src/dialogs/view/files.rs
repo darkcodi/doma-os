@@ -2,14 +2,15 @@
 
 use super::small::{choices, chosen};
 use super::{ASK, Around, Msg};
-use crate::dialogs::chooser::{Act, Ask, Chooser, Do, News, Question, Reading, Sort, Ticket};
+use crate::dialogs::chooser::{
+    Act, Ask, Chooser, Do, News, Question, Reading, Row, Shape, Sort, Ticket,
+};
 use crate::dialogs::folder::Disk;
 use crate::dialogs::ids::chooser as ids;
 use crate::dialogs::memory::Memory;
 use crate::dialogs::{Answer, FilesRequest, Purpose};
 use doma_explorer::disk::Stop;
 use doma_explorer::disk::watch::{Changes, Closeness, Watcher};
-use doma_explorer::kinds::Kind;
 use doma_explorer::words::Now;
 use doma_toolkit::*;
 use std::collections::HashMap;
@@ -30,24 +31,40 @@ pub struct Files {
 }
 
 /// The columns of Explorer, and what each sorts by.
-const COLUMNS: [(&str, Sort); 5] = [
+const COLUMNS: [(&str, Sort); 6] = [
     ("name", Sort::Name),
+    ("size", Sort::Size),
+    ("type", Sort::Type),
+    ("changed", Sort::Changed),
     ("after-restart", Sort::AfterRestart),
     ("repository", Sort::Repository),
-    ("size", Sort::Size),
-    ("changed", Sort::Changed),
 ];
 
-fn columns(look: &Look) -> Columns {
-    let sizes = &look.size.files;
-    Columns::new([
-        Column::growing("name", "Name", sizes.name_min),
-        Column::new("after-restart", "After restart", sizes.kept),
-        Column::new("repository", "Repository", sizes.repository),
-        Column::new("size", "Size", sizes.size).right(),
-        Column::new("changed", "Changed", sizes.changed),
-    ])
-    .sorted_by("name")
+/// One of the large icons at the left, and the least that the list beside them gets.
+const PLACE: [f32; 2] = [84.0, 54.0];
+const LEAST: [f32; 2] = [460.0, 330.0];
+const USUAL: [f32; 2] = [563.0, 400.0];
+/// Before the fields below the list, and before the drop-down above it.
+const LABELS: f32 = 92.0;
+/// All buttons at the right.
+const BUTTON: f32 = 75.0;
+
+fn columns(sort: Sort, backwards: bool) -> Columns {
+    let columns = Columns::new([
+        Column::new("name", "Name", 176.0),
+        Column::new("size", "Size", 64.0).right(),
+        Column::new("type", "Type", 66.0),
+        Column::new("changed", "Changed", 100.0),
+        Column::new("after-restart", "After restart", 84.0),
+        Column::new("repository", "Repository", 76.0),
+    ]);
+    let by = COLUMNS.iter().find(|(_, own)| *own == sort);
+    let by = by.map_or("name", |(id, _)| id);
+    if backwards {
+        columns.sorted_backwards_by(by)
+    } else {
+        columns.sorted_by(by)
+    }
 }
 
 impl Files {
@@ -75,7 +92,7 @@ impl Files {
             app,
             memory: around.memory.clone(),
             selection: Selection::none(),
-            columns: columns(Look::built_in()),
+            columns: columns(before.sort, before.backwards),
         };
         // Nothing can be decided before the owner has seen anything.
         files.hand_out(work, cx);
@@ -177,10 +194,9 @@ impl Files {
 
     pub fn windows(&self) -> Vec<WindowSpec> {
         let look = Look::built_in();
-        let [width, height] = look.size.open.settings;
         let mut windows = vec![
-            WindowSpec::framed(ids::WINDOW, self.chooser.title(), [width + 70.0, height])
-                .min_size(480.0, 320.0),
+            WindowSpec::new(ids::WINDOW, self.chooser.title(), USUAL[0], USUAL[1])
+                .min_size(LEAST[0], LEAST[1]),
         ];
         match self.chooser.question() {
             Some(Question::Replace(_)) => {
@@ -239,10 +255,12 @@ impl Files {
             (ids::FORWARD, What::Activate) => Act::Forward,
             (ids::UP, What::Activate) => Act::Up,
             (ids::NEW_FOLDER, What::Activate) => Act::NewFolder,
-            (ids::HIDDEN, What::Change(Value::Bool(on))) => Act::Hidden(on),
+            (ids::HIDDEN, What::Activate) => Act::Hidden(!self.chooser.hidden()),
+            (ids::AS_LIST, What::Activate) => Act::Shape(Shape::List),
+            (ids::AS_DETAILS, What::Activate) => Act::Shape(Shape::Details),
             (ids::NAME, What::Change(Value::Text(name))) => Act::Name(name),
             (ids::FOLDER, What::Change(Value::Choice(at))) => {
-                Act::Go(self.chooser.way_up().get(at)?.1.clone())
+                Act::Go(self.chooser.look_in().0.get(at)?.path.clone())
             }
             (ids::FILTER, What::Change(Value::Choice(at))) => {
                 let (titles, _) = self.chooser.filters();
@@ -285,6 +303,9 @@ impl Files {
                 let sort = COLUMNS.iter().find(|(id, _)| *id == name)?.1;
                 Act::Sort(sort, backwards)
             }
+            (_, What::Key(press)) if press.key == Key::Char('h') && press.mods == Mods::CTRL => {
+                Act::Hidden(!self.chooser.hidden())
+            }
             (_, What::Key(press)) => key(&press)?,
             (id, what) => {
                 let (id, value) = chosen(&self.chooser.choices, id, &what, ids::choice)?;
@@ -294,156 +315,161 @@ impl Files {
         self.act(act, cx)
     }
 
+    /// What the tool **Views** opens.
+    pub fn menu(&self) -> Vec<MenuItem> {
+        let shape = self.chooser.shape();
+        vec![
+            MenuItem::new(ids::AS_LIST, "List").chosen(shape == Shape::List),
+            MenuItem::new(ids::AS_DETAILS, "Details").chosen(shape == Shape::Details),
+            MenuItem::line(),
+            MenuItem::new(ids::HIDDEN, "Hidden files")
+                .checked(self.chooser.hidden())
+                .keys("Ctrl+H"),
+        ]
+    }
+
     pub fn view(&self, window: &str, cx: &ViewCx) -> View {
         if window == ASK {
             return self.question();
         }
-        let look = cx.look();
-        let gap = look.size.settings.pages_margin;
-        let mut parts = vec![self.tools(), self.body(cx)];
-        if let Purpose::Save { .. } = self.chooser.purpose() {
-            let problem = self.chooser.problem();
-            parts.push(
-                row([
-                    text("Name").rigid(),
-                    text_field(ids::NAME, self.chooser.name())
-                        .name("Name")
-                        .select(0..self.chooser.name_stem())
-                        .invalid(problem.is_some())
-                        .grow(),
-                ])
-                .gap(10.0),
-            );
-            if let Some(problem) = problem {
-                parts.push(field_note(ids::NAME_PROBLEM, problem));
-            }
-        }
-        parts.extend(choices(&self.chooser.choices, ids::choice));
+        let mut beside = vec![self.list(cx).grow()];
         if let Some(notice) = self.chooser.notice() {
-            parts.push(
-                row([icon("warn", 16.0), paragraph(notice).id(ids::NOTICE).grow()])
-                    .gap(8.0)
-                    .paddings(6.0, 9.0, 6.0, 9.0)
-                    .surface(Part::Warning)
-                    .rigid(),
+            beside.push(
+                row([
+                    icon("warning", 16.0),
+                    paragraph(notice).id(ids::NOTICE).grow(),
+                ])
+                .gap(6.0)
+                .paddings(4.0, 6.0, 4.0, 6.0)
+                .surface(Part::Tip)
+                .rigid(),
             );
         }
-        parts.push(self.foot());
-        column(parts).gap(gap).paddings(gap, 12.0, 12.0, 12.0)
+        beside.push(self.fields());
+        column([
+            self.tools(),
+            row([self.places(cx), column(beside).gap(8.0).grow()])
+                .align(Align::Stretch)
+                .gap(8.0)
+                .grow(),
+            self.foot(),
+        ])
+        .gap(6.0)
+        .paddings(8.0, 8.0, 7.0, 8.0)
     }
 
     /// Where one is, and the ways out of there.
     fn tools(&self) -> View {
         let chooser = &self.chooser;
-        let arrow = |id: &str, sign: &'static str, name: &str, keys: &str| {
-            View::of(id, Kit::Button, Arrow(sign))
-                .name(name)
-                .tooltip(name)
-                .shortcut(keys)
+        let (places, open) = chooser.look_in();
+        let up = open > 0;
+        let names = places
+            .iter()
+            .map(|place| Choice::new(place.title.as_str()).icon(place.icon));
+        let words = match chooser.purpose() {
+            Purpose::Open { .. } => "Look in:",
+            _ => "Save in:",
         };
-        let way = chooser.way_up();
-        let names = way.iter().map(|(name, path)| {
-            Choice::new(name.as_str()).icon(if path.as_os_str() == "/" {
-                "disk"
-            } else {
-                "folder"
-            })
-        });
         row([
-            arrow(ids::BACK, "left", "Back", "Alt+Left").enabled(chooser.can_go_back()),
-            arrow(ids::FORWARD, "right", "Forward", "Alt+Right").enabled(chooser.can_go_forward()),
-            arrow(ids::UP, "up", "The folder around it", "Alt+Up").enabled(way.len() > 1),
-            gap(2.0),
-            drop_down(ids::FOLDER, Some(0), names).name("Folder"),
-            spacer(),
-            check_box(ids::HIDDEN, "Hidden files", chooser.hidden())
-                .shortcut("Ctrl+H")
+            text(words)
+                .text_right()
+                .width(PLACE[0] + 4.0)
+                .margins(0.0, 4.0, 0.0, 0.0)
                 .rigid(),
-            button(ids::NEW_FOLDER, "New folder…").shortcut("Alt+N"),
+            drop_down(ids::FOLDER, Some(open), names)
+                .name("Folder")
+                .grow(),
+            row([
+                tool(ids::BACK, "back")
+                    .tip("Back")
+                    .shortcut("Alt+Left")
+                    .enabled(chooser.can_go_back()),
+                tool(ids::FORWARD, "forward")
+                    .tip("Forward")
+                    .shortcut("Alt+Right")
+                    .enabled(chooser.can_go_forward()),
+                tool(ids::UP, "up").tip("Up").shortcut("Alt+Up").enabled(up),
+                tool(ids::NEW_FOLDER, "new-folder")
+                    .tip("New folder")
+                    .shortcut("Alt+N"),
+                tool(ids::VIEWS, "views").tip("Views").only_drop(),
+            ])
+            .margins(0.0, 0.0, 0.0, 4.0)
+            .rigid(),
         ])
-        .gap(6.0)
+        .gap(4.0)
         .rigid()
     }
 
-    fn body(&self, cx: &ViewCx) -> View {
-        let look = cx.look();
+    /// Large icons of the places that people go to, as many as fit. The rest is in **Look in**.
+    fn places(&self, cx: &ViewCx) -> View {
         let chooser = &self.chooser;
-        let places = List::new(ids::PLACES, chooser.places.len())
+        // Above and below are the tools and the line at the bottom.
+        let room = cx.window_size().1 - 75.0;
+        let fit = ((room / PLACE[1]) as usize).clamp(1, chooser.places.len().max(1));
+        let count = fit.min(chooser.places.len());
+        let mut places = List::new(ids::PLACES, count)
             .name("Places")
-            .row_height(look.size.settings.page_row)
-            .selection(&Selection::maybe(chooser.place()))
+            .row_height(PLACE[1])
+            .rows_like(Part::Place)
+            .selection(&Selection::maybe(chooser.place().filter(|at| *at < count)))
             .show(cx, |at| {
                 let place = &chooser.places[at];
-                row([
-                    icon(place.icon, look.size.icon_medium),
-                    text(place.title.as_str()).grow(),
+                column([
+                    icon(place.icon, 32.0),
+                    text(place.title.as_str()).text(Type::Label),
                 ])
-                .gap(7.0)
-                .paddings(
-                    0.0,
-                    look.size.list.item_padding,
-                    0.0,
-                    look.size.list.item_padding,
-                )
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .gap(2.0)
                 .id(ids::place(&place.title))
                 .name(place.title.as_str())
             })
-            .surface(Part::Sunk)
-            .width(look.size.settings.pages);
-        let mut places = places;
+            .bar_when_needed()
+            .surface(Part::Places)
+            .width(PLACE[0] + 4.0);
         places.lay.grow = None;
         places.lay.shrink = Some(0.0);
-        row([places, self.list(cx)])
-            .align(Align::Stretch)
-            .gap(look.size.settings.pages_margin)
-            .grow()
+        places
     }
 
     fn list(&self, cx: &ViewCx) -> View {
-        let look = cx.look();
         let chooser = &self.chooser;
         let now = Now(cx.now().clone());
-        let columns = self.columns.fit(cx, ids::LIST);
-        let zones = chooser.zones();
-        let mut groups = vec![if zones.known {
-            Group::kept(zones.kept, look)
-        } else {
-            Group::new(zones.kept).on(Part::Kept)
-        }];
-        if let Some(count) = zones.temporary {
-            let whole = zones.kept == 0 && chooser.persistence().1 == "temporary";
-            if whole {
-                groups.clear();
+        let name = self.chooser.look_in();
+        let name = name.0[name.1].title.clone();
+        let many = matches!(chooser.purpose(), Purpose::Open { multiple: true, .. });
+        let list = match chooser.shape() {
+            Shape::Details => {
+                let columns = self.columns.fit(cx, ids::LIST);
+                let list = List::new(ids::LIST, chooser.count())
+                    .name(name)
+                    .selection(&self.selection())
+                    .columns(&columns)
+                    .typing();
+                let list = if many { list.many() } else { list };
+                list.show(cx, |at| match chooser.row(at, &now) {
+                    Some(row) => called(columns.row(cx, details(&row)), &row),
+                    None => View::new(),
+                })
             }
-            let meaning = if whole {
-                "Everything in here is gone after the next restart"
-            } else {
-                "Gone after the next restart"
-            };
-            groups.push(Group::temporary("Temporary", meaning, count, look));
-        }
-        let mut list = List::new(ids::LIST, chooser.count())
-            .name(
-                chooser
-                    .way_up()
-                    .first()
-                    .map(|(name, _)| name.clone())
-                    .unwrap_or_default(),
-            )
-            .selection(&self.selection())
-            .columns(&columns)
-            .typing()
-            .groups(groups);
-        if let Purpose::Open { multiple: true, .. } = chooser.purpose() {
-            list = list.many();
-        }
+            Shape::List => {
+                let icons = Icons::new(ids::LIST, chooser.count())
+                    .view(IconView::List)
+                    .name(name)
+                    .selection(&self.selection())
+                    .typing();
+                let icons = if many { icons.many() } else { icons };
+                icons.show(cx, |at| match chooser.row(at, &now) {
+                    Some(row) => called(named_row(&row), &row),
+                    None => View::new(),
+                })
+            }
+        };
         let list = list
-            .show(cx, |at| match chooser.row(at, &now) {
-                Some(row) => file_row(&row, &columns, cx),
-                None => View::new(),
-            })
             .surface(Part::Sunk)
-            .busy(chooser.reading() == Reading::Waiting);
+            .busy(chooser.reading() == Reading::Waiting)
+            .bar_when_needed();
         let empty = match chooser.reading() {
             Reading::Ready if chooser.count() == 0 => {
                 match (chooser.purpose(), chooser.filters().1) {
@@ -457,54 +483,82 @@ impl Files {
             Reading::Failed => "This folder can't be shown",
             _ => return list,
         };
-        let words = row([label("chooser.empty", empty).soft()])
+        let words = row([label("chooser.empty", empty).ink(Paint::InkOff)])
             .justify(Justify::Center)
             .pinned(0.0, 60.0, 0.0, Len::Auto);
         stack([list, words]).grow()
     }
 
-    /// What survives, who asks, and the two ways to end.
-    fn foot(&self) -> View {
+    /// The name, which files show, and the two ways to end.
+    fn fields(&self) -> View {
         let chooser = &self.chooser;
-        let (words, value) = chooser.persistence();
-        let peg = match value {
-            "persistent" => Some(Part::PegKept),
-            "inherited" => Some(Part::PegKeptWith),
-            "temporary" => Some(Part::PegTemporary),
-            _ => None,
+        let words = |words: &str| text(words).width(LABELS).rigid();
+        let mut lines = Vec::new();
+        let field = match chooser.purpose() {
+            Purpose::Open { folders: true, .. } => Some("Folder:"),
+            Purpose::Open { .. } | Purpose::Save { .. } => Some("File name:"),
+            Purpose::SaveAll { .. } => None,
         };
-        let mut about = Vec::new();
-        about.extend(peg.map(|peg| View::new().surface(peg).size(9.0, 9.0).rigid()));
-        about.push(label(ids::PERSISTENCE, words).value(value).small().grow());
-        let mut parts = vec![
-            column([
-                row(about).gap(6.0),
-                label(
-                    ids::ASKING,
-                    format!("For {}", chooser.asking.replace("An app", "an app")),
-                )
-                .small()
-                .soft(),
-            ])
-            .grow(),
-        ];
+        let problem = chooser.problem();
+        if let Some(name) = field {
+            let field = text_field(ids::NAME, chooser.name())
+                .name(name.trim_end_matches(':'))
+                .invalid(problem.is_some());
+            let field = match chooser.purpose() {
+                Purpose::Save { .. } => field.select(0..chooser.name_stem()),
+                _ => field,
+            };
+            lines.push(row([words(name), field.grow()]));
+        }
+        if let Some(problem) = problem {
+            lines.push(field_note(ids::NAME_PROBLEM, problem).margins(-3.0, 0.0, 0.0, LABELS));
+        }
         let (filters, on) = chooser.filters();
         if !filters.is_empty() {
             let all = filters.len();
             let names = filters.into_iter().chain(["All files".to_string()]);
-            parts.push(
+            lines.push(row([
+                words("Files of type:"),
                 drop_down(ids::FILTER, Some(on.unwrap_or(all)), names)
-                    .name("Show")
-                    .rigid(),
-            );
+                    .name("Files of type")
+                    .grow(),
+            ]));
         }
-        parts.extend([
-            button(ids::CANCEL, "Cancel").on_escape(),
+        lines.extend(choices(&chooser.choices, ids::choice, LABELS));
+        let ends = column([
             button(ids::ACCEPT, chooser.accept_label())
                 .on_return()
+                .min_width(BUTTON)
                 .enabled(chooser.can_accept()),
-        ]);
-        row(parts).gap(9.0).rigid()
+            button(ids::CANCEL, "Cancel").min_width(BUTTON).on_escape(),
+        ])
+        .align(Align::Stretch)
+        .gap(5.0)
+        .rigid();
+        row([
+            column(lines).gap(7.0).paddings(1.0, 0.0, 0.0, 0.0).grow(),
+            ends,
+        ])
+        .align(Align::Start)
+        .gap(14.0)
+        .rigid()
+    }
+
+    /// What survives a restart, and who asks.
+    fn foot(&self) -> View {
+        let chooser = &self.chooser;
+        let (words, value) = chooser.persistence();
+        let goes = value == "temporary";
+        let sign = goes.then(|| icon("badge-clock", 16.0).rigid());
+        let about = label(ids::PERSISTENCE, words).value(value).cut_middle();
+        let about = if goes { about } else { about.soft() };
+        let asking = format!("For {}", chooser.asking.replace("An app", "an app"));
+        row(sign
+            .into_iter()
+            .chain([about.grow(), label(ids::ASKING, asking).soft().rigid()]))
+        .gap(5.0)
+        .height(17.0)
+        .rigid()
     }
 
     fn question(&self) -> View {
@@ -513,7 +567,7 @@ impl Files {
                 let name = doma_explorer::home::name_of(path);
                 alert(
                     ids::QUESTION,
-                    "warn",
+                    "warning",
                     format!("Replace {name}?"),
                     "There is a file with this name already. What is in it now will be gone.",
                     [
@@ -525,16 +579,17 @@ impl Files {
             Some(Question::NewFolder { name, problem }) => dialog(
                 "folder",
                 [
+                    text("Name:").margins(0.0, 0.0, 3.0, 0.0),
                     text_field(ids::QUESTION_NAME, name.as_str())
                         .name("Name")
                         .invalid(problem.is_some()),
                     field_note(ids::NAME_PROBLEM, problem.clone().unwrap_or_default()),
                 ],
                 [
-                    button(ids::QUESTION_NO, "Cancel").on_escape(),
-                    button(ids::QUESTION_YES, "Make it")
+                    button(ids::QUESTION_YES, "OK")
                         .on_return()
                         .disabled(name.trim().is_empty()),
+                    button(ids::QUESTION_NO, "Cancel").on_escape(),
                 ],
             ),
             None => View::new(),
@@ -542,108 +597,39 @@ impl Files {
     }
 }
 
-/// A button with a sign on it. Its name isn't drawn, and is there for everybody who reads the controls.
-#[derive(Debug, PartialEq)]
-struct Arrow(&'static str);
-
-impl Arrow {
-    fn button() -> Button {
-        Button {
-            small: true,
-            ..Button::default()
-        }
-    }
+/// The icon and the name of a file.
+fn named_row(file: &Row) -> View {
+    named(file.icon, file.name.as_str(), file.temporary).encrypted(file.repo == "Encrypted")
 }
 
-impl Control for Arrow {
-    fn lay(&self, view: &View, look: &Look) -> Lay {
-        Arrow::button().lay(view, look)
-    }
-    fn surface(&self, view: &View) -> Option<Part> {
-        Arrow::button().surface(view)
-    }
-    fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
-        let (width, height) = cx.glyph_size(self.0).unwrap_or((14.0, 14.0));
-        Size::new(cx.px(width), cx.px(height))
-    }
-    fn draw(&self, cx: &mut DrawCx) {
-        let (ink, place) = (cx.ink(), cx.inner());
-        cx.sign(self.0, ink, place);
-    }
-    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
-        Arrow::button().input(input, cx)
-    }
-    fn focusable(&self) -> bool {
-        true
-    }
+/// The cells of a file, in the words of Explorer.
+fn details(file: &Row) -> [View; 6] {
+    let after = text(file.after_restart);
+    [
+        named_row(file),
+        text(file.size.as_str()),
+        text(file.type_),
+        text(file.changed.as_str()),
+        // What is kept is the normal thing.
+        if file.temporary {
+            after
+        } else {
+            after.ink(Paint::InkOff)
+        },
+        text(file.repo),
+    ]
 }
 
-fn file_row(row_: &crate::dialogs::chooser::Row, columns: &Columns, cx: &ViewCx) -> View {
-    let gap = cx.look().size.files.icon_gap;
-    let peg = match row_.value {
-        "persistent" => Some(Part::PegKept),
-        "inherited" => Some(Part::PegKeptWith),
-        "temporary" => Some(Part::PegTemporary),
-        _ => None,
-    };
-    let quiet = |view: View, quiet: bool| if quiet { view.soft() } else { view };
-    let picture = Icon {
-        name: picture(row_.kind).into(),
-        size: 16.0,
-        temporary: row_.temporary,
-        dims: false,
-    };
-    let mut state: Vec<View> = peg
-        .map(|peg| View::new().surface(peg).size(9.0, 9.0).rigid())
-        .into_iter()
-        .collect();
-    state.push(quiet(text(row_.lasting.as_str()), row_.inherited).grow());
-    columns
-        .row(
-            cx,
-            [
-                row([
-                    icon_as(picture),
-                    text(row_.name.as_str()).cut_middle().grow(),
-                ])
-                .gap(gap),
-                row(state).gap(gap),
-                quiet(text(row_.repo), row_.inherited),
-                text(row_.size.as_str()).text(Type::Number).soft(),
-                text(row_.changed.as_str()).text(Type::Number).soft(),
-            ],
-        )
-        .id(row_.id.as_str())
-        .role(if row_.folder {
+/// What tests and readers of the screen know of a file.
+fn called(view: View, file: &Row) -> View {
+    view.id(file.id.as_str())
+        .role(if file.folder {
             Role::Folder
         } else {
             Role::File
         })
-        .name(row_.name.as_str())
-        .value(row_.value)
-}
-
-/// The icon for a kind of file, as in Explorer.
-fn picture(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Folder => "folder",
-        Kind::Text => "text",
-        Kind::Settings => "toml",
-        Kind::Image => "image",
-        Kind::Video => "video",
-        Kind::Audio => "audio",
-        Kind::Table => "table",
-        Kind::Pdf => "pdf",
-        Kind::Document => "document",
-        Kind::Slides => "slides",
-        Kind::Model => "model",
-        Kind::Archive => "archive",
-        Kind::Key => "key-file",
-        Kind::Font => "font",
-        Kind::Program => "program",
-        Kind::Disk => "disk-image",
-        Kind::Other => "file",
-    }
+        .name(file.name.as_str())
+        .value(file.value)
 }
 
 /// Keys that nothing in the window wanted.

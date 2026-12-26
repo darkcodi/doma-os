@@ -250,6 +250,14 @@ fn everything_by_keyboard() {
     let home = home();
     let (mut app, decision) = open(Request::Files(super_simple()), home.path());
     app.wait();
+    app.click(chooser::VIEWS);
+    app.click(chooser::AS_DETAILS);
+    look(&mut app, "04-details");
+    app.click(chooser::VIEWS);
+    look(&mut app, "05-views");
+    app.press("Esc");
+    app.click(&chooser::item("Builds"));
+    app.pass(Duration::from_secs(1));
     app.type_text("pro");
     app.press("Return");
     app.wait();
@@ -316,7 +324,7 @@ fn saving_where_it_would_be_gone() {
     look(&mut app, "12-save-temporary");
     assert_eq!(
         app.node(chooser::PERSISTENCE).name,
-        "invoice.pdf: Temporary, gone after the next restart"
+        "invoice.pdf is temporary. It will be erased at the next restart."
     );
     app.click(chooser::NEW_FOLDER);
     look(&mut app, "13-new-folder");

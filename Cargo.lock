@@ -1292,6 +1292,7 @@ dependencies = [
  "doma-compositor",
  "doma-desktop",
  "doma-explorer",
+ "doma-look",
  "doma-profile",
  "doma-screens",
  "doma-toolkit",

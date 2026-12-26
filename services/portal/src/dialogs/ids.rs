@@ -5,11 +5,15 @@ pub mod chooser {
     pub const BACK: &str = "chooser.back";
     pub const FORWARD: &str = "chooser.forward";
     pub const UP: &str = "chooser.up";
-    /// The folder that is open, with the folders above it as a menu.
+    /// The folder that is open. Its menu has the folders above it and the other places.
     pub const FOLDER: &str = "chooser.folder";
     pub const NEW_FOLDER: &str = "chooser.new-folder";
     pub const PLACES: &str = "chooser.places";
     pub const LIST: &str = "chooser.list";
+    /// Opens a menu with the next three.
+    pub const VIEWS: &str = "chooser.views";
+    pub const AS_LIST: &str = "chooser.view-list";
+    pub const AS_DETAILS: &str = "chooser.view-details";
     pub const HIDDEN: &str = "chooser.show-hidden";
     pub const NAME: &str = "chooser.name";
     pub const NAME_PROBLEM: &str = "chooser.name-problem";

@@ -155,15 +155,11 @@ impl Bench {
         let ticket = self.done(ticket);
         self.hear(News::Found(ticket, Ok(found)))
     }
-    /// What is shown, with `--` where the edge above the temporary files is.
+    /// What is shown, in its order.
     fn names(&self) -> Vec<String> {
         let now = Now::is("2026-12-24T14:05:00+01:00[Europe/Berlin]").unwrap();
         let row = |row| self.chooser.row(row, &now).unwrap().name;
-        let mut names: Vec<String> = (0..self.chooser.count()).map(row).collect();
-        if self.chooser.zones().temporary.is_some() {
-            names.insert(self.chooser.zones().kept, "--".into());
-        }
-        names
+        (0..self.chooser.count()).map(row).collect()
     }
     fn pick(&mut self, names: &[&str]) -> &mut Bench {
         let rows = names
@@ -209,17 +205,8 @@ fn folders_look_as_they_do_in_files() {
     ];
     assert_eq!(bench.names(), plain);
     bench.rules();
-    let zones = [
-        "Documents",
-        "Projects",
-        "recovery-codes.txt",
-        "studio-notes.txt",
-        "--",
-        "Builds",
-        "Scratch",
-        "shopping.txt",
-    ];
-    assert_eq!(bench.names(), zones);
+    // One list in one order, whatever happens to them.
+    assert_eq!(bench.names(), plain);
 
     let now = Now::is("2026-12-24T14:05:00+01:00[Europe/Berlin]").unwrap();
     let row = |name: &str| {
@@ -229,16 +216,16 @@ fn folders_look_as_they_do_in_files() {
             .unwrap()
     };
     assert_eq!(
-        (row("Documents").lasting.as_str(), row("Documents").value),
+        (row("Documents").after_restart, row("Documents").value),
         ("Kept", "persistent")
     );
     assert_eq!(
-        (row("Scratch").lasting.as_str(), row("Scratch").temporary),
-        ("Temporary", true)
+        (row("Scratch").after_restart, row("Scratch").temporary),
+        ("Erased", true)
     );
     assert_eq!(
         (row("studio-notes.txt").repo, row("recovery-codes.txt").repo),
-        ("In repo", "Encrypted")
+        ("Included", "Encrypted")
     );
     assert_eq!(row("recovery-codes.txt").kind, Kind::Key);
 
@@ -251,7 +238,7 @@ fn folders_look_as_they_do_in_files() {
     assert_eq!(
         bench.chooser.persistence(),
         (
-            "Scratch: Temporary, gone after the next restart".into(),
+            "Scratch is temporary. It will be erased at the next restart.".into(),
             "temporary"
         )
     );
@@ -273,7 +260,7 @@ fn inside_a_folder_everything_has_its_state() {
     bench
         .act(Act::Go("/home/ana/Scratch".into()))
         .contents(&["frame.png"]);
-    assert_eq!(bench.names(), ["--", "frame.png"]);
+    assert_eq!(bench.names(), ["frame.png"]);
     // Outside the home folder, the profile has no say.
     bench.act(Act::Go("/usr".into())).contents(&["share"]);
     assert_eq!(bench.names(), ["share"]);
@@ -436,7 +423,7 @@ fn saving_where_it_goes_away_says_so() {
     assert_eq!(
         bench.chooser.persistence(),
         (
-            "a.txt: Temporary, gone after the next restart".into(),
+            "a.txt is temporary. It will be erased at the next restart.".into(),
             "temporary"
         )
     );
@@ -474,6 +461,32 @@ fn a_typed_way_leads_there() {
             .found(found);
         assert_eq!(bench.chooser.notice(), Some(notice));
     }
+}
+
+#[test]
+fn a_file_can_be_opened_by_its_name() {
+    let mut bench = Bench::new(open());
+    bench.contents(HOME_FILES).pick(&["shopping.txt"]);
+    assert_eq!(bench.chooser.name(), "shopping.txt");
+    bench
+        .act(Act::Name("~/Projects/nothing.txt".into()))
+        .act(Act::Accept)
+        .found(Found::Nothing);
+    assert_eq!(
+        bench.chooser.notice(),
+        Some("There is no nothing.txt in Projects.")
+    );
+    bench
+        .act(Act::Name("~/Projects".into()))
+        .act(Act::Accept)
+        .found(Found::Folder);
+    assert_eq!(bench.chooser.folder().to_str(), Some("/home/ana/Projects"));
+    bench
+        .contents(&["shots.toml"])
+        .act(Act::Name("shots.toml".into()))
+        .act(Act::Accept)
+        .found(Found::File);
+    assert_eq!(bench.files(), ["/home/ana/Projects/shots.toml"]);
 }
 
 #[test]
@@ -714,7 +727,6 @@ fn ten_thousand_files_are_quick() {
     // Far from a limit on purpose: this catches work that grows with the square, not a slow computer.
     assert!(start.elapsed() < std::time::Duration::from_secs(5));
     assert_eq!(bench.chooser.count(), 10_000);
-    assert_eq!(bench.chooser.zones().temporary, Some(10_000));
 }
 
 #[test]

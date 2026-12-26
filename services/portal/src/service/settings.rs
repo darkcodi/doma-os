@@ -40,7 +40,11 @@ fn all() -> [(&'static str, &'static str, OwnedVariant); 10] {
         (INTERFACE, "cursor-size", value(24)),
         // Every window has a title bar from Doma, so an app that draws its own needs no buttons in there.
         (FRAMES, "button-layout", value(":")),
-        (FRAMES, "action-double-click-titlebar", value("toggle-maximize")),
+        (
+            FRAMES,
+            "action-double-click-titlebar",
+            value("toggle-maximize"),
+        ),
     ]
 }
 

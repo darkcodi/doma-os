@@ -9,7 +9,7 @@ use doma_toolkit::*;
 /// A question that belongs to a window of another program.
 pub fn window(title: &str) -> WindowSpec {
     WindowSpec {
-        size: Extent::FitHeight(Look::built_in().size.alert.width - 10.0),
+        size: Extent::FitHeight(Look::built_in().size.message.width),
         min_size: (0.0, 0.0),
         resizable: false,
         ..WindowSpec::new(ids::access::WINDOW, title, 400.0, 0.0)
@@ -17,23 +17,15 @@ pub fn window(title: &str) -> WindowSpec {
 }
 
 pub fn access(access: &Access) -> View {
-    let mut words = vec![
-        paragraph(access.title.as_str())
-            .id(ids::access::TITLE)
-            .strong(),
-    ];
+    let mut words = vec![paragraph(access.title.as_str()).id(ids::access::TITLE)];
     if !access.body.is_empty() {
         words.push(paragraph(access.body.as_str()).id(ids::access::TEXT));
     }
-    words.push(
-        label(ids::access::ASKING, access.asking.as_str())
-            .soft()
-            .small(),
-    );
-    words.extend(choices(&access.choices, ids::access::choice));
+    words.push(label(ids::access::ASKING, access.asking.as_str()).soft());
+    words.extend(choices(&access.choices, ids::access::choice, 0.0));
     dialog(
         access.icon,
-        [column(words).gap(7.0)],
+        [column(words).gap(8.0)],
         [
             // Return says no. Saying yes takes a click, or a way to the button.
             button(ids::access::ALLOW, access.allow.as_str()).enabled(access.can_allow()),
@@ -58,15 +50,16 @@ pub fn access_act(access: &Access, event: &Event) -> Option<access::Act> {
     }
 }
 
-/// The questions that an app adds, each as a tick box or a drop-down.
-pub fn choices(choices: &Choices, name: fn(&str) -> String) -> Vec<View> {
+/// The questions that an app adds, each as a tick box or a drop-down. The words before a drop-down are at least so wide.
+pub fn choices(choices: &Choices, name: fn(&str) -> String, words: f32) -> Vec<View> {
     let view = |choice: &Extra| {
         if choice.options.is_empty() {
-            return check_box(
+            let tick = check_box(
                 name(&choice.id),
                 choice.label.as_str(),
                 choice.value == "true",
             );
+            return row([tick]).paddings(0.0, 0.0, 0.0, words);
         }
         let at = choice
             .options
@@ -74,10 +67,14 @@ pub fn choices(choices: &Choices, name: fn(&str) -> String) -> Vec<View> {
             .position(|(id, _)| *id == choice.value);
         let options = choice.options.iter().map(|(_, label)| label.as_str());
         row([
-            text(choice.label.as_str()),
-            drop_down(name(&choice.id), at, options).name(choice.label.as_str()),
+            text(format!("{}:", choice.label.trim_end_matches(':')))
+                .min_width(words)
+                .rigid(),
+            drop_down(name(&choice.id), at, options)
+                .name(choice.label.as_str())
+                .grow(),
         ])
-        .gap(8.0)
+        .gap(if words > 0.0 { 0.0 } else { 8.0 })
     };
     choices.all().iter().map(view).collect()
 }
@@ -99,15 +96,14 @@ pub fn chosen(
 }
 
 pub fn share(share: &Share, cx: &ViewCx) -> View {
-    let look = cx.look();
     let sources = share.sources();
     let picked: Selection = (0..sources.len())
         .filter(|at| share.is_picked(&sources[*at].id))
         .collect();
     let mut list = List::new(ids::share::LIST, sources.len())
         .name(share.question())
-        .row_height(look.size.software.row)
-        .rows_like(Part::RowTall)
+        .row_height(40.0)
+        .rows_like(Part::Row)
         .selection(&picked);
     if share.multiple() {
         list = list.many();
@@ -117,47 +113,64 @@ pub fn share(share: &Share, cx: &ViewCx) -> View {
             let source = &sources[at];
             let (picture, what) = match source.kind {
                 Kind::Screen => ("display", format!("The whole screen, {}", source.detail)),
-                Kind::Window => ("window", source.detail.clone()),
+                Kind::Window => (window_icon(&source.detail), source.detail.clone()),
             };
             row([
                 icon(picture, 32.0),
-                column([text(source.name.as_str()).strong(), text(what).soft()]).grow(),
+                column([text(source.name.as_str()).cut_middle(), text(what)]).grow(),
             ])
-            .gap(look.size.software.row_gap)
-            .paddings(
-                0.0,
-                look.size.software.row_padding,
-                0.0,
-                look.size.software.row_padding,
-            )
+            .gap(8.0)
+            .paddings(0.0, 6.0, 0.0, 6.0)
             .id(ids::share::source(&source.id))
             .name(source.name.as_str())
         })
-        .surface(Part::Sunk)
-        .grow();
-    let mut parts = vec![paragraph(share.question()).strong(), list];
-    if share.is_waiting() {
-        parts.push(text("Looking for screens and windows…").soft());
+        .bar_when_needed()
+        .surface(Part::Sunk);
+    // Before there is anything, the list says why.
+    let empty = if share.is_waiting() {
+        "Looking for screens and windows…"
     } else if sources.is_empty() {
-        parts.push(text("There is nothing to share right now.").soft());
-    }
+        "There is nothing to share right now."
+    } else {
+        ""
+    };
+    let empty = (!empty.is_empty()).then(|| {
+        row([text(empty).ink(Paint::InkOff)])
+            .justify(Justify::Center)
+            .pinned(0.0, 40.0, 0.0, Len::Auto)
+    });
+    let mut parts = vec![
+        paragraph(share.question()).rigid(),
+        stack([list].into_iter().chain(empty)).grow(),
+    ];
     if share.offers_to_remember() {
-        parts.push(check_box(
-            ids::share::REMEMBER,
-            "Don't ask again for the same one",
-            share.remember,
-        ));
+        parts.push(
+            check_box(
+                ids::share::REMEMBER,
+                "Don't ask again for the same one",
+                share.remember,
+            )
+            .rigid(),
+        );
     }
-    parts.push(buttons([
-        button(ids::share::CANCEL, "Cancel").on_escape(),
-        button(ids::share::SHARE, "Share")
-            .on_return()
-            .enabled(share.can_share()),
-    ]));
-    let [above, side] = look.size.settings.padding;
-    column(parts)
-        .gap(look.size.settings.gap)
-        .paddings(above, side, above, side)
+    parts.push(
+        buttons([
+            button(ids::share::SHARE, "Share")
+                .on_return()
+                .enabled(share.can_share()),
+            button(ids::share::CANCEL, "Cancel").on_escape(),
+        ])
+        .margins(3.0, 0.0, 0.0, 0.0),
+    );
+    column(parts).gap(7.0).paddings(11.0, 11.0, 11.0, 11.0)
+}
+
+/// The icon of the app whose window it is, if the look has one. `org.mozilla.firefox` is `firefox`.
+fn window_icon(app: &str) -> &'static str {
+    let short = app.rsplit('.').next().unwrap_or(app);
+    doma_look::icon_names()
+        .find(|name| name.eq_ignore_ascii_case(short))
+        .unwrap_or("app")
 }
 
 pub fn share_act(share: &Share, event: &Event) -> Option<share::Act> {

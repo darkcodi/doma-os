@@ -19,6 +19,7 @@ doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-explorer = { path = "../../apps/explorer" }
 doma-profile.workspace = true
+doma-look.workspace = true
 doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false }
 image.workspace = true
