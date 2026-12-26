@@ -30,6 +30,13 @@ target = { id = "history.version.0" }
 until = { name = "Night light" }
 timeout-ms = 20000
 
+# What isn't committed stands on top, and moves the versions down.
+[[step]]
+do = "wait"
+target = { id = "history.now" }
+until = { name = "1 change is not committed" }
+timeout-ms = 20000
+
 [[step]]
 do = "click"
 target = { id = "history.version.1" }
