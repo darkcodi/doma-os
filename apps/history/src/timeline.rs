@@ -596,7 +596,11 @@ impl Timeline {
                 self.stay(asks);
             }
             Choice::Nothing => self.stay(asks),
-            Choice::GetChanges | Choice::PushAnyway | Choice::Return | Choice::GitSettings => {}
+            Choice::GetChanges
+            | Choice::PushAnyway
+            | Choice::Discard(_)
+            | Choice::Return
+            | Choice::GitSettings => {}
         }
     }
 
