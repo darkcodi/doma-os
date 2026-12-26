@@ -4,7 +4,7 @@ use crate::controls::{CHOOSE, DOWN, MARKED, OPENS, REMOVE, SECONDARY, UNMARKED, 
 use crate::engine::desktop;
 use crate::model::apps::Icon;
 use crate::model::menu::{Entry, Kind as Sort, Menu as Which};
-use crate::model::tray::{Picture as ItemPicture, Wish};
+use crate::model::tray::{DARKEST, Picture as ItemPicture, Wish};
 use crate::model::windows::Row;
 use crate::model::{Act, Deskbar, ItemUse, News, Reply, Sent};
 use crate::pictures::{self, Pictures};
@@ -299,14 +299,18 @@ impl Bar {
             }
             What::Hover(false) if popup.hot.as_ref() == Some(&event.id) => {
                 popup.hot = None;
-                if popup.menu == Which::Volume {
+                if matches!(popup.menu, Which::Volume | Which::Night) {
                     // The arrow keys go on changing it.
                     self.focus_first(cx);
                 }
             }
-            What::Change(Value::Number(volume)) => {
-                let volume = volume.round().clamp(0.0, 100.0) as u8;
-                self.act(Act::Wish(Wish::Volume(volume)), cx);
+            What::Change(Value::Number(level)) => {
+                let level = level.round().clamp(0.0, 100.0) as u8;
+                let wish = match event.id.as_str() {
+                    "tray.brightness.level" => Wish::Brightness(level.max(DARKEST)),
+                    _ => Wish::Volume(level),
+                };
+                self.act(Act::Wish(wish), cx);
             }
             What::Activate => self.choose_in_popup(&event.id, cx),
             What::Custom(what) => match what.as_str() {
@@ -382,6 +386,7 @@ impl Bar {
             What::Activate => match id {
                 "deskbar.clock" => self.toggle_popup(id, Which::Clock, cx),
                 "tray.volume" => self.toggle_popup(id, Which::Volume, cx),
+                "tray.night-light" => self.toggle_popup(id, Which::Night, cx),
                 "deskbar.missed" => self.toggle_popup(id, Which::Missed, cx),
                 "deskbar.changes" => {
                     self.act(Act::Changes, cx);
@@ -409,6 +414,12 @@ impl Bar {
                 if id == "tray.volume" {
                     if let Some(sound) = self.model.system().sound {
                         self.act(Act::Wish(Wish::Volume(sound.beside(up))), cx);
+                    }
+                } else if id == "tray.night-light" {
+                    if let Some(now) = self.model.system().brightness {
+                        let next = if up { now + 5 } else { now.saturating_sub(5) };
+                        let next = next.clamp(DARKEST, 100);
+                        self.act(Act::Wish(Wish::Brightness(next)), cx);
                     }
                 } else if let Some(Which::Item(key)) = self.model.menu_of(id) {
                     let by = dy.round().clamp(-1000.0, 1000.0) as i32;
@@ -467,7 +478,7 @@ impl App for Bar {
         )];
         if let Some(popup) = &self.popup {
             let anchor = match popup.menu {
-                Which::Clock | Which::Volume => place_of(&popup.anchor),
+                Which::Clock | Which::Volume | Which::Night => place_of(&popup.anchor),
                 _ => popup.anchor.clone(),
             };
             windows.push(WindowSpec::popup(popup.key(), BAR, anchor, Extent::Fit));

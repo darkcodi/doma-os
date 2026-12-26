@@ -428,16 +428,77 @@ fn keys_change_the_sound_and_the_light() {
     let (_, order) = one(bar.hear(News::Key(Key::Mute)));
     assert_eq!(order, Order::System(Wish::Mute(true)));
 
+    assert!(
+        bar.hear(News::Key(Key::Brighter)).is_empty(),
+        "no screen can be changed"
+    );
+    bar.hear(News::Brightness(Some(80)));
     let (ticket, order) = one(bar.hear(News::Key(Key::Brighter)));
-    assert_eq!(order, Order::System(Wish::Light(true)));
+    assert_eq!(order, Order::System(Wish::Brightness(90)));
     assert!(bar.hear(News::Key(Key::Brighter)).is_empty());
-    bar.hear(News::Answer(ticket, Ok(Reply::Done)));
-    let (_, order) = one(bar.hear(News::Key(Key::Darker)));
-    assert_eq!(order, Order::System(Wish::Light(false)));
+    assert_eq!(bar.system().brightness, Some(100));
+    let (ticket, order) = one(bar.hear(News::Answer(ticket, Ok(Reply::Done))));
+    assert_eq!(order, Order::System(Wish::Brightness(100)));
+    assert!(
+        bar.hear(News::Answer(ticket, Ok(Reply::Done))).is_empty(),
+        "it can't be brighter"
+    );
+    assert!(bar.hear(News::Key(Key::Brighter)).is_empty());
 
     bar.hear(News::Sound(None));
     assert!(bar.hear(News::Key(Key::Louder)).is_empty());
     assert_eq!(Key::named("brightness-up"), Some(Key::Brighter));
+}
+
+#[test]
+fn keys_for_the_brightness_go_all_the_way_in_steps() {
+    let way = |from: u8, up: bool| -> Vec<u8> {
+        std::iter::successors(Some(from), |now| next_brightness(*now, up)).collect()
+    };
+    assert_eq!(way(62, false), [62, 60, 50, 40, 30, 20, 10, 5]);
+    // Where the kernel left it, too dark.
+    assert_eq!(
+        way(1, true),
+        [1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+    );
+}
+
+#[test]
+fn a_laptop_has_the_brightness_above_the_night_light() {
+    let mut bar = bar();
+    let sign = |bar: &Deskbar| {
+        let signs = bar.signs();
+        let sign = signs.iter().find(|sign| sign.id == "tray.night-light");
+        sign.map(|sign| format!("{} {} {}", sign.glyph, sign.name, sign.value))
+    };
+    bar.hear(News::Night(Night::Off));
+    assert_eq!(sign(&bar).unwrap(), "moon Night light Off");
+    bar.hear(News::Brightness(Some(80)));
+    assert_eq!(sign(&bar).unwrap(), "sun Brightness 80%");
+    assert_eq!(
+        lines(&bar.menu(&Menu::Night)),
+        [
+            "Brightness 80",
+            "-",
+            "(Night light)",
+            "[x] Off",
+            "Warm",
+            "Warmer",
+            "-",
+            "Display settings…"
+        ]
+    );
+    bar.hear(News::Night(Night::Warm));
+    assert_eq!(sign(&bar).unwrap(), "moon Brightness 80%, night light warm");
+    // Two sliders at once don't get in each other's way.
+    let (light, _) = one(bar.act(Act::Wish(Wish::Brightness(50))));
+    let (sound, _) = one(bar.act(Act::Wish(Wish::Volume(50))));
+    assert!(bar.act(Act::Wish(Wish::Brightness(40))).is_empty());
+    assert!(bar.act(Act::Wish(Wish::Volume(40))).is_empty());
+    let (_, order) = one(bar.hear(News::Answer(sound, Ok(Reply::Done))));
+    assert_eq!(order, Order::System(Wish::Volume(40)));
+    let (_, order) = one(bar.hear(News::Answer(light, Ok(Reply::Done))));
+    assert_eq!(order, Order::System(Wish::Brightness(40)));
 }
 
 #[test]

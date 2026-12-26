@@ -143,7 +143,7 @@ impl Shown<'_> {
 
     fn sign(&self, sign: Sign, cx: &ViewCx) -> View {
         let size = cx.look().size.deskbar.tray_glyph;
-        let popup = sign.id == "tray.volume";
+        let popup = sign.slides;
         let drawing = View::of(
             "",
             Role::None,
@@ -463,7 +463,7 @@ impl Shown<'_> {
         }
     }
 
-    /// What opens below the clock, the volume or the missed notifications.
+    /// What opens below the clock, a sign with a slider or the missed notifications.
     pub fn popup(&self, entries: &[Entry], cx: &ViewCx) -> View {
         let sizes = &cx.look().size.menu;
         let lines = entries.iter().map(|entry| self.line(entry, cx));
@@ -526,7 +526,7 @@ impl Shown<'_> {
                 Kit::MenuItemRadio,
             ),
             Sort::Command => usable(marked(false, vec![words]).height(sizes.item), Kit::MenuItem),
-            Sort::Slider(value, silent) => volume(entry, *value, *silent, cx),
+            Sort::Slider(value, silent) => level(entry, *value, *silent, cx),
             Sort::Month(month) => calendar(month),
             Sort::Message {
                 text,
@@ -684,14 +684,17 @@ fn count(number: usize, what: &str) -> String {
     }
 }
 
-fn volume(entry: &Entry, value: u8, silent: bool, cx: &ViewCx) -> View {
+fn level(entry: &Entry, value: u8, silent: bool, cx: &ViewCx) -> View {
     let says = if silent {
         "Silent".to_owned()
     } else {
         format!("{value}%")
     };
     column([
-        row([text("Volume").grow(), text(says).text(Type::Number).soft()]),
+        row([
+            text(entry.text.as_str()).grow(),
+            text(says).text(Type::Number).soft(),
+        ]),
         slider(
             entry.id.as_str(),
             entry.text.as_str(),

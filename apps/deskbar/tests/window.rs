@@ -785,6 +785,33 @@ fn the_volume_follows_the_hand() {
 }
 
 #[test]
+fn the_brightness_follows_the_hand_and_the_wheel() {
+    let mut desk = laptop();
+    desk.hear(News::Night(Night::Off));
+    desk.hear(News::Brightness(Some(80)));
+    desk.app.scroll("tray.night-light", 1.0);
+    assert_eq!(desk.orders(), [Order::System(Wish::Brightness(75))]);
+    desk.app.click("tray.night-light");
+    desk.save("brightness");
+    let level = "tray.brightness.level";
+    assert_eq!(focused(&desk.app.tree()), [level]);
+    assert_eq!(desk.app.node(level).value.as_deref(), Some("75"));
+    desk.app.point_at(level, 0.5, 0.5);
+    desk.app.press_button(doma_toolkit::MouseButton::Left);
+    desk.app.point_at(level, 0.0, 0.5);
+    desk.app.release_button(doma_toolkit::MouseButton::Left);
+    assert_eq!(
+        desk.app.node(level).value.as_deref(),
+        Some("5"),
+        "never so dark that nobody finds the way back"
+    );
+    desk.app.click("tray.night-light.warm");
+    assert_eq!(desk.app.windows().len(), 1);
+    let node = desk.app.node("tray.night-light");
+    assert_eq!(node.value.as_deref(), Some("5%, night light warm"));
+}
+
+#[test]
 fn a_click_on_the_clock_opens_the_month_and_another_one_closes_it() {
     let mut desk = Desk::new();
     desk.app.click("deskbar.clock");

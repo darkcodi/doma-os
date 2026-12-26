@@ -250,6 +250,13 @@ impl FakeBacklight {
         }
     }
 
+    /// A computer whose screens can't be changed from here, as most that aren't laptops.
+    pub fn without_screens() -> FakeBacklight {
+        FakeBacklight {
+            stage: Stage::new(BacklightState::default()),
+        }
+    }
+
     /// How long a request waits for an answer that never comes.
     pub fn patience(mut self, patience: Duration) -> FakeBacklight {
         self.stage.patience = patience;

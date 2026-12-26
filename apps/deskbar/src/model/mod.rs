@@ -23,7 +23,10 @@ use jiff::ZonedDateTime;
 use menu::{Entry, Menu};
 use serde_json::json;
 use std::collections::BTreeMap;
-use tray::{Battery, Bluetooth, Item, ItemStatus, Key, Network, Night, Sign, Sound, System, Wish};
+use tray::{
+    Battery, Bluetooth, Item, ItemStatus, Key, Network, Night, Sign, Sound, System, Wish,
+    next_brightness,
+};
 use windows::{Area, Page, Row, Window, Windows};
 
 /// Joins an order and its answer.
@@ -62,6 +65,7 @@ pub enum News {
     Bluetooth(Option<Bluetooth>),
     Sound(Option<Sound>),
     Battery(Option<Battery>),
+    Brightness(Option<u8>),
     /// The icons of third-party apps.
     Items(Vec<Item>),
     Missed(Vec<Missed>),
@@ -257,7 +261,7 @@ pub struct Deskbar {
     system: System,
     wishes: Vec<(Ticket, Wish)>,
     /// The volume to ask for once the present one is set. A slider moves faster than the sound server answers.
-    next_volume: Option<u8>,
+    next: Vec<Wish>,
     items: Vec<Item>,
     missed: Vec<Missed>,
     shared: Vec<Shared>,
@@ -283,7 +287,7 @@ impl Deskbar {
             known: Known::default(),
             system: System::default(),
             wishes: Vec::new(),
-            next_volume: None,
+            next: Vec::new(),
             items: Vec::new(),
             missed: Vec::new(),
             shared: Vec::new(),
@@ -331,6 +335,7 @@ impl Deskbar {
             value,
             on: true,
             alarm: true,
+            slides: false,
         })
     }
 
@@ -390,8 +395,8 @@ impl Deskbar {
         for (_, wish) in &self.wishes {
             wish.apply(&mut system, false);
         }
-        if let Some(volume) = self.next_volume {
-            Wish::Volume(volume).apply(&mut system, false);
+        for wish in &self.next {
+            wish.apply(&mut system, false);
         }
         system
     }
@@ -462,6 +467,7 @@ impl Deskbar {
             News::Bluetooth(bluetooth) => self.system.bluetooth = bluetooth,
             News::Sound(sound) => self.system.sound = sound,
             News::Battery(battery) => self.system.battery = battery,
+            News::Brightness(brightness) => self.system.brightness = brightness,
             News::Items(items) => self.items = items,
             News::Missed(missed) => self.missed = missed,
             News::Sharing(shared) => self.shared = shared,
@@ -522,10 +528,11 @@ impl Deskbar {
                 if let Some(wish) = wish {
                     // The news about it may come later, and until then this is the best that is known.
                     wish.apply(&mut self.system, true);
-                    if let (Wish::Volume(set), Some(next)) = (&wish, self.next_volume.take())
-                        && *set != next
-                    {
-                        return self.wish(Wish::Volume(next));
+                    if let Some(at) = self.next.iter().position(|next| next.same(&wish)) {
+                        let next = self.next.remove(at);
+                        if next != wish {
+                            return self.wish(next);
+                        }
                     }
                 }
                 if let (Order::KeepVersion, Some(wish)) = (order, then) {
@@ -538,8 +545,8 @@ impl Deskbar {
                 Vec::new()
             }
             (order, Err(refusal)) => {
-                if matches!(wish, Some(Wish::Volume(_))) {
-                    self.next_volume = None;
+                if let Some(wish) = &wish {
+                    self.next.retain(|next| !next.same(wish));
                 }
                 match self.complaint(order) {
                     Some(title) => self.one(Order::Tell {
@@ -596,7 +603,7 @@ impl Deskbar {
             Order::System(Wish::Mute(_)) => "The sound didn't change".into(),
             Order::System(Wish::Microphone) => "The microphone didn't change".into(),
             // A key that is held would say it ten times a second. The log has the reason.
-            Order::System(Wish::Light(_)) => return None,
+            Order::System(Wish::Brightness(_)) => return None,
             Order::AnswerMissed(..) => "The notification couldn't be opened".into(),
             Order::StopSharing(_) => "The app may still see your screen".into(),
             Order::Window(..)
@@ -693,8 +700,8 @@ impl Deskbar {
 
     /// Does what is on the key.
     fn key(&mut self, key: Key) -> Vec<Sent> {
-        let sound = self.system().sound;
-        let wish = match (key, sound) {
+        let system = self.system();
+        let wish = match (key, system.sound) {
             (Key::Louder | Key::Quieter, Some(sound)) => {
                 Wish::Volume(sound.beside(key == Key::Louder))
             }
@@ -702,16 +709,16 @@ impl Deskbar {
             // There is nothing that makes a sound.
             (Key::Louder | Key::Quieter | Key::Mute, None) => return Vec::new(),
             (Key::Microphone, _) => Wish::Microphone,
-            (Key::Brighter | Key::Darker, _) => Wish::Light(key == Key::Brighter),
+            (Key::Brighter | Key::Darker, _) => {
+                let now = system.brightness;
+                let next = now.and_then(|now| next_brightness(now, key == Key::Brighter));
+                match next {
+                    Some(next) => Wish::Brightness(next),
+                    // It is at the end, or can't be changed from here.
+                    None => return Vec::new(),
+                }
+            }
         };
-        if let Wish::Light(_) = wish {
-            // One step after the other. A key that is held brings the next one soon.
-            let is_light = |order: &Order| matches!(order, Order::System(Wish::Light(_)));
-            return match self.waiting.values().any(is_light) {
-                true => Vec::new(),
-                false => self.one(Order::System(wish)),
-            };
-        }
         self.wish(wish)
     }
 
@@ -725,10 +732,9 @@ impl Deskbar {
                 return Vec::new();
             }
         }
-        if let Wish::Volume(volume) = wish
-            && self.wishes.iter().any(|(_, other)| other.same(&wish))
-        {
-            self.next_volume = Some(volume);
+        if wish.is_slid() && self.wishes.iter().any(|(_, other)| other.same(&wish)) {
+            self.next.retain(|next| !next.same(&wish));
+            self.next.push(wish);
             return Vec::new();
         }
         let order = match &wish {

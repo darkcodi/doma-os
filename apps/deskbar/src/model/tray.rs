@@ -12,6 +12,8 @@ pub struct System {
     pub sound: Option<Sound>,
     pub battery: Option<Battery>,
     pub night: Option<Night>,
+    /// Of the built-in screen, in percent. `None`: it can't be changed from here.
+    pub brightness: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -220,6 +222,19 @@ impl Sound {
     }
 }
 
+/// Below this, some screens can't be read any more.
+pub const DARKEST: u8 = 5;
+
+/// Where a key for the brightness leads to from here. The eye sees the first steps better than the last ones. `None` at the
+/// end.
+pub fn next_brightness(now: u8, up: bool) -> Option<u8> {
+    let mut steps = [DARKEST, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].into_iter();
+    match up {
+        true => steps.find(|step| *step > now),
+        false => steps.rfind(|step| *step < now),
+    }
+}
+
 /// What is on some keys of a keyboard, wherever the keyboard goes at the moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
@@ -260,13 +275,17 @@ pub enum Wish {
     Mute(bool),
     /// Mutes the microphone, or lets it hear again.
     Microphone,
-    /// Makes the screen of a laptop a step brighter, or darker.
-    Light(bool),
+    Brightness(u8),
     Output(String),
     Night(Night),
 }
 
 impl Wish {
+    /// Whether it comes from a slider, which is faster than the computer.
+    pub fn is_slid(&self) -> bool {
+        matches!(self, Wish::Volume(_) | Wish::Brightness(_))
+    }
+
     /// Whether both are about the same thing, so that the later one counts.
     pub fn same(&self, other: &Wish) -> bool {
         match (self, other) {
@@ -320,8 +339,13 @@ impl Wish {
                     sound.muted = *muted;
                 }
             }
-            // The tray doesn't show them.
-            Wish::Microphone | Wish::Light(_) => {}
+            // The tray doesn't show it.
+            Wish::Microphone => {}
+            Wish::Brightness(percent) => {
+                if let Some(brightness) = &mut system.brightness {
+                    *brightness = *percent;
+                }
+            }
             Wish::Output(id) => {
                 for output in system.sound.iter_mut().flat_map(|s| &mut s.outputs) {
                     output.chosen = output.id == *id;
@@ -345,6 +369,8 @@ pub struct Sign {
     /// Pale while it is off.
     pub on: bool,
     pub alarm: bool,
+    /// Opens something with a slider in it, which a menu can't have. The wheel moves the slider.
+    pub slides: bool,
 }
 
 /// The signs in the order of the mock. The battery isn't in it, and comes last.
@@ -356,6 +382,7 @@ pub fn signs(system: &System) -> Vec<Sign> {
         value,
         on,
         alarm: false,
+        slides: false,
     };
     let mut signs = Vec::new();
     if let Some(network) = &system.network {
@@ -419,15 +446,31 @@ pub fn signs(system: &System) -> Vec<Sign> {
         } else {
             format!("{}%", sound.volume)
         };
-        signs.push(sign("tray.volume", glyph, "Volume", value, true));
+        signs.push(Sign {
+            slides: true,
+            ..sign("tray.volume", glyph, "Volume", value, true)
+        });
     }
-    if let Some(night) = system.night {
-        let value = night.name().to_owned();
+    let night = system.night.unwrap_or(Night::Off);
+    if let Some(percent) = system.brightness {
+        // One sign for the light of the screen.
+        let (glyph, value) = match night {
+            Night::Off => ("sun", format!("{percent}%")),
+            night => (
+                "moon",
+                format!("{percent}%, night light {}", super::uncapital(night.name())),
+            ),
+        };
+        signs.push(Sign {
+            slides: true,
+            ..sign("tray.night-light", glyph, "Brightness", value, true)
+        });
+    } else if system.night.is_some() {
         signs.push(sign(
             "tray.night-light",
             "moon",
             "Night light",
-            value,
+            night.name().to_owned(),
             night != Night::Off,
         ));
     }
@@ -520,6 +563,7 @@ mod tests {
                 ..Sound::default()
             }),
             night: Some(Night::Warm),
+            brightness: None,
             battery: Some(Battery {
                 percent: 8,
                 charging: false,

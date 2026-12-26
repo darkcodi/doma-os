@@ -3,7 +3,7 @@
 use super::{Tell, refusal};
 use crate::model::tray::{self, Use, Wish};
 use crate::model::{News, Refusal};
-use doma_platform::backlight::{Backlight, FakeBacklight, SystemBacklight};
+use doma_platform::backlight::{Backlight, BacklightState, FakeBacklight, SystemBacklight};
 use doma_platform::bluetooth::{
     BlueZ, Bluetooth, BluetoothState, FakeBluetooth, FakeDevice, Radio, Sort,
 };
@@ -24,17 +24,6 @@ pub struct System {
     pub power: Arc<dyn Power>,
     pub region: Arc<dyn Region>,
     pub light: Arc<dyn Backlight>,
-}
-
-/// Where the keys for the brightness stop, in percent. The eye sees the first steps better than the last ones, and below
-/// 5% some screens can't be read any more.
-const LIGHT: [u8; 11] = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
-
-fn next_light(now: u8, up: bool) -> Option<u8> {
-    match up {
-        true => LIGHT.into_iter().find(|step| *step > now),
-        false => LIGHT.into_iter().rev().find(|step| *step < now),
-    }
 }
 
 impl System {
@@ -121,7 +110,8 @@ impl System {
             sound: Arc::new(speakers),
             power: Arc::new(FakePower::new()),
             region: Arc::new(FakeRegion::new()),
-            light: Arc::new(FakeBacklight::new()),
+            // The design has the menu for one in its scene `laptop`.
+            light: Arc::new(FakeBacklight::without_screens()),
         }
     }
 
@@ -138,6 +128,9 @@ impl System {
         }));
         tasks.spawn(watch(self.power.state(), tell.clone(), |state| {
             News::Battery(battery(state))
+        }));
+        tasks.spawn(watch(self.light.state(), tell.clone(), |state| {
+            News::Brightness(brightness(state))
         }));
     }
 
@@ -174,13 +167,11 @@ impl System {
                     None => Ok(()),
                 }
             }
-            Wish::Light(up) => {
+            Wish::Brightness(percent) => {
                 let screens = self.light.state().borrow().screens.clone();
                 let mut result = Ok(());
                 for screen in screens {
-                    if let Some(percent) = next_light(screen.percent, up) {
-                        result = result.and(self.light.set(&screen.id, percent).await);
-                    }
+                    result = result.and(self.light.set(&screen.id, percent).await);
                 }
                 result
             }
@@ -295,6 +286,11 @@ fn speakers(state: &SoundState) -> Option<tray::Sound> {
     })
 }
 
+/// Laptops have one screen that can be changed.
+fn brightness(state: &BacklightState) -> Option<u8> {
+    Some(state.screens.first()?.percent)
+}
+
 fn battery(state: &PowerState) -> Option<tray::Battery> {
     let battery = state.battery.filter(|_| state.available)?;
     Some(tray::Battery {
@@ -360,28 +356,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_keys_for_the_brightness_go_all_the_way_in_steps() {
-        let system = System::pretend().await;
-        let mut light = system.light.state();
-        let mut now = || light.borrow_and_update().screens[0].percent;
-        assert_eq!(now(), 60);
-        let mut seen = Vec::new();
-        for up in [false, true] {
-            for _ in 0..12 {
-                system.make(Wish::Light(up)).await.unwrap();
-                seen.push(now());
-            }
-        }
-        seen.dedup();
-        assert_eq!(
-            seen,
-            [
-                50, 40, 30, 20, 10, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100
-            ]
-        );
-        // Where the kernel left it, in between and too dark.
-        assert_eq!((next_light(1, true), next_light(1, false)), (Some(5), None));
-        assert_eq!(next_light(62, false), Some(60));
+    async fn the_brightness_is_that_of_the_built_in_screen() {
+        let mut system = System::pretend().await;
+        assert_eq!(brightness(&system.light.state().borrow()), None);
+        system.make(Wish::Brightness(40)).await.unwrap();
+
+        system.light = Arc::new(FakeBacklight::new());
+        assert_eq!(brightness(&system.light.state().borrow()), Some(60));
+        system.make(Wish::Brightness(40)).await.unwrap();
+        assert_eq!(brightness(&system.light.state().borrow()), Some(40));
     }
 
     #[test]

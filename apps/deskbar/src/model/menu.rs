@@ -36,7 +36,7 @@ pub enum Kind {
     Heading,
     /// Words that can't be chosen.
     Note,
-    /// The volume, from 0 to 100, and whether it is silent for now.
+    /// The volume or the brightness, from 0 to 100, and whether it is silent for now.
     Slider(u8, bool),
     Month(Month),
     /// A missed notification: title, text, and when. Its children are its buttons, the close box last. The buttons and the
@@ -98,6 +98,14 @@ impl Entry {
             enabled: false,
             act: None,
             children: Vec::new(),
+        }
+    }
+
+    fn slider(id: &str, text: &str, level: Kind) -> Entry {
+        Entry {
+            id: id.into(),
+            enabled: true,
+            ..Entry::only(level, text)
         }
     }
 
@@ -326,11 +334,9 @@ impl Deskbar {
         let Some(sound) = self.system().sound else {
             return vec![Entry::note("Sound isn't running.")];
         };
-        let mut slider = Entry::only(Kind::Slider(sound.volume, sound.muted), "Volume");
-        slider.id = "tray.volume.level".into();
-        slider.enabled = true;
         // Moving it is also the way out of silence.
-        let mut entries = vec![slider];
+        let level = Kind::Slider(sound.volume, sound.muted);
+        let mut entries = vec![Entry::slider("tray.volume.level", "Volume", level)];
         if !sound.outputs.is_empty() {
             entries.push(Entry::separator());
         }
@@ -351,19 +357,26 @@ impl Deskbar {
     }
 
     fn night(&self) -> Vec<Entry> {
-        let now = self.system().night;
-        let mut entries: Vec<Entry> = Night::ALL
-            .into_iter()
-            .map(|night| {
-                Entry::new(
-                    format!("tray.night-light.{}", night.name().to_lowercase()),
-                    night.name(),
-                    Act::Wish(Wish::Night(night)),
-                )
-                .kind(Kind::Radio(now == Some(night)))
-                .enabled(now.is_some())
-            })
-            .collect();
+        let system = self.system();
+        let now = system.night;
+        let mut entries = Vec::new();
+        if let Some(percent) = system.brightness {
+            let level = Kind::Slider(percent, false);
+            entries.extend([
+                Entry::slider("tray.brightness.level", "Brightness", level),
+                Entry::separator(),
+                Entry::only(Kind::Heading, "Night light"),
+            ]);
+        }
+        entries.extend(Night::ALL.into_iter().map(|night| {
+            Entry::new(
+                format!("tray.night-light.{}", night.name().to_lowercase()),
+                night.name(),
+                Act::Wish(Wish::Night(night)),
+            )
+            .kind(Kind::Radio(now == Some(night)))
+            .enabled(now.is_some())
+        }));
         entries.push(Entry::separator());
         entries.push(Entry::new(
             "tray.night-light.settings",
