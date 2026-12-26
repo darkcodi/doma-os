@@ -33,7 +33,7 @@ The rest of this page says what the apps do. The sketches show what is in a wind
 
 ## How it should feel
 
-- **Everyday changes are immediate.** Drag a second monitor to the left of your laptop and the layout changes at once. Night light, wallpaper and volume respond without a system rebuild. The keys for the volume and the brightness show their slider for a moment, where the menu of the sign has it, and typing goes on meanwhile.
+- **Everyday changes are immediate.** Drag a second monitor to the left of your laptop and the layout changes at once. Night light, wallpaper and volume respond without a system rebuild. The keys for the volume and the brightness show their slider for a moment, beside the Deskbar, and typing goes on meanwhile.
 - **Slow changes say where they stand.** Installing an app needs a build. The tray shows it as pending until you activate it.
 - **Risky changes undo themselves.** If you don't confirm a new display layout in time, the previous one comes back.
 - **Nothing disappears by surprise.** Files shows which folders won't survive a reboot, before the reboot.

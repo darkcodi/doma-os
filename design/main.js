@@ -131,7 +131,7 @@ const SC = {
   files() { const low = innerHeight < 860, y0 = low ? 40 : cy(70); openFolder('~', { x: cx(54), y: y0, w: 640, h: low ? 372 : 396 }); openFolder('~/Projects', { x: Math.min(cx(622), innerWidth - 164 - 632), y: low ? y0 + 372 + 26 : cy(520), w: 616, h: Math.min(286, innerHeight - y0 - 372 - 34) }); raise('files'); const w = WM.wins.files; selectItem(w, '~/Scratch'); const r = $('[data-id="files.item.Scratch"]').getBoundingClientRect(); fileMenu('~/Scratch', r.left + (low ? 250 : 372), low ? r.bottom + 1 : r.top + 12); menuState.hot(3); },
   search() { studio(); S.versions[0].m = { ...S.work }; SC.desktop(); openWin('blender', { x: cx(60), y: cy(130), w: 760, h: Math.min(440, cy(440)) }); refresh(); openSearch('bl'); },
   software() { S.soft.sel = 'blender'; openWin('software', { x: cx(220), y: cy(110) }); openWin('install', { data: { app: 'blender', desktop: 1, thinkpad: 0 }, x: cx(420), y: cy(330) }); },
-  keys() { S.light = 80; SC.desktop(); const r = $('[data-id="tray.volume"]').getBoundingClientRect(); openMenu([level('vol', 'Volume', S.vol)], r.left, r.bottom + 4); },
+  keys() { S.light = 80; SC.desktop(); openMenu([level('vol', 'Volume', S.vol)], $('.deskbar').getBoundingClientRect().left - 4, 30, { right: 1 }); },
   laptop() { S.light = 80; SC.desktop(); ACT.trayG('night-light', $('[data-id="tray.night-light"]')); },
   tray() { studio(); S.remote = [1, 2]; S.build.blender = { n: 'Blender', st: 'built', p: 100 }; S.msg = 'Set up my animation studio'; S.histSel = 1; openWin('history', { x: Math.max(8, innerWidth - 164 - 448 - 108 - 548 - 16), y: 58 }); ACT.changes(); },
   settings() { S.set.page = 'displays'; openWin('settings', { x: cx(280), y: cy(130) }); },

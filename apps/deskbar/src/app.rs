@@ -535,14 +535,14 @@ impl App for Bar {
         }
         if self.level.is_some() {
             let sizes = &look.size.deskbar;
-            // Where the menu of the sign opens.
-            let top = sizes.menu + sizes.above_part + sizes.tray - 2.0 + BELOW_TRAY;
+            // Beside the signs. A menu may cover the Deskbar, but this one comes without a click.
+            let (top, right) = (sizes.menu + sizes.above_part, sizes.width + BELOW_TRAY);
             let bar = doma_toolkit::Bar {
                 name: LEVEL.into(),
                 // A film that fills the display is where the keys are used most.
                 layer: Layer::Overlay,
                 sides: [true, true, false, false],
-                margins: [top.into(), 0.0.into(), 0.0.into(), 0.0.into()],
+                margins: [top.into(), right.into(), 0.0.into(), 0.0.into()],
                 ..doma_toolkit::Bar::default()
             };
             windows.push(WindowSpec::bar(LEVEL, bar, Extent::Fit));
