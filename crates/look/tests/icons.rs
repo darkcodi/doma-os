@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use doma_look::{
     Color, IconState, Icons, Light, Look, LookPlace, Picture, WALLPAPERS, glyph_names, icon_names,
+    tool_icon_names,
 };
 
 const PLACE: LookPlace = LookPlace::built_in();
@@ -42,7 +43,7 @@ fn covered(picture: &Picture) -> f32 {
 
 #[test]
 fn there_is_an_icon_for_everything_the_apps_show() {
-    let there: BTreeSet<&str> = icon_names().collect();
+    let there: BTreeSet<&str> = icon_names().chain(tool_icon_names()).collect();
     let wanted = "folder folder-open projects downloads documents music pictures videos desktop home computer trash \
         trash-full explorer files \
         file text note toml image video audio sheet table pdf document slides model archive key-file key font program \
@@ -58,7 +59,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         refresh show-desktop get push diff commit go zoom-in zoom-out eject \
         tray-wifi tray-wifi-weak tray-wifi-off tray-wired tray-wired-off tray-bluetooth tray-volume tray-volume-low \
         tray-muted tray-moon tray-sun tray-battery tray-battery-high tray-battery-half tray-battery-low \
-        tray-battery-empty tray-battery-charging tray-changes tray-microphone tray-microphone-off tray-screen";
+        tray-battery-full tray-battery-empty tray-battery-charging tray-volume-muted tray-changes tray-microphone tray-microphone-off tray-screen";
     let missing: Vec<_> = wanted
         .split_whitespace()
         .filter(|name| !there.contains(name))
@@ -70,7 +71,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
 fn every_icon_can_be_drawn_at_every_size() {
     let mut icons = icons();
     let unknown = icons.icon("file", 32.0, 1.0, NORMAL);
-    for name in icon_names() {
+    for name in icon_names().chain(tool_icon_names()) {
         assert!(
             name == "file" || icons.icon(name, 32.0, 1.0, NORMAL) != unknown,
             "{name} has no drawing"

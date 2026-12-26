@@ -47,7 +47,7 @@ mod watch;
 
 pub use color::Color;
 pub use draw::Picture;
-pub use icons::{IconState, Icons, Light, icon_names};
+pub use icons::{IconState, Icons, Light, icon_names, tool_icon_names};
 pub use look::{Fallback, Family, Fonts, Look, LookError, TextStyle};
 pub use names::{Paint, Part, State, Type};
 pub use pixels::Pixels;

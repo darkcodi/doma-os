@@ -53,21 +53,23 @@ const SAME: &[(&str, &str)] = &[
     ("program", "app"),
     ("sound", "speaker"),
     ("table", "sheet"),
+    ("tray-battery-full", "tray-battery"),
+    ("tray-volume-muted", "tray-muted"),
     ("warn", "warning"),
     ("window", "app"),
 ];
 
-/// The names of all icons, with the other names some of them have.
+/// The names of all icons that stand for a thing, such as an app or a kind of file. Each has a large and a small drawing.
 pub fn icon_names() -> impl Iterator<Item = &'static str> {
-    let mut names: Vec<&str> = SETS
-        .iter()
-        .flat_map(|set| crate::place::names_in(set.folder))
-        .chain(SAME.iter().map(|(other, _)| *other))
-        .filter(|name| *name != BADGE)
-        .collect();
-    names.sort_unstable();
-    names.dedup();
-    names.into_iter()
+    let names = crate::place::names_in(SETS[LARGE].folder);
+    let others = SAME.iter().map(|(other, _)| *other);
+    names.chain(others).filter(|name| *name != BADGE)
+}
+
+/// The names of the icons that are only small, for tool bars and the tray.
+pub fn tool_icon_names() -> impl Iterator<Item = &'static str> {
+    let large: HashSet<&str> = crate::place::names_in(SETS[LARGE].folder).collect();
+    crate::place::names_in(SETS[SMALL].folder).filter(move |name| !large.contains(name))
 }
 
 /// Drawings made for one size.

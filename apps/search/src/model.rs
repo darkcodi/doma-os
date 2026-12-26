@@ -878,7 +878,7 @@ fn picture_of(name: &str) -> &'static str {
         Kind::Slides => "slides",
         Kind::Model => "model",
         Kind::Archive => "archive",
-        Kind::Key => "key",
+        Kind::Key => "key-file",
         Kind::Font => "font",
         Kind::Program => "program",
         Kind::Disk => "disk-image",

@@ -137,7 +137,7 @@ fn icon_of(line: &Line) -> &str {
     match line.name.as_str() {
         "openssl" | "openssh" | "cryptsetup" => "lock",
         "mesa" => "display",
-        "pipewire" | "wireplumber" => "audacity",
+        "pipewire" | "wireplumber" => "sound",
         "networkmanager" | "wpa_supplicant" => "wifi",
         "bluez" => "bluetooth",
         "ffmpeg" => "video",

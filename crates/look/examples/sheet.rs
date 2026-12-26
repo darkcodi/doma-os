@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use doma_look::{
     Color, IconState, Icons, Light, LookPlace, Picture, WALLPAPERS, glyph_names, icon_names,
+    tool_icon_names,
 };
 use image::{Rgba, RgbaImage};
 
@@ -55,7 +56,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Color::new(0, 0, 0, 255),
     );
 
-    let names: Vec<_> = icon_names().collect();
+    let mut names: Vec<_> = icon_names().chain(tool_icon_names()).collect();
+    names.sort_unstable();
     for scale in [1.0_f32, 1.5, 2.0] {
         // Every icon in one row, large and small, and what can be said about it: temporary, selected, off
         let (across, step) = (4, (104.0 * scale, 68.0 * scale));
