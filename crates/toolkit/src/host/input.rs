@@ -1000,7 +1000,9 @@ impl Host {
         // In a list, the menu belongs to the selected row.
         let elements = &self.wins[win].elements;
         let row = chain.first().and_then(|focus| {
+            // Icons are on the ground of their group.
             children(elements, *focus)
+                .flat_map(|child| [child].into_iter().chain(children(elements, child)))
                 .find(|child| elements[*child].view.selected && elements[*child].view.has_menu)
         });
         let found = row.or_else(|| {
