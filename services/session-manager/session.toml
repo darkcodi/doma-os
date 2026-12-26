@@ -66,10 +66,13 @@ name = "desktop"
 program = "doma-explorer"
 arguments = ["--desktop"]
 socket = "shell"
+# From then on, a second Explorer hands over what it should open. Two of them would save their windows over each other's.
+ready = { bus = "os.doma.App.explorer" }
 
 [[app]]
 name = "explorer"
 program = "doma-explorer"
+after = ["desktop"]
 
 [[app]]
 name = "settings"

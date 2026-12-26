@@ -352,7 +352,7 @@ mod tests {
         let service = &plan.parts[0];
         assert_eq!(service.ready, ReadyWhen::Bus("os.doma.Profile".into()));
         assert!(service.after.is_empty());
-        assert_eq!(plan.parts[3].after, ["compositor"]);
+        assert_eq!(plan.parts[3].after, ["desktop", "compositor"]);
     }
 
     #[test]

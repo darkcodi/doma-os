@@ -249,13 +249,18 @@ async fn play(open: Vec<RawFd>) -> i32 {
             Err(_) => return 1,
         }
     }
-    if ["explorer", "search", "taskbar"].contains(&&*name) && does != "deaf" {
+    // Whoever opens Explorer talks to the desktop part, unless an Explorer of its own takes the name.
+    let is_desktop = name == "desktop";
+    if is_desktop || ["explorer", "search", "taskbar"].contains(&&*name) && does != "deaf" {
+        let own = if is_desktop { "explorer" } else { &*name };
         let app = Application {
             report: report.clone(),
         };
         let service = zbus::connection::Builder::session()
-            .serve_at(format!("/os/doma/App/{name}"), app)
-            .name(format!("os.doma.App.{name}"))
+            .serve_at(format!("/os/doma/App/{own}"), app)
+            .name(format!("os.doma.App.{own}"))
+            .allow_name_replacements(true)
+            .replace_existing_names(!is_desktop)
             .build()
             .await;
         services.extend(service);

@@ -1316,6 +1316,9 @@ async fn without_a_profile_service_the_recorded_setup_counts_and_the_owner_hears
 async fn opening_an_app_that_runs_hands_it_the_files() {
     let mut stage = Stage::new().await;
     stage.build("a", EARLY);
+    // Without the desktop part, which would open the files itself.
+    let desktop = "program = \"doma-explorer\"\narguments";
+    stage.describe("a", &[(desktop, "program = \"doma-nothing\"\narguments")]);
     install(&stage);
     stage.setup(json!({}));
     stage.sign_in("a").await;
