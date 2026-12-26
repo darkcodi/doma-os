@@ -102,7 +102,11 @@ let
     ++ lib.filter (source: source ? inputDerivation) (
       map (file: file.source) (lib.attrValues other.environment.etc)
     )
-  );
+  )
+  # Its plan hides what the packages are put together from. That includes their manuals, although no system shows them.
+  ++ lib.concatMap (
+    package: map (output: package.${output}) (package.meta.outputsToInstall or [ "out" ])
+  ) other.environment.systemPackages;
 
   installed = systemWith { } {
     imports = [ more ];
