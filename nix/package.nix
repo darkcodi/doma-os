@@ -37,6 +37,7 @@ let
     ../design
     ../docs
     ../flake.lock
+    ../nix/programs.sh
     ../profiles
     ../rust-toolchain.toml
     ../tests

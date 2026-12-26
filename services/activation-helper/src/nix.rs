@@ -241,7 +241,7 @@ impl Nix {
             None => arguments.push("--no-link".into()),
         }
         if let Some(programs) = programs {
-            arguments.extend(["--extra-substituters".into(), programs.address().into()]);
+            arguments.extend(["--extra-substituters".into(), programs.addresses().into()]);
         }
         arguments.push(target);
         let mut once = async |arguments| {

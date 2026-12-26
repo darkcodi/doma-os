@@ -59,7 +59,7 @@ A profile without a line of code can still do harm. When you choose **Use on Thi
 
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can choose **Try** or **Use on This Machine** before the answer is there.
 
-**Finished programs aren't signed.** They come from [a release](ARCHITECTURE.md#finished-programs) of the repository that the source comes from. Whoever can change one can change the other as well.
+**Finished programs aren't signed.** They come from [two entries](ARCHITECTURE.md#finished-programs) on the Releases page of the repository that the source comes from. Whoever can change one can change the other as well.
 
 - Every computer trusts those of the official repository, or of the fork that its running Doma was made in.
 - Those of another repository are used for one build only: the system you chose to run, and only if the review and `flake.lock` name that repository. Never for a preview, or for a desktop that you only look at.

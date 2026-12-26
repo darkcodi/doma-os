@@ -136,9 +136,10 @@ Two programs can't read the profile directly. The greeter runs before anyone has
 
 ### Finished programs
 
-Compiling Doma takes a laptop a long time. A repository can therefore offer its programs ready-made, as the files of a release called `programs`. `nix/programs.sh` packs them.
+Compiling Doma takes a laptop a long time. A repository can therefore offer its programs ready-made, as files on its Releases page. `nix/programs.sh` [packs and uploads them](DEVELOPMENT.md#finished-programs).
 
-- **Nix asks cache.nixos.org first,** then that release. What neither of them has is compiled.
+- **They are in two entries.** `programs-releases` has those of the releases, and they stay for good. `programs-main` has those of the main branch, and old ones are deleted after 60 days. Neither entry is a version of Doma, and Doma never offers one as such.
+- **Nix asks cache.nixos.org first,** then both entries. What none of them has is compiled.
 - **They only fit the same packages.** After an update of nixpkgs they have to be packed again, or Doma is compiled.
 - **A fork's programs are only used for a system you chose to run,** see [Security](SECURITY.md#sensitive-settings).
 - **If GitHub can't be reached,** Doma's own builds go on without it after a while.

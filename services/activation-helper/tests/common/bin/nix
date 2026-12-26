@@ -29,12 +29,12 @@ case "$1 $2" in
     echo "@nix {\"action\":\"start\",\"fields\":[\"$plan\"],\"id\":6,\"type\":105}" >&2
     if [ -e "$here/build-fails" ]; then
         # As Nix's service says it without a network. That isn't why it fails.
-        echo '@nix {"action":"msg","level":0,"msg":"\u001b[35;1mwarning:\u001b[0m unable to download '"'https://github.com/darkcodi/doma-os/releases/download/programs/nix-cache-info'"'"}' >&2
+        echo '@nix {"action":"msg","level":0,"msg":"\u001b[35;1mwarning:\u001b[0m unable to download '"'https://github.com/darkcodi/doma-os/releases/download/programs-main/nix-cache-info'"'"}' >&2
         echo '@nix {"action":"msg","level":0,"msg":"error: builder failed with exit code 3"}' >&2
         exit 1
     fi
     if [ -e "$here/github-is-down" ] && [ "$3" != --fallback ]; then
-        echo '@nix {"action":"msg","level":0,"msg":"error: unable to download '"'https://github.com/mira/doma/releases/download/programs/x.narinfo'"': HTTP error 503"}' >&2
+        echo '@nix {"action":"msg","level":0,"msg":"error: unable to download '"'https://github.com/mira/doma/releases/download/programs-main/x.narinfo'"': HTTP error 503"}' >&2
         exit 1
     fi
     if [ ! -e "$system" ]; then

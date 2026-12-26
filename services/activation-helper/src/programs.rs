@@ -1,8 +1,9 @@
 //! Finished programs of a fork, so that nobody has to compile them on a laptop.
 //!
-//! A repository with Doma can have a release `programs` on GitHub, whose files are a package cache for Nix
-//! (`nix/programs.sh`). A running system asks the one of its own repository about everything (`nix/modules/nix.nix`).
-//! The one of another repository is asked during a single build: that of the system that the owner has chosen to run.
+//! A repository with Doma can have two entries on its Releases page whose files are a package cache for Nix: one for its
+//! releases and one for its main branch (`nix/programs.sh`). A running system asks those of its own repository about
+//! everything (`nix/modules/nix.nix`). Those of another repository are asked during a single build: that of the system
+//! that the owner has chosen to run.
 //!
 //! Nothing in such a cache is signed. Nix takes its word that a program is what its name says, and keeps it for everything
 //! else on the computer. For the system that will run here, that gives nothing away: whoever controls the repository also
@@ -14,7 +15,9 @@ use serde_json::Value;
 use std::path::Path;
 
 /// A part of the address that every such cache has.
-pub(crate) const RELEASE: &str = "/releases/download/programs";
+pub(crate) const RELEASE: &str = "/releases/download/programs-";
+/// What comes after it.
+const ENTRIES: [&str; 2] = ["releases", "main"];
 
 /// The finished programs of one repository on GitHub.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,10 +70,15 @@ impl Programs {
         })
     }
 
-    /// Written exactly as in `nix/modules/nix.nix`, so that Nix asks nobody twice. The reasons are there as well.
-    pub fn address(&self) -> String {
+    /// As an option of Nix that is a list. Each is written exactly as in `nix/modules/nix.nix`, so that Nix asks nobody
+    /// twice. The reasons are there as well.
+    pub fn addresses(&self) -> String {
         let Programs { owner, name } = self;
-        format!("https://github.com/{owner}/{name}{RELEASE}?trusted=1&priority=50")
+        ENTRIES
+            .map(|entry| {
+                format!("https://github.com/{owner}/{name}{RELEASE}{entry}?trusted=1&priority=50")
+            })
+            .join(" ")
     }
 }
 
@@ -97,7 +105,7 @@ mod tests {
         for (name, content) in [("snapshot.json", manifest), ("flake.lock", lock)] {
             std::fs::write(folder.path().join(name), content.to_string()).unwrap();
         }
-        Programs::of(folder.path()).map(|programs| programs.address())
+        Programs::of(folder.path()).map(|programs| programs.addresses())
     }
 
     fn repository(url: &str) -> Value {
@@ -110,7 +118,8 @@ mod tests {
 
     #[test]
     fn a_fork_and_a_release_have_programs() {
-        let mira = "https://github.com/mira/doma/releases/download/programs?trusted=1&priority=50";
+        let mira = "https://github.com/mira/doma/releases/download/programs-releases?trusted=1&priority=50 \
+                    https://github.com/mira/doma/releases/download/programs-main?trusted=1&priority=50";
         for url in [
             "https://github.com/mira/doma",
             "https://github.com/mira/doma.git",
@@ -127,7 +136,8 @@ mod tests {
             )
             .as_deref(),
             Some(
-                "https://github.com/darkcodi/doma-os/releases/download/programs?trusted=1&priority=50"
+                "https://github.com/darkcodi/doma-os/releases/download/programs-releases?trusted=1&priority=50 \
+                 https://github.com/darkcodi/doma-os/releases/download/programs-main?trusted=1&priority=50"
             )
         );
     }

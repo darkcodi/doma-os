@@ -253,7 +253,8 @@ let
       ];
       expected = [
         [
-          "https://github.com/darkcodi/doma-os/releases/download/programs?trusted=1&priority=50"
+          "https://github.com/darkcodi/doma-os/releases/download/programs-releases?trusted=1&priority=50"
+          "https://github.com/darkcodi/doma-os/releases/download/programs-main?trusted=1&priority=50"
           "https://cache.example"
           "https://cache.nixos.org/"
         ]

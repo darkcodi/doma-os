@@ -334,7 +334,9 @@ async fn a_build_that_fails_changes_nothing() {
 #[tokio::test]
 async fn finished_programs_come_from_the_repository_of_the_build() {
     let computer = Computer::started().await;
-    let programs = "--extra-substituters https://github.com/darkcodi/doma-os/releases/download/programs?trusted=1";
+    let programs = "--extra-substituters \
+        https://github.com/darkcodi/doma-os/releases/download/programs-releases?trusted=1&priority=50 \
+        https://github.com/darkcodi/doma-os/releases/download/programs-main?trusted=1&priority=50 ";
     // This lock file has the former name of the repository, so it isn't clear where the programs are.
     computer.prepare(&computer.snapshot()).await.unwrap();
     assert!(!computer.read("builds").contains("substituters"));

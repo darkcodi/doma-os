@@ -81,6 +81,19 @@ Two changes can pass on their own and fail together. Before merging, the combine
 
 Releases are checked on a clean Nix build, and on both of the [first computers](DECISIONS.md#the-first-computers) for graphics, sleep, hotplug and the lock screen.
 
+## Finished programs
+
+Computers [download Doma's programs](ARCHITECTURE.md#finished-programs) instead of compiling them. The programs go up **before** the commits do. Otherwise computers are offered a version whose programs aren't there yet, and compile it.
+
+```sh
+tests/queue.sh nix/programs.sh --upload /tmp/programs              # Before main is pushed
+tests/queue.sh nix/programs.sh --upload --release /tmp/programs    # Before the tag of a release is pushed
+```
+
+- **Only the last commit of a push counts,** because Updates offers only that one.
+- **Only if Doma's programs have changed.** Another sentence in the docs doesn't need an upload. If nothing is new, the script adds nothing.
+- **Uploading again is safe.** It adds what is missing, and replaces a file whose upload broke off.
+
 ## Keeping the code testable
 
 Profile logic, apps and system adapters live in [separate crates](ARCHITECTURE.md#where-the-code-goes). Folder inheritance, for example, is tested in the profile crate without a compositor. Files is then tested for the interaction itself.
