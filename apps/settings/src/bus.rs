@@ -579,7 +579,7 @@ mod tests {
             bus.open("explorer".into(), vec!["~/x".into()])
                 .await
                 .unwrap();
-            assert_eq!(fake.sent("open"), ["files ~/x"]);
+            assert_eq!(fake.sent("open"), ["explorer ~/x"]);
         };
         tokio::time::timeout(DEADLINE, test).await.unwrap();
     }

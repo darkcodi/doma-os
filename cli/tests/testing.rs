@@ -205,7 +205,7 @@ fn code_that_doesnt_compile_never_passes() {
     assert!(answer.err.contains("error: nonsense"), "{}", answer.err);
     let nowhere = computer.shell("doma test --source . --tests doma --case explorer");
     assert_eq!((nowhere.exit, nowhere.error().as_str()), (4, "not-found"));
-    let typo = computer.shell("cd doma && doma test --case fils");
+    let typo = computer.shell("cd doma && doma test --case explorr");
     assert_eq!((typo.exit, typo.error().as_str()), (4, "not-found"));
     assert!(typo.out.contains("Did you mean"), "{}", typo.out);
 }

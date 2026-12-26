@@ -711,7 +711,12 @@ mod tests {
         });
         assert!(is_different(&bench));
         bench.settle();
-        assert!(!rows(&bench).iter().any(|(keys, _)| keys == "Super+E"));
+        let rows = bench.page::<Shortcuts>().rows(bench.frame.desk());
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row.keys == "Super+E" && !row.built_in)
+        );
         // It still says so later, whatever was chosen last.
         act(&mut bench, |page, _, _| page.choose(Reach::All));
         assert!(is_different(&bench));

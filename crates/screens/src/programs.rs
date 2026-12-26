@@ -51,7 +51,7 @@ impl Ended {
         self.code != Some(0)
     }
 
-    /// `files ended with signal 11 (SIGSEGV)`, with its last words.
+    /// `explorer ended with signal 11 (SIGSEGV)`, with its last words.
     pub fn describe(&self) -> String {
         let how = match (self.signal, self.code) {
             (Some(signal), _) => {
@@ -390,8 +390,8 @@ mod tests {
             "The program doma-settings isn't there. Build it first."
         );
         assert_eq!(
-            find("fils").unwrap_err(),
-            "There is no program \"fils\". Did you mean \"files\"?"
+            find("explorr").unwrap_err(),
+            "There is no program \"explorr\". Did you mean \"explorer\"?"
         );
         // A relative folder in PATH would mean something else in every working folder.
         assert!(find_program("blender", std::ffi::OsStr::new(".:")).is_err());

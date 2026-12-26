@@ -529,8 +529,8 @@ pub enum Call {
     Show(Vec<String>),
 }
 
-const OWN_NAME: &str = "os.doma.App.files";
-const OWN_PATH: &str = "/os/doma/App/files";
+const OWN_NAME: &str = "os.doma.App.explorer";
+const OWN_PATH: &str = "/os/doma/App/explorer";
 /// How other programs, such as browsers, find the file manager.
 const COMMON_NAME: &str = "org.freedesktop.FileManager1";
 

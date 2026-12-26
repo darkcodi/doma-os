@@ -508,7 +508,7 @@ impl Control {
             .moved(self.window.bounds.x, self.window.bounds.y)
     }
 
-    /// `folder "Sample" in files #3 "Home"`.
+    /// `folder "Sample" in explorer #3 "Home"`.
     pub fn title(&self) -> String {
         match self.place {
             Place::Window => title(&self.window),
@@ -768,7 +768,7 @@ mod tests {
         assert_eq!(miss.code, Code::Ambiguous);
         assert_eq!(miss.near.len(), 3);
         assert!(
-            miss.message.contains("folder \"Sample\" in files"),
+            miss.message.contains("folder \"Sample\" in explorer"),
             "{}",
             miss.message
         );
@@ -830,7 +830,7 @@ mod tests {
             .unwrap_err();
         assert!(
             miss.message
-                .contains(&format!("It is in files #{home} \"Home\"")),
+                .contains(&format!("It is in explorer #{home} \"Home\"")),
             "{}",
             miss.message
         );
@@ -848,7 +848,7 @@ mod tests {
         assert_eq!(miss.app.as_deref(), Some("software"));
         assert!(
             miss.message
-                .starts_with("\"software\" has no window. Open now: files #"),
+                .starts_with("\"software\" has no window. Open now: explorer #"),
             "{}",
             miss.message
         );

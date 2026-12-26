@@ -397,8 +397,8 @@ mod tests {
         assert_eq!(
             bench.fake.sent("open"),
             [
-                "files doma:explorer/cleared-away",
-                "files doma:explorer/show/~/shopping.txt"
+                "explorer doma:explorer/cleared-away",
+                "explorer doma:explorer/show/~/shopping.txt"
             ]
         );
         // If Explorer doesn't start, the page says so.

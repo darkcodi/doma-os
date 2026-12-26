@@ -546,7 +546,7 @@ fn an_app_that_takes_input_and_never_answers() {
     let failure = bench.reply().failure.unwrap();
     assert_eq!(failure.code, "timeout");
     assert!(
-        failure.message.contains("files #1 got the input"),
+        failure.message.contains("explorer #1 got the input"),
         "{}",
         failure.message
     );

@@ -239,7 +239,9 @@ fn a_crash_is_called_one() {
     let failure = failure(&result);
     assert_eq!(failure.code, "crashed", "{failure:?}");
     assert!(
-        failure.message.contains("files was stopped by signal 11"),
+        failure
+            .message
+            .contains("explorer was stopped by signal 11"),
         "{}",
         failure.message
     );

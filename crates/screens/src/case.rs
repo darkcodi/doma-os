@@ -424,7 +424,7 @@ fn check_check(check: &Check) -> Result<(), String> {
                 .all(|part| matches!(part, std::path::Component::Normal(_)));
             if !plain || path.extension().is_none_or(|e| e != "png") {
                 return Err(format!(
-                    "\"{same_as}\" isn't a picture in tests/pictures, such as files/kept.png."
+                    "\"{same_as}\" isn't a picture in tests/pictures, such as explorer/kept.png."
                 ));
             }
             Ok(())
@@ -709,10 +709,10 @@ is = ["~/Sample"]
         assert!(with("do = \"file\"\npath = \"~/Sample/notes.txt\"\nexists = true").is_ok());
         assert!(with("do = \"file\"\npath = \"~/../x\"\nexists = true").is_err());
         assert!(with("do = \"file\"\npath = \"~/x\"").is_err());
-        assert!(with("do = \"picture\"\nsame-as = \"files/kept.png\"").is_ok());
+        assert!(with("do = \"picture\"\nsame-as = \"explorer/kept.png\"").is_ok());
         assert!(with("do = \"picture\"\nsame-as = \"../kept.png\"").is_err());
         assert!(
-            with("do = \"picture\"\nsame-as = \"files/kept.png\"\ntolerance = { colour = 1 }")
+            with("do = \"picture\"\nsame-as = \"explorer/kept.png\"\ntolerance = { colour = 1 }")
                 .is_err()
         );
     }
@@ -720,7 +720,7 @@ is = ["~/Sample"]
     #[test]
     fn cases_are_named_after_their_place() {
         let root = tempfile::tempdir().unwrap();
-        let folder = root.path().join("files");
+        let folder = root.path().join("explorer");
         fs::create_dir_all(folder.join("deep")).unwrap();
         fs::write(folder.join("persistence.toml"), GOOD).unwrap();
         fs::write(folder.join("deep/other.toml"), GOOD).unwrap();

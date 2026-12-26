@@ -434,8 +434,8 @@ fn storage_shows_what_wont_last() {
     assert_eq!(
         screen.fake.sent("open"),
         [
-            "files doma:explorer/show/~/Scratch",
-            "files doma:explorer/cleared-away"
+            "explorer doma:explorer/show/~/Scratch",
+            "explorer doma:explorer/cleared-away"
         ]
     );
 }

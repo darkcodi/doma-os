@@ -611,7 +611,7 @@ fn a_new_desktop_takes_over_and_the_proxy_stays() {
     assert!(world.done(ticket));
     assert_eq!(
         world.started,
-        ["b/profile-service", "b/compositor", "b/taskbar", "b/files"]
+        ["b/profile-service", "b/compositor", "b/taskbar", "b/explorer"]
     );
     assert_eq!(world.instance("app-proxy"), proxy);
     assert!(
@@ -1116,7 +1116,7 @@ fn leaving_stops_everything_once_and_ends() {
         anyway: false,
     });
     assert!(world.done(ticket));
-    assert!(world.runs("compositor"), "it stays until files has saved");
+    assert!(world.runs("compositor"), "it stays until Explorer has saved");
     let late = world.open("settings");
     assert_eq!(world.refusal(late).code, Code::Busy);
     world.pass(Duration::from_secs(20));
