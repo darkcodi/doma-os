@@ -149,6 +149,8 @@ names! {
         StatusBar = "status-bar",
         StatusPanel = "status-panel",
         DropDown = "drop-down",
+        /// The choices below it.
+        DropList = "drop-list",
         DropButton = "drop-button",
         Field = "field",
         Plain = "plain",

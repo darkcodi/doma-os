@@ -140,7 +140,10 @@ impl Host {
                 let Some(menu) = self.menus.iter().find(|menu| menu.win == win.id) else {
                     return false;
                 };
-                (menu_view(&menu.items, menu.hot, &self.look), Vec::new())
+                (
+                    menu_view(&menu.items, menu.hot, menu.list, &self.look),
+                    Vec::new(),
+                )
             }
         };
         self.counts.views += 1;

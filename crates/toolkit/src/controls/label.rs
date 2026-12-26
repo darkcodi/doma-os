@@ -80,6 +80,11 @@ impl RichText {
         RichText::default()
     }
 
+    /// What looks different, and where.
+    pub(crate) fn spans(&self) -> &[Span] {
+        &self.spans
+    }
+
     pub fn plain(mut self, text: &str) -> RichText {
         self.text.push_str(text);
         self

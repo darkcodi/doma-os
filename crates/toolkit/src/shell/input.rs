@@ -243,6 +243,7 @@ impl KeyboardHandler for Shell {
         surface: &WlSurface,
         _: u32,
     ) {
+        self.alt_alone = false;
         // The menu may be gone already, and the keyboard with it.
         if self
             .window_of(surface)
@@ -268,6 +269,9 @@ impl KeyboardHandler for Shell {
         }
         self.follow_keyboard();
         let press = self.translate(&event, false);
+        // Two at once aren't a single tap on Alt either.
+        let is_alt = matches!(event.keysym, Keysym::Alt_L);
+        self.alt_alone = is_alt && press.mods == Mods::ALT;
         self.press(&press);
     }
 
@@ -290,11 +294,14 @@ impl KeyboardHandler for Shell {
         _: u32,
         event: KeyEvent,
     ) {
-        if let Some(id) = self.keyboard_on
-            && self.shown(id).is_some_and(|at| self.shown[at].all_keys)
-        {
+        let tapped = std::mem::take(&mut self.alt_alone) && event.keysym == Keysym::Alt_L;
+        let Some(id) = self.keyboard_on else { return };
+        if self.shown(id).is_some_and(|at| self.shown[at].all_keys) {
             self.host.catch_up(id);
             self.host.tell_focused(id, &Input::KeyUp(event.raw_code));
+        } else if tapped {
+            self.host.catch_up(id);
+            self.host.alt_tapped(id);
         }
     }
 
@@ -314,7 +321,11 @@ impl KeyboardHandler for Shell {
             alt: modifiers.alt,
             logo: modifiers.logo,
         };
+        // The compositor says it again when it used a key together with Alt, such as Tab.
         if let Some(seat) = &mut self.seat {
+            if seat.mods == mods {
+                self.alt_alone = false;
+            }
             seat.mods = mods;
         }
         self.host.mods = mods;
@@ -505,6 +516,7 @@ impl PointerHandler for Shell {
                     button,
                     serial,
                 } => {
+                    self.alt_alone = false;
                     self.serial = Some(serial);
                     self.by_person = true;
                     // The click may be what brought the keyboard here.

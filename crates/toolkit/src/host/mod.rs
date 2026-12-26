@@ -215,6 +215,8 @@ pub(crate) struct OpenMenu {
     pub owner_id: String,
     /// Asked from the app, so ask again when the state changes.
     pub from_app: bool,
+    /// The list of a drop-down.
+    pub list: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -251,6 +251,9 @@ text = "control"
 # Controls
 [surface.drop-down]
 like = "field"
+[surface.drop-list]                                    # the choices below a drop-down: a row for each, the marked one navy
+border = "@ink"
+fill = "@doc"
 [surface.drop-button]                                  # the arrow in a field that opens a choice
 like = "window"
 pressed = { border = "@shadow", inner = {} }
@@ -277,6 +280,7 @@ focus = { dots = { color = "@ink", inset = 0 } }
 like = "sunk"
 [surface.slider-knob]
 like = "button"
+disabled = { pattern = { checks = 1, color = "@light" } }
 [surface.progress]
 border = { start = "@shadow", end = "@light" }
 fill = "@face"
@@ -585,7 +589,9 @@ height = 21
 padding = 5               # with the edge
 drop = [16, 17]           # the button with the arrow in a drop-down
 icon-gap = 3
-row-min = 3               # the least number of lines in a drop-down's list
+row = 16                  # one line of the list below a drop-down
+row-padding = 3           # beside its words
+rows = 20                 # a longer list scrolls
 [size.check]
 size = 13
 round = 12

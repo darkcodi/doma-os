@@ -673,6 +673,14 @@ impl<A: App> Harness<A> {
         }
     }
 
+    /// Alt alone, which goes to the menu bar, or closes a menu.
+    pub fn tap_alt(&mut self) {
+        if let Some(id) = self.active {
+            self.host.alt_tapped(id);
+            self.settle();
+        }
+    }
+
     /// Types text, one key after the other.
     pub fn type_text(&mut self, text: &str) {
         for letter in text.chars() {

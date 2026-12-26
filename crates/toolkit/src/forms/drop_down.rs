@@ -1,4 +1,4 @@
-//! A button that shows what is chosen, and opens a menu to choose something else.
+//! A field that shows what is chosen, and opens a list to choose something else.
 
 use accesskit::Role as Kit;
 
@@ -62,7 +62,7 @@ impl From<String> for Choice {
     }
 }
 
-/// Shows the chosen one of several, and the others in a menu. Tells the app [`What::Change`] with [`Value::Choice`].
+/// Shows the chosen one of several, and the others in a list. Tells the app [`What::Change`] with [`Value::Choice`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct DropDown {
     pub choices: Vec<Choice>,
@@ -72,7 +72,7 @@ pub struct DropDown {
     menu: Menu,
 }
 
-/// A button with the chosen one of these. A click opens a menu with all of them.
+/// A field with the chosen one of these. A click opens a list with all of them.
 ///
 /// ```
 /// use doma_toolkit::{Choice, drop_down};
@@ -91,13 +91,11 @@ pub fn drop_down<C: Into<Choice>>(
     let id = id.into();
     let choices: Vec<Choice> = choices.into_iter().map(Into::into).collect();
     let chosen = chosen.filter(|at| *at < choices.len());
-    let pictures = choices.iter().any(|choice| choice.icon.is_some());
     let items = choices.iter().enumerate().map(|(at, choice)| {
         let own = choice.id.clone().unwrap_or_else(|| format!("{id}.{at}"));
         let mut item = MenuItem::new(own, choice.text.as_str()).disabled(choice.disabled);
         item.icon = choice.icon.clone();
-        // Where every line has a picture, there is no room for check marks.
-        item.checked = (!pictures).then_some(chosen == Some(at));
+        item.checked = Some(chosen == Some(at));
         item
     });
     let menu = Menu::new(id.as_str(), "", items);
@@ -168,17 +166,19 @@ impl DropDown {
 
 impl Control for DropDown {
     fn lay(&self, _: &View, look: &Look) -> Lay {
-        let sizes = &look.size.drop_down;
+        let sizes = &look.size.field;
+        // The arrow, and the lines beside it.
+        let right = sizes.drop[0] + 2.0;
         Lay {
             height: Some(Len::Px(look.size.field.height)),
             padding: [
                 None,
-                Some(Len::Px(sizes.right)),
+                Some(Len::Px(right)),
                 None,
-                Some(Len::Px(sizes.left)),
+                Some(Len::Px(sizes.padding)),
             ],
             shrink: Some(1.0),
-            min_width: Some(Len::Px(sizes.left + sizes.right)),
+            min_width: Some(Len::Px(sizes.padding + right)),
             ..Lay::default()
         }
     }
@@ -191,7 +191,7 @@ impl Control for DropDown {
         let (words, icon) = self.shown();
         let words = cx.text(&TextSpec::new(words, cx.text_style())).size();
         let icon = icon.map_or(0, |_| {
-            cx.px(cx.look.size.icon_small) + cx.px(cx.look.size.drop_down.gap)
+            cx.px(cx.look.size.icon_small) + cx.px(cx.look.size.field.icon_gap)
         });
         Size::new(words.width + icon, words.height)
     }
@@ -213,7 +213,7 @@ impl Control for DropDown {
             let size = cx.px(look.size.icon_small);
             let at = Rect::new(place.x, rect.y, size, rect.height);
             cx.icon(name, look.size.icon_small, IconState::default(), at);
-            let used = size + cx.px(look.size.drop_down.gap);
+            let used = size + cx.px(sizes.icon_gap);
             place = Rect::new(place.x + used, place.y, place.width - used, place.height);
         }
         if cx.mood().shows_focus {

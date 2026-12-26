@@ -173,14 +173,14 @@ impl Control for MenuTitle {
     }
 }
 
-/// An open menu as a view.
-pub(crate) fn menu_view(items: &[MenuItem], hot: Option<usize>, look: &Look) -> View {
+/// An open menu as a view. `list` is the one below a drop-down.
+pub(crate) fn menu_view(items: &[MenuItem], hot: Option<usize>, list: bool, look: &Look) -> View {
     let sizes = &look.size.menu;
     // In a menu where everything has an icon, such as the apps, the lines are a little higher.
     let icons = items.iter().any(MenuItem::has_icon)
-        && items
-            .iter()
-            .all(|item| item.checked.is_none() && (item.kind != MenuKind::Item || item.has_icon()));
+        && items.iter().all(|item| {
+            (list || item.checked.is_none()) && (item.kind != MenuKind::Item || item.has_icon())
+        });
     let lines = items.iter().enumerate().map(|(at, item)| {
         let role = match (item.kind, item.checked) {
             (MenuKind::Item, None) => Kit::MenuItem.into(),
@@ -205,6 +205,7 @@ pub(crate) fn menu_view(items: &[MenuItem], hot: Option<usize>, look: &Look) -> 
                 },
                 opens,
                 icons,
+                list,
             },
         )
         .name(item.text.clone())
@@ -221,11 +222,15 @@ pub(crate) fn menu_view(items: &[MenuItem], hot: Option<usize>, look: &Look) -> 
     } else {
         padding
     };
-    let mut menu = crate::column(lines)
-        .role(Kit::Menu)
-        .surface(Part::Menu)
-        .paddings(padding, padding, padding, left)
-        .min_width(sizes.min_width);
+    let mut menu = crate::column(lines).role(Kit::Menu);
+    menu = if list {
+        let most = look.size.field.rows * look.size.field.row + 2.0;
+        menu.surface(Part::DropList).padding(1.0).max_height(most)
+    } else {
+        menu.surface(Part::Menu)
+            .paddings(padding, padding, padding, left)
+            .min_width(sizes.min_width)
+    };
     // Only while it is longer than the display.
     menu.scroll = Some(Scroll {
         down: true,
@@ -243,13 +248,19 @@ pub(crate) struct MenuLine {
     /// It opens another menu.
     pub opens: bool,
     pub icons: bool,
+    /// One of the choices of a drop-down.
+    pub list: bool,
 }
 
 impl MenuLine {
     /// The room for a tick or an icon, and where in it the icon begins.
     fn mark(&self, look: &Look) -> (f32, f32) {
         let sizes = &look.size.menu;
-        if self.item.big {
+        if self.list {
+            let side = look.size.field.row_padding;
+            let icon = look.size.icon_small + look.size.field.icon_gap;
+            (side + if self.icons { icon } else { 0.0 }, side)
+        } else if self.item.big {
             (sizes.big_mark, sizes.big_icon_left)
         } else if self.icons {
             (sizes.app_mark, sizes.app_icon_left)
@@ -295,6 +306,8 @@ impl Control for MenuLine {
                 lay.height = px(sizes.big_item);
                 lay.min_width = px(sizes.big_width);
             }
+            MenuKind::Item if self.list && self.icons => lay.height = px(look.size.row),
+            MenuKind::Item if self.list => lay.height = px(look.size.field.row),
             MenuKind::Item if self.icons => lay.height = px(sizes.app_item),
             MenuKind::Item => lay.height = px(sizes.item),
         }
@@ -322,6 +335,10 @@ impl Control for MenuLine {
         };
         let words = cx.text(&TextSpec::new(view.name.as_str(), style)).size();
         let mut width = cx.px(self.mark(cx.look).0) + words.width;
+        if self.list {
+            // A line of text is higher than the row, but nothing of it is there to scroll to.
+            return Size::new(width + cx.px(cx.look.size.field.row_padding), 0);
+        }
         if let Some(keys) = &self.item.keys {
             let keys = keys_text(&keys.names());
             let keys = cx.text(&TextSpec::new(keys.as_str(), cx.text_style()));
@@ -374,7 +391,7 @@ impl Control for MenuLine {
             } else if let Some(name) = &self.item.icon {
                 cx.icon(name, size, IconState::default(), place);
             }
-        } else if self.item.checked == Some(true) {
+        } else if self.item.checked == Some(true) && !self.list {
             let sign = if self.item.dot {
                 signs::DOT
             } else {

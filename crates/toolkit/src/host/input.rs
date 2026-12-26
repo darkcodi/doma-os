@@ -921,6 +921,30 @@ impl Host {
         self.window_key(win, &chain, press);
     }
 
+    /// Alt went down and came up again, and nothing else happened in between: the way into the menus, and out of them.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn alt_tapped(&mut self, id: WinId) {
+        if self.menus_open() {
+            self.close_menus();
+        } else if let Some(win) = self.at(id) {
+            self.open_menu_bar(win);
+        }
+    }
+
+    /// Opens the first menu of the menu bar, with its first item marked.
+    fn open_menu_bar(&mut self, win: usize) {
+        let is_title = |element: &crate::layout::Element| {
+            let control = element.view.control.as_ref();
+            control.is_some_and(|control| control.as_any().is::<crate::controls::MenuTitle>())
+        };
+        let title = self.wins[win].elements.iter().position(is_title);
+        if let Some(title) = title
+            && self.open_menu_at(win, title)
+        {
+            self.mark_first();
+        }
+    }
+
     /// Keys that mean the same in every window.
     fn window_key(&mut self, win: usize, chain: &[usize], press: &KeyPress) {
         let id = self.wins[win].id;
@@ -957,17 +981,7 @@ impl Host {
                 return;
             }
             Key::F(10) if press.mods.is_none() => {
-                let title = self.wins[win].elements.iter().position(|element| {
-                    let control = &element.view.control;
-                    control
-                        .as_ref()
-                        .is_some_and(|control| control.menu().is_some())
-                });
-                if let Some(title) = title
-                    && self.open_menu_at(win, title)
-                {
-                    self.mark_first();
-                }
+                self.open_menu_bar(win);
                 return;
             }
             _ => {}

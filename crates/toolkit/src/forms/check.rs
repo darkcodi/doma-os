@@ -12,6 +12,7 @@ use crate::{
     geometry::{Point, Rect},
     look::{Color, Look, Part, State},
     style::{Align, Flow, Lay, Len},
+    text::{Overflow, Span, TextSpec},
     view::{Role, View},
 };
 
@@ -24,6 +25,8 @@ pub struct CheckBox {
     pub partly: bool,
     /// The radio buttons before and after this one, which the arrow keys go to. Set by [`radios`].
     pub neighbors: Option<(String, String)>,
+    /// How the words look, if there is nothing else beside the mark.
+    words: Option<Vec<Span>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +67,7 @@ pub fn tick(id: impl Into<String>, name: impl Into<String>, on: bool) -> View {
         on,
         partly: false,
         neighbors: None,
+        words: None,
     };
     View::of(id, Kit::CheckBox, control).name(name).checked(on)
 }
@@ -102,8 +106,21 @@ pub fn radio_with(id: impl Into<String>, name: impl Into<String>, beside: View, 
 #[track_caller]
 fn worded(kind: CheckKind, id: impl Into<String>, words: RichText, on: bool) -> View {
     // The name is that of the check box. The words beside it aren't a control of their own.
+    let spans = words.spans().to_vec();
     let words = rich("", words).wrapped().role(Role::None);
-    boxed(kind, id, words.name.clone(), words, on)
+    let mut view = boxed(kind, id, words.name.clone(), words, on);
+    if let Some(own) = view
+        .control
+        .as_ref()
+        .and_then(|it| it.as_any().downcast_ref::<CheckBox>())
+    {
+        let words = Some(spans);
+        view.control = Some(Rc::new(CheckBox {
+            words,
+            ..own.clone()
+        }));
+    }
+    view
 }
 
 #[track_caller]
@@ -124,6 +141,7 @@ fn boxed(
         on,
         partly: false,
         neighbors: None,
+        words: None,
     };
     View::of(id, role, control)
         .name(name)
@@ -307,8 +325,16 @@ impl Control for CheckBox {
             }
         }
         if mood.shows_focus {
-            let words = cx.inner().inset_by(-cx.px(2.0), 0, -cx.px(1.0), 0);
-            cx.focus_ring(Part::Focus, words);
+            let mut around = cx.inner();
+            if let Some(spans) = self.words.clone() {
+                // Only around the words, however wide the whole is.
+                let mut spec = TextSpec::new(cx.view().name.as_str(), cx.text_style());
+                spec.spans = spans;
+                spec.overflow = Overflow::Wrap;
+                spec.width = Some(around.width);
+                around.width = cx.lay_out_as(&spec).size().width.min(around.width);
+            }
+            cx.focus_ring(Part::Focus, around.inset_by(-cx.px(2.0), 0, -cx.px(1.0), 0));
         }
     }
 

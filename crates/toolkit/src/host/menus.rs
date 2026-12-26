@@ -34,8 +34,17 @@ impl Host {
         };
         // The menu of a drop-down opens where its choice is, however long it is.
         let reveal = items.iter().position(|item| item.checked == Some(true));
-        let corner = self.wins[win].elements[element].rect.origin();
+        let own = &self.wins[win].elements[element];
+        let corner = own.rect.origin();
+        let is_arrow = |control: &std::rc::Rc<dyn crate::control::Control>| {
+            control.as_any().is::<crate::controls::DropButton>()
+        };
+        let below_field = own.view.control.as_ref().is_some_and(is_arrow);
+        let list = below_field || own.view.role == Kit::ComboBox.into();
+        let field = own.parent.filter(|_| below_field);
         let anchor = match place {
+            // The arrow at the end of a field opens a list below all of it.
+            _ if let Some(field) = field => self.wins[win].elements[field].rect,
             MenuPlace::At(at) => Rect::new(corner.x + at.x, corner.y + at.y, 1, 1),
             MenuPlace::Below(part) | MenuPlace::Beside(part) => part.translate(corner.x, corner.y),
         };
@@ -45,12 +54,14 @@ impl Host {
             OpenMenu {
                 win: 0,
                 items,
-                hot: None,
+                // What is chosen is marked from the start.
+                hot: reveal.filter(|_| list),
                 reveal,
                 owner: owner_win,
                 owner_key,
                 owner_id,
                 from_app,
+                list,
             },
         );
         self.wins[win].needs(Mark::Paint);
@@ -62,11 +73,11 @@ impl Host {
         let above = &self.wins[parent];
         let (parent_id, scale, key) = (above.id, above.scale, above.spec.key.clone());
         let content = above.content_rect().origin();
-        // The menu of a drop-down is at least as wide as the drop-down.
-        let least = if menu.from_app || !self.menus.is_empty() {
-            0.0
-        } else {
+        // The list of a drop-down is at least as wide as the drop-down.
+        let least = if menu.list {
             anchor.width as f32 / scale
+        } else {
+            0.0
         };
         let spec = WindowSpec {
             title: String::new(),
@@ -220,7 +231,8 @@ impl Host {
         let item = self
             .item_at(depth, at)
             .filter(|item| self.menus[depth].items[*item].can_be_chosen());
-        if item == self.menus[depth].hot && self.menus.len() > depth + 1 {
+        let stays = item.is_none() && self.menus[depth].list;
+        if stays || item == self.menus[depth].hot && self.menus.len() > depth + 1 {
             return;
         }
         self.set_hot(depth, item);
@@ -232,7 +244,7 @@ impl Host {
 
     pub(super) fn menu_left(&mut self, depth: usize) {
         // On the way to a submenu, the line it belongs to stays marked.
-        if self.menus.len() == depth + 1 {
+        if self.menus.len() == depth + 1 && !self.menus[depth].list {
             self.set_hot(depth, None);
         }
     }
@@ -272,6 +284,7 @@ impl Host {
                 owner_key,
                 owner_id,
                 from_app: false,
+                list: false,
             },
         );
         true
@@ -402,21 +415,13 @@ impl Host {
         }
     }
 
-    /// The first item of the innermost menu, after it was opened by a key. In a drop-down, the one that is chosen.
+    /// The first item of the innermost menu, after it was opened by a key.
     pub(super) fn mark_first(&mut self) {
         if let Some(depth) = self.menus.len().checked_sub(1)
             && self.menus[depth].hot.is_none()
         {
-            let menu = &self.menus[depth];
-            let items = &menu.items;
-            let is_choice = self.win(menu.owner).is_some_and(|win| {
-                win.element(menu.owner_key)
-                    .is_some_and(|at| win.elements[at].view.role == Kit::ComboBox.into())
-            });
-            let first = items
-                .iter()
-                .position(|item| is_choice && item.checked == Some(true) && item.can_be_chosen())
-                .or_else(|| items.iter().position(MenuItem::can_be_chosen));
+            let items = &self.menus[depth].items;
+            let first = items.iter().position(MenuItem::can_be_chosen);
             self.mark_by_key(depth, first);
         }
     }

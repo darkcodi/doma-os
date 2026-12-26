@@ -76,6 +76,11 @@ impl State {
         let found = keyboard.input(self, code, state, serial, time, |state, modifiers, key| {
             state.understand(code, pressed, alone, ours, modifiers, key)
         });
+        if pressed && found.is_some() && keyboard.modifier_state().alt {
+            // The app saw Alt go down, but not this key. Told again that Alt is held, it doesn't take it for a tap on Alt
+            // alone, which opens its menus.
+            keyboard.advertise_modifier_state(self);
+        }
         if let Some(Some((found, goes_on))) = found {
             if let (Match::Set(id), true) = (&found, goes_on) {
                 self.go_on(code, id.clone());

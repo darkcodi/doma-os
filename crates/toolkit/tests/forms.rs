@@ -145,8 +145,8 @@ fn a_drop_down_opens_its_menu_and_chooses() {
 fn a_drop_down_works_by_keyboard() {
     let (mut app, heard) = page();
     app.invoke("forms", "forms.rate", "focus", None).unwrap();
-    app.press("Down");
-    // The menu begins at what is chosen.
+    app.press("Alt+Down");
+    // The list begins at what is chosen.
     app.press("Up");
     app.press("Return");
     assert_eq!(heard(), ["forms.rate Change(Choice(1))"]);
@@ -204,7 +204,7 @@ impl App for Many {
 #[test]
 fn a_menu_longer_than_the_display_scrolls() {
     let mut app = Harness::new(APP, |_, _| Many(50));
-    let shows = |app: &Harness<Many>, id: &str| app.node(id).bounds.height > 18.0;
+    let shows = |app: &Harness<Many>, id: &str| app.node(id).bounds.height > 15.0;
     app.click("many");
     assert!(shows(&app, "many.50"), "it opens where the choice is");
     assert!(!shows(&app, "many.0"));

@@ -79,7 +79,7 @@ sizes! {
     }
     /// Text fields and drop-downs.
     FieldSize {
-        height: f32, padding: f32, drop: [f32; 2], icon_gap: f32, row_min: f32,
+        height: f32, padding: f32, drop: [f32; 2], icon_gap: f32, row: f32, row_padding: f32, rows: f32,
     }
     /// Check boxes and round choices.
     CheckSize {

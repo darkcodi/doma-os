@@ -237,6 +237,10 @@ fn a_menu_bar_works_with_the_pointer() {
 #[test]
 fn a_menu_bar_works_with_keys() {
     let mut app = gallery();
+    app.tap_alt();
+    assert!(app.has("gallery.new"));
+    app.tap_alt();
+    assert!(app.open_menu().is_empty(), "the way in is also the way out");
     app.press("F10");
     assert!(app.has("gallery.new"));
     app.press("Right");

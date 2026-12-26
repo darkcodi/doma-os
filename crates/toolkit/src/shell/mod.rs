@@ -175,6 +175,8 @@ pub(crate) struct Shell {
     repeated: Vec<KeyPress>,
     /// The window that the keyboard is on, or whose menu it is on.
     keyboard_on: Option<WinId>,
+    /// Alt went down, and nothing else has happened since.
+    alt_alone: bool,
     /// The number of the last click or key, needed to open menus and to copy.
     serial: Option<u32>,
     /// Whether a person caused what is being handled right now.
@@ -251,6 +253,7 @@ fn start<A: App>(
         seat: None,
         repeated: Vec::new(),
         keyboard_on: None,
+        alt_alone: false,
         serial: None,
         by_person: false,
         clipboard: clipboard::Clipboard::default(),
