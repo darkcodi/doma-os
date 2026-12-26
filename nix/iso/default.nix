@@ -130,8 +130,8 @@ in
       storeContents = disko ++ lib.optionals (!cfg.lightweight) needed;
       # Highest compression that still reads as fast as any other.
       squashfsCompression = lib.mkDefault "zstd -Xcompression-level 19";
-      grubTheme = null;
-      efiSplashImage = import ./splash.nix { inherit pkgs; };
+      grubTheme = config.doma.build.splash.menu;
+      efiSplashImage = "${config.doma.build.splash.menu}/ground.png";
     };
     image.baseName = lib.mkForce "doma";
 

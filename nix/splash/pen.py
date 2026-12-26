@@ -49,6 +49,44 @@ class Letters:
                 found[character] = (number + delta) & 0xFFFF
         return found
 
+    def as_bdf(self, name: str, size: int, zoom: int) -> str:
+        """The letters of Europe as a font of pixels only, `zoom` times as large."""
+        texts = []
+        for character in sorted(number for number in self.numbers if 32 <= number < 0x180 or 0x2010 <= number < 0x2030):
+            advance, runs = self.picture(chr(character), size)
+            left, right = min((x for x, _, _ in runs), default=0), max((x + run for x, _, run in runs), default=1)
+            top, bottom = min((y for _, y, _ in runs), default=0), max((y + 1 for _, y, _ in runs), default=1)
+            wide, rows = (right - left) * zoom, [0] * (bottom - top)
+            for x, y, run in runs:
+                rows[y - top] |= (1 << run * zoom) - 1 << wide - (x - left + run) * zoom
+            digits = (wide + 7) // 8 * 2
+            texts += [
+                f"STARTCHAR U{character:04X}",
+                f"ENCODING {character}",
+                f"SWIDTH {advance * 1000 // size} 0",
+                f"DWIDTH {advance * zoom} 0",
+                f"BBX {wide} {len(rows) * zoom} {left * zoom} {-bottom * zoom}",
+                "BITMAP",
+                *(f"{row << digits * 4 - wide:0{digits}X}" for row in rows for _ in range(zoom)),
+                "ENDCHAR",
+            ]
+        large, up, down = size * zoom, 10 * zoom, 3 * zoom
+        head = [
+            "STARTFONT 2.1",
+            f"FONT -doma-{name}-medium-r-normal--{large}-{large * 10}-72-72-p-0-iso10646-1",
+            f"SIZE {large} 72 72",
+            f"FONTBOUNDINGBOX {large * 2} {up + down} 0 {-down}",
+            "STARTPROPERTIES 5",
+            f"PIXEL_SIZE {large}",
+            f"FONT_ASCENT {up}",
+            f"FONT_DESCENT {down}",
+            'CHARSET_REGISTRY "ISO10646"',
+            'CHARSET_ENCODING "1"',
+            "ENDPROPERTIES",
+            f"CHARS {texts.count('ENDCHAR')}",
+        ]
+        return "\n".join([*head, *texts, "ENDFONT", ""])
+
     def _advance(self, number: int, size: int) -> int:
         """What the outline says about the room of a letter."""
         data = self.data
@@ -127,6 +165,14 @@ class Pen:
         way = 'x1="0" y1="0" x2="0" y2="1"' if down else ""
         self.parts.append(f'<linearGradient id="{name}" {way}>{stops}</linearGradient>')
         self.box(x, y, width, height, f"url(#{name})")
+
+    def dialog(self, color: dict[str, str]) -> None:
+        """The whole picture as a window with a banner. The line below that is there, but no title and no banner."""
+        width, height = self.width / self.scale, self.height / self.scale
+        self.box(0, 0, width, height, color["face"])
+        self.edge(0, 0, width, height, (color["face"], color["dark"]), (color["light"], color["shadow"]))
+        self.fade(4, 4, width - 8, 18, color["title-from"], color["title-to"])
+        self.box(4, 118, width - 8, 1, color["shadow"])
 
     def put(self, x: float, y: float, width: float, drawing: str, view: str) -> None:
         """A drawing with a grid of its own, such as an icon."""

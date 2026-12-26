@@ -52,7 +52,7 @@ in
           size, found = pixels()
           width = int(size.split()[0])
           middle = [found[at : at + 3] for at in range(width // 2 * 3, len(found), width * 3)]
-          blue = [row for row, (r, g, b) in enumerate(middle) if r < 20 and g < 20 and b > 140]
+          blue = [row for row, pixel in enumerate(middle) if pixel == bytes((0x0A, 0x24, 0x6A))]
           return blue[0] if blue else None
 
 

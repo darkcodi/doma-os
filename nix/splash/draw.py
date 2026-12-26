@@ -149,12 +149,9 @@ everywhere("line", 2 * BANNER[0], 4, lambda pen: pen.fade(0, 0, 2 * BANNER[0], 4
 WIDTH = 404
 
 
-def dialog(height: int, more):
+def dialog(more):
     def draw(pen: Pen) -> None:
-        pen.box(0, 0, WIDTH, height, FACE)
-        pen.edge(0, 0, WIDTH, height, (FACE, DARK), (LIGHT, SHADOW))
-        pen.fade(4, 4, WIDTH - 8, 18, color["title-from"], color["title-to"])
-        pen.box(4, 118, WIDTH - 8, 1, SHADOW)
+        pen.dialog(color)
         more(pen)
 
     return draw
@@ -195,9 +192,9 @@ def farewell(title: str, said: str):
     return draw
 
 
-everywhere("dialog", WIDTH, 279, dialog(279, rows))
-everywhere("shutting-down", WIDTH, 175, dialog(175, farewell("Shut down", "Shutting down")))
-everywhere("restarting", WIDTH, 175, dialog(175, farewell("Restart", "Restarting")))
+everywhere("dialog", WIDTH, 279, dialog(rows))
+everywhere("shutting-down", WIDTH, 175, dialog(farewell("Shut down", "Shutting down")))
+everywhere("restarting", WIDTH, 175, dialog(farewell("Restart", "Restarting")))
 words("title-doma", "Doma", LIGHT, bold=True)
 words("title-unlock", "Unlock the disk", LIGHT, bold=True)
 everywhere("field", 364, 21, field)

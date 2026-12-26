@@ -1,6 +1,7 @@
 # The theme for Plymouth, the program that shows a picture while the computer starts and asks for the passphrase of the disk.
 {
   lib,
+  grub2_efi,
   python3Minimal,
   resvg,
   runCommand,
@@ -21,6 +22,7 @@ let
   scripts = only ./. [
     ./doma.script
     ./draw.py
+    ./menu.py
     ./pen.py
   ];
   draw = "python3 -B ${scripts}/draw.py";
@@ -76,5 +78,18 @@ in
       }
       ''
         ${draw} words ${only assets letters} $out "$computer" "$layout" "$variant" ${rules}/share/X11/xkb/rules
+      '';
+
+  # The boot menu of an image (nix/iso): a theme for GRUB.
+  menu =
+    runCommand "doma-boot-menu"
+      {
+        nativeBuildInputs = nativeBuildInputs ++ [ grub2_efi ];
+      }
+      ''
+        mkdir $out
+        python3 -B ${scripts}/menu.py ${only assets (letters ++ [ (assets + "/icons/64/doma.svg") ])} $out
+        grub-mkfont --name=Doma --size=24 --output=$out/doma.pf2 $out/doma.bdf
+        rm $out/doma.bdf
       '';
 }
