@@ -811,6 +811,8 @@ fn a_covered_window_comes_to_the_front_unless_something_is_dragged_out_of_it() {
     to.until("it hovers over the window in front", |app| {
         app.saw(&Seen::DragEnter("To".into()))
     });
+    // The compositor has to know that the app takes it.
+    to.roundtrip();
     session.input(release(LEFT));
     to.until("it is dropped", |app| app.saw(&Seen::Dropped));
     assert_eq!(shared(&session), Some(GREEN));

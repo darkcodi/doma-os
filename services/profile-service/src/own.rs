@@ -187,7 +187,15 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     for change in changes {
         let mut change = for_this_computer(&before, &mut own, change);
         copies.bring_in(places, &mut change)?;
-        let edited = profile.apply(&change)?;
+        let edited = match profile.apply(&change) {
+            Ok(edited) => edited,
+            Err(problems) => {
+                // Somebody may have broken a file a moment ago, and it isn't the wish that is wrong.
+                writer.reload();
+                writer.loaded()?;
+                return Err(problems.into());
+            }
+        };
         if edited.changed {
             applied.changed = true;
             applied.activation = applied.activation.max(edited.activation);
