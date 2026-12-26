@@ -55,12 +55,22 @@ impl Control for Progress {
     fn draw(&self, cx: &mut DrawCx) {
         let rect = cx.rect();
         cx.surface_as(Part::Progress, State::Rest, rect);
-        let inside = rect.inset(cx.px(1.0));
+        let inside = rect.inset(cx.px(2.0));
         let done = self.done.unwrap_or(0.0);
-        let wide = (f64::from(inside.width) * done).round() as i32;
-        if wide > 0 {
-            let filled = Rect::new(inside.x, inside.y, wide, inside.height);
+        // In whole blocks, but always up to where it is.
+        let sizes = &cx.look.size.progress;
+        let (block, gap) = (cx.px(sizes.block), cx.px(sizes.block_gap));
+        let end = inside.x + (f64::from(inside.width) * done).round() as i32;
+        let mut x = inside.x;
+        while x < end {
+            let filled = Rect::from_edges(
+                x,
+                inside.y,
+                (x + block).min(inside.right()),
+                inside.bottom(),
+            );
             cx.surface_as(Part::ProgressBar, State::Rest, filled);
+            x += block + gap;
         }
     }
 

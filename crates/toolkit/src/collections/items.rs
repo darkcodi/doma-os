@@ -694,11 +694,10 @@ impl Control for Items {
 }
 
 /// How many cells of this width fit beside each other. For [`Icons`](crate::Icons).
-pub(super) fn cells(look: &Look, width: i32, px: impl Fn(f32) -> i32) -> Shape {
-    let sizes = &look.size.files;
-    let cell = Size::new(px(sizes.cell[0]), px(sizes.cell[1]));
-    let gap = Size::new(px(sizes.cells_gap[0]), px(sizes.cells_gap[1]));
-    let left = px(sizes.cells_padding[0]);
+pub(super) fn cells(size: [f32; 2], look: &Look, width: i32, px: impl Fn(f32) -> i32) -> Shape {
+    let cell = Size::new(px(size[0]), px(size[1]));
+    let gap = Size::ZERO;
+    let left = px(look.size.cells.padding[1]);
     Shape::Cells {
         cell,
         gap,

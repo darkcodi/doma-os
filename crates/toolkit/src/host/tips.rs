@@ -152,8 +152,8 @@ pub(super) fn tip_view(words: &str, look: &Look) -> View {
     let mut view = crate::row([text])
         .role(Kit::Tooltip)
         .name(words)
-        .surface(Part::Menu)
-        .paddings(unit, unit * 2.0, unit, unit * 2.0);
+        .surface(Part::Tip)
+        .paddings(1.0, unit, 1.0, unit);
     view.source = None;
     view
 }

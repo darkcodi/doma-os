@@ -63,25 +63,14 @@ impl View {
 }
 
 impl Control for Button {
-    fn lay(&self, view: &View, look: &Look) -> Lay {
+    fn lay(&self, _: &View, look: &Look) -> Lay {
         let sizes = &look.size.button;
-        let padding = if self.small {
-            sizes.padding_small
-        } else {
-            sizes.padding
-        };
+        let padding = sizes.padding;
         let side = |px: f32| Some(Len::Px(px));
-        // The ring around the default button needs room beside it.
-        let margin = if view.is_default {
-            sizes.default_side
-        } else {
-            0.0
-        };
         Lay {
             height: side(look.size.control),
             min_width: side(if self.small { 0.0 } else { sizes.min_width }),
             padding: [side(0.0), side(padding), side(0.0), side(padding)],
-            margin: [side(0.0), side(margin), side(0.0), side(margin)],
             shrink: Some(0.0),
             ..Lay::default()
         }
@@ -109,7 +98,11 @@ impl Control for Button {
     }
 
     fn draw(&self, cx: &mut DrawCx) {
-        let place = cx.inner();
+        let mut place = cx.inner();
+        if cx.mood().pressed {
+            let down = cx.px(1.0);
+            place = place.translate(down, down);
+        }
         let spec = TextSpec::new(cx.view().name.as_str(), cx.text_style()).within(place.width);
         let words = cx.lay_out_as(&spec);
         let icon = cx.px(cx.look.size.icon_small);

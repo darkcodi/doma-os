@@ -5,21 +5,36 @@ use std::rc::Rc;
 use super::items::Lead;
 use crate::{
     control::{Control, Input, InputCx, Refusal, click},
+    controls::signs,
     draw::DrawCx,
     event::What,
+    geometry::{Point, Rect},
     look::{Look, Paint},
     style::{Align, Lay, Len},
     view::{View, row},
 };
-
-/// How far a row is to the right of the one it is in.
-const INDENT: f32 = 16.0;
 
 /// Which rows of a list are inside which others. For [`List::tree`](crate::List::tree). Cheap to clone.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Branches {
     /// How deep each row is, and whether it is open, if it can be opened.
     rows: Rc<[(u16, Option<bool>)]>,
+    /// For each row a bit for each depth: another row of that depth follows below, in the same row above.
+    more: Rc<[u64]>,
+}
+
+/// Which bits of `more` each row has.
+fn followed(rows: &[(u16, Option<bool>)]) -> Rc<[u64]> {
+    let mut more = vec![0; rows.len()];
+    let mut below = 0_u64;
+    for (at, (depth, _)) in rows.iter().enumerate().rev() {
+        let own = 1_u64.checked_shl(u32::from(*depth)).unwrap_or(0);
+        // What is deeper belongs to another row.
+        below &= (own << 1).wrapping_sub(1);
+        more[at] = below;
+        below |= own;
+    }
+    more.into()
 }
 
 impl Branches {
@@ -52,30 +67,45 @@ impl Branches {
         }
     }
 
-    /// The row with room at its left, and the triangle.
+    /// Whether the rows that are in no other have lines too. A single root needs none, because all others hang on it.
+    fn has_roots(&self) -> bool {
+        let roots = self.rows.iter().filter(|(depth, _)| *depth == 0);
+        roots.take(2).count() > 1
+            || self
+                .rows
+                .first()
+                .is_some_and(|(_, open)| *open != Some(true))
+    }
+
+    /// The row with its dotted lines at the left, and the box with a plus or minus.
     pub(super) fn indent(&self, view: View, at: usize, list: &str, look: &Look) -> View {
         let open = self.is_open(at);
-        let deep = self.depth(at) as f32 * INDENT + look.size.list.item_padding / 2.0;
+        let first = usize::from(!self.has_roots());
+        let own = self.depth(at);
+        let more = self.more.get(at).copied().unwrap_or(0);
+        let follows = |depth: usize| more.checked_shr(depth as u32).unwrap_or(0) & 1 == 1;
+        let trunk: Vec<bool> = (first..own).map(follows).collect();
         let mut whole = row([]).gap(0.0);
-        whole.children.push(View::new().width(deep).rigid());
-        whole.children.push(match open {
-            Some(open) => {
-                let triangle = Triangle {
-                    list: list.to_string(),
-                    row: at,
-                    open,
-                };
-                View::of(
-                    format!("{}.open", view.id),
-                    accesskit::Role::DisclosureTriangle,
-                    triangle,
-                )
-                .name(if open { "Close" } else { "Open" })
-                .expanded(open)
-                .align_self(Align::Stretch)
+        if own >= first {
+            let twig = Twig {
+                list: list.to_string(),
+                row: at,
+                open,
+                trunk,
+                follows: follows(own),
+                // Nothing is above the first of all.
+                begins: at == 0,
+            };
+            let mut twig = View::of("", crate::Role::None, twig).align_self(Align::Stretch);
+            if let Some(open) = open {
+                twig.id = format!("{}.open", view.id);
+                twig.role = accesskit::Role::DisclosureTriangle.into();
+                twig.name = if open { "Close" } else { "Open" }.into();
+                twig.expanded = Some(open);
             }
-            None => View::new().width(INDENT).rigid(),
-        });
+            twig.lay.width = Some(Len::Px((own + 1 - first) as f32 * look.size.list.twig));
+            whole.children.push(twig);
+        }
         let mut inner = view;
         // The row is what is found and selected. What the app made is only its content.
         for field in [&mut whole.id, &mut whole.name] {
@@ -107,10 +137,10 @@ impl Branches {
 /// # use doma_toolkit::*;
 /// let (rows, branches) = tree_rows(
 ///     ["apps", "README"],
-///     |node| match *node { "apps" => Some(vec!["files", "settings"]), _ => None },
+///     |node| match *node { "apps" => Some(vec!["explorer", "settings"]), _ => None },
 ///     |node| *node == "apps",
 /// );
-/// assert_eq!(rows, ["apps", "files", "settings", "README"]);
+/// assert_eq!(rows, ["apps", "explorer", "settings", "README"]);
 /// assert_eq!(branches.parent(2), Some(0));
 /// ```
 pub fn tree_rows<K>(
@@ -134,69 +164,114 @@ pub fn tree_rows<K>(
         branches.push((depth, open));
         rows.push(node);
     }
+    let more = followed(&branches);
+    let rows_of = branches.into();
     (
         rows,
         Branches {
-            rows: branches.into(),
+            rows: rows_of,
+            more,
         },
     )
 }
 
-/// Opens and closes a row.
+/// The lines that lead to a row, and the box that opens and closes it.
 #[derive(Debug, Clone, PartialEq)]
-struct Triangle {
+struct Twig {
     list: String,
     row: usize,
-    open: bool,
+    /// `None` if there is nothing to open.
+    open: Option<bool>,
+    /// For each step above the row: whether its line goes on.
+    trunk: Vec<bool>,
+    /// The line of the row itself goes on below it.
+    follows: bool,
+    begins: bool,
 }
 
-impl Triangle {
+impl Twig {
     fn turn(&self, open: bool, cx: &mut InputCx) {
         let row = self.row;
         cx.tell_for(self.list.as_str(), What::Expand { row, open });
     }
+
+    /// The last step, where the box is.
+    fn last(&self, look: &Look) -> f32 {
+        self.trunk.len() as f32 * look.size.list.twig
+    }
 }
 
-impl Control for Triangle {
+impl Control for Twig {
     fn lay(&self, _: &View, _: &Look) -> Lay {
         Lay {
-            width: Some(Len::Px(INDENT)),
             shrink: Some(0.0),
             ..Lay::default()
         }
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
-        // The keyboard is with the list: left and right.
-        !matches!(input, Input::Key(_)) && click(input, cx, |cx| self.turn(!self.open, cx))
+        let Some(open) = self.open else { return false };
+        // Only the box opens the row. The keyboard is with the list: left and right.
+        let from = cx.px(self.last(cx.look()));
+        match input {
+            Input::Key(_) => false,
+            Input::Press { at, .. } if at.x < from => false,
+            _ => click(input, cx, |cx| self.turn(!open, cx)),
+        }
     }
 
     fn interactive(&self) -> bool {
-        true
+        self.open.is_some()
     }
 
     fn actions(&self) -> &'static [&'static str] {
-        &["expand", "collapse"]
+        if self.open.is_some() {
+            &["expand", "collapse"]
+        } else {
+            &[]
+        }
     }
 
     fn act(&self, action: &str, _: Option<&str>, cx: &mut InputCx) -> Result<(), Refusal> {
         match action {
-            "expand" => self.turn(true, cx),
-            "collapse" => self.turn(false, cx),
+            "expand" if self.open.is_some() => self.turn(true, cx),
+            "collapse" if self.open.is_some() => self.turn(false, cx),
             _ => return Err(Refusal::unsupported(action)),
         }
         Ok(())
     }
 
     fn draw(&self, cx: &mut DrawCx) {
-        let color = if cx.mood().on_selection {
-            cx.color(Paint::Ink)
+        let rect = cx.rect();
+        let step = cx.look.size.list.twig;
+        let shadow = cx.look.color(Paint::Shadow);
+        let (one, middle) = (cx.px(1.0), cx.px(9.0));
+        for (at, _) in self.trunk.iter().enumerate().filter(|(_, goes)| **goes) {
+            let x = rect.x + cx.px(at as f32 * step) + middle;
+            cx.dotted(Rect::new(x, rect.y, one, rect.height), shadow);
+        }
+        let left = rect.x + cx.px(self.last(cx.look));
+        // From the row above to this one, and to the next.
+        let across = rect.y + cx.px(8.0);
+        let from = if self.begins { across } else { rect.y };
+        let to = if self.follows {
+            rect.bottom()
         } else {
-            cx.look.color(Paint::Arrow)
+            across + one
         };
-        let name = if self.open { "down" } else { "right" };
-        let place = cx.rect();
-        cx.sign(name, color, place);
+        cx.dotted(
+            Rect::from_edges(left + middle, from, left + middle + one, to),
+            shadow,
+        );
+        cx.dotted(
+            Rect::from_edges(left + middle, across, left + cx.px(step), across + one),
+            shadow,
+        );
+        if let Some(open) = self.open {
+            let sign = if open { signs::MINUS } else { signs::PLUS };
+            let at = Point::new(left + cx.px(5.0), rect.y + cx.px(4.0));
+            cx.pixels(sign, at, shadow);
+        }
     }
 }
 

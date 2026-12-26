@@ -3,16 +3,14 @@
 use std::rc::Rc;
 
 use accesskit::Role as Kit;
-use doma_look::{Color, Fill};
-use vello_cpu::kurbo::{Arc, BezPath, Circle, Point as Exact, Shape};
 
 use crate::{
     control::{Control, Input, InputCx},
-    controls::{RichText, rich},
+    controls::{RichText, rich, signs},
     draw::DrawCx,
     event::{Key, MouseButton, Value, What},
-    geometry::{Rect, Size},
-    look::{Look, Part, State},
+    geometry::{Point, Rect},
+    look::{Color, Look, Part, State},
     style::{Align, Flow, Lay, Len},
     view::{Role, View},
 };
@@ -149,7 +147,7 @@ pub fn radios_across(
     name: impl Into<String>,
     choices: impl IntoIterator<Item = View>,
 ) -> View {
-    let mut view = radios(id, name, choices).gap(20.0).align(Align::Center);
+    let mut view = radios(id, name, choices).gap(16.0).align(Align::Center);
     view.lay.flow = Some(Flow::Row);
     for choice in &mut view.children {
         choice.lay.shrink = Some(0.0);
@@ -222,7 +220,7 @@ impl Control for CheckBox {
         let sizes = &look.size.check;
         Lay {
             flow: Some(Flow::Row),
-            align: Some(Align::Center),
+            align: Some(Align::Start),
             min_height: Some(Len::Px(sizes.row)),
             padding: [None, None, None, Some(Len::Px(sizes.size + sizes.gap))],
             ..Lay::default()
@@ -230,24 +228,37 @@ impl Control for CheckBox {
     }
 
     fn draw(&self, cx: &mut DrawCx) {
+        let sizes = &cx.look.size.check;
         let rect = cx.rect();
-        let size = cx.px(cx.look.size.check.size);
-        let top = rect.y + (rect.height - size + 1).div_euclid(2);
-        let place = Rect::new(rect.x, top, size, size);
-        let state = if cx.mood().disabled {
+        let mood = cx.mood();
+        let state = if mood.disabled {
             State::Disabled
+        } else if mood.pressed {
+            State::Pressed
         } else {
             State::Rest
         };
         if self.kind == CheckKind::Radio {
-            draw_radio(place, state, self.on, cx);
-            return;
+            let place = Point::new(rect.x, rect.y + cx.px(sizes.top + 1.0));
+            draw_round(place, state, self.on, cx);
+        } else {
+            let size = cx.px(sizes.size);
+            let place = Rect::new(rect.x, rect.y + cx.px(sizes.top), size, size);
+            cx.surface_as(Part::Check, state, place);
+            if self.on {
+                let ink = cx.look.surface(Part::Check, state).ink;
+                let at = place.origin().offset(cx.px(3.0), cx.px(3.0));
+                cx.pixels(signs::TICK, at, ink);
+            }
         }
-        cx.surface_as(Part::Check, state, place);
-        if self.on {
-            let ink = cx.look.surface(Part::Check, state).ink;
-            cx.sign("cross", ink, place);
+        if mood.shows_focus {
+            let words = cx.inner().inset_by(-cx.px(2.0), 0, -cx.px(1.0), 0);
+            cx.focus_ring(Part::Focus, words);
         }
+    }
+
+    fn has_focus_ring(&self) -> bool {
+        false
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
@@ -283,51 +294,11 @@ impl Control for CheckBox {
     }
 }
 
-/// A radio button is the check box as a circle: a line around it, a ground, and a shadow in the upper left of it.
-fn draw_radio(place: Rect, state: State, on: bool, cx: &mut DrawCx) {
-    let look = cx.look;
-    let surface = look.surface(Part::Radio, state);
-    let line = f64::from(cx.px(1.0));
-    let center = Exact::new(
-        f64::from(place.x) + f64::from(place.width) / 2.0,
-        f64::from(place.y) + f64::from(place.height) / 2.0,
-    );
-    let round = |radius: f64| Circle::new(center, radius).to_path(0.05);
-    let radius = f64::from(place.width) / 2.0;
-    if let Some(edge) = surface.border.top {
-        cx.shape(round(radius), edge);
-    }
-    let ground = match &surface.fill {
-        Fill::Solid(color) => *color,
-        _ => Color::new(255, 255, 255, 255),
-    };
-    let inside = radius - line;
-    match surface.inner.top {
-        Some(shade) => {
-            cx.shape(round(inside), shade);
-            cx.shape(lens(center, inside, line), ground);
-        }
-        None => cx.shape(round(inside), ground),
-    }
+/// A round choice, pixel by pixel.
+fn draw_round(at: Point, state: State, on: bool, cx: &mut DrawCx) {
+    cx.pixels(signs::ROUND, at, Color::TRANSPARENT);
     if on {
-        let dot = cx.px(look.size.check.dot);
-        let dot = place.centered(Size::new(dot, dot));
-        cx.shape(round(f64::from(dot.width) / 2.0), surface.ink);
+        let ink = cx.look.surface(Part::Radio, state).ink;
+        cx.pixels(signs::POINT, at.offset(cx.px(4.0), cx.px(4.0)), ink);
     }
-}
-
-/// What a circle has in common with the same circle, moved down and right by `by`.
-fn lens(center: Exact, radius: f64, by: f64) -> BezPath {
-    let half = by * std::f64::consts::SQRT_2 / 2.0;
-    let angle = (half / radius).clamp(-1.0, 1.0).acos();
-    let toward = std::f64::consts::FRAC_PI_4;
-    let radii = (radius, radius);
-    let first = Arc::new(center, radii, toward - angle, angle * 2.0, 0.0);
-    let moved = Exact::new(center.x + by, center.y + by);
-    let opposite = toward + std::f64::consts::PI;
-    let second = Arc::new(moved, radii, opposite - angle, angle * 2.0, 0.0);
-    let mut path = first.to_path(0.05);
-    path.extend(second.append_iter(0.05));
-    path.close_path();
-    path
 }

@@ -5,10 +5,11 @@ use accesskit::Role as Kit;
 use crate::{
     app::{Menu, MenuItem},
     control::{Control, Input, InputCx, MeasureCx, MenuPlace, Refusal, Space},
+    controls::signs,
     draw::DrawCx,
     event::{Key, KeyPress, MouseButton, Value, What},
     geometry::{Point, Rect, Size},
-    look::{IconState, Look, Paint, Part},
+    look::{IconState, Look, Paint, Part, State},
     style::{Lay, Len},
     text::TextSpec,
     view::View,
@@ -169,7 +170,7 @@ impl Control for DropDown {
     fn lay(&self, _: &View, look: &Look) -> Lay {
         let sizes = &look.size.drop_down;
         Lay {
-            height: Some(Len::Px(look.size.control)),
+            height: Some(Len::Px(look.size.field.height)),
             padding: [
                 None,
                 Some(Len::Px(sizes.right)),
@@ -197,38 +198,59 @@ impl Control for DropDown {
 
     fn draw(&self, cx: &mut DrawCx) {
         let look = cx.look;
-        let sizes = &look.size.drop_down;
-        let mut place = cx.inner();
+        let sizes = &look.size.field;
         let (words, icon) = self.shown();
+        let (rect, line) = (cx.rect(), cx.px(1.0));
+        let [width, height] = sizes.drop.map(|size| cx.px(size));
+        let button = Rect::new(
+            rect.right() - 2 * line - width,
+            rect.y + 2 * line,
+            width,
+            height,
+        );
+        let mut place = cx.inner();
         if let Some(name) = icon {
-            let wide = cx.px(look.size.icon_small);
-            let at = Rect::new(place.x, place.y, wide, place.height);
+            let size = cx.px(look.size.icon_small);
+            let at = Rect::new(place.x, rect.y, size, rect.height);
             cx.icon(name, look.size.icon_small, IconState::default(), at);
-            place = place.inset_by(wide + cx.px(sizes.gap), 0, 0, 0);
+            let used = size + cx.px(look.size.drop_down.gap);
+            place = Rect::new(place.x + used, place.y, place.width - used, place.height);
         }
-        let words = cx.lay_out_as(&TextSpec::new(words, cx.text_style()).within(place.width));
-        let y = place.y + (place.height - words.size().height).div_euclid(2);
-        let ink = if self.chosen.is_none() && !cx.mood().disabled {
-            cx.color(Paint::InkSoft)
+        if cx.mood().shows_focus {
+            let inside = Rect::from_edges(
+                rect.x + 3 * line,
+                rect.y + 3 * line,
+                button.x - line,
+                rect.bottom() - 3 * line,
+            );
+            let ground = look.color(Paint::Select);
+            cx.fill(inside, ground);
+        }
+        let ink = if cx.mood().shows_focus {
+            look.color(Paint::SelectInk)
+        } else if self.chosen.is_none() {
+            cx.color(Paint::InkHint)
         } else {
             cx.ink()
         };
+        let words = cx.lay_out_as(&TextSpec::new(words, cx.text_style()).within(place.width));
+        let y = rect.y + (rect.height - words.size().height).div_euclid(2);
         cx.text_in(&words, Point::new(place.x, y), ink);
-        let line = cx.px(1.0);
-        let rect = cx.rect();
-        let arrow = Size::new(cx.px(sizes.arrow[0]), cx.px(sizes.arrow[1]));
-        let arrow = Rect::new(
-            rect.right() - line - cx.px(sizes.arrow_right) - arrow.width,
-            rect.y + line + cx.px(sizes.arrow_top),
-            arrow.width,
-            arrow.height,
-        );
-        let ink = if cx.mood().disabled {
-            Paint::InkOff
+        let state = if cx.mood().disabled {
+            State::Disabled
+        } else if cx.mood().pressed || cx.mood().selected {
+            State::Pressed
         } else {
-            Paint::Arrow
+            State::Rest
         };
-        cx.sign("down", cx.color(ink), arrow);
+        cx.surface_as(Part::DropButton, state, button);
+        let ink = look.surface(Part::DropButton, state).ink;
+        let at = Point::new(button.x + cx.px(4.0), button.y + cx.px(7.0));
+        cx.pixels(signs::DOWN, at, ink);
+    }
+
+    fn has_focus_ring(&self) -> bool {
+        false
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {

@@ -4,14 +4,15 @@ use accesskit::Role as Kit;
 
 use crate::{
     app::ViewCx,
-    collections::List,
-    control::{Control, Input, InputCx, click},
-    controls::{icon, text},
+    collections::{List, item_name},
+    control::{Control, Input, InputCx, MeasureCx, Space, click},
+    controls::icon,
     draw::DrawCx,
     event::{Key, Selection, Value, What},
-    geometry::Rect,
-    look::{Look, Paint, Part},
-    style::{Align, Flow, Lay, Len},
+    geometry::{Point, Rect, Size},
+    look::{Look, Paint, Part, State, Type},
+    style::{Align, Lay, Len},
+    text::TextSpec,
     view::View,
 };
 
@@ -44,8 +45,6 @@ pub fn pages<C: Into<Choice>>(
     let pages: Vec<Choice> = pages.into_iter().map(Into::into).collect();
     let look = cx.look();
     let sizes = &look.size.settings;
-    let list = &look.size.list;
-    let margin = sizes.pages_margin;
     let mut view = List::new(id.as_str(), pages.len())
         .name(name)
         .selection(&Selection::one(chosen))
@@ -55,17 +54,15 @@ pub fn pages<C: Into<Choice>>(
             let picture = page
                 .icon
                 .as_ref()
-                .map(|name| icon(name.as_str(), look.size.icon_medium));
-            row_of(picture, page)
-                .gap(list.gap)
-                .paddings(0.0, list.item_padding, 0.0, list.item_padding)
+                .map(|name| icon(name.as_str(), look.size.icon));
+            crate::row(picture.into_iter().chain([item_name(page.text.as_str())]))
+                .gap(5.0)
+                .paddings(0.0, 0.0, 0.0, 6.0)
                 .id(page.id.clone().unwrap_or_else(|| format!("{id}.{at}")))
                 .name(page.text.as_str())
                 .disabled(page.disabled)
         })
         .surface(Part::Sunk)
-        .paddings(2.0, 0.0, 2.0, 0.0)
-        .margins(margin, 0.0, margin, margin)
         .width(sizes.pages)
         .share(0.0)
         .rigid();
@@ -76,15 +73,12 @@ pub fn pages<C: Into<Choice>>(
     view
 }
 
-fn row_of(picture: Option<View>, page: &Choice) -> View {
-    crate::row(picture.into_iter().chain([text(page.text.as_str()).grow()]))
-}
-
-/// Pages behind tabs. Tells the app [`What::Change`] with [`Value::Choice`] and this ID.
+/// Pages behind tabs. Tells the app [`What::Change`] with [`Value::Choice`] and this ID. The page has 12 px of room
+/// around it.
 ///
 /// ```
 /// use doma_toolkit::{tabs, text};
-/// tabs("about.tabs", 0, ["This computer", "Licenses"], text("The first page"));
+/// tabs("software.tabs", 0, ["Everything", "Installed"], text("The first page"));
 /// ```
 #[track_caller]
 pub fn tabs<C: Into<Choice>>(
@@ -114,12 +108,12 @@ pub fn tabs<C: Into<Choice>>(
             front: at == chosen,
             before: next(count - 1),
             after: next(1),
+            beside_front: at == chosen + 1,
         };
         View::of(ids[at].as_str(), Kit::Tab, tab)
             .name(page.text.as_str())
             .disabled(page.disabled)
             .selected(at == chosen)
-            .child(text(page.text.as_str()).role(crate::Role::None))
     });
     let mut strip = crate::row(titles)
         .align(Align::Start)
@@ -141,10 +135,10 @@ struct TabStrip;
 
 impl Control for TabStrip {
     fn lay(&self, _: &View, look: &Look) -> Lay {
-        let side = Some(Len::Px(look.size.unit * 2.0));
+        let sizes = &look.size.sheet;
         Lay {
-            height: Some(Len::Px(look.size.control + look.size.window.border)),
-            padding: [None, side, None, side],
+            height: Some(Len::Px(sizes.tab_front + sizes.tab + 1.0)),
+            padding: [None, None, None, Some(Len::Px(sizes.tabs_left))],
             shrink: Some(0.0),
             ..Lay::default()
         }
@@ -153,25 +147,22 @@ impl Control for TabStrip {
     fn draw(&self, cx: &mut DrawCx) {
         let rect = cx.rect();
         let line = cx.px(1.0);
-        let (dark, light) = (cx.color(Paint::ShadeDeep), cx.color(Paint::Light));
-        let edge = Rect::new(rect.x, rect.bottom() - 2 * line, rect.width, line);
-        cx.fill(edge, dark);
-        let below = edge.translate(0, line);
-        cx.fill(below, light);
-        cx.fill(Rect::new(below.x, below.y, line, line), dark);
-        cx.fill(Rect::new(below.right() - line, below.y, line, line), dark);
+        let edge = Rect::new(rect.x, rect.bottom() - line, rect.width, line);
+        cx.fill(edge, cx.color(Paint::Light));
+        let corner = Rect::new(edge.right() - line, edge.y, line, line);
+        cx.fill(corner, cx.color(Paint::Dark));
     }
 }
 
-/// The page below the tabs: raised, as a paper on a pile.
+/// The page below the tabs, without its upper edge.
 #[derive(Debug, PartialEq)]
 struct PageBox;
 
 impl Control for PageBox {
     fn lay(&self, _: &View, look: &Look) -> Lay {
-        let line = Some(Len::Px(look.size.window.border));
+        let side = Some(Len::Px(look.size.sheet.page));
         Lay {
-            padding: [None, line, line, line],
+            padding: [Some(Len::Px(look.size.sheet.page - 1.0)), side, side, side],
             min_height: Some(Len::Px(0.0)),
             ..Lay::default()
         }
@@ -180,20 +171,9 @@ impl Control for PageBox {
     fn draw(&self, cx: &mut DrawCx) {
         let rect = cx.rect();
         let line = cx.px(1.0);
-        let (dark, light) = (cx.color(Paint::ShadeDeep), cx.color(Paint::Light));
-        cx.fill(Rect::new(rect.x, rect.y, line, rect.height), dark);
-        cx.fill(
-            Rect::new(rect.right() - line, rect.y, line, rect.height),
-            dark,
-        );
-        cx.fill(
-            Rect::new(rect.x, rect.bottom() - line, rect.width, line),
-            dark,
-        );
-        cx.fill(
-            Rect::new(rect.x + line, rect.y, line, rect.height - line),
-            light,
-        );
+        let whole = Rect::from_edges(rect.x, rect.y - line, rect.right(), rect.bottom());
+        cx.clip(rect);
+        cx.surface_as(Part::Sheet, State::Rest, whole);
     }
 }
 
@@ -205,6 +185,8 @@ struct PageTab {
     front: bool,
     before: (usize, String),
     after: (usize, String),
+    /// The one in front covers the first pixels of it.
+    beside_front: bool,
 }
 
 impl PageTab {
@@ -217,58 +199,85 @@ impl PageTab {
 
 impl Control for PageTab {
     fn lay(&self, _: &View, look: &Look) -> Lay {
-        let side = Some(Len::Px(look.size.button.padding));
-        // Those behind stand a little lower.
-        let lower = if self.front { 0.0 } else { 2.0 };
+        let sizes = &look.size.sheet;
+        let px = |length: f32| Some(Len::Px(length));
+        let more = if self.front { sizes.tab_front } else { 0.0 };
+        let side = px(sizes.tab_padding + more);
         Lay {
-            flow: Some(Flow::Row),
-            align: Some(Align::Center),
-            height: Some(Len::Px(look.size.control - lower)),
+            height: px(if self.front {
+                sizes.tab + sizes.tab_front + 1.0
+            } else {
+                sizes.tab
+            }),
             padding: [None, side, None, side],
-            // Neighbors share their line.
-            margin: [Some(Len::Px(lower)), Some(Len::Px(-1.0)), None, None],
+            margin: [px(sizes.tab_front - more), px(-more), None, px(-more)],
             shrink: Some(0.0),
             ..Lay::default()
         }
     }
 
+    fn measure(&self, view: &View, _: Space, cx: &mut MeasureCx) -> Size {
+        cx.text(&TextSpec::new(view.name.as_str(), Type::Body))
+            .size()
+    }
+
     fn draw(&self, cx: &mut DrawCx) {
+        let look = cx.look;
         let rect = cx.rect();
         let line = cx.px(1.0);
-        let ground = if self.front {
-            cx.color(Paint::Face)
-        } else if cx.mood().hover {
-            cx.color(Paint::FaceUp)
-        } else {
-            cx.color(Paint::FaceDown)
-        };
-        let dark = cx.color(Paint::ShadeDeep);
-        cx.fill(rect, ground);
-        cx.fill(Rect::new(rect.x, rect.y, rect.width, line), dark);
-        cx.fill(Rect::new(rect.x, rect.y, line, rect.height), dark);
+        if self.beside_front {
+            let covered = cx.px(look.size.sheet.tab_front);
+            cx.clip(Rect::from_edges(
+                rect.x + covered,
+                rect.y,
+                rect.right(),
+                rect.bottom(),
+            ));
+        }
+        let (light, shadow, dark) = (
+            cx.color(Paint::Light),
+            cx.color(Paint::Shadow),
+            cx.color(Paint::Dark),
+        );
+        let (left, right, top, bottom) = (rect.x, rect.right(), rect.y, rect.bottom());
+        let face = look.surface(Part::SheetTab, State::Rest).fill.at(0.0);
         cx.fill(
-            Rect::new(rect.right() - line, rect.y, line, rect.height),
+            Rect::from_edges(left + line, top + line, right - line, bottom),
+            face,
+        );
+        // The corners are cut by one pixel.
+        cx.fill(
+            Rect::from_edges(left, top + 2 * line, left + line, bottom),
+            light,
+        );
+        cx.fill(Rect::new(left + line, top + line, line, line), light);
+        cx.fill(
+            Rect::from_edges(left + 2 * line, top, right - 2 * line, top + line),
+            light,
+        );
+        cx.fill(Rect::new(right - 2 * line, top + line, line, line), dark);
+        cx.fill(
+            Rect::from_edges(right - 2 * line, top + 2 * line, right - line, bottom),
+            shadow,
+        );
+        cx.fill(
+            Rect::from_edges(right - line, top + 2 * line, right, bottom),
             dark,
         );
-        let light = cx.color(Paint::Light);
-        let inside = Rect::from_edges(
-            rect.x + line,
-            rect.y + line,
-            rect.right() - line,
-            rect.bottom(),
-        );
-        cx.fill(Rect::new(inside.x, inside.y, inside.width, line), light);
-        cx.fill(Rect::new(inside.x, inside.y, line, inside.height), light);
-        if self.front {
-            // It opens into the page.
-            let below = Rect::new(inside.x, rect.bottom(), inside.width, line);
-            cx.fill(below, ground);
-        } else {
-            cx.fill(
-                Rect::new(rect.x, rect.bottom() - line, rect.width, line),
-                dark,
-            );
+        let name = cx.view().name.clone();
+        let words = cx.lay_out_as(&TextSpec::new(name, Type::Body));
+        let at = Point::new(cx.inner().x, top + cx.px(2.0));
+        cx.text(&words, at);
+        if cx.mood().shows_focus {
+            let size = words.size();
+            let around =
+                Rect::new(at.x, at.y, size.width, size.height).inset_by(-3 * line, 0, -3 * line, 0);
+            cx.focus_ring(Part::Focus, around);
         }
+    }
+
+    fn has_focus_ring(&self) -> bool {
+        false
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {

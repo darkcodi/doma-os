@@ -230,6 +230,8 @@ fn attempt(
         return Size::ZERO;
     }
     let mut tree: TaffyTree<usize> = TaffyTree::with_capacity(elements.len());
+    // `place` rounds, because half a pixel goes up here and not down.
+    tree.disable_rounding();
     let mut nodes: Vec<Option<NodeId>> = vec![None; elements.len()];
     // From the back, so that children exist before their parents.
     for at in (0..elements.len()).rev() {
@@ -365,10 +367,18 @@ fn style_of(elements: &[Element], at: usize, cx: &LayoutCx) -> Style {
         // A margin that isn't set is none, and one that is `Auto` takes the room that is left.
         len.map_or(length(0.0), |len| side(Some(len)))
     };
-    // The lines of the box. A padding is counted from its edge, so it has room for them.
+    // What is in a box begins after its lines. A padding that somebody sets is counted from the edge of the box, so it
+    // says by itself how much of them it leaves free. Only what scrolls never covers them.
+    let scrolls = element.view.scroll.is_some();
     let lines = element.surface.map_or([0.0; 4], |part| {
         let lines = cx.look.surface(part, State::Rest).lines();
-        lines.map(|count| count * px(1.0, scale) as f32)
+        std::array::from_fn(|at| {
+            if scrolls || lay.padding[at].is_none() {
+                lines[at] * px(1.0, scale) as f32
+            } else {
+                0.0
+            }
+        })
     });
     let padding = |at: usize| match lay.padding[at] {
         Some(Len::Px(logical)) => length((px(logical, scale) as f32 - lines[at]).max(0.0)),
@@ -551,11 +561,19 @@ fn place(
     nodes: &[Option<NodeId>],
     cx: &mut LayoutCx,
 ) {
+    // Where each one is from the corner of the window, before rounding.
+    let mut exact = vec![(0.0, 0.0); elements.len()];
     for at in 0..elements.len() {
         let Some(layout) = nodes[at].and_then(|node| tree.layout(node).ok()) else {
             continue;
         };
-        let whole = |px: f32| px.round() as i32;
+        // Something in the middle of an odd number of pixels is further up and left, as in the design.
+        let whole = |px: f32| (px - 0.01).round() as i32;
+        let (from_x, from_y) = elements[at]
+            .parent
+            .map_or((0.0, 0.0), |parent| exact[parent]);
+        let (x, y) = (from_x + layout.location.x, from_y + layout.location.y);
+        exact[at] = (x, y);
         let (origin, clip) = match elements[at].parent {
             None => (
                 Point::default(),
@@ -584,10 +602,10 @@ fn place(
             }
         };
         let rect = Rect::new(
-            origin.x + whole(layout.location.x),
-            origin.y + whole(layout.location.y),
-            whole(layout.size.width),
-            whole(layout.size.height),
+            origin.x + whole(x) - whole(from_x),
+            origin.y + whole(y) - whole(from_y),
+            whole(x + layout.size.width) - whole(x),
+            whole(y + layout.size.height) - whole(y),
         );
         let inside = rect.inset_by(
             whole(layout.border.left),

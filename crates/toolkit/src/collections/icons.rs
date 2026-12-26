@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     app::ViewCx,
-    controls::{Icon, icon_as, text},
+    controls::{Icon, icon_as, paragraph},
     event::Selection,
     look::Part,
     style::Align,
@@ -21,13 +21,13 @@ use crate::{
 /// # struct Files { names: Vec<String>, selection: Selection }
 /// # impl Files {
 /// fn view(&self, cx: &ViewCx) -> View {
-///     Icons::new("files.icons", self.names.len())
+///     Icons::new("explorer.icons", self.names.len())
 ///         .selection(&self.selection)
 ///         .many()
 ///         .show(cx, |at| {
 ///             let name = &self.names[at];
 ///             icon_cell("folder", name, false, cx)
-///                 .id(format!("files.item.{name}"))
+///                 .id(format!("explorer.item.{name}"))
 ///                 .role(Role::Folder)
 ///         })
 /// }
@@ -36,6 +36,19 @@ use crate::{
 #[derive(Debug)]
 pub struct Icons {
     base: Base,
+    view: IconView,
+}
+
+/// The ways to show items without columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IconView {
+    /// Icons of 32 with their names below. Make the items with [`icon_cell`].
+    #[default]
+    Large,
+    /// Icons of 16 with their names beside, row by row. Make the items with [`named`](crate::named).
+    Small,
+    /// The same column by column, scrolling to the right.
+    List,
 }
 
 shared!(Icons);
@@ -48,7 +61,23 @@ impl Icons {
                 count,
                 ..Base::default()
             },
+            view: IconView::Large,
         }
+    }
+
+    /// Large icons, small icons, or a list.
+    ///
+    /// ```
+    /// # use doma_toolkit::*;
+    /// # fn view(names: &[String], cx: &ViewCx) -> View {
+    /// Icons::new("explorer.items", names.len())
+    ///     .view(IconView::Small)
+    ///     .show(cx, |at| named("folder", names[at].as_str(), false).id(format!("explorer.item.{at}")))
+    /// # }
+    /// ```
+    pub fn view(mut self, view: IconView) -> Icons {
+        self.view = view;
+        self
     }
 
     /// Icons can be put anywhere in their group, as in a folder where everything has its place. Those that nobody moved
@@ -66,8 +95,16 @@ impl Icons {
     #[track_caller]
     pub fn show(self, cx: &ViewCx, mut item: impl FnMut(usize) -> View) -> View {
         let look = cx.look();
-        let shape = cells(look, cx.visible_width(&self.base.id), |px| cx.px(px));
-        let [width, height] = look.size.files.cell;
+        let [width, height] = match self.view {
+            IconView::Large => look.size.cells.cell,
+            IconView::Small | IconView::List => [look.size.cells.small, look.size.row],
+        };
+        let shape = cells(
+            [width, height],
+            look,
+            cx.visible_width(&self.base.id),
+            |px| cx.px(px),
+        );
         self.base.show(
             cx,
             shape,
@@ -75,9 +112,7 @@ impl Icons {
             |at, selected| {
                 let mut view = item(at).size(width, height).selected(selected);
                 // The icon and its name show the selection, not the cell.
-                for part in &mut view.children {
-                    part.selected = selected;
-                }
+                view.select_names(selected);
                 if view.role == crate::Role::None {
                     view.role = accesskit::Role::ListItem.into();
                 }
@@ -88,7 +123,7 @@ impl Icons {
     }
 }
 
-/// An icon of the look with a name below it, for [`Icons`].
+/// An icon of 32 with a name below it in up to two lines, for [`Icons`]. `temporary` puts the clock on it.
 #[track_caller]
 pub fn icon_cell(icon: impl Into<String>, name: &str, temporary: bool, cx: &ViewCx) -> View {
     let picture = icon_as(Icon {
@@ -97,25 +132,22 @@ pub fn icon_cell(icon: impl Into<String>, name: &str, temporary: bool, cx: &View
         temporary,
         dims: true,
     });
-    picture_cell(picture, name, temporary, cx)
+    picture_cell(picture, name, cx)
 }
 
 /// Like [`icon_cell`], with any picture of the size `cx.look().size.icon`, such as a [`thumbnail`](crate::thumbnail).
 #[track_caller]
-pub fn picture_cell(picture: View, name: &str, temporary: bool, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size.files;
-    let label = text(name)
-        .cut_middle()
-        .surface(if temporary {
-            Part::IconLabelTemporary
-        } else {
-            Part::IconLabel
-        })
-        .paddings(0.0, sizes.label_padding, 0.0, sizes.label_padding)
-        .max_width(sizes.cell[0]);
+pub fn picture_cell(picture: View, name: &str, cx: &ViewCx) -> View {
+    let sizes = &cx.look().size.cells;
+    let label = paragraph(name)
+        .role(crate::Role::None)
+        .text_center()
+        .surface(Part::IconLabel)
+        .paddings(0.0, 3.0, 1.0, 3.0)
+        .max_width(sizes.label);
     column([picture, label])
         .align(Align::Center)
-        .gap(sizes.cell_gap)
-        .paddings(sizes.cell_top, 0.0, 0.0, 0.0)
+        .gap(sizes.icon_gap)
+        .paddings(sizes.top, 0.0, 0.0, 0.0)
         .name(name)
 }

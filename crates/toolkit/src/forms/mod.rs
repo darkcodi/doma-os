@@ -10,8 +10,10 @@ mod empty;
 mod form;
 mod pages;
 mod progress;
+mod sheet;
 mod slider;
 mod split;
+mod wizard;
 
 pub use check::{
     CheckBox, CheckKind, check_box, check_box_with, radio, radio_with, radios, radios_across,
@@ -23,8 +25,10 @@ pub use empty::{empty, problem};
 pub use form::{Form, GroupBox, form, group, heading, line};
 pub use pages::{pages, tabs};
 pub use progress::{Progress, progress};
+pub use sheet::{sheet, sheet_buttons};
 pub use slider::{Slider, slider};
 pub use split::{Splitter, splitter, splitter_down};
+pub use wizard::{banner, tall_banner, wizard, wizard_buttons};
 
 use crate::controls::RichText;
 

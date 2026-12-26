@@ -8,11 +8,13 @@ use serde_json::{Map, Value, json};
 use crate::{
     app::ViewCx,
     control::{Control, Cursor, Input, InputCx},
+    controls::signs,
     draw::DrawCx,
     event::{Key, KeyPress, Mods, MouseButton, What},
-    geometry::Rect,
-    look::{Color, Look, Paint, Part},
-    style::{Align, Justify, Lay, Len},
+    geometry::{Point, Rect},
+    look::{Look, Part},
+    style::{Align, Lay, Len},
+    text::TextSpec,
     view::{View, row},
 };
 
@@ -103,7 +105,7 @@ pub struct Columns {
     list: Vec<Column>,
     /// The number of the column, and whether it is the other way round.
     sort: Option<(usize, bool)>,
-    /// As it was in the beginning, which needs no mark.
+    /// As it was in the beginning, which needs not be saved.
     usual: Option<(usize, bool)>,
     /// The widths in the beginning.
     widths: Vec<f32>,
@@ -121,7 +123,7 @@ impl Columns {
         }
     }
 
-    /// The order a list has in the beginning. Its column shows no mark as long as it stays that way.
+    /// The order a list has in the beginning. A sign beside the name of the column shows it.
     pub fn sorted_by(mut self, id: &str) -> Columns {
         self.sort = self.at(id).map(|at| (at, false));
         self.usual = self.sort;
@@ -303,9 +305,6 @@ impl Columns {
                 .sort
                 .filter(|(sorted, _)| sorted == at)
                 .map(|(_, backwards)| backwards);
-            let mark = backwards.filter(|_| self.sort != self.usual);
-            let mark =
-                mark.map(|backwards| crate::glyph(if backwards { "up" } else { "down" }).rigid());
             let divider = |edge: usize, left: bool| {
                 let divider = Divider {
                     list: list.to_string(),
@@ -331,17 +330,14 @@ impl Columns {
                     list: list.to_string(),
                     columns: columns.clone(),
                     at: *at,
+                    backwards,
                 },
             )
             .name(column.title.as_str())
-            .child(crate::text(column.title.as_str()))
-            .children(mark)
             .children(before)
             .children(after)
-            .gap(5.0)
             .surface(Part::HeaderCell)
-            .align_self(Align::Stretch)
-            .when(column.right, |cell| cell.justify(Justify::End));
+            .align_self(Align::Stretch);
             let cell = match backwards {
                 Some(true) => cell.value("descending"),
                 Some(false) => cell.value("ascending"),
@@ -349,6 +345,14 @@ impl Columns {
             };
             sized(column, cell, pad)
         });
+        // What is left beside the last column is one more cell, without a name.
+        let rest = View::new()
+            .surface(Part::HeaderCell)
+            .align_self(Align::Stretch)
+            .grow();
+        let grows = shown.iter().any(|at| self.list[*at].grows);
+        let cells: Vec<View> = cells.collect();
+        let cells = cells.into_iter().chain((!grows).then_some(rest));
         let mut header = row(cells).surface(Part::Header).role(Kit::Row);
         header.id = format!("{list}.columns");
         header.name = "Columns".into();
@@ -485,6 +489,8 @@ struct HeaderCell {
     list: String,
     columns: Rc<Columns>,
     at: usize,
+    /// Whether the list is sorted by this column, and the other way round.
+    backwards: Option<bool>,
 }
 
 impl HeaderCell {
@@ -525,10 +531,34 @@ impl Control for HeaderCell {
     }
 
     fn draw(&self, cx: &mut DrawCx) {
-        if cx.mood().pressed {
-            let shade = cx.look.color(Paint::ShadeDeep);
-            let place = cx.rect();
-            cx.fill(place, Color { a: 70, ..shade });
+        let pad = cx.px(cx.look.size.list.padding);
+        // What is held down goes one pixel further.
+        let down = if cx.mood().pressed { cx.px(1.0) } else { 0 };
+        let rect = cx.rect().translate(down, down);
+        let place = rect.inset_by(pad, 0, pad, 0);
+        let name = TextSpec::new(self.columns.list[self.at].title.as_str(), cx.text_style());
+        let words = cx.lay_out_as(&name.within(place.width));
+        let size = words.size();
+        let x = if self.columns.list[self.at].right {
+            place.right() - size.width
+        } else {
+            place.x
+        };
+        let y = rect.y + (rect.height - size.height).div_euclid(2);
+        cx.text(&words, Point::new(x, y));
+        if let Some(backwards) = self.backwards {
+            let sign = if backwards {
+                signs::SORT_DOWN
+            } else {
+                signs::SORT_UP
+            };
+            let x = if self.columns.list[self.at].right {
+                x - cx.px(16.0)
+            } else {
+                x + size.width + cx.px(8.0)
+            };
+            let ink = cx.ink();
+            cx.pixels(sign, Point::new(x, rect.y + cx.px(6.0)), ink);
         }
     }
 }

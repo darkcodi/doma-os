@@ -6,10 +6,10 @@ use accesskit::Role as Kit;
 
 use crate::{
     control::{Control, Input, InputCx, MeasureCx, Refusal, Space},
-    draw::{DrawCx, Op, surface},
+    draw::DrawCx,
     event::{Key, MouseButton, Value, What},
     geometry::{Rect, Size},
-    look::{Look, Paint, Part, State},
+    look::{Look, Part, State},
     style::{Lay, Len},
     view::View,
 };
@@ -156,9 +156,7 @@ impl Control for Slider {
     fn draw(&self, cx: &mut DrawCx) {
         let look = cx.look;
         let sizes = &look.size.slider;
-        let scale = cx.scale();
         let rect = cx.rect();
-        let line = cx.px(1.0);
         let state = if cx.mood().disabled {
             State::Disabled
         } else {
@@ -168,30 +166,11 @@ impl Control for Slider {
             rect.x,
             rect.y + cx.px(sizes.track_top),
             rect.width,
-            // The design counts what is inside its border.
-            cx.px(sizes.track) + 2 * line,
+            cx.px(sizes.track),
         );
         cx.surface_as(Part::Slider, state, track);
-        if state != State::Disabled {
-            let inside = track.inset(line);
-            let done = (f64::from(inside.width) * self.part()).round() as i32;
-            if let doma_look::Fill::Solid(color) = look.surface(Part::Slider, State::Selected).fill
-            {
-                cx.fill(Rect::new(inside.x, inside.y, done, inside.height), color);
-            }
-        }
         let knob = self.knob(rect, look, |px| cx.px(px));
-        let mut ops: Vec<Op> = Vec::new();
-        surface(look.surface(Part::SliderKnob, state), knob, scale, &mut ops);
-        for op in ops {
-            cx.push(op);
-        }
-        let notch = cx.px(sizes.notch);
-        // A dark and a light line, together in the middle of the knob.
-        let both = knob.centered(Size::new(2 * line, notch));
-        let mark = Rect::new(both.x, both.y, line, notch);
-        cx.fill(mark, cx.color(Paint::ShadeDeep));
-        cx.fill(mark.translate(line, 0), cx.color(Paint::Doc));
+        cx.surface_as(Part::SliderKnob, state, knob);
         if cx.mood().shows_focus {
             cx.focus_ring(Part::Focus, knob);
         }

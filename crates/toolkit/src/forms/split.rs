@@ -8,8 +8,7 @@ use crate::{
     control::{Control, Cursor, Input, InputCx},
     draw::DrawCx,
     event::{Key, MouseButton, Value, What},
-    geometry::Rect,
-    look::{Look, Paint},
+    look::{Look, Paint, Part, State},
     style::{Align, Lay, Len},
     view::View,
 };
@@ -78,7 +77,7 @@ impl Splitter {
 
 impl Control for Splitter {
     fn lay(&self, _: &View, look: &Look) -> Lay {
-        let thick = Some(Len::Px(look.size.unit * 2.0 - 1.0));
+        let thick = Some(Len::Px(look.size.pane.divider));
         Lay {
             width: if self.down { None } else { thick },
             height: if self.down { thick } else { None },
@@ -87,29 +86,12 @@ impl Control for Splitter {
         }
     }
 
-    /// Three small dents in the middle, as on the thumb of a scroll bar.
+    /// A narrow strip of the window, raised beside the sunken parts.
     fn draw(&self, cx: &mut DrawCx) {
         let rect = cx.rect();
-        let line = cx.px(1.0);
-        if cx.mood().hover || cx.mood().pressed {
-            cx.fill(rect, cx.color(Paint::FaceDown));
-        }
-        let (dark, light) = (cx.color(Paint::ShadeDeep), cx.color(Paint::Light));
-        for step in -1..=1 {
-            let along = step * line * 4;
-            let (x, y) = if self.down {
-                (
-                    rect.x + rect.width / 2 + along,
-                    rect.y + (rect.height - 2 * line) / 2,
-                )
-            } else {
-                (
-                    rect.x + (rect.width - 2 * line) / 2,
-                    rect.y + rect.height / 2 + along,
-                )
-            };
-            cx.fill(Rect::new(x + line, y + line, line, line), light);
-            cx.fill(Rect::new(x, y, line, line), dark);
+        cx.fill(rect, cx.color(Paint::Face));
+        if !self.down {
+            cx.surface_as(Part::Divider, State::Rest, rect);
         }
     }
 

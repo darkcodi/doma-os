@@ -175,7 +175,8 @@ impl List {
         self
     }
 
-    /// Another box behind each row than [`Part::Row`].
+    /// Another box behind each row than [`Part::Row`], or than [`Part::Item`] if there is an
+    /// [`item_name`](crate::item_name) in it.
     pub fn rows_like(mut self, part: Part) -> List {
         self.part = Some(part);
         self
@@ -193,7 +194,7 @@ impl List {
     pub fn show(self, cx: &ViewCx, mut row: impl FnMut(usize) -> View) -> View {
         let logical = self.row_height.unwrap_or(cx.look().size.row);
         let height = cx.px(logical).max(1);
-        let part = self.part.unwrap_or(Part::Row);
+        let part = self.part;
         let header = match &self.columns {
             Some(columns) => Some(columns.header(&self.base.id, cx.look())),
             None => self.header,
@@ -207,11 +208,16 @@ impl List {
             header,
             |at, selected| {
                 let mut view = row(at).selected(selected).height(logical);
+                let named = view.has_name();
+                if named {
+                    // The name shows the selection, not the row.
+                    view.select_names(selected);
+                }
                 if let Some(branches) = &branches {
                     view = branches.indent(view, at, &list, cx.look());
                 }
                 if view.surface.is_none() {
-                    view.surface = Some(part);
+                    view.surface = Some(part.unwrap_or(if named { Part::Item } else { Part::Row }));
                 }
                 if view.role == Role::None {
                     view.role = match branches {
@@ -249,7 +255,7 @@ impl Base {
     ) -> View {
         let edge = match shape {
             Shape::Rows { .. } => 0,
-            Shape::Cells { .. } => cx.px(cx.look().size.files.cells_padding[1]),
+            Shape::Cells { .. } => cx.px(cx.look().size.cells.padding[1]),
         };
         let plain = self.groups.is_empty();
         let groups = if plain {

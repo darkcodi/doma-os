@@ -29,7 +29,11 @@ pub fn rename_field(id: impl Into<String>, text: impl Into<Words>, cx: &ViewCx) 
 
 /// Makes a field ready to stand in a row: as low as the row, and done as soon as the keyboard goes elsewhere.
 pub fn in_place(field: View, cx: &ViewCx) -> View {
-    let mut field = field.height(cx.look().size.row).grow();
+    let height = cx.look().size.list.name + 1.0;
+    let mut field = field
+        .height(height)
+        .surface(Part::Naming)
+        .paddings(0.0, 2.0, 0.0, 2.0);
     if let Some(control) = field.control.take() {
         field.control = Some(Rc::new(InPlace(control)));
     }

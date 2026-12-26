@@ -1,4 +1,4 @@
-//! Questions: a picture on a strip, words, and buttons in the lower right corner. The strip is from BeOS.
+//! Questions: an icon, words beside it, and buttons below.
 
 use accesskit::Role as Kit;
 
@@ -6,16 +6,14 @@ use crate::{
     app::WindowSpec,
     control::Control,
     controls::{RichText, paragraph, rich},
-    draw::DrawCx,
-    geometry::Rect,
-    look::{IconState, Look, Part, Type},
+    look::{Look, Type},
     style::{Align, Flow, Justify, Lay, Len},
     view::View,
 };
 
 use super::progress;
 
-/// The content of a window that asks something: an icon, whatever belongs to the question, and buttons.
+/// The content of a window that asks something: an icon, whatever belongs to the question, and buttons at the right.
 ///
 /// ```
 /// use doma_toolkit::{button, check_box, column, dialog, text};
@@ -39,19 +37,24 @@ pub fn dialog(
     content: impl IntoIterator<Item = View>,
     foot: impl IntoIterator<Item = View>,
 ) -> View {
-    let strip = View {
-        control: Some(std::rc::Rc::new(Strip { icon: icon.into() })),
-        ..View::new()
-    };
-    let body = View {
-        control: Some(std::rc::Rc::new(Body)),
-        ..View::new()
-            .child(crate::column(content).grow())
-            .child(buttons(foot))
-    };
-    crate::row([strip, body.grow()])
+    let sizes = &Look::built_in().size.message;
+    let [top, right, bottom, left] = sizes.padding;
+    let picture = crate::controls::icon(icon, 32.0).align_self(Align::Start);
+    let words = crate::column(content).grow();
+    let above = crate::row([picture, words.paddings(2.0, 0.0, 0.0, 0.0)])
         .align(Align::Stretch)
+        .gap(sizes.icon_gap)
+        .paddings(top, right, 0.0, left)
+        .grow();
+    crate::column([above, buttons(foot).paddings(0.0, left, bottom, left)])
+        .gap(look_gap())
+        .min_height(sizes.height)
         .grow()
+}
+
+/// Between the words of a question and its buttons.
+fn look_gap() -> f32 {
+    Look::built_in().size.unit * 3.0
 }
 
 /// Buttons in the lower right corner of a window or group box, with the distance the design has between them.
@@ -63,7 +66,8 @@ pub fn buttons(buttons: impl IntoIterator<Item = View>) -> View {
     }
 }
 
-/// A question that needs nothing but words: what it is about in bold, and what that means below it.
+/// A message box, for a question that needs nothing but words: what happens, what that means below it, and buttons in the
+/// middle.
 ///
 /// ```
 /// use doma_toolkit::{alert, button};
@@ -84,15 +88,19 @@ pub fn alert(
 ) -> View {
     let id = id.into();
     let question = question.into();
-    let more = rich(format!("{id}.more"), more.into()).wrapped().soft();
-    let more = (!more.name.is_empty()).then(|| more.margins(7.0, 0.0, 0.0, 0.0));
-    let words = paragraph(question.as_str())
-        .id(format!("{id}.question"))
-        .strong();
-    dialog(icon, std::iter::once(words).chain(more), foot)
-        .id(id)
-        .name(question)
-        .role(Kit::AlertDialog)
+    let sizes = &Look::built_in().size.message;
+    let more = rich(format!("{id}.more"), more.into()).wrapped();
+    let more = (!more.name.is_empty()).then(|| more.margins(sizes.second, 0.0, 0.0, 0.0));
+    let words = paragraph(question.as_str()).id(format!("{id}.question"));
+    let foot = foot.into_iter().map(|mut button| {
+        button.lay.min_width.get_or_insert(Len::Px(sizes.buttons));
+        button
+    });
+    let mut view = dialog(icon, std::iter::once(words).chain(more), foot);
+    if let Some(foot) = view.children.last_mut() {
+        foot.lay.justify = Some(Justify::Center);
+    }
+    view.id(id).name(question).role(Kit::AlertDialog)
 }
 
 /// Seconds that run out. The app keeps it, and calls [`tick`](Countdown::tick) every second.
@@ -189,9 +197,7 @@ pub fn countdown(
     let question = question.into();
     let words = words.into();
     let content = [
-        paragraph(question.as_str())
-            .id(format!("{id}.question"))
-            .strong(),
+        paragraph(question.as_str()).id(format!("{id}.question")),
         paragraph(words.as_str())
             .id(format!("{id}.more"))
             .text(Type::Number)
@@ -212,65 +218,8 @@ impl WindowSpec {
         parent: impl Into<String>,
     ) -> WindowSpec {
         let look = Look::built_in();
-        let width = look.size.alert.width - 2.0 * frame(look);
+        let width = look.size.message.width;
         WindowSpec::dialog(key, title, parent, width)
-    }
-}
-
-/// What the frame of a window takes at each side. The design counts it with the window.
-fn frame(look: &Look) -> f32 {
-    let sizes = &look.size.window;
-    sizes.border + sizes.frame + sizes.well
-}
-
-/// The strip at the left. The icon reaches over its edge.
-#[derive(Debug, PartialEq)]
-struct Strip {
-    icon: String,
-}
-
-impl Control for Strip {
-    fn lay(&self, _: &View, look: &Look) -> Lay {
-        Lay {
-            width: Some(Len::Px(look.size.alert.strip)),
-            shrink: Some(0.0),
-            ..Lay::default()
-        }
-    }
-
-    fn surface(&self, _: &View) -> Option<Part> {
-        Some(Part::AlertStrip)
-    }
-
-    fn draw(&self, cx: &mut DrawCx) {
-        let look = cx.look;
-        let sizes = &look.size.alert;
-        let rect = cx.rect();
-        let size = cx.px(look.size.icon);
-        let place = Rect::new(
-            rect.x + cx.px(sizes.icon_left),
-            rect.y + cx.px(sizes.icon_top),
-            size,
-            size,
-        );
-        cx.icon(&self.icon, look.size.icon, IconState::default(), place);
-    }
-}
-
-#[derive(Debug, PartialEq)]
-struct Body;
-
-impl Control for Body {
-    fn lay(&self, _: &View, look: &Look) -> Lay {
-        let sizes = &look.size.alert;
-        Lay {
-            flow: Some(Flow::Column),
-            padding: sizes.body.map(|side| Some(Len::Px(side))),
-            gap: Some(Len::Px(look.size.unit * 3.0)),
-            min_height: Some(Len::Px(sizes.height - 2.0 * frame(look))),
-            min_width: Some(Len::Px(0.0)),
-            ..Lay::default()
-        }
     }
 }
 

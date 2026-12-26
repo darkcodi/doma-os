@@ -214,7 +214,7 @@ impl Control for Field {
     fn lay(&self, _: &View, look: &Look) -> Lay {
         let (height, side) = match self.kind {
             FieldKind::Search => (look.size.search.field, look.size.search.padding),
-            _ => (look.size.control, look.size.field.padding),
+            _ => (look.size.field.height, look.size.field.padding),
         };
         let side = Some(Len::Px(side));
         Lay {
@@ -287,8 +287,8 @@ impl Control for Field {
         } else {
             0
         };
-        // Letters reach further up than down in their line. One pixel lower, they are in the middle, as in the design.
-        let top = port.y + (port.height - sheet.height).div_euclid(2) + wide;
+        let whole = cx.rect();
+        let top = whole.y + (whole.height - sheet.height).div_euclid(2);
         let corner = cx.rect().origin();
         edit.origin = Point::new(port.x - edit.scroll - corner.x, top - corner.y);
         edit.port = port.translate(-corner.x, -corner.y);
@@ -357,9 +357,9 @@ impl Control for Field {
         true
     }
 
-    /// The field of Search always has its line: nothing else there could have the keyboard.
+    /// The cursor in it says enough.
     fn has_focus_ring(&self) -> bool {
-        self.kind != FieldKind::Search
+        false
     }
 
     fn cursor(&self) -> Cursor {

@@ -39,7 +39,7 @@ pub fn group(
 impl Control for GroupBox {
     fn lay(&self, view: &View, look: &Look) -> Lay {
         let sizes = &look.size.group;
-        let side = |px: f32| Some(Len::Px(px + look.size.window.border));
+        let side = |px: f32| Some(Len::Px(px));
         let titled = !view.name.is_empty();
         Lay {
             flow: Some(Flow::Column),
@@ -65,7 +65,7 @@ impl Control for GroupBox {
         let look = cx.look;
         let sizes = &look.size.group;
         let line = cx.px(1.0);
-        let left = rect.x + line + cx.px(sizes.title_left);
+        let left = rect.x + cx.px(sizes.title_left);
         let padding = cx.px(sizes.title_padding);
         let style = look.surface(Part::Group, State::Rest).text;
         let most = rect.right() - line - left - 2 * padding;
@@ -73,7 +73,7 @@ impl Control for GroupBox {
         let size = words.size();
         let ground = Rect::new(
             left,
-            rect.y + line - cx.px(sizes.above),
+            rect.y - cx.px(sizes.above),
             size.width + 2 * padding,
             size.height,
         );
@@ -94,7 +94,7 @@ pub struct Form {
 /// Longer controls such as a field should [`grow`](View::grow).
 #[track_caller]
 pub fn line(words: impl Into<View>, control: impl Into<View>) -> [View; 2] {
-    let words = words.into().text_right();
+    let words = words.into();
     let mut control = control.into();
     name(&mut control, &words.name);
     [words, crate::row([control]).gap(8.0)]
@@ -111,7 +111,7 @@ fn name(view: &mut View, words: &str) -> bool {
     view.children.iter_mut().any(|child| name(child, words))
 }
 
-/// Labels at the right of their column and controls beside them, so that all of them line up.
+/// Labels and, beside them, their controls, so that all of them line up.
 ///
 /// ```
 /// use doma_toolkit::{drop_down, form, line, row, text};
