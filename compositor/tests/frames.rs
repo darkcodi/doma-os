@@ -16,16 +16,16 @@ use common::{
 };
 use doma_compositor::{
     decor::{Answer, Decor, Dress, Paint, Pointer, Spot},
-    frame::Frames,
+    frame::{Frames, menu::Menu},
     options::Options,
     picture::Picture,
-    seat::LEFT,
+    seat::{LEFT, RIGHT},
     thirdparty::icon::Icon,
     wm::{self, WindowId},
 };
 use doma_look::LookPlace;
 use doma_screens::protocol::Node;
-use smithay::input::pointer::CursorIcon;
+use smithay::{backend::renderer::element::memory::MemoryRenderBuffer, input::pointer::CursorIcon};
 
 /// The ground of the desktop.
 const GROUND: [u8; 4] = [0x3a, 0x6e, 0xa5, 255];
@@ -53,6 +53,12 @@ impl Decor for Counted {
     }
     fn controls(&self, dress: &Dress) -> Vec<Node> {
         self.0.controls(dress)
+    }
+    fn menu(&mut self, dress: &Dress, minimized: bool) -> Option<Menu> {
+        self.0.menu(dress, minimized)
+    }
+    fn paint_menu(&mut self, menu: &Menu, scale: f64) -> Option<MemoryRenderBuffer> {
+        self.0.paint_menu(menu, scale)
     }
     fn forget(&mut self, window: WindowId) {
         self.0.forget(window);
@@ -104,7 +110,12 @@ impl Desk {
         let id = self.session.window(title);
         self.session.call(move |state| {
             let dress = state.dress(id).expect("its frame");
-            state.decor.controls(&dress)
+            let mut controls = state.decor.controls(&dress);
+            if let Some(menu) = state.seat.window_menu() {
+                let content = state.windows.info(id).expect("the window").content;
+                controls.extend(menu.controls(&dress.app, content.origin()));
+            }
+            controls
         })
     }
 
@@ -514,4 +525,120 @@ fn nobody_can_make_a_window_smaller_than_its_buttons_and_small_ones_stay_small()
     app.roundtrip();
     let (_, _, width, height) = session.place("One");
     assert_eq!((width, height), (172, 53), "180 × 80 with the frame");
+}
+
+/// The window menu, and what is in it: a name, and whether it can be chosen.
+fn menu(desk: &Desk, title: &str) -> Vec<(String, bool)> {
+    let controls = desk.controls(title);
+    let lines = controls.iter().filter(|node| node.role == "menu-item");
+    lines
+        .map(|node| (node.name.clone(), !node.disabled))
+        .collect()
+}
+
+fn click_in_menu(desk: &Desk, title: &str, name: &str) {
+    let (x, y) = desk.middle(title, &format!(".menu.{}", name.to_lowercase()), "");
+    desk.session.click(x, y);
+}
+
+#[test]
+fn a_right_click_on_the_title_opens_the_menu_of_the_window() {
+    let (desk, mut app) = as_designed("One", (350, 190), "1");
+    let session = &desk.session;
+    let before = session.place("One");
+    let (x, y) = desk.middle("One", ".title", "");
+    let right_click = |x: f64, y: f64| session.inputs([motion(x, y), press(RIGHT), release(RIGHT)]);
+    right_click(x, y);
+    let on = |name: &str, on: bool| (name.to_owned(), on);
+    let normal = [
+        on("Restore", false),
+        on("Move", true),
+        on("Size", true),
+        on("Minimize", true),
+        on("Maximize", true),
+        on("Close", true),
+    ];
+    assert_eq!(menu(&desk, "One"), normal);
+    let (at_x, at_y) = desk.middle("One", ".menu.maximize", "");
+    session.input(motion(at_x, at_y));
+    keep(&session.picture("HEADLESS-1"), "menu");
+    session.click(at_x, at_y);
+    app.roundtrip();
+    assert_eq!(session.place("One"), (0, 19, 1440, 881));
+    assert_eq!(menu(&desk, "One"), []);
+
+    right_click(700.0, 9.0);
+    let possible: Vec<String> = menu(&desk, "One")
+        .into_iter()
+        .filter_map(|(name, on)| on.then_some(name))
+        .collect();
+    assert_eq!(possible, ["Restore", "Minimize", "Close"]);
+    click_in_menu(&desk, "One", "Restore");
+    app.roundtrip();
+    assert_eq!(session.place("One"), before);
+
+    // A click beside it closes it and goes on, and so does a second one on the icon: together they close the window.
+    let (x, y) = desk.middle("One", ".icon", "");
+    session.click(x, y);
+    assert_eq!(menu(&desk, "One"), normal);
+    session.click(200.0, 150.0);
+    assert_eq!(menu(&desk, "One"), []);
+    app.until("the click arrives", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
+    right_click(150.0, 20.0);
+    click_in_menu(&desk, "One", "Close");
+    app.until("it is asked to close", |app| {
+        app.saw(&Seen::CloseWindow("One".into()))
+    });
+}
+
+#[test]
+fn keys_choose_in_the_menu_and_move_and_resize() {
+    const ENTER: u32 = 28;
+    const ESCAPE: u32 = 1;
+    const M: u32 = 50;
+    const UP: u32 = 103;
+    const LEFT_KEY: u32 = 105;
+    const RIGHT_KEY: u32 = 106;
+    const DOWN: u32 = 108;
+    let (desk, mut app) = as_designed("One", (350, 190), "1");
+    let session = &desk.session;
+    let (x, y, width, height) = session.place("One");
+    let open = || {
+        let (x, y) = desk.middle("One", ".title", "");
+        session.inputs([motion(x, y), press(RIGHT), release(RIGHT)]);
+    };
+    open();
+    session.tap(M);
+    for key in [RIGHT_KEY, RIGHT_KEY, DOWN, ENTER] {
+        session.tap(key);
+    }
+    app.roundtrip();
+    assert_eq!(session.place("One"), (x + 20, y + 10, width, height));
+
+    // Down twice, over Restore, which is off: Move, Size. Then the next click lets it go.
+    open();
+    for key in [DOWN, DOWN, ENTER, LEFT_KEY, UP, UP] {
+        session.tap(key);
+        app.roundtrip();
+    }
+    let corner = session.call(|state| state.cursor.forced);
+    assert_eq!(corner, Some(CursorIcon::NwseResize));
+    session.inputs([press(LEFT), release(LEFT)]);
+    app.roundtrip();
+    let smaller = (x + 20, y + 10, width - 10, height - 20);
+    assert_eq!(session.place("One"), smaller);
+    assert_eq!(session.call(|state| state.cursor.forced), None);
+
+    // Escape puts it back, and closes the menu.
+    open();
+    session.tap(M);
+    session.tap(DOWN);
+    session.tap(ESCAPE);
+    assert_eq!(session.place("One"), smaller);
+    open();
+    session.tap(ESCAPE);
+    assert_eq!(menu(&desk, "One"), []);
+    assert_eq!(app.count(|seen| matches!(seen, Seen::Key(..))), 0);
 }

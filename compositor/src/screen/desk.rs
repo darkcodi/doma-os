@@ -399,6 +399,7 @@ impl Desk<'_> {
                 }
             },
             Under::Decor(spot) => Some(spot.window.0),
+            Under::Menu(window) => Some(window.0),
             Under::Nothing => None,
         }
     }
@@ -509,10 +510,21 @@ impl doma_screens::Screen for Desk<'_> {
         if self.state.is_covered() || !wm.info(id).as_ref().is_some_and(framed) {
             return Vec::new();
         }
-        self.state
-            .dress(id)
-            .map(|dress| self.state.decor.controls(&dress))
-            .unwrap_or_default()
+        let Some(dress) = self.state.dress(id) else {
+            return Vec::new();
+        };
+        let mut controls = self.state.decor.controls(&dress);
+        if let Some(menu) = self
+            .state
+            .seat
+            .menu
+            .as_ref()
+            .filter(|menu| menu.window == id)
+            && let Some(info) = wm.info(id)
+        {
+            controls.extend(menu.controls(&dress.app, info.content.origin()));
+        }
+        controls
     }
 
     fn window_at(&self, x: f64, y: f64) -> Option<u64> {

@@ -346,6 +346,10 @@ impl State {
                     self.act_on(own.id, action);
                 }
             }
+            ToCompositor::WindowMenu { id } => {
+                let at = self.seat.pointer_location();
+                self.open_window_menu(WindowId(id), at);
+            }
             ToCompositor::ToggleDesktop => {
                 self.focused_layer = None;
                 self.toggle_desktop();

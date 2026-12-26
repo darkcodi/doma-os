@@ -1,6 +1,9 @@
 //! Moving and resizing windows. [`crate::wm`] works out where they go, this file knows who is holding them.
 
-use smithay::utils::{Logical, Point, SERIAL_COUNTER, Serial};
+use smithay::{
+    input::pointer::CursorIcon,
+    utils::{Logical, Point, SERIAL_COUNTER, Serial},
+};
 
 use crate::{
     decor::edge_cursor,
@@ -30,6 +33,8 @@ pub(super) struct Drag {
     button: u32,
     from: Point<f64, Logical>,
     begun: bool,
+    /// Chosen in the menu of the window. No button is held, and the next click lets it go.
+    loose: bool,
 }
 
 /// A click with a shaky hand is still a click.
@@ -74,7 +79,43 @@ impl State {
             button,
             from,
             begun: false,
+            loose: false,
         });
+    }
+
+    /// Moves or resizes a window without a button, until the next click or `Enter`. The arrow keys move the pointer.
+    pub(super) fn start_loose(&mut self, window: WindowId, edges: Option<Edges>) {
+        let Some(info) = self.windows.wm.info(window) else {
+            return;
+        };
+        let at = match edges {
+            None => {
+                let title = info.title_bar;
+                Point::new(title.x + title.width / 2, title.y + title.height / 2)
+            }
+            Some(_) => Point::new(info.content.right() + 1, info.content.bottom() + 1),
+        };
+        self.activate_window(window);
+        let time = self.now();
+        self.pointer_moved_to(at.to_f64(), time);
+        let from = self.seat.pointer_location();
+        let kind = edges.map_or(Kind::Move, Kind::Resize);
+        self.start_drag(window, kind, Holder::Pointer, super::LEFT, from);
+        if let Some(drag) = &mut self.seat.drag {
+            drag.loose = true;
+        }
+        self.force_cursor(Some(edges.map_or(CursorIcon::Move, edge_cursor)));
+    }
+
+    pub(super) fn is_loose(&self) -> bool {
+        self.seat.drag.as_ref().is_some_and(|drag| drag.loose)
+    }
+
+    /// Leaves a window that is held without a button where it is.
+    pub(super) fn end_loose(&mut self) {
+        if self.is_loose() {
+            self.drag_released(Holder::Pointer, super::LEFT);
+        }
     }
 
     /// An app asks for its window to be moved or resized, because somebody drags something in it that looks like a title bar or
@@ -163,11 +204,15 @@ impl State {
         if !ours {
             return false;
         }
-        let begun = self.seat.drag.take().is_some_and(|drag| drag.begun);
-        if begun {
+        let Some(drag) = self.seat.drag.take() else {
+            return false;
+        };
+        if drag.begun {
             self.windows.wm.end_drag();
-            self.force_cursor(None);
             self.windows_changed();
+        }
+        if drag.begun || drag.loose {
+            self.force_cursor(None);
         }
         true
     }
@@ -179,19 +224,20 @@ impl State {
         };
         if drag.begun {
             self.windows.wm.cancel_drag();
-            self.force_cursor(None);
             self.windows_changed();
+        }
+        if drag.begun || drag.loose {
+            self.force_cursor(None);
         }
         drag.begun
     }
 
     /// The window that is held went away. Part of [`State::settle`].
     pub(crate) fn forget_lost_drag(&mut self) {
-        let lost = self
-            .seat
-            .drag
-            .as_ref()
-            .is_some_and(|drag| drag.begun && self.windows.wm.dragging().is_none());
+        let wm = &self.windows.wm;
+        let lost = self.seat.drag.as_ref().is_some_and(|drag| {
+            drag.begun && wm.dragging().is_none() || drag.loose && wm.info(drag.window).is_none()
+        });
         if lost {
             self.seat.drag = None;
             self.force_cursor(None);

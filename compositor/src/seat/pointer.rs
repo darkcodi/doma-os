@@ -19,7 +19,7 @@ use crate::{
     decor::{Act, Answer, Pointer, Spot},
     scene::Item,
     state::State,
-    wm::{Edges, WindowId},
+    wm::{self, Edges, WindowId},
 };
 
 /// What is at a spot on the desktop.
@@ -33,6 +33,8 @@ pub enum Under {
     },
     /// The frame of a window.
     Decor(Spot),
+    /// The open menu of a window.
+    Menu(WindowId),
     Nothing,
 }
 
@@ -51,7 +53,7 @@ pub(super) struct Hover {
     decor: Option<Spot>,
     surface: Option<(WlSurface, Point<f64, Logical>)>,
     /// Buttons whose press didn't go to an app.
-    swallowed: Vec<u32>,
+    pub(super) swallowed: Vec<u32>,
 }
 
 /// Counts clicks on frames. Apps count for themselves.
@@ -89,6 +91,11 @@ impl Clicks {
 impl State {
     /// What would get a click here.
     pub fn under(&self, at: Point<f64, Logical>) -> Under {
+        if let Some(menu) = &self.seat.menu
+            && menu.area().contains(wm::Point::floor(at.x, at.y))
+        {
+            return Under::Menu(menu.window);
+        }
         let hits = self.decor_hits(at);
         for item in self.items() {
             for (popup, corner) in item.popups() {
@@ -164,10 +171,11 @@ impl State {
     }
 
     /// Moves the pointer without a word about how it got there.
-    fn move_pointer(&mut self, at: Point<f64, Logical>, time: InputTime) {
+    pub(super) fn move_pointer(&mut self, at: Point<f64, Logical>, time: InputTime) {
         let pointer = self.seat.pointer.clone();
         let dragging = self.drag_moved(Holder::Pointer, at);
-        let under = if dragging {
+        self.hover_menu(at);
+        let under = if dragging || self.seat.menu.is_some() {
             Under::Nothing
         } else {
             self.under(at)
@@ -197,7 +205,7 @@ impl State {
 
     /// Something moved under the pointer. Part of [`State::settle`].
     pub(crate) fn update_pointer_focus(&mut self) {
-        if !self.cursor.visible || self.seat.drag.is_some() {
+        if !self.cursor.visible || self.seat.drag.is_some() || self.seat.menu.is_some() {
             return;
         }
         let at = self.seat.pointer_location();
@@ -394,7 +402,13 @@ impl State {
                 Act::Close(window) => self.close_window(window),
                 Act::Maximize(window) => self.toggle_maximized(window),
                 Act::Minimize(window) => self.minimize_window(window),
-                Act::Menu(_) => {}
+                // From the icon, it hangs below the title.
+                Act::Menu(window) if button == LEFT => {
+                    if let Some(content) = self.window_content(window) {
+                        self.open_window_menu(window, content.loc.to_f64());
+                    }
+                }
+                Act::Menu(window) => self.open_window_menu(window, at),
             }
         }
     }
@@ -437,7 +451,7 @@ impl State {
                 }
                 Owner::Cover => {}
             },
-            Under::Decor(_) => {}
+            Under::Decor(_) | Under::Menu(_) => {}
             Under::Nothing => {
                 self.focused_layer = None;
                 self.activate_desktop();

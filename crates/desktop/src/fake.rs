@@ -461,6 +461,7 @@ impl State {
             // Written down, and there is nothing to see here.
             ToCompositor::Hello { .. }
             | ToCompositor::Done(_)
+            | ToCompositor::WindowMenu { .. }
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }

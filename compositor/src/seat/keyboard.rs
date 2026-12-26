@@ -82,6 +82,9 @@ impl State {
             }
             self.run_shortcut(found);
         }
+        if let Some(symbol) = self.seat.menu_key.take() {
+            self.menu_key(symbol);
+        }
         if !pressed && self.seat.going_on.is_some_and(|(key, _)| key == code) {
             self.go_no_further();
         }
@@ -120,6 +123,11 @@ impl State {
             console(modifiers, &key).map(|number| Match::BuiltIn(BuiltIn::Console(number)));
         if self.seat.drag.is_some() && symbol == Keysym::Escape {
             found = Some(Match::BuiltIn(BuiltIn::PutBack));
+        }
+        if found.is_none() && self.has_every_key() {
+            self.seat.menu_key = Some(symbol);
+            self.seat.swallowed.insert(code);
+            return FilterResult::Intercept(None);
         }
         let locked = self.is_covered() && !self.greeter;
         if found.is_none() && (ours || locked && is_for_the_computer(symbol)) {

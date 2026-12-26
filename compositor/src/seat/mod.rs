@@ -9,11 +9,13 @@
 //! | `pointer.rs` | What is under the pointer, clicks on frames and windows, scrolling |
 //! | `touch.rs` | Fingers |
 //! | `drags.rs` | Moving and resizing windows, with either of them |
+//! | `menu.rs` | The menu of a window, and moving and resizing with the keyboard |
 //!
 //! A shortcut or a tab that takes a press also takes its release. Apps never see half of a click.
 
 mod drags;
 mod keyboard;
+mod menu;
 mod pointer;
 pub mod shortcuts;
 mod touch;
@@ -24,7 +26,7 @@ use smithay::{
     backend::input::{InputTime, Keycode},
     input::{
         Seat as Handle, SeatState,
-        keyboard::{KeyboardHandle, LedState, XkbConfig},
+        keyboard::{KeyboardHandle, Keysym, LedState, XkbConfig},
         pointer::{AxisFrame, PointerHandle},
         touch::TouchHandle,
     },
@@ -33,7 +35,7 @@ use smithay::{
     utils::{Logical, Point},
 };
 
-use crate::{decor::Spot, options::Keyboard, state::State, wm::WindowId};
+use crate::{decor::Spot, frame::menu::Menu, options::Keyboard, state::State, wm::WindowId};
 
 pub use pointer::{Owner, Under};
 use shortcuts::{Shortcuts, Tap};
@@ -171,6 +173,12 @@ pub struct Seat {
     finger: Point<f64, Logical>,
     /// A finger on a frame, and where on it.
     decor_finger: Option<(u32, Spot)>,
+    /// The open menu of a window. It has the pointer and all keys.
+    pub(crate) menu: Option<Menu>,
+    /// The finger that is on it.
+    menu_finger: Option<u32>,
+    /// A key for the menu, or for a window that is moved with the keyboard.
+    menu_key: Option<Keysym>,
 }
 
 impl Seat {
@@ -203,6 +211,9 @@ impl Seat {
             raise: None,
             finger: Point::default(),
             decor_finger: None,
+            menu: None,
+            menu_finger: None,
+            menu_key: None,
         })
     }
 
@@ -225,6 +236,11 @@ impl Seat {
     /// Where the pointer is on the desktop.
     pub fn pointer_location(&self) -> Point<f64, Logical> {
         self.pointer.current_location()
+    }
+
+    /// The open menu of a window.
+    pub fn window_menu(&self) -> Option<&Menu> {
+        self.menu.as_ref()
     }
 
     /// Where the last finger was.
@@ -252,6 +268,9 @@ impl State {
     /// except for what apps answer. The picture follows at the end of the turn.
     pub fn input(&mut self, input: Input) {
         crate::thirdparty::before_input(self, &input);
+        let Some(input) = self.beside_apps(input) else {
+            return;
+        };
         match input {
             Input::Key { key, pressed, time } => self.key(key, pressed, time),
             Input::Motion {
@@ -281,6 +300,7 @@ impl State {
     pub fn cancel_input(&mut self) {
         self.seat.tap.spoil();
         self.dismiss_popups();
+        self.close_window_menu();
         self.cancel_drag();
         let time = self.now();
         let serial = smithay::utils::SERIAL_COUNTER.next_serial();

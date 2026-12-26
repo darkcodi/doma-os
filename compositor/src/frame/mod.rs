@@ -22,6 +22,7 @@
 mod bar;
 mod edges;
 mod icons;
+pub mod menu;
 mod pen;
 mod signs;
 mod style;
@@ -40,6 +41,7 @@ use self::{
     bar::{Button, Buttons, Title, icon_area},
     edges::{Edges, insets},
     icons::Icons,
+    menu::Menu,
     pen::Pen,
     style::Style,
 };
@@ -70,6 +72,8 @@ pub struct Frames {
     buttons: HashMap<(How, u32), MemoryRenderBuffer>,
     /// The button that is held down, and whether the pointer is still on it.
     held: Option<(WindowId, Button, bool)>,
+    /// Pictures of the menu that was open last, by scale.
+    menus: Vec<(Menu, f32, MemoryRenderBuffer)>,
 }
 
 /// Everything that a picture of the buttons depends on.
@@ -112,6 +116,7 @@ impl Frames {
             edges: HashMap::new(),
             buttons: HashMap::new(),
             held: None,
+            menus: Vec::new(),
         })
     }
 
@@ -378,6 +383,27 @@ impl Decor for Frames {
         controls
     }
 
+    fn menu(&mut self, dress: &Dress, minimized: bool) -> Option<Menu> {
+        Some(Menu::new(dress, minimized, &self.style, &mut self.pen))
+    }
+
+    fn paint_menu(&mut self, menu: &Menu, scale: f64) -> Option<MemoryRenderBuffer> {
+        let scale = scale as f32;
+        let known = self.menus.iter().find(|(shown, at, _)| {
+            *at == scale && (&shown.lines, shown.hot) == (&menu.lines, menu.hot)
+        });
+        if let Some((_, _, picture)) = known {
+            return Some(picture.clone());
+        }
+        let (size, ops) = menu.draw(&self.style, scale, &mut self.pen);
+        let picture = self.pen.paint(size, ops);
+        if self.menus.len() >= SCALES {
+            self.menus.remove(0);
+        }
+        self.menus.push((menu.clone(), scale, picture.clone()));
+        Some(picture)
+    }
+
     fn forget(&mut self, window: WindowId) {
         self.windows.remove(&window);
         // Perhaps the pointer was on one of its buttons. Nobody will say that it has left.
@@ -402,6 +428,7 @@ impl Decor for Frames {
                     .for_each(|kept| kept.titles.clear());
                 self.edges.clear();
                 self.buttons.clear();
+                self.menus.clear();
             }
             Err(problem) => tracing::warn!("Frames stay as they are. {problem}"),
         }

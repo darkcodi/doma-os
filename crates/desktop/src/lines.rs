@@ -42,6 +42,9 @@ pub enum ToCompositor {
         #[serde(flatten)]
         action: WindowAction,
     },
+    /// Opens the menu of a window at the pointer: Restore, Move, Size, Minimize, Maximize and Close. For the taskbar, whose
+    /// buttons have the same menu as the titles.
+    WindowMenu { id: u64 },
     /// Minimizes every window, or brings those back if none is left to see.
     ToggleDesktop,
     /// Use this one of the keyboard layouts that are set, counted from 0. Also works while the session is covered.
@@ -123,6 +126,7 @@ impl ToCompositor {
             | ToCompositor::Watch { .. }
             | ToCompositor::Window { .. }
             | ToCompositor::OwnWindow { .. }
+            | ToCompositor::WindowMenu { .. }
             | ToCompositor::ToggleDesktop
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }

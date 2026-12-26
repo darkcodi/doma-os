@@ -404,6 +404,7 @@ impl State {
         }
         for id in &changes.closed {
             self.decor.forget(*id);
+            self.forget_window_menu(*id);
             self.tell(Notice::WindowClosed(*id));
         }
         for id in &changes.changed {

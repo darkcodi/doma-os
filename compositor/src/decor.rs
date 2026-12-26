@@ -34,6 +34,7 @@ use smithay::{
     utils::{Buffer, Logical, Point, Rectangle},
 };
 
+use crate::frame::menu::Menu;
 use crate::thirdparty::icon::Icon;
 use crate::wm::{Edges, Frames, Insets, Part, Size, WindowId};
 
@@ -235,6 +236,18 @@ pub trait Decor {
 
     /// The controls on the frame.
     fn controls(&self, dress: &Dress) -> Vec<Node>;
+
+    /// The menu of a window, as large as its words need. `None` if this module draws no menus.
+    fn menu(&mut self, dress: &Dress, minimized: bool) -> Option<Menu> {
+        let _ = (dress, minimized);
+        None
+    }
+
+    /// The picture of an open menu for one scale. As with [`Decor::paint`], keep what was painted.
+    fn paint_menu(&mut self, menu: &Menu, scale: f64) -> Option<MemoryRenderBuffer> {
+        let _ = (menu, scale);
+        None
+    }
 
     /// A window is gone, and with it what was painted for it.
     fn forget(&mut self, window: WindowId);
