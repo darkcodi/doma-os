@@ -104,13 +104,17 @@ async fn look(service: &Arc<Service>) -> Result<Status> {
     let keeper = &service.keeper;
     // From here on, whatever changes makes this answer old.
     let changes = keeper.known().changes;
-    let (status, busy) = match service.apart(compute).await {
+    let (mut status, busy) = match service.apart(compute).await {
         Ok(found) => found,
         Err(failure) => {
             keeper.is_stale();
             return Err(failure);
         }
     };
+    if service.is_on_the_bus() {
+        let session = crate::desktop::waits_for_sign_in(service).await;
+        status.pending.extend(session);
+    }
     keeper.keep(changes, &status);
     if !busy {
         keeper.again.store(false, Ordering::SeqCst);

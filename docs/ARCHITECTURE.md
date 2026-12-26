@@ -221,7 +221,7 @@ Three rules come with it ([proposed](DECISIONS.md#filled-in-by-these-docs)):
 - A locked session stays covered. A new compositor starts locked if the old one was.
 - Saved state works in both directions, because History also goes back. A version ignores what it can't read. It may forget where a window was, but never unsaved work.
 
-The session manager and the proxy themselves are always replaced at a sign-in.
+The session manager and the proxy themselves are always replaced at a sign-in. If an update brings another session manager, the tray says so: *The rest of the Doma update* starts when you sign in again.
 
 ## What survives a reboot
 
