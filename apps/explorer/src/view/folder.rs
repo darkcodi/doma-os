@@ -284,6 +284,14 @@ pub fn sort_of(column: &str) -> Sort {
     }
 }
 
+/// The clock of the large icons by itself, beside the first line of its words.
+fn clock() -> View {
+    // It is in the lower left corner of a picture of 32.
+    stack([icon("badge-clock", 32.0).at(0.0, -17.0)])
+        .size(16.0, 16.0)
+        .rigid()
+}
+
 /// What the pane says about the selection, and what can be done about it.
 pub fn about(files: &Explorer, folder: &Folder, cx: &ViewCx) -> Vec<View> {
     let chosen = folder.chosen();
@@ -330,8 +338,7 @@ pub fn about(files: &Explorer, folder: &Folder, cx: &ViewCx) -> Vec<View> {
     if !kept.temporary {
         lines.push(words);
     } else {
-        let clock = icon("badge-clock", 16.0);
-        lines.push(row([clock, words.grow()]).align(Align::Start));
+        lines.push(row([clock(), words.grow()]).align(Align::Start));
         lines.push(link("explorer.pane.keep", "Keep after restart").margins(7.0, 0.0, 0.0, 0.0));
     }
     if let Some(percent) = kept.percent {

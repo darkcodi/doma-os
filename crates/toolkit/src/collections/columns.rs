@@ -407,6 +407,8 @@ impl Columns {
         header.id = format!("{list}.columns");
         header.name = "Columns".into();
         header.lay.min_width = self.wide().map(Len::Px);
+        // The strips where lines are taken reach beyond their cells. That is no reason to scroll.
+        header.lay.clip = true;
         header.control = Some(Rc::new(HeaderRow {
             list: list.to_string(),
             columns,

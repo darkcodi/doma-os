@@ -300,6 +300,9 @@ fn home_looks_like_the_mock() {
     s.look("details");
     s.click("explorer.folders");
     s.look("tree");
+    s.app.resize("~", 804.0, 433.0);
+    s.click("explorer.item.Projects");
+    s.look("design");
     s.click("explorer.menu.file");
     s.look("file");
     s.press("Escape");
