@@ -5,6 +5,16 @@ mod common;
 use common::*;
 use doma_explorer::model::{Ask, News, Properties, Show};
 
+fn home() -> Stage {
+    Stage::with(
+        &["Documents/", "Scratch/frame.png", "studio-notes.txt"],
+        |service| {
+            service.keeps(&["~/Documents"]);
+            service.includes("~/studio-notes.txt", false);
+        },
+    )
+}
+
 fn sheet<'a>(s: &'a Stage, key: &str) -> &'a Properties {
     match &s.files.window(key).unwrap().what {
         Show::Properties(sheet) => sheet,
