@@ -81,7 +81,7 @@ The other Linux loads the whole image into memory, closes all programs and hands
 
 ## Installing
 
-The installer starts from the profile on the drive. It can also start from your own profile repository: connect to a network, add the new computer's SSH key to your Git host and choose a revision. Your secrets are in there too, encrypted.
+The installer is a wizard: one question on each page, with **Back**, **Next** and **Cancel**. It starts from the profile on the drive. It can also start from your own profile repository: connect to a network, add the new computer's SSH key to your Git host and choose a revision. Your secrets are in there too, encrypted.
 
 With your own repository, the installer also asks which [computer](PROFILES.md#several-computers) this is:
 

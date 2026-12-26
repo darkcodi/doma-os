@@ -669,7 +669,7 @@ impl Screen for FakeScreen {
     }
 }
 
-/// Just enough of Explorer to keep a folder: spatial windows, a menu, and the rule in the profile.
+/// Just enough of Explorer to keep a folder: a window for each folder, a menu, and the rule in the profile.
 /// Its rules about folders are its own, so that a case also tests the test.
 pub struct FakeFiles {
     home: PathBuf,

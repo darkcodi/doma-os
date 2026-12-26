@@ -58,7 +58,7 @@ Signing in, the lock screen, the taskbar and the apps share one design.
 │ restart.                 │                                         │
 │ Keep after restart       │                                         │
 ├──────────────────────────┴─────────────────────────────────────────┤
-│ 13 items (4 temporary)                      │  1.2 TB free         │
+│ 11 items (4 temporary)                      │  1.2 TB free         │
 └────────────────────────────────────────────────────────────────────┘
  [Doma] | Home | Terminal | script.txt - Text Editor    (2) ...  14:05
 ```
