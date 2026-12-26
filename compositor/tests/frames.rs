@@ -92,8 +92,8 @@ impl Desk {
         let painted = Arc::new(AtomicU64::new(0));
         let count = painted.clone();
         session.call(move |state| {
-            let tabs = Frames::new(&LookPlace::find()).expect("the fonts are there");
-            state.set_decor(Box::new(Counted(tabs, count)));
+            let frames = Frames::new(&LookPlace::find()).expect("the fonts are there");
+            state.set_decor(Box::new(Counted(frames, count)));
         });
         Desk { session, painted }
     }

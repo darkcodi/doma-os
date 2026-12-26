@@ -7,7 +7,7 @@
 //!
 //! - **The lock screen and everything behind it.** Sharing ends as soon as the session is covered, and doesn't come back.
 //! - **A question for the owner** that asks for a yes or a password. While one shows, a shared display keeps its last picture.
-//! - **The tabs of other windows.** One window is its content, without the frame, and also without what lies over it.
+//! - **The frames of other windows.** One window is its content, without the frame, and also without what lies over it.
 //!
 //! The first picture comes at once. After that, a new one is made only when something was drawn, so sharing a still screen
 //! costs nothing.

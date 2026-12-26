@@ -30,7 +30,7 @@ pub struct Cursor {
     pub wanted: CursorImageStatus,
     /// It has to be drawn again.
     pub(crate) changed: bool,
-    /// Takes precedence over the app: the tab under the pointer, or a drag.
+    /// Takes precedence over the app: the frame under the pointer, or a drag.
     pub forced: Option<CursorIcon>,
     /// Hidden until there is a pointer, and while a finger is used instead.
     pub visible: bool,
