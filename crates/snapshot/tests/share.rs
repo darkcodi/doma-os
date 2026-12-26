@@ -2084,7 +2084,7 @@ fn a_file_that_nobody_else_can_get_is_pointed_out() {
     assert!(
         warning(&ready, "name", "flake.lock")
             .text
-            .contains("\"ada\"")
+            .contains("“ada”")
     );
 }
 
