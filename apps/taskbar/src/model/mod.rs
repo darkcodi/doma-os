@@ -52,6 +52,8 @@ pub enum News {
     Apps(Catalog),
     /// The files that were opened last, the latest first.
     Recent(Vec<Recent>),
+    /// Which release of Doma this is.
+    Version(String),
     Night(Night),
     Status(Box<Status>),
     Job(Box<Job>),
@@ -319,6 +321,7 @@ pub struct Taskbar {
     missed: Vec<Missed>,
     shared: Vec<Shared>,
     recent: Vec<Recent>,
+    version: String,
     /// What balloons have said and what still is as they said it.
     said: BTreeSet<String>,
     /// The one in the list that shows its whole text.
@@ -348,6 +351,7 @@ impl Taskbar {
             missed: Vec::new(),
             shared: Vec::new(),
             recent: Vec::new(),
+            version: String::new(),
             said: BTreeSet::new(),
             reading: None,
             by_key: false,
@@ -370,6 +374,11 @@ impl Taskbar {
     /// The buttons of the windows, the oldest window first.
     pub fn rows(&self) -> Vec<WindowRow> {
         self.windows.rows(&self.apps)
+    }
+
+    /// `1.0`, beside the name in the main menu. Empty for a build that isn't a release.
+    pub fn version(&self) -> &str {
+        &self.version
     }
 
     /// The small icons beside the main menu.
@@ -604,6 +613,7 @@ impl Taskbar {
             News::Desktop(area) => self.windows.desktop = area,
             News::Apps(apps) => self.apps = apps,
             News::Recent(recent) => self.recent = recent,
+            News::Version(version) => self.version = plain(&version, 10),
             News::Night(night) => self.system.night = Some(night),
             News::Status(status) => {
                 self.known.status = Some(*status);

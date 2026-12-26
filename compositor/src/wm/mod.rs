@@ -554,10 +554,12 @@ impl Wm {
         let room = display.usable();
         let size = self.new_size(window, room);
         let corners = self.corners(id, &display.name);
+        // A question that belongs to no window stands in the middle, not beside one that it has nothing to do with.
         let near = corners
             .iter()
             .find(|(other, _)| self.active == Some(*other))
-            .or(corners.last());
+            .or(corners.last())
+            .filter(|_| !window.modal);
         let rect = match near {
             None => place::alone(size, room, self.limits(window).fixed()),
             Some((_, near)) => {

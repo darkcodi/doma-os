@@ -89,6 +89,7 @@ pub async fn run(setup: Setup, mut orders: mpsc::UnboundedReceiver<Sent>, tell: 
         tasks.spawn(services::follow_missed(bus.clone(), tell.clone()));
         tasks.spawn(services::follow_sharing(bus.clone(), tell.clone()));
         tasks.spawn(services::be_called(bus.clone(), tell.clone()));
+        tasks.spawn(services::say_version(bus.clone(), tell.clone()));
         let (bus, places, tell) = (bus.clone(), places.clone(), tell.clone());
         tasks.spawn(async move {
             let shown = move |items| tell(News::Items(items));
@@ -224,9 +225,11 @@ impl Hands {
     /// Looks which apps are installed, and says so if that is different from the last time.
     async fn read_apps(&self) {
         let places = self.places.clone();
-        let Ok(catalog) = tokio::task::spawn_blocking(move || places.read()).await else {
+        let read = tokio::task::spawn_blocking(move || (places.read(), places.recent()));
+        let Ok((catalog, recent)) = read.await else {
             return;
         };
+        self.tell(News::Recent(recent));
         let new = {
             let mut last = self.catalog.lock().unwrap_or_else(|e| e.into_inner());
             let new = last.as_ref() != Some(&catalog);

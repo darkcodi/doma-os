@@ -22,7 +22,7 @@ const LEAST: f32 = 24.0;
 
 /// From the right edge of the display to the middle of the sign for notifications, which is beside the time. Their balloons
 /// come from another program and point there.
-pub const SIGN: f32 = 51.0;
+pub const SIGN: f32 = 52.0;
 
 /// The place of a sign where its panel opens. It is as high as the bar.
 pub fn place_of(control: &str) -> String {

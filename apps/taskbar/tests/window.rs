@@ -678,6 +678,7 @@ fn the_menu_opens_apps_and_ends_the_session() {
         name: "script.txt".into(),
         icon: "text",
     }]));
+    desk.hear(News::Version("1.0".into()));
     desk.app.click("taskbar.start");
     assert_eq!(desk.orders(), [Order::ReadApps]);
     desk.save("menu");

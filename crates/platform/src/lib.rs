@@ -41,6 +41,7 @@ pub mod login;
 mod mirror;
 pub mod network;
 pub mod power;
+pub mod recent;
 pub mod region;
 pub mod sound;
 mod text;

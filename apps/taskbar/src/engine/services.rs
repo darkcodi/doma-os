@@ -3,7 +3,7 @@
 use super::{Tell, refusal};
 use crate::model::tray::{Key, Night};
 use crate::model::{News, Refusal};
-use doma_bus::types::{Job, Missed, Shared, Status};
+use doma_bus::types::{Job, Missed, Shared, Sources, Status};
 use doma_bus::{NotificationsProxy, ProfileProxy, SessionProxy, SharingProxy};
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
@@ -127,6 +127,22 @@ async fn answered(waiting: &mut Option<Answer<'_>>) -> zbus::Result<String> {
 /// A key names a setting, a whole section, or with `profile` everything, when there is one now or none any more.
 fn concerns_night(key: &str) -> bool {
     key.is_empty() || key == "profile" || key == "night-light" || key.starts_with("night-light.")
+}
+
+/// Says once which release this is. The next one brings a taskbar of its own.
+pub async fn say_version(bus: Connection, tell: Tell) {
+    let answer = match profile(&bus).await {
+        Ok(profile) => within(profile.sources()).await,
+        Err(why) => Err(why),
+    };
+    match answer {
+        Ok(text) => {
+            if let Some(sources) = parse::<Sources>(&text).filter(|s| s.official_build) {
+                tell(News::Version(sources.build));
+            }
+        }
+        Err(why) => tracing::info!("nothing is known about this release: {}", why.text),
+    }
 }
 
 /// Follows the list of missed notifications.

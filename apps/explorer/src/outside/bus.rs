@@ -344,7 +344,14 @@ impl Services {
         };
         self.start(&app.id, &[text(path)])
             .await
-            .map_err(NotOpened::Because)
+            .map_err(NotOpened::Because)?;
+        let file = path.to_owned();
+        self.apps_look(move |apps| {
+            apps.remember(&file);
+            Some(())
+        })
+        .await;
+        Ok(())
     }
 
     /// Has the session manager start an app, or show the one that is running.

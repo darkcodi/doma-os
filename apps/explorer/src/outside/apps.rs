@@ -61,6 +61,21 @@ impl Apps {
         self.for_mime(kinds::mime_of(&name, &read::head(path, 512)))
     }
 
+    /// Puts a file that was opened on the list that the main menu shows, and other apps in their dialogs.
+    pub fn remember(&self, path: &Path) {
+        let Some(data) = self.data.first() else {
+            return;
+        };
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let mime = kinds::mime_of(&name, &read::head(path, 512));
+        let now = jiff::Timestamp::now()
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
+            .to_string();
+        if let Err(e) = doma_platform::recent::add(data, path, mime, "Explorer", &now) {
+            tracing::info!("{name} isn't on the list of recent files: {e}");
+        }
+    }
+
     fn for_mime(&self, mime: &str) -> Option<App> {
         let installed = self.installed();
         // An editor for plain text also opens a `.toml`, and an unzipper a `.jar`.

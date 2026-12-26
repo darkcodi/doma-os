@@ -2,7 +2,7 @@
 //! [desktop files](https://specifications.freedesktop.org/desktop-entry-spec/latest/), and their icons.
 
 use crate::model::apps::{App, Catalog, Icon, Kind};
-use crate::model::plain;
+use crate::model::{Recent, plain};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -74,6 +74,23 @@ impl Places {
         }
         Catalog::new(found.into_values().flatten().collect())
             .on_a_drive(doma_platform::drives::brings_doma())
+    }
+
+    /// The files that were opened last. Reads the disk as well.
+    pub fn recent(&self) -> Vec<Recent> {
+        let Some(own) = self.data.first() else {
+            return Vec::new();
+        };
+        let files = doma_platform::recent::read(own, MOST_RECENT).into_iter();
+        files
+            .filter_map(|file| {
+                Some(Recent {
+                    name: file.path.file_name()?.to_string_lossy().into_owned(),
+                    path: file.path.to_str()?.to_owned(),
+                    icon: icon_for(&file.mime),
+                })
+            })
+            .collect()
     }
 
     fn app(&self, id: &str, path: &Path) -> Option<App> {
@@ -162,6 +179,26 @@ impl Places {
     }
 }
 
+/// The icon for a kind of file.
+fn icon_for(mime: &str) -> &'static str {
+    let (kind, more) = mime.split_once('/').unwrap_or((mime, ""));
+    match (kind, more) {
+        ("text", _) | (_, "json" | "toml" | "xml" | "yaml" | "x-shellscript") => "text",
+        ("image", _) => "image",
+        ("audio", _) => "audio",
+        ("video", _) => "video",
+        ("model", _) | (_, "x-blender") => "model",
+        (_, "pdf") => "pdf",
+        (_, more) if more.contains("spreadsheet") || more.contains("excel") => "sheet",
+        (_, more) if more.contains("presentation") => "slides",
+        (_, more) if more.contains("text") || more.contains("word") => "document",
+        (_, more) if ["zip", "tar", "compress"].iter().any(|a| more.contains(a)) => "archive",
+        _ => "file",
+    }
+}
+
+/// So many recent files are in the menu.
+const MOST_RECENT: usize = 15;
 const ENDINGS: [&str; 2] = ["svg", "png"];
 const THEMES: [&str; 2] = ["hicolor", "Adwaita"];
 /// The best for something 16 to 48 pixels large first.

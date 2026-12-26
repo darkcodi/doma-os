@@ -34,7 +34,7 @@ const LEVEL: &str = "taskbar.level";
 const BALLOON: &str = "taskbar.balloon";
 /// From a balloon to the right edge of the display, and from the end of its tail to the lower edge.
 pub const BESIDE: f32 = 6.0;
-pub const ABOVE: f32 = 28.0;
+pub const ABOVE: f32 = 27.0;
 /// A popup closes by a press and would open again by the release that follows.
 const SAME_CLICK: Duration = Duration::from_millis(400);
 
@@ -343,6 +343,7 @@ impl Bar {
             return;
         }
         self.level = None;
+        self.balloon = None;
         let sent = self.model.opened(&menu);
         self.send(sent, cx);
         self.popup = Some(Popup {
@@ -536,6 +537,7 @@ impl Bar {
                 "tray.night-light" => self.toggle_popup(id, Which::Night, cx),
                 "taskbar.missed" => self.toggle_popup(id, Which::Missed, cx),
                 "taskbar.changes" => {
+                    self.balloon = None;
                     self.act(Act::Changes, cx);
                     self.model.let_go();
                 }
@@ -584,6 +586,7 @@ impl Bar {
                 (Some(menu), Some(OPENS)) => {
                     // One at a time.
                     self.close_popup(cx);
+                    self.balloon = None;
                     let sent = self.model.opened(&menu);
                     self.send(sent, cx);
                 }
@@ -666,10 +669,10 @@ impl App for Bar {
             windows.push(WindowSpec::bar(BALLOON, bar, Extent::Fit));
         }
         if let Some(leaving) = self.model.leaving() {
-            windows.push(WindowSpec::alert(LEAVING, leaving.how.words(), BAR));
+            windows.push(WindowSpec::alert(LEAVING, leaving.how.words(), "").icon("shutdown"));
         }
         if let Some(question) = self.model.question() {
-            windows.push(WindowSpec::alert(QUESTION, question.title, BAR));
+            windows.push(WindowSpec::alert(QUESTION, question.title, "").icon(question.icon));
         }
         windows
     }
@@ -714,12 +717,7 @@ impl App for Bar {
             for item in &mut items {
                 item.big = item.kind == MenuKind::Item;
             }
-            let version = concat!(
-                env!("CARGO_PKG_VERSION_MAJOR"),
-                ".",
-                env!("CARGO_PKG_VERSION_MINOR")
-            );
-            items.insert(0, MenuItem::stripe("Doma", version));
+            items.insert(0, MenuItem::stripe("Doma", self.model.version()));
         }
         items
     }
