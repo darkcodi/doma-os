@@ -473,8 +473,12 @@ fn a_selected_update_says_what_changes() {
         note,
         "Closes a hole that let a web page read memory it shouldn't."
     );
+    // Nobody has said what this one changes.
     world.app.select(2);
-    assert_eq!(world.window().note, None);
+    assert_eq!(
+        world.window().note.as_deref(),
+        Some("Doma 1.0.1 comes in place of 1.0.")
+    );
 }
 
 #[test]

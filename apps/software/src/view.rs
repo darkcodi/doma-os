@@ -5,15 +5,17 @@ use crate::model::{Button, Detail, DialogView, Going, Row, TrialView};
 use crate::parts;
 use crate::pictures::Source;
 use doma_toolkit::{
-    Align, Fit, Kit, Len, List, Look, Menu, MenuItem, Paint, Part, RichText, Selection, Track,
-    Type, View, ViewCx, WindowSpec, button, check_box, column, grid, icon, image, label, menu_bar,
-    paragraph, row, scroll, search_field, spacer, text,
+    Align, Fit, Icon, Kit, List, Look, Menu, MenuItem, Paint, Part, RichText, Selection, Type,
+    View, ViewCx, WindowSpec, alert, button, check_box, column, form, icon_as, image, item_name,
+    label, menu_bar, paragraph, row, scroll, search_field, separator, spacer, tabs, text,
 };
 use std::path::PathBuf;
 
 pub const MAIN: &str = "software";
 pub const QUESTION: &str = "question";
 pub const SEARCH: &str = "software.search";
+/// Everything, or only what is installed.
+pub const TABS: &str = "software.tabs";
 pub const LIST: &str = "software.apps";
 /// Around everything, for the keys that lead through the list.
 pub const KEYS: &str = "software.window";
@@ -22,11 +24,7 @@ const ABOUT: usize = 280;
 /// So many changes are named before **Activate**.
 const CHANGES: usize = 6;
 /// Lower than this, a window has no room for the picture of an app.
-const ROOM_FOR_PICTURE: f32 = 420.0;
-/// The size of the window with its frame, and the height of the picture, as in `design/apps.js`. The look file still has the
-/// numbers from before the last change of the design.
-const OPEN: [f32; 2] = [716.0, 500.0];
-const PICTURE: f32 = 170.0;
+const ROOM_FOR_PICTURE: f32 = 440.0;
 
 /// The computer of a tick box: `install.computer.desktop`.
 pub fn computer_of(id: &str) -> Option<&str> {
@@ -35,10 +33,11 @@ pub fn computer_of(id: &str) -> Option<&str> {
 }
 
 pub fn windows(software: &Software) -> Vec<WindowSpec> {
-    let look = Look::built_in();
-    let main = WindowSpec::framed(MAIN, "Software", OPEN).min_size(560.0, 340.0);
+    let open = &Look::built_in().size.open;
+    let [width, height] = open.software;
+    let main = WindowSpec::new(MAIN, "Software", width, height).min_size(560.0, 340.0);
     let question = software.model.dialog().map(|dialog| match dialog.confirm {
-        "Install" => WindowSpec::dialog(QUESTION, dialog.title, MAIN, install_size(look).0),
+        "Install" => WindowSpec::dialog(QUESTION, dialog.title, MAIN, open.install[0]),
         _ => WindowSpec::alert(QUESTION, dialog.title, MAIN),
     });
     std::iter::once(main).chain(question).collect()
@@ -53,7 +52,7 @@ pub fn view(software: &Software, window: &str, cx: &ViewCx) -> View {
     }
     let sizes = &cx.look().size.software;
     let model = &software.model;
-    let show = |id: &str, text: &str, on: bool| MenuItem::new(id, text).checked(on);
+    let only_installed = model.only_installed();
     let menus = menu_bar([
         Menu::new(
             "software.menu.file",
@@ -64,34 +63,12 @@ pub fn view(software: &Software, window: &str, cx: &ViewCx) -> View {
             "software.menu.show",
             "Show",
             [
-                show(
-                    "software.show.everything",
-                    "Everything",
-                    !model.only_installed(),
-                ),
-                show(
-                    "software.show.installed",
-                    "Installed",
-                    model.only_installed(),
-                ),
+                MenuItem::new("software.show.everything", "Everything").chosen(!only_installed),
+                MenuItem::new("software.show.installed", "Installed").chosen(only_installed),
             ],
         ),
-        Menu::window("software"),
+        Menu::help("software"),
     ]);
-    let search = row([
-        search_field(SEARCH, model.query())
-            .hint("Find an app")
-            .first_focus()
-            .width(sizes.field),
-        label("software.hint", model.hint())
-            .soft()
-            .margins(0.0, 0.0, 0.0, 6.0)
-            .grow(),
-    ])
-    .gap(10.0)
-    .padding(9.0)
-    .paddings(9.0, 10.0, 9.0, 10.0)
-    .rigid();
     let service = model.service_trouble().map(|trouble| {
         parts::trouble_bar(
             "software.service",
@@ -99,13 +76,21 @@ pub fn view(software: &Software, window: &str, cx: &ViewCx) -> View {
             "software.try-again",
             "Try again",
         )
+        .margins(0.0, 0.0, 8.0, 0.0)
     });
-    let content = row([
-        list(software, cx)
-            .width(sizes.list)
-            .margins(1.0, 1.0, 1.0, 1.0)
-            .share(0.0)
-            .rigid(),
+    let search = row([
+        text("Find an app").rigid(),
+        search_field(SEARCH, model.query())
+            .name("Find an app")
+            .first_focus()
+            .width(sizes.field),
+        label("software.hint", model.hint()).text_right().grow(),
+    ])
+    .gap(8.0)
+    .margins(0.0, 0.0, 11.0, 0.0)
+    .rigid();
+    let page = row([
+        list(software, cx).width(sizes.list).share(0.0).rigid(),
         match model.detail() {
             Some(detail) => self::detail(software, &detail, cx),
             None => View::new(),
@@ -113,31 +98,35 @@ pub fn view(software: &Software, window: &str, cx: &ViewCx) -> View {
         .grow(),
     ])
     .align(Align::Stretch)
-    .gap(sizes.between)
-    .paddings(0.0, 10.0, 10.0, 10.0)
-    .grow();
-    let all = column([menus].into_iter().chain(service).chain([search, content]));
-    parts::walk(KEYS, "Software", all)
+    .gap(sizes.between);
+    let pages = tabs(
+        TABS,
+        usize::from(only_installed),
+        ["Everything", "Installed"],
+        page,
+    );
+    let content = column(service.into_iter().chain([search, pages]))
+        .paddings(7.0, 8.0, 8.0, 8.0)
+        .grow();
+    parts::walk(KEYS, "Software", column([menus, content]))
 }
 
 fn list(software: &Software, cx: &ViewCx) -> View {
     let model = &software.model;
     if let Some(nothing) = model.nothing() {
-        let words = label("software.nothing", nothing).wrapped().soft();
+        let words = label("software.nothing", nothing).wrapped();
         let again = model
             .shelf_failed()
             .then(|| row([button("software.read-again", "Try again")]));
         return column([words].into_iter().chain(again))
-            .gap(9.0)
-            .padding(14.0)
+            .gap(12.0)
+            .padding(10.0)
             .surface(Part::Sunk);
     }
-    let sizes = &cx.look().size.software;
     List::new(LIST, model.count())
         .name("Apps")
         .selection(&Selection::maybe(model.selected()))
-        .row_height(sizes.row)
-        .rows_like(Part::RowTall)
+        .row_height(cx.look().size.software.row)
         .show(cx, |at| match model.row(at) {
             Some(app) => line(software, &app, cx),
             None => View::new(),
@@ -151,12 +140,27 @@ fn app_icon(software: &Software, name: &str, file: Option<&PathBuf>, size: f32) 
     let own = file.filter(|_| known != name);
     match own.and_then(|file| software.pictures.get(Source::File(file.clone()))) {
         Some(picture) => image(picture, Fit::Whole).size(size, size).rigid(),
-        None => icon(known, size),
+        None => icon_as(Icon {
+            name: known.into(),
+            size,
+            temporary: false,
+            dims: true,
+        }),
     }
 }
 
 fn line(software: &Software, app: &Row, cx: &ViewCx) -> View {
     let sizes = &cx.look().size.software;
+    let name = row([
+        item_name(app.title.as_str()).grow(),
+        text(app.label.as_str()).max_width(140.0).rigid(),
+    ])
+    .align(Align::Start)
+    .height(16.0)
+    .gap(6.0);
+    let what = text(app.summary.as_str())
+        .ink(Paint::Dark)
+        .margins(0.0, 0.0, 0.0, 3.0);
     row([
         app_icon(
             software,
@@ -164,19 +168,11 @@ fn line(software: &Software, app: &Row, cx: &ViewCx) -> View {
             app.icon_file.as_ref(),
             cx.look().size.icon,
         ),
-        column([
-            text(app.title.as_str()).strong(),
-            text(app.summary.as_str()).soft().small(),
-        ])
-        .grow(),
-        text(app.label.as_str())
-            .soft()
-            .small()
-            .max_width(140.0)
-            .rigid(),
+        column([name, what]).grow(),
     ])
+    .align(Align::Start)
     .gap(sizes.row_gap)
-    .paddings(4.0, sizes.row_padding, 4.0, sizes.row_padding)
+    .paddings(4.0, 8.0, 4.0, sizes.row_padding)
     .id(format!("software.app.{}", app.name))
     .name(app.title.as_str())
     .value(app.label.as_str())
@@ -194,10 +190,12 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
         ),
         column([
             label("software.title", app.title.as_str()).text(Type::Title),
-            text(detail.summary.as_str()).soft(),
+            text(detail.summary.as_str()),
         ])
+        .margins(-1.0, 0.0, 0.0, 0.0)
         .grow(),
     ])
+    .align(Align::Start)
     .gap(12.0)
     .rigid();
     let choice = |id: &str, name: &str, state: Option<Button>| {
@@ -225,10 +223,9 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
     ]
     .into_iter()
     .flatten())
-    .gap(8.0)
-    .line_gap(8.0)
+    .gap(6.0)
+    .line_gap(6.0)
     .wrap()
-    .margins(2.0, 0.0, 2.0, 0.0)
     .rigid();
     let trouble = detail.trouble.as_ref().map(|trouble| {
         label("software.trouble", trouble.as_str())
@@ -248,10 +245,10 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
                 .name(format!("{} at work", app.title))
                 .grow();
             column([picture])
-                .surface(Part::Picture)
-                .height(PICTURE)
+                .surface(Part::Sunk)
+                .height(sizes.picture + 4.0)
                 // It gives way to a long text.
-                .min_height(PICTURE / 2.0)
+                .min_height(sizes.picture / 2.0)
                 .share(0.0)
         });
     // Why a build failed needs the room of what everybody knows.
@@ -261,26 +258,24 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
         .as_ref()
         .filter(|_| !failed)
         .map(|about| paragraph(parts::shorten(about, ABOUT)).rigid());
-    let facts = detail.facts.iter().flat_map(|(name, value)| {
+    let facts = form(detail.facts.iter().map(|(name, value)| {
         [
-            text(*name).soft().text_right().align_self(Align::Start),
+            text(*name).align_self(Align::Start),
             label(
                 format!("software.fact.{}", name.to_lowercase().replace(' ', "-")),
                 value.as_str(),
             )
             .wrapped(),
         ]
-    });
-    let facts = grid([Track::Fit, Track::Share(1.0, Len::Px(0.0))], facts)
-        .gap(12.0)
-        .line_gap(3.0)
-        .rigid();
+    }))
+    .gap(0.0)
+    .line_gap(2.0)
+    .margins(-2.0, 0.0, 0.0, 0.0)
+    .rigid();
     let hint = label(
         "software.try-hint",
         "Try runs it once and throws its settings away.",
     )
-    .soft()
-    .small()
     .rigid();
     let all = column(
         [heading, buttons]
@@ -292,12 +287,11 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
             .chain(about)
             .chain([facts, spacer(), hint]),
     )
-    .gap(sizes.detail_gap)
-    .paddings(4.0, 10.0, 8.0, 2.0);
+    .gap(sizes.detail_gap);
     // As it opens, everything fits. In a smaller window it has to scroll.
-    let [_, height] = OPEN;
-    if cx.window_size().1 + 10.0 < height {
-        scroll("software.detail", all)
+    let [_, height] = cx.look().size.open.software;
+    if cx.window_size().1 < height {
+        scroll("software.detail", all).bar_when_needed()
     } else {
         all.clip()
     }
@@ -306,10 +300,8 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
 /// From the profile into the running system, step by step.
 fn going(going: &Going, _: &ViewCx) -> View {
     let section = |children: Vec<View>| {
-        column(children)
-            .gap(6.0)
-            .surface(Part::Section)
-            .paddings(9.0, 0.0, 0.0, 0.0)
+        column(std::iter::once(separator()).chain(children))
+            .gap(8.0)
             .id("software.going")
             .role(Kit::Group)
             .name("What is going on")
@@ -332,22 +324,15 @@ fn going(going: &Going, _: &ViewCx) -> View {
             .gap(8.0),
         ]),
         Going::Built { changes, restart } => {
-            let mut lines = vec![text("Not active yet").strong()];
-            lines.extend(
-                changes
-                    .iter()
-                    .take(CHANGES)
-                    .map(|change| text(change.as_str())),
-            );
-            if changes.len() > CHANGES {
-                lines.push(
-                    text(format!(
-                        "and {} more in Your changes",
-                        changes.len() - CHANGES
-                    ))
-                    .soft(),
-                );
-            }
+            let more = changes.len().saturating_sub(CHANGES);
+            let more = (more > 0).then(|| text(format!("and {more} more in Your changes")));
+            let what = changes.iter().take(CHANGES);
+            let mut lines = vec![column(
+                [text("Not active yet").strong()]
+                    .into_iter()
+                    .chain(what.map(|change| text(change.as_str())))
+                    .chain(more),
+            )];
             lines.extend(
                 restart
                     .as_ref()
@@ -378,7 +363,7 @@ fn going(going: &Going, _: &ViewCx) -> View {
             let last = log
                 .lines()
                 .skip(from)
-                .map(|line| text(line).text(Type::Mono).soft());
+                .map(|line| text(line).text(Type::Mono));
             if !log.is_empty() {
                 lines.push(
                     column(last)
@@ -389,7 +374,7 @@ fn going(going: &Going, _: &ViewCx) -> View {
             }
             section(lines)
         }
-        Going::Note(note) => section(vec![state(note, "note").wrapped().soft()]),
+        Going::Note(note) => section(vec![state(note, "note").wrapped()]),
     }
 }
 
@@ -407,9 +392,8 @@ fn trial(trial: &TrialView, _: &ViewCx) -> View {
     column([words].into_iter().chain(cancel)).gap(6.0).rigid()
 }
 
-fn question(dialog: &DialogView, cx: &ViewCx) -> View {
-    let install = dialog.confirm == "Install";
-    let prefix = if install {
+fn question(dialog: &DialogView, _: &ViewCx) -> View {
+    let prefix = if dialog.confirm == "Install" {
         "install.computer"
     } else {
         "remove.computer"
@@ -422,39 +406,29 @@ fn question(dialog: &DialogView, cx: &ViewCx) -> View {
             .name(tick.computer.as_str())
             .disabled(tick.fixed)
     });
-    let ticks = (!dialog.computers.is_empty()).then(|| column(ticks).margins(8.0, 0.0, 0.0, 0.0));
-    let more = dialog.more.iter().enumerate().map(|(at, more)| {
-        paragraph(more.as_str())
-            .soft()
-            .margins(if at == 0 { 7.0 } else { 3.0 }, 0.0, 0.0, 0.0)
-    });
+    let ticks = column(ticks).gap(4.0).margins(10.0, 0.0, 0.0, 0.0);
+    let more = dialog
+        .more
+        .iter()
+        .map(|more| paragraph(more.as_str()).margins(8.0, 0.0, 0.0, 0.0));
     let (cancel, confirm) = match dialog.confirm {
         "Install" => ("install.cancel", "install.confirm"),
         "Remove" => ("alert.cancel", "alert.remove"),
         _ => ("alert.cancel", "alert.keep-this-version"),
     };
-    let heading = label("alert.question", dialog.heading.as_str())
-        .wrapped()
-        .strong();
-    doma_toolkit::dialog(
-        parts::known(&dialog.icon, "app"),
-        [heading].into_iter().chain(ticks).chain(more),
-        [
-            button(cancel, "Cancel").on_escape(),
-            button(confirm, dialog.confirm)
-                .enabled(dialog.can_confirm)
-                .on_return(),
-        ],
-    )
-    .when(install, |view| view.min_height(install_size(cx.look()).1))
-    .name(dialog.heading.as_str())
-    .role(Kit::AlertDialog)
-}
-
-/// The size of the question which computers get an app, without its frame.
-fn install_size(look: &Look) -> (f32, f32) {
-    let window = &look.size.window;
-    let frame = 2.0 * (window.border + window.frame + window.well);
-    let [width, height] = look.size.open.install;
-    (width - frame, height - frame)
+    let buttons = [
+        button(confirm, dialog.confirm)
+            .enabled(dialog.can_confirm)
+            .on_return(),
+        button(cancel, "Cancel").on_escape(),
+    ];
+    let picture = parts::known(&dialog.icon, "app");
+    if dialog.computers.is_empty() {
+        let more = dialog.more.join(" ");
+        return alert("alert", picture, dialog.heading.as_str(), more, buttons);
+    }
+    let heading = label("alert.question", dialog.heading.as_str()).wrapped();
+    doma_toolkit::dialog(picture, [heading, ticks].into_iter().chain(more), buttons)
+        .name(dialog.heading.as_str())
+        .role(Kit::AlertDialog)
 }

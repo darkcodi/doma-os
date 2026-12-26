@@ -110,7 +110,10 @@ fn an_update_goes_in_by_clicking() {
         window.app.node("updates.item.firefox").value.as_deref(),
         Some("149.0.2")
     );
-    window.click("updates.item.firefox");
+    let tick = window.app.node("updates.tick.firefox");
+    assert!(tick.checked == Some(true) && tick.disabled, "{tick:?}");
+    // A click on the tick selects the line, as everywhere else in it.
+    window.click("updates.tick.firefox");
     assert!(
         window
             .app
@@ -270,6 +273,11 @@ fn a_long_reason_has_room() {
         update.tested = false;
     }
     let mut window = Window::open(doma);
+    assert_eq!(
+        window.app.node("updates.tick.firefox").checked,
+        Some(false),
+        "it doesn't go in"
+    );
     window.click("updates.check");
     let why = "error: builder for krita-5.3.0.drv failed with exit code 2;\n  last 25 log lines:\n"
         .repeat(9);

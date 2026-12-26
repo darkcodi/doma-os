@@ -34,12 +34,24 @@ pub struct Window {
     pub nothing: Option<String>,
     /// About the selected line, or about what will change.
     pub note: Option<String>,
+    /// Stands before the note.
+    pub sign: Sign,
     /// Something didn't work.
     pub trouble: Option<String>,
     pub main: Main,
     pub can_main: bool,
     /// The failed update can be taken back.
     pub can_undo: bool,
+}
+
+/// How much the note matters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sign {
+    Nothing,
+    /// Something to know before **Update**.
+    Info,
+    /// It needs a restart.
+    Restart,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,7 +61,8 @@ pub struct Line {
     pub from: String,
     pub to: String,
     pub kind: &'static str,
-    pub security: bool,
+    /// The button takes it. All that is tested goes in together.
+    pub goes_in: bool,
 }
 
 /// What is kept while the app isn't running.
@@ -282,6 +295,10 @@ impl Model {
         self.work.ask(Ask::Open("history".into()));
     }
 
+    pub fn open_about(&mut self) {
+        self.work.ask(Ask::Open("about".into()));
+    }
+
     pub fn try_service_again(&mut self) {
         self.work.try_service_again();
     }
@@ -389,6 +406,7 @@ impl Model {
             Some(Going::Built { changes, .. }) => also(changes),
             _ => None,
         };
+        let taken = going.is_some() && !self.taken.is_empty();
         let some_tested = list.iter().any(|update| update.tested);
         let untested = (going.is_none() && !list.is_empty() && !some_tested && !self.checking)
             .then(|| match self.reason() {
@@ -399,7 +417,25 @@ impl Model {
             });
         let compiles = going.is_none() && self.compiles() && !self.checking;
         let compiles = compiles.then(|| COMPILES.to_owned());
-        let selected = self.selected().and_then(|row| list[row].text.clone());
+        let selected = self.selected().map(|row| &list[row]);
+        let versions = selected.map(|update| {
+            let line = line(update, some_tested, false);
+            format!(
+                "{} {} comes in place of {}.",
+                line.title, line.to, line.from
+            )
+        });
+        let selected = selected.and_then(|update| update.text.clone());
+        let sign = if matches!(going, Some(Going::Built { .. })) && first.is_some() {
+            Sign::Restart
+        } else if first.is_some()
+            || compiles.is_some()
+            || (selected.is_none() && untested.is_some())
+        {
+            Sign::Info
+        } else {
+            Sign::Nothing
+        };
         let mut trouble = self.work.trouble(LOCK).map(String::from);
         if let Some(Going::Failed { text, .. }) = &going {
             trouble = Some(text.clone());
@@ -424,9 +460,13 @@ impl Model {
             }),
             rows: list
                 .iter()
-                .map(|update| line(update, some_tested))
+                .map(|update| line(update, some_tested, taken || self.compiles()))
                 .collect(),
-            note: match (first, compiles.or(selected).or(note).or(untested)) {
+            sign,
+            note: match (
+                first,
+                compiles.or(selected).or(note).or(untested).or(versions),
+            ) {
                 (Some(first), Some(note)) => Some(format!("{first} {note}")),
                 (first, note) => first.or(note),
             },
@@ -524,7 +564,7 @@ fn also(changes: &[String]) -> Option<String> {
 }
 
 /// `some_tested`: the new versions were tried out together, so one that wasn't tested isn't on this computer.
-fn line(update: &Update, some_tested: bool) -> Line {
+fn line(update: &Update, some_tested: bool, compiles: bool) -> Line {
     Line {
         name: update.name.clone(),
         title: if update.title.is_empty() {
@@ -543,7 +583,7 @@ fn line(update: &Update, some_tested: bool) -> Line {
         } else {
             "Not ready yet"
         },
-        security: update.security,
+        goes_in: update.tested || compiles,
     }
 }
 

@@ -1,7 +1,7 @@
 //! Pieces of a window that Software and Updates share.
 
 use doma_toolkit::{
-    Control, Input, InputCx, Key, Kit, Paint, View, What, alert, button, icon, label, progress, row,
+    Control, Input, InputCx, Key, Kit, View, What, alert, button, icon, label, progress, row,
 };
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -16,12 +16,11 @@ pub fn known<'a>(name: &'a str, other: &'a str) -> &'a str {
 /// Something is wrong with the whole window.
 pub fn trouble_bar(id: &str, trouble: &str, again: &str, again_text: &str) -> View {
     row([
-        icon("warn", 16.0),
-        label(id, trouble).wrapped().ink(Paint::Warn).grow(),
+        icon("warning", 16.0),
+        label(id, trouble).wrapped().grow(),
         button(again, again_text),
     ])
     .gap(8.0)
-    .paddings(9.0, 10.0, 0.0, 10.0)
     .rigid()
 }
 
@@ -30,14 +29,14 @@ pub fn keep_version(version: &str, can_confirm: bool) -> View {
     let (heading, more) = crate::words::earlier_version(version);
     alert(
         "alert",
-        "history",
+        "question",
         heading,
         more,
         [
-            button("alert.cancel", "Cancel").on_escape(),
             button("alert.keep-this-version", "Keep this version")
                 .enabled(can_confirm)
                 .on_return(),
+            button("alert.cancel", "Cancel").on_escape(),
         ],
     )
 }

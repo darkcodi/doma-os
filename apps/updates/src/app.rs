@@ -3,7 +3,7 @@
 use crate::model::Model;
 use crate::view;
 use doma_software::service::{Ask, Services, Told};
-use doma_toolkit::{App, AppInfo, Cx, Event, Start, View, ViewCx, What, WindowSpec};
+use doma_toolkit::{App, AppInfo, Columns, Cx, Event, Start, View, ViewCx, What, WindowSpec};
 
 pub const APP: AppInfo = AppInfo {
     id: "updates",
@@ -58,6 +58,7 @@ impl Outside for Desktop {
 
 pub struct UpdatesApp {
     pub(crate) model: Model,
+    pub(crate) columns: Columns,
     outside: Box<dyn Outside>,
 }
 
@@ -69,7 +70,9 @@ impl UpdatesApp {
 
     /// With other services, for tests.
     pub fn with(outside: impl Outside, start: Start, cx: &mut Cx<Msg>) -> UpdatesApp {
+        let columns = start.saved.as_ref().map(|saved| &saved["columns"]);
         let mut app = UpdatesApp {
+            columns: view::columns().restored(columns.unwrap_or_default()),
             model: Model::start(start.saved),
             outside: Box::new(outside),
         };
@@ -105,6 +108,9 @@ impl App for UpdatesApp {
                     model.select(row);
                 }
             }
+            (view::LIST, What::Columns(columns)) => self.columns = columns.clone(),
+            ("updates.close", What::Activate) => return cx.quit(),
+            ("updates.about", What::Activate) => model.open_about(),
             ("updates.check", What::Activate) => model.check(),
             (
                 "updates.install" | "updates.build" | "updates.activate" | "updates.retry",
@@ -134,6 +140,8 @@ impl App for UpdatesApp {
     }
 
     fn save(&self) -> serde_json::Value {
-        self.model.save()
+        let mut saved = self.model.save();
+        saved["columns"] = self.columns.saved();
+        saved
     }
 }

@@ -249,8 +249,10 @@ impl App for Software {
                 self.default_action();
             }
             ("software.close", What::Activate) => return cx.quit(),
+            (view::TABS, What::Change(Value::Choice(at))) => model.show_only_installed(*at == 1),
             ("software.show.everything", What::Activate) => model.show_only_installed(false),
             ("software.show.installed", What::Activate) => model.show_only_installed(true),
+            ("software.about", What::Activate) => model.open_about(),
             ("software.read-again", What::Activate) => model.read_shelf_again(),
             ("software.try-again", What::Activate) => model.try_service_again(),
             ("software.try", What::Activate) => model.try_app(),

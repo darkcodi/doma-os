@@ -774,6 +774,10 @@ impl Model {
         }
     }
 
+    pub fn open_about(&mut self) {
+        self.out.push(Effect::Ask(Ask::Open("about".into())));
+    }
+
     /// Installs the selected app, after the question which computers if there are several.
     pub fn install(&mut self) {
         let Some(detail) = self.detail() else { return };
@@ -903,7 +907,7 @@ impl Model {
                 let (heading, more) = crate::words::earlier_version(version);
                 DialogView {
                     title: "Keep this version?".into(),
-                    icon: "history".into(),
+                    icon: "question".into(),
                     heading,
                     computers: Vec::new(),
                     more: vec![more.into()],

@@ -363,10 +363,15 @@ fn it_is_sharp_on_other_displays() {
     window.click("software.app.blender");
     window.app.set_scale(1.5);
     window.picture("scale-150");
-    window.click("software.menu.show");
-    window.click("software.show.installed");
+    window.click("software.tabs.1");
     assert_eq!(window.name("software.hint"), "1 installed");
     window.picture("installed-only");
+    window.click("software.menu.show");
+    window.click("software.show.everything");
+    assert!(window.app.has("software.app.gimp"));
+    window.click("software.menu.help");
+    window.click("software.about");
+    assert_eq!(window.asked(&Ask::Open("about".into())), 1);
 }
 
 #[test]
