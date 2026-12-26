@@ -10,7 +10,7 @@ use doma_compositor::{
     decor::{Decor, Dress, Fill, Paint},
     options::parse_display,
     picture::{Picture, PictureError},
-    wm::{Frame, Insets, Rect, StackId},
+    wm::{Frame, Frames, Insets, Rect, WindowId},
 };
 use smithay::utils::Rectangle;
 
@@ -185,8 +185,8 @@ fn a_region_and_the_pointer() {
     };
     let (without, with) = (take(false), take(true));
     assert_eq!((without.width, without.height), (50, 40));
-    assert_eq!(without.pixel(12, 14), Some(WHITE));
-    assert_eq!(with.pixel(12, 14), Some(BLACK), "inside the arrow");
+    assert_eq!(without.pixel(10, 14), Some(WHITE));
+    assert_eq!(with.pixel(10, 14), Some(BLACK), "the line of the arrow");
 }
 
 #[test]
@@ -237,38 +237,38 @@ fn displays_turn_clockwise() {
     }
 }
 
-/// A made-up frame: a tab that is only as wide as it wants to be, and a border.
+/// A made-up frame: a title, and a border around everything.
 struct Painted {
-    tab: Fill,
+    title: Fill,
     border: Fill,
 }
 
 impl Decor for Painted {
-    fn usual(&self) -> (Frame, Rect) {
-        (Frame::default(), Rect::new(-4, -24, 80, 20))
-    }
-
-    fn layout(&mut self, dress: &Dress) -> Frame {
-        Frame {
-            border: Insets::new(4, 4, 4, 4),
-            tabs: vec![(dress.stack.front, Rect::new(-4, -24, 80, 20))],
+    fn frames(&self) -> Frames {
+        let frame = Frame {
+            border: Insets::new(4, 24, 4, 4),
+            title: 20,
             ..Frame::default()
+        };
+        Frames {
+            normal: frame,
+            maximized: frame,
         }
     }
 
     fn paint(&mut self, dress: &Dress, _: f64) -> Vec<Paint> {
-        let size = dress.stack.size;
-        let tab = Rectangle::new((-4, -24).into(), (80, 20).into());
-        let around = Rectangle::new((-4, -4).into(), (size.width + 8, size.height + 8).into());
-        let color = if dress.stack.active {
+        let size = dress.size;
+        let title = Rectangle::new((0, -20).into(), (size.width, 20).into());
+        let around = Rectangle::new((-4, -24).into(), (size.width + 8, size.height + 28).into());
+        let color = if dress.front {
             [0.0, 1.0, 0.0, 1.0]
         } else {
             [0.0, 0.0, 1.0, 1.0]
         };
-        self.tab.set(tab, color);
+        self.title.set(title, color);
         self.border.set(around, [1.0, 1.0, 1.0, 1.0]);
         vec![
-            Paint::Fill(self.tab.clone()),
+            Paint::Fill(self.title.clone()),
             Paint::Fill(self.border.clone()),
         ]
     }
@@ -277,7 +277,7 @@ impl Decor for Painted {
         Vec::new()
     }
 
-    fn forget(&mut self, _: StackId) {}
+    fn forget(&mut self, _: WindowId) {}
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn a_frame_from_another_module_is_drawn_around_the_window() {
     let session = Session::start("600x400*1.5");
     session.call(|state| {
         state.set_decor(Box::new(Painted {
-            tab: Fill::new(Rectangle::default(), [0.0; 4]),
+            title: Fill::new(Rectangle::default(), [0.0; 4]),
             border: Fill::new(Rectangle::default(), [0.0; 4]),
         }));
     });
@@ -298,17 +298,16 @@ fn a_frame_from_another_module_is_drawn_around_the_window() {
     // 128 × 108 logical pixels at 1.5.
     assert_eq!((picture.width, picture.height), (192, 162));
     let green = Some([0, 255, 0, 255]);
-    assert_eq!(picture.pixel(10, 10), green, "the tab");
-    assert_eq!(picture.pixel(150, 10), Some([0, 0, 0, 0]), "next to it");
+    assert_eq!(picture.pixel(10, 10), green, "the title");
     assert_eq!(picture.pixel(2, 100), Some(WHITE), "the border");
     assert_eq!(picture.pixel(6, 36), Some(RED), "the content meets it");
     assert_eq!(picture.pixel(5, 36), Some(WHITE));
 
-    let tab = session.call(|state| {
+    let title = session.call(|state| {
         let window = state.windows.wm.windows().next().unwrap();
-        window.tab
+        window.title_bar
     });
-    assert_eq!(tab, Rect::new(36, 16, 80, 20));
+    assert_eq!(title, Rect::new(40, 20, 120, 20));
 }
 
 #[test]

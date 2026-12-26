@@ -7,10 +7,9 @@ use std::{
 };
 
 use doma_look::{IconState, Look, LookPlace, Picture};
-use doma_toolkit::{Size, resize};
+use doma_toolkit::{Size, px, resize};
 use resvg::{tiny_skia, usvg};
 
-use super::bar::icon_size;
 use crate::thirdparty::icon::Icon;
 
 /// For an app that has none.
@@ -46,6 +45,8 @@ const MANY: usize = 256;
 
 pub(super) struct Icons {
     drawn: doma_look::Icons,
+    /// In logical pixels.
+    size: f32,
     /// Folders with `applications/` and `icons/` in them, the most important first.
     data: Vec<PathBuf>,
     /// By app, or by the name that a window gave, and by the size in pixels.
@@ -56,6 +57,7 @@ impl Icons {
     pub fn new(place: &LookPlace, look: &Look) -> Icons {
         Icons {
             drawn: doma_look::Icons::new(look, place),
+            size: look.size.icon_small,
             data: data_folders(),
             known: HashMap::new(),
         }
@@ -63,7 +65,7 @@ impl Icons {
 
     /// The icon of a window, in the size for this scale.
     pub fn of(&mut self, app: &str, own: Option<&Icon>, scale: f32) -> Arc<Picture> {
-        let size = icon_size(scale);
+        let size = px(self.size, scale);
         if let Some(own) = own {
             if let Some(name) = &own.name
                 && let Some(picture) = self.named(name, scale)
@@ -90,7 +92,10 @@ impl Icons {
                     .or_else(|| self.name_in_menu(&last))?;
                 self.named(&name, scale)
             })
-            .unwrap_or_else(|| self.drawn.icon(PLAIN, 16.0, scale, IconState::default()));
+            .unwrap_or_else(|| {
+                self.drawn
+                    .icon(PLAIN, self.size, scale, IconState::default())
+            });
         self.keep(app, size, picture)
     }
 
@@ -98,9 +103,12 @@ impl Icons {
     fn named(&mut self, name: &str, scale: f32) -> Option<Arc<Picture>> {
         let short = name.rsplit('.').next().unwrap_or(name).to_lowercase();
         if doma_look::icon_names().any(|icon| icon == short) {
-            return Some(self.drawn.icon(&short, 16.0, scale, IconState::default()));
+            return Some(
+                self.drawn
+                    .icon(&short, self.size, scale, IconState::default()),
+            );
         }
-        let size = icon_size(scale);
+        let size = px(self.size, scale);
         // An app can have the name of an icon, and then its icon would be another one.
         let key = format!("icon {name}");
         if let Some(known) = self.known.get(&(key.clone(), size)) {

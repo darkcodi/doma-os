@@ -8,9 +8,9 @@
 //! # }
 //! ```
 //!
-//! - Each window stands alone: an edge of 4 pixels, a title of 18 with a line below it, an icon, the words, and the buttons
-//!   that minimize, maximize and close. A dialog can only be closed. A maximized window has a title and no edges.
-//! - Colors come from `crates/look`, letters and pictures from the drawing code of the toolkit.
+//! - Each window stands alone: an edge, and a title with an icon, the words, and the buttons that minimize, maximize and close.
+//!   A dialog can only be closed. A maximized window has a title and no edges.
+//! - Colors and sizes come from `crates/look`, letters and pictures from the drawing code of the toolkit.
 //! - Edges are painted once for all windows, see `edges`. A title is painted when something in it changes or it gets another
 //!   width. Moving a window paints nothing.
 //! - Dragging the title moves the window, a double-click on it maximizes, and one on the icon closes. A click on the icon and
@@ -24,22 +24,24 @@ mod edges;
 mod icons;
 mod pen;
 mod signs;
+mod style;
 
 use std::{collections::HashMap, sync::Arc};
 
-use doma_look::{Color, Look, LookPlace, Type};
+use doma_look::{Color, LookPlace};
 use doma_screens::protocol::Node;
-use doma_toolkit::{MissingFont, Op, px};
+use doma_toolkit::{MissingFont, px};
 use smithay::{
     backend::renderer::element::memory::MemoryRenderBuffer,
     utils::{Point, Rectangle},
 };
 
 use self::{
-    bar::{BELOW, Button, Buttons, TITLE, Title, icon_area},
-    edges::{Edges, FRAME, insets},
+    bar::{Button, Buttons, Title, icon_area},
+    edges::{Edges, insets},
     icons::Icons,
     pen::Pen,
+    style::Style,
 };
 use crate::{
     decor::{Act, Answer, Decor, Fill, Paint, Pointer, Spot, habits},
@@ -57,89 +59,21 @@ pub struct Missing(#[from] MissingFont);
 /// So many scales are remembered for each title: those of the displays it can be on, and one for a picture of the window.
 const SCALES: usize = 4;
 
-/// How far from a corner an edge still takes both sides along.
-const CORNER: i32 = 18;
-
-/// Nobody can make the content of a window smaller than this. One that is smaller by itself stays as it is.
-const SMALLEST: Size = Size::new(112, 24);
-
-/// The colors of frames.
-struct Inks {
-    face: Color,
-    light: Color,
-    shadow: Color,
-    sign: Color,
-    /// The outer line and the one inside it, each at the top left and at the bottom right.
-    window: [(Color, Color); 2],
-    dark: Color,
-    front: (Color, Color, Color),
-    idle: (Color, Color, Color),
-    preview: (Color, Color),
-}
-
-impl Inks {
-    fn new(_look: &Look) -> Inks {
-        let rgb =
-            |value: u32| Color::new((value >> 16) as u8, (value >> 8) as u8, value as u8, 255);
-        let [face, light, shadow, dark] = [0xD4D0C8, 0xFFFFFF, 0x808080, 0x404040].map(rgb);
-        Inks {
-            face,
-            light,
-            shadow,
-            dark,
-            sign: rgb(0),
-            window: [(face, dark), (light, shadow)],
-            front: (rgb(0x0A246A), rgb(0xA6CAF0), light),
-            idle: (rgb(0x808080), rgb(0xC0C0C0), face),
-            preview: (rgb(0x5E1A43), rgb(0xC983AE)),
-        }
-    }
-
-    /// The ground of a title and its words.
-    fn title(&self, front: bool, preview: bool) -> (doma_look::Fill, Color) {
-        let (from, to, ink) = if front { self.front } else { self.idle };
-        let (from, to) = if preview && front {
-            self.preview
-        } else {
-            (from, to)
-        };
-        (doma_look::Fill::Right(vec![(from, 0.0), (to, 1.0)]), ink)
-    }
-
-    fn words(&self, front: bool) -> Type {
-        if front { Type::Strong } else { Type::Body }
-    }
-
-    /// The box of a button. Pressed, it is a single line.
-    fn button(&self, area: doma_toolkit::Rect, line: i32, pressed: bool, ops: &mut Vec<Op>) {
-        let mut fill = |rect, color| ops.push(Op::Fill { rect, color });
-        if pressed {
-            fill(area, self.shadow);
-            fill(area.inset(line), self.face);
-        } else {
-            fill(area, self.dark);
-            fill(area.inset_by(0, 0, line, line), self.light);
-            fill(area.inset_by(line, line, line, line), self.shadow);
-            fill(area.inset_by(line, line, 2 * line, 2 * line), self.face);
-        }
-    }
-}
-
 /// The frames of all windows.
 pub struct Frames {
     place: LookPlace,
-    inks: Inks,
+    style: Style,
     pen: Pen,
     icons: Icons,
     windows: HashMap<WindowId, Kept>,
     edges: HashMap<u32, Edges>,
-    buttons: HashMap<(Look3, u32), MemoryRenderBuffer>,
+    buttons: HashMap<(How, u32), MemoryRenderBuffer>,
     /// The button that is held down, and whether the pointer is still on it.
     held: Option<(WindowId, Button, bool)>,
 }
 
 /// Everything that a picture of the buttons depends on.
-type Look3 = (bool, bool, bool, Option<Button>);
+type How = (bool, bool, bool, Option<Button>);
 
 /// What there is for one window.
 struct Kept {
@@ -162,11 +96,6 @@ fn buttons(dress: &Dress) -> Buttons {
     }
 }
 
-/// The title of a window with content of this width.
-fn title_area(width: i32) -> Rect {
-    Rect::new(0, -(TITLE + BELOW), width, TITLE + BELOW)
-}
-
 impl Frames {
     /// With the look from this place. Fails if a font of it isn't there.
     pub fn new(place: &LookPlace) -> Result<Frames, Missing> {
@@ -175,9 +104,9 @@ impl Frames {
             tracing::warn!("{problem}");
         }
         Ok(Frames {
-            inks: Inks::new(&look),
             icons: Icons::new(place, &look),
-            pen: Pen::new(place, look)?,
+            pen: Pen::new(place, look.clone())?,
+            style: Style::new(look),
             place: place.clone(),
             windows: HashMap::new(),
             edges: HashMap::new(),
@@ -191,18 +120,24 @@ impl Frames {
         self.pen.painted
     }
 
+    /// The title of a window with content of this width.
+    fn title_area(&self, width: i32) -> Rect {
+        let height = self.style.size.title + self.style.size.below;
+        Rect::new(0, -height, width, height)
+    }
+
     fn button_at(&self, dress: &Dress, spot: Spot) -> Option<Button> {
-        let title = title_area(dress.size.width);
+        let title = self.title_area(dress.size.width);
         let at = wm::Point::floor(spot.at.x, spot.at.y).minus(title.origin());
         (spot.part == Part::Title)
-            .then(|| buttons(dress).at(title.width, at))
+            .then(|| buttons(dress).at(title.width, at, &self.style.size))
             .flatten()
     }
 
     fn on_icon(&self, dress: &Dress, spot: Spot) -> bool {
-        let title = title_area(dress.size.width);
+        let title = self.title_area(dress.size.width);
         let at = wm::Point::floor(spot.at.x, spot.at.y).minus(title.origin());
-        spot.part == Part::Title && !dress.dialog && icon_area().contains(at)
+        spot.part == Part::Title && !dress.dialog && icon_area(&self.style.size).contains(at)
     }
 
     fn paint_title(&mut self, dress: &Dress, scale: f32) -> Option<MemoryRenderBuffer> {
@@ -212,7 +147,7 @@ impl Frames {
             front: dress.front,
             preview: dress.preview,
             width: dress.size.width,
-            buttons: buttons(dress).width(),
+            buttons: buttons(dress).width(&self.style.size),
         };
         let known = &mut self.windows.get_mut(&dress.window)?.titles;
         let at = known.iter().position(|painted| painted.scale == scale);
@@ -223,8 +158,8 @@ impl Frames {
         }
         // Between two pixels, a window can be one pixel wider than elsewhere.
         let width = px(title.width as f32, scale) + 1;
-        let size = doma_toolkit::Size::new(width, insets(true, scale).top);
-        let ops = title.draw(width, &self.inks, scale, &mut self.pen);
+        let size = doma_toolkit::Size::new(width, insets(&self.style.size, true, scale).top);
+        let ops = title.draw(width, &self.style, scale, &mut self.pen);
         let picture = self.pen.paint(size, ops);
         if let Some(at) = at {
             known.remove(at);
@@ -247,18 +182,19 @@ impl Frames {
             .filter(|(window, _, over)| *window == dress.window && *over)
             .map(|(_, button, _)| button);
         let how = (buttons.dialog, buttons.maximized, buttons.fixed, pressed);
-        let (inks, pen) = (&self.inks, &mut self.pen);
+        let (style, pen) = (&self.style, &mut self.pen);
+        let size = &style.size;
         let picture = self
             .buttons
             .entry((how, scale.to_bits()))
             .or_insert_with(|| {
-                let (size, ops) = buttons.draw(pressed, inks, scale);
+                let (size, ops) = buttons.draw(pressed, style, scale);
                 pen.paint(size, ops)
             })
             .clone();
-        let title = insets(true, scale).top;
-        let height = px(TITLE as f32, scale);
-        let width = (buttons.width() as f32 * scale).round() as i32;
+        let title = insets(size, true, scale).top;
+        let height = px(size.title as f32, scale);
+        let width = (buttons.width(size) as f32 * scale).round() as i32;
         let end = Point::new(dress.size.width, 0);
         Paint::Edge {
             from: end,
@@ -272,12 +208,17 @@ impl Frames {
 
 impl Decor for Frames {
     fn frames(&self) -> wm::Frames {
+        let size = &self.style.size;
+        let around = insets(size, false, 1.0);
         let frame = |maximized: bool| Frame {
-            border: insets(maximized, 1.0),
-            title: TITLE + BELOW,
-            margin: 0,
-            corner: CORNER,
-            smallest: SMALLEST,
+            border: insets(size, maximized, 1.0),
+            title: size.title + size.below,
+            margin: size.margin,
+            corner: size.corner,
+            smallest: Size::new(
+                size.smallest.0 - around.left - around.right,
+                size.smallest.1 - around.top - around.bottom,
+            ),
         };
         wm::Frames {
             normal: frame(false),
@@ -299,20 +240,21 @@ impl Decor for Frames {
         paints.push(Paint::Edge {
             from: Point::default(),
             to: Point::new(size.width, 0),
-            beyond: Insets::new(0, insets(true, scale).top, 0, 0),
+            beyond: Insets::new(0, insets(&self.style.size, true, scale).top, 0, 0),
             picture: title,
             skip: Point::default(),
         });
         if let Some(kept) = self.windows.get_mut(&dress.window) {
             let area = Rectangle::from_size((size.width, size.height).into());
-            kept.ground.set(area, color(self.inks.face));
+            kept.ground
+                .set(area, color(self.style.color(doma_look::Paint::Face)));
             paints.push(Paint::Fill(kept.ground.clone()));
         }
         if !dress.maximized {
-            let inks = &self.inks;
+            let style = &self.style;
             self.edges
                 .entry(scale.to_bits())
-                .or_insert_with(|| Edges::new(inks, scale))
+                .or_insert_with(|| Edges::new(style, scale))
                 .around(size, &mut paints);
         }
         paints
@@ -385,7 +327,7 @@ impl Decor for Frames {
             height: f64::from(area.height),
         };
         let click = || vec!["click".to_owned()];
-        let area = title_area(dress.size.width);
+        let area = self.title_area(dress.size.width);
         let mut controls = vec![Node {
             id: named("title"),
             role: "title".into(),
@@ -408,28 +350,28 @@ impl Decor for Frames {
             });
         };
         if !dress.dialog {
-            let icon = icon_area().moved(area.origin());
+            let icon = icon_area(&self.style.size).moved(area.origin());
             button("icon", "Window menu", icon, false);
         }
         let row = buttons(dress);
-        for (which, _) in row.all() {
+        for (which, _) in row.all(&self.style.size) {
             let (id, name) = match which {
                 Button::Minimize => ("minimize", "Minimize"),
                 Button::Maximize if row.maximized => ("maximize", "Restore"),
                 Button::Maximize => ("maximize", "Maximize"),
                 Button::Close => ("close", "Close"),
             };
-            if let Some(at) = row.area(*which, area.width) {
-                button(id, name, at.moved(area.origin()), row.is_off(*which));
+            if let Some(at) = row.area(which, area.width, &self.style.size) {
+                button(id, name, at.moved(area.origin()), row.is_off(which));
             }
         }
         if dress.can_resize && !dress.maximized {
-            let size = dress.size;
+            let (size, side) = (dress.size, self.style.size.frame);
             controls.push(Node {
                 id: named("resize"),
                 role: "splitter".into(),
                 name: "Resize".into(),
-                bounds: bounds(Rect::new(size.width, size.height, FRAME, FRAME)),
+                bounds: bounds(Rect::new(size.width, size.height, side, side)),
                 ..Node::default()
             });
         }
@@ -451,8 +393,8 @@ impl Decor for Frames {
         match fresh {
             Ok((look, pen)) => {
                 let painted = self.pen.painted;
-                self.inks = Inks::new(&look);
                 self.icons = Icons::new(&self.place, &look);
+                self.style = Style::new(look);
                 self.pen = pen;
                 self.pen.painted = painted;
                 self.windows

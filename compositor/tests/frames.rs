@@ -21,7 +21,7 @@ use doma_compositor::{
     picture::Picture,
     seat::LEFT,
     thirdparty::icon::Icon,
-    wm::{Frame, Rect, StackId},
+    wm::{self, WindowId},
 };
 use doma_look::LookPlace;
 use doma_screens::protocol::Node;
@@ -40,19 +40,13 @@ impl Counted {
 }
 
 impl Decor for Counted {
-    fn usual(&self) -> (Frame, Rect) {
-        self.0.usual()
-    }
-    fn layout(&mut self, dress: &Dress) -> Frame {
-        self.0.layout(dress)
+    fn frames(&self) -> wm::Frames {
+        self.0.frames()
     }
     fn paint(&mut self, dress: &Dress, scale: f64) -> Vec<Paint> {
         let paints = self.0.paint(dress, scale);
         self.count();
         paints
-    }
-    fn over(&mut self, dress: &Dress, scale: f64) -> Vec<Paint> {
-        self.0.over(dress, scale)
     }
     fn pointer(&mut self, dress: &Dress, spot: Spot, event: Pointer) -> Answer {
         self.0.pointer(dress, spot, event)
@@ -60,8 +54,8 @@ impl Decor for Counted {
     fn controls(&self, dress: &Dress) -> Vec<Node> {
         self.0.controls(dress)
     }
-    fn forget(&mut self, stack: StackId) {
-        self.0.forget(stack);
+    fn forget(&mut self, window: WindowId) {
+        self.0.forget(window);
     }
     fn reload(&mut self) {
         self.0.reload();
@@ -92,10 +86,10 @@ impl Desk {
         self.painted.load(Relaxed)
     }
 
-    fn style(&self, title: &str, style: &'static str) {
+    fn preview(&self, title: &str) {
         let id = self.session.window(title);
         self.session
-            .call(move |state| state.set_window_style(id, style));
+            .call(move |state| state.set_window_preview(id, true));
     }
 
     fn activate(&self, title: Option<&str>) {
@@ -109,8 +103,7 @@ impl Desk {
     fn controls(&self, title: &str) -> Vec<Node> {
         let id = self.session.window(title);
         self.session.call(move |state| {
-            let stack = state.windows.wm.info(id).expect("the window").stack;
-            let dress = state.dress(stack).expect("its frame");
+            let dress = state.dress(id).expect("its frame");
             state.decor.controls(&dress)
         })
     }
@@ -206,7 +199,7 @@ fn a_window_looks_like_the_design() {
     let (desk, mut app) = as_designed(title, (400, 300), "1");
     icon(&desk, title, "browser");
     let id = desk.session.window(title);
-    desk.session.call(move |state| state.zoom_window(id));
+    desk.session.call(move |state| state.toggle_maximized(id));
     app.roundtrip();
     let maximized = compare("maximized", &desk.session.picture("HEADLESS-1"), (0, 0));
     assert_eq!(
@@ -236,6 +229,17 @@ fn a_dialog_looks_like_the_design_and_can_only_be_closed() {
         .collect();
     let all = ["title", "close", "resize"];
     assert_eq!(names, all.map(|what| format!("window.{title}.{what}")));
+}
+
+#[test]
+fn a_preview_is_plum() {
+    let (desk, _app) = as_designed("Mira’s desktop", (400, 200), "1");
+    desk.preview("Mira’s desktop");
+    let picture = desk.session.picture("HEADLESS-1");
+    keep(&picture, "preview");
+    let (x, y) = (CORNER.0 as u32, CORNER.1 as u32);
+    assert_eq!(picture.pixel(x + 4, y + 5), Some([0x5e, 0x1a, 0x43, 255]));
+    assert_eq!(picture.pixel(x + 395, y + 5), Some([0xc9, 0x83, 0xae, 255]));
 }
 
 /// Between whole scales, lines and signs still end on whole pixels.
@@ -325,7 +329,7 @@ fn frames_leave_nothing_behind() {
         }
         desk.activate(Some("One"));
         check("another window in front");
-        desk.style("One", "preview");
+        desk.preview("One");
         check("as a preview");
         desk.activate(None);
         check("with no window in front");
@@ -506,8 +510,8 @@ fn nobody_can_make_a_window_smaller_than_its_buttons_and_small_ones_stay_small()
     let (x, y) = desk.middle("One", ".resize", "");
     session.inputs([motion(x, y), press(LEFT), motion(x - 60.0, y - 40.0)]);
     app.roundtrip();
-    session.inputs([motion(x - 290.0, y - 190.0), release(LEFT)]);
+    session.inputs([motion(x - 250.0, y - 190.0), release(LEFT)]);
     app.roundtrip();
     let (_, _, width, height) = session.place("One");
-    assert_eq!((width, height), (112, 24));
+    assert_eq!((width, height), (172, 53), "180 × 80 with the frame");
 }

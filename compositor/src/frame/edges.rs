@@ -3,7 +3,7 @@
 //! Along an edge, a frame looks the same everywhere. So each edge is painted once, longer than most windows, and each corner
 //! once. All windows share them, and moving or resizing one paints nothing.
 
-use doma_look::{Color, Picture};
+use doma_look::{Color, Part, Picture, State, Surface};
 use doma_toolkit::px;
 use smithay::{
     backend::renderer::element::memory::MemoryRenderBuffer,
@@ -11,25 +11,21 @@ use smithay::{
 };
 
 use super::{
-    Inks,
-    bar::{BELOW, TITLE},
     pen::buffer,
+    style::{Sizes, Style},
 };
 use crate::{decor::Paint, wm::Insets};
-
-/// The whole frame, and how much of it are lines.
-pub(super) const FRAME: i32 = 4;
 
 /// How long the piece of an edge is, in pixels. Longer windows get several.
 const LONG: i32 = 1024;
 
 /// Room around the content of a window, in pixels of a screen with this scale. The title is a part of it.
-pub(super) fn insets(maximized: bool, scale: f32) -> Insets {
-    let title = px(TITLE as f32, scale) + px(BELOW as f32, scale);
+pub(super) fn insets(size: &Sizes, maximized: bool, scale: f32) -> Insets {
+    let title = px(size.title as f32, scale) + px(size.below as f32, scale);
     let side = if maximized {
         0
     } else {
-        px(FRAME as f32, scale)
+        px(size.frame as f32, scale)
     };
     Insets::new(side, side + title, side, side)
 }
@@ -37,6 +33,7 @@ pub(super) fn insets(maximized: bool, scale: f32) -> Insets {
 /// The frame at one scale.
 pub(super) struct Edges {
     scale: f32,
+    insets: Insets,
     top: MemoryRenderBuffer,
     bottom: MemoryRenderBuffer,
     left: MemoryRenderBuffer,
@@ -46,14 +43,15 @@ pub(super) struct Edges {
 }
 
 impl Edges {
-    pub fn new(inks: &Inks, scale: f32) -> Edges {
-        let side = px(FRAME as f32, scale);
+    pub fn new(style: &Style, scale: f32) -> Edges {
+        let side = px(style.size.frame as f32, scale);
+        let window = style.look.surface(Part::Frame, State::Rest);
         let line = px(1.0, scale);
         // Large enough that no two edges meet in the piece that is cut out.
         const FAR: i32 = LONG + 100;
         let cut = |x: i32, y: i32, width: i32, height: i32| {
             let pixels = (0..width * height)
-                .map(|at| pixel(inks, x + at % width, y + at / width, FAR, line).premultiplied());
+                .map(|at| pixel(window, x + at % width, y + at / width, FAR, line).premultiplied());
             buffer(&Picture {
                 width: width as u32,
                 height: height as u32,
@@ -63,6 +61,7 @@ impl Edges {
         let end = FAR - side;
         Edges {
             scale,
+            insets: insets(&style.size, false, scale),
             top: cut(50, 0, LONG, side),
             bottom: cut(50, end, LONG, side),
             left: cut(0, 50, side, LONG),
@@ -73,7 +72,7 @@ impl Edges {
 
     /// The frame around content of this size, which is in logical pixels.
     pub fn around(&self, size: crate::wm::Size, paints: &mut Vec<Paint>) {
-        let around = insets(false, self.scale);
+        let around = self.insets;
         let side = around.left;
         let title = around.top - side;
         let (right, below) = (Point::new(size.width, 0), Point::new(0, size.height));
@@ -127,19 +126,15 @@ impl Edges {
 }
 
 /// One pixel of a box of `size` × `size` pixels with the edges of a window. The lower right edge goes over the upper left one.
-fn pixel(inks: &Inks, x: i32, y: i32, size: i32, line: i32) -> Color {
+fn pixel(window: &Surface, x: i32, y: i32, size: i32, line: i32) -> Color {
     let near = x.min(y);
     let far = size - 1 - x.max(y);
-    let [(outer_light, outer_dark), (inner_light, inner_dark)] = inks.window;
-    if far < line {
-        outer_dark
-    } else if near < line {
-        outer_light
-    } else if far < 2 * line {
-        inner_dark
-    } else if near < 2 * line {
-        inner_light
-    } else {
-        inks.face
-    }
+    let color = match (far, near) {
+        _ if far < line => window.border.bottom,
+        _ if near < line => window.border.top,
+        _ if far < 2 * line => window.inner.bottom,
+        _ if near < 2 * line => window.inner.top,
+        _ => None,
+    };
+    color.unwrap_or_else(|| window.fill.at(0.0))
 }
