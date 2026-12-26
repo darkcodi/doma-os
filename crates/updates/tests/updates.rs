@@ -16,8 +16,8 @@ use doma_updates::catalog::{Catalog, FILE};
 use doma_updates::updates::trial::{Bench, link, note, try_out};
 use doma_updates::updates::world::{Entry, Latest, Pinned, Release};
 use doma_updates::updates::{
-    Error, Found, Inside, Lock, Now, Places, Quiet, Watch, World, builds_at, is_due, is_released,
-    look, settle,
+    Error, Found, Inside, Lock, Now, Places, Quiet, Watch, World, builds_at, is_due, is_for,
+    is_released, lock_for, look, settle,
 };
 use jiff::Timestamp;
 use serde_json::{Value, json};
@@ -1261,4 +1261,72 @@ exit 0"#,
         })
         .collect();
     assert_eq!(left, Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_lock_file_is_for_one_build() {
+    let of = |branch: Option<&str>, owner: &str| {
+        let (original, locked) = doma(DOMA_1_0, branch, owner);
+        let lock = Lock::of_build(&own_lock(OLD, OLD_TIME), original, locked);
+        lock.unwrap().to_bytes()
+    };
+    let main = "https://github.com/darkcodi/doma-os#main";
+    let fork = "https://github.com/mira/doma-os";
+    for (build, lock, fits) in [
+        ("1.0", of(Some("1.0"), "darkcodi"), true),
+        ("1.0", of(Some("v1.0.0"), "darkcodi"), true),
+        ("1.1", of(Some("1.0"), "darkcodi"), false),
+        ("1.0", of(Some("main"), "darkcodi"), false),
+        ("1.0", of(Some("1.0"), "mira"), false),
+        (main, of(Some("main"), "darkcodi"), true),
+        (main, of(Some("1.0"), "darkcodi"), false),
+        (&format!("{fork}#v1.0"), of(Some("v1.0"), "Mira"), true),
+        (&format!("{fork}#main"), of(Some("main"), "darkcodi"), false),
+        (fork, of(None, "mira"), true),
+        (&format!("{fork}#{FORK}"), of(None, "mira"), false),
+        // Nobody can say anything about these.
+        ("1.0", b"no lock file".to_vec(), true),
+        ("somewhere", of(Some("1.0"), "darkcodi"), true),
+    ] {
+        assert_eq!(is_for(build, &lock), fits, "{build}");
+    }
+}
+
+/// A snapshot takes the commit from the lock file, so that a rebuild doesn't bring what was added to a branch since.
+#[test]
+fn every_choice_in_about_doma_gets_a_commit() {
+    let world = Recorded::with_release();
+    let fork = "https://github.com/mira/doma-os";
+    for (build, commit) in [
+        ("https://github.com/darkcodi/doma-os#main", DOMA_1_0),
+        (&format!("{fork}#v1.0.1"), DOMA_1_0_1),
+        (&format!("{fork}#main"), DOMA_1_0),
+        (&format!("{fork}#{FORK}"), FORK),
+    ] {
+        let made = lock_for(build, &lock(), &world, &Quiet).unwrap();
+        assert!(is_for(build, &made), "{build}");
+        let pinned = doma_snapshot::pinned_commit(build, Some(&made));
+        assert_eq!(pinned.as_deref(), Some(commit), "{build}");
+    }
+    let made = lock_for("1.0.1", &lock(), &world, &Quiet).unwrap();
+    assert!(is_released("1.0.1", &made, &world, &Quiet).unwrap());
+}
+
+/// Whoever goes from a fork to an official release leaves nothing of the fork behind, and keeps newer apps.
+#[test]
+fn another_build_comes_with_its_own_versions_unless_the_present_ones_are_newer() {
+    let world = Recorded::with_release();
+    let with = |revision: &str, time| {
+        let (original, locked) = doma(FORK, Some("main"), "mira");
+        let lock = Lock::of_build(&own_lock(revision, time), original, locked).unwrap();
+        let lock = lock_for("1.0.1", &lock.to_bytes(), &world, &Quiet).unwrap();
+        let lock = Lock::parse(&lock).unwrap();
+        assert_eq!(lock.build().unwrap().revision(), Some(DOMA_1_0_1));
+        lock.packages().unwrap()
+    };
+    assert_eq!(with(NEW, OLD_TIME - 1).revision(), Some(OLD));
+    // NixOS doesn't list this one, whatever it says about its time.
+    assert_eq!(with(&"6".repeat(40), NEW_TIME).revision(), Some(OLD));
+    // It lists this one. The recorded release was made with it, only at another time.
+    assert_eq!(with(OLD, NEW_TIME).time(), NEW_TIME);
 }

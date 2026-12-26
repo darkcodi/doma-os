@@ -80,6 +80,18 @@ impl Builds {
         now.failed = None;
     }
 
+    /// The profile has changed because of the build itself.
+    fn is_about(&self, key: &str, job: &str) {
+        if let Some(going) = self
+            .now()
+            .going_on
+            .as_mut()
+            .filter(|going| going.job == job)
+        {
+            key.clone_into(&mut going.key);
+        }
+    }
+
     /// Notes what the tray shows from now on.
     fn ended(&self, key: &str, job: &str, failure: Option<&Failure>) {
         let mut now = self.now();
@@ -523,7 +535,7 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
     let id = service
         .jobs
         .start(Order::new("build", text), |job| async move {
-            let done = build_as(&builder, &job, &its_key).await;
+            let done = build_as(&builder, &job, its_key, true).await;
             done.map(|(wanted, _)| json!({"snapshot": wanted.snapshot.id}))
         });
     service.builds.begins(&key, &id, true);
@@ -532,19 +544,33 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
 }
 
 /// Makes the system of the present profile ready, as a part of another job. The tray shows it like any other build, and
-/// if it fails, the reason stays there with **Retry** and **Undo**.
+/// if it fails, the reason stays there with **Retry** and **Undo**. Builds exactly what the profile and its lock file say,
+/// because the owner may have reviewed that.
 pub async fn build_present(service: &Arc<Service>, job: &Handle) -> Result<(Wanted, Prepared)> {
     let key = service
         .apart(|service| present_key(service, &*service.loaded()?))
         .await?;
     service.builds.begins(&key, &job.id, false);
     service.tell(News::Status);
-    build_as(service, job, &key).await
+    build_as(service, job, key, false).await
 }
 
-/// Freezes the profile and makes its system ready, and notes how that ended.
-async fn build_as(service: &Arc<Service>, job: &Handle, key: &str) -> Result<(Wanted, Prepared)> {
+/// Freezes the profile and makes its system ready, and notes how that ended. With `pin`, a lock file that is for another
+/// Doma build is replaced first.
+async fn build_as(
+    service: &Arc<Service>,
+    job: &Handle,
+    mut key: String,
+    pin: bool,
+) -> Result<(Wanted, Prepared)> {
     let work = async {
+        if pin && others::updates::pin_build(service, job).await? {
+            key = service
+                .apart(|service| present_key(service, &*service.loaded()?))
+                .await?;
+            service.builds.is_about(&key, &job.id);
+            service.tell(News::Status);
+        }
         let wanted = job
             .unless_cancelled(service.apart(|service| wanted(service)))
             .await?;
@@ -552,7 +578,7 @@ async fn build_as(service: &Arc<Service>, job: &Handle, key: &str) -> Result<(Wa
         Ok((wanted, prepared))
     };
     let done: Result<(Wanted, Prepared)> = work.await;
-    service.builds.ended(key, &job.id, done.as_ref().err());
+    service.builds.ended(&key, &job.id, done.as_ref().err());
     service.tell(News::Status);
     done.map_err(|failure| Failure {
         text: split(&failure.text).0,

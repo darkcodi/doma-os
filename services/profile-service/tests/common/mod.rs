@@ -100,11 +100,15 @@ impl Computer {
     fn command(&self) -> Command {
         // With the signal ignored, a write beyond the limit of [`Computer::disk_is_full`] fails like one to a full disk.
         let mut command = Command::new("sh");
+        // Stand-ins of a test come first.
+        let mut path = self.outside("bin").into_os_string();
+        path.push(":");
+        path.push(std::env::var_os("PATH").unwrap());
         command
             .args(["-c", "trap '' XFSZ; exec \"$0\" \"$@\""])
             .arg(env!("CARGO_BIN_EXE_doma-profile-service"))
             .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("PATH", path)
             .env("HOME", self.home(""))
             .env("USER", "amber")
             .env("DOMA_SCREEN", "test")

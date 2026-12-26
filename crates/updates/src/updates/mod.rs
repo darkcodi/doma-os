@@ -483,16 +483,71 @@ pub fn is_released(
         Some([one]) if lock.packages().as_ref() == Some(one) => one.clone(),
         _ => return Ok(false),
     };
-    let own = release.packages();
-    let channel = own.as_ref().and_then(|own| lock::channel(&own.original));
-    let (Some(own), Some(channel), Some(revision)) = (own, channel, packages.revision()) else {
+    match release.packages() {
+        Some(own) => is_listed(&packages, &own, world),
+        None => Ok(false),
+    }
+}
+
+/// Whether a package set is a version of the channel that the Doma build with the package set `own` follows. NixOS only
+/// ever lists what it has built and tested itself.
+fn is_listed(packages: &Input, own: &Input, world: &dyn World) -> Result<bool, Error> {
+    let (Some(channel), Some(revision)) = (lock::channel(&own.original), packages.revision())
+    else {
         return Ok(false);
     };
-    // NixOS only ever lists what it has built and tested itself.
-    let Some(listed) = world.earlier(&channel, revision)? else {
-        return Ok(false);
+    let listed = world.earlier(&channel, revision)?;
+    Ok(listed.is_some_and(|listed| listed.revision == revision) && packages.place() == own.place())
+}
+
+/// Whether a profile's lock file was written for the build that the profile names. If not, the build got another name
+/// since, and [`lock_for`] makes the one that belongs to it.
+pub fn is_for(build: &str, lock: &[u8]) -> bool {
+    let lock = Lock::parse(lock).ok().and_then(|lock| lock.build());
+    let (Some(asked), Ok(origin)) = (lock.map(|build| build.original), origin(build)) else {
+        // Whoever builds it says what is wrong.
+        return true;
     };
-    Ok(listed.revision == revision && packages.place() == own.place())
+    // The one that a system brings is for the build it was made with, and doesn't say which one that is.
+    if asked["type"] == "indirect" {
+        return true;
+    }
+    let wanted = original(&origin);
+    let text = |of: &Value, key: &str| of[key].as_str().unwrap_or_default().to_owned();
+    let same_place = ["type", "owner", "repo", "url"]
+        .iter()
+        .all(|key| text(&asked, key).eq_ignore_ascii_case(&text(&wanted, key)));
+    let name = text(&asked, "ref");
+    let name = name.strip_prefix("refs/heads/").unwrap_or(&name);
+    same_place
+        && match &origin {
+            Origin::Release(release) => {
+                let name = name.strip_prefix("refs/tags/").unwrap_or(name);
+                let name = name.strip_prefix('v').unwrap_or(name);
+                name.is_empty() || (is_official_build(name) && order(name) == order(release))
+            }
+            _ => name == text(&wanted, "ref"),
+        }
+}
+
+/// The lock file for a profile that names another build than before: the commit of the build, and the versions it was made
+/// with. `present` is the lock file that the profile has. This asks the network.
+pub fn lock_for(
+    build: &str,
+    present: &[u8],
+    world: &dyn World,
+    watch: &dyn Watch,
+) -> Result<Vec<u8>, Error> {
+    let mut lock = build_lock(&this_build(build, world, watch)?, world, watch)?;
+    let present = Lock::parse(present).ok().and_then(|lock| lock.packages());
+    // Nobody gets older apps with another Doma. But a stranger's package set doesn't stay behind either.
+    if let (Some(present), Some(own)) = (present, lock.packages())
+        && present.time() > own.time()
+        && is_listed(&present, &own, world)?
+    {
+        lock.pin(&own, &present.locked);
+    }
+    Ok(lock.to_bytes())
 }
 
 /// Downloads a build and takes over the versions that it was made with.

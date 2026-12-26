@@ -205,7 +205,7 @@ async fn read(
 }
 
 /// Whom to ask about releases. Nobody without Nix, which downloads them.
-fn internet(places: &places::Places) -> Option<Internet> {
+pub(super) fn internet(places: &places::Places) -> Option<Internet> {
     let program = nix::nix(places).ok()?.places.nix.join("nix");
     Some(Internet::new("git".into(), program, places.state.clone()))
 }

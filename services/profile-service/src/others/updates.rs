@@ -2,12 +2,13 @@
 //! What makes an update is the work of `doma-updates`.
 
 use super::nix;
-use crate::builds;
+use crate::builds::{self, Running};
 use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result};
 use doma_bus::types::Updates;
+use doma_profile::is_official_build;
 use doma_updates::Catalog;
 use doma_updates::updates::trial::{self, Bench};
 use doma_updates::updates::{self, Error, Found, Inside, Internet, Now as Versions, Watch};
@@ -245,6 +246,61 @@ async fn write_first(service: &Arc<Service>, lock: Vec<u8>) -> Result<()> {
             writer.reload();
         }
         Ok(())
+    };
+    service.apart(write).await
+}
+
+/// Makes the lock file fit the Doma build that the profile names. Whoever chooses another build only changes its name, and
+/// the lock file still says what the one before is made of. Returns whether it is another one now.
+pub async fn pin_build(service: &Arc<Service>, handle: &Handle) -> Result<bool> {
+    let watch = handle.clone();
+    let made = service.apart(move |service| {
+        let places = &service.places;
+        let present = Present::of(service)?;
+        let Some(lock) = &present.lock else {
+            return Ok(None);
+        };
+        // A visit shows what was, and the source in a folder is what counts there.
+        if service.visiting()?.is_some() || super::local_build(places).is_some() {
+            return Ok(None);
+        }
+        let running = Running::read(places, &present.loaded)?;
+        let wanted = Running::of(places, &places.profile, &present.loaded);
+        let only_renamed = running.setup.build != wanted.setup.build && running.lock == wanted.lock;
+        if !only_renamed && updates::is_for(present.build(), lock) {
+            return Ok(None);
+        }
+        // Without Nix, there is nobody who builds anything either.
+        let Some(world) = super::calls::internet(places) else {
+            return Ok(None);
+        };
+        watch.say("Finding out what this Doma is made of", None);
+        match updates::lock_for(present.build(), lock, &world, &watch) {
+            Ok(lock) => Ok(Some((present, lock))),
+            // Any other build brings its source, and with it the versions it was made with.
+            Err(error)
+                if !is_official_build(present.build()) && !matches!(error, Error::Cancelled) =>
+            {
+                tracing::warn!("The profile doesn't say which commit of Doma it uses: {error}");
+                Ok(None)
+            }
+            Err(error) => Err(error.into()),
+        }
+    });
+    let Some((before, lock)) = handle.unless_cancelled(made).await? else {
+        return Ok(false);
+    };
+    let write = move |service: &Arc<Service>| {
+        let writer = service.write()?;
+        writer.loaded()?;
+        let now = Present::of(service)?;
+        if (now.build(), &now.lock) != (before.build(), &before.lock) {
+            return Err(Error::Changed.into());
+        }
+        super::use_here::write(&service.places.profile.join(LOCK), &lock)?;
+        writer.reload();
+        settle(&service.places);
+        Ok(true)
     };
     service.apart(write).await
 }

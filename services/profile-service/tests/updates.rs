@@ -3,9 +3,12 @@
 
 mod common;
 
-use common::{Computer, error, in_time};
+use common::{Activation, Computer, error, in_time};
 use doma_bus::types::{JobState, Updates};
+use doma_profile::{Change, Computers};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::os::unix::fs::PermissionsExt;
 
 const REVISIONS: [&str; 2] = [
     "1111111111111111111111111111111111111111",
@@ -147,4 +150,104 @@ async fn nobody_waits_for_a_repository_that_doesnt_answer() {
     drop((line, host));
     let (_, text) = error(in_time(asking).await.unwrap());
     assert!(text.contains("127.0.0.1"), "{text}");
+}
+
+/// Stand-ins for Git and Nix: Doma's repository with its releases 1.0 and 1.1, and what Nix downloads from there. Git
+/// does everything else as always.
+fn network(computer: &Computer) {
+    let source = computer.outside("source");
+    let own: Value = serde_json::from_str(&lock(REVISIONS[1])).unwrap();
+    let own = json!({
+        "nodes": {"nixpkgs": own["nodes"]["nixpkgs"], "root": {"inputs": {"nixpkgs": "nixpkgs"}}},
+        "root": "root", "version": 7,
+    });
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("flake.lock"), own.to_string()).unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let git = std::env::split_paths(&path).map(|folder| folder.join("git"));
+    let git = git.into_iter().find(|git| git.is_file()).unwrap();
+    let [first, second] = REVISIONS;
+    let answer = json!({
+        "hash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "locked": {"type": "github", "owner": "darkcodi", "repo": "doma-os", "rev": "REVISION"},
+        "storePath": source,
+    });
+    for (name, script) in [
+        (
+            "git",
+            format!(
+                "case \" $* \" in *' ls-remote '*) printf '{first}\\trefs/tags/v1.0\\n{second}\\trefs/tags/v1.1\\n'; exit;; esac\n\
+                 exec '{}' \"$@\"",
+                git.display()
+            ),
+        ),
+        (
+            "nix",
+            format!(
+                "for word; do case $word in github:darkcodi/doma-os/*) echo '{answer}' | sed \"s/REVISION/${{word##*/}}/\"; exit;; esac; done\n\
+                 echo \"error: not expected: $*\" >&2; exit 1"
+            ),
+        ),
+    ] {
+        let path = computer.outside("bin").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+    }
+}
+
+/// **Change…** and **Other versions…** in About Doma only name another build. The lock file says which code it is, so it
+/// has to follow. Otherwise the old code would run under the new name.
+#[tokio::test]
+async fn another_release_brings_its_own_code() {
+    let system: Value = serde_json::from_str(&lock(REVISIONS[0])).unwrap();
+    // As the first system brings it, as an update writes it, and as an update of a branch does.
+    let of = |original: Value| {
+        let mut lock = system.clone();
+        lock["nodes"]["doma"]["original"] = original;
+        lock.to_string()
+    };
+    let release = json!({"type": "github", "owner": "darkcodi", "repo": "doma-os", "ref": "1.0"});
+    let mut branch = release.clone();
+    branch["ref"] = json!("main");
+    let main = "https://github.com/darkcodi/doma-os#main";
+    for (before, original) in [
+        ("1.0", json!({"type": "indirect", "id": "doma"})),
+        ("1.0", release),
+        (main, branch),
+    ] {
+        let mut computer = Computer::empty().await;
+        network(&computer);
+        let profile = common::PROFILE.replace("\"1.0\"", &format!("{before:?}"));
+        computer.write(".config/doma/doma.toml", profile);
+        computer.write(".config/doma/flake.lock", of(original.clone()));
+        computer.start().await;
+        let _helper = Activation::default().on(&computer).await;
+        let _prompt = common::Prompt::on(&computer, "yes").await;
+        let mut listener = computer.listen().await;
+        // Notes down what is running.
+        computer.status().await;
+        let change = Change::Set {
+            key: "build".into(),
+            value: "1.1".into(),
+            computers: Computers::All,
+        };
+        computer.apply(&[change]).await.unwrap();
+        let service = computer.proxy().await;
+        let job = in_time(service.build()).await.unwrap();
+        let done = listener.end_of(&job).await;
+        assert_eq!(done.state, JobState::Done, "{before} {original}: {done:?}");
+        let now: Value = serde_json::from_str(&computer.read(".config/doma/flake.lock")).unwrap();
+        let doma = &now["nodes"]["doma"];
+        assert_eq!(doma["locked"]["rev"], REVISIONS[1], "{before} {original}");
+        assert_eq!(doma["original"]["ref"], "1.1");
+        // The tray knows that it is ready.
+        let pending = computer.status().await.pending;
+        assert!(pending.iter().all(|p| p.snapshot.is_some()), "{pending:?}");
+
+        // Building once more asks nobody.
+        std::fs::remove_dir_all(computer.outside("bin")).unwrap();
+        let job = in_time(service.build()).await.unwrap();
+        assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+    }
 }
