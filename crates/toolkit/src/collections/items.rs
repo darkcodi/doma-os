@@ -31,6 +31,8 @@ pub struct Items {
     pub(super) many: bool,
     /// Tells the app what was typed.
     pub(super) typing: bool,
+    /// A right-click anywhere in a row is one on its item.
+    pub(super) wide_menu: bool,
     /// Items can be dragged out.
     pub(super) carries: bool,
     pub(super) drops: Drops,
@@ -223,7 +225,10 @@ impl Items {
         // Whatever is typed after a click is another name.
         cx.state::<Typing>().0.clear();
         let place = Items::inside(at, cx);
-        let item = place.and_then(|place| self.at(place, cx));
+        let item = place.and_then(|place| match button {
+            MouseButton::Right if self.wide_menu => self.places.at(place),
+            _ => self.at(place, cx),
+        });
         if button == MouseButton::Left
             && let Some(place) = place
         {

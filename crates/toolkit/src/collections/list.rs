@@ -62,6 +62,7 @@ pub(super) struct Base {
     pub selection: Selection,
     pub many: bool,
     pub typing: bool,
+    pub wide_menu: bool,
     pub carries: bool,
     pub drops: Vec<String>,
     pub groups: Vec<Group>,
@@ -163,6 +164,13 @@ impl List {
     /// Stays at the top while the rows scroll. See [`header`]. For columns that sort, see [`List::columns`].
     pub fn header(mut self, header: View) -> List {
         self.header = Some(header);
+        self
+    }
+
+    /// A right-click anywhere in a row selects it for the menu, not only one on its name. For a list whose menu is about
+    /// its rows, while the ground of a folder has a menu of its own.
+    pub fn menu_on_rows(mut self) -> List {
+        self.base.wide_menu = true;
         self
     }
 
@@ -377,6 +385,7 @@ impl Base {
             selection: self.selection,
             many: self.many,
             typing: self.typing,
+            wide_menu: self.wide_menu,
             carries: self.carries,
             drops: Drops {
                 kinds: self.drops,
