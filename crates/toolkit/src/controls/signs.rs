@@ -87,6 +87,30 @@ pub const CORNER: Sign = &[
     ".wgg.wgg.wgg.",
     ".............",
 ];
+/// Hangs on the pointer while something is dragged: it will also stay where it was.
+pub const COPIES: Sign = &[
+    "#########",
+    "#wwwwwww#",
+    "#www#www#",
+    "#www#www#",
+    "#w#####w#",
+    "#www#www#",
+    "#www#www#",
+    "#wwwwwww#",
+    "#########",
+];
+/// It can't be dropped here.
+pub const REFUSED: Sign = &[
+    "...#####...",
+    ".####w####.",
+    ".####www##.",
+    "##w###www##",
+    "##ww###ww##",
+    "##www###w##",
+    ".##www####.",
+    ".####w####.",
+    "...#####...",
+];
 /// Closes a pane.
 pub const SHUT: Sign = &["c....c", ".c..c.", "..cc..", "..cc..", ".c..c.", "c....c"];
 /// The version you are at, in History.

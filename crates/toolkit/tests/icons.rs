@@ -112,9 +112,10 @@ fn album() -> Harness<Album> {
     Harness::new(APP, move |_, _| Album::new((0..10).map(name).collect(), 7))
 }
 
+/// The left side of its cell. The icon and the name are in the middle of that, and only they can be pointed at.
 fn corner(app: &Harness<Album>, name: &str) -> (f64, f64) {
     let place = app.node(&format!("item.{name}")).bounds;
-    (place.x, place.y)
+    ((place.x + place.width / 2.0 - 46.0).floor(), place.y)
 }
 
 /// Drags an item by this much.

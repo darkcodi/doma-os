@@ -362,9 +362,10 @@ impl DataSourceHandler for Shell {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &WlDataSource,
-        _: Option<String>,
+        source: &WlDataSource,
+        form: Option<String>,
     ) {
+        self.drag_would(source, Some(form.is_some()), None);
     }
 
     fn send_request(
@@ -395,7 +396,15 @@ impl DataSourceHandler for Shell {
         self.drag_is_over(source);
     }
 
-    fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
+    fn action(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        source: &WlDataSource,
+        does: DndAction,
+    ) {
+        self.drag_would(source, None, Some(does == DndAction::Copy));
+    }
 }
 
 impl DataDeviceHandler for Shell {

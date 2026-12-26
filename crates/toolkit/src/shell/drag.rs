@@ -28,10 +28,14 @@ struct Out {
     /// Dropping it ends the drag.
     source: DragSource,
     carried: Carried,
+    /// What the window below says: whether it takes it, and whether it copies it.
+    taken: bool,
+    copied: bool,
     icon: WlSurface,
     viewport: Option<WpViewport>,
     /// The compositor reads the picture as long as the drag goes on.
     _buffers: Option<Buffers>,
+    scale: f32,
 }
 
 impl Drop for Out {
@@ -77,9 +81,12 @@ impl Shell {
         let mut out = Out {
             source,
             carried,
+            taken: true,
+            copied: false,
             icon,
             viewport: None,
             _buffers: None,
+            scale,
         };
         self.dress(&mut out, scale);
         self.dragging.out = Some(out);
@@ -111,17 +118,40 @@ impl Shell {
         let logical = |px: i32| ((px as f32 / scale).round() as i32).max(1);
         match &self.viewporter {
             Some(viewporter) => {
-                let viewport = viewporter.get_viewport(surface, &self.qh, ());
+                let viewport = out
+                    .viewport
+                    .get_or_insert_with(|| viewporter.get_viewport(surface, &self.qh, ()));
                 viewport.set_destination(logical(size.width), logical(size.height));
-                out.viewport = Some(viewport);
             }
             None => surface.set_buffer_scale((scale.round() as i32).max(1)),
         }
-        if surface.version() >= 5 {
+        // Counted from where it was before.
+        if surface.version() >= 5 && out._buffers.is_none() {
             surface.offset(HANGS.0, HANGS.1);
         }
         surface.commit();
         out._buffers = Some(buffers);
+    }
+
+    /// The window below says what it would do with it. A sign at the pointer shows that.
+    pub(super) fn drag_would(
+        &mut self,
+        source: &WlDataSource,
+        taken: Option<bool>,
+        copied: Option<bool>,
+    ) {
+        let Some(mut out) = self.dragging.out.take() else {
+            return;
+        };
+        if out.source.inner() == source {
+            out.taken = taken.unwrap_or(out.taken);
+            out.copied = copied.unwrap_or(out.copied);
+            if self.host.drag_does(out.copied, !out.taken) {
+                let scale = out.scale;
+                self.dress(&mut out, scale);
+            }
+        }
+        self.dragging.out = Some(out);
     }
 
     /// The person changed their mind, or it is over.

@@ -5,12 +5,12 @@ use std::time::Duration;
 use super::{Alarm, Content, Held, HeldBy, Host, Mark, Press, Request, WinId};
 use crate::{
     app::{Holds, MenuItem, Told},
-    collections::{Carried, taken},
+    collections::{Carried, Items, taken},
     control::{Ask, Cursor, Input, InputCx, MenuPlace, px},
     controls::{BarHit, along, bar_hit, bar_parts},
     event::{Key, KeyPress, Mods, MouseButton, What},
     geometry::{Point, Rect},
-    layout::children,
+    layout::{children, hit_of},
 };
 
 /// Two presses within this time and distance are a double-click.
@@ -90,7 +90,10 @@ impl Host {
         let mut chain = Vec::new();
         let mut inside = (!elements.is_empty()).then_some(0);
         while let Some(element) = inside {
-            chain.push(element);
+            // Beside the name of an item is the list, but what else is in the row can be used.
+            if hit_of(elements, element).contains(at) {
+                chain.push(element);
+            }
             // Of those that lie on top of each other, the last one is in front.
             inside = children(elements, element)
                 .filter(|child| {
@@ -546,6 +549,15 @@ impl Host {
     ) -> (T, Vec<Ask>) {
         let window = &mut self.wins[win];
         let own = &window.elements[element];
+        let is_list = own
+            .view
+            .control
+            .as_ref()
+            .is_some_and(|control| control.as_any().is::<Items>());
+        let items = match is_list {
+            true => items_in(&window.elements, element),
+            false => Vec::new(),
+        };
         let menu_of = self
             .menus
             .first()
@@ -566,6 +578,7 @@ impl Host {
             disabled: own.disabled,
             text_style: own.text_style,
             scrolled: own.scroll,
+            items,
             menu_of,
             own_drag: self
                 .drag
@@ -1000,10 +1013,16 @@ impl Host {
         // In a list, the menu belongs to the selected row.
         let elements = &self.wins[win].elements;
         let row = chain.first().and_then(|focus| {
-            // Icons are on the ground of their group.
-            children(elements, *focus)
-                .flat_map(|child| [child].into_iter().chain(children(elements, child)))
-                .find(|child| elements[*child].view.selected && elements[*child].view.has_menu)
+            // Of several, the one the keyboard is at.
+            let is_lead = |at: usize| {
+                let mut parts = elements[at..elements[at].end].iter();
+                parts.any(|part| part.view.lead == Some(true))
+            };
+            let rows = (*focus..elements[*focus].end).filter(|at| {
+                let view = &elements[*at].view;
+                view.item.is_some() && view.selected && view.has_menu
+            });
+            rows.min_by_key(|at| !is_lead(*at))
         });
         let found = row.or_else(|| {
             chain
@@ -1012,7 +1031,8 @@ impl Host {
                 .find(|element| elements[*element].view.has_menu)
         });
         if let Some(element) = found {
-            let rect = Rect::from_size(elements[element].rect.size());
+            let corner = elements[element].rect.origin();
+            let rect = hit_of(elements, element).translate(-corner.x, -corner.y);
             self.open_menu(win, element, None, MenuPlace::Below(rect));
             self.mark_first();
         }
@@ -1058,8 +1078,7 @@ impl Host {
     /// A press and a release in the middle of a control, wherever the pointer is.
     pub(super) fn click(&mut self, win: usize, element: usize) {
         let id = self.wins[win].id;
-        let own = &self.wins[win].elements[element];
-        let rect = own.rect;
+        let rect = hit_of(&self.wins[win].elements, element);
         let at = Point::new(rect.x + rect.width / 2, rect.y + rect.height / 2);
         let mut chain = vec![element];
         while let Some(parent) = self.wins[win].elements[chain[chain.len() - 1]].parent {
@@ -1092,6 +1111,23 @@ impl Host {
             );
         }
     }
+}
+
+/// The items that a list or an icon view shows, and where each can be pointed at, in its content.
+fn items_in(elements: &[crate::layout::Element], list: usize) -> Vec<(usize, Rect)> {
+    let own = &elements[list];
+    let (from, at) = own
+        .scroll
+        .map_or((own.rect.origin(), Point::default()), |scrolled| {
+            (scrolled.port.origin(), scrolled.at)
+        });
+    (list + 1..own.end)
+        .filter_map(|element| {
+            let item = elements[element].view.item?;
+            let hit = hit_of(elements, element);
+            Some((item, hit.translate(at.x - from.x, at.y - from.y)))
+        })
+        .collect()
 }
 
 fn can_focus(element: &crate::layout::Element) -> bool {

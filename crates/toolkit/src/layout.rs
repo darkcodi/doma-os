@@ -100,6 +100,20 @@ impl Scrolled {
     }
 }
 
+/// Where an item can be pointed at: all of it, or only its icon and its name. The rest of its row belongs to the list.
+pub(crate) fn hit_of(elements: &[Element], at: usize) -> Rect {
+    let own = &elements[at];
+    if !own.view.by_name {
+        return own.rect;
+    }
+    let names = elements[at..own.end].iter();
+    let names = names.filter(|element| element.view.is_name());
+    names
+        .map(|element| element.rect.intersect(own.rect))
+        .reduce(|all, name| all.union(name))
+        .unwrap_or(own.rect)
+}
+
 /// Flattens a view: every control in the order it is drawn, parents first.
 pub(crate) fn flatten(view: View, look: &Look) -> Vec<Element> {
     let mut elements = Vec::new();

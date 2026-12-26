@@ -5,13 +5,19 @@ use super::{HeldBy, Host, Mark, Request, WinId};
 use crate::{
     collections::Carried,
     control::Input,
-    controls::{Icon, icon_as, text},
+    control::{Control, MeasureCx, Space},
+    controls::{
+        Icon, icon_as,
+        signs::{self, Sign},
+        text,
+    },
+    draw::DrawCx,
     event::MouseButton,
     geometry::{Point, Size},
     layout::flatten,
     look::Type,
     memory::Memory,
-    view::row,
+    view::{View, row},
 };
 
 /// What is dragged at the moment.
@@ -27,6 +33,24 @@ pub(crate) struct Drag {
     pub over: Option<(WinId, u64)>,
     /// The form that control would take.
     pub accepted: Option<String>,
+    /// What hangs on the pointer beside the icon: whether it is copied, or can't be dropped here.
+    pub sign: Option<Sign>,
+}
+
+/// A sign as a view.
+#[derive(Debug, PartialEq)]
+struct Shown(Sign);
+
+impl Control for Shown {
+    fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
+        let (width, height) = signs::size(self.0);
+        Size::new(cx.px(width), cx.px(height))
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        let (at, ink) = (cx.inner().origin(), cx.ink());
+        cx.pixels(self.0, at, ink);
+    }
 }
 
 impl Host {
@@ -46,6 +70,7 @@ impl Host {
             from: self.wins[at].held.map(|held| (id, held.key)),
             over: None,
             accepted: None,
+            sign: None,
         });
         if let Some(held) = self.wins[at].held.take()
             && let Some(element) = self.wins[at].element(held.key)
@@ -53,6 +78,18 @@ impl Host {
             self.dispatch_one(at, element, &Input::Lost);
         }
         self.requests.push(Request::Drag(id));
+    }
+
+    /// Whoever it is over would copy it, move it, or take nothing. True if the picture is another one now.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn drag_does(&mut self, copies: bool, refused: bool) -> bool {
+        let sign = match (refused, copies) {
+            (true, _) => Some(signs::REFUSED),
+            (_, true) => Some(signs::COPIES),
+            _ => None,
+        };
+        let drag = self.drag.as_mut().filter(|drag| drag.sign != sign);
+        drag.map(|drag| drag.sign = sign).is_some()
     }
 
     pub fn drag(&self) -> Option<&Drag> {
@@ -72,6 +109,7 @@ impl Host {
                     kinds,
                     over: None,
                     accepted: None,
+                    sign: None,
                 });
             }
         }
@@ -200,8 +238,10 @@ impl Host {
     #[cfg_attr(not(feature = "shell"), allow(dead_code))]
     pub fn drag_picture(&mut self, scale: f32) -> Option<(Size, Vec<u8>)> {
         let carried = self.drag.as_ref()?.carried.as_ref()?;
-        let gap = self.look.size.files.icon_gap;
         let mut parts = Vec::new();
+        if let Some(sign) = self.drag.as_ref()?.sign {
+            parts.push(View::of("", crate::Role::None, Shown(sign)).rigid());
+        }
         if !carried.icon.is_empty() {
             parts.push(icon_as(Icon {
                 name: carried.icon.clone(),
@@ -212,10 +252,11 @@ impl Host {
         }
         parts.push(
             text(carried.words.as_str())
-                .text(Type::Strong)
+                .text(Type::Control)
+                .paddings(0.0, 3.0, 0.0, 3.0)
                 .max_width(240.0),
         );
-        let elements = flatten(row(parts).gap(gap), &self.look);
+        let elements = flatten(row(parts).gap(2.0), &self.look);
         let spec = crate::app::WindowSpec::new("", "", 1.0, 1.0);
         let mut win = self.new_win(spec, super::Content::Menu, Memory::default());
         win.scale = scale;
@@ -232,12 +273,7 @@ impl Host {
         self.draw(at);
         let picture = self.paint_all(id);
         self.wins.retain(|win| win.id != id);
-        let (size, mut pixels) = picture?;
-        // What it hangs over shows through a little.
-        for part in &mut pixels {
-            *part = (u32::from(*part) * 217 / 255) as u8;
-        }
-        Some((size, pixels))
+        picture
     }
 }
 

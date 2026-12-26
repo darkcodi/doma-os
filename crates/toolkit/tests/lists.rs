@@ -125,6 +125,7 @@ const WINDOWS: &[(&str, f32, f32)] = &[
 
 struct Lists {
     selection: Vec<(&'static str, Selection)>,
+    columns: Columns,
 }
 
 impl Lists {
@@ -141,7 +142,16 @@ impl Lists {
             ("small", "recovery-codes.txt"),
             ("list", "Music"),
         ];
+        let columns = Columns::new([
+            Column::new("name", "Name", 176.0),
+            Column::new("size", "Size", 64.0).right(),
+            Column::new("type", "Type", 66.0),
+            Column::new("changed", "Changed", 100.0),
+            Column::new("after", "After restart", 88.0),
+            Column::new("repository", "Repository", 80.0),
+        ]);
         Lists {
+            columns,
             selection: chosen
                 .map(|(window, name)| {
                     let at = named(name).expect("a file");
@@ -161,14 +171,7 @@ impl Lists {
     }
 
     fn details(&self, window: &str, cx: &ViewCx) -> View {
-        let columns = Columns::new([
-            Column::new("name", "Name", 176.0),
-            Column::new("size", "Size", 64.0).right(),
-            Column::new("type", "Type", 66.0),
-            Column::new("changed", "Changed", 100.0),
-            Column::new("after", "After restart", 88.0),
-            Column::new("repository", "Repository", 80.0),
-        ]);
+        let columns = self.columns.clone();
         let columns = match window {
             "idle" => columns.sorted_backwards_by("size"),
             _ => columns.sorted_by("name"),
@@ -311,12 +314,16 @@ impl App for Lists {
     }
 
     fn event(&mut self, event: Event, _: &mut Cx<()>) {
-        if let What::Select(next) = event.what {
-            for (window, selection) in &mut self.selection {
-                if *window == event.window {
-                    *selection = next.clone();
+        match event.what {
+            What::Select(next) => {
+                for (window, selection) in &mut self.selection {
+                    if *window == event.window {
+                        *selection = next.clone();
+                    }
                 }
             }
+            What::Columns(columns) => self.columns = columns,
+            _ => {}
         }
     }
 }
@@ -352,7 +359,7 @@ fn compare(app: &mut Harness<Lists>, window: &str) -> usize {
 
 #[test]
 fn lists_look_like_the_design() {
-    let mut app = Harness::new(APP, |_, _| Lists::new());
+    let mut app = shown();
     let mut wrong = Vec::new();
     for (window, _, _) in WINDOWS {
         app.activate_window(window);
@@ -370,4 +377,113 @@ fn lists_look_like_the_design() {
     // The edges of large icons are smooth, and a browser does that a little differently.
     wrong.retain(|(window, pixels)| *pixels > if window.contains("icon") { 150 } else { 0 });
     assert_eq!(wrong, [], "pixels differ from the design");
+}
+
+fn shown() -> Harness<Lists> {
+    Harness::new(APP, |_, _| Lists::new())
+}
+
+fn chosen(app: &Harness<Lists>) -> Vec<&'static str> {
+    let is_selected = |file: &&File| {
+        let id = format!("lists.item.{}", file.name);
+        app.has(&id) && app.node(&id).selected
+    };
+    let chosen = FILES.iter().filter(is_selected);
+    chosen.map(|file| file.name).collect()
+}
+
+/// For somebody who wants to see it.
+fn keep(app: &mut Harness<Lists>, name: &str) {
+    if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
+        let file = Path::new(&folder).join(format!("{name}.png"));
+        app.save_picture(file).unwrap();
+    }
+}
+
+#[test]
+fn only_the_icon_and_the_name_can_be_clicked() {
+    let mut app = shown();
+    app.activate_window("details");
+    app.click("lists.item.Music");
+    assert_eq!(chosen(&app), ["Music"]);
+    let name = app.node("lists.item.Music").bounds;
+    assert!(name.width < 60.0, "{name:?}");
+    // Beside it is the ground of the list, and a frame can begin there.
+    let y = name.y + 9.0;
+    app.move_to(500.0, y);
+    app.press_button(MouseButton::Left);
+    assert!(chosen(&app).is_empty());
+    app.move_to(200.0, y + 40.0);
+    assert!(
+        chosen(&app).is_empty(),
+        "the frame doesn't touch the names yet"
+    );
+    app.move_to(30.0, y + 40.0);
+    assert_eq!(chosen(&app), ["Music", "Pictures", "Projects"]);
+    keep(&mut app, "frame");
+    app.release_button(MouseButton::Left);
+}
+
+#[test]
+fn ctrl_and_an_arrow_move_only_the_dotted_line() {
+    let mut app = shown();
+    app.activate_window("details");
+    app.click("lists.item.Music");
+    app.press("Ctrl+Down");
+    app.press("Ctrl+Down");
+    assert_eq!(chosen(&app), ["Music"]);
+    keep(&mut app, "lead");
+    app.press("Ctrl+Space");
+    assert_eq!(chosen(&app), ["Music", "Projects"]);
+}
+
+#[test]
+fn a_column_is_pulled_wider_and_the_list_scrolls_to_the_right() {
+    let mut app = shown();
+    app.activate_window("details");
+    let size = app.node("lists.items.column.size").bounds;
+    app.move_to(size.x - 1.0, 9.0);
+    app.press_button(MouseButton::Left);
+    app.move_to(size.x + 119.0, 9.0);
+    app.release_button(MouseButton::Left);
+    let after = app.node("lists.items.column.size").bounds;
+    assert_eq!((after.x, after.width), (size.x + 120.0, size.width));
+    // The arrow at the right end of the bar below, held until everything has gone by.
+    let list = app.node("lists.items").bounds;
+    app.move_to(list.width - 8.0, list.height - 8.0);
+    app.press_button(MouseButton::Left);
+    keep(&mut app, "across");
+    app.pass(std::time::Duration::from_secs(2));
+    app.release_button(MouseButton::Left);
+    let last = app.node("lists.items.column.repository").bounds;
+    assert_eq!(last.x + last.width, list.width);
+    app.click("lists.item.Videos");
+    assert!(app.node("lists.items.column.size").bounds.x < size.x + 120.0);
+}
+
+#[test]
+fn a_list_in_columns_goes_to_the_right() {
+    let mut app = shown();
+    app.activate_window("list");
+    app.click("lists.item.Builds");
+    app.press("Down");
+    assert_eq!(chosen(&app), ["Desktop"]);
+    app.press("Right");
+    assert_eq!(chosen(&app), ["Scratch"]);
+    app.resize("list", 200.0, 100.0);
+    let x = |app: &Harness<Lists>| app.node("lists.item.Builds").bounds.x;
+    app.press("Home");
+    assert_eq!(x(&app), 3.0);
+    keep(&mut app, "columns");
+    // The wheel turns it to the side, because there is no other way to go.
+    app.scroll("lists.items", 100.0);
+    assert_eq!(app.node("lists.item.Music").bounds.x, 171.0 - 100.0);
+    app.press("End");
+    assert_eq!(chosen(&app), ["studio-notes.txt"]);
+    app.press("Page Up");
+    app.press("Page Up");
+    app.press("Page Up");
+    app.press("Page Up");
+    assert_eq!(chosen(&app), ["Builds"]);
+    assert_eq!(x(&app), 3.0);
 }

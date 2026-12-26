@@ -387,6 +387,9 @@ impl Host {
         let mut inks: Vec<Color> = Vec::with_capacity(win.elements.len());
         // Whether a selection is navy there. In a list without the keyboard it is as grey as in an idle window.
         let mut lit: Vec<bool> = Vec::with_capacity(win.elements.len());
+        // Up to this element, the item with this number would take what is dragged. It looks selected.
+        let mut dropping: Option<(usize, usize)> = None;
+        let mut taker = 0..0;
         // Elements whose end hasn't come yet. What is above their children is drawn there.
         let mut open: Vec<usize> = Vec::new();
         let Win {
@@ -464,7 +467,16 @@ impl Host {
             let has_keyboard = keyboard.is_none_or(|at| (index..element.end).contains(&at));
             let above = element.parent.map_or(*active, |parent| lit[parent]);
             lit.push(above && items.is_none_or(|items| items.lit || has_keyboard));
-            let mood = mood_of(
+            if items.is_some() {
+                let item = Items::dropping(memory, element.key);
+                dropping = item.map(|item| (element.end, item));
+            }
+            if let Some(item) = element.view.item
+                && dropping == Some((dropping.map_or(0, |(end, _)| end), item))
+            {
+                taker = index..element.end;
+            }
+            let mut mood = mood_of(
                 element,
                 hover,
                 held,
@@ -475,6 +487,10 @@ impl Host {
                 &open_menus,
                 *id,
             );
+            let is_row = element.view.item.is_some() && !element.view.by_name;
+            if taker.contains(&index) && (is_row || element.view.is_name()) {
+                (mood.selected, mood.active) = (true, true);
+            }
             let above = element
                 .parent
                 .map_or(look.color(Paint::Ink), |parent| inks[parent]);

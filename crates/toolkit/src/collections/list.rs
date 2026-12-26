@@ -625,10 +625,10 @@ pub fn header(cells: impl IntoIterator<Item = View>) -> View {
     header
 }
 
-/// Above a scroll bar the names go on with a cell without one. If the last cell takes the room that is left, it covers this.
-pub(super) fn draw_above_bar(cx: &mut DrawCx) {
-    let (whole, inner) = (cx.rect(), cx.inner());
-    let place = Rect::from_edges(inner.right(), whole.y, whole.right(), whole.bottom());
+/// Behind the last name the header goes on with a cell without one, also above a scroll bar.
+pub(super) fn draw_rest(from: i32, cx: &mut DrawCx) {
+    let whole = cx.rect();
+    let place = Rect::from_edges(from, whole.y, whole.right(), whole.bottom());
     if !place.is_empty() {
         cx.surface_as(Part::HeaderCell, State::Rest, place);
     }
@@ -646,6 +646,6 @@ impl Control for PlainHeader {
     }
 
     fn draw(&self, cx: &mut DrawCx) {
-        draw_above_bar(cx);
+        draw_rest(cx.inner().right(), cx);
     }
 }

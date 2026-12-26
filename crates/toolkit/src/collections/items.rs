@@ -3,14 +3,17 @@
 
 use std::time::Duration;
 
+use doma_look::Dots;
+
 use super::places::{Places, Shape};
 use crate::{
     app::ViewCx,
     control::{Control, Input, InputCx, MeasureCx, step},
-    draw::{DrawCx, Op},
+    draw::DrawCx,
     event::{Key, KeyPress, Mods, MouseButton, Selection, What},
     geometry::{Point, Rect, Size},
-    look::{Color, Look, Paint, Part},
+    look::{Look, Paint, Part},
+    memory::Memory,
     style::{Flow, Justify, Lay, Len},
     view::View,
 };
@@ -137,6 +140,11 @@ struct Over {
 }
 
 impl Items {
+    /// The item that would take what is dragged. It looks selected.
+    pub(crate) fn dropping(memory: &mut Memory, key: u64) -> Option<usize> {
+        memory.state::<Target>(key).item
+    }
+
     fn is_grid(&self) -> bool {
         !matches!(self.places.shape, Shape::Rows { .. })
     }
@@ -160,6 +168,29 @@ impl Items {
             let (left, width) = self.place_across(item).unwrap_or((0, 1));
             cx.reveal(Rect::new(left, top, width, height));
         }
+    }
+
+    /// The item at a place of the content. If it shows its name, only that and the icon count.
+    fn at(&self, place: Point, cx: &InputCx) -> Option<usize> {
+        let item = self.places.at(place)?;
+        let known = cx.items.iter().find(|(own, _)| *own == item);
+        known
+            .is_none_or(|(_, hit)| hit.contains(place))
+            .then_some(item)
+    }
+
+    /// The items that a frame touches. In a list with names it has to touch the names.
+    fn touched(&self, frame: Rect, cx: &InputCx) -> Vec<usize> {
+        // Those that don't show are taken to be as wide as those that do.
+        let widest = cx.items.iter().map(|(_, hit)| hit.right()).max();
+        let far = self.is_grid() || widest.is_none_or(|right| frame.x < right);
+        self.places
+            .within(frame)
+            .filter(|item| {
+                let known = cx.items.binary_search_by_key(item, |(own, _)| *own);
+                known.map_or(far, |at| cx.items[at].1.intersects(frame))
+            })
+            .collect()
     }
 
     /// What should be seen of an item: the first one of a group with the heading above it.
@@ -194,7 +225,7 @@ impl Items {
         // Whatever is typed after a click is another name.
         cx.state::<Typing>().0.clear();
         let place = Items::inside(at, cx);
-        let item = place.and_then(|place| self.places.at(place));
+        let item = place.and_then(|place| self.at(place, cx));
         if button == MouseButton::Left
             && let Some(place) = place
         {
@@ -269,12 +300,9 @@ impl Items {
             return true;
         }
         (hold.at, hold.now) = (at, now);
-        let frame = frame(from, now);
-        let next: Selection = hold
-            .before
-            .rows()
-            .chain(self.places.within(frame))
-            .collect();
+        let before = hold.before.clone();
+        let touched = self.touched(frame(from, now), cx);
+        let next: Selection = before.rows().chain(touched).collect();
         if next.rows().ne(self.selection.rows()) {
             cx.tell(What::Select(next));
         }
@@ -376,6 +404,14 @@ impl Items {
             return true;
         }
         match self.next(press, lead, count, cx) {
+            Some(next) if self.many && press.mods == Mods::CTRL => {
+                // Only the dotted line goes there. Space selects what it is around.
+                let mut moved = self.selection.clone();
+                moved.lead = Some(next);
+                cx.tell(What::Select(moved));
+                self.reveal(next, cx);
+                true
+            }
             Some(next) => {
                 self.select(next, press.mods, cx);
                 true
@@ -482,7 +518,7 @@ impl Items {
         let takes = |item: &usize| {
             fits && self.drops.into.contains(item) && !(own && self.selection.contains(*item))
         };
-        if let Some(item) = self.places.at(place).filter(takes) {
+        if let Some(item) = self.at(place, cx).filter(takes) {
             return Target {
                 item: Some(item),
                 group: self.places.span_of(item),
@@ -640,43 +676,27 @@ impl Control for Items {
         }
         let (shows, Point { x: dx, y: dy }) = cx.content();
         cx.clip(shows);
-        let blue = cx.look.color(Paint::Select);
+        let line = Dots {
+            color: cx.look.color(Paint::Ink),
+            inset: 0.0,
+        };
         if let Some(frame) = pulled {
-            let place = frame.translate(dx, dy);
-            cx.fill(place, Color { a: 40, ..blue });
-            cx.push(Op::Outline {
-                rect: place,
-                width: cx.px(1.0),
-                radius: 0.0,
-                color: blue,
-            });
+            cx.dots(line, frame.translate(dx, dy));
             return;
         }
-        let place = if let Some(place) = target.item.and_then(|item| self.places.of(item)) {
-            let place = place.translate(dx, dy);
-            Rect::from_edges(
-                place.x.max(shows.x),
-                place.y,
-                place.right().min(shows.right()),
-                place.bottom(),
-            )
-        } else if let Some(group) = target.group.filter(|_| self.places.spans.len() > 1) {
+        // An item that takes it looks selected, see `dropping`. All of the list needs no sign, a group does.
+        let several = self.places.spans.len() > 1 && target.item.is_none();
+        if let Some(group) = target.group.filter(|_| several) {
             let span = self.places.spans[group];
             let last = group + 1 == self.places.spans.len();
-            Rect::from_edges(
-                shows.x,
-                span.top + dy,
-                shows.right(),
-                if last {
-                    shows.bottom().max(span.bottom + dy)
-                } else {
-                    span.bottom + dy
-                },
-            )
-        } else {
-            shows
-        };
-        cx.focus_ring(Part::Row, place);
+            let bottom = if last {
+                shows.bottom().max(span.bottom + dy)
+            } else {
+                span.bottom + dy
+            };
+            let place = Rect::from_edges(shows.x, span.top + dy, shows.right(), bottom);
+            cx.dots(line, place);
+        }
     }
 
     fn focusable(&self) -> bool {

@@ -13,7 +13,7 @@ use crate::{
     control::{MenuPlace, Refusal},
     draw::key_of,
     geometry::{Point, Rect},
-    layout::{Element, children},
+    layout::{Element, children, hit_of},
     view::Role,
 };
 
@@ -99,7 +99,7 @@ impl Host {
         }
         let content = win.content_rect();
         let scale = f64::from(win.scale);
-        let shown = element.rect.intersect(element.clip);
+        let shown = hit_of(&win.elements, at).intersect(element.clip);
         let rect = if shown.is_empty() {
             // Lists have some rows more than they show. They lie under whatever is above the list, and nobody should
             // take them for something that covers it, or click there.
@@ -228,7 +228,7 @@ impl Host {
             inside.entry(element.parent).or_default().push(id);
         }
         for (at, element) in win.elements.iter().enumerate() {
-            let mut node = self.kit_node(win, element);
+            let mut node = self.kit_node(win, at);
             node.set_children(inside.remove(&Some(at)).unwrap_or_default());
             nodes.push((node_id(element), node));
         }
@@ -248,7 +248,8 @@ impl Host {
         })
     }
 
-    fn kit_node(&self, win: &Win, element: &Element) -> accesskit::Node {
+    fn kit_node(&self, win: &Win, at: usize) -> accesskit::Node {
+        let element = &win.elements[at];
         let view = &element.view;
         let role = match view.role {
             Role::Is(role) => role,
@@ -276,7 +277,7 @@ impl Host {
         if let Some(text) = &view.tooltip {
             node.set_tooltip(text.as_str());
         }
-        let rect = element.rect;
+        let rect = hit_of(&win.elements, at);
         node.set_bounds(accesskit::Rect {
             x0: f64::from(rect.x),
             y0: f64::from(rect.y),
@@ -393,8 +394,10 @@ impl Host {
             },
             "focus" => self.focus(win, Some(element), true),
             "show-context-menu" => {
-                let size = own.rect.size();
-                let place = MenuPlace::At(Point::new(size.width / 2, size.height / 2));
+                let (corner, hit) = (own.rect.origin(), hit_of(&self.wins[win].elements, element));
+                let hit = hit.translate(-corner.x, -corner.y);
+                let place =
+                    MenuPlace::At(Point::new(hit.x + hit.width / 2, hit.y + hit.height / 2));
                 self.open_menu(win, element, None, place);
             }
             "scroll-into-view" => match value {

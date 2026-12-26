@@ -407,6 +407,8 @@ pub struct InputCx<'a> {
     pub(crate) disabled: bool,
     pub(crate) text_style: Type,
     pub(crate) scrolled: Option<Scrolled>,
+    /// For lists and icon views: the items that show, and where each can be pointed at, in the content.
+    pub(crate) items: Vec<(usize, Rect)>,
     /// The control whose menu is open.
     pub(crate) menu_of: Option<&'a str>,
     /// What is dragged came out of this control.

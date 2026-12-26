@@ -362,7 +362,7 @@ impl Columns {
             let before = place
                 .checked_sub(1)
                 .map(|place| divider(shown[place], true));
-            // The last one has a line too, unless the names end there.
+            // The last one has a line too, unless the names end there. What is left beside it is drawn by the row.
             let after = (place + 1 < shown.len() || !grows).then(|| divider(*at, false));
             let cell = View::of(
                 format!("{list}.column.{}", column.id),
@@ -386,23 +386,6 @@ impl Columns {
             };
             sized(column, cell, pad)
         });
-        // What is left beside the last column is one more cell, without a name.
-        let line = shown.last().filter(|_| !grows).map(|last| {
-            let divider = Divider {
-                list: list.to_string(),
-                columns: columns.clone(),
-                edge: *last,
-            };
-            let view = View::of("", crate::Role::None, divider).width(GRIP);
-            view.pinned(-1.0, 0.0, Len::Auto, 0.0)
-        });
-        let rest = View::new()
-            .surface(Part::HeaderCell)
-            .align_self(Align::Stretch)
-            .children(line)
-            .grow();
-        let cells: Vec<View> = cells.collect();
-        let cells = cells.into_iter().chain((!grows).then_some(rest));
         let mut header = row(cells).surface(Part::Header).role(Kit::Row);
         header.id = format!("{list}.columns");
         header.name = "Columns".into();
@@ -514,7 +497,12 @@ impl Control for HeaderRow {
     }
 
     fn draw(&self, cx: &mut DrawCx) {
-        super::list::draw_above_bar(cx);
+        let (mut end, whole) = (cx.inner().right(), cx.rect());
+        if self.columns.wide().is_some() {
+            let widths = self.columns.shown().map(|column| cx.px(column.width));
+            end = whole.x + widths.sum::<i32>();
+        }
+        super::list::draw_rest(end, cx);
     }
 
     fn draw_over(&self, cx: &mut DrawCx) {
