@@ -13,7 +13,7 @@ use doma_compositor::{
     options::{CursorTheme, Keyboard, Listen, Mode, Options, Renderer, parse_display},
     run::{Compositor, StartError},
     sockets::{SocketError, take, take_writer},
-    tabs::Tabs,
+    frame::Frames,
     thirdparty,
 };
 use doma_look::LookPlace;
@@ -182,7 +182,7 @@ fn start(options: Options) -> Result<Compositor, StartError> {
     let mut compositor = Compositor::new(options)?;
     compositor.stop_on_signals()?;
     if tabs {
-        match Tabs::new(&LookPlace::find()) {
+        match Frames::new(&LookPlace::find()) {
             Ok(tabs) => compositor.state().set_decor(Box::new(tabs)),
             // `Super` and a button still move and resize windows, so the owner can work and repair it.
             Err(error) => tracing::error!("{error}"),

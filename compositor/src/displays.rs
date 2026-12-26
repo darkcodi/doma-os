@@ -30,7 +30,7 @@ use smithay::{
 };
 
 use crate::{
-    frame::{Drawn, Pace},
+    pace::{Drawn, Pace},
     notice::Notice,
     scene::Item,
     state::State,
@@ -145,12 +145,12 @@ impl Displays {
     pub fn at_rest(&self) -> bool {
         self.entries
             .iter()
-            .all(|entry| entry.pace.phase() == crate::frame::Phase::Rest)
+            .all(|entry| entry.pace.phase() == crate::pace::Phase::Rest)
     }
 
     /// Whether something has changed that no picture shows yet.
     pub(crate) fn are_behind(&self) -> bool {
-        use crate::frame::Phase;
+        use crate::pace::Phase;
         self.entries.iter().any(|entry| {
             matches!(
                 entry.pace.phase(),

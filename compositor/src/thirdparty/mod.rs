@@ -135,7 +135,11 @@ pub(crate) fn before_input(state: &mut State, input: &Input) {
 
 pub(crate) fn notice(state: &mut State, notice: &Notice) {
     match notice {
-        Notice::WindowOpened(id) | Notice::WindowChanged(id) => state.list_window(*id),
+        Notice::WindowOpened(id) => {
+            state.list_window(*id);
+            state.dress_icon(*id);
+        }
+        Notice::WindowChanged(id) => state.list_window(*id),
         Notice::WindowClosed(id) => state.unlist_window(*id),
         Notice::ActiveChanged(Some(id)) => state.returned_to(*id),
         Notice::Covered(true) => state.take_keys_from_input_method(),

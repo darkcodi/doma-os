@@ -1,26 +1,28 @@
-//! The seam for a window's tab and frame.
+//! The seam for a window's frame and its title.
 //!
-//! Every window gets a tab and a frame from Doma. The compositor knows only this trait. [`Tabs`](crate::tabs::Tabs) implements
-//! it with the approved design, and the program hands it over with [`State::set_decor`]. Until then [`Bare`] is in place: no
-//! tab, no frame, no color. Windows are moved with `Super` and the left button, and resized with `Super` and the right one.
+//! Every window gets a frame and a title from Doma. The compositor knows only this trait. [`Frames`](crate::frame::Frames)
+//! implements it with the approved design, and the program hands it over with [`State::set_decor`]. Until then [`Bare`] is in
+//! place: no title, no frame, no color. Windows are moved with `Super` and the left button, and resized with `Super` and the
+//! right one.
 //!
 //! What the implementation gets and gives, always in logical pixels from the top left corner of the *content* of the window in
-//! front, so that a tab above it has a negative `y`:
+//! front, so that the title above it has a negative `y`:
 //!
-//! 1. [`Decor::layout`] says how large border and tabs are. It is called when something in the [`Dress`] is different, and
-//!    never while a window just sits there. The answer is the only thing [`crate::wm`] knows about the frame: placing,
-//!    zooming, snapping to a display and finding what is under the pointer all follow from it. To the right of the last tab
-//!    there is nothing, and clicks go through.
+//! 1. [`Decor::layout`] says how large the frame is and where the title is. It is called when something in the [`Dress`] is
+//!    different, and never while a window just sits there. The answer is the only thing [`crate::wm`] knows about the frame:
+//!    placing, maximizing and finding what is under the pointer all follow from it.
 //! 2. [`Decor::paint`] gives the pictures for one scale. Keep them: the same [`MemoryRenderBuffer`] or [`Fill`] in the next
 //!    call means that nothing changed, and then nothing is drawn. Text is painted at the scale it is asked for, and ends up on
 //!    the screen pixel by pixel, without being stretched.
-//! 3. [`Decor::pointer`] hears about the pointer while it is on the tab or the frame, and about a finger that acts like one. It
+//! 3. [`Decor::pointer`] hears about the pointer while it is on the title or the frame, and about a finger that acts like one. It
 //!    answers with what should happen, and the compositor does it. [`habits`] has the answers that don't depend on the look.
 //! 4. [`Decor::controls`] names the controls, so that tests and agents find them like any other.
 //!
 //! A preview's colored frame is the same thing with another [`Dress::style`].
 //!
 //! [`State::set_decor`]: crate::state::State::set_decor
+
+use std::sync::Arc;
 
 use doma_screens::protocol::Node;
 use smithay::{
@@ -33,6 +35,7 @@ use smithay::{
     utils::{Buffer, Logical, Point, Rectangle},
 };
 
+use crate::thirdparty::icon::Icon;
 use crate::wm::{Edges, Frame, Insets, Part, StackId, StackInfo, WindowId};
 
 /// The pointer that shows where dragging these edges goes.
@@ -60,6 +63,10 @@ pub struct Dress {
     pub style: String,
     /// What this frame says about the window, such as `Preview`. Usually empty.
     pub label: String,
+    /// It belongs to another window and can only be closed.
+    pub dialog: bool,
+    /// The icon that the window brought. Usually it has none, and the one of its app is shown.
+    pub icon: Option<Arc<Icon>>,
 }
 
 /// A rectangle in one color. Clones are the same rectangle.
@@ -176,6 +183,8 @@ pub enum Act {
     Minimize(WindowId),
     /// Behind all other windows.
     ToBack(WindowId),
+    /// Open the menu of the window.
+    Menu(WindowId),
 }
 
 /// The answer to a pointer event.

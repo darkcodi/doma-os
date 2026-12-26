@@ -4,7 +4,10 @@
 //! Whoever wants something of a window calls a method here, such as [`State::activate_window`]. They all take a
 //! [`WindowId`], and one that is gone changes nothing.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
@@ -27,6 +30,7 @@ use crate::{
     notice::Notice,
     scene::Shown,
     state::State,
+    thirdparty::icon::Icon,
     wm::{self, Ask, Direction, Hints, Info, NewWindow, Part, StackId, WindowId, Wm},
 };
 
@@ -90,6 +94,8 @@ pub struct Windows {
     entries: Vec<Entry>,
     styles: HashMap<WindowId, String>,
     labels: HashMap<WindowId, String>,
+    /// Icons that windows brought themselves.
+    icons: HashMap<WindowId, Arc<Icon>>,
     switch: Option<Switch>,
     drop: Option<wm::Drop>,
     /// Stacks whose frame was laid out.
@@ -190,6 +196,7 @@ impl State {
     fn forget_window(&mut self, id: WindowId) {
         crate::desktop::window_closes(self, id);
         self.windows.styles.remove(&id);
+        self.windows.icons.remove(&id);
         self.windows.labels.remove(&id);
         self.windows.wm.close(id);
         self.windows_changed();
@@ -512,6 +519,12 @@ impl State {
                 .map(|drop| drop.index),
             style: style.cloned().unwrap_or_default(),
             label: label.cloned().unwrap_or_default(),
+            dialog: self
+                .windows
+                .wm
+                .info(info.front)
+                .is_some_and(|info| info.parent.is_some() || info.modal),
+            icon: self.windows.icons.get(&info.front).cloned(),
             stack: info,
         })
     }
@@ -752,6 +765,26 @@ impl State {
     /// Another word for [`Dress::style`]. An empty one is the usual frame.
     pub fn set_window_style(&mut self, id: WindowId, style: &str) {
         self.dress_window(id, style, |windows| &mut windows.styles);
+    }
+
+    /// Reads the icon that a window brought, for its title.
+    pub(crate) fn dress_icon(&mut self, id: WindowId) {
+        let icon = self.window_icon(id);
+        self.set_window_icon(id, icon);
+    }
+
+    /// The icon in the title of this window. Without one, it is the icon of its app.
+    pub fn set_window_icon(&mut self, id: WindowId, icon: Option<Icon>) {
+        if self.windows.icons.get(&id).map(|icon| &**icon) == icon.as_ref() {
+            return;
+        }
+        match icon {
+            Some(icon) => self.windows.icons.insert(id, Arc::new(icon)),
+            None => self.windows.icons.remove(&id),
+        };
+        if let Some(info) = self.windows.wm.info(id) {
+            self.redraw_stack(info.stack);
+        }
     }
 
     /// Another text for [`Dress::label`]. An empty one takes it away.

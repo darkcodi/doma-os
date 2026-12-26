@@ -24,6 +24,8 @@ doma-screens = { workspace = true, default-features = false }
 # Only the code that lays out text and draws. Window tabs look like everything else.
 doma-toolkit = { path = "../crates/toolkit", default-features = false }
 image.workspace = true
+# For the icons of apps. `doma-look` draws with it, too.
+resvg = { version = "0.51", default-features = false }
 pixman = { version = "0.2.1", features = ["drm-fourcc", "sync"] }
 rustix.workspace = true
 serde.workspace = true

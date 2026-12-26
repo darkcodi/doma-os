@@ -1,7 +1,11 @@
-//! Turns what the look says into pictures for the compositor, with the drawing and text code of the apps.
+//! Turns drawings into pictures for the compositor, with the drawing and text code of the apps.
 
-use doma_look::{Icons, Look, LookPlace, Picture};
-use doma_toolkit::{Canvas, Drawn, Op, Painter, Rect, Region, Size, TextEngine, TextSpec};
+use std::sync::Arc;
+
+use doma_look::{Look, LookPlace, Picture};
+use doma_toolkit::{
+    Canvas, Drawn, Op, Painter, Rect, Region, Size, TextEngine, TextLayout, TextSpec,
+};
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
     utils::Transform,
@@ -10,43 +14,35 @@ use smithay::{
 use super::Missing;
 
 /// Texts are remembered, and forgotten again after this many pictures without them.
-const ROUND: u32 = 64;
+const ROUND: u64 = 64;
 
 pub(super) struct Pen {
+    look: Arc<Look>,
     painter: Painter,
     texts: TextEngine,
-    icons: Icons,
     /// Every picture that was ever painted.
     pub painted: u64,
 }
 
 impl Pen {
-    pub fn new(place: &LookPlace, look: &Look) -> Result<Pen, Missing> {
+    pub fn new(place: &LookPlace, look: Arc<Look>) -> Result<Pen, Missing> {
         Ok(Pen {
             painter: Painter::new(),
-            texts: TextEngine::new(place, look)?,
-            icons: Icons::new(look, place),
+            texts: TextEngine::new(place, &look)?,
+            look,
             painted: 0,
         })
     }
 
-    /// The text on one line, cut at this width if there is one.
-    pub fn text(&mut self, spec: &TextSpec, look: &Look, scale: f32) -> doma_toolkit::TextLayout {
-        self.texts.layout(spec, look, scale)
-    }
-
-    /// The dots of the corner that resizes.
-    pub fn grip(&mut self, look: &Look, scale: f32) -> Picture {
-        let width = look.size.window.grip_mark;
-        // It has colors of its own and ignores this one.
-        let ink = look.color(doma_look::Paint::ShadeDeep);
-        Picture::clone(&self.icons.glyph("grip", width, scale, ink))
+    /// The text on one line, cut at its width if it has one.
+    pub fn text(&mut self, spec: &TextSpec, scale: f32) -> TextLayout {
+        self.texts.layout(spec, &self.look, scale)
     }
 
     /// Everything in `ops`, on a clear ground of this size.
-    pub fn draw(&mut self, size: Size, ops: Vec<Op>) -> Picture {
+    pub fn paint(&mut self, size: Size, ops: Vec<Op>) -> MemoryRenderBuffer {
         self.painted += 1;
-        if self.painted.is_multiple_of(u64::from(ROUND)) {
+        if self.painted.is_multiple_of(ROUND) {
             self.texts.next_round();
         }
         let size = Size::new(size.width.max(1), size.height.max(1));
@@ -63,16 +59,11 @@ impl Pen {
         };
         self.painter
             .paint(&list, &Region::of(area), &mut canvas, false);
-        Picture {
+        buffer(&Picture {
             width: size.width as u32,
             height: size.height as u32,
             pixels: pixels.into(),
-        }
-    }
-
-    /// The same, for the screen.
-    pub fn paint(&mut self, size: Size, ops: Vec<Op>) -> MemoryRenderBuffer {
-        buffer(&self.draw(size, ops))
+        })
     }
 }
 

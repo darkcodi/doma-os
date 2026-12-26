@@ -94,7 +94,7 @@ pub struct State {
     layout_changed: bool,
     notices: VecDeque<Notice>,
     observers: Vec<Observer>,
-    after_turn: Vec<Task>,
+    pub(crate) after_turn: Vec<Task>,
     stopping: bool,
 }
 

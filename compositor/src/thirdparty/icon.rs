@@ -22,7 +22,7 @@ use crate::{notice::Notice, picture::Picture, state::State, wm::WindowId};
 const LARGEST: i32 = 512;
 
 /// The icon an app gave a window.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Icon {
     /// In the icon theme. It wins over the pictures if the theme has it.
     pub name: Option<String>,
@@ -120,6 +120,8 @@ impl XdgToplevelIconHandler for State {
         // It counts from the next commit on, which follows right away and before anybody hears this.
         if let Some(window) = self.windows.of_surface(&surface) {
             self.tell(Notice::WindowChanged(window));
+            self.after_turn
+                .push(Box::new(move |state| state.dress_icon(window)));
         }
     }
 }

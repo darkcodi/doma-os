@@ -122,6 +122,18 @@ impl Rect {
             && other.bottom() <= self.bottom()
     }
 
+    /// The smallest one that has both inside.
+    pub fn around(self, other: Rect) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let right = self.right().max(other.right());
+        Rect::new(
+            x,
+            y,
+            right - x,
+            self.bottom().max(other.bottom()) - y,
+        )
+    }
+
     pub fn moved(self, by: Point) -> Self {
         Rect::new(self.x + by.x, self.y + by.y, self.width, self.height)
     }

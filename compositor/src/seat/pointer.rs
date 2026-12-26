@@ -416,6 +416,7 @@ impl State {
                 Act::Zoom(window) => self.zoom_window(window),
                 Act::Minimize(window) => self.minimize_window(window),
                 Act::ToBack(window) => self.send_window_to_back(window),
+                Act::Menu(_) => {}
             }
         }
     }

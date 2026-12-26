@@ -91,11 +91,16 @@ impl Wm {
             }
             return Some(hit(drawn.window, Part::Content));
         }
+        // The title is a part of what the edges go around.
+        let inside = drawn
+            .tabs
+            .iter()
+            .fold(drawn.content, |all, (_, title)| all.around(*title));
         let all = Insets::new(frame.margin, frame.margin, frame.margin, frame.margin);
         drawn.outer.grown(all).contains(at).then(|| {
             hit(
                 drawn.window,
-                Part::Border(edges(drawn.content, drawn.outer, frame.corner, at)),
+                Part::Border(edges(inside, drawn.outer, frame.corner, at)),
             )
         })
     }
