@@ -136,18 +136,13 @@ fn columns_leave_a_narrow_window_from_the_right() {
 }
 
 #[test]
-fn groups_show_what_stays_and_what_goes() {
+fn groups_have_titles_and_the_last_one_reaches_the_bottom() {
     let mut app = shelf();
     let (kept, temporary) = (
         app.node("shelf.list.group.0"),
         app.node("shelf.list.group.1"),
     );
-    assert_eq!(
-        (kept.name.as_str(), kept.value.as_deref()),
-        ("Kept", Some("persistent"))
-    );
-    assert_eq!(temporary.name, "Temporary");
-    assert_eq!(temporary.value.as_deref(), Some("temporary"));
+    assert_eq!((&*kept.name, &*temporary.name), ("Kept", "Temporary"));
     let names = |group: &doma_screens::protocol::Node| group.children.len();
     assert_eq!(
         kept.children

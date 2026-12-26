@@ -673,7 +673,7 @@ mod tests {
     fn columns() -> Columns {
         Columns::new([
             Column::growing("name", "Name", 130.0),
-            Column::new("kept", "After reboot", 140.0),
+            Column::new("kept", "After restart", 140.0),
             Column::new("size", "Size", 78.0).right(),
             Column::new("changed", "Changed", 98.0),
         ])

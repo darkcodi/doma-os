@@ -16,9 +16,9 @@ use crate::{
     draw::DrawCx,
     event::Selection,
     geometry::{Point, Rect},
-    look::{Look, Paint, Part, State, Type},
+    look::{Look, Part, State, Type},
     style::{Align, Flow, Lay, Len},
-    view::{Role, Scroll, View, Virtual, column, row, spacer},
+    view::{Role, Scroll, View, Virtual, column, row},
 };
 
 /// Builds a list. The app keeps the selection and gets [`What::Select`](crate::What::Select) and
@@ -29,13 +29,13 @@ use crate::{
 /// # struct Files { names: Vec<String>, selection: Selection }
 /// # impl Files {
 /// fn view(&self, cx: &ViewCx) -> View {
-///     List::new("files.list", self.names.len())
+///     List::new("explorer.list", self.names.len())
 ///         .selection(&self.selection)
 ///         .many()
 ///         .show(cx, |at| {
 ///             let name = &self.names[at];
-///             row([icon("folder", 16.0), text(name).grow()])
-///                 .id(format!("files.item.{name}"))
+///             named("folder", name.as_str(), false)
+///                 .id(format!("explorer.item.{name}"))
 ///                 .role(Role::Folder)
 ///                 .name(name)
 ///                 .with_menu()
@@ -301,7 +301,7 @@ impl Base {
             .enumerate()
             .map(|(at, group)| Around {
                 count: group.count,
-                above: cx.px(group.head_height(at == 0, cx.look()))
+                above: cx.px(group.head_height(cx.look()))
                     + edge
                     + if at == 0 { cx.px(self.above) } else { 0 },
                 below: cx.px(group.below) + edge,
@@ -362,7 +362,7 @@ impl Base {
                     })
                 });
                 let id = format!("{}.group.{at}", self.id);
-                let ground = group.ground(id, at == 0, cx.look()).children(items);
+                let ground = group.ground(id, cx.look()).children(items);
                 let mut ground = if at == last {
                     ground.share(1.0)
                 } else {
@@ -432,7 +432,6 @@ pub struct Group {
     ground: Option<Part>,
     below: f32,
     name: String,
-    value: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -441,8 +440,6 @@ enum Head {
     None,
     Title,
     View(Box<View>, f32),
-    /// The edge between what stays and what goes, with what that means at the right.
-    Ledge(String),
 }
 
 impl Group {
@@ -471,35 +468,6 @@ impl Group {
         }
     }
 
-    /// What survives a reboot, on the ground of the design.
-    pub fn kept(count: usize, look: &Look) -> Group {
-        Group {
-            ground: Some(Part::Kept),
-            below: look.size.files.kept_below,
-            name: "Kept".into(),
-            value: Some("persistent".into()),
-            ..Group::new(count)
-        }
-    }
-
-    /// What is gone after the next reboot: a ledge with a title and what it means, and hatched ground below it. At the
-    /// top of a list it has no edge.
-    pub fn temporary(
-        title: impl Into<String>,
-        meaning: impl Into<String>,
-        count: usize,
-        look: &Look,
-    ) -> Group {
-        Group {
-            ground: Some(Part::Temporary),
-            below: look.size.files.temporary_below,
-            head: Head::Ledge(meaning.into()),
-            name: title.into(),
-            value: Some("temporary".into()),
-            ..Group::new(count)
-        }
-    }
-
     /// The box behind the whole group.
     pub fn on(mut self, ground: Part) -> Group {
         self.ground = Some(ground);
@@ -518,20 +486,17 @@ impl Group {
         self
     }
 
-    fn head_height(&self, first: bool, look: &Look) -> f32 {
-        let files = &look.size.files;
+    fn head_height(&self, look: &Look) -> f32 {
         match &self.head {
             Head::None => 0.0,
             Head::Title => look.size.row + 2.0,
             Head::View(_, height) => *height,
-            Head::Ledge(_) if first => files.ledge_whole,
-            Head::Ledge(_) => files.kept_line + files.ledge,
         }
     }
 
     /// The box behind its items, with the heading.
-    fn ground(self, id: String, first: bool, look: &Look) -> View {
-        let height = self.head_height(first, look);
+    fn ground(self, id: String, look: &Look) -> View {
+        let height = self.head_height(look);
         let head = match self.head {
             Head::None => None,
             Head::Title => Some(
@@ -545,70 +510,13 @@ impl Group {
                     ),
             ),
             Head::View(view, _) => Some(*view),
-            Head::Ledge(meaning) => Some(ledge(&self.name, &meaning, first, look)),
         };
         let mut view = column(head.map(|head| head.height(height).rigid()))
             .id(id)
             .role(Kit::Group)
             .name(self.name);
         view.surface = self.ground;
-        view.value = self.value;
         view
-    }
-}
-
-fn ledge(title: &str, meaning: &str, first: bool, look: &Look) -> View {
-    let words = |text: View| text.surface(Part::LedgeLabel).paddings(0.0, 4.0, 0.0, 4.0);
-    let files = &look.size.files;
-    // The words are in the middle of what the lines above and below leave.
-    let above = if first {
-        0.0
-    } else {
-        files.kept_line + files.ledge_line
-    };
-    View::of("", Role::None, Ledge { first })
-        .child(words(crate::text(title).text(Type::SmallStrong)).rigid())
-        .child(spacer())
-        .child(words(crate::text(meaning).text(Type::Small)))
-        .paddings(above, 4.0, 1.0, 7.0)
-}
-
-/// The edge between what stays and what goes: a yellow line, and a hatched ledge below it.
-#[derive(Debug, Clone, PartialEq)]
-struct Ledge {
-    /// Nothing is above it, so there is no edge.
-    first: bool,
-}
-
-impl Control for Ledge {
-    fn lay(&self, _: &View, _: &Look) -> Lay {
-        Lay {
-            flow: Some(Flow::Row),
-            align: Some(Align::Center),
-            ..Lay::default()
-        }
-    }
-
-    fn draw(&self, cx: &mut DrawCx) {
-        let (whole, line) = (cx.rect(), cx.px(1.0));
-        if self.first {
-            // Without the line that its surface has at the top.
-            cx.clip(whole);
-            cx.surface_as(Part::Ledge, State::Rest, whole.inset_by(0, -line, 0, 0));
-            return;
-        }
-        let kept = cx.px(cx.look.size.files.kept_line);
-        cx.fill(
-            Rect::new(whole.x, whole.y, whole.width, kept),
-            cx.look.color(Paint::Kept),
-        );
-        let ledge = whole.inset_by(0, kept, 0, 0);
-        let edge = cx.px(cx.look.size.files.ledge_line) - line;
-        cx.fill(
-            Rect::new(ledge.x, ledge.y, ledge.width, edge),
-            cx.look.color(Paint::Edge),
-        );
-        cx.surface_as(Part::Ledge, State::Rest, ledge.inset_by(0, edge, 0, 0));
     }
 }
 

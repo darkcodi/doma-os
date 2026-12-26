@@ -65,7 +65,7 @@ impl Shelf {
             ],
             columns: Columns::new([
                 Column::growing("name", "Name", 130.0),
-                Column::new("kept", "After reboot", 118.0).unsorted(),
+                Column::new("kept", "After restart", 118.0).unsorted(),
                 Column::new("size", "Size", 78.0).right(),
             ])
             .sorted_by("name")
@@ -89,7 +89,7 @@ impl Shelf {
             items,
             columns: Columns::new([
                 Column::growing("name", "Name", 130.0),
-                Column::new("kept", "After reboot", 118.0).unsorted(),
+                Column::new("kept", "After restart", 118.0).unsorted(),
                 Column::new("size", "Size", 78.0).right(),
             ])
             .sorted_by("name"),
@@ -115,21 +115,15 @@ impl Shelf {
         });
     }
 
-    fn groups(&self, look: &Look) -> [Group; 2] {
+    fn groups(&self) -> [Group; 2] {
         let kept = self.items.partition_point(|item| item.kept);
         [
-            Group::kept(kept, look),
-            Group::temporary(
-                "Temporary",
-                "Gone after the next reboot",
-                self.items.len() - kept,
-                look,
-            ),
+            Group::titled("Kept", kept).below(4.0),
+            Group::titled("Temporary", self.items.len() - kept),
         ]
     }
 
     fn list(&self, cx: &ViewCx) -> View {
-        let files = &cx.look().size.files;
         let columns = self.columns.fit(cx, "shelf.list");
         List::new("shelf.list", self.items.len())
             .name("Home")
@@ -139,7 +133,7 @@ impl Shelf {
             .carries()
             .accepts(&["text/uri-list"])
             .columns(&columns)
-            .groups(self.groups(cx.look()))
+            .groups(self.groups())
             .show(cx, |at| {
                 let item = &self.items[at];
                 let icon = icon_as(Icon {
@@ -154,24 +148,15 @@ impl Shelf {
                     }
                     _ => text(item.name.as_str()).cut_middle().grow(),
                 };
-                let peg = if item.kept {
-                    Part::PegKept
-                } else {
-                    Part::PegTemporary
-                };
                 let words = if item.kept { "Kept" } else { "Temporary" };
                 let view = columns
                     .row(
                         cx,
                         [
                             row([icon.rigid(), name])
-                                .gap(files.icon_gap)
+                                .gap(4.0)
                                 .paddings(0.0, 8.0, 0.0, 7.0),
-                            row([
-                                View::new().surface(peg).size(files.peg, files.peg).rigid(),
-                                text(words),
-                            ])
-                            .gap(files.peg_gap),
+                            text(words),
                             text(format!("{} items", item.size)).soft(),
                         ],
                     )
@@ -199,7 +184,7 @@ impl Shelf {
             .selection(&self.selection)
             .many()
             .typing()
-            .groups(self.groups(cx.look()))
+            .groups(self.groups())
             .show(cx, |at| {
                 let item = &self.items[at];
                 let icon = if item.folder { "folder" } else { "text" };

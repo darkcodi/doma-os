@@ -33,7 +33,6 @@ impl Album {
     }
 
     fn icons(&self, cx: &ViewCx) -> View {
-        let look = cx.look();
         let places = self.names.iter().enumerate();
         let places = places.filter_map(|(at, name)| Some((at, *self.places.get(name)?)));
         Icons::new("album.icons", self.names.len())
@@ -43,8 +42,8 @@ impl Album {
             .free(places)
             .accepts(&[FILES])
             .groups([
-                Group::kept(self.kept, look),
-                Group::temporary("Temporary", "", self.names.len() - self.kept, look),
+                Group::titled("Kept", self.kept),
+                Group::titled("Temporary", self.names.len() - self.kept),
             ])
             .show(cx, |at| {
                 let name = &self.names[at];

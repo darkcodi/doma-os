@@ -19,7 +19,7 @@ pub struct Icon {
     pub name: String,
     /// In logical pixels.
     pub size: f32,
-    /// Something that is gone after the next reboot: pale, with a dashed outline.
+    /// It is erased at the next restart: a small clock at the lower left says so.
     pub temporary: bool,
     /// Gets darker while it is selected, as in icon views. In lists the row shows the selection.
     pub dims: bool,
