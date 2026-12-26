@@ -127,11 +127,7 @@ pub struct Tick(CheckBox);
 impl Tick {
     #[track_caller]
     pub fn view(id: String, words: &str, on: bool) -> View {
-        let tick = Tick(CheckBox {
-            kind: CheckKind::Check,
-            on,
-            neighbors: None,
-        });
+        let tick = Tick(CheckBox::new(CheckKind::Check, on));
         View::of(id, Kit::CheckBox, tick)
             .name(words)
             .checked(on)

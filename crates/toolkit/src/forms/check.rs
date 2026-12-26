@@ -244,6 +244,17 @@ fn connect(view: &mut View, ids: &[String]) {
 }
 
 impl CheckBox {
+    /// For a control of your own that draws one, with words beside it that it makes itself.
+    pub fn new(kind: CheckKind, on: bool) -> CheckBox {
+        CheckBox {
+            kind,
+            on,
+            partly: false,
+            neighbors: None,
+            words: None,
+        }
+    }
+
     fn used(&self, cx: &mut InputCx) {
         match self.kind {
             CheckKind::Radio if self.on => {}
