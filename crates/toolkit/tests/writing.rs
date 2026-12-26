@@ -236,7 +236,6 @@ fn a_field_that_gets_the_keyboard_by_tab_is_selected_and_typed_over() {
 fn a_new_name_is_typed_over_without_its_ending() {
     let mut app = page();
     app.press("Tab");
-    app.press("Tab");
     assert!(app.node("writing.name").focused);
     app.type_text("harbor");
     assert_eq!(text_of(&app, "writing.name"), "harbor.txt");

@@ -116,11 +116,11 @@ pub struct View {
     /// Something can be dropped into it. See [`View::takes_drops`].
     pub drop_target: bool,
     /// Which item of a list or an icon view it is.
-    pub(crate) item: Option<usize>,
+    pub item: Option<usize>,
     /// It is an item whose icon and name are all of it that can be clicked. The rest belongs to the list.
-    pub(crate) by_name: bool,
+    pub by_name: bool,
     /// For what shows that an item is selected: whether the keyboard is at this item. That one has a dotted line.
-    pub(crate) lead: Option<bool>,
+    pub lead: Option<bool>,
     pub control: Option<Rc<dyn Control>>,
     pub children: Vec<View>,
     /// Where in the source it was made. Only in development builds.
