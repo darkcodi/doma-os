@@ -212,9 +212,7 @@ names! {
         Terminal = "terminal",
         // Old, and gone at the end. `look.toml` says what replaces them.
         FrameFront = "frame-front",
-        FramePreview = "frame-preview",
         WellFront = "well-front",
-        WellPreview = "well-preview",
         TabFront = "tab-front",
         TabBox = "tab-box",
         IconLabelTemporary = "icon-label-temporary",

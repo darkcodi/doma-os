@@ -305,7 +305,7 @@ From here you review the diff, commit the changes you pick and push. **Show diff
 
 ### Share and About Doma
 
-**Share** hands over your setup and the files you included, as a Git repository, a bundle or a bootable image. **About Doma → Sources** shows which Doma build and which profile are running, says whether there is a newer Doma, and lets you change either one. [Sharing](SHARING.md) and [Installer](INSTALLER.md) describe both in full.
+**Share** is a wizard that hands over your setup and the files you included, as a Git repository, a bundle or a bootable image. It asks how, shows everything that goes along, and ends with the link or the file. **About Doma → Sources** shows which Doma build and which profile are running, says whether there is a newer Doma, and lets you change either one. [Sharing](SHARING.md) and [Installer](INSTALLER.md) describe both in full.
 
 A desktop you try runs in a window with a plum title that says **Preview**, so nobody mistakes it for their own. While that window has the focus, the preview gets every key, `Super` included. The window says how to get out.
 

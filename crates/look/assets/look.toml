@@ -862,10 +862,7 @@ rename = [364, 128]
 
 [surface.frame-front]
 like = "window"
-[surface.frame-preview]
-like = "window"
 [surface.well-front]
-[surface.well-preview]
 [surface.tab-front]
 like = "title"
 fill = { right = [["@title-from", 0.0], ["@title-to", 1.0]] }
@@ -908,10 +905,6 @@ like = "task"
 border = { top = "@shadow" }
 inner = { top = "@light" }
 
-[size.preview]
-bar = 30
-frame = 8
-gap = 10
 [size.tab]
 height = 19
 behind = 19

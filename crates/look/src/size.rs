@@ -48,7 +48,7 @@ sizes! {
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, settings: SettingsSize,
         sign_in: SignInSize, editor: EditorSize, terminal: TerminalSize, viewer: ViewerSize, open: OpenSize,
-        preview: PreviewSize, tab: TabSize, drop_down: DropDownSize, alert: AlertSize, files: FilesSize,
+        tab: TabSize, drop_down: DropDownSize, alert: AlertSize, files: FilesSize,
         deskbar: DeskbarSize, cover: CoverSize,
     }
     /// Everything around what an app shows.
@@ -203,10 +203,6 @@ sizes! {
         welcome: [f32; 2], install: [f32; 2], installer: [f32; 2], get_changes: [f32; 2], layout: [f32; 2],
         source: [f32; 2], files: [f32; 2], folder: [f32; 2], folder_icons: [f32; 2], include: [f32; 2],
         include_warning: [f32; 2], earlier: [f32; 2], rename: [f32; 2],
-    }
-    /// Old: the frame around someone else's desktop.
-    PreviewSize {
-        bar: f32, frame: f32, gap: f32,
     }
     /// Old: the tab of a window.
     TabSize {
