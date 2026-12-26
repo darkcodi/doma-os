@@ -22,7 +22,8 @@ in
         "flakes"
       ];
       substituters = [ programs ];
-      # Nix tries five times. With these, a place that doesn't answer costs half a minute, and not ten times as much.
+      # Nix tries everything five times. So a place that nobody reaches costs half a minute, and one that falls silent two
+      # and a half. It would be 25.
       connect-timeout = 5;
       stalled-download-timeout = 30;
       # A build that fills the disk would take the desktop with it. Below 1 GiB, Nix first clears away what no version uses.
