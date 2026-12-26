@@ -2,7 +2,8 @@
 # and a terminal with a half-written line stay open, also while the session is locked. The lock screen and the compositor
 # are killed while it is locked. And a display layout that nobody confirms goes back.
 #
-# That a new version of the system brings its desktop along is tested in `services/profile-service/tests/visits.rs`.
+# The system is switched before each replacement, as Activate does it. That Activate then has the desktop replaced is tested
+# in `services/profile-service/tests/visits.rs`.
 {
   pkgs,
   desktop,
@@ -39,7 +40,8 @@ in
         pkgs.foot
         pkgs.wl-clipboard
       ];
-      virtualisation.additionalPaths = [ two ];
+      system.switch.enable = true;
+      specialisation.next.configuration.doma.package = lib.mkOverride 40 two;
     };
 
   testScript =
@@ -57,10 +59,15 @@ in
           return in_session(f"busctl --user get-property {SESSION} {what}").strip()
 
 
-      def replace(build: str) -> None:
+      def replace(system: str, build: str) -> None:
+          machine.succeed(f"{system}/bin/switch-to-configuration test >&2")
           in_session(f"busctl --user --timeout=90 call {SESSION} Replace s {build}")
           assert of_session("Build") == f's "{build}"'
           desktop_is_up("amber")
+          # The profile service comes from the same build, and says that nothing of it is still to come.
+          service = in_session("systemctl --user show --property=MainPID --value doma-profile-service").strip()
+          assert machine.succeed(f"cat /proc/{service}/cmdline").startswith(f"{build}/bin/"), service
+          assert "The rest of the Doma update" not in pending(), pending()
 
 
       def session_manager() -> tuple[str, str]:
@@ -108,7 +115,8 @@ in
           photo("01-before")
 
       with subtest("Another build takes over, and everything is where it was"):
-          replace("${two}")
+          system = machine.succeed("readlink -f /run/current-system").strip()
+          replace(f"{system}/specialisation/next", "${two}")
           same_apps()
           assert session_manager() == (process, "${two}/bin/doma-session-manager")
           # The one from before has the terminal. New apps go through the other one.
@@ -122,7 +130,7 @@ in
           click("deskbar", id="deskbar.menu.lock")
           shows("lock", {"focused": True}, id="lock.password")
           nothing_shows()
-          replace("${one}")
+          replace(system, "${one}")
           nothing_shows()
           assert session_manager() == (process, program)
           shows("lock", {"focused": True}, id="lock.password")
