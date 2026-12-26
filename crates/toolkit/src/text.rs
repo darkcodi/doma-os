@@ -13,7 +13,7 @@ use std::{
 use doma_look::{Family, FontFile, LookPlace, TextStyle};
 use parley::{
     Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature,
-    FontFeatures, FontStyle, FontWeight, FontWidth, LayoutContext, LineHeight,
+    FontFeatures, FontStyle, FontWeight, FontWidth, LayoutContext, LineHeight, OverflowWrap,
     PositionedLayoutItem, StyleProperty,
     fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache, SourceKind},
     setting::Tag,
@@ -449,12 +449,23 @@ impl TextEngine {
                 times: strikes::times(scale).unwrap_or(0),
             }
         };
-        let laid = done(whole, false);
+        let mut laid = done(whole, false);
+        // A word may stand out as far as the air beside a name goes. Only a longer one is broken.
+        let mut breaks = spec.clone();
+        if spec.overflow == Overflow::Two
+            && spec.width.is_some_and(|room| {
+                room > 0 && laid.size.width > room + (4.0 * scale).round() as i32
+            })
+        {
+            breaks.overflow = Overflow::Wrap;
+            let broken = self.build(&spec.text, &spec.spans, &breaks, look, scale);
+            laid = done(broken, false);
+        }
         if spec.overflow == Overflow::Two && laid.layout.len() > 2 {
             let mut end = laid.layout.get(1).map_or(0, |line| line.text_range().end);
             loop {
                 let text = format!("{}…", spec.text[..end].trim_end());
-                let short = done(self.build(&text, &[], spec, look, scale), true);
+                let short = done(self.build(&text, &[], &breaks, look, scale), true);
                 if short.layout.len() <= 2 || end == 0 {
                     return short;
                 }
@@ -591,6 +602,10 @@ impl TextEngine {
         }
         if language.is_some() {
             builder.push_default(StyleProperty::Locale(language));
+        }
+        if spec.overflow == Overflow::Wrap && spec.width != Some(0) {
+            // A word that is wider than the room, such as a path, goes on in the next line and not beyond the edge.
+            builder.push_default(StyleProperty::OverflowWrap(OverflowWrap::BreakWord));
         }
         for (range, own) in own {
             let range = range.start.min(text.len())..range.end.min(text.len());
