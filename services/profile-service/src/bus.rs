@@ -318,6 +318,10 @@ impl Interface {
         json(others::check_build(&self.service, &snapshot).await?)
     }
 
+    async fn builds_at(&self, repository: String, branch: String) -> Result<String, Error> {
+        json(others::builds_at(&self.service, &repository, &branch).await?)
+    }
+
     async fn sources(&self) -> Result<String, Error> {
         json(others::sources(&self.service).await?)
     }

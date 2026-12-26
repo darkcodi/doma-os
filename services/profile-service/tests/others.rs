@@ -1374,7 +1374,7 @@ fn lock_of(commit: &str) -> String {
 mod world {
     use super::{RELEASED, Release, input};
     use doma_updates::catalog::make::Package;
-    use doma_updates::updates::world::{Pinned, Release as Version};
+    use doma_updates::updates::world::{Entry, Latest, Pinned, Release as Version};
     use doma_updates::updates::{Error, Watch, World};
     use serde_json::Value;
 
@@ -1396,6 +1396,9 @@ mod world {
                 locked: input("darkcodi", "doma-os", commit),
                 folder: self.folder.path().to_owned(),
             })
+        }
+        fn latest(&self, _: &str, _: Latest) -> Result<Vec<Entry>, Error> {
+            unreachable!("nobody looks for updates")
         }
         fn newest(&self, _: &str) -> Result<Version, Error> {
             unreachable!("nobody looks for updates")

@@ -124,3 +124,27 @@ async fn without_a_profile_there_is_nothing_to_update() {
     assert_eq!(error(service.look_for_updates().await).0, "NotFound");
     assert_eq!(error(service.update().await).0, "NotFound");
 }
+
+/// `crates/updates` tests what a repository offers.
+#[tokio::test]
+async fn nobody_waits_for_a_repository_that_doesnt_answer() {
+    let mut computer = Computer::empty().await;
+    computer.start().await;
+    let service = computer.proxy().await;
+    let refused = in_time(service.builds_at("file:///etc", "")).await;
+    assert_eq!(error(refused).0, "Refused");
+
+    // It takes the call, and says nothing.
+    let host = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("https://{}/mira/doma", host.local_addr().unwrap());
+    let asking = {
+        let service = service.clone();
+        tokio::spawn(async move { service.builds_at(&address, "").await })
+    };
+    let (line, _) = in_time(host.accept()).await.unwrap();
+    assert_eq!(shown(&computer).await, Updates::default());
+    assert!(!asking.is_finished());
+    drop((line, host));
+    let (_, text) = error(in_time(asking).await.unwrap());
+    assert!(text.contains("127.0.0.1"), "{text}");
+}

@@ -7,6 +7,7 @@
 #![cfg(feature = "updates")]
 
 use doma_updates::catalog::make::{Listings, Maker};
+use doma_updates::updates::world::Latest;
 use doma_updates::updates::{Error, Fixes, Internet, Quiet, World};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -14,6 +15,35 @@ use std::path::Path;
 use std::process::Command;
 
 const REVISION: &str = "a70507a5bf7d2cf17e49402ec3da4471a4d2867d";
+
+/// The way GitHub writes it, with a title that wants to look like something else. It breaks off in the third entry.
+const COMMITS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:github.com,2008:/mira/doma/commits/next</id>
+  <title>Recent Commits to doma:next</title>
+  <updated>2026-12-26T10:09:49Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/9f6a9fc1ecfbcbfc77330354af8e42afe7428e1d</id>
+    <link type="text/html" rel="alternate" href="https://github.com/mira/doma/commit/9f6a9fc1ecfbcbfc77330354af8e42afe7428e1d"/>
+    <title>
+        Ask on a screen of Doma&#39;s own
+    </title>
+    <updated>2026-12-26T11:09:49+01:00</updated>
+    <author>
+      <name>mira</name>
+      <uri>https://github.com/mira</uri>
+    </author>
+    <content type="html">
+      &lt;pre&gt;Ask on a screen of Doma&amp;#39;s own&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/1f61fcd128c0583c083b0d26c808a93f845d1f13</id>
+    <title>Harm&#x202e;less&#10;&lt;b&gt;1.0&lt;/b&gt;&#27;[2K</title>
+    <updated>yesterday</updated>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/5e9dad6"#;
 
 /// `{"version":"2","packages":{}}` in one uncompressed part, the way brotli allows it.
 fn packed(text: &str) -> Vec<u8> {
@@ -59,6 +89,9 @@ fn server() -> String {
                 {
                     let list = "<IsTruncated>false</IsTruncated><Contents><Key>nixos/26.11/nixos-26.11.3468.a70507a5bf7d</Key></Contents>";
                     ("200 OK", String::new(), list.into())
+                }
+                "/mira/doma/commits/big/%C3%A4%23.atom" => {
+                    ("200 OK", String::new(), COMMITS.as_bytes().into())
                 }
                 _ => ("404 Not Found", String::new(), vec![]),
             };
@@ -126,6 +159,28 @@ fn the_newest_version_of_a_channel_and_what_is_in_it() {
     );
 }
 
+#[test]
+fn the_latest_commits_of_a_branch_on_github() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut world = internet(folder.path());
+    world.github = server();
+    let fork = "https://github.com/mira/doma";
+    let commits = world.latest(fork, Latest::Commits("big/ä#")).unwrap();
+    assert_eq!(commits.len(), 2);
+    assert_eq!(commits[0].name, "9f6a9fc1ecfbcbfc77330354af8e42afe7428e1d");
+    assert_eq!(commits[0].title, "Ask on a screen of Doma's own");
+    assert_eq!(commits[0].time.as_deref(), Some("2026-12-26T10:09:49Z"));
+    assert_eq!(commits[1].title, "Harmless <b>1.0</b>[2K");
+    assert_eq!(commits[1].time, None);
+    // A branch that isn't there, and a host that has no such feed.
+    assert_eq!(world.latest(fork, Latest::Commits("x")).unwrap(), []);
+    world.github = "http://127.0.0.1:1".into();
+    let elsewhere = "https://codeberg.org/mira/doma";
+    assert_eq!(world.latest(elsewhere, Latest::Tags).unwrap(), []);
+    let silent = world.latest(fork, Latest::Tags);
+    assert!(matches!(silent, Err(Error::Offline(_))));
+}
+
 fn git(folder: &Path, words: &[&str]) -> String {
     let output = Command::new("git")
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -182,17 +237,20 @@ fn what_people_wrote_between_two_versions() {
     assert_eq!(fixes.of("curl", "8.18.0").unwrap().holes.len(), 2);
 
     assert!(world.messages("--upload-pack=x", &to, 0, &Quiet).is_err());
+    git(&there, &["branch", "an-earlier-name"]);
     let branches = world.branches(&world.nixpkgs, &Quiet).unwrap();
     assert!(branches.contains(&("refs/heads/main".into(), to.clone())));
     assert!(branches.contains(&("HEAD".into(), to)));
-    let error = world
-        .branches("/nowhere/at/all", &Quiet)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.starts_with("Doma couldn't read /nowhere/at/all:"),
-        "{error}"
+    assert_eq!(
+        branches[0].0, "refs/heads/main",
+        "it counts if nobody names one"
     );
+    let missing = world.branches("/nowhere/at/all", &Quiet).unwrap_err();
+    assert!(matches!(missing, Error::Missing(_)), "{missing}");
+    let silent = world
+        .branches("http://127.0.0.1:1/a/b", &Quiet)
+        .unwrap_err();
+    assert!(matches!(silent, Error::Offline(_)), "{silent}");
     // Nothing is left behind.
     assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
 }
@@ -225,6 +283,9 @@ fn the_real_world() {
         "a catalog of {count} packages after {:.1?}",
         before.elapsed()
     );
+    let own = doma_profile::OFFICIAL_REPOSITORY;
+    let commits = world.latest(own, Latest::Commits("main")).unwrap();
+    assert!(commits.len() > 1 && commits.iter().all(|commit| commit.time.is_some()));
     let messages = world
         .messages(old, &newest.revision, 1_797_400_000, &Quiet)
         .unwrap();

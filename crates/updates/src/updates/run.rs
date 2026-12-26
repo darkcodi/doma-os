@@ -143,9 +143,15 @@ pub(super) fn run(mut command: Command, doing: &str, watch: &dyn Watch) -> Resul
     }
 }
 
+/// What Git adds to every trouble with SSH. The line before says more.
+const ADVICE: &str = "fatal: Could not read from remote repository.";
+
 /// The line that says why, among everything a program says.
 fn reason(said: &[String]) -> String {
     let said: Vec<String> = said.iter().filter_map(|line| message(line)).collect();
+    // The advice goes on after it.
+    let end = said.iter().position(|line| line == ADVICE);
+    let said = &said[..end.filter(|end| *end > 0).unwrap_or(said.len())];
     let is_reason = |line: &&String| {
         ["error:", "fatal:"]
             .iter()

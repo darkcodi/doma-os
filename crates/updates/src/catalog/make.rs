@@ -11,7 +11,7 @@
 use super::format::{Draft, Entry, Flags};
 use super::search::fold;
 use super::{Catalog, Renown};
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::{BytesRef, BytesStart, Event};
 use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use std::collections::{BTreeMap, HashMap};
@@ -380,7 +380,7 @@ fn is_name(name: &str) -> bool {
 }
 
 /// One line without anything that could hide or turn around a part of it, cut after a word.
-fn clean(text: &str, longest: usize) -> String {
+pub(crate) fn clean(text: &str, longest: usize) -> String {
     let mut clean = String::with_capacity(text.len().min(longest));
     for word in text.split_whitespace() {
         let word: String = word.chars().filter(|c| !is_trick(*c)).collect();
@@ -407,11 +407,13 @@ fn clean(text: &str, longest: usize) -> String {
 }
 
 /// Characters that show nothing, or change how the text around them is shown.
-fn is_trick(c: char) -> bool {
+pub(crate) fn is_trick(c: char) -> bool {
     c.is_control()
         || matches!(c,
-            '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// A summary as Doma writes them: without a full stop at the end.
@@ -694,6 +696,22 @@ struct Component {
     listing: Listing,
 }
 
+/// Adds what `&amp;` or `&#39;` stands for.
+pub(crate) fn push_entity(text: &mut String, entity: &BytesRef) {
+    if let Ok(Some(letter)) = entity.resolve_char_ref() {
+        text.push(letter);
+    } else {
+        text.push_str(match &**entity {
+            b"amp" => "&",
+            b"lt" => "<",
+            b"gt" => ">",
+            b"quot" => "\"",
+            b"apos" => "'",
+            _ => " ",
+        });
+    }
+}
+
 fn components(data: impl BufRead, listings: &mut Listings) -> Result<(), Error> {
     let mut reader = quick_xml::Reader::from_reader(data);
     let mut buffer = Vec::new();
@@ -736,18 +754,7 @@ fn components(data: impl BufRead, listings: &mut Listings) -> Result<(), Error> 
                 text.push_str(&String::from_utf8_lossy(&part));
             }
             Event::GeneralRef(entity) if component.is_some() && skip.is_none() => {
-                if let Ok(Some(letter)) = entity.resolve_char_ref() {
-                    text.push(letter);
-                } else {
-                    text.push_str(match &*entity {
-                        b"amp" => "&",
-                        b"lt" => "<",
-                        b"gt" => ">",
-                        b"quot" => "\"",
-                        b"apos" => "'",
-                        _ => " ",
-                    });
-                }
+                push_entity(&mut text, &entity);
             }
             Event::End(_) => {
                 let Some(now) = &mut component else { continue };

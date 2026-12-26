@@ -6,13 +6,17 @@
 //! | What is in it? | The package list beside it, 11 MB. Nix isn't needed for that, and neither is a gigabyte of memory |
 //! | What do people say about the changes? | The messages of the commits, without any files: about 4 MB for a month |
 //! | Is there a newer Doma? | Its repository |
+//! | What has changed in it, and when was it released? | The Atom feeds of the repository, if it is on GitHub |
 //! | Which content belongs to a version? | Nix, which downloads it |
 //!
 //! None of them is told anything about this computer or what is installed on it.
 
 use super::run::{git, nix, run};
 use super::{Error, Watch};
-use crate::catalog::make::{Package, read_packages, unpacked};
+use crate::catalog::make::{Package, clean, push_entity, read_packages, unpacked};
+use doma_profile::{Origin, repository_name};
+use jiff::Timestamp;
+use quick_xml::events::Event;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -39,6 +43,25 @@ pub struct Pinned {
     pub folder: PathBuf,
 }
 
+/// What a repository shows of itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Latest<'a> {
+    /// Of a branch, or of `HEAD`.
+    Commits(&'a str),
+    Tags,
+}
+
+/// One commit or tag, as the host of the repository shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Entry {
+    /// The commit or the name of the tag.
+    pub name: String,
+    /// One line. Somebody else wrote it, but nothing in it is hidden.
+    pub title: String,
+    /// RFC 3339.
+    pub time: Option<String>,
+}
+
 /// Every method can take a while, and blocks.
 pub trait World {
     /// The newest version of a channel such as `nixos-26.11`.
@@ -60,8 +83,11 @@ pub trait World {
         time: i64,
         watch: &dyn Watch,
     ) -> Result<Vec<String>, Error>;
-    /// The branches and tags of a repository, each with its commit. The branch that counts if nobody names one is `HEAD`.
+    /// The branches and tags of a repository, each with its commit. The branch that counts if nobody names one is `HEAD`,
+    /// and of the branches it comes first.
     fn branches(&self, url: &str, watch: &dyn Watch) -> Result<Vec<(String, String)>, Error>;
+    /// The latest commits or tags of a repository, the newest first. Empty if its host doesn't tell.
+    fn latest(&self, url: &str, of: Latest) -> Result<Vec<Entry>, Error>;
     /// Downloads one commit of an input.
     fn pin(
         &self,
@@ -84,7 +110,18 @@ pub struct Internet {
     pub releases: String,
     /// The repository of nixpkgs.
     pub nixpkgs: String,
+    /// Where the feeds of a repository on GitHub are, `https://github.com`.
+    pub github: String,
 }
+
+/// The longest that a big download can take, on a slow line.
+const DOWNLOAD: Duration = Duration::from_secs(30 * 60);
+/// An update is offered without its news rather than late.
+const FEED: Duration = Duration::from_secs(20);
+/// What GitHub puts into one feed.
+const ENTRIES: usize = 20;
+/// The bytes of a title. GitHub cuts them off itself, after 72 letters.
+const TITLE: usize = 200;
 
 impl Internet {
     pub fn new(git: PathBuf, nix: PathBuf, scratch: PathBuf) -> Internet {
@@ -95,11 +132,16 @@ impl Internet {
             channels: "https://channels.nixos.org".into(),
             releases: "https://nix-releases.s3.amazonaws.com".into(),
             nixpkgs: "https://github.com/NixOS/nixpkgs".into(),
+            github: "https://github.com".into(),
         }
     }
 
     /// Opens an address. Returns where it led to in the end, and what is there.
-    fn open(&self, address: &str) -> Result<Option<(String, impl Read + use<>)>, Error> {
+    fn open(
+        &self,
+        address: &str,
+        patience: Duration,
+    ) -> Result<Option<(String, impl Read + use<>)>, Error> {
         let safe = address.starts_with("https://");
         let tls = TlsConfig::builder()
             // The certificates of this computer, with those the owner has added.
@@ -125,21 +167,17 @@ impl Internet {
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
             .timeout_per_read(Some(Duration::from_secs(60)))
-            .timeout_global(Some(Duration::from_secs(30 * 60)))
+            .timeout_global(Some(patience))
             .save_redirect_history(true)
             .build()
             .into();
-        let host = address.split('/').nth(2).unwrap_or(address).to_owned();
+        let host = host_of(address);
         let response = agent.get(address).call().map_err(|error| {
             Error::Offline(match error {
                 ureq::Error::HostNotFound
                 | ureq::Error::ConnectionFailed
                 | ureq::Error::Timeout(_)
-                | ureq::Error::Io(_) => {
-                    format!(
-                        "{host} doesn't answer. Check your network connection, or try again later."
-                    )
-                }
+                | ureq::Error::Io(_) => silent(host),
                 error => format!("Doma couldn't read {address}: {error}."),
             })
         })?;
@@ -156,7 +194,16 @@ impl Internet {
     }
 
     fn text(&self, address: &str, longest: u64) -> Result<Option<(String, String)>, Error> {
-        let Some((place, body)) = self.open(address)? else {
+        self.text_within(address, longest, DOWNLOAD)
+    }
+
+    fn text_within(
+        &self,
+        address: &str,
+        longest: u64,
+        patience: Duration,
+    ) -> Result<Option<(String, String)>, Error> {
+        let Some((place, body)) = self.open(address, patience)? else {
             return Ok(None);
         };
         let mut text = String::new();
@@ -166,6 +213,105 @@ impl Internet {
         })?;
         Ok(Some((place, text)))
     }
+}
+
+fn host_of(address: &str) -> &str {
+    address.split('/').nth(2).unwrap_or(address)
+}
+
+fn silent(host: &str) -> String {
+    format!("{host} doesn't answer. Check your network connection, or try again later.")
+}
+
+/// Why Git couldn't read a repository, for somebody who only knows its address.
+fn unreadable(url: &str, error: Error) -> Error {
+    let Error::Failed(said) = &error else {
+        return error;
+    };
+    let says = |words: &[&str]| words.iter().any(|word| said.contains(word));
+    if says(&[
+        // GitHub asks for a password where there is nothing.
+        "could not read Username",
+        "Authentication failed",
+        "Permission denied",
+        "not found",
+        "does not appear to be a git repository",
+    ]) {
+        Error::Missing(format!(
+            "There is no repository at {}, or not everybody may read it.",
+            repository_name(url)
+        ))
+    } else if says(&[
+        "Could not resolve host",
+        "Couldn't connect to server",
+        "Could not connect to server",
+        "Failed to connect",
+        "CONNECT tunnel failed",
+        "Connection refused",
+        "Connection reset",
+        "Connection timed out",
+        "Operation too slow",
+        "Network is unreachable",
+        "No route to host",
+    ]) {
+        Error::Offline(silent(host_of(url)))
+    } else {
+        error
+    }
+}
+
+/// The name of a branch as a part of an address.
+fn in_address(name: &str) -> String {
+    let mut address = String::new();
+    for byte in name.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
+                address.push(byte.into());
+            }
+            _ => address.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    address
+}
+
+/// What is in an Atom feed. Of one that breaks off or makes no sense, what comes before that.
+fn entries(feed: &str) -> Vec<Entry> {
+    let mut reader = quick_xml::Reader::from_str(feed);
+    let mut entries = Vec::new();
+    let mut entry: Option<Entry> = None;
+    let mut text = String::new();
+    while let Ok(event) = reader.read_event() {
+        match event {
+            Event::Start(element) => {
+                text.clear();
+                if element.name().as_ref() == b"entry" {
+                    entry = Some(Entry::default());
+                }
+            }
+            Event::Text(part) => text.push_str(&String::from_utf8_lossy(&part)),
+            Event::GeneralRef(entity) => push_entity(&mut text, &entity),
+            Event::End(element) => match (element.name().as_ref(), &mut entry) {
+                (b"entry", _) => entries.extend(entry.take()),
+                // `tag:github.com,2008:Grit::Commit/9f6a9fc1…` or `tag:github.com,2008:Repository/1510937075/v1.0`
+                (b"id", Some(entry)) => {
+                    let name = text.rsplit('/').next().unwrap_or_default();
+                    entry.name = name.trim().into();
+                }
+                (b"title", Some(entry)) => entry.title = clean(&text, TITLE),
+                (b"updated", Some(entry)) => {
+                    let time = text.trim().parse::<Timestamp>().ok();
+                    entry.time = time.map(|time| time.to_string());
+                }
+                _ => {}
+            },
+            Event::Eof => break,
+            _ => {}
+        }
+        if entries.len() == ENTRIES {
+            break;
+        }
+    }
+    entries
 }
 
 pub(super) fn is_commit(text: &str) -> bool {
@@ -256,7 +402,7 @@ impl World for Internet {
         watch: &dyn Watch,
     ) -> Result<(), Error> {
         let address = format!("{}/packages.json.br", release.place);
-        let Some((_, body)) = self.open(&address)? else {
+        let Some((_, body)) = self.open(&address, DOWNLOAD)? else {
             return Err(Error::Failed(format!(
                 "There is no list of what is in {}.",
                 release.place
@@ -312,14 +458,36 @@ impl World for Internet {
     fn branches(&self, url: &str, watch: &dyn Watch) -> Result<Vec<(String, String)>, Error> {
         let folder = folder(&self.scratch)?;
         let mut list = git(&self.git, folder.path());
-        list.args(["ls-remote", "--quiet", "--", url]);
-        let list = run(list, &format!("read {url}"), watch)?;
+        list.args(["ls-remote", "--quiet", "--symref", "--", url]);
+        let list = run(list, &format!("read {url}"), watch);
+        let list = list.map_err(|error| unreadable(url, error))?;
         let list = String::from_utf8_lossy(&list);
-        let lines = list.lines().filter_map(|line| line.split_once('\t'));
-        Ok(lines
+        let lines = || list.lines().filter_map(|line| line.split_once('\t'));
+        let mut branches: Vec<(String, String)> = lines()
             .filter(|(commit, _)| is_commit(commit))
             .map(|(commit, name)| (name.to_owned(), commit.to_owned()))
-            .collect())
+            .collect();
+        // `ref: refs/heads/main` and `HEAD`
+        let main = lines().find_map(|(what, name)| {
+            let main = what.strip_prefix("ref: ")?;
+            (name == "HEAD").then_some(main)
+        });
+        branches.sort_by_key(|(name, _)| Some(name.as_str()) != main);
+        Ok(branches)
+    }
+
+    fn latest(&self, url: &str, of: Latest) -> Result<Vec<Entry>, Error> {
+        let origin = Origin::of(url);
+        let Some((owner, name)) = origin.on_github() else {
+            return Ok(Vec::new());
+        };
+        let what = match of {
+            Latest::Commits(branch) => format!("commits/{}", in_address(branch)),
+            Latest::Tags => "tags".into(),
+        };
+        let address = format!("{}/{owner}/{name}/{what}.atom", self.github);
+        let feed = self.text_within(&address, 4 * 1024 * 1024, FEED)?;
+        Ok(feed.map_or(Vec::new(), |(_, feed)| entries(&feed)))
     }
 
     fn pin(

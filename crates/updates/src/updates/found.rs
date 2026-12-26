@@ -25,7 +25,7 @@ pub struct Found {
     base_build: String,
     /// The first `flake.lock` of a profile that had none.
     first: Option<String>,
-    /// A newer Doma build, if it has a name of its own: a release. A fork keeps its address.
+    /// A newer Doma build, if it has a name of its own: a release, or the address of one. A branch keeps its address.
     build: Option<String>,
     /// The new `flake.lock`. `None` if there is nothing newer.
     lock: Option<String>,

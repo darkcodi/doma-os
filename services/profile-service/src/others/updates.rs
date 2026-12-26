@@ -29,6 +29,7 @@ impl From<Error> for Failure {
     fn from(error: Error) -> Failure {
         let code = match &error {
             Error::Offline(_) => "not-reachable",
+            Error::Missing(_) => "not-found",
             Error::Refused(_) => "refused",
             Error::Changed => "changed",
             Error::Cancelled => return Failure::cancelled(),

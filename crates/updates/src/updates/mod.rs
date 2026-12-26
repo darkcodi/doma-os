@@ -11,6 +11,7 @@
 //!
 //! Nothing here happens by itself. Whoever has a reason to look, such as a sign-in, asks [`is_due`] first.
 
+mod builds;
 mod compare;
 mod fixes;
 mod found;
@@ -20,6 +21,7 @@ mod run;
 pub mod trial;
 pub mod world;
 
+pub use builds::builds_at;
 pub use fixes::{Fix, Fixes};
 pub use found::{Found, Proposal};
 pub use lock::{Input, Lock};
@@ -29,15 +31,12 @@ pub use world::{Internet, World};
 use crate::Catalog;
 use crate::catalog::make::{Listings, Maker};
 use doma_bus::types::Update;
-use doma_profile::is_official_build;
+use doma_profile::{At, OFFICIAL_REPOSITORY, Origin, is_official_build};
 use doma_snapshot::Source;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use world::Release;
-
-/// Where official releases of Doma come from. A tag names each one: `1.0`, or `v1.0`.
-pub const OFFICIAL: (&str, &str) = ("darkcodi", "doma-os");
+use world::{Latest, Release};
 
 /// One look a day is enough, however often somebody signs in.
 const EVERY: i64 = 20 * 60 * 60;
@@ -47,6 +46,9 @@ pub enum Error {
     /// There is no way to the network, or a server has a bad day. Later it can work.
     #[error("{0}")]
     Offline(String),
+    /// Nobody has it.
+    #[error("{0}")]
+    Missing(String),
     /// It makes no sense, however often one tries.
     #[error("{0}")]
     Refused(String),
@@ -195,7 +197,7 @@ fn stop(watch: &dyn Watch) -> Result<(), Error> {
 
 /// One version of a Doma build.
 struct Build {
-    /// What a profile calls it, if that is a release.
+    /// What the profile has to call it from now on, if that changes: another release.
     name: Option<String>,
     /// Its address in a lock file.
     original: Value,
@@ -203,74 +205,70 @@ struct Build {
     /// The versions before and after, for the owner.
     from: String,
     to: String,
+    /// What it changes.
+    news: Option<String>,
 }
 
-/// Where a build comes from: its address for Git, the branch, tag or commit, and its address in a lock file.
-struct Origin {
-    url: String,
-    revision: Option<String>,
-    original: Value,
-}
-
+/// What the build of a profile stands for, if that is a place that can be asked for newer versions.
 fn origin(build: &str) -> Result<Origin, Error> {
     if is_official_build(build) {
-        let (owner, repo) = OFFICIAL;
-        return Ok(Origin {
-            url: format!("https://github.com/{owner}/{repo}"),
-            revision: None,
-            original: json!({"owner": owner, "ref": build, "repo": repo, "type": "github"}),
-        });
+        return Ok(Origin::Release(build.into()));
     }
     let nowhere = || {
         Error::Refused(format!(
             "Doma can't look for a newer version of \"{build}\", because that isn't a release or the address of a fork."
         ))
     };
+    // This also reads the short forms, such as `github:mira/doma/next`, and refuses addresses that aren't safe.
     let source = match build.contains([':', '/']) {
         true => doma_snapshot::parse_source(build).map_err(|_| nowhere())?,
         false => return Err(nowhere()),
     };
-    let (url, revision) = match source {
-        Source::Repository { url, revision, .. } => (url, revision),
-        Source::Link { url } => match url.split_once('#') {
-            Some((url, revision)) => (url.to_owned(), Some(revision.to_owned())),
-            None => (url, None),
-        },
+    let address = match source {
+        Source::Repository {
+            url,
+            revision: Some(revision),
+            ..
+        } => format!("{url}#{revision}"),
+        Source::Repository { url, .. } | Source::Link { url } => url,
         _ => return Err(nowhere()),
     };
-    // The short forms are what Nix can download without Git. They have to say the same as the address in the profile, or a
-    // snapshot wouldn't use them.
-    let mut original = serde_json::Map::new();
-    let path = url
-        .strip_prefix("https://github.com/")
-        .map(|path| path.strip_suffix(".git").unwrap_or(path));
-    match path.and_then(|path| path.split_once('/')) {
-        Some((owner, repo)) if !repo.contains('/') => {
-            original.insert("owner".into(), owner.into());
-            if let Some(revision) = &revision {
-                original.insert("ref".into(), revision.as_str().into());
-            }
-            original.insert("repo".into(), repo.into());
-            original.insert("type".into(), "github".into());
-        }
-        _ => {
-            if let Some(revision) = &revision {
-                original.insert("ref".into(), revision.as_str().into());
-            }
-            original.insert("type".into(), "git".into());
-            original.insert("url".into(), url.as_str().into());
-        }
+    match Origin::of(&address) {
+        origin @ Origin::Repository { .. } => Ok(origin),
+        _ => Err(nowhere()),
     }
-    Ok(Origin {
-        url,
-        revision,
-        original: Value::Object(original),
-    })
 }
 
-/// The numbers of a release, to tell which one is newer.
-fn numbers(release: &str) -> Vec<u64> {
-    let mut numbers: Vec<u64> = release
+/// The address of the repository, for Git.
+fn repository(origin: &Origin) -> &str {
+    match origin {
+        Origin::Repository { address, .. } => address,
+        _ => OFFICIAL_REPOSITORY,
+    }
+}
+
+/// The address of a build in a lock file. It has to say the same as the one in the profile, or a snapshot wouldn't use it.
+fn original(origin: &Origin) -> Value {
+    let mut original = match origin.on_github() {
+        // The short form is what Nix can download without Git.
+        Some((owner, repo)) => json!({"owner": owner, "repo": repo, "type": "github"}),
+        None => json!({"type": "git", "url": repository(origin)}),
+    };
+    if let Origin::Release(name)
+    | Origin::Repository {
+        at: At::Branch(name) | At::Release(name) | At::Commit(name),
+        ..
+    } = origin
+    {
+        original["ref"] = json!(name);
+    }
+    original
+}
+
+/// What tells which of two releases is newer. One for testers, such as `1.1-rc1`, comes before `1.1`.
+fn order(release: &str) -> (Vec<u64>, bool, &str) {
+    let (numbers, testers) = release.split_once('-').unwrap_or((release, ""));
+    let mut numbers: Vec<u64> = numbers
         .split('.')
         .map(|part| part.parse().unwrap_or(0))
         .collect();
@@ -278,29 +276,39 @@ fn numbers(release: &str) -> Vec<u64> {
     while numbers.last() == Some(&0) {
         numbers.pop();
     }
-    numbers
+    (numbers, testers.is_empty(), testers)
 }
 
-/// The releases among the tags of a repository, each with its commit.
-fn releases(branches: &[(String, String)]) -> impl Iterator<Item = (&str, &str)> {
+/// A tag that names a version.
+#[derive(Clone, Copy)]
+struct Tag<'a> {
+    /// As it is written there: `v1.0`.
+    name: &'a str,
+    /// `1.0`
+    release: &'a str,
+    commit: &'a str,
+}
+
+/// The releases among the tags of a repository.
+fn releases(branches: &[(String, String)]) -> impl Iterator<Item = Tag<'_>> {
     branches.iter().filter_map(|(name, commit)| {
-        let tag = name.strip_prefix("refs/tags/")?;
+        let name = name.strip_prefix("refs/tags/")?;
         // A signed tag is listed twice. The second line has the commit it stands for.
-        let tag = tag.strip_suffix("^{}").unwrap_or(tag);
-        let release = tag.strip_prefix('v').unwrap_or(tag);
-        is_official_build(release).then_some((release, commit.as_str()))
+        let name = name.strip_suffix("^{}").unwrap_or(name);
+        let release = name.strip_prefix('v').unwrap_or(name);
+        // Somebody else chose the name, and no version is that long.
+        (is_official_build(release) && name.len() <= 40).then_some(Tag {
+            name,
+            release,
+            commit,
+        })
     })
 }
 
-fn branch<'a>(branches: &'a [(String, String)], name: Option<&str>) -> Option<&'a str> {
-    let named = |wanted: &str| {
-        let found = branches.iter().rfind(|(name, _)| name == wanted);
-        found.map(|(_, commit)| commit.as_str())
-    };
-    match name {
-        None => named("HEAD"),
-        Some(name) => named(&format!("refs/heads/{name}")),
-    }
+/// The commit of `HEAD` or of a branch or tag by its whole name.
+fn commit_of<'a>(branches: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    let found = branches.iter().rfind(|(other, _)| other == name);
+    found.map(|(_, commit)| commit.as_str())
 }
 
 fn short(commit: &str) -> &str {
@@ -310,40 +318,41 @@ fn short(commit: &str) -> &str {
 /// The build that the profile names, as it is now.
 fn this_build(build: &str, world: &dyn World, watch: &dyn Watch) -> Result<Build, Error> {
     let origin = origin(build)?;
-    let branches = world.branches(&origin.url, watch)?;
-    let commit = if is_official_build(build) {
-        let wanted = numbers(build);
-        let tags = releases(&branches).filter(|(release, _)| numbers(release) == wanted);
-        tags.last().map(|(_, commit)| commit)
-    } else {
-        let revision = origin.revision.as_deref();
-        let tag = revision.map(|name| format!("refs/tags/{name}"));
-        let tag = tag.and_then(|tag| {
-            let peeled = format!("{tag}^{{}}");
-            let mut found = branches
-                .iter()
-                .filter(|(name, _)| *name == tag || *name == peeled);
-            found.next_back().map(|(_, commit)| commit.as_str())
-        });
-        let commit = revision.filter(|revision| world::is_commit(revision));
-        commit.or(branch(&branches, revision)).or(tag)
+    let branches = world.branches(repository(&origin), watch)?;
+    let find = |name: String| commit_of(&branches, &name);
+    let commit = match &origin {
+        Origin::Repository { at, .. } => match at {
+            At::Default => find("HEAD".into()),
+            At::Commit(commit) => Some(commit.as_str()),
+            // In the order of a snapshot. A branch can be called like a version, too.
+            At::Branch(name) | At::Release(name) => find(format!("refs/heads/{name}"))
+                .or_else(|| find(format!("refs/tags/{name}^{{}}")))
+                .or_else(|| find(format!("refs/tags/{name}"))),
+        },
+        _ => {
+            let wanted = order(build);
+            let tags = releases(&branches).filter(|tag| order(tag.release) == wanted);
+            tags.last().map(|tag| tag.commit)
+        }
     };
     let commit = commit.ok_or_else(|| {
         Error::Failed(format!(
             "There is no Doma build \"{build}\" at {}.",
-            origin.url
+            repository(&origin)
         ))
     })?;
     Ok(Build {
         name: None,
         commit: commit.into(),
-        original: origin.original,
+        original: original(&origin),
         from: build.into(),
         to: build.into(),
+        news: None,
     })
 }
 
-/// A newer version of the build that the profile names: the next release, or what was added to the branch of a fork.
+/// A newer version of the build that the profile names: the next release of the same repository, or what was added to its
+/// branch.
 fn newer_build(
     build: &str,
     locked: Option<&Lock>,
@@ -351,28 +360,22 @@ fn newer_build(
     watch: &dyn Watch,
 ) -> Result<Option<Build>, Error> {
     let origin = origin(build)?;
-    if origin.revision.as_deref().is_some_and(world::is_commit) {
-        // The owner chose exactly this one.
-        return Ok(None);
+    let (release, branch) = match &origin {
+        Origin::Repository { at, .. } => match at {
+            // The owner chose exactly this one.
+            At::Commit(_) => return Ok(None),
+            At::Release(tag) => (Some(tag.strip_prefix('v').unwrap_or(tag)), None),
+            At::Branch(name) => (None, Some(name.as_str())),
+            At::Default => (None, None),
+        },
+        _ => (Some(build), None),
+    };
+    let branches = world.branches(repository(&origin), watch)?;
+    if let Some(present) = release {
+        return Ok(newer_release(&origin, present, &branches));
     }
-    let branches = world.branches(&origin.url, watch)?;
-    if is_official_build(build) {
-        let present = numbers(build);
-        let newest = releases(&branches)
-            .filter(|(release, _)| numbers(release) > present)
-            // The last one of the same release, which is the commit behind a signed tag.
-            .max_by_key(|(release, _)| numbers(release));
-        return Ok(newest.map(|(release, commit)| Build {
-            name: Some(release.into()),
-            original: json!({
-                "owner": OFFICIAL.0, "ref": release, "repo": OFFICIAL.1, "type": "github"
-            }),
-            commit: commit.into(),
-            from: build.into(),
-            to: release.into(),
-        }));
-    }
-    let Some(newest) = branch(&branches, origin.revision.as_deref()) else {
+    let head = branch.map_or("HEAD".into(), |name| format!("refs/heads/{name}"));
+    let Some(newest) = commit_of(&branches, &head) else {
         // A tag stays where it is.
         return Ok(None);
     };
@@ -382,11 +385,65 @@ fn newer_build(
     let older = present.filter(|present| *present != newest);
     Ok(older.map(|present| Build {
         name: None,
-        original: origin.original,
+        original: original(&origin),
         commit: newest.into(),
         from: short(present).into(),
         to: short(newest).into(),
+        news: news(&origin, branch, present, newest, world),
     }))
+}
+
+fn newer_release(origin: &Origin, present: &str, branches: &[(String, String)]) -> Option<Build> {
+    let is_finished = |release: &str| order(release).1;
+    let newest = releases(branches)
+        .filter(|tag| order(tag.release) > order(present))
+        .filter(|tag| is_finished(tag.release) || !is_finished(present))
+        // The last one of the same release, which is the commit behind a signed tag.
+        .max_by_key(|tag| order(tag.release))?;
+    let next = match origin {
+        Origin::Repository { address, .. } => Origin::Repository {
+            address: address.clone(),
+            at: At::Release(newest.name.into()),
+        },
+        _ => Origin::Release(newest.release.into()),
+    };
+    Some(Build {
+        name: Some(next.build()),
+        original: original(&next),
+        commit: newest.commit.into(),
+        from: present.into(),
+        to: newest.release.into(),
+        news: None,
+    })
+}
+
+/// What was added to a branch after the present commit, if its host tells: `“Refuse import cycles” and 3 more.`
+fn news(
+    origin: &Origin,
+    branch: Option<&str>,
+    present: &str,
+    newest: &str,
+    world: &dyn World,
+) -> Option<String> {
+    let commits = world
+        .latest(
+            repository(origin),
+            Latest::Commits(branch.unwrap_or("HEAD")),
+        )
+        .inspect_err(|error| tracing::warn!(%error, "what has changed in Doma"))
+        .ok()?;
+    // Somebody may have added even more in the meantime.
+    let mut commits = commits.iter().skip_while(|commit| commit.name != newest);
+    let title = &commits
+        .next()
+        .filter(|commit| !commit.title.is_empty())?
+        .title;
+    Some(match commits.position(|commit| commit.name == present) {
+        Some(0) => format!("“{title}”"),
+        Some(more) => format!("“{title}” and {more} more."),
+        // The host lists only the latest ones.
+        None => format!("“{title}” and more."),
+    })
 }
 
 /// The lock file for a release: its commit, and the versions it was made with. This asks the network.
@@ -499,6 +556,7 @@ fn differences(
             title: "Doma".into(),
             from: build.from.clone(),
             to: build.to.clone(),
+            text: build.news.clone(),
             ..Update::default()
         });
     }

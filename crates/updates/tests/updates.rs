@@ -14,9 +14,10 @@ use doma_profile::{Change, Hardware, Profile};
 use doma_updates::catalog::make::{Listings, Maker, Package, read_packages};
 use doma_updates::catalog::{Catalog, FILE};
 use doma_updates::updates::trial::{Bench, link, note, try_out};
-use doma_updates::updates::world::{Pinned, Release};
+use doma_updates::updates::world::{Entry, Latest, Pinned, Release};
 use doma_updates::updates::{
-    Error, Found, Inside, Lock, Now, Places, Quiet, Watch, World, is_due, is_released, look, settle,
+    Error, Found, Inside, Lock, Now, Places, Quiet, Watch, World, builds_at, is_due, is_released,
+    look, settle,
 };
 use jiff::Timestamp;
 use serde_json::{Value, json};
@@ -90,11 +91,20 @@ fn lock() -> Vec<u8> {
     lock.to_bytes()
 }
 
+fn entry(name: &str, title: &str) -> Entry {
+    Entry {
+        name: name.into(),
+        title: title.into(),
+        time: Some("2026-12-26T10:09:49Z".into()),
+    }
+}
+
 struct Recorded {
     folder: tempfile::TempDir,
     newest: String,
     time: i64,
     branches: Vec<(String, String)>,
+    commits: Vec<Entry>,
     /// These questions get no answer.
     silent: Vec<&'static str>,
     asked: Mutex<Vec<String>>,
@@ -111,6 +121,7 @@ impl Recorded {
                 ("refs/heads/main".into(), DOMA_1_0.into()),
                 ("refs/tags/v1.0".into(), DOMA_1_0.into()),
             ],
+            commits: Vec::new(),
             silent: Vec::new(),
             asked: Mutex::default(),
         }
@@ -181,6 +192,14 @@ impl World for Recorded {
     fn branches(&self, url: &str, _: &dyn Watch) -> Result<Vec<(String, String)>, Error> {
         self.ask("branches", url)?;
         Ok(self.branches.clone())
+    }
+
+    fn latest(&self, url: &str, of: Latest) -> Result<Vec<Entry>, Error> {
+        self.ask("latest", &format!("{url} {of:?}"))?;
+        Ok(match of {
+            Latest::Commits(_) => self.commits.clone(),
+            Latest::Tags => vec![entry("v1.0.1", "Doma 1.0.1")],
+        })
     }
 
     fn pin(
@@ -676,6 +695,34 @@ fn a_fork_moves_with_its_branch() {
         let new = Lock::parse(&proposal.lock).unwrap().build().unwrap();
         assert_eq!((new.revision(), &new.original), (Some(FORK), &original));
     }
+    // Its host may tell what is new.
+    let text = |world: &Recorded| {
+        let build = "https://github.com/ada/doma-os#next";
+        let found = owner.look_as(build, world, &Quiet).unwrap();
+        one(&found.list, "doma").text.clone()
+    };
+    assert_eq!(text(&world), None);
+    let later = entry(&"6".repeat(40), "Added in this moment");
+    let newest = entry(FORK, "Refuse import cycles");
+    let between = entry(&"5".repeat(40), "Bigger icons");
+    world.commits = vec![later, newest, between.clone(), between];
+    assert_eq!(
+        text(&world).as_deref(),
+        Some("“Refuse import cycles” and more."),
+        "too long ago to be listed"
+    );
+    world.commits.push(entry(DOMA_1_0, "Doma 1.0"));
+    assert_eq!(
+        text(&world).as_deref(),
+        Some("“Refuse import cycles” and 2 more.")
+    );
+    let asked = world.asked.lock().unwrap().join("\n");
+    assert!(
+        asked.contains("latest https://github.com/ada/doma-os Commits(\"next\")"),
+        "{asked}"
+    );
+    world.silent = vec!["latest"];
+    assert_eq!(text(&world), None, "it is offered all the same");
     // A commit is one commit.
     let found = owner
         .look_as(&format!("github:ada/doma-os/{DOMA_1_0}"), &world, &Quiet)
@@ -683,6 +730,124 @@ fn a_fork_moves_with_its_branch() {
     assert!(found.list.is_empty());
     let error = owner.look_as("my own", &world, &Quiet);
     assert!(error.is_ok(), "the packages can still be looked after");
+}
+
+#[test]
+fn a_release_of_a_fork_is_followed_by_its_next_release() {
+    let owner = Owner::new();
+    let (original, locked) = doma(DOMA_1_0, Some("v1.0"), "ada");
+    let lock = Lock::of_build(&own_lock(OLD, OLD_TIME), original, locked).unwrap();
+    fs::write(owner.profile().join("flake.lock"), lock.to_bytes()).unwrap();
+    let build = "https://github.com/ada/doma-os#v1.0";
+    let toml = TOML.replace("\"1.0\"", &format!("{build:?}"));
+    fs::write(owner.profile().join("doma.toml"), &toml).unwrap();
+    let mut world = Recorded::with_release();
+    world.newest = OLD.into();
+    // Whoever has a finished version doesn't get one for testers.
+    let testers = ("refs/tags/v2.0-rc1".into(), "6".repeat(40));
+    world.branches.push(testers);
+
+    let mut found = owner.look_as(build, &world, &Quiet).unwrap();
+    let update = one(&found.list, "doma");
+    assert_eq!((update.from.as_str(), update.to.as_str()), ("1.0", "1.0.1"));
+    found.passed(&owner.apps, &owner.apps);
+    let proposal = found.proposal(build, owner.lock().as_deref()).unwrap();
+    proposal.write(&owner.profile()).unwrap();
+    let written = fs::read_to_string(owner.profile().join("doma.toml")).unwrap();
+    assert_eq!(written, toml.replace("#v1.0", "#v1.0.1"));
+    let new = Lock::parse(&proposal.lock).unwrap().build().unwrap();
+    assert_eq!(new.revision(), Some(DOMA_1_0_1));
+    assert_eq!(new.original, doma("", Some("v1.0.1"), "ada").0);
+    let next = "https://github.com/ada/doma-os#v1.0.1";
+    let found = owner.look_as(next, &world, &Quiet).unwrap();
+    assert!(found.list.is_empty());
+}
+
+/// Its branches move like those of a fork, and are no more official than they are.
+#[test]
+fn only_a_release_of_the_official_repository_is_official() {
+    let owner = Owner::new();
+    let (original, locked) = doma(DOMA_1_0, Some("main"), "darkcodi");
+    let lock = Lock::of_build(&own_lock(OLD, OLD_TIME), original, locked).unwrap();
+    fs::write(owner.profile().join("flake.lock"), lock.to_bytes()).unwrap();
+    let mut world = Recorded::with_release();
+    world.newest = OLD.into();
+    world.branches[1].1 = FORK.into();
+    let branch = "https://github.com/darkcodi/doma-os#main";
+    let mut found = owner.look_as(branch, &world, &Quiet).unwrap();
+    assert_eq!(one(&found.list, "doma").to, "2222222");
+    found.passed(&owner.apps, &owner.apps);
+    let proposal = found.proposal(branch, owner.lock().as_deref()).unwrap();
+    assert_eq!(proposal.build, None);
+    for build in [
+        branch,
+        "https://github.com/darkcodi/doma-os#v1.0",
+        "https://github.com/darkcodi/doma-os",
+    ] {
+        assert!(!is_released(build, &lock.to_bytes(), &world, &Quiet).unwrap());
+    }
+}
+
+#[test]
+fn a_repository_says_what_there_is_to_choose() {
+    let mut world = Recorded::with_release();
+    for (name, commit) in [
+        ("refs/heads/next", FORK),
+        ("refs/heads/big-icons", FORK),
+        // Names that hide something, or stand for something else in a profile.
+        ("refs/heads/ma\u{200b}in", FORK),
+        ("refs/heads/--upload-pack=x", FORK),
+        ("refs/heads/2.0", FORK),
+        (&format!("refs/heads/{FORK}"), DOMA_1_0),
+        ("refs/tags/v1.1-rc1", FORK),
+        ("refs/tags/v1.0.0", DOMA_1_0),
+    ] {
+        world.branches.push((name.into(), commit.into()));
+    }
+    world.commits = vec![entry(FORK, "Refuse import cycles"), entry("no commit", "")];
+    let ask = |repository: &str, branch: &str| builds_at(repository, branch, &world, &Quiet);
+    let names = |list: &[doma_bus::types::BuildAt]| {
+        let names = list.iter().map(|one| one.build.clone());
+        names.collect::<Vec<_>>()
+    };
+
+    let own = ask("", "").unwrap();
+    assert_eq!(own.repository, "https://github.com/darkcodi/doma-os");
+    assert_eq!(names(&own.releases), ["1.1-rc1", "1.0.1", "1.0.0", "0.9"]);
+    let release = &own.releases[1];
+    assert_eq!(release.commit, DOMA_1_0_1, "the one behind the signed tag");
+    assert_eq!(release.time.as_deref(), Some("2026-12-26T10:09:49Z"));
+    assert_eq!(own.releases[2].time, None);
+    assert_eq!(own.branches, ["main", "big-icons", "next"]);
+    let commit = format!("https://github.com/darkcodi/doma-os#{FORK}");
+    assert_eq!(names(&own.commits), [commit]);
+    assert_eq!(own.commits[0].title, "Refuse import cycles");
+
+    let fork = ask("ada/doma", "next").unwrap();
+    assert_eq!(fork.repository, "https://github.com/ada/doma");
+    assert_eq!(fork.releases[1].build, "https://github.com/ada/doma#v1.0.1");
+    assert_eq!(fork.releases[1].title, "1.0.1");
+    let asked = world.asked.lock().unwrap().join("\n");
+    assert!(asked.contains("https://github.com/ada/doma Commits(\"next\")"));
+
+    assert!(matches!(ask("ada/doma", "gone"), Err(Error::Missing(_))));
+    for odd in ["doma", "file:///etc", "http://example.org/doma", "../doma"] {
+        assert!(matches!(ask(odd, ""), Err(Error::Refused(_))), "{odd}");
+    }
+    // The choice doesn't wait for a host that shows nothing, but there has to be a repository.
+    world.silent = vec!["latest"];
+    let quiet = builds_at("", "", &world, &Quiet).unwrap();
+    assert_eq!((quiet.releases.len(), quiet.commits.len()), (4, 0));
+    world.branches.clear();
+    let empty = builds_at("ada/doma", "", &world, &Quiet).unwrap_err();
+    assert!(
+        empty
+            .to_string()
+            .starts_with("There is no Doma at ada/doma")
+    );
+    world.silent = vec!["branches"];
+    let silent = builds_at("ada/doma", "", &world, &Quiet);
+    assert!(matches!(silent, Err(Error::Offline(_))));
 }
 
 #[test]

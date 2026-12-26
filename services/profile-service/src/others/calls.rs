@@ -15,8 +15,8 @@ use crate::places::{self, set_local};
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result};
 use doma_bus::types::{
-    Access, Asking, Drive, GitState, Opened, Repository, ShareRequest, ShareReview, SharedFile,
-    Sources, Version,
+    Access, Asking, BuildsAt, Drive, GitState, Opened, Repository, ShareRequest, ShareReview,
+    SharedFile, Sources, Version,
 };
 use doma_history::{Cancel, KeyHolder, NoKey};
 use doma_profile::{Change, Hardware, Profile, Setup, is_official_build};
@@ -229,6 +229,23 @@ pub async fn check_build(service: &Arc<Service>, snapshot: &str) -> Result<Opene
         Ok(opened) => opened,
         Err(_) => check(false).await,
     }
+}
+
+/// What a repository offers as a Doma build. Nothing waits for this.
+pub async fn builds_at(service: &Arc<Service>, repository: &str, branch: &str) -> Result<BuildsAt> {
+    let (repository, branch) = (repository.to_owned(), branch.to_owned());
+    let ask = service.apart(move |service| {
+        // Nix downloads nothing for this, so it can be missing.
+        let world = Internet::new("git".into(), "nix".into(), service.places.state.clone());
+        let builds = updates::builds_at(&repository, &branch, &world, &updates::Quiet);
+        Ok(builds?)
+    });
+    tokio::time::timeout(CHECK, ask).await.unwrap_or_else(|_| {
+        Err(Failure::new(
+            "not-reachable",
+            "The repository doesn't answer. Check your network connection, or try again later.",
+        ))
+    })
 }
 
 pub async fn save_as(service: &Arc<Service>, snapshot: &str, folder: &str) -> Result<()> {
