@@ -408,7 +408,10 @@ fn balloons_come_one_at_a_time_and_not_to_someone_who_is_looking() {
     assert!(desk.app.has(BALLOON));
     shown.shown = true;
     desk.hear(News::Missed(vec![shown.clone()]));
-    assert!(!desk.app.has(BALLOON), "it gives way to the next notification");
+    assert!(
+        !desk.app.has(BALLOON),
+        "it gives way to the next notification"
+    );
     shown.shown = false;
     desk.hear(News::Missed(vec![shown]));
     desk.app.pass(Duration::from_secs(5));
