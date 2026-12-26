@@ -2,8 +2,8 @@
 
 use super::field::{Field, own_form};
 use super::folder::icon_of;
-use super::places::{Places, Zone};
-use crate::model::{Explorer, Folder, Ground, Thing};
+use super::places::{Ground, Places, Zone};
+use crate::model::{Explorer, Folder, Thing};
 use doma_toolkit::*;
 use std::sync::Arc;
 

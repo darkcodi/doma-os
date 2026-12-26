@@ -25,6 +25,15 @@ pub enum Ask {
         folder: PathBuf,
         turn: u64,
     },
+    /// Everything in a folder and below that has these words in its name. Answered as [`News::Read`].
+    Find {
+        folder: PathBuf,
+        turn: u64,
+        words: String,
+        hidden: bool,
+    },
+    /// The folders in a folder, for the tree.
+    Branch(PathBuf),
     /// How many things are in each of these folders inside of it.
     Count {
         folder: PathBuf,
@@ -98,6 +107,8 @@ pub enum Ask {
     Software(Option<String>),
     /// The page in Settings about how long files stay.
     Settings(String),
+    /// Opens About Doma.
+    About,
     /// Opens the installer.
     Installer,
 
@@ -212,6 +223,16 @@ pub enum News {
         folder: PathBuf,
         turn: u64,
         counts: Vec<(OsString, Option<u64>)>,
+    },
+    /// Bytes that are free where a folder is.
+    Free {
+        folder: PathBuf,
+        bytes: u64,
+    },
+    /// The folders in a folder, and whether there are folders in them.
+    Branch {
+        folder: PathBuf,
+        inside: Vec<(OsString, bool)>,
     },
     Changed(Changes),
     /// Where a link leads, and whether that is a folder.

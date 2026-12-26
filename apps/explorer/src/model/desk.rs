@@ -58,10 +58,7 @@ impl Explorer {
         let path = self.home.path().join("Desktop");
         let turn = self.turn();
         let look = self.looks.of(&self.look_key(DESK, &path));
-        let look = Look {
-            icons: true,
-            ..look
-        };
+        let look = look.unwrap_or_default();
         let folder = Folder::new(path.clone(), look, turn, self.rules.as_ref(), &self.home);
         let desk = Window {
             key: DESK.into(),
@@ -178,14 +175,11 @@ impl Explorer {
                     }
                 }
             }
-            "desktop.empty-trash" => {
-                self.show_trash();
-                self.click("trash", "trash.empty");
-            }
+            "desktop.empty-trash" => self.empty_trash(),
             "desktop.wallpaper" => self.ask(Ask::Settings("appearance".into())),
             "desktop.displays" => self.ask(Ask::Settings("displays".into())),
             // It has no frame to close, and nothing is above it.
-            "explorer.close" | "explorer.open-above" | "explorer.view-list" => {}
+            "explorer.close" | "explorer.up" | "explorer.view.list" => {}
             _ => return false,
         }
         true

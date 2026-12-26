@@ -73,7 +73,30 @@ impl Home {
         }
         match path.file_name() {
             Some(name) => shown(name),
-            None => "Doma".into(),
+            None => "Disk".into(),
+        }
+    }
+
+    /// The icon of a folder. Those that everybody has show what is in them.
+    pub fn icon(&self, path: &Path) -> &'static str {
+        if self.is_home(path) {
+            return "home";
+        }
+        let Some(name) = path.file_name() else {
+            return "storage";
+        };
+        if path.parent() != Some(&*self.0) {
+            return "folder";
+        }
+        match name.to_str() {
+            Some("Desktop") => "desktop",
+            Some("Documents") => "documents",
+            Some("Downloads") => "downloads",
+            Some("Music") => "music",
+            Some("Pictures") => "pictures",
+            Some("Projects") => "projects",
+            Some("Videos") => "videos",
+            _ => "folder",
         }
     }
 

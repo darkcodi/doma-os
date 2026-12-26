@@ -12,6 +12,8 @@ const MOST: usize = 1000;
 pub struct Saved {
     /// The windows that were open, by key.
     pub open: Vec<SavedWindow>,
+    /// What counts for every window.
+    pub habits: Habits,
     /// The folder that was open last comes last.
     pub folders: Vec<SavedLook>,
     /// Which boot `leftovers` is about.
@@ -38,7 +40,15 @@ pub struct SavedWork {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct SavedWindow {
+    /// Where it is: `~/Projects`, `:trash`.
     pub key: String,
+    /// The places behind it and ahead of it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub back: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub forward: Vec<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tree: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub selected: Vec<String>,
     /// The name somebody was typing.
@@ -59,23 +69,21 @@ pub struct SavedLook {
 pub(super) struct Looks(Vec<SavedLook>);
 
 impl Looks {
-    pub fn of(&self, folder: &str) -> Look {
+    /// `None` for a folder that nobody has changed.
+    pub fn of(&self, folder: &str) -> Option<Look> {
         let known = self.0.iter().find(|saved| saved.folder == folder);
-        known.map(|saved| saved.look.clone()).unwrap_or_default()
+        known.map(|saved| saved.look.clone())
     }
 
     pub fn keep(&mut self, folder: &str, look: &Look) {
         self.0.retain(|saved| saved.folder != folder);
-        // Nothing special needs no place on the disk.
-        if *look != Look::default() {
-            if self.0.len() >= MOST {
-                self.0.remove(0);
-            }
-            self.0.push(SavedLook {
-                folder: folder.into(),
-                look: look.clone(),
-            });
+        if self.0.len() >= MOST {
+            self.0.remove(0);
         }
+        self.0.push(SavedLook {
+            folder: folder.into(),
+            look: look.clone(),
+        });
     }
 
     /// A folder has another path now, and so have the folders in it.
@@ -92,34 +100,35 @@ impl Looks {
 impl Explorer {
     /// What has to survive a restart of Explorer. `boot` names the boot, because some of it is over with the next one.
     pub fn save(&self, boot: &str) -> Saved {
-        let open = self.windows.iter().filter_map(|window| match &window.what {
-            Show::Folder(_) if window.key == DESK => None,
-            Show::Folder(folder) => {
-                let renaming = self.windows.iter().find_map(|child| match &child.what {
-                    Show::Rename(rename) if rename.path.parent() == Some(&*folder.path) => Some((
-                        rename.path.file_name()?.to_str()?.to_owned(),
-                        rename.name.clone(),
-                    )),
-                    _ => None,
-                });
-                Some(SavedWindow {
-                    key: self.home.key(&folder.path),
-                    selected: folder
-                        .selected
-                        .iter()
-                        .filter_map(|name| name.to_str().map(String::from))
-                        .collect(),
-                    renaming,
-                })
-            }
-            Show::Trash(_) | Show::Cleared(_) => Some(SavedWindow {
-                key: format!(":{}", window.key),
-                ..SavedWindow::default()
-            }),
-            _ => None,
+        let open = self.windows.iter().filter(|window| window.key != DESK);
+        let open = open.filter_map(|window| {
+            let frame = self.frame(&window.key);
+            let keys = |steps: &[Step]| {
+                let steps = steps.iter().map(|step| self.key_of_place(&step.place));
+                steps.collect()
+            };
+            let selected = match &window.what {
+                Show::Folder(folder) => folder.selected.iter().collect(),
+                _ => Vec::new(),
+            };
+            Some(SavedWindow {
+                key: self.key_of_place(&window.place()?),
+                back: keys(&frame.back),
+                forward: keys(&frame.forward),
+                tree: frame.tree,
+                selected: selected
+                    .into_iter()
+                    .filter_map(|name| name.to_str().map(String::from))
+                    .collect(),
+                renaming: frame.renaming.as_ref().and_then(|rename| {
+                    let old = rename.path.file_name()?.to_str()?.to_owned();
+                    Some((old, rename.name.clone()))
+                }),
+            })
         });
         Saved {
             open: open.collect(),
+            habits: self.habits.clone(),
             folders: self.looks.0.clone(),
             boot: boot.into(),
             leftovers: self
@@ -148,6 +157,7 @@ impl Explorer {
     }
 
     pub(super) fn restore(&mut self, saved: Saved) {
+        self.habits = saved.habits;
         self.looks = Looks(saved.folders);
         self.leftovers = saved
             .leftovers
@@ -155,30 +165,35 @@ impl Explorer {
             .filter_map(|path| self.home.long(path))
             .collect();
         for window in saved.open {
-            match window.key.as_str() {
-                ":trash" => self.show_trash(),
-                ":cleared" => self.show_cleared(),
-                key => {
-                    let Some(path) = self.home.long(key) else {
-                        continue;
-                    };
-                    self.open_folder(&path);
-                    for folder in self.folders_mut().filter(|folder| folder.path == path) {
-                        folder.select_next = window.selected.iter().map(OsString::from).collect();
-                    }
-                    if let Some((old, name)) = window.renaming {
-                        self.windows.push(Window {
-                            key: "rename".into(),
-                            parent: Some(key.to_owned()),
-                            what: Show::Rename(Rename {
-                                path: path.join(old),
-                                name,
-                                busy: false,
-                            }),
-                        });
-                    }
-                }
+            let Some(place) = self.place_named(&window.key) else {
+                continue;
+            };
+            self.new_window(place, None);
+            let Some(key) = self.windows.last().map(|window| window.key.clone()) else {
+                continue;
+            };
+            let steps = |keys: &[String]| -> Vec<Step> {
+                let places = keys.iter().filter_map(|key| self.place_named(key));
+                places
+                    .map(|place| Step {
+                        place,
+                        selected: Vec::new(),
+                    })
+                    .collect()
+            };
+            let (back, forward) = (steps(&window.back), steps(&window.forward));
+            let frame = self.frame_mut(&key);
+            (frame.back, frame.forward, frame.tree) = (back, forward, window.tree);
+            if let Some(folder) = self.folder_mut(&key) {
+                folder.select_next = window.selected.iter().map(OsString::from).collect();
+                let path = folder.path.clone();
+                self.frame_mut(&key).renaming = window.renaming.map(|(old, name)| Rename {
+                    path: path.join(old),
+                    name,
+                    busy: false,
+                });
             }
+            self.look_into_branches(&key);
         }
         for work in saved.works {
             self.was_cut_off(&work);

@@ -31,6 +31,11 @@ impl Entry {
         self.name.as_bytes().starts_with(b".")
     }
 
+    /// The name to show. What was found in a folder below has its whole way there as its name.
+    pub fn shown_name(&self) -> String {
+        crate::home::shown(Path::new(&self.name).file_name().unwrap_or(&self.name))
+    }
+
     /// The name as text, if it is text.
     pub fn text(&self) -> Option<&str> {
         self.name.to_str()
@@ -73,6 +78,68 @@ pub fn read(folder: &Path, stop: &Stop) -> Result<Vec<Entry>, Trouble> {
         });
     }
     Ok(entries)
+}
+
+/// Everything in a folder and in all folders below that has these words in its name, but never more than `most`. The names
+/// are the ways there from the folder.
+pub fn find(folder: &Path, words: &str, hidden: bool, most: usize, stop: &Stop) -> Vec<Entry> {
+    let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
+    let mut found = Vec::new();
+    // What is near comes first.
+    let mut waiting = std::collections::VecDeque::from([PathBuf::new()]);
+    while let Some(way) = waiting.pop_front() {
+        // Folders that nobody may read have nothing to show.
+        for mut entry in read(&folder.join(&way), stop).unwrap_or_default() {
+            if stop.is_set() || found.len() >= most {
+                return found;
+            }
+            if entry.is_hidden() && !hidden {
+                continue;
+            }
+            let there = way.join(&entry.name);
+            let name = entry.name.to_string_lossy().to_lowercase();
+            // A link may lead back up.
+            if entry.folder && entry.link.is_none() {
+                waiting.push_back(there.clone());
+            }
+            if words.iter().all(|word| name.contains(word.as_str())) {
+                entry.name = there.into_os_string();
+                found.push(entry);
+            }
+        }
+    }
+    found
+}
+
+/// The folders in a folder by name, and whether there are folders in them. For the tree.
+pub fn branch(folder: &Path) -> Vec<(OsString, bool)> {
+    let inside = |folder: &Path| {
+        let entries = std::fs::read_dir(folder)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten();
+        entries
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .map(|entry| entry.file_name())
+            .filter(|name| !name.as_bytes().starts_with(b".") && !is_unfinished(name))
+    };
+    let mut folders: Vec<(OsString, bool)> = inside(folder)
+        .map(|name| {
+            let more = inside(&folder.join(&name)).next().is_some();
+            (name, more)
+        })
+        .collect();
+    folders.sort_by(|(a, _), (b, _)| {
+        crate::model::natural(&a.to_string_lossy(), &b.to_string_lossy())
+    });
+    folders
+}
+
+/// How many bytes are free where a folder is.
+pub fn free(folder: &Path) -> Option<u64> {
+    let space = rustix::fs::statvfs(folder).ok()?;
+    Some(space.f_bavail * space.f_frsize)
 }
 
 fn entry_of(name: &OsStr, stat: &Stat, link: Option<PathBuf>) -> Entry {
@@ -147,6 +214,21 @@ mod tests {
         fs::write(at("film/.b"), "").unwrap();
         fs::write(at("notes.txt"), "four").unwrap();
         fs::write(at(".doma-unfinished-1"), "x").unwrap();
+        fs::create_dir(at("film/cuts")).unwrap();
+        fs::write(at("film/cuts/Notes for A.txt"), "").unwrap();
+        let find = |words: &str| {
+            let found = find(dir.path(), words, false, 100, &Stop::default());
+            let mut names: Vec<_> = found
+                .iter()
+                .map(|e| e.name.to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(find("notes"), ["film/cuts/Notes for A.txt", "notes.txt"]);
+        assert_eq!(find("a not"), ["film/cuts/Notes for A.txt"]);
+        assert_eq!(branch(dir.path()), [("film".into(), true)]);
+        fs::remove_dir_all(at("film/cuts")).unwrap();
         symlink("film", at("way")).unwrap();
         symlink("nowhere", at("lost")).unwrap();
         symlink("circle", at("circle")).unwrap();

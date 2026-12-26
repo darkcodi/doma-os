@@ -3,8 +3,15 @@
 //! The views are laid out by the toolkit, and the pointer is looked up here. Both start from the same sizes of the look, so
 //! that a click lands on what is seen.
 
-use crate::model::Ground;
 use doma_toolkit::{Point, Rect};
+
+/// The part of a window that a group of files is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Ground {
+    Kept,
+    Temporary,
+    Plain,
+}
 
 /// One group of files on its ground.
 #[derive(Debug, Clone, PartialEq, Eq)]

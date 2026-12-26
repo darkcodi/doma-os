@@ -1,127 +1,150 @@
-//! The windows **Trash** and **Cleared away**.
+//! What is in the computer, in the Trash, and in what was cleared away.
 
-use super::folder::icon_of;
+use super::folder::{LIST, icon_of};
 use crate::home::shown;
 use crate::kinds::{Kind, kind_of};
-use crate::model::{ClearedList, Explorer, TrashList};
+use crate::model::{ClearedList, Explorer, Node, Place, TrashList};
 use crate::words::{self, Now};
 use doma_toolkit::*;
 use std::collections::BTreeSet;
+
+/// What the pane says, what is there, and the left end of the status bar.
+type Parts = (Vec<View>, View, String);
 
 fn selection(rows: &BTreeSet<usize>) -> Selection {
     rows.iter().copied().collect()
 }
 
-/// A cell with the space that columns have between them.
-fn cell(view: View, cx: &ViewCx) -> View {
-    let pad = cx.look().size.list.padding;
-    view.paddings(0.0, pad, 0.0, pad)
+fn item(view: View, id: String, folder: bool, name: &str) -> View {
+    view.id(id)
+        .role(if folder { Role::Folder } else { Role::File })
+        .name(name)
+        .with_menu()
 }
 
-fn name_cell(kind: Kind, name: &str, temporary: bool, cx: &ViewCx) -> View {
-    let icon = Icon {
-        name: icon_of(kind).into(),
-        size: cx.look().size.icon_small,
-        temporary,
-        dims: false,
+/// The list, or words where it would be.
+fn or_note(list: View, id: &str, words: Option<&str>) -> View {
+    let list = list.with_menu().first_focus().bar_when_needed();
+    let Some(words) = words else { return list };
+    let note = column([label(id, words).soft().wrapped()]).align(Align::Center);
+    stack([list, note.pinned(24.0, 48.0, 24.0, Len::Auto)]).grow()
+}
+
+pub fn computer(files: &Explorer, rows: &BTreeSet<usize>, cx: &ViewCx) -> Parts {
+    let all = files.in_computer();
+    let list = Icons::new(LIST, all.len())
+        .name("Doma")
+        .selection(&selection(rows))
+        .show(cx, |at| {
+            let node = &all[at];
+            let name = files.name_of_node(node);
+            let cell = icon_cell(files.icon_of_node(node), &name, false, cx);
+            item(cell, format!("explorer.item.{name}"), true, &name)
+        });
+    let chosen = rows.iter().find_map(|row| all.get(*row));
+    let about = match chosen {
+        None => vec![paragraph("Select an item to see more about it.")],
+        Some(node) => {
+            let name = paragraph(files.name_of_node(node))
+                .text(Type::Strong)
+                .role(Role::None);
+            let what = match node {
+                Node::Place(Place::Trash) => "What you have deleted. It can be put back.",
+                Node::Place(Place::Folder(folder)) if files.home().is_home(folder) => {
+                    "Your own files and folders."
+                }
+                Node::Drive(_) => "A drive. Open it to see what is on it.",
+                Node::Place(_) => "A drive. Eject it before you take it out.",
+            };
+            vec![name, paragraph(what)]
+        }
     };
-    cell(
-        row([icon_as(icon).rigid(), text(name).cut_middle().grow()]).gap(6.0),
-        cx,
+    (
+        about,
+        or_note(list, "", None),
+        words::items(all.len() as u64),
     )
-    .grow()
 }
 
-/// One line of words where the rows would be.
-fn note(id: &str, words: &str) -> View {
-    row([label(id, words).soft().wrapped().grow()]).padding(8.0)
-}
-
-pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> View {
-    let head = header([
-        cell(text("Name"), cx).grow(),
-        cell(text("From"), cx).width(110.0).rigid(),
-        cell(text("Size").text_right(), cx).width(80.0).rigid(),
-    ]);
+pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> Parts {
+    let columns = [
+        Column::new("name", "Name", 176.0),
+        Column::new("from", "From", 120.0),
+        Column::new("size", "Size", 64.0).right(),
+        Column::new("type", "Type", 66.0),
+        Column::new("deleted", "Deleted", 100.0),
+    ];
+    let columns = Columns::new(columns.map(Column::unsorted)).fit(cx, "trash.list");
     let items = match &list.items {
         Some(Ok(items)) => items.as_slice(),
         _ => &[],
     };
+    let now = Now(cx.now().clone());
     let rows = List::new("trash.list", items.len())
         .name("Trash")
         .selection(&selection(&list.selected))
         .many()
-        .header(head)
+        .columns(&columns)
         .show(cx, |at| {
-            let item = &items[at];
-            let name = shown(item.from.file_name().unwrap_or(&item.file));
-            let from = item.from.parent().map(|folder| files.home().title(folder));
-            let size = match item.items {
-                Some(items) => words::items(items),
-                None => words::size(item.size),
+            let one = &items[at];
+            let name = shown(one.from.file_name().unwrap_or(&one.file));
+            let from = one.from.parent().map(|folder| files.home().title(folder));
+            let size = match one.folder {
+                true => String::new(),
+                false => words::size(one.size),
             };
-            row([
-                name_cell(item.kind, &name, false, cx),
-                cell(text(from.unwrap_or_default()).soft(), cx)
-                    .width(110.0)
-                    .rigid(),
-                cell(text(size).text(Type::Number).soft().text_right(), cx)
-                    .width(80.0)
-                    .rigid(),
-            ])
-            .id(format!("trash.item.{at}"))
-            .role(if item.folder {
-                Role::Folder
-            } else {
-                Role::File
-            })
-            .name(name)
-        })
-        .surface(Part::Kept);
-    let words = match &list.items {
-        None => Some(""),
+            let deleted = one.deleted.parse::<jiff::civil::DateTime>().ok();
+            let deleted =
+                deleted.and_then(|time| cx.now().time_zone().to_zoned_datetime(time).ok());
+            let deleted = deleted.map(|time| now.day(time.timestamp().as_second()));
+            let row = columns.row(
+                cx,
+                [
+                    named(icon_of(one.kind), name.as_str(), false),
+                    text(from.unwrap_or_default()),
+                    text(size),
+                    text(one.kind.words()),
+                    text(deleted.unwrap_or_default()),
+                ],
+            );
+            item(row, format!("trash.item.{at}"), one.folder, &name)
+        });
+    let note = match &list.items {
+        None => None,
         Some(Err(why)) => Some(why.as_str()),
         Some(Ok(items)) if items.is_empty() => Some("The Trash is empty"),
         Some(Ok(_)) => None,
     };
-    let body = match words {
-        Some(words) => stack([
-            rows,
-            note("trash.note", words).pinned(0.0, 19.0, 15.0, Len::Auto),
-        ])
-        .grow(),
-        None => rows,
-    };
-    let count = list.count();
-    let foot = row([
-        label(
-            "trash.count",
-            if count > 0 {
-                words::items(count as u64)
-            } else {
-                String::new()
-            },
-        )
-        .soft()
-        .grow(),
-        button("trash.empty", "Empty the Trash").disabled(count == 0 || list.busy),
-        button("trash.put-back", "Put back").disabled(list.selected.is_empty() || list.busy),
-    ])
-    .surface(Part::Section)
-    .gap(cx.look().size.button.between)
-    .paddings(9.0, 22.0, 9.0, 10.0)
-    .rigid();
-    column([body, foot])
+    let mut about = vec![paragraph(match list.count() {
+        0 => "What you delete comes here, and can be put back.",
+        _ => "What you have deleted. Select something to put it back where it was.",
+    })];
+    if !list.busy && list.count() > 0 {
+        about.push(gap(16.0));
+        if !list.selected.is_empty() {
+            about.push(link("trash.put-back", "Put back"));
+        }
+        about.push(link("trash.empty", "Empty the Trash"));
+    }
+    let status = label_count(list.count(), &list.items);
+    (about, or_note(rows, "trash.note", note), status)
 }
 
-pub fn cleared(files: &Explorer, list: &ClearedList, cx: &ViewCx) -> View {
-    let widths = [70.0, 84.0, 84.0];
-    let head = header([
-        cell(text("Name"), cx).grow(),
-        cell(text("Size").text_right(), cx).width(widths[0]).rigid(),
-        cell(text("Cleared"), cx).width(widths[1]).rigid(),
-        cell(text("Erased in"), cx).width(widths[2]).rigid(),
-    ]);
+fn label_count<T>(count: usize, items: &Option<Result<T, String>>) -> String {
+    match items {
+        Some(Ok(_)) => words::items(count as u64),
+        _ => String::new(),
+    }
+}
+
+pub fn cleared(files: &Explorer, list: &ClearedList, cx: &ViewCx) -> Parts {
+    let columns = [
+        Column::new("name", "Name", 220.0),
+        Column::new("size", "Size", 64.0).right(),
+        Column::new("cleared", "Cleared away", 100.0),
+        Column::new("until", "Erased in", 100.0),
+    ];
+    let columns = Columns::new(columns.map(Column::unsorted)).fit(cx, "cleared.list");
     let items = match &list.items {
         Some(Ok(items)) => items.as_slice(),
         _ => &[],
@@ -131,84 +154,48 @@ pub fn cleared(files: &Explorer, list: &ClearedList, cx: &ViewCx) -> View {
         .name("Cleared away")
         .selection(&selection(&list.selected))
         .many()
-        .header(head)
+        .columns(&columns)
         .show(cx, |at| {
-            let item = &items[at];
-            let path = item.path.strip_prefix("~/").unwrap_or(&item.path);
+            let one = &items[at];
+            let path = one.path.strip_prefix("~/").unwrap_or(&one.path);
             let name = path.rsplit('/').next().unwrap_or(path);
-            let kind = if item.folder {
+            let kind = if one.folder {
                 Kind::Folder
             } else {
                 kind_of(name, false)
             };
             let time = |text: &str| text.parse::<jiff::Timestamp>().ok();
-            row([
-                name_cell(kind, path, true, cx),
-                cell(
-                    text(words::size(item.size))
-                        .text(Type::Number)
-                        .soft()
-                        .text_right(),
-                    cx,
-                )
-                .width(widths[0])
-                .rigid(),
-                cell(
-                    text(time(&item.cleared).map_or(String::new(), |t| now.just_day(t))).soft(),
-                    cx,
-                )
-                .width(widths[1])
-                .rigid(),
-                cell(
-                    text(time(&item.until).map_or(String::new(), |t| now.until(t))).soft(),
-                    cx,
-                )
-                .width(widths[2])
-                .rigid(),
-            ])
-            .id(format!("cleared.item.{at}"))
-            .role(if item.folder {
-                Role::Folder
-            } else {
-                Role::File
-            })
-            .name(path)
-        })
-        .surface(Part::Temporary);
-    let words = match &list.items {
+            let row = columns.row(
+                cx,
+                [
+                    named(icon_of(kind), path, true),
+                    text(words::size(one.size)),
+                    text(time(&one.cleared).map_or(String::new(), |t| now.just_day(t))),
+                    text(time(&one.until).map_or(String::new(), |t| now.until(t))),
+                ],
+            );
+            item(row, format!("cleared.item.{at}"), one.folder, path)
+        });
+    let note = match &list.items {
         None => Some("Looking for them"),
         Some(Err(why)) => Some(why.as_str()),
         Some(Ok(items)) if items.is_empty() => Some("Nothing was cleared away"),
         Some(Ok(_)) => None,
     };
-    let body = match words {
-        Some(words) => stack([
-            rows,
-            note("cleared.note", words).pinned(0.0, 19.0, 15.0, Len::Auto),
-        ])
-        .grow(),
-        None => rows,
-    };
-    let days = files.cleared_days();
-    let about = format!(
-        "Temporary files from earlier boots. They stay on the disk for {}.",
-        words::counted(u64::from(days), "day", "days")
-    );
-    column([
-        row([label("cleared.about", about).wrapped().grow()])
-            .paddings(8.0, 10.0, 8.0, 10.0)
-            .rigid(),
-        row([column([body]).surface(Part::Sunk).grow()])
-            .align(Align::Stretch)
-            .paddings(0.0, 10.0, 0.0, 10.0)
-            .grow(),
-        row([
-            spacer(),
-            button("cleared.erase", "Erase now").disabled(list.selected.is_empty() || list.busy),
-            button("cleared.restore", "Bring back").disabled(list.selected.is_empty() || list.busy),
-        ])
-        .gap(cx.look().size.button.between)
-        .paddings(10.0, 22.0, 10.0, 10.0)
-        .rigid(),
-    ])
+    let days = words::counted(u64::from(files.cleared_days()), "day", "days");
+    let mut about = vec![
+        paragraph(format!(
+            "Temporary files from before the last restarts. They stay on the disk for {days}, and then they are erased."
+        ))
+        .id("cleared.about"),
+        gap(16.0),
+    ];
+    if !list.busy && !list.selected.is_empty() {
+        about.push(link("cleared.restore", "Bring back"));
+        about.push(link("cleared.erase", "Erase now"));
+    }
+    about.push(link("cleared.settings", "How long they stay…"));
+    let count = list.items.as_ref().and_then(|items| items.as_ref().ok());
+    let status = label_count(count.map_or(0, Vec::len), &list.items);
+    (about, or_note(rows, "cleared.note", note), status)
 }

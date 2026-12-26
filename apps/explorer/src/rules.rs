@@ -64,7 +64,7 @@ impl Repo {
     pub fn words(self) -> &'static str {
         match self {
             Repo::No | Repo::LeftOut => "",
-            Repo::Included => "In repo",
+            Repo::Included => "Included",
             Repo::Encrypted => "Encrypted",
         }
     }
@@ -236,6 +236,14 @@ impl InFolder {
             Repo::No => self.most.1,
             own => own,
         };
+        if name.contains('/') {
+            // It is further below, so the folders on the way have a say.
+            let lasting = match rules.lasting(&short) {
+                Lasting::Temporary => self.most.0.clone(),
+                own => own,
+            };
+            return (lasting, repo);
+        }
         let lasting = if folder_state(&rules.folders, &short) == FolderState::Persistent {
             Lasting::Kept
         } else if self.kept || !rules.has_entry(&short) {
@@ -310,12 +318,12 @@ mod tests {
         let r = rules();
         let all = [
             ("~/Documents", "persistent", "Kept", ""),
-            ("~/Projects", "persistent", "Kept", "In repo"),
+            ("~/Projects", "persistent", "Kept", "Included"),
             (
                 "~/Projects/film",
                 "inherited",
                 "Kept with Projects",
-                "In repo",
+                "Included",
             ),
             (
                 "~/Projects/contract.pdf",
@@ -329,12 +337,12 @@ mod tests {
                 "Kept with Projects",
                 "",
             ),
-            ("~/studio-notes.txt", "persistent", "Kept", "In repo"),
+            ("~/studio-notes.txt", "persistent", "Kept", "Included"),
             ("~/recovery-codes.txt", "persistent", "Kept", "Encrypted"),
             ("~/Scratch", "temporary", "Temporary", ""),
             ("~/Sample", "temporary", "Temporary", ""),
             ("~/Sample/Projects", "persistent", "Kept", ""),
-            ("~/loose/in.txt", "inherited", "Kept with loose", "In repo"),
+            ("~/loose/in.txt", "inherited", "Kept with loose", "Included"),
         ];
         for (path, value, words, repo) in all {
             let lasting = r.lasting(path);

@@ -1,5 +1,6 @@
 //! Everyday work: rename, duplicate, cut, copy, paste, and what goes to the Trash. With progress and questions.
 
+use super::undo::Done;
 use super::*;
 use crate::disk::transfer::{Answer, Order, Progress, Question, What};
 use crate::words;
@@ -37,14 +38,21 @@ pub struct Job {
     pub stopping: bool,
     /// It has taken long enough for a window, but a question is open. The progress shows once that is answered.
     late: bool,
-    /// What it takes was let go over the part of a window that stays, so it is kept where it gets to.
-    keeps: bool,
     /// The window it began in.
     parent: Option<String>,
     /// A kept folder that gets another place, from and to.
     relocates: bool,
-    /// The files as they were taken from the clipboard, which is empty after a move.
-    empties_clip: bool,
+    whence: Whence,
+}
+
+/// Why files are copied or moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Whence {
+    Here,
+    /// The files as they were cut. The clipboard is empty afterwards.
+    Clipboard,
+    /// It takes something back, and isn't something new to take back.
+    Undo,
 }
 
 impl Job {
@@ -120,31 +128,54 @@ impl Explorer {
 
     // Names.
 
+    /// The name of what is selected turns into a field.
     pub(super) fn start_rename(&mut self, key: &str) {
         if let [path] = self.chosen(key).as_slice() {
             let name = path.file_name().map(crate::home::shown).unwrap_or_default();
-            self.windows
-                .retain(|window| !matches!(window.what, Show::Rename(_)));
-            self.windows.push(Window {
-                key: "rename".into(),
-                parent: Some(key.to_owned()),
-                what: Show::Rename(Rename {
-                    path: path.clone(),
-                    name,
-                    busy: false,
-                }),
+            self.frame_mut(key).renaming = Some(Rename {
+                path: path.clone(),
+                name,
+                busy: false,
             });
         }
     }
 
     /// Something was typed into a field.
     pub fn typed(&mut self, key: &str, id: &str, text: &str) {
-        match (self.window_mut(key).map(|window| &mut window.what), id) {
-            (Some(Show::Rename(rename)), "rename.name") => rename.name = text.to_owned(),
-            (Some(Show::Unlock(unlock)), "unlock.password") => {
-                unlock.password = Password::new(text)
+        let text = || text.to_owned();
+        match (id, self.window_mut(key).map(|window| &mut window.what)) {
+            ("unlock.password", Some(Show::Unlock(unlock))) => {
+                unlock.password = Password::new(text());
+            }
+            ("explorer.rename.name", _) => {
+                if let Some(rename) = &mut self.frame_mut(key).renaming {
+                    rename.name = text();
+                }
+            }
+            ("explorer.address", _) => self.frame_mut(key).address = Some(text()),
+            ("explorer.search.words", _) => {
+                if let Some(search) = &mut self.frame_mut(key).search {
+                    search.words = text();
+                }
             }
             _ => {}
+        }
+    }
+
+    /// The name in the field counts, or it doesn't. A name that can't be is said, and the old one stays.
+    pub fn end_rename(&mut self, key: &str, yes: bool) {
+        let Some(rename) = self.frame_mut(key).renaming.take().filter(|_| yes) else {
+            return;
+        };
+        let problem = self.name_problem(&rename);
+        if self.can_rename(&rename) {
+            self.rename(rename.path, rename.name.trim());
+        } else if !problem.is_empty() {
+            let old = name_of(&rename.path);
+            let parent = Some(key).filter(|key| *key != DESK);
+            let title = format!("Rename {old}");
+            let more = format!("{old} keeps its name.");
+            self.alert(parent, Alert::note(title, problem.into(), more));
         }
     }
 
@@ -174,21 +205,6 @@ impl Explorer {
         !rename.busy && !rename.name.trim().is_empty() && self.name_problem(rename).is_empty()
     }
 
-    pub(super) fn click_rename(&mut self, key: &str, id: &str) {
-        let Some(Show::Rename(rename)) = self.window(key).map(|window| &window.what) else {
-            return;
-        };
-        match id {
-            "rename.confirm" if self.can_rename(rename) => {
-                let (from, name) = (rename.path.clone(), rename.name.trim().to_owned());
-                self.close(key);
-                self.rename(from, &name);
-            }
-            "rename.cancel" => self.close(key),
-            _ => {}
-        }
-    }
-
     pub(super) fn rename(&mut self, from: PathBuf, name: &str) {
         let to = from.with_file_name(name);
         if to != from {
@@ -208,6 +224,12 @@ impl Explorer {
     pub(super) fn has_renamed(&mut self, from: &Path, to: &Path, result: Result<(), String>) {
         match result {
             Ok(()) => {
+                if self.undo.renaming.take().as_deref() != Some(to) {
+                    self.did(Done::Renamed {
+                        from: from.to_owned(),
+                        to: to.to_owned(),
+                    });
+                }
                 self.entries_follow(from, to);
                 self.moved(from, to);
                 self.appears(to);
@@ -238,7 +260,7 @@ impl Explorer {
             free_names: false,
             hold: true,
         };
-        self.start(order, None, false, false);
+        self.start(order, None, Whence::Here);
     }
 
     // Copying and moving.
@@ -262,7 +284,7 @@ impl Explorer {
             free_names: true,
             hold: false,
         };
-        self.start(order, Some(key), false, false);
+        self.start(order, Some(key), Whence::Here);
     }
 
     pub(super) fn take(&mut self, key: &str, cut: bool) {
@@ -302,7 +324,7 @@ impl Explorer {
             return;
         };
         let what = if cut { What::Move } else { What::Copy };
-        self.transfer(paths, into, what, Some(key), false, false);
+        self.transfer(paths, into, what, Some(key), Whence::Here);
     }
 
     pub(super) fn paste(&mut self, key: &str) {
@@ -311,19 +333,28 @@ impl Explorer {
         };
         let into = folder.path.clone();
         let what = if clip.cut { What::Move } else { What::Copy };
-        self.transfer(clip.paths, into, what, Some(key), clip.cut, false);
+        let whence = if clip.cut {
+            Whence::Clipboard
+        } else {
+            Whence::Here
+        };
+        self.transfer(clip.paths, into, what, Some(key), whence);
     }
 
-    /// Files were dropped on a folder. Within Doma that moves them, and with `Ctrl` it copies them. On the ground of what
-    /// is kept, they are kept as well.
-    pub fn drop_into(
+    /// Files go into a folder that somebody has chosen.
+    pub(super) fn bring_into(
         &mut self,
         key: Option<&str>,
         paths: Vec<PathBuf>,
-        into: &Path,
+        into: PathBuf,
         copy: bool,
-        ground: Ground,
     ) {
+        let what = if copy { What::Copy } else { What::Move };
+        self.transfer(paths, into, what, key, Whence::Here);
+    }
+
+    /// Files were dropped on a folder. Within Doma that moves them, and with `Ctrl` it copies them.
+    pub fn drop_into(&mut self, key: Option<&str>, paths: Vec<PathBuf>, into: &Path, copy: bool) {
         // What is on a drive usually belongs there.
         let far = |path: &PathBuf| self.drive_at(path) != self.drive_at(into);
         let what = if copy || paths.iter().any(far) {
@@ -331,8 +362,7 @@ impl Explorer {
         } else {
             What::Move
         };
-        let keeps = ground == Ground::Kept;
-        self.transfer(paths, into.to_owned(), what, key, false, keeps);
+        self.transfer(paths, into.to_owned(), what, key, Whence::Here);
     }
 
     /// The drive that a path is on. `None` is this computer's own.
@@ -347,23 +377,13 @@ impl Explorer {
             .map(|drive| drive.id.as_str())
     }
 
-    /// Files were dragged across the line between kept and temporary.
-    pub fn drop_on(&mut self, key: &str, ground: Ground) {
-        match ground {
-            Ground::Kept => self.keep(key),
-            Ground::Temporary => self.stop_keeping(key),
-            Ground::Plain => {}
-        }
-    }
-
     fn transfer(
         &mut self,
         paths: Vec<PathBuf>,
         into: PathBuf,
         what: What,
         key: Option<&str>,
-        clip: bool,
-        keeps: bool,
+        whence: Whence,
     ) {
         let here = |path: &PathBuf| path.parent() == Some(&*into);
         let items: Vec<(PathBuf, OsString)> = paths
@@ -390,9 +410,25 @@ impl Explorer {
                 hold,
             },
             key,
-            clip,
-            keeps,
+            whence,
         );
+    }
+
+    /// Files go back to where they were, from where they are now.
+    pub(super) fn move_back(&mut self, files: Vec<(PathBuf, PathBuf)>) {
+        for (was, is) in files {
+            let (Some(into), Some(name)) = (was.parent(), was.file_name()) else {
+                continue;
+            };
+            let order = Order {
+                what: What::Move,
+                into: into.to_owned(),
+                items: vec![(is.clone(), name.to_owned())],
+                free_names: false,
+                hold: self.has_kept(&is),
+            };
+            self.start(order, None, Whence::Undo);
+        }
     }
 
     /// Whether this is a kept folder, or has one in it.
@@ -405,10 +441,10 @@ impl Explorer {
 
     /// Moves files into a folder, from a question.
     pub(super) fn move_into(&mut self, paths: Vec<PathBuf>, into: PathBuf) {
-        self.transfer(paths, into, What::Move, None, false, false);
+        self.transfer(paths, into, What::Move, None, Whence::Here);
     }
 
-    fn start(&mut self, order: Order, key: Option<&str>, empties_clip: bool, keeps: bool) {
+    fn start(&mut self, order: Order, key: Option<&str>, whence: Whence) {
         if order.items.is_empty() {
             return;
         }
@@ -423,8 +459,7 @@ impl Explorer {
                         ..order.clone()
                     },
                     key,
-                    empties_clip,
-                    keeps,
+                    whence,
                 );
             }
             return;
@@ -450,10 +485,9 @@ impl Explorer {
                 hidden: false,
                 stopping: false,
                 late: false,
-                keeps,
                 parent: key.map(String::from),
                 relocates: order.hold,
-                empties_clip,
+                whence,
             },
         );
         self.ask(Ask::Transfer { work, order });
@@ -607,7 +641,9 @@ impl Explorer {
             }
             WorkKind::Trash => {
                 for (from, _) in &done.landed {
-                    self.close_folders_in(from);
+                    if let Some(above) = from.parent() {
+                        self.leave_folders_in(from, &Place::Folder(above.to_owned()));
+                    }
                     self.entries_leave(from);
                 }
                 let shows =
@@ -631,8 +667,22 @@ impl Explorer {
                 debug_assert!(!work.relocates || self.relocations.iter().all(|r| r.work != id));
             }
         }
-        if work.empties_clip {
+        if work.whence == Whence::Clipboard {
             self.clip = None;
+        }
+        if work.whence != Whence::Undo {
+            self.did(match work.kind {
+                WorkKind::Copy if !done.merged.is_empty() => Done::Copied(Vec::new()),
+                WorkKind::Copy => {
+                    Done::Copied(done.landed.iter().map(|(_, to)| to.clone()).collect())
+                }
+                // A kept folder isn't there yet, and what was merged can't be told apart any more.
+                WorkKind::Move if done.held || !done.merged.is_empty() => Done::Moved(Vec::new()),
+                WorkKind::Move => Done::Moved(done.landed.clone()),
+                WorkKind::Trash => {
+                    Done::Trashed(done.landed.iter().map(|(_, to)| to.clone()).collect())
+                }
+            });
         }
         // Where they came from, and where they are.
         let sources: BTreeSet<PathBuf> = done
@@ -647,9 +697,6 @@ impl Explorer {
                 .map(|(_, to)| to.clone())
                 .filter(|to| to.parent() == Some(&*work.into))
                 .collect();
-            if work.keeps {
-                self.keep_next.extend(new.iter().cloned());
-            }
             self.all_appear(&new);
         }
         for source in sources {
@@ -683,6 +730,15 @@ impl Explorer {
 
     /// Files were dropped on the Trash.
     pub fn throw_away(&mut self, key: Option<&str>, paths: Vec<PathBuf>) {
+        self.put_into_trash(key, paths, Whence::Here);
+    }
+
+    /// The same for what is taken back.
+    pub(super) fn throw_away_silently(&mut self, paths: Vec<PathBuf>) {
+        self.put_into_trash(None, paths, Whence::Undo);
+    }
+
+    fn put_into_trash(&mut self, key: Option<&str>, paths: Vec<PathBuf>, whence: Whence) {
         if paths.is_empty() {
             return;
         }
@@ -707,10 +763,9 @@ impl Explorer {
                 hidden: false,
                 stopping: false,
                 late: false,
-                keeps: false,
                 parent: key.map(String::from),
                 relocates: false,
-                empties_clip: false,
+                whence,
             },
         );
         self.ask(Ask::ToTrash { work, items });

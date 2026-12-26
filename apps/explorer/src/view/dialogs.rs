@@ -1,10 +1,10 @@
 //! Questions, messages, progress and Properties. All with the strip on the left that BeOS had.
 
-use super::folder::{icon_of, peg};
+use super::folder::icon_of;
 use crate::disk::transfer::Question;
 use crate::home::name_of;
 use crate::model::{
-    Alert, Earlier, Explorer, Include, Properties, Rename, Show, Unlock, Window, Work, WorkKind,
+    Alert, Earlier, Explorer, Include, Properties, Show, Unlock, Window, Work, WorkKind,
 };
 use crate::rules::{Lasting, Repo};
 use crate::words::{self, Now};
@@ -17,7 +17,6 @@ pub const PROGRESS: f32 = 380.0;
 /// The button that `Return` uses while a field has the keyboard.
 pub fn main_button(field: &str) -> &'static str {
     match field {
-        "rename.name" => "rename.confirm",
         "unlock.password" => "unlock.open",
         _ => "",
     }
@@ -26,7 +25,6 @@ pub fn main_button(field: &str) -> &'static str {
 pub fn window(files: &Explorer, window: &Window, cx: &ViewCx) -> View {
     match &window.what {
         Show::Alert(alert) => message(alert, cx),
-        Show::Rename(rename) => rename_view(files, rename, cx),
         Show::Include(include) => include_view(include, cx),
         Show::Earlier(earlier) => earlier_view(earlier, cx),
         Show::Unlock(unlock) => unlock_view(unlock, cx),
@@ -114,30 +112,6 @@ fn message(alert: &Alert, cx: &ViewCx) -> View {
     ])
     .min_height(least(cx.look().size.alert.height, cx));
     with_strip(alert.icon, false, body, cx)
-}
-
-fn rename_view(files: &Explorer, rename: &Rename, cx: &ViewCx) -> View {
-    let (kind, temporary) = files.kind_of(&rename.path);
-    let problem = files.name_problem(rename);
-    let body = column([
-        text_field("rename.name", rename.name.as_str())
-            .name("Name")
-            .select(0..stem_end(&rename.path))
-            .invalid(!problem.is_empty())
-            .first_focus(),
-        field_note("rename.problem", problem),
-        spacer(),
-        foot(
-            [
-                button("rename.cancel", "Cancel").on_escape(),
-                button("rename.confirm", "Rename")
-                    .on_return()
-                    .enabled(files.can_rename(rename)),
-            ],
-            cx,
-        ),
-    ]);
-    with_strip(icon_of(kind), temporary, body, cx)
 }
 
 /// Only what comes before the ending is selected, so that typing keeps `.txt`.
@@ -480,9 +454,7 @@ fn properties_view(files: &Explorer, properties: &Properties, cx: &ViewCx) -> Vi
             Lasting::Temporary => "Temporary, gone after the next restart".into(),
             lasting => lasting.words(),
         };
-        let cell = row(peg(lasting.value(), false, cx))
-            .child(text(words).grow())
-            .gap(6.0);
+        let cell = text(words);
         lines.push(("after-restart", "After restart", cell));
         let repo = match repo {
             Repo::No | Repo::LeftOut => "Not in your repo",

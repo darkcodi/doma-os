@@ -7,23 +7,27 @@ mod folder;
 mod lists;
 mod places;
 mod wallpaper;
+mod window;
 
 use crate::disk::watch::Changes;
 use crate::home::Home;
-use crate::model::{Ask, DESK, Explorer, Folder, Ground, News, Saved, Show, Thing, Window};
+use crate::model::{
+    Ask, DESK, Explorer, Folder, News, Node, Place, Reading, Saved, Show, Thing, Window,
+};
 use crate::outside::apps::Apps;
 use crate::outside::bus::{self, Call, Services};
 use crate::outside::{Hands, Work};
 use doma_desktop::{ToCompositor, ToProgram, Topic};
 use doma_toolkit::*;
 use field::{Said, own_form};
-use folder::{LIST, menu_item};
-use std::collections::HashMap;
+use folder::{LIST, NAME};
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use wallpaper::{Walls, Wanted};
+use window::{ADDRESS, SEARCH, SPLIT, TREE, menu_item};
 
 pub const APP: AppInfo = AppInfo {
     id: "explorer",
@@ -44,6 +48,8 @@ pub enum Msg {
     Painted(String, Wanted, Option<Arc<Picture>>),
     /// Nobody has typed for a moment.
     Typed(u64),
+    /// A small picture of a file is ready.
+    Small,
 }
 
 /// The world as this app sees it. A test has another one.
@@ -159,6 +165,15 @@ pub struct ExplorerApp<W: World> {
     missing: usize,
     boot: String,
     walls: Walls,
+    small: Thumbnails,
+    /// How wide the tree is, if somebody has pulled it.
+    split: Option<f32>,
+    /// Where each window was, and which name was being typed there, when somebody looked last.
+    were: HashMap<String, (Place, bool)>,
+    /// Windows that went somewhere, until what is there has been read.
+    fresh: HashSet<String>,
+    /// The window follows the tree, which keeps the keyboard.
+    by_tree: bool,
     /// How often the look in the profile has changed.
     looks: u64,
     /// The names of all displays that are on. The icons are on the first one.
@@ -191,6 +206,11 @@ impl<W: World> ExplorerApp<W> {
             missing: 0,
             boot,
             walls,
+            small: Thumbnails::new(cx, || Msg::Small),
+            split: None,
+            were: HashMap::new(),
+            fresh: HashSet::new(),
+            by_tree: false,
             looks: 0,
             displays: Vec::new(),
         };
@@ -242,6 +262,58 @@ impl<W: World> ExplorerApp<W> {
         if let Some(window) = self.files.take_raise() {
             cx.raise(window);
         }
+        self.follow(cx);
+    }
+
+    /// Gives the keyboard to what is new in a window: another place, or a field for a name.
+    fn follow(&mut self, cx: &mut Cx<Msg>) {
+        let by_tree = std::mem::take(&mut self.by_tree);
+        let mut now = HashMap::new();
+        for window in self.files.windows() {
+            let (key, Some(place)) = (window.key.as_str(), window.place()) else {
+                continue;
+            };
+            let shown = match key {
+                DESK => self.desk_key(0),
+                key => key.to_owned(),
+            };
+            let list = main_list(window);
+            let naming = self.files.renaming(key).is_some();
+            let went = match self.were.get(key) {
+                Some((before, was_naming)) => {
+                    match (was_naming, naming) {
+                        (false, true) => cx.focus(shown.as_str(), NAME),
+                        (true, false) => cx.focus(shown.as_str(), list),
+                        _ => {}
+                    }
+                    *before != place
+                }
+                None => false,
+            };
+            if went {
+                self.leads.remove(key);
+                self.fresh.insert(key.to_owned());
+                if !by_tree {
+                    cx.focus(shown.as_str(), list);
+                }
+            }
+            // The list begins at its top, or at what you came from.
+            let ready = !matches!(
+                &window.what,
+                Show::Folder(folder) if matches!(folder.reading, Reading::Early | Reading::Slow)
+            );
+            if ready && self.fresh.remove(key) {
+                let first = match &window.what {
+                    Show::Folder(folder) => folder
+                        .shown()
+                        .position(|entry| folder.selected.contains(&entry.name)),
+                    _ => None,
+                };
+                cx.reveal(shown.as_str(), list, first.unwrap_or(0));
+            }
+            now.insert(key.to_owned(), (place, naming));
+        }
+        self.were = now;
     }
 
     /// The selected rows of a folder, as the toolkit counts them.
@@ -383,7 +455,7 @@ impl<W: World> ExplorerApp<W> {
                 let names = self.names(window, folder);
                 for (row, x, y) in places {
                     if let Some(name) = names.get(row) {
-                        self.files.place(window, name, (x, y));
+                        self.files.place_icon(window, name, (x, y));
                     }
                 }
             }
@@ -449,19 +521,21 @@ impl<W: World> ExplorerApp<W> {
             }
             None => folder.path.clone(),
         };
-        let at_home = paths
-            .iter()
-            .all(|path| path.parent() == Some(&*folder.path));
-        let ground = dropped.group.and_then(|group| folder.zones.get(group));
-        match ground.map(|zone| zone.ground) {
-            // Across the line in the same window: only what happens to them is different.
-            Some(ground) if at_home => self.files.drop_on(window, ground),
-            ground => {
-                // In a folder on that ground, they are where that folder is.
-                let ground = ground.filter(|_| onto.is_none()).unwrap_or(Ground::Plain);
+        self.files
+            .drop_into(Some(window), paths, &into, dropped.copy);
+    }
+
+    /// Files were let go over the tree.
+    fn dropped_on_tree(&mut self, window: &str, dropped: &Dropped) {
+        let (rows, _) = window::tree_nodes(&self.files, window);
+        let paths = dropped.files();
+        match dropped.row.and_then(|row| rows.get(row)) {
+            Some(Node::Place(Place::Trash)) => self.files.throw_away(Some(window), paths),
+            Some(Node::Place(Place::Folder(into))) => {
                 self.files
-                    .drop_into(Some(window), paths, &into, dropped.copy, ground);
+                    .drop_into(Some(window), paths, into, dropped.copy);
             }
+            _ => {}
         }
     }
 
@@ -525,33 +599,21 @@ impl<W: World> ExplorerApp<W> {
             )
         };
         Some(match &window.what {
-            Show::Folder(folder) => {
-                let usual = if self.files.home().is_home(&folder.path) {
-                    open.files
-                } else if folder.look.icons {
-                    open.folder_icons
-                } else {
-                    open.folder
-                };
-                let spec = WindowSpec::framed(key, title, usual)
-                    .temporary(self.files.is_temporary(window));
-                match folder.look.size {
-                    // As it was when it was closed. The place is the compositor's business.
-                    Some((width, height)) => WindowSpec {
-                        size: Extent::Fixed(width, height),
-                        ..spec
-                    },
-                    None => spec,
-                }
+            Show::Folder(_) | Show::Computer(_) | Show::Trash(_) | Show::Cleared(_) => {
+                // The place is the compositor's business.
+                let size = self.files.frame(key).size;
+                let (width, height) = size.unwrap_or(open.explorer.into());
+                let icon = window.place().map(|place| self.files.icon_of_place(&place));
+                WindowSpec::new(key, title, width, height)
+                    .min_size(300.0, 200.0)
+                    .icon(icon.unwrap_or("explorer"))
             }
-            Show::Trash(_) => WindowSpec::framed(key, title, open.trash),
-            Show::Cleared(_) => WindowSpec::framed(key, title, open.cleared),
+            Show::Choose(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 330.0),
             Show::Properties(_) => WindowSpec {
                 size: Extent::FitHeight(dialogs::PROPERTIES),
                 resizable: false,
                 ..WindowSpec::new(key, title, dialogs::PROPERTIES, 0.0)
             },
-            Show::Rename(_) => dialog(open.rename),
             Show::Earlier(_) => dialog(open.earlier),
             // Nothing to ask so far, so there is no window either.
             Show::Include(include) if include.silent => return None,
@@ -588,20 +650,31 @@ impl<W: World> ExplorerApp<W> {
         {
             cx.copy_as(Carried::taken(paths, cut));
         }
+        if self.files.frame(&key).search.is_some()
+            && matches!(id, "explorer.search" | "explorer.go.search")
+        {
+            cx.focus(window, SEARCH);
+        }
     }
 
     /// Keys that work in a folder without being in a menu.
     fn key(&mut self, shown: &str, press: &KeyPress, cx: &mut Cx<Msg>) {
         let window = &self.key_of(shown).to_owned();
-        if self.files.folder(window).is_none() || press.repeat {
+        if self.files.place(window).is_none() || press.repeat {
             return;
         }
         let plain = press.mods.is_none();
         match press.key {
             Key::Delete if plain => self.files.click(window, "explorer.move-to-trash"),
             Key::F(2) if plain => self.files.click(window, "explorer.rename"),
-            Key::F(5) if plain => self.files.click(window, "explorer.try-again"),
-            Key::Backspace if plain => self.files.click(window, "explorer.open-above"),
+            Key::F(3) if plain => self.click(shown, "explorer.search", cx),
+            Key::Char('f') if press.mods == Mods::CTRL => self.click(shown, "explorer.search", cx),
+            Key::F(4) if plain => cx.focus(shown, ADDRESS),
+            Key::Char('l') if press.mods == Mods::CTRL => cx.focus(shown, ADDRESS),
+            Key::Backspace if plain => self.files.click(window, "explorer.up"),
+            Key::Char('z') if press.mods == Mods::CTRL => {
+                self.files.click(window, "explorer.undo");
+            }
             Key::Escape if plain => self.files.select(window, []),
             // Hands that come from another desktop.
             Key::Char('c') if press.mods == Mods::CTRL => self.click(shown, "explorer.copy", cx),
@@ -639,27 +712,34 @@ impl<W: World> App for ExplorerApp<W> {
                 let wallpaper = self.wall(window, cx);
                 desk::window(&self.files, open, &selection, wallpaper, cx)
             }
-            Show::Folder(open) => {
-                let selection = self.selection(window, open);
-                folder::window(&self.files, open, &selection, cx)
+            Show::Folder(_) | Show::Computer(_) | Show::Trash(_) | Show::Cleared(_) => {
+                let selection = match self.files.folder(window) {
+                    Some(open) => self.selection(window, open),
+                    None => Selection::none(),
+                };
+                let extra = window::Extra {
+                    selection: &selection,
+                    small: &self.small,
+                    split: self.split,
+                };
+                window::window(&self.files, shown, &extra, cx)
             }
-            Show::Trash(list) => lists::trash(&self.files, list, cx),
-            Show::Cleared(list) => lists::cleared(&self.files, list, cx),
+            Show::Choose(_) => window::choose(&self.files, shown, cx),
             _ => dialogs::window(&self.files, shown, cx),
         }
     }
 
-    fn menu(&self, window: &str, _: &str) -> Vec<MenuItem> {
+    fn menu(&self, window: &str, id: &str) -> Vec<MenuItem> {
         let window = self.key_of(window);
-        let Some(folder) = self.files.folder(window) else {
-            return Vec::new();
-        };
-        let items = if window == DESK {
-            self.files.desk_menu()
-        } else if folder.chosen().is_empty() {
-            self.files.ground_menu(folder)
-        } else {
-            self.files.context_menu(folder)
+        let folder = self.files.folder(window);
+        let items = match (id, folder) {
+            ("explorer.back", _) => self.files.way_back(window),
+            ("explorer.address.drop", _) => self.files.addresses(window),
+            ("explorer.views", Some(folder)) => self.files.views(folder),
+            (_, _) if window == DESK => self.files.desk_menu(),
+            (_, None) => self.files.place_menu(window),
+            (_, Some(folder)) if folder.chosen().is_empty() => self.files.ground_menu(folder),
+            (_, Some(folder)) => self.files.context_menu(folder),
         };
         items.into_iter().map(menu_item).collect()
     }
@@ -679,7 +759,69 @@ impl<W: World> App for ExplorerApp<W> {
         match event.what {
             What::Close => self.files.close(window),
             What::Resized { width, height } => self.files.resized(window, (width, height)),
-            What::Select(selection) => self.select(window, &selection),
+            What::Select(selection) => match (id, selection.lead) {
+                (TREE | "choose.tree", Some(row)) => {
+                    let (rows, _) = window::tree_nodes(&self.files, window);
+                    let Some(node) = rows.get(row) else { return };
+                    if id == TREE {
+                        self.by_tree = true;
+                        self.files.go_to_node(window, node);
+                    } else {
+                        self.files.choose_node(window, node);
+                    }
+                }
+                (TREE | "choose.tree", None) => return,
+                _ => self.select(window, &selection),
+            },
+            What::Expand { row, open } => {
+                let (rows, _) = window::tree_nodes(&self.files, window);
+                if let Some(node) = rows.get(row) {
+                    self.files.open_node(window, node, open);
+                }
+            }
+            What::Columns(columns) => {
+                if let Some((column, backwards)) = columns.sort() {
+                    let sort = folder::sort_of(column);
+                    self.files.sort_by(window, sort, backwards);
+                }
+                let mut saved = columns.saved();
+                if let Some(saved) = saved.as_object_mut() {
+                    // Each folder has an order of its own.
+                    saved.remove("sort");
+                    saved.remove("backwards");
+                }
+                self.files.set_columns(saved);
+            }
+            What::Placed(places) => {
+                let Some(folder) = self.files.folder(window) else {
+                    return;
+                };
+                let names = self.names(window, folder);
+                for (row, (x, y)) in places {
+                    if let Some(name) = names.get(row) {
+                        let at = (x.round() as i32, y.round() as i32);
+                        self.files.place_icon(window, name, at);
+                    }
+                }
+            }
+            What::Typed(typed) => {
+                let Some(folder) = self.files.folder(window) else {
+                    return;
+                };
+                let names: Vec<String> = folder.shown().map(|entry| entry.shown_name()).collect();
+                let now = self.selection(window, folder);
+                if let Some(found) = typed.pick(&now, names.len(), |at| names[at].as_str()) {
+                    self.select(window, &found);
+                    cx.reveal(window, id, found.lead.unwrap_or(0));
+                }
+            }
+            What::Open(row) if id == TREE => {
+                let (rows, branches) = window::tree_nodes(&self.files, window);
+                if let (Some(node), Some(open)) = (rows.get(row), branches.is_open(row)) {
+                    self.files.open_node(window, node, !open);
+                }
+            }
+            What::Open(_) if id == "choose.tree" => self.files.click(window, "choose.go"),
             What::Open(row) => {
                 // What is typed next is the name of something in there.
                 self.typed.clear();
@@ -697,6 +839,10 @@ impl<W: World> App for ExplorerApp<W> {
                             None => {}
                         }
                     }
+                    None if self.files.place(window).is_some() => {
+                        self.select(window, &Selection::one(row));
+                        self.files.click(window, "explorer.open");
+                    }
                     None => self.files.open_row(window, row),
                 }
             }
@@ -705,6 +851,7 @@ impl<W: World> App for ExplorerApp<W> {
                     cx.carry(carried);
                 }
             }
+            What::Drop(dropped) if id == TREE => self.dropped_on_tree(window, &dropped),
             What::Drop(dropped) => self.dropped(window, &dropped),
             What::Custom(said) => {
                 if let Ok(said) = serde_json::from_value::<Said>(said) {
@@ -715,8 +862,20 @@ impl<W: World> App for ExplorerApp<W> {
             What::Change(Value::Bool(_)) | What::Activate => {
                 self.click(&event.window, id, cx);
             }
+            What::Change(Value::Number(width)) if id == SPLIT => self.split = Some(width as f32),
+            What::Submit if id == NAME => self.files.end_rename(window, true),
+            What::Submit if id == ADDRESS || id == SEARCH => self.files.click(window, id),
             What::Submit => self.files.click(window, dialogs::main_button(id)),
-            What::Cancel if self.files.folder(window).is_none() => self.files.close(window),
+            What::Cancel if id == NAME => self.files.end_rename(window, false),
+            What::Cancel if id == ADDRESS => {
+                self.files.forget_address(window);
+                cx.focus(event.window.as_str(), LIST);
+            }
+            What::Cancel if id == SEARCH => {
+                self.files.click(window, "explorer.search.close");
+                cx.focus(event.window.as_str(), LIST);
+            }
+            What::Cancel if self.files.place(window).is_none() => self.files.close(window),
             What::Cancel => self.files.select(window, []),
             What::PasteFiles { files, cut } => self.files.paste_from_others(window, files, cut),
             What::Key(press) => self.key(&event.window, &press, cx),
@@ -741,6 +900,7 @@ impl<W: World> App for ExplorerApp<W> {
                 }
                 self.files.news(news);
             }
+            Msg::Small => {}
             Msg::Painted(window, order, picture) => self.walls.painted(&window, &order, picture),
             Msg::Calls(call) => match call {
                 Call::Activate => self.files.open_named("~"),
@@ -769,6 +929,12 @@ impl<W: World> App for ExplorerApp<W> {
     }
 
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize> {
+        if list == TREE {
+            let (rows, _) = window::tree_nodes(&self.files, window);
+            return rows
+                .iter()
+                .position(|node| self.files.name_of_node(node) == name);
+        }
         if list != LIST && list != desk::ICONS {
             return None;
         }
@@ -785,6 +951,16 @@ impl<W: World> App for ExplorerApp<W> {
 
     fn save(&self) -> serde_json::Value {
         serde_json::to_value(self.files.save(&self.boot)).unwrap_or_default()
+    }
+}
+
+/// The list in a window that has the keyboard at first.
+fn main_list(window: &Window) -> &'static str {
+    match &window.what {
+        _ if window.key == DESK => desk::ICONS,
+        Show::Trash(_) => "trash.list",
+        Show::Cleared(_) => "cleared.list",
+        _ => LIST,
     }
 }
 

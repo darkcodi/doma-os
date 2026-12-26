@@ -1,9 +1,10 @@
 //! One folder's window: what is in it, in which order, and what each row says.
 
+use super::{Ask, Explorer};
 use crate::disk::read::Entry;
 use crate::home::{Home, shown};
 use crate::kinds::Kind;
-use crate::rules::{InFolder, Lasting, Repo, Rules, what_goes};
+use crate::rules::{InFolder, Lasting, Repo, Rules};
 use crate::words::{self, Now};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -11,12 +12,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
+/// The ways to show what is in a folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum View {
+    SmallIcons,
+    List,
+    Details,
+    /// Also what a newer version may have written that this one doesn't know.
+    #[default]
+    #[serde(other)]
+    LargeIcons,
+}
+
 /// How a folder is shown. Every folder remembers its own.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Look {
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub icons: bool,
+    pub view: View,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
     pub sort: Sort,
@@ -26,9 +39,6 @@ pub struct Look {
     /// Where icons were put by hand, by name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub places: BTreeMap<String, (i32, i32)>,
-    /// In logical pixels.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub size: Option<(f32, f32)>,
 }
 
 /// What a list is ordered by. Folders come first in any case.
@@ -38,6 +48,7 @@ pub enum Sort {
     AfterRestart,
     Repository,
     Size,
+    Type,
     Changed,
     /// Also what a newer version may have written that this one doesn't know.
     #[default]
@@ -57,27 +68,6 @@ pub enum Reading {
     Failed(String),
 }
 
-/// The part of a window that a group of files is in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Ground {
-    /// Solid: it stays.
-    Kept,
-    /// Hatched: it goes.
-    Temporary,
-    /// Neither, because nobody knows or the profile has no say here.
-    Plain,
-}
-
-/// A group of files on one ground.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Zone {
-    pub ground: Ground,
-    /// The line above it: a word, and what it means.
-    pub ledge: Option<(&'static str, String)>,
-    /// Places in [`Folder::entries`], in the order they are shown.
-    pub items: Vec<usize>,
-}
-
 /// One file or folder as it is shown.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
@@ -85,26 +75,40 @@ pub struct Row {
     pub name: String,
     pub kind: Kind,
     pub folder: bool,
-    /// Drawn like something that won't last.
+    /// The icon has a clock.
     pub temporary: bool,
-    /// `Kept`, `Temporary`, `Kept with Projects`, `Until restart`.
-    pub lasting: String,
+    /// `Kept` or `Erased`. Empty if nobody knows, or if the profile has no say.
+    pub after_restart: &'static str,
     /// `persistent`, `temporary`, `inherited`.
     pub value: &'static str,
-    /// Kept only because of a folder above it. Said more quietly.
-    pub inherited: bool,
     /// How far it is on its way into persistent storage.
     pub percent: Option<u8>,
+    /// `Included`, `Encrypted` or nothing.
     pub repo: &'static str,
-    /// Has an entry of its own, and not only its folder's.
-    pub repo_own: bool,
+    /// The folder it is in, if the list goes through several.
+    pub place: String,
+    /// Of a file. Empty for a folder.
     pub size: String,
+    /// How many things are in a folder.
+    pub items: String,
     pub changed: String,
     pub selected: bool,
     /// Waits to be moved to another folder.
     pub cut: bool,
     pub link: bool,
     pub broken: bool,
+}
+
+/// What the pane beside the files says about what is kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Persistence {
+    pub words: String,
+    /// `persistent`, `temporary`, `inherited`, or nothing if it isn't the same for all.
+    pub value: &'static str,
+    /// Something in the selection goes with the next restart, so it can be kept.
+    pub temporary: bool,
+    /// How far a folder is on its way to being kept.
+    pub percent: Option<u8>,
 }
 
 /// What a folder's window is about.
@@ -115,7 +119,10 @@ pub struct Folder {
     pub reading: Reading,
     pub selected: BTreeSet<OsString>,
     pub look: Look,
-    pub zones: Vec<Zone>,
+    /// Places in [`Folder::entries`], in the order they are shown.
+    pub items: Vec<usize>,
+    /// It shows what has this in its name, here and in all folders below, instead of what is in here.
+    pub finding: Option<String>,
     pub(super) rules: InFolder,
     /// What is kept inside of it, although it isn't kept itself.
     pub(super) kept_inside: BTreeMap<OsString, Vec<String>>,
@@ -123,6 +130,8 @@ pub struct Folder {
     pub(super) turn: u64,
     /// Something changed while it was being read, so it has to be read once more.
     pub(super) again: bool,
+    /// Nobody asked for it. It shows because the folder that was here is gone.
+    pub(super) is_way_out: bool,
     /// These get selected as soon as they are there.
     pub(super) select_next: BTreeSet<OsString>,
 }
@@ -131,9 +140,7 @@ pub struct Folder {
 pub struct Around<'a> {
     pub now: &'a Now,
     pub home: &'a Home,
-    pub rules: Option<&'a Rules>,
     pub keeping: &'a dyn Fn(&str) -> Option<u8>,
-    pub lapsing: &'a BTreeSet<String>,
     pub cut: &'a dyn Fn(&std::path::Path) -> bool,
 }
 
@@ -152,10 +159,12 @@ impl Folder {
             reading: Reading::Early,
             selected: BTreeSet::new(),
             look,
-            zones: Vec::new(),
+            items: Vec::new(),
+            finding: None,
             kept_inside: BTreeMap::new(),
             turn,
             again: false,
+            is_way_out: false,
             select_next: BTreeSet::new(),
         };
         folder.arrange(rules, home);
@@ -173,12 +182,38 @@ impl Folder {
 
     /// Everything that is shown, in order.
     pub fn shown(&self) -> impl Iterator<Item = &Entry> {
-        let places = self.zones.iter().flat_map(|zone| &zone.items);
-        places.filter_map(|place| self.entries.get(*place))
+        let entries = |place: &usize| self.entries.get(*place);
+        self.items.iter().filter_map(entries)
+    }
+
+    /// The entry in this row.
+    pub fn at(&self, row: usize) -> Option<&Entry> {
+        self.entries.get(*self.items.get(row)?)
     }
 
     pub fn count(&self) -> usize {
-        self.zones.iter().map(|zone| zone.items.len()).sum()
+        self.items.len()
+    }
+
+    /// How many of those that are shown go with the next restart.
+    pub fn temporary(&self) -> usize {
+        self.shown()
+            .filter(|entry| self.state_of(&entry.name).0.is_temporary())
+            .count()
+    }
+
+    /// What has to be asked to know what is in here.
+    pub(super) fn read(&self, turn: u64) -> Ask {
+        let folder = self.path.clone();
+        match &self.finding {
+            None => Ask::Read { folder, turn },
+            Some(words) => Ask::Find {
+                folder,
+                turn,
+                words: words.clone(),
+                hidden: self.look.hidden,
+            },
+        }
     }
 
     /// Whether what is in here survives a restart, where nothing says otherwise.
@@ -193,7 +228,7 @@ impl Folder {
             .collect()
     }
 
-    /// Sorts everything into zones. Called whenever the files, the rules or the order change.
+    /// Puts everything in its order. Called whenever the files, the rules or the order change.
     pub(super) fn arrange(&mut self, rules: Option<&Rules>, home: &Home) {
         self.rules = InFolder::new(rules, home, &self.path);
         self.kept_inside.clear();
@@ -223,9 +258,10 @@ impl Folder {
                 Sort::Repository => repo_rank(states[*a].1).cmp(&repo_rank(states[*b].1)),
                 Sort::Size if x.folder && y.folder => x.items.cmp(&y.items),
                 Sort::Size => x.size.cmp(&y.size),
+                Sort::Type => x.kind.words().cmp(y.kind.words()),
                 Sort::Changed => x.changed.cmp(&y.changed),
             };
-            let by = by.then_with(|| natural(&x.name.to_string_lossy(), &y.name.to_string_lossy()));
+            let by = by.then_with(|| natural(&x.shown_name(), &y.shown_name()));
             let by = if self.look.backwards {
                 by.reverse()
             } else {
@@ -233,44 +269,7 @@ impl Folder {
             };
             y.folder.cmp(&x.folder).then(by)
         });
-        self.zones = self.zones_of(order, &states, home);
-    }
-
-    fn zones_of(&self, order: Vec<usize>, states: &[(Lasting, Repo)], home: &Home) -> Vec<Zone> {
-        let whole = |ground, ledge, items| {
-            vec![Zone {
-                ground,
-                ledge,
-                items,
-            }]
-        };
-        match self.rules.most() {
-            Lasting::Unknown | Lasting::Elsewhere => return whole(Ground::Plain, None, order),
-            Lasting::Kept | Lasting::With(_) | Lasting::InRepo => {
-                // A file that only the repository kept, and that was left out of it, is temporary in here.
-                return whole(Ground::Kept, None, order);
-            }
-            Lasting::Temporary => {}
-        }
-        let (temporary, kept): (Vec<usize>, Vec<usize>) = order
-            .into_iter()
-            .partition(|at| states[*at].0.is_temporary());
-        if kept.is_empty() && !home.is_home(&self.path) {
-            let words = "Everything in here is gone after the next restart".to_string();
-            return whole(Ground::Temporary, Some(("Temporary", words)), temporary);
-        }
-        vec![
-            Zone {
-                ground: Ground::Kept,
-                ledge: None,
-                items: kept,
-            },
-            Zone {
-                ground: Ground::Temporary,
-                ledge: Some(("Temporary", "Gone after the next restart".into())),
-                items: temporary,
-            },
-        ]
+        self.items = order;
     }
 
     /// What one row says.
@@ -278,12 +277,8 @@ impl Folder {
         let (lasting, repo) = self.state_of(&entry.name);
         let path = self.path.join(&entry.name);
         let short = around.home.short(&path);
-        let lapsing = short
-            .as_ref()
-            .is_some_and(|short| around.lapsing.contains(short));
-        let name = shown(&entry.name);
         Row {
-            id: format!("explorer.item.{name}"),
+            id: format!("explorer.item.{}", shown(&entry.name)),
             kind: match entry.kind {
                 // Encrypted text is something to keep to oneself.
                 Kind::Text if repo == Repo::Encrypted => Kind::Key,
@@ -291,117 +286,150 @@ impl Folder {
             },
             folder: entry.folder,
             temporary: lasting.is_temporary(),
-            lasting: if lapsing && lasting.is_temporary() {
-                "Until restart".into()
-            } else {
-                lasting.words()
+            after_restart: match lasting {
+                Lasting::Temporary => "Erased",
+                Lasting::Kept | Lasting::With(_) | Lasting::InRepo => "Kept",
+                Lasting::Unknown | Lasting::Elsewhere => "",
             },
             value: lasting.value(),
-            inherited: matches!(lasting, Lasting::With(_)),
             percent: short.as_deref().and_then(around.keeping),
             repo: repo.words(),
-            repo_own: short
-                .as_ref()
-                .is_some_and(|short| around.rules.is_some_and(|rules| rules.has_entry(short))),
-            size: match (entry.folder, entry.items) {
+            place: match (&self.finding, path.parent()) {
+                (Some(_), Some(folder)) => around.home.whereabouts(folder),
+                _ => String::new(),
+            },
+            size: match entry.folder || entry.broken {
+                true => String::new(),
+                false => words::size(entry.size),
+            },
+            items: match (entry.folder, entry.items) {
                 (true, Some(items)) => words::items(items),
-                (true, None) => String::new(),
-                (false, _) if entry.broken => String::new(),
-                (false, _) => words::size(entry.size),
+                _ => String::new(),
             },
             changed: around.now.day(entry.changed),
             selected: self.selected.contains(&entry.name),
             cut: (around.cut)(&path),
             link: entry.link.is_some(),
             broken: entry.broken,
-            name,
+            name: entry.shown_name(),
         }
     }
 
-    /// What the status line says about what is kept, and the value that tests wait for.
-    pub(super) fn status(
-        &self,
-        home: &Home,
-        rules: Option<&Rules>,
-        lapsing: &BTreeSet<String>,
-    ) -> (String, &'static str) {
+    /// The left end of the status bar: `13 items (4 temporary)`.
+    pub fn status(&self) -> String {
+        match (&self.reading, self.temporary()) {
+            (Reading::Early | Reading::Slow | Reading::Failed(_), _) if self.items.is_empty() => {
+                String::new()
+            }
+            _ if self.finding.is_some() => {
+                words::counted(self.count() as u64, "item found", "items found")
+            }
+            (_, 0) => words::items(self.count() as u64),
+            (_, temporary) => format!(
+                "{} ({} temporary)",
+                words::items(self.count() as u64),
+                words::number(temporary as u64)
+            ),
+        }
+    }
+
+    /// What the pane says about what is kept.
+    pub(super) fn persistence(&self, files: &Explorer) -> Persistence {
         let chosen = self.chosen();
-        let about = |name: String, lasting: &Lasting, lapsing: bool, inside: &[String]| {
-            let words = match lasting {
-                Lasting::Temporary if lapsing => {
-                    "stays until the next restart, and is temporary from then on".to_string()
-                }
-                Lasting::Temporary => format!("Temporary, {}", what_goes(inside)),
-                Lasting::Unknown | Lasting::Elsewhere => return String::new(),
-                lasting => lasting.words(),
-            };
-            format!("{name}: {words}")
+        let states: Vec<Lasting> = chosen.iter().map(|e| self.state_of(&e.name).0).collect();
+        let temporary = states.iter().filter(|state| state.is_temporary()).count();
+        let value = |states: &[Lasting]| match states {
+            [first, rest @ ..] if rest.iter().all(|state| state.value() == first.value()) => {
+                first.value()
+            }
+            _ => "",
         };
         match chosen.as_slice() {
-            [] if home.is_home(&self.path) || self.zones.len() > 1 => {
-                let count = |ground| {
-                    let zone = self.zones.iter().find(|zone| zone.ground == ground);
-                    words::number(zone.map_or(0, |zone| zone.items.len()) as u64)
+            [] => {
+                let count = words::items(self.count() as u64);
+                let words = match (self.rules.most(), self.temporary()) {
+                    (Lasting::Elsewhere, _) => format!("{count}."),
+                    (Lasting::Unknown, _) => {
+                        let why = files.why_unknown().unwrap_or_default();
+                        format!("{count}. Doma can't say what is kept. {why}")
+                    }
+                    _ if self.count() == 0 => format!("{count}."),
+                    (_, 0) => format!("{count}, none of them temporary."),
+                    (_, some) if some == self.count() => {
+                        format!("{count}, all of them temporary.")
+                    }
+                    (_, some) => {
+                        format!("{count}, {} of them temporary.", words::number(some as u64))
+                    }
                 };
-                match self.rules.most() {
-                    Lasting::Unknown => (String::new(), ""),
-                    Lasting::Temporary => (
-                        format!(
-                            "{} kept, {} temporary",
-                            count(Ground::Kept),
-                            count(Ground::Temporary)
-                        ),
-                        "",
-                    ),
-                    lasting => (about("Home".into(), lasting, false, &[]), lasting.value()),
+                let own = match files.home().is_home(&self.path) {
+                    true => "",
+                    false => files.state(&self.path).0.value(),
+                };
+                Persistence {
+                    words: words.trim_end().to_owned(),
+                    value: own,
+                    ..Persistence::default()
                 }
             }
-            [] => {
-                let (Some(rules), Some(short)) = (rules, home.short(&self.path)) else {
-                    return (String::new(), "");
-                };
-                let lasting = rules.lasting(&short);
-                let lapsing = lapsing.contains(&short);
-                (
-                    about(home.title(&self.path), &lasting, lapsing, &[]),
-                    lasting.value(),
-                )
-            }
             [one] => {
-                let (lasting, _) = self.state_of(&one.name);
-                let short = home.short(&self.path.join(&one.name));
-                let lapsing = short.is_some_and(|short| lapsing.contains(&short));
-                let inside = self
-                    .kept_inside
-                    .get(&one.name)
-                    .map_or(&[][..], Vec::as_slice);
-                (
-                    about(shown(&one.name), &lasting, lapsing, inside),
-                    lasting.value(),
-                )
+                let path = self.path.join(&one.name);
+                if let Some(keeping) = files.keeping_at(&path) {
+                    return Persistence {
+                        words: keeping.words(),
+                        value: "temporary",
+                        percent: Some(keeping.percent()),
+                        ..Persistence::default()
+                    };
+                }
+                let inside = self.kept_inside.get(&one.name);
+                let words = match &states[0] {
+                    Lasting::Temporary if files.is_lapsing(&path) => {
+                        "No longer kept. It will be erased at the next restart.".into()
+                    }
+                    Lasting::Temporary => match inside {
+                        Some(kept) => format!(
+                            "Temporary. It will be erased at the next restart, except {}.",
+                            words::names(kept)
+                        ),
+                        None => "Temporary. It will be erased at the next restart.".into(),
+                    },
+                    Lasting::Kept | Lasting::InRepo => "Kept after a restart.".into(),
+                    Lasting::With(folder) => format!("Kept after a restart, with {folder}."),
+                    Lasting::Unknown => {
+                        let why = files.why_unknown().unwrap_or_default();
+                        format!("Doma can't say what is kept. {why}")
+                            .trim_end()
+                            .to_owned()
+                    }
+                    Lasting::Elsewhere => String::new(),
+                };
+                Persistence {
+                    words,
+                    value: states[0].value(),
+                    temporary: temporary > 0,
+                    percent: None,
+                }
             }
-            several => {
-                let states: Vec<Lasting> =
-                    several.iter().map(|e| self.state_of(&e.name).0).collect();
-                let temporary = states.iter().filter(|s| s.is_temporary()).count();
-                let same = states
-                    .iter()
-                    .all(|state| state.value() == states[0].value());
-                let value = if same { states[0].value() } else { "" };
+            _ => {
                 let words = match temporary {
-                    _ if states[0].value().is_empty() => "selected".to_string(),
-                    0 => "selected, all kept".into(),
-                    all if all == states.len() => "selected, all temporary".into(),
+                    _ if states[0].value().is_empty() => String::new(),
+                    0 => "All of them are kept after a restart.".into(),
+                    all if all == states.len() => {
+                        "Temporary. They will be erased at the next restart.".into()
+                    }
+                    1 => "One of them is temporary, and will be erased at the next restart.".into(),
                     some => format!(
-                        "selected, {} kept and {} temporary",
-                        states.len() - some,
-                        some
+                        "{} of them are temporary, and will be erased at the next restart.",
+                        words::number(some as u64)
                     ),
                 };
-                (
-                    format!("{} {words}", words::items(several.len() as u64)),
-                    value,
-                )
+                Persistence {
+                    words,
+                    value: value(&states),
+                    temporary: temporary > 0,
+                    percent: None,
+                }
             }
         }
     }
@@ -503,11 +531,12 @@ mod tests {
     #[test]
     fn a_look_from_another_version_is_read_as_far_as_it_goes() {
         let look: Look =
-            serde_json::from_str(r#"{"sort":"by-smell","icons":true,"new":1}"#).unwrap();
+            serde_json::from_str(r#"{"sort":"by-smell","view":"list","icons":true,"new":1}"#)
+                .unwrap();
         assert_eq!(
             look,
             Look {
-                icons: true,
+                view: View::List,
                 ..Look::default()
             }
         );

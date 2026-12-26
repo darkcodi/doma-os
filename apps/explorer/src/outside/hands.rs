@@ -23,6 +23,9 @@ use std::time::{Duration, Instant};
 /// How long the end of Explorer waits for copies to be taken back.
 const ENDING: Duration = Duration::from_secs(3);
 
+/// More than that nobody looks through.
+const MOST_FOUND: usize = 2000;
+
 /// Something to do on a thread. Tells what it finds as it goes.
 pub type Work = Box<dyn FnOnce(&dyn Fn(News)) + Send>;
 
@@ -42,6 +45,8 @@ struct Inner {
     /// Where drives are, for the Trash on each of them.
     drives: Mutex<Vec<PathBuf>>,
     watcher: Mutex<Option<Watcher>>,
+    /// Stops the search that was started last.
+    finding: Mutex<Stop>,
     /// The list of folders to watch that was asked for last.
     watch_turn: AtomicU64,
     watch_done: Mutex<u64>,
@@ -105,6 +110,7 @@ impl Hands {
             held: Mutex::default(),
             drives: Mutex::default(),
             watcher: Mutex::new(watcher),
+            finding: Mutex::default(),
             watch_turn: AtomicU64::new(0),
             watch_done: Mutex::new(0),
         }))
@@ -140,11 +146,37 @@ impl Hands {
         Ok(match ask {
             Ask::Read { folder, turn } => Box::new(move |tell| {
                 let result = read::read(&folder, &Stop::default()).map_err(|e| e.0);
+                let free = read::free(&folder);
                 tell(News::Read {
-                    folder,
+                    folder: folder.clone(),
                     turn,
                     result,
                 });
+                if let Some(bytes) = free {
+                    tell(News::Free { folder, bytes });
+                }
+            }),
+            Ask::Find {
+                folder,
+                turn,
+                words,
+                hidden,
+            } => {
+                // Nobody waits for the last search any more.
+                let stop = Stop::default();
+                std::mem::replace(&mut *lock(&hands.finding), stop.clone()).now();
+                Box::new(move |tell| {
+                    let found = read::find(&folder, &words, hidden, MOST_FOUND, &stop);
+                    tell(News::Read {
+                        folder,
+                        turn,
+                        result: Ok(found),
+                    });
+                })
+            }
+            Ask::Branch(folder) => Box::new(move |tell| {
+                let inside = read::branch(&folder);
+                tell(News::Branch { folder, inside });
             }),
             Ask::Count {
                 folder,

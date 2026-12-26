@@ -41,18 +41,18 @@ impl Keeping {
         self.percent
     }
 
-    /// The words of the status line, after the folder's name.
+    /// What it does at the moment.
     pub fn words(&self) -> String {
         match &self.phase {
-            Phase::Copying => format!("copying the files, {}%", self.percent),
-            Phase::Checking => format!("checking the copy, {}%", self.percent),
+            Phase::Copying => format!("Copying the files, {}%", self.percent),
+            Phase::Checking => format!("Checking the copy, {}%", self.percent),
             Phase::Waiting(programs) if programs.is_empty() => {
-                "waiting for a program to close its files".into()
+                "Waiting for a program to close its files".into()
             }
             Phase::Waiting(programs) => {
-                format!("waiting for {} to close its files", words::names(programs))
+                format!("Waiting for {} to close its files", words::names(programs))
             }
-            Phase::Switching | Phase::Kept => format!("switching over, {}%", self.percent),
+            Phase::Switching | Phase::Kept => format!("Switching over, {}%", self.percent),
         }
     }
 
@@ -111,38 +111,6 @@ impl Explorer {
         }
         if !files.is_empty() {
             self.offer_for_files(key, files);
-        }
-    }
-
-    /// Files that were let go over what is kept are in their folder now, so it is known what they are.
-    pub(super) fn keep_what_came(&mut self, path: &Path) {
-        let window = self.folders().find(|(_, folder)| folder.path == path);
-        let Some((key, folder)) = window.filter(|_| !self.keep_next.is_empty()) else {
-            return;
-        };
-        let key = key.to_owned();
-        let (mut folders, mut files, mut came) = (Vec::new(), Vec::new(), Vec::new());
-        for entry in &folder.entries {
-            let path = folder.path.join(&entry.name);
-            if !self.keep_next.contains(&path) {
-                continue;
-            }
-            came.push(path.clone());
-            if folder.state_of(&entry.name).0.is_temporary() {
-                match entry.folder {
-                    true => folders.extend(self.home.short(&path)),
-                    false => files.push(path),
-                }
-            }
-        }
-        for path in &came {
-            self.keep_next.remove(path);
-        }
-        for folder in folders {
-            self.start_keeping(folder);
-        }
-        if !files.is_empty() {
-            self.offer_for_files(&key, files);
         }
     }
 

@@ -55,34 +55,21 @@ impl ClearedList {
 }
 
 impl Explorer {
-    fn show_list(&mut self, key: &str, what: Show, ask: Ask) {
-        self.ask(ask);
-        if self.window(key).is_some() {
-            self.raise = Some(key.to_owned());
-        } else {
-            self.windows.push(Window {
-                key: key.into(),
-                parent: None,
-                what,
-            });
+    pub fn show_trash(&mut self) {
+        self.open_place(Place::Trash);
+    }
+
+    /// Asks whether everything in the Trash may go for good.
+    pub fn empty_trash(&mut self) {
+        self.show_trash();
+        let trash = |window: &&Window| matches!(window.what, Show::Trash(_));
+        if let Some(key) = self.windows.iter().rev().find(trash).map(|w| w.key.clone()) {
+            self.click(&key, "trash.empty");
         }
     }
 
-    pub fn show_trash(&mut self) {
-        // What is known already shows at once.
-        let list = TrashList {
-            items: self.trash.clone().map(Ok),
-            ..TrashList::default()
-        };
-        self.show_list("trash", Show::Trash(list), Ask::Trash);
-    }
-
     pub fn show_cleared(&mut self) {
-        self.show_list(
-            "cleared",
-            Show::Cleared(ClearedList::default()),
-            Ask::Cleared,
-        );
+        self.open_place(Place::Cleared);
     }
 
     /// How many days cleared files stay, as the profile says.
@@ -90,19 +77,19 @@ impl Explorer {
         self.rules.as_ref().map_or(7, |rules| rules.cleared_days)
     }
 
-    fn trash_list(&mut self) -> Option<&mut TrashList> {
+    fn trash_lists(&mut self) -> impl Iterator<Item = &mut TrashList> {
         self.windows
             .iter_mut()
-            .find_map(|window| match &mut window.what {
+            .filter_map(|window| match &mut window.what {
                 Show::Trash(list) => Some(list),
                 _ => None,
             })
     }
 
-    fn cleared_list(&mut self) -> Option<&mut ClearedList> {
+    fn cleared_lists(&mut self) -> impl Iterator<Item = &mut ClearedList> {
         self.windows
             .iter_mut()
-            .find_map(|window| match &mut window.what {
+            .filter_map(|window| match &mut window.what {
                 Show::Cleared(list) => Some(list),
                 _ => None,
             })
@@ -110,23 +97,26 @@ impl Explorer {
 
     pub(super) fn has_read_trash(&mut self, result: Result<Vec<Trashed>, String>) {
         self.trash = result.as_ref().ok().cloned();
-        let Some(list) = self.trash_list() else {
-            return;
-        };
-        // The same things stay selected, although their rows have moved.
-        let chosen: Vec<_> = list
-            .chosen()
-            .into_iter()
-            .map(|item| (item.trash, item.file))
-            .collect();
-        list.busy = false;
-        list.selected = match &result {
-            Ok(items) => (0..items.len())
-                .filter(|at| chosen.contains(&(items[*at].trash.clone(), items[*at].file.clone())))
-                .collect(),
-            Err(_) => BTreeSet::new(),
-        };
-        list.items = Some(result.map_err(|why| sentence(&why)));
+        self.take_out_of_trash();
+        let result = result.map_err(|why| sentence(&why));
+        for list in self.trash_lists() {
+            // The same things stay selected, although their rows have moved.
+            let chosen: Vec<_> = list
+                .chosen()
+                .into_iter()
+                .map(|item| (item.trash, item.file))
+                .collect();
+            let is_chosen =
+                |item: &Trashed| chosen.contains(&(item.trash.clone(), item.file.clone()));
+            list.busy = false;
+            list.selected = match &result {
+                Ok(items) => (0..items.len())
+                    .filter(|at| is_chosen(&items[*at]))
+                    .collect(),
+                Err(_) => BTreeSet::new(),
+            };
+            list.items = Some(result.clone());
+        }
     }
 
     /// Whether something is in the Trash, for its icon on the desktop.
@@ -135,18 +125,21 @@ impl Explorer {
     }
 
     pub(super) fn click_trash(&mut self, key: &str, id: &str) {
-        let Some(list) = self.trash_list() else {
+        if self.click_frame(key, id) {
+            return;
+        }
+        let Some(Show::Trash(list)) = self.window_mut(key).map(|window| &mut window.what) else {
             return;
         };
         match id {
-            "trash.put-back" => {
+            "trash.put-back" | "trash.put-back-chosen" | "explorer.open" => {
                 let chosen = list.chosen();
                 if !chosen.is_empty() && !list.busy {
                     list.busy = true;
                     self.ask(Ask::PutBack(chosen));
                 }
             }
-            "trash.empty" => {
+            "trash.empty" | "trash.empty-all" => {
                 let Some(Ok(items)) = list.items.clone().filter(|_| list.count() > 0) else {
                     return;
                 };
@@ -168,15 +161,12 @@ impl Explorer {
                     },
                 );
             }
-            "trash.close" => self.close(key),
             _ => {}
         }
     }
 
     pub(super) fn erase(&mut self, items: Vec<Trashed>) {
-        if let Some(list) = self.trash_list() {
-            list.busy = true;
-        }
+        self.trash_lists().for_each(|list| list.busy = true);
         self.ask(Ask::Erase(items));
     }
 
@@ -205,15 +195,6 @@ impl Explorer {
     }
 
     pub(super) fn has_cleared(&mut self, result: Result<Vec<Cleared>, String>) {
-        let Some(list) = self.cleared_list() else {
-            return;
-        };
-        let chosen: Vec<String> = list
-            .chosen()
-            .into_iter()
-            .map(|item| item.id.clone())
-            .collect();
-        list.busy = false;
         let result = result.map(|mut items| {
             // What goes first is at the top.
             items.sort_by(|a, b| {
@@ -223,27 +204,38 @@ impl Explorer {
             });
             items
         });
-        list.selected = match &result {
-            Ok(items) => (0..items.len())
-                .filter(|at| chosen.contains(&items[*at].id))
-                .collect(),
-            Err(_) => BTreeSet::new(),
-        };
-        list.items = Some(result.map_err(|why| sentence(&why)));
+        let result = result.map_err(|why| sentence(&why));
+        for list in self.cleared_lists() {
+            let chosen = list.chosen().into_iter();
+            let chosen: Vec<String> = chosen.map(|item| item.id.clone()).collect();
+            list.busy = false;
+            list.selected = match &result {
+                Ok(items) => (0..items.len())
+                    .filter(|at| chosen.contains(&items[*at].id))
+                    .collect(),
+                Err(_) => BTreeSet::new(),
+            };
+            list.items = Some(result.clone());
+        }
     }
 
     pub(super) fn click_cleared(&mut self, key: &str, id: &str) {
-        let Some(list) = self.cleared_list() else {
+        if self.click_frame(key, id) {
+            return;
+        }
+        let Some(Show::Cleared(list)) = self.window_mut(key).map(|window| &mut window.what) else {
             return;
         };
         let chosen: Vec<Cleared> = list.chosen().into_iter().cloned().collect();
         let ids: Vec<String> = chosen.iter().map(|item| item.id.clone()).collect();
         match id {
-            "cleared.restore" if !ids.is_empty() && !list.busy => {
+            "cleared.restore" | "cleared.restore-chosen" | "explorer.open"
+                if !ids.is_empty() && !list.busy =>
+            {
                 list.busy = true;
                 self.ask(Ask::BringBackCleared(ids));
             }
-            "cleared.erase" if !ids.is_empty() && !list.busy => {
+            "cleared.erase" | "cleared.erase-chosen" if !ids.is_empty() && !list.busy => {
                 let names: Vec<String> = chosen
                     .iter()
                     .map(|item| keep::short_name(&item.path))
@@ -262,8 +254,7 @@ impl Explorer {
                     },
                 );
             }
-            "cleared.settings" => self.ask(Ask::Settings("storage".into())),
-            "cleared.close" => self.close(key),
+            "cleared.settings" | "cleared.how-long" => self.ask(Ask::Settings("storage".into())),
             _ => {}
         }
     }
