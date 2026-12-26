@@ -47,6 +47,8 @@ in
         "systemd.show_status=auto"
         # Some firmware offers a serial console, and then Plymouth shows only text. Here is always somebody at a display.
         "plymouth.ignore-serial-consoles"
+        # The console shows for a moment between signing in and the desktop, and its cursor would be a dash on the blue ground.
+        "vt.global_cursor_default=0"
       ];
       # Before Plymouth hears of a display, it is known how large the dialog has to be there.
       initrd.services.udev.rules = ''
@@ -66,6 +68,8 @@ in
         services.plymouth-start.environment.XKB_CONFIG_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
       };
     };
+    # Whoever signs in on a text console gets the cursor back there. NixOS has a default of its own.
+    services.getty.greetingLine = lib.mkOverride 900 "\\e[?25hDoma, \\l";
     environment.etc = {
       "plymouth/doma".source = words;
       "vconsole.conf".source = lib.mkForce vconsole;
