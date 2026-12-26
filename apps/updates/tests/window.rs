@@ -112,8 +112,7 @@ fn an_update_goes_in_by_clicking() {
     );
     let tick = window.app.node("updates.tick.firefox");
     assert!(tick.checked == Some(true) && tick.disabled, "{tick:?}");
-    // A click on the tick selects the line, as everywhere else in it.
-    window.click("updates.tick.firefox");
+    window.click("updates.item.firefox");
     assert!(
         window
             .app

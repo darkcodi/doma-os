@@ -419,6 +419,9 @@ fn all_controls_look_as_in_the_design() {
     let start = serde_json::Value::Null;
     let mut app = Harness::with(APP, 1.0, start, Vec::new(), |_, _| States);
     let drawn = states(&mut app);
+    if let Ok(folder) = std::env::var("DOMA_PICTURES") {
+        write_png(&drawn, std::path::Path::new(&folder).join("states.png")).unwrap();
+    }
     let design = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/mock/states.png");
     let design = image::open(design).unwrap().into_rgb8();
     let mut differences = image::RgbImage::new(design.width(), design.height());
