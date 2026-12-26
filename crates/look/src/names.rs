@@ -75,7 +75,6 @@ names! {
         // Old, and gone at the end. `look.toml` says what replaces them.
         Edge = "edge",
         Arrow = "arrow",
-        SearchInkSoft = "search-ink-soft",
         Kept = "kept",
     }
 }
@@ -100,9 +99,6 @@ names! {
         StripeVersion = "stripe-version",
         ScreenNumber = "screen-number",
         ScreenName = "screen-name",
-        Sum = "sum",
-        Search = "search",
-        SearchMark = "search-mark",
         Editor = "editor",
         EditorStrong = "editor-strong",
         Mono = "mono",
@@ -193,9 +189,6 @@ names! {
         Quick = "quick",
         Tray = "tray",
         TraySign = "tray-sign",
-        Search = "search",
-        SearchField = "search-field",
-        SearchRow = "search-row",
         Version = "version",
         VersionLine = "version-line",
         Diff = "diff",

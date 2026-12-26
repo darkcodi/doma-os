@@ -67,7 +67,6 @@ term-yellow = "#f0c453"
 # old: use the ones above
 edge = "#404040"          # dark
 arrow = "#000000"         # mark
-search-ink-soft = "#d5dcea" # select-ink-soft
 kept = "#f0b429"          # storage-kept
 
 # ---------------------------------------------------------------- type
@@ -106,16 +105,13 @@ control-strong = { size = 12, line = 17, weight = 700 }             # the defaul
 label = { size = 12, line = 14, weight = 400 }                      # the name under an icon, in up to two lines
 note = { size = 12, line = 15, weight = 400 }                       # an explanation below a check box
 clock = { size = 12, line = 17, weight = 400, digits = "even" }
-title = { size = 15, line = 18, weight = 700 }                      # the name of an app in Software
+title = { size = 15, line = 18, weight = 700 }                      # the name of an app in Software, the first result in Search
 heading = { size = 18, line = 22, weight = 700 }                    # the name of a page or a folder
 banner = { size = 34, line = 38, weight = 700 }                     # "Doma" when signing in
 stripe = { size = 16.2, line = 22, weight = 700 }                   # reads upwards beside the main menu. The size isn't whole, so that the letters are smooth
 stripe-version = { size = 16.2, line = 22, weight = 400 }
 screen-number = { size = 28, line = 30, weight = 700 }              # on the displays in Settings
 screen-name = { size = 12, line = 14, weight = 400 }
-sum = { size = 15, line = 18, weight = 700 }                        # the result of a sum in Search
-search = { size = 12, line = 17, weight = 400 }
-search-mark = { size = 12, line = 17, weight = 700 }                # the letters of a result that fit
 editor = { size = 12, line = 16, weight = 400 }
 editor-strong = { size = 12, line = 16, weight = 700 }
 mono = { family = "mono", size = 13, line = 17, weight = 400 }
@@ -416,12 +412,6 @@ text = "clock"
 ink = "@ink"
 
 # Parts of single apps
-[surface.search]
-like = "window"
-[surface.search-field]
-like = "field"
-[surface.search-row]
-like = "row"
 [surface.version]                                      # a version on the line of History, 5 by 5
 border = "@select"
 fill = "@doc"
@@ -722,15 +712,15 @@ trash-bottom = 88         # old
 
 [size.search]
 width = 420
+edge = 4                  # from the edge of the screen, and above the bar
 padding = 11
-field = 21
-field-gap = 8
-row = 18
+gap = 10                  # between its four parts
+icon-gap = 12
+around = 4                # the lines of the list, above and below the results
 row-padding = 3
 row-gap = 4
-top = 0.2                 # of the height of the screen
-hint-gap = 14
-hint-above = 8
+best-gap = 6              # beside the large icon of the first result
+detail = 172              # the column that says where something is
 
 [size.software]
 list = 340

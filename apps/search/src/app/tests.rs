@@ -73,13 +73,18 @@ fn look(app: &mut Window, name: &str) {
     }
 }
 
+fn rows(app: &Window) -> Vec<protocol::Node> {
+    let mut rows = app.node(ids::RESULTS).children;
+    rows.retain(|row| row.id.starts_with("search.result."));
+    rows
+}
+
 fn names(app: &Window) -> Vec<String> {
-    let rows = app.node(ids::RESULTS).children;
-    rows.into_iter().map(|row| row.name).collect()
+    rows(app).into_iter().map(|row| row.name).collect()
 }
 
 fn chosen(app: &Window) -> usize {
-    let rows = app.node(ids::RESULTS).children;
+    let rows = rows(app);
     let at: Vec<usize> = (0..rows.len()).filter(|at| rows[*at].selected).collect();
     assert_eq!(at.len(), 1, "one row is chosen");
     at[0]
@@ -161,12 +166,12 @@ fn a_click_elsewhere_closes_it() {
 #[test]
 fn a_resting_pointer_chooses_nothing() {
     let (mut app, _) = open();
-    // It happens to be where the fourth row will be.
-    app.move_to(300.0, 150.0);
+    // It happens to be where the third row will be.
+    app.move_to(300.0, 208.0);
     app.type_text("bl");
     assert_eq!(chosen(&app), 0);
-    app.move_to(300.0, 151.0);
-    assert_eq!(chosen(&app), 3);
+    app.move_to(300.0, 209.0);
+    assert_eq!(chosen(&app), 2);
     // Typing goes on, whatever the pointer did.
     app.type_text("u");
     assert_eq!(app.node(ids::INPUT).value.as_deref(), Some("blu"));
@@ -179,7 +184,7 @@ fn pressing_a_row_and_changing_ones_mind() {
     app.type_text("bl");
     app.hover(&ids::result(1));
     app.press_button(MouseButton::Left);
-    app.move_to(300.0, 400.0);
+    app.move_to(300.0, 500.0);
     app.release_button(MouseButton::Left);
     assert_eq!(app.windows().len(), 1);
     assert!(app.node(ids::INPUT).focused);
@@ -281,13 +286,13 @@ fn very_long_names_stay_in_the_window() {
     app.type_text("blend");
     let row = app.node(&ids::result(0));
     let size = app.size_of(ids::SEARCH);
-    assert_eq!(size.0, 520.0);
+    assert_eq!(size.0, 420.0);
     let right = row.children.iter().map(|c| c.bounds.x + c.bounds.width);
-    assert!(right.fold(0.0, f64::max) <= 520.0);
+    assert!(right.fold(0.0, f64::max) <= 420.0);
     look(&mut app, "long-name");
     app.type_text(&"x".repeat(200));
     look(&mut app, "long");
-    assert_eq!(app.size_of(ids::SEARCH).0, 520.0);
+    assert_eq!(app.size_of(ids::SEARCH).0, 420.0);
 }
 
 #[test]

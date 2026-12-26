@@ -16,8 +16,7 @@ mod sheet;
 
 pub use area::{LongText, diff_view, long_text, text_area};
 pub use field::{
-    Field, FieldKind, keys_field, large_search_field, number_field, password_field, search_field,
-    text_field,
+    Field, FieldKind, keys_field, number_field, password_field, search_field, text_field,
 };
 pub use note::field_note;
 pub use number::Number;

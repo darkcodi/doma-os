@@ -191,7 +191,7 @@ impl App for Desk {
             ])
             .children((0..self.rows).map(|at| text(format!("Row {at}")).height(20.0)))
             .surface(Part::Taskbar),
-            Shows::Search => column([typed()]).surface(Part::Search).size(300.0, 60.0),
+            Shows::Search => column([typed()]).surface(Part::Window).size(300.0, 60.0),
             Shows::Lock => column([
                 label("part.where", format!("{:?}", cx.window_size())),
                 typed(),

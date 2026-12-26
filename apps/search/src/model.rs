@@ -16,8 +16,9 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::ops::Range;
 
-/// Rows at most. Who doesn't find it among these types another letter.
-pub const MOST: usize = 9;
+/// Lines at most. The first result takes two, and so does the first one of each group, because its heading stands above it.
+/// Who doesn't find it among these types another letter.
+pub const LINES: usize = 13;
 /// Apps before anything is typed.
 const FIRST: usize = 6;
 /// Search comes back open after the desktop was replaced, but not at the next sign-in. Seconds.
@@ -310,11 +311,16 @@ impl Model {
         self.complete || !self.answered || self.query.is_empty()
     }
 
-    /// What `Return` does with the chosen row.
+    /// Whether the first row is the answer to what was typed, and larger than the others.
+    pub fn has_best(&self) -> bool {
+        !self.query.is_empty() && !self.rows.is_empty()
+    }
+
+    /// What `Return` does with the chosen row: the word on the button.
     pub fn verb(&self) -> &'static str {
         match self.rows.get(self.at).map(|row| row.kind) {
-            Some(Kind::Sum) => "copies",
-            _ => "opens",
+            Some(Kind::Sum) => "Copy",
+            _ => "Open",
         }
     }
 
@@ -615,8 +621,7 @@ impl Model {
         // Files come with these points already.
         rows.extend(self.hits.iter().map(|hit| self.file_row(hit)));
         rows.sort_by_key(|row| (std::cmp::Reverse(row.points), row.kind));
-        rows.truncate(MOST);
-        rows
+        in_groups(rows)
     }
 
     fn sum(&self) -> Option<Row> {
@@ -656,7 +661,7 @@ impl Model {
                     detail: if self.is_chosen(offer) {
                         String::new()
                     } else {
-                        "not installed".into()
+                        "Not installed".into()
                     },
                     temporary: false,
                     act: Act::Open {
@@ -828,6 +833,33 @@ impl Model {
         }
         fit.or_else(|| (near && self.query.is_near(name)).then_some(Fit::Near))
     }
+}
+
+/// The best row, and below it the others in groups. The group with the best row comes first, and what doesn't fit into the
+/// window is left out.
+fn in_groups(sorted: Vec<Row>) -> Vec<Row> {
+    let mut rows = sorted.into_iter();
+    let Some(best) = rows.next() else {
+        return Vec::new();
+    };
+    let mut lines = 2;
+    let mut groups: Vec<Vec<Row>> = Vec::new();
+    for row in rows {
+        let own = groups
+            .iter_mut()
+            .find(|group| group[0].kind.group() == row.kind.group());
+        lines += if own.is_some() { 1 } else { 2 };
+        if lines > LINES {
+            break;
+        }
+        match own {
+            Some(group) => group.push(row),
+            None => groups.push(vec![row]),
+        }
+    }
+    std::iter::once(best)
+        .chain(groups.into_iter().flatten())
+        .collect()
 }
 
 fn app_row(app: &App, points: i32, marks: Vec<Range<usize>>) -> Row {

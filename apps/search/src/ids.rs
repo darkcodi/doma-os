@@ -6,7 +6,12 @@ pub const INPUT: &str = "search.input";
 pub const RESULTS: &str = "search.results";
 /// What is shown instead of results. Its value is `nothing` or `looking`.
 pub const STATUS: &str = "search.status";
+/// Says when files are still being found.
 pub const HINT: &str = "search.hint";
+pub const OPEN: &str = "search.open";
+pub const CANCEL: &str = "search.cancel";
+/// The x in the title.
+pub const CLOSE: &str = "search.close";
 
 /// `search.result.0` is the first one.
 pub fn result(row: usize) -> String {

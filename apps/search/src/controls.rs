@@ -4,11 +4,14 @@ use doma_toolkit::{
     Align, Control, Flow, Input, InputCx, Lay, Look, Part, Point, View, What, click,
 };
 
-/// The rows. Tells [`What::Part`] with the number of the row that the pointer moved to.
+/// The rows and the headings between them. Tells [`What::Part`] with the number of the row that the pointer moved to.
 ///
 /// The pointer often rests where Search opens, or where a new row appears. That says nothing about what is meant.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Rows;
+pub struct Rows {
+    /// Which row is in each line, from the top. A large row is in two, and a heading is none.
+    pub lines: Vec<Option<usize>>,
+}
 
 #[derive(Default)]
 struct Pointer {
@@ -29,9 +32,12 @@ impl Control for Rows {
             let corner = cx.rect().origin();
             let now = at.offset(corner.x, corner.y);
             let before = cx.state::<Pointer>().at.replace(now);
-            let height = cx.px(cx.look().size.search.row).max(1);
-            if before.is_some_and(|before| before != now) && at.y >= 0 {
-                cx.tell(What::Part((at.y / height) as usize));
+            let height = cx.px(cx.look().size.row).max(1);
+            if before.is_some_and(|before| before != now)
+                && let Ok(line) = usize::try_from(at.y / height)
+                && let Some(Some(row)) = self.lines.get(line)
+            {
+                cx.tell(What::Part(*row));
             }
         }
         false
@@ -52,7 +58,7 @@ impl Control for Hit {
     }
 
     fn surface(&self, _: &View) -> Option<Part> {
-        Some(Part::SearchRow)
+        Some(Part::Row)
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {

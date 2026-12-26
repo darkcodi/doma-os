@@ -149,8 +149,8 @@ sizes! {
     }
     /// Search.
     SearchSize {
-        width: f32, padding: f32, field: f32, field_gap: f32, row: f32, row_padding: f32, row_gap: f32, top: f32,
-        hint_gap: f32, hint_above: f32,
+        width: f32, edge: f32, padding: f32, gap: f32, icon_gap: f32, around: f32, row_padding: f32, row_gap: f32,
+        best_gap: f32, detail: f32,
     }
     /// Software.
     SoftwareSize {

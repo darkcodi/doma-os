@@ -138,7 +138,6 @@ impl Writing {
         .gap(10.0)
         .line_gap(8.0);
         column([
-            large_search_field("writing.large", self.query.as_str()).hint("Search"),
             forms,
             text_area("writing.notes", self.notes.as_str())
                 .name("Notes")
@@ -191,7 +190,7 @@ impl Writing {
             let field = match event.id.as_str() {
                 "writing.name" => &mut self.name,
                 "writing.password" => &mut self.password,
-                "writing.search" | "writing.large" => &mut self.query,
+                "writing.search" => &mut self.query,
                 "writing.address" => &mut self.address,
                 "writing.notes" => &mut self.notes,
                 "writing.keys" => &mut self.keys,

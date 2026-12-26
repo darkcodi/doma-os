@@ -367,16 +367,15 @@ impl Kind {
         }
     }
 
-    /// The word at the right end of the row.
-    pub fn label(self) -> &'static str {
+    /// The heading of the group that shows it.
+    pub fn group(self) -> &'static str {
         match self {
-            Kind::Sum => "Copy",
-            Kind::App => "App",
-            Kind::Window => "Open window",
-            Kind::Setting => "Setting",
-            Kind::Folder => "Folder",
-            Kind::File => "File",
-            Kind::Command => "Command",
+            Kind::Sum => "Sums",
+            Kind::App => "Apps",
+            Kind::Window => "Open windows",
+            Kind::Setting => "Settings",
+            Kind::Folder | Kind::File => "Folders and files",
+            Kind::Command => "Commands",
             Kind::Offer => "In Software",
         }
     }

@@ -144,12 +144,12 @@ impl Desktop {
         });
     }
 
-    /// The rows as a person reads them: `Blender | App`, `Bluetooth | Settings | Setting`.
+    /// The rows as a person reads them: `Blender | Apps`, `Bluetooth | Settings | Settings`.
     pub fn rows(&self) -> Vec<String> {
         let rows = self.model.rows().iter();
         rows.map(|row| match row.detail.as_str() {
-            "" => format!("{} | {}", row.name, row.kind.label()),
-            detail => format!("{} | {detail} | {}", row.name, row.kind.label()),
+            "" => format!("{} | {}", row.name, row.kind.group()),
+            detail => format!("{} | {detail} | {}", row.name, row.kind.group()),
         })
         .collect()
     }

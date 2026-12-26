@@ -47,8 +47,6 @@ pub enum FieldKind {
     Text,
     /// Shows dots instead of letters, and never gives the text to the clipboard, to tests or to screen readers.
     Password,
-    /// The one line of Search: larger, with a glass before the words.
-    Search,
     /// Records a key combination that is pressed.
     Keys,
 }
@@ -79,12 +77,6 @@ pub fn password_field(id: impl Into<String>, text: impl Into<Words>) -> View {
 #[track_caller]
 pub fn search_field(id: impl Into<String>, text: impl Into<Words>) -> View {
     make(id, Kit::SearchInput, text, FieldKind::Text)
-}
-
-/// The large field of Search, with its glass.
-#[track_caller]
-pub fn large_search_field(id: impl Into<String>, text: impl Into<Words>) -> View {
-    make(id, Kit::SearchInput, text, FieldKind::Search)
 }
 
 /// A field that records a key combination. While it has the keyboard, a combination with `Ctrl`, `Alt` or `Super`, or a key
@@ -212,10 +204,7 @@ impl Field {
 
 impl Control for Field {
     fn lay(&self, _: &View, look: &Look) -> Lay {
-        let (height, side) = match self.kind {
-            FieldKind::Search => (look.size.search.field, look.size.search.padding),
-            _ => (look.size.field.height, look.size.field.padding),
-        };
+        let (height, side) = (look.size.field.height, look.size.field.padding);
         let side = Some(Len::Px(side));
         Lay {
             height: Some(Len::Px(height)),
@@ -226,10 +215,7 @@ impl Control for Field {
     }
 
     fn surface(&self, _: &View) -> Option<Part> {
-        Some(match self.kind {
-            FieldKind::Search => Part::SearchField,
-            _ => Part::Field,
-        })
+        Some(Part::Field)
     }
 
     /// As wide as a short sentence, if nobody says otherwise.
@@ -246,21 +232,9 @@ impl Control for Field {
         Some(cx.text(&TextSpec::new("0", cx.text_style())).baseline())
     }
 
-    fn draw(&self, cx: &mut DrawCx) {
-        if self.kind == FieldKind::Search {
-            let port = cx.inner();
-            let place = Rect::new(port.x, port.y, glass(cx), port.height);
-            let ink = cx.color(Paint::InkSoft);
-            cx.sign("search", ink, place);
-        }
-    }
-
     /// The text, above the box and cut off at its padding.
     fn draw_over(&self, cx: &mut DrawCx) {
-        let mut port = cx.inner();
-        if self.kind == FieldKind::Search {
-            port = port.inset_by(glass(cx) + cx.px(cx.look.size.search.field_gap), 0, 0, 0);
-        }
+        let port = cx.inner();
         let rules = self.rules();
         let hand = self.hand(cx.text_style());
         let mut edit = std::mem::take(cx.state::<Edit>());
@@ -404,11 +378,6 @@ impl Control for Field {
             node.set_numeric_value_step(number.step);
         }
     }
-}
-
-/// How wide the glass of Search is.
-fn glass(cx: &mut DrawCx) -> i32 {
-    cx.glyph_size("search").map_or(0, |(width, _)| cx.px(width))
 }
 
 pub(super) fn describe(hint: &str, fixed: bool, invalid: bool, node: &mut accesskit::Node) {

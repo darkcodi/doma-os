@@ -19,16 +19,16 @@ fn the_scene_of_the_mock() {
     assert_eq!(
         desktop.rows(),
         [
-            "Blender | App",
-            "Blender | Open window",
-            "Bluetooth | Settings | Setting",
-            "blueprints | Projects | Folder",
-            "blocks.blend | Projects | File",
-            "robot.blend | Projects/film | File",
+            "Blender | Apps",
+            "Blender | Open windows",
+            "Bluetooth | Settings | Settings",
+            "blueprints | Projects | Folders and files",
+            "blocks.blend | Projects | Folders and files",
+            "robot.blend | Projects/film | Folders and files",
         ]
     );
     assert_eq!(desktop.model.at(), 0);
-    assert_eq!(desktop.model.verb(), "opens");
+    assert_eq!(desktop.model.verb(), "Open");
     let marks = &desktop.model.rows()[5].marks;
     assert_eq!(marks.first(), Some(&(6..8)));
     assert_eq!(marks.len(), 1);
@@ -38,8 +38,8 @@ fn the_scene_of_the_mock() {
 fn a_sum_comes_first_and_is_copied() {
     let mut desktop = Desktop::new();
     desktop.search_for("12*7");
-    assert_eq!(desktop.rows(), ["84 | 12*7 = | Copy"]);
-    assert_eq!(desktop.model.verb(), "copies");
+    assert_eq!(desktop.rows(), ["84 | 12*7 = | Sums"]);
+    assert_eq!(desktop.model.verb(), "Copy");
     desktop.press("Return");
     assert_eq!(desktop.done, [Effect::Copy("84".into())]);
     assert!(!desktop.model.is_open());
@@ -52,12 +52,12 @@ fn before_anything_is_typed_there_are_apps() {
     assert_eq!(
         desktop.rows(),
         [
-            "Firefox | App",
-            "Blender | App",
-            "Explorer | App",
-            "Terminal | App",
-            "Software | App",
-            "Settings | App"
+            "Firefox | Apps",
+            "Blender | Apps",
+            "Explorer | Apps",
+            "Terminal | Apps",
+            "Software | Apps",
+            "Settings | Apps"
         ]
     );
     desktop.press("Return");
@@ -70,12 +70,12 @@ fn every_kind_of_thing_opens_in_its_own_way() {
     for (typed, first, effect) in [
         (
             "harbor mus",
-            "The Harbor Museum | Firefox | Open window",
+            "The Harbor Museum | Firefox | Open windows",
             Effect::ShowWindow(1),
         ),
         (
             "night",
-            "Night light | Settings, Displays | Setting",
+            "Night light | Settings, Displays | Settings",
             opened(
                 "settings",
                 &["doma:settings/displays/night-light"],
@@ -84,20 +84,20 @@ fn every_kind_of_thing_opens_in_its_own_way() {
         ),
         (
             "sketch",
-            "sketches | Projects | Folder",
+            "sketches | Projects | Folders and files",
             opened("explorer", &["~/Projects/sketches"], "sketches"),
         ),
         (
             "budget",
-            "budget.ods | Projects | File",
+            "budget.ods | Projects | Folders and files",
             opened("explorer", &["~/Projects/budget.ods"], "budget.ods"),
         ),
         (
             "inksc",
-            "Inkscape | not installed | In Software",
+            "Inkscape | Not installed | In Software",
             opened("software", &["doma:software/inkscape"], "Software"),
         ),
-        ("hist", "History | App", opened("history", &[], "History")),
+        ("hist", "History | Apps", opened("history", &[], "History")),
     ] {
         desktop.search_for(typed);
         assert_eq!(desktop.rows()[0], first, "{typed}");
@@ -139,9 +139,9 @@ fn an_app_that_was_chosen_is_found_before_it_is_there() {
     let chosen = profile(&["gimp", "libreoffice"]);
     desktop.model.handle(chosen, NOW);
     desktop.search_for("gimp");
-    assert_eq!(desktop.rows(), ["GIMP | App"]);
+    assert_eq!(desktop.rows(), ["GIMP | Apps"]);
     desktop.search_for("libreoffice");
-    assert_eq!(desktop.rows(), ["Büro | App"]);
+    assert_eq!(desktop.rows(), ["Büro | Apps"]);
 }
 
 #[test]
@@ -158,9 +158,9 @@ fn the_menus_of_the_app_in_front_are_searched() {
     home.active = true;
     desktop.tell(Input::WindowChanged(home));
     desktop.search_for("new f");
-    assert_eq!(desktop.rows(), ["New folder | Explorer, File | Command"]);
+    assert_eq!(desktop.rows(), ["New folder | Explorer, File | Commands"]);
     desktop.search_for("prop");
-    assert_eq!(desktop.rows(), ["Properties | Explorer, File | Command"]);
+    assert_eq!(desktop.rows(), ["Properties | Explorer, File | Commands"]);
     desktop.press("Return");
     let run = Effect::RunCommand {
         window: 2,
@@ -181,7 +181,7 @@ fn the_app_in_front_stays_that_while_search_has_the_keyboard() {
     // Closed and opened again, before the compositor has said that Home is active again.
     desktop.press("Super");
     desktop.search_for("new f");
-    assert_eq!(desktop.rows(), ["New folder | Explorer, File | Command"]);
+    assert_eq!(desktop.rows(), ["New folder | Explorer, File | Commands"]);
 
     desktop.tell(Input::WindowClosed(2));
     desktop.search_for("new f");
@@ -195,15 +195,18 @@ fn other_words_and_slips_lead_there_too() {
         desktop.search_for(typed);
         desktop.rows().first().cloned().unwrap_or_default()
     };
-    assert_eq!(first("browser"), "Firefox | App");
-    assert_eq!(first("monitor"), "Displays | Settings | Setting");
+    assert_eq!(first("browser"), "Firefox | Apps");
+    assert_eq!(first("monitor"), "Displays | Settings | Settings");
     assert_eq!(
         first("background"),
-        "Wallpaper | Settings, Appearance | Setting"
+        "Wallpaper | Settings, Appearance | Settings"
     );
-    assert_eq!(first("blendr"), "Blender | App");
-    assert_eq!(first("commit"), "Your changes | App");
-    assert_eq!(first("projects blue"), "blueprints | Projects | Folder");
+    assert_eq!(first("blendr"), "Blender | Apps");
+    assert_eq!(first("commit"), "Your changes | Apps");
+    assert_eq!(
+        first("projects blue"),
+        "blueprints | Projects | Folders and files"
+    );
 }
 
 #[test]
@@ -238,7 +241,7 @@ fn a_window_whose_app_nobody_knows_has_a_name() {
         dialog: false,
     }]));
     desktop.search_for("sculp");
-    assert_eq!(desktop.rows()[0], "Sculptor | Open window");
+    assert_eq!(desktop.rows()[0], "Sculptor | Open windows");
 }
 
 #[test]
@@ -248,7 +251,8 @@ fn there_are_never_more_rows_than_fit() {
         desktop.files.push((format!("~/robot-{n}"), false));
     }
     desktop.search_for("robot");
-    assert_eq!(desktop.rows().len(), MOST);
+    // Two lines are for the first, one is for the heading.
+    assert_eq!(desktop.rows().len(), LINES - 2);
     // Very long text finds nothing, and does no harm.
     desktop.tell(Input::Type("ü".repeat(100_000)));
     assert_eq!(desktop.model.status(), Status::Nothing);
@@ -351,14 +355,17 @@ fn it_learns() {
         desktop.tell(Input::Choose(at));
     }
     desktop.search_for("bl");
-    assert_eq!(desktop.rows()[0], "blocks.blend | Projects | File");
-    assert_eq!(desktop.rows()[1], "Blender | App");
+    assert_eq!(
+        desktop.rows()[0],
+        "blocks.blend | Projects | Folders and files"
+    );
+    assert_eq!(desktop.rows()[1], "Blender | Apps");
 
     // And what is opened most is there before anything is typed.
     desktop.search_for("settings");
     desktop.press("Return");
     desktop.search_for("");
-    assert_eq!(desktop.rows()[0], "Settings | App");
+    assert_eq!(desktop.rows()[0], "Settings | Apps");
 }
 
 // ---- Others are slow, refuse or vanish ----
@@ -371,9 +378,9 @@ fn apps_and_settings_wait_for_nobody() {
     assert_eq!(
         desktop.rows(),
         [
-            "Blender | App",
-            "Blender | Open window",
-            "Bluetooth | Settings | Setting"
+            "Blender | Apps",
+            "Blender | Open windows",
+            "Bluetooth | Settings | Settings"
         ]
     );
     desktop.press("Return");
@@ -400,7 +407,10 @@ fn rows_dont_flicker_while_typing() {
     desktop.manner = Manner::Late;
     desktop.type_text("u");
     // The files for "bl" that still fit are there before the answer for "blu".
-    assert_eq!(desktop.rows()[1], "blueprints | Projects | Folder");
+    assert_eq!(
+        desktop.rows()[1],
+        "blueprints | Projects | Folders and files"
+    );
 }
 
 #[test]
@@ -439,7 +449,7 @@ fn a_guess_waits_for_the_files_but_not_forever() {
     let mut desktop = Desktop::new();
     desktop.manner = Manner::Late;
     desktop.search_for("story");
-    assert_eq!(desktop.rows(), ["History | App"]);
+    assert_eq!(desktop.rows(), ["History | Apps"]);
     desktop.press("Return");
     assert!(desktop.model.is_open());
     while desktop.answer() {}
@@ -484,7 +494,10 @@ fn files_can_be_left_alone() {
     assert_eq!(desktop.model.status(), Status::Nothing);
     desktop.tell(switch(true));
     assert_eq!(desktop.done.pop(), Some(Effect::Index(true)));
-    assert_eq!(desktop.rows(), ["blocks.blend | Projects | File"]);
+    assert_eq!(
+        desktop.rows(),
+        ["blocks.blend | Projects | Folders and files"]
+    );
 }
 
 #[test]
@@ -507,7 +520,7 @@ fn a_window_can_close_while_it_is_found() {
     desktop.search_for("bl");
     desktop.press("Down");
     desktop.tell(Input::WindowClosed(7));
-    assert_eq!(desktop.rows()[1], "Bluetooth | Settings | Setting");
+    assert_eq!(desktop.rows()[1], "Bluetooth | Settings | Settings");
     assert_eq!(desktop.model.at(), 0);
     // The app in front is gone, and its commands with it.
     desktop.tell(Input::Commands {

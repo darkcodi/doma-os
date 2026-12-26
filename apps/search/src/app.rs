@@ -1,19 +1,19 @@
-//! The window of Search: a part of the desktop that is there while it is open, and gone otherwise.
+//! The window of Search. It opens in the corner where the main menu was, and goes away with the next click elsewhere.
 //!
-//! The program itself stays, so that a letter typed in the main menu finds it ready.
+//! The program itself stays, so that the first letter in the main menu finds it ready.
 
 use crate::apps::Picture as Drawing;
 use crate::controls::{Hit, Rows};
 use crate::ids;
-use crate::model::{Command, Effect, Input, Model, Row, Status, Window};
+use crate::model::{Command, Effect, Input, LINES, Model, Row, Status, Window};
 use crate::pictures;
 use crate::rank::Kind;
 use crate::sum::Notation;
 use doma_desktop::{Commands, LockState, ToCompositor, ToProgram, Topic, WindowAction};
 use doma_toolkit::{
-    App, AppInfo, Bar, BarKeyboard, Cx, Event, Extent, Fit, Icon, Key, Kit, Layer, Len, Paint,
-    Part, Picture, RichText, Start, Type, Value, View, ViewCx, What, WindowSpec, column, icon_as,
-    image, key_caps, label, large_search_field, rich, row, spacer, text,
+    App, AppInfo, Bar, BarKeyboard, Cx, Event, Extent, Fit, Icon, Key, Kit, Layer, Paint, Part,
+    Picture, RichText, Start, Type, Value, View, ViewCx, What, WindowSpec, button, column, framed,
+    icon, icon_as, image, label, paragraph, rich, row, search_field, text,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -161,38 +161,42 @@ impl<A: Around> Search<A> {
     }
 
     fn row(&self, at: usize, row_of: &Row, cx: &ViewCx) -> View {
-        let size = &cx.look().size.search;
+        let sizes = &cx.look().size;
+        let size = &sizes.search;
         let chosen = at == self.model.at();
         let soft = if chosen {
-            Paint::SearchInkSoft
+            Paint::SelectInkSoft
         } else {
             Paint::InkSoft
         };
-        let name = if row_of.kind == Kind::Sum {
-            text(row_of.name.as_str()).text(Type::Sum)
-        } else {
-            marked(row_of)
-        };
-        let mut detail = text(row_of.detail.as_str()).small().ink(soft).grow();
-        // If there isn't enough room, the name is worth more than where it is.
-        detail.lay.shrink = Some(1000.0);
-        View::of(ids::result(at), Kit::ListItem, Hit)
+        let view = View::of(ids::result(at), Kit::ListItem, Hit)
             .name(row_of.name.as_str())
             .value(value(row_of.kind))
-            .selected(chosen)
-            .children([
-                self.picture(row_of, 20.0),
-                name,
-                detail,
-                text(row_of.kind.label()).small().ink(soft).rigid(),
-            ])
-            .height(size.row)
-            .paddings(0.0, size.row_padding, 0.0, size.row_padding)
-            .gap(size.row_gap)
+            .selected(chosen);
+        if at == 0 && self.model.has_best() {
+            let name = cut(text(row_of.name.as_str()).text(Type::Title), row_of.kind);
+            let words = column([name, text(about(row_of)).ink(soft)]).grow();
+            return view
+                .children([self.picture(row_of, sizes.icon), words])
+                .height(2.0 * sizes.row)
+                .paddings(0.0, size.row_padding, 0.0, size.row_padding)
+                .gap(size.best_gap);
+        }
+        // Where it is stands in a column of its own, so that the eye finds it below that of the row above.
+        let detail = text(row_of.detail.as_str()).ink(soft).width(size.detail);
+        let detail = (!row_of.detail.is_empty()).then(|| detail.rigid());
+        view.children([
+            self.picture(row_of, sizes.icon_small),
+            marked(row_of).grow(),
+        ])
+        .children(detail)
+        .height(sizes.row)
+        .paddings(0.0, size.row_padding, 0.0, size.row_padding)
+        .gap(size.row_gap)
     }
 
     fn results(&self, cx: &ViewCx) -> View {
-        let height = cx.look().size.search.row;
+        let height = cx.look().size.row;
         let padding = cx.look().size.search.row_padding;
         let instead = |value: &str, words: &str| {
             row([label(ids::STATUS, words).value(value).soft()])
@@ -201,43 +205,68 @@ impl<A: Around> Search<A> {
         };
         match self.model.status() {
             Status::Results => {
-                let rows = self.model.rows().iter().enumerate();
-                View::of(ids::RESULTS, Kit::List, Rows)
+                let (mut lines, mut views) = (Vec::new(), Vec::new());
+                let mut group = "";
+                for (at, row) in self.model.rows().iter().enumerate() {
+                    if at == 0 && self.model.has_best() {
+                        lines.push(Some(at));
+                    } else if row.kind.group() != group {
+                        group = row.kind.group();
+                        lines.push(None);
+                        views.push(heading(group, cx));
+                    }
+                    lines.push(Some(at));
+                    views.push(self.row(at, row, cx));
+                }
+                View::of(ids::RESULTS, Kit::List, Rows { lines })
                     .name("Results")
-                    .children(rows.map(|(at, row)| self.row(at, row, cx)))
+                    .children(views)
             }
             Status::Nothing => instead("nothing", "Nothing found"),
             Status::Looking => instead("looking", "Looking through your files"),
-            // The same height, so that the window doesn't jump for a frame.
-            Status::Waiting => row([]).height(height),
+            // Too short a moment to say anything.
+            Status::Waiting => row([]),
         }
     }
+}
 
-    fn hint(&self, cx: &ViewCx) -> View {
-        let size = &cx.look().size.search;
-        // Keys stand on the line of the words beside them, which is a little above the middle.
-        let key = |key: &str, does: &str| {
-            let caps = key_caps(key, "").margins(0.0, 0.0, 2.0, 0.0);
-            row([caps, text(does)]).gap(3.0)
-        };
-        let some = self.model.status() == Status::Results && !self.model.is_complete();
-        let about = if some {
-            "Still looking through your files"
-        } else {
-            "Apps, windows, commands, settings, files and sums"
-        };
-        row([
-            key("Return", self.model.verb()),
-            key("Esc", "closes"),
-            spacer(),
-            label(ids::HINT, about),
-        ])
-        .small()
-        .soft()
-        .gap(size.hint_gap)
-        .paddings(0.0, 3.0, 0.0, 3.0)
-        .margins(size.hint_above, 0.0, 0.0, 0.0)
+/// The name of a group, with a line that fades out behind it.
+fn heading(group: &str, cx: &ViewCx) -> View {
+    let size = &cx.look().size;
+    let line = row([]).surface(Part::PaneRule).height(1.0).grow();
+    row([text(group).strong(), line])
+        .height(size.row)
+        .paddings(0.0, size.search.row_padding, 0.0, size.search.row_padding)
+        .gap(size.search.best_gap)
+        .rigid()
+}
+
+/// The end of a file name says what it is.
+fn cut(name: View, kind: Kind) -> View {
+    if kind == Kind::File {
+        name.cut_middle()
+    } else {
+        name
     }
+}
+
+/// What the first result is and where, in the line below its name. The headings say it for the others.
+fn about(row: &Row) -> String {
+    let what = match row.kind {
+        Kind::Sum => return row.detail.clone(),
+        Kind::App => return "App".into(),
+        Kind::Setting => "Setting in",
+        Kind::Window => "Open window of",
+        Kind::Folder => "Folder in",
+        Kind::File => "File in",
+        Kind::Command => "Command in",
+        Kind::Offer if row.detail.is_empty() => return "App in Software".into(),
+        Kind::Offer => return "App in Software, not installed".into(),
+    };
+    if row.detail.is_empty() {
+        return "Open window".into();
+    }
+    format!("{what} {}", row.detail)
 }
 
 impl<A: Around> App for Search<A> {
@@ -248,11 +277,12 @@ impl<A: Around> App for Search<A> {
             return Vec::new();
         }
         let size = &doma_toolkit::Look::built_in().size.search;
+        // Where the main menu was, in which the first letter was typed.
         let bar = Bar {
             name: ids::SEARCH.into(),
             layer: Layer::Overlay,
-            sides: [true, false, false, false],
-            margins: [Len::Part(size.top), 0.0.into(), 0.0.into(), 0.0.into()],
+            sides: [false, false, true, true],
+            margins: [0.0.into(), 0.0.into(), size.edge.into(), size.edge.into()],
             keyboard: BarKeyboard::OnDemand,
             ..Bar::default()
         };
@@ -264,31 +294,54 @@ impl<A: Around> App for Search<A> {
     }
 
     fn view(&self, _: &str, cx: &ViewCx) -> View {
-        let size = &cx.look().size.search;
-        let field = large_search_field(ids::INPUT, self.model.typed())
+        let sizes = &cx.look().size;
+        let size = &sizes.search;
+        let words = "Type the name of an app, a window, a setting or a file, and Doma opens it. \
+                     Search does sums, too.";
+        let field = search_field(ids::INPUT, self.model.typed())
             .name("Search")
-            .hint("Search")
             // One goes on typing at the end, also after a restart.
             .select(self.model.typed().len()..self.model.typed().len())
             .first_focus();
-        column([
-            field,
-            self.results(cx).margins(size.padding, 0.0, 0.0, 0.0),
-            self.hint(cx),
+        let results = column([self.results(cx)])
+            .surface(Part::Sunk)
+            .height(LINES as f32 * sizes.row + size.around)
+            .rigid();
+        let some = self.model.status() == Status::Results && !self.model.is_complete();
+        let still = if some {
+            "Still looking through your files"
+        } else {
+            ""
+        };
+        let inside = column([
+            row([icon("search", sizes.icon), paragraph(words).grow()]).gap(size.icon_gap),
+            row([text("Search for:"), field.grow()]).gap(size.icon_gap),
+            results,
+            row([
+                label(ids::HINT, still).soft().grow(),
+                button(ids::OPEN, self.model.verb())
+                    .on_return()
+                    .disabled(self.model.status() == Status::Nothing),
+                button(ids::CANCEL, "Cancel").on_escape(),
+            ])
+            .gap(sizes.button.between),
         ])
-        .id(ids::SEARCH)
-        .role(Kit::Search)
-        .name("Search")
-        .surface(Part::Search)
-        .padding(size.padding)
-        .width(size.width)
+        .gap(size.gap)
+        .padding(size.padding);
+        framed("search", "Search", inside)
+            .closes(ids::CLOSE)
+            .id(ids::SEARCH)
+            .role(Kit::Search)
+            .width(size.width)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let input = match (event.id.as_str(), event.what) {
             (ids::INPUT, What::Change(Value::Text(typed))) => Input::Type(typed),
-            (ids::INPUT, What::Submit) => Input::Choose(None),
-            (_, What::Cancel) | ("", What::Close | What::Active(false)) => Input::Close,
+            (ids::INPUT, What::Submit) | (ids::OPEN, What::Activate) => Input::Choose(None),
+            (ids::CANCEL | ids::CLOSE, What::Activate)
+            | (_, What::Cancel)
+            | ("", What::Close | What::Active(false)) => Input::Close,
             (_, What::Key(press)) if press.is(Key::Down) => Input::Move(1),
             (_, What::Key(press)) if press.is(Key::Up) => Input::Move(-1),
             (ids::RESULTS, What::Part(row)) => Input::Point(row),
@@ -372,16 +425,10 @@ fn marked(row: &Row) -> View {
     for mark in &row.marks {
         words = words
             .plain(&row.name[at..mark.start])
-            .styled(&row.name[mark.clone()], Type::SearchMark);
+            .styled(&row.name[mark.clone()], Type::ControlStrong);
         at = mark.end;
     }
-    let name = rich("", words.plain(&row.name[at..]));
-    if row.kind == Kind::File {
-        // The end of a file name says what it is.
-        name.cut_middle()
-    } else {
-        name
-    }
+    cut(rich("", words.plain(&row.name[at..])), row.kind)
 }
 
 /// What tests wait for.

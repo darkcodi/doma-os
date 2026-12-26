@@ -121,7 +121,7 @@ Tap `Super` and type, or choose **Search** in the main menu. Search finds:
 - files and folders
 - the result of a sum
 
-`Return` opens the first match. `Esc` or a click elsewhere puts Search away.
+Search opens in the corner where the main menu was. The best match is large and at the top, and the others follow in groups. `Return` opens it, or copies the result of a sum. `Esc` or a click elsewhere puts Search away.
 
 ## The apps
 
