@@ -109,6 +109,8 @@ fn general(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
                 .name("Name")
                 .select(0..crate::kinds::stem(&crate::home::name_of(&one.path)).0.len())
                 .invalid(!problem.is_empty())
+                // In the middle beside the icon, which is between two pixels.
+                .margins(1.0, 0.0, 0.0, 0.0)
                 .grow()
         }
         Some(one) => label("properties.name", files.home().title(&one.path)).grow(),
