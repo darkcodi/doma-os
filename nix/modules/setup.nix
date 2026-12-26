@@ -50,6 +50,14 @@ in
 {
   # Apps, by their names in nixpkgs. Doma has said that some aren't free, and the owner has decided.
   nixpkgs.config.allowUnfree = true;
+  nixpkgs.overlays = [
+    (
+      final: prev:
+      lib.optionalAttrs prev.stdenv.hostPlatform.isx86_64 {
+        linux-firmware = final.callPackage ./firmware.nix { inherit (prev) linux-firmware; };
+      }
+    )
+  ];
   environment.systemPackages = map (findApp pkgs) setup.software.apps;
   # Games for Windows and older ones need more than a package.
   programs.steam.enable = lib.elem "steam" setup.software.apps;

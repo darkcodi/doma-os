@@ -232,6 +232,10 @@ in
         pkgs = pkgsFor.${system};
         inherit nixosSystem fromFolder;
       };
+      firmware = import ./checks/firmware.nix rec {
+        pkgs = pkgsFor.${system};
+        trimmed = pkgs.callPackage ./modules/firmware.nix { };
+      };
       nix-formatting = pkgsFor.${system}.runCommand "doma-nix-formatting" { } ''
         find ${
           lib.fileset.toSource {

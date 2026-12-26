@@ -1,5 +1,5 @@
 # Firmware for a lightweight image: what networks, graphics and Bluetooth need. The rest is for servers and for sound, and is
-# five times as much. The installed system has all of it.
+# five times as much. The installed system has all that a PC needs.
 { runCommand, linux-firmware }:
 runCommand "doma-image-firmware" { } ''
   from=${linux-firmware}/lib/firmware
