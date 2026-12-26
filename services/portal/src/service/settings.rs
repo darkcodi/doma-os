@@ -38,8 +38,8 @@ fn all() -> [(&'static str, &'static str, OwnedVariant); 10] {
         (INTERFACE, "monospace-font-name", value("IBM Plex Mono 10")),
         (INTERFACE, "cursor-theme", value("doma")),
         (INTERFACE, "cursor-size", value(24)),
-        // As in a title bar of Doma, for apps that draw their own.
-        (FRAMES, "button-layout", value("icon:minimize,maximize,close")),
+        // Every window has a title bar from Doma, so an app that draws its own needs no buttons in there.
+        (FRAMES, "button-layout", value(":")),
         (FRAMES, "action-double-click-titlebar", value("toggle-maximize")),
     ]
 }
