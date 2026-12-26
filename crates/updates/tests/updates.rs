@@ -34,6 +34,8 @@ const HASH: &str = "sha256-87L3IbZXHiTMm++tTFFuX8MmiGxnsxYRj16TOZ4z6iw=";
 const DOMA_1_0: &str = "1010101010101010101010101010101010101010";
 const DOMA_1_0_1: &str = "1111111111111111111111111111111111111111";
 const FORK: &str = "2222222222222222222222222222222222222222";
+/// Where the tags are that GitHub makes for the finished programs (`nix/programs.sh`).
+const PROGRAMS: &str = "5555555555555555555555555555555555555555";
 
 fn list(old: bool) -> Vec<Package> {
     let list = match old {
@@ -119,6 +121,8 @@ impl Recorded {
             branches: vec![
                 ("HEAD".into(), DOMA_1_0.into()),
                 ("refs/heads/main".into(), DOMA_1_0.into()),
+                ("refs/tags/programs-main".into(), PROGRAMS.into()),
+                ("refs/tags/programs-releases".into(), PROGRAMS.into()),
                 ("refs/tags/v1.0".into(), DOMA_1_0.into()),
             ],
             commits: Vec::new(),
@@ -198,7 +202,10 @@ impl World for Recorded {
         self.ask("latest", &format!("{url} {of:?}"))?;
         Ok(match of {
             Latest::Commits(_) => self.commits.clone(),
-            Latest::Tags => vec![entry("v1.0.1", "Doma 1.0.1")],
+            Latest::Tags => vec![
+                entry("programs-main", "Finished programs of the main branch"),
+                entry("v1.0.1", "Doma 1.0.1"),
+            ],
         })
     }
 
@@ -848,6 +855,26 @@ fn a_repository_says_what_there_is_to_choose() {
     world.silent = vec!["branches"];
     let silent = builds_at("ada/doma", "", &world, &Quiet);
     assert!(matches!(silent, Err(Error::Offline(_))));
+}
+
+#[test]
+fn finished_programs_are_no_version_although_they_are_newer() {
+    let mut world = Recorded::new();
+    world.newest = OLD.into();
+    assert!(Owner::new().look(&world).unwrap().list.is_empty());
+    let there = builds_at("", "", &world, &Quiet).unwrap();
+    assert_eq!(there.releases.len(), 1);
+    assert_eq!(there.releases[0].build, "1.0");
+    assert_eq!(there.branches, ["main"]);
+    for name in ["programs-main", "programs-releases"] {
+        let branch = builds_at("", name, &world, &Quiet);
+        assert!(matches!(branch, Err(Error::Missing(_))), "{name}");
+        assert!(!is_released(name, &lock(), &world, &Quiet).unwrap());
+    }
+    // A repository can have them before its first release.
+    world.branches.retain(|(name, _)| name != "refs/tags/v1.0");
+    let there = builds_at("", "", &world, &Quiet).unwrap();
+    assert!(there.releases.is_empty());
 }
 
 #[test]
