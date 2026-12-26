@@ -1,6 +1,6 @@
 //! `zwp_tablet_manager_v2`: tablets with a pen that knows how hard it is pressed.
 //!
-//! Drawing apps get the pen itself. For everything else, such as tabs, the desktop and apps that have never heard of pens, it
+//! Drawing apps get the pen itself. For everything else, such as title bars, the desktop and apps that have never heard of pens, it
 //! is a pointer whose tip is the left button.
 
 use smithay::{

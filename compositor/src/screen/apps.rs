@@ -14,7 +14,7 @@ use doma_desktop::ProgramId;
 use doma_screens::{Code, Refusal, protocol::Node};
 
 /// A program that got no input itself may take this long to answer. After that nobody waits for it any more, so that a taskbar
-/// that hangs doesn't stop a test of Files.
+/// that hangs doesn't stop a test of Explorer.
 const BYSTANDER: Duration = Duration::from_secs(1);
 /// The one that did get input may take this long. A step gives up before that and says who doesn't answer. After it, the
 /// program counts as one that hangs, and later steps with other programs go on without it.

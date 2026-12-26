@@ -1,5 +1,5 @@
 //! Anything can happen, in any order: apps open, draw, change their mind and vanish, while somebody drags, clicks, types and
-//! plugs in displays. With the tabs of the design, and over the real wire.
+//! plugs in displays. With the frames of the design, and over the real wire.
 //!
 //! After every few steps, what was drawn bit by bit has to look like a picture that is drawn from nothing. At the end, the
 //! compositor rests and has kept nothing.
@@ -94,8 +94,8 @@ fn desk(displays: &[&str]) -> Session {
         options.backdrop = [0.4, 0.5, 0.6];
     });
     session.call(|state| {
-        let tabs = Frames::new(&LookPlace::find()).expect("the look of the design");
-        state.set_decor(Box::new(tabs));
+        let frames = Frames::new(&LookPlace::find()).expect("the look of the design");
+        state.set_decor(Box::new(frames));
     });
     session
 }
@@ -299,12 +299,12 @@ impl Chaos {
         self.note(format_args!(
             "drags {id} to {onto}, super {logo}, edge {edge}"
         ));
-        let tab = move |state: &mut doma_compositor::state::State, id| {
+        let title = move |state: &mut doma_compositor::state::State, id| {
             let info = state.windows.wm.info(id)?;
             let title = info.title_bar;
             Some(((title.x, title.y, title.width, title.height), info.content))
         };
-        let Some((from, content)) = self.session.call(move |state| tab(state, id)) else {
+        let Some((from, content)) = self.session.call(move |state| title(state, id)) else {
             return;
         };
         let (x, y) = if edge {
@@ -324,7 +324,7 @@ impl Chaos {
             self.everybody_answers();
         }
         if self.dice.chance(2)
-            && let Some((to, _)) = self.session.call(move |state| tab(state, onto))
+            && let Some((to, _)) = self.session.call(move |state| title(state, onto))
         {
             let (x, y) = (to.0 + to.2 / 4, to.1 + to.3 / 2);
             self.session.input(motion(f64::from(x), f64::from(y)));
@@ -801,9 +801,9 @@ fn what_everyday_things_cost() {
             session.call(move |state| state.activate_window(id));
             app.roundtrip();
         });
-        let tab = session.window("Five");
-        let tab = session.call(move |state| state.windows.wm.info(tab).unwrap().title_bar);
-        let (x, y) = (f64::from(tab.x + tab.width / 2), f64::from(tab.y + 8));
+        let five = session.window("Five");
+        let title = session.call(move |state| state.windows.wm.info(five).unwrap().title_bar);
+        let (x, y) = (f64::from(title.x + title.width / 2), f64::from(title.y + 8));
         session.inputs([motion(x, y), press(LEFT)]);
         measure("a window is moved", &mut app, &mut |_, at| {
             session.input(motion(x + f64::from(at), y + f64::from(at) / 2.0));

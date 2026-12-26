@@ -12,7 +12,7 @@
 //! | `switch.rs` | Going through the windows with `Alt+Tab` |
 //! | `menu.rs` | The menu of a window, and moving and resizing with the keyboard |
 //!
-//! A shortcut or a tab that takes a press also takes its release. Apps never see half of a click.
+//! A shortcut or a title bar that takes a press also takes its release. Apps never see half of a click.
 
 mod drags;
 mod keyboard;

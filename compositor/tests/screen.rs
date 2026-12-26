@@ -792,7 +792,7 @@ fn the_example_in_the_documentation() {
     ]));
     assert!(reply.ok, "{:#?}", reply.failure);
     let result = picture(&reply.results[1]);
-    // With its tab, and without anything around it.
+    // With its frame, and without anything around it.
     let window = windows(&mut agent).remove(0);
     let whole = window.bounds.union(&window.title_bar);
     assert!(f64::from(result.width) >= whole.width && f64::from(result.width) < whole.width + 20.0);
@@ -1240,7 +1240,7 @@ fn a_crash_and_a_hang_are_told_apart() {
 }
 
 #[test]
-fn tabs_are_controls_too() {
+fn title_bars_are_controls_too() {
     let screen = Screen::start("1000x700");
     screen.run("an_app_like_files");
     let mut agent = screen.agent();
@@ -1248,12 +1248,12 @@ fn tabs_are_controls_too() {
         .ok(json!({"do": "tree", "window": "explorer"}))
         .tree
         .unwrap();
-    let tab = tree
+    let title = tree
         .by_id("window.explorer.title")
         .expect("a title")
         .clone();
-    assert_eq!(tab.name, "Home");
-    assert!(tab.bounds.y < 0.0, "above the content: {tab:?}");
+    assert_eq!(title.name, "Home");
+    assert!(title.bounds.y < 0.0, "above the content: {title:?}");
 
     screen.run("an_app_from_elsewhere");
     let title = json!({"id": "window.explorer.title"});

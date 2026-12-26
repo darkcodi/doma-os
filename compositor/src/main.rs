@@ -178,12 +178,12 @@ fn main() -> ExitCode {
 
 fn start(options: Options) -> Result<Compositor, StartError> {
     // The greeter has no windows that could be moved.
-    let tabs = !options.greeter;
+    let framed = !options.greeter;
     let mut compositor = Compositor::new(options)?;
     compositor.stop_on_signals()?;
-    if tabs {
+    if framed {
         match Frames::new(&LookPlace::find()) {
-            Ok(tabs) => compositor.state().set_decor(Box::new(tabs)),
+            Ok(frames) => compositor.state().set_decor(Box::new(frames)),
             // `Super` and a button still move and resize windows, so the owner can work and repair it.
             Err(error) => tracing::error!("{error}"),
         }
