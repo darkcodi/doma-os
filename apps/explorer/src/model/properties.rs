@@ -244,7 +244,7 @@ impl Explorer {
         self.show_sheet(
             format!("properties:drive:{id}"),
             Properties::new(Of::Drive(id.into()), Vec::new(), turn),
-            place.map(|path| Ask::Space { path, turn }).into_iter(),
+            place.map(|path| Ask::Space { path, turn }),
         );
     }
 

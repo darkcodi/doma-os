@@ -40,7 +40,8 @@ pub fn window(files: &Explorer, window: &Window, cx: &ViewCx) -> View {
 
 /// A message box. The words are one sentence and, below it, what else there is to know.
 fn message(alert: &Alert, cx: &ViewCx) -> View {
-    let buttons = alert.buttons.iter().map(|one| {
+    // What goes on stands first, and what leaves everything as it is stands last.
+    let buttons = alert.buttons.iter().rev().map(|one| {
         button(one.id.as_str(), one.text.as_str())
             .when(one.main, View::on_return)
             .when(one.main, View::first_focus)

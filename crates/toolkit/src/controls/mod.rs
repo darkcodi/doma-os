@@ -8,6 +8,7 @@ mod image;
 mod label;
 mod menu;
 mod pane;
+mod pie;
 mod scroll;
 pub mod signs;
 
@@ -22,5 +23,6 @@ pub use label::{Label, RichText, label, paragraph, rich, text};
 pub(crate) use menu::menu_view;
 pub use menu::{MenuTitle, key_caps, menu_bar};
 pub use pane::{Link, folder_pane, link, note, side_pane};
+pub use pie::{pie, swatch};
 pub(crate) use scroll::{BarHit, BarParts, along, bar_hit, bar_parts, draw_bars};
 pub use scroll::{scroll, scroll_both, separator};

@@ -142,10 +142,11 @@ impl Control for Name {
         // As wide as it was measured, or the lines would be others.
         let width = Name::width(cx.look, cx.scale());
         let line = Name::line(cx.look, cx.scale());
-        let spec = self.spec(width, line, |spec| cx.lay_out_as(spec).size());
+        let mut spec = self.spec(width, line, |spec| cx.lay_out_as(spec).size());
+        // Centered in its own width, so that it begins at the edge of the box around it.
+        spec.width = Some(place.width);
         let name = cx.lay_out_as(&spec);
-        let beside = (width - name.size().width) / 2;
-        cx.text_in(&name, place.origin().offset(-beside, 0), ink);
+        cx.text_in(&name, place.origin(), ink);
     }
 }
 

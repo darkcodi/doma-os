@@ -667,15 +667,62 @@ fn earlier_versions_and_cleared_files() {
 }
 
 #[test]
-fn properties_and_conflicts() {
-    let mut s = home("more");
-    s.menu("explorer.item.Projects", "explorer.properties");
-    s.look("properties");
-    s.click("properties.close");
-    s.app.click("explorer.item.studio-notes.txt");
+fn properties_look_like_the_mock() {
+    let mut s = home("props");
+    s.service().versions = vec![
+        common::version("c2", "Warmer evenings", "2026-12-24T09:12:00+01:00"),
+        common::version("c1", "Notes for scene 4", "2026-12-19T16:30:00+01:00"),
+        common::version("c0", "Shot list and printer", "2026-12-16T10:08:00+01:00"),
+    ];
+    s.menu("explorer.item.Scratch", "explorer.properties");
+    assert_eq!(s.app.size_of("properties:~/Scratch"), (404.0, 417.0));
+    s.look("folder");
+    s.click("properties.encrypt");
+    assert!(s.app.node("properties.keep").disabled);
+    assert!(!s.app.node("properties.apply").disabled);
+    s.look("folder-changed");
+    s.click("properties.cancel");
     s.menu("explorer.item.studio-notes.txt", "explorer.properties");
-    s.look("properties-file");
-    s.click("properties.close");
+    s.look("file");
+    s.click("properties.1");
+    s.look("versions");
+    assert!(!s.app.node("properties.restore").disabled);
+    s.click("properties.cancel");
+    s.app.click("explorer.item.Scratch");
+    s.app.click_with(
+        "explorer.item.Documents",
+        MouseButton::Left,
+        doma_toolkit::Mods::CTRL,
+    );
+    s.menu("explorer.item.Scratch", "explorer.properties");
+    s.look("several");
+}
+
+#[test]
+fn drives_and_the_trash_have_a_sheet_too() {
+    let mut s = home("sheets");
+    s.hears(News::Drives(vec![Drive {
+        id: "sdb1".into(),
+        label: "Photos".into(),
+        size: 64_000_000_000,
+        mounted: Some(s.home.join("Pictures")),
+        locked: false,
+        icon: "usb",
+    }]));
+    s.app.click("explorer.up");
+    s.menu("explorer.item.Photos", "explorer.properties");
+    s.app
+        .wait_until("somebody has looked", |app| app.has("properties.full"));
+    s.look("drive");
+    s.click("properties.cancel");
+    s.menu("explorer.item.Trash", "explorer.properties");
+    assert!(s.app.node("properties.empty").disabled);
+    s.look("trash");
+}
+
+#[test]
+fn a_file_that_is_there_already() {
+    let mut s = home("more");
     s.app.click("explorer.item.shopping.txt");
     s.press("Alt+C");
     fs::write(s.home.join("Scratch/shopping.txt"), "the one there").unwrap();
@@ -777,16 +824,15 @@ fn the_desktop_looks_like_the_mock() {
             (name.to_string(), at.x, at.y)
         })
         .collect();
-    let x = 1440.0 - 164.0 - 98.0;
-    let there = |name: &str, y: f64| (name.to_string(), x, y);
+    let there = |name: &str, y: f64| (name.to_string(), 4.0, y);
     assert_eq!(
         ids,
         [
-            there("Doma", 14.0),
-            there("Home", 96.0),
-            there("Projects", 178.0),
-            there("idea.txt", 260.0),
-            there("Trash", 812.0)
+            there("Doma", 12.0),
+            there("Home", 87.0),
+            there("Projects", 162.0),
+            there("idea.txt", 312.0),
+            there("Trash", 237.0)
         ]
     );
     // Nobody has chosen a wallpaper, so there is only the color of the desk.
@@ -819,16 +865,22 @@ fn the_desktop_looks_like_the_mock() {
     assert_eq!(
         menu,
         [
+            "Arrange icons",
+            "",
+            "Paste",
+            "Undo",
+            "",
             "New folder",
-            "Clean up",
+            "Open in Terminal",
             "",
             "Change the wallpaper…",
             "Displays…"
         ]
     );
     s.look("menu");
-    s.click("explorer.clean-up");
-    assert_eq!(s.app.node("desktop.item.Home").bounds.y, 96.0);
+    s.app.hover("desktop.arrange");
+    s.click("desktop.arrange.name");
+    assert_eq!(s.app.node("desktop.item.Home").bounds.y, 87.0);
     s.app.double_click("desktop.item.Home");
     s.app.wait();
     let keys: Vec<String> = s.app.windows().iter().map(|w| w.key.clone()).collect();

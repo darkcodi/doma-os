@@ -134,7 +134,8 @@ fn boxed(
 impl View {
     /// A [`check_box`] that stands for several things, and only some of them have it. A click then turns it on for all.
     pub fn partly(mut self, partly: bool) -> View {
-        if let Some(own) = own(&self).filter(|_| partly) {
+        let own = self.control.as_ref().filter(|_| partly);
+        if let Some(own) = own.and_then(|own| own.as_any().downcast_ref::<CheckBox>()) {
             let control = CheckBox {
                 partly,
                 on: false,

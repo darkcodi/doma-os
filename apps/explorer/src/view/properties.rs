@@ -18,7 +18,7 @@ pub fn size(properties: &Properties) -> [f32; 2] {
     match &properties.of {
         Of::Files if properties.has_rights() => [width, height + 48.0],
         Of::Files => [width, height],
-        Of::Drive(_) => [width, 330.0],
+        Of::Drive(_) => [width, 374.0],
         Of::Trash => [width, 200.0],
     }
 }
@@ -296,7 +296,7 @@ fn earlier(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
                 .row(
                     cx,
                     [
-                        row([item_name(time)]),
+                        item_name(time).paddings(0.0, 0.0, 0.0, 3.0),
                         text(size),
                         text(own.version.computer.as_str()),
                         text(message),
@@ -379,10 +379,7 @@ fn drive(files: &Explorer, properties: &Properties, id: &str) -> View {
         Some((all, free)) => {
             let used = all.saturating_sub(free);
             let amount = |id: &str, part: Option<Paint>, words: &str, bytes: u64| {
-                let square = match part {
-                    Some(paint) => View::of("", Role::None, Square(paint)),
-                    None => View::new(),
-                };
+                let square = part.map_or_else(View::new, swatch);
                 row([
                     square.size(12.0, 12.0).rigid(),
                     text(words).width(76.0).rigid(),
@@ -397,11 +394,10 @@ fn drive(files: &Explorer, properties: &Properties, id: &str) -> View {
                 .gap(8.0)
                 .height(18.0)
             };
-            let part = used as f32 / all.max(1) as f32;
             parts.push(
                 column([
                     amount("used", Some(Paint::Select), "Used:", used),
-                    amount("free", Some(Paint::Light), "Free:", free),
+                    amount("free", Some(Paint::Doc), "Free:", free),
                 ])
                 .margins(9.0, 0.0, 6.0, 0.0)
                 .rigid(),
@@ -412,11 +408,9 @@ fn drive(files: &Explorer, properties: &Properties, id: &str) -> View {
                     .margins(6.0, 0.0, 10.0, 0.0)
                     .rigid(),
             );
-            parts.push(
-                row([View::of("properties.full", Role::None, Pie(part)).size(140.0, 70.0)])
-                    .justify(Justify::Center)
-                    .rigid(),
-            );
+            let slices = [(Paint::Select, used), (Paint::Doc, free)];
+            let pie = pie("properties.full", all, slices).name("How full it is");
+            parts.push(row([pie]).justify(Justify::Center).rigid());
         }
         None => parts.push(lines([("size", "Size:", whole_size(drive.size))])),
     }
@@ -443,89 +437,4 @@ fn trash(files: &Explorer) -> View {
         .rigid(),
     ])
     .grow()
-}
-
-/// A small square in the color of a slice.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Square(Paint);
-
-impl Control for Square {
-    fn draw(&self, cx: &mut DrawCx) {
-        let (rect, line) = (cx.rect(), cx.px(1.0));
-        let (dark, inside) = (cx.look.color(Paint::Ink), cx.look.color(self.0));
-        cx.fill(rect, dark);
-        cx.fill(rect.inset(line), inside);
-    }
-}
-
-/// How full a drive is: a round slab seen from the front, with the slice that is used.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Pie(f32);
-
-impl Pie {
-    /// The color at a place, as if it were cut out of paper. `None` beside it.
-    fn at(self, x: f32, y: f32, size: (f32, f32), look: &Look) -> Option<Color> {
-        let thick = size.1 * 0.16;
-        let (rx, ry) = (size.0 / 2.0, (size.1 - thick) / 2.0);
-        let across = (x - rx) / rx;
-        let on = |y: f32| across * across + ((y - ry) / ry).powi(2);
-        let line = look.color(Paint::Ink);
-        let top = on(y);
-        if top <= 1.0 {
-            let edge = on(y - 1.0).max(on(y + 1.0));
-            let beside = ((x - rx).abs() + 1.0) / rx;
-            if edge.max(beside * beside + ((y - ry) / ry).powi(2)) > 1.0 {
-                return Some(line);
-            }
-            return Some(look.color(self.slice(x - rx, (y - ry) * rx / ry)));
-        }
-        if across.abs() > 1.0 || y < ry {
-            return None;
-        }
-        // The side below the front edge, in the darker color of the slice above it.
-        let front = ry + ry * (1.0 - across * across).sqrt();
-        if y > front + thick {
-            return None;
-        }
-        if y > front + thick - 1.0 || across.abs() > 1.0 - 1.0 / rx {
-            return Some(line);
-        }
-        let above = self.slice(x - rx, (front - ry) * rx / ry);
-        let mut color = look.color(above);
-        for part in [&mut color.r, &mut color.g, &mut color.b] {
-            *part = (u16::from(*part) * 5 / 8) as u8;
-        }
-        Some(color)
-    }
-
-    /// Which slice is in this direction. The used one begins at the right and goes on below.
-    fn slice(self, x: f32, y: f32) -> Paint {
-        let around = y.atan2(x).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
-        if around < self.0 {
-            Paint::Select
-        } else {
-            Paint::Light
-        }
-    }
-}
-
-impl Control for Pie {
-    fn draw(&self, cx: &mut DrawCx) {
-        let rect = cx.rect();
-        let (width, height) = (rect.width.max(0) as u32, rect.height.max(0) as u32);
-        let size = (width as f32, height as f32);
-        let mut pixels = Vec::with_capacity((width * height) as usize);
-        for y in 0..height {
-            for x in 0..width {
-                let color = self.at(x as f32 + 0.5, y as f32 + 0.5, size, cx.look);
-                pixels.push(color.map_or([0; 4], |color| [color.r, color.g, color.b, 255]));
-            }
-        }
-        let picture = Picture {
-            width,
-            height,
-            pixels: pixels.into(),
-        };
-        cx.picture(std::sync::Arc::new(picture), rect);
-    }
 }
