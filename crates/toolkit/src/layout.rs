@@ -10,7 +10,7 @@ use taffy::{
 
 use crate::{
     art::Art,
-    control::{MeasureCx, Room, Space, px},
+    control::{MeasureCx, Room, Space, middle_with, px},
     draw::key_of,
     geometry::{Point, Rect, Size},
     look::{Look, Part, State, Type},
@@ -612,6 +612,55 @@ fn above_bar(elements: &[Element], at: usize, thick: i32) -> i32 {
     if reaches { thick } else { 0 }
 }
 
+/// Something in the middle of its row: how far it is from the top of its parent, and whether half a logical pixel was left over.
+/// See [`middle`](crate::middle). Taffy knows nothing of the scale, and only at 100% are its numbers right as they are.
+fn in_its_row(
+    elements: &[Element],
+    tree: &TaffyTree<usize>,
+    nodes: &[Option<NodeId>],
+    at: usize,
+    scale: f32,
+    half: bool,
+) -> Option<(f32, bool)> {
+    let parent = elements[at].parent?;
+    let (own, above) = (&elements[at].lay, &elements[parent].lay);
+    let is_middle = own.align_self.or(above.align) == Some(Align::Center);
+    if scale == 1.0 || !is_middle || own.place.is_some() {
+        return None;
+    }
+    let layout = |at: usize| tree.layout(nodes[at]?).ok();
+    let (own, around) = (layout(at)?, layout(parent)?);
+    let edges = |rect: &taffy::Rect<f32>| rect.top - rect.bottom;
+    // As high as somebody has said, or at least as high and not higher.
+    let has_own_height = match (above.height, above.min_height) {
+        (Some(Len::Px(_)), _) => true,
+        (_, Some(Len::Px(least))) => (around.size.height - px(least, scale) as f32).abs() < 0.1,
+        _ => false,
+    };
+    let is_even = (edges(&around.border) + edges(&around.padding)).abs() < 0.1;
+    let (top, room) = if above.flow? == Flow::Row && is_even && has_own_height {
+        (0.0, around.size.height)
+    } else if matches!(above.flow?, Flow::Row | Flow::Grid) {
+        // Its row is as high as the highest thing in it. If there is more room than that, all of it was rounded.
+        let middle = |top: f32, height: f32| top + height / 2.0;
+        let own = middle(own.location.y, own.size.height);
+        children(elements, parent)
+            .filter_map(layout)
+            .map(|other| (other.location.y, other.size.height))
+            .filter(|(top, height)| (middle(*top, *height) - own).abs() < 1.0)
+            .max_by(|a, b| a.1.total_cmp(&b.1))?
+    } else {
+        return None;
+    };
+    let height = own.size.height;
+    // Something else, such as a margin, may have moved it.
+    if (own.location.y - top - (room - height) / 2.0).abs() > 0.1 {
+        return None;
+    }
+    let (above, half) = middle_with(room.round() as i32, height.round() as i32, scale, half);
+    Some((top + above as f32, half))
+}
+
 /// Adds up the places, and moves what is scrolled.
 fn place(
     elements: &mut [Element],
@@ -621,6 +670,8 @@ fn place(
 ) {
     // Where each one is from the corner of the window, before rounding.
     let mut exact = vec![(0.0, 0.0); elements.len()];
+    // Which ones are half a logical pixel lower than that.
+    let mut halves = vec![false; elements.len()];
     for at in 0..elements.len() {
         let Some(layout) = nodes[at].and_then(|node| tree.layout(node).ok()) else {
             continue;
@@ -630,7 +681,11 @@ fn place(
         let (from_x, from_y) = elements[at]
             .parent
             .map_or((0.0, 0.0), |parent| exact[parent]);
-        let (x, y) = (from_x + layout.location.x, from_y + layout.location.y);
+        let left = elements[at].parent.is_some_and(|parent| halves[parent]);
+        let (down, half) = in_its_row(elements, tree, nodes, at, cx.scale, left)
+            .unwrap_or((layout.location.y, left));
+        halves[at] = half;
+        let (x, y) = (from_x + layout.location.x, from_y + down);
         exact[at] = (x, y);
         let (origin, clip) = match elements[at].parent {
             None => (

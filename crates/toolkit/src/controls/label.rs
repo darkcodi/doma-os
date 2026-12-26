@@ -232,27 +232,20 @@ impl Control for Label {
         let place = cx.inner();
         let spec = self.spec(cx.view(), cx.text_style(), Some(place.width));
         let text = cx.lay_out_as(&spec);
-        let mut at = placed(&text, place, self.align, self.overflow);
-        // The names in a list are higher than their box. Where a pixel of the design is no whole number of pixels, half
-        // of one more upwards would put them above the words of the other columns.
-        let over = text.size().height - place.height;
-        if over > 0 && over % 2 == 1 && cx.scale().fract() != 0.0 {
-            at.y += 1;
-        }
-        cx.text(&text, at);
+        let x = placed(&text, place, self.align, self.overflow);
+        cx.text(&text, Point::new(x, cx.middle(place, &text)));
     }
 }
 
-fn placed(text: &TextLayout, place: Rect, align: TextAlign, overflow: Overflow) -> Point {
-    let size = text.size();
-    let y = place.y + (place.height - size.height).div_euclid(2);
+/// Where it begins, from the left.
+fn placed(text: &TextLayout, place: Rect, align: TextAlign, overflow: Overflow) -> i32 {
     // Parley has placed the lines of a paragraph already.
-    let room = place.width - size.width;
+    let room = place.width - text.size().width;
     let x = match align {
         TextAlign::Start => 0,
         _ if overflow.wraps() => 0,
         TextAlign::Center => (room + 1).div_euclid(2),
         TextAlign::End => room,
     };
-    Point::new(place.x + x.max(0), y)
+    place.x + x.max(0)
 }

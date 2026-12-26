@@ -221,6 +221,28 @@ pub fn px(logical: f32, scale: f32) -> i32 {
     if logical > 0.0 { px.max(1) } else { px }
 }
 
+/// How far below the top of a box something of this height begins, if it stands in the middle. All of it in physical pixels.
+///
+/// At 100%, an odd pixel is left over below, as in the design. At other scales, words that stand on one line at 100% have to
+/// stay on one, whatever is around them: a label alone, or words in a field or a button. If each distance were rounded by
+/// itself, some would end up a pixel off. So a box is moved by whatever is rounded for the words in it, and both cancel out.
+pub fn middle(room: i32, height: i32, scale: f32) -> i32 {
+    middle_with(room, height, scale, false).0
+}
+
+/// The same in a row that is itself half a logical pixel lower than its place says. Says that also about what it places.
+pub(crate) fn middle_with(room: i32, height: i32, scale: f32, half: bool) -> (i32, bool) {
+    let logical = |px: i32| (px as f32 / scale).round() as i32;
+    let physical = |logical: i32| (logical as f32 * scale).round() as i32;
+    let halves = logical(room) - logical(height) + i32::from(half);
+    let words = ((logical(height) - LINE) / 2).max(0);
+    let above = physical(halves.div_euclid(2) + words) - physical(words);
+    (above, halves.rem_euclid(2) == 1)
+}
+
+/// How high a line of words in a control is, in logical pixels.
+const LINE: i32 = 17;
+
 /// The shape of the pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 #[non_exhaustive]
@@ -661,4 +683,38 @@ pub fn step(press: &KeyPress, from: Option<usize>, count: usize, page: usize) ->
         (Key::PageUp, at) => at.unwrap_or(last).saturating_sub(page),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A label is 16 high, words in a control are 17, a field is 21 and a button 23.
+    #[test]
+    fn words_that_stand_on_one_line_at_100_percent_do_at_every_scale() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for row in [23.0, 25.0, 27.0, 61.0] {
+                let high = |logical: f32| px(logical, scale);
+                let label = middle(high(row), high(16.0), scale);
+                for around in [17.0, 21.0, 23.0] {
+                    let outside = middle(high(row), high(around), scale);
+                    let words = outside + middle(high(around), high(17.0), scale);
+                    assert_eq!(words, label, "{around} in a row of {row} at {scale}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_is_rounded_at_100_percent() {
+        for (room, height, above) in [
+            (23, 16, 3),
+            (22, 17, 2),
+            (18, 17, 0),
+            (16, 17, -1),
+            (40, 24, 8),
+        ] {
+            assert_eq!(middle(room, height, 1.0), above);
+        }
+    }
 }

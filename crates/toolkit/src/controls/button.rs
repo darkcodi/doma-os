@@ -118,7 +118,7 @@ impl Control for Button {
             cx.icon(name, cx.look.size.icon_small, IconState::default(), at);
             x += icon + gap;
         }
-        let y = place.y + (place.height - words.size().height).div_euclid(2);
+        let y = cx.middle(place, &words);
         cx.text(&words, Point::new(x, y));
     }
 

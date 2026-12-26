@@ -234,7 +234,7 @@ impl Control for DropDown {
             cx.ink()
         };
         let words = cx.lay_out_as(&TextSpec::new(words, cx.text_style()).within(place.width));
-        let y = rect.y + (rect.height - words.size().height).div_euclid(2);
+        let y = cx.middle(rect, &words);
         cx.text_in(&words, Point::new(place.x, y), ink);
         let state = if cx.mood().disabled {
             State::Disabled

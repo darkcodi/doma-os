@@ -254,7 +254,7 @@ impl Control for Link {
         let place = cx.inner();
         let spec = Link::spec(cx.view(), cx.text_style()).within(place.width);
         let words = cx.lay_out_as(&spec);
-        let y = place.y + (place.height - words.size().height).div_euclid(2);
+        let y = cx.middle(place, &words);
         cx.text(&words, Point::new(place.x, y));
     }
 

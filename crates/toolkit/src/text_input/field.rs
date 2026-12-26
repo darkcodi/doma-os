@@ -12,7 +12,7 @@ use super::{
     sheet::Hand,
 };
 use crate::{
-    control::{Control, Cursor, Input, InputCx, MeasureCx, Refusal, Space},
+    control::{Control, Cursor, Input, InputCx, MeasureCx, Refusal, Space, middle},
     draw::DrawCx,
     geometry::{Point, Rect, Size},
     look::{Look, Paint, Part},
@@ -270,7 +270,7 @@ impl Control for Field {
             0
         };
         let whole = cx.rect();
-        let top = whole.y + (whole.height - sheet.height).div_euclid(2);
+        let top = whole.y + middle(whole.height, sheet.height, cx.scale());
         let corner = cx.rect().origin();
         edit.origin = Point::new(port.x - edit.scroll - corner.x, top - corner.y);
         edit.port = port.translate(-corner.x, -corner.y);

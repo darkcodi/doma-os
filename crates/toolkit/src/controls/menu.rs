@@ -116,7 +116,7 @@ impl Control for MenuTitle {
     fn draw(&self, cx: &mut DrawCx) {
         let name = cx.lay_out(&self.menu.title);
         let (rect, inner) = (cx.rect(), cx.inner());
-        let y = rect.y + (rect.height - name.size().height).div_euclid(2);
+        let y = cx.middle(rect, &name);
         cx.text(&name, Point::new(inner.x, y));
     }
 
@@ -404,7 +404,7 @@ impl Control for MenuLine {
         }
         let style = self.style(cx.text_style());
         let words = cx.lay_out_as(&TextSpec::new(self.item.text.as_str(), style));
-        let y = rect.y + (rect.height - words.size().height).div_euclid(2);
+        let y = cx.middle(rect, &words);
         cx.text(&words, Point::new(rect.x + cx.px(mark), y));
         let arrow = rect.right() - cx.px(sizes.right) - cx.px(sizes.arrow);
         if let Some(keys) = &self.item.keys {

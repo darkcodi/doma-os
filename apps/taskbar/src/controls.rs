@@ -82,7 +82,7 @@ impl Face {
         let mut spec = TextSpec::new(self.words.as_str(), cx.text_style());
         spec.overflow = Overflow::Ellipsis;
         let words = cx.lay_out_as(&spec.within(cx.rect().right() - cx.px(right) - (x - by)));
-        let y = rect.y + (rect.height - words.size().height).div_euclid(2);
+        let y = cx.middle(rect, &words);
         cx.text(&words, Point::new(x, y));
     }
 }

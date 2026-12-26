@@ -415,7 +415,7 @@ impl Control for Tool {
         if self.words {
             let name = cx.view().name.clone();
             let words = cx.lay_out(&name);
-            let y = rect.y + (rect.height - words.size().height).div_euclid(2);
+            let y = cx.middle(rect, &words);
             cx.text(&words, Point::new(x + cx.px(sizes.gap), y));
         }
         if self.drop != Drop::None {

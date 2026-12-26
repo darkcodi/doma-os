@@ -305,11 +305,10 @@ impl Control for Keyboard {
         let short = cx.lay_out_as(&TextSpec::new(self.short.as_str(), Type::Sign));
         let at = Point::new(
             sign.x + (sign.width + cx.px(1.0) - short.size().width).div_euclid(2),
-            sign.y + (sign.height - short.size().height).div_euclid(2),
+            cx.middle(sign, &short),
         );
         cx.text_in(&short, at, ink);
-        let top = rect.y + (rect.height - name.size().height).div_euclid(2);
-        cx.text(&name, Point::new(left, top));
+        cx.text(&name, Point::new(left, cx.middle(rect, &name)));
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {

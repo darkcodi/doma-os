@@ -593,8 +593,7 @@ impl Control for HeaderCell {
         } else {
             place.x
         };
-        let y = rect.y + (rect.height - size.height).div_euclid(2);
-        cx.text(&words, Point::new(x, y));
+        cx.text(&words, Point::new(x, cx.middle(rect, &words)));
         if let Some(backwards) = self.backwards {
             let sign = if backwards {
                 signs::SORT_DOWN

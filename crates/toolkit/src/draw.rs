@@ -14,7 +14,7 @@ use vello_cpu::kurbo::{BezPath, Shape};
 
 use crate::{
     art::Art,
-    control::{MeasureCx, px},
+    control::{MeasureCx, middle, px},
     geometry::{Point, Rect, Region},
     layout::Scrolled,
     look::{Color, IconState, Light, Look, Paint, Part, Picture, State, Type},
@@ -298,6 +298,12 @@ impl DrawCx<'_> {
                 let origin = Point::new(x - scrolled.at.x, y - scrolled.at.y);
                 (scrolled.port, origin)
             })
+    }
+
+    /// Where a text begins, so that it stands in the middle of the height of this box, on one line with the words of other
+    /// controls beside it.
+    pub fn middle(&self, place: Rect, text: &TextLayout) -> i32 {
+        place.y + middle(place.height, text.size().height, self.scale)
     }
 
     /// Whole pixels for a logical length.

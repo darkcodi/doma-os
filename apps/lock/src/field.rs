@@ -9,7 +9,7 @@ use crate::card::Edit;
 use crate::secret::Secret;
 use doma_toolkit::{
     Control, Cursor, DrawCx, Input, InputCx, Key, KeyPress, Kit, Lay, Len, Look, MeasureCx,
-    MouseButton, Part, Point, Rect, Refusal, Size, Space, TextSpec, Value, View, What,
+    MouseButton, Part, Point, Rect, Refusal, Size, Space, TextSpec, Value, View, What, middle,
 };
 
 const DOT: &str = "•";
@@ -114,7 +114,6 @@ impl Control for Field {
 
     fn draw(&self, cx: &mut DrawCx) {
         let place = cx.inner();
-        let middle = |height: i32| place.y + (place.height - height).div_euclid(2);
         let line = cx.px(1.0);
         let room = place.width - line * 2;
         let text = match &self.shown {
@@ -136,13 +135,14 @@ impl Control for Field {
         let mut end = place.x + line;
         if !text.is_empty() {
             let text = cx.lay_out_as(&TextSpec::new(text, cx.text_style()).within(room));
-            cx.text(&text, Point::new(place.x, middle(text.size().height)));
+            cx.text(&text, Point::new(place.x, cx.middle(place, &text)));
             end += text.size().width;
         }
         if cx.mood().focused && !cx.mood().disabled {
             let height = cx.px(CARET);
             let ink = cx.ink();
-            cx.fill(Rect::new(end, middle(height), line, height), ink);
+            let top = place.y + middle(place.height, height, cx.scale());
+            cx.fill(Rect::new(end, top, line, height), ink);
         }
     }
 
