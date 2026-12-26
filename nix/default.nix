@@ -131,11 +131,11 @@ let
   # The example computer, for a machine that runs it.
   exampleFor =
     system: machine:
-    (nixosSystem [
+    nixosSystem [
       ./example.nix
       machine
       { nixpkgs.hostPlatform = system; }
-    ]).config;
+    ];
 
   # The tests in `nix/tests`, for the example or for another computer.
   vmTestsFor =
@@ -190,24 +190,21 @@ in
           toString (
             [
               build.doma
-              example.services.greetd.package
+              example.config.services.greetd.package
               # The small programs that start others with more rights. There is no other way to name them.
-              example.systemd.services.suid-sgid-wrappers.script
+              example.config.systemd.services.suid-sgid-wrappers.script
             ]
-            ++ example.boot.plymouth.themePackages
-            # These two are free to pass on, but not free enough for cache.nixos.org.
-            ++ lib.optionals pkgs.stdenv.hostPlatform.isx86_64 [
-              pkgs.microcode-amd
-              pkgs.microcode-intel
-            ]
+            ++ example.config.boot.plymouth.themePackages
+            # Made from Doma's selection of firmware.
+            ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 example.pkgs.microcode-amd
           )
         );
 
       # A machine to look around in: `nix run .#vm`. The account is amber, and so is the password. Its disk is the file
       # doma.qcow2 in the folder it is started from.
-      vm = (exampleFor system ./vm.nix).system.build.vm;
+      vm = (exampleFor system ./vm.nix).config.system.build.vm;
       # A whole disk with a boot menu, for other virtual machines.
-      vm-image = (exampleFor system ./image.nix).system.build.diskoImages;
+      vm-image = (exampleFor system ./image.nix).config.system.build.diskoImages;
       # A drive to start from, with the desktop in nix/starter: doma.iso (docs/INSTALLER.md, "Making the first image").
       image = import ./iso/from-source.nix {
         inherit inputs pkgs;

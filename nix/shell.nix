@@ -24,8 +24,11 @@ pkgs.mkShell {
       # Looking at what happens on a screen.
       wayland-utils
 
-      # This folder.
+      # This folder, and `nix/programs.sh` in it.
+      curl
+      gh
       nixfmt
+      zstd
     ])
     ++ build.testTools;
 
