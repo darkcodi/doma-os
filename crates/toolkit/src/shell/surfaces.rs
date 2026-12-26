@@ -270,7 +270,12 @@ impl Shell {
         // Holding the keyboard and the pointer needs the number of a click or key. A test that opens a menu by name
         // has none. Before the first commit, or the compositor ends the connection.
         // A tooltip takes nothing.
-        let grabs = (parent.grabs || self.by_person) && !matches!(win.content, Content::Tip(_));
+        // One that hangs on a menu does what that does: without its hold, the compositor would let go of everything.
+        let grabs = match parent.role {
+            Role::Popup(_) => parent.grabs,
+            _ => parent.grabs || self.by_person,
+        };
+        let grabs = grabs && !matches!(win.content, Content::Tip(_));
         match (&self.seat, self.serial) {
             (Some(seat), Some(serial)) if grabs => popup.xdg_popup().grab(&seat.seat, serial),
             _ => return Some((popup, false)),

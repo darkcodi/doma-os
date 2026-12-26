@@ -32,7 +32,7 @@ pub fn place_of(control: &str) -> String {
 fn popup_place(control: &str) -> View {
     View::new()
         .id(place_of(control))
-        .pinned(-ABOVE, 0.0, -2.0, 0.0)
+        .pinned(0.0, -ABOVE, 0.0, -2.0)
 }
 
 /// Everything the drawing needs besides the model.
@@ -248,7 +248,7 @@ impl Shown<'_> {
         let mut parts = vec![drawing];
         if let Some(percent) = sign.percent {
             let bar = View::of("", Role::None, Progress(percent));
-            parts.push(bar.pinned(Len::Auto, 2.0, 2.0, 2.0).height(5.0));
+            parts.push(bar.pinned(2.0, Len::Auto, 2.0, 2.0).height(5.0));
         }
         if sign.id == "taskbar.changes" {
             let place = self.place.within(cx.window_size().0);
