@@ -16,14 +16,13 @@ pub fn watch() -> ToCompositor {
 /// The line for an order, if it is one for the compositor. Nothing answers it. What happens arrives as news.
 pub fn line(order: &Order) -> Option<ToCompositor> {
     Some(match order {
+        Order::WindowMenu(id) => ToCompositor::WindowMenu { id: *id },
+        Order::ToggleDesktop => ToCompositor::ToggleDesktop,
         Order::Window(id, what) => ToCompositor::Window {
             id: *id,
             action: match *what {
                 WindowUse::Show => WindowAction::Activate,
                 WindowUse::Minimize => WindowAction::Minimize,
-                WindowUse::Maximize => WindowAction::Maximize,
-                WindowUse::Restore => WindowAction::Restore,
-                WindowUse::Close => WindowAction::Close,
             },
         },
         _ => return None,

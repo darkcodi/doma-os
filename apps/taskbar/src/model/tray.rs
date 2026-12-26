@@ -90,11 +90,6 @@ pub struct Battery {
 }
 
 impl Battery {
-    /// Ten percent or less, and going down.
-    pub fn low(&self) -> bool {
-        self.percent <= 10 && !self.charging
-    }
-
     /// `82%`, and how long that lasts.
     pub fn words(&self) -> (String, Option<String>) {
         let time = |minutes: u32| match (minutes / 60, minutes % 60) {
@@ -361,29 +356,50 @@ impl Wish {
 pub struct Sign {
     /// `tray.wifi`.
     pub id: &'static str,
-    /// The name of its drawing among the look's glyphs.
-    pub glyph: &'static str,
-    pub name: &'static str,
-    /// What a test reads, and what the pointer says when it rests here.
+    /// The name of its icon in the look.
+    pub icon: String,
+    pub name: String,
+    /// What a test reads.
     pub value: String,
-    /// Pale while it is off.
+    /// What it says while the pointer rests on it.
+    pub hint: String,
+    /// Grey while it is off.
     pub on: bool,
-    pub alarm: bool,
-    /// Opens something with a slider in it, which a menu can't have. The wheel moves the slider.
-    pub slides: bool,
+    /// How far something is that goes on right now, in percent.
+    pub percent: Option<u8>,
+    pub opens: Opens,
+}
+
+/// What a click on a sign opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opens {
+    Menu,
+    /// A small panel, with a slider that the wheel moves as well.
+    Slider,
+    /// A panel with something else in it.
+    Panel,
+    /// A window.
+    Window,
+}
+
+impl Sign {
+    pub(super) fn new(id: &'static str, icon: &str, name: &str, value: String) -> Sign {
+        Sign {
+            id,
+            icon: icon.into(),
+            name: name.into(),
+            hint: format!("{name}: {value}"),
+            value,
+            on: true,
+            percent: None,
+            opens: Opens::Menu,
+        }
+    }
 }
 
 /// The signs in the order of the mock. The battery isn't in it, and comes last.
 pub fn signs(system: &System) -> Vec<Sign> {
-    let sign = |id, glyph, name, value: String, on| Sign {
-        id,
-        glyph,
-        name,
-        value,
-        on,
-        alarm: false,
-        slides: false,
-    };
+    let sign = Sign::new;
     let mut signs = Vec::new();
     if let Some(network) = &system.network {
         match &network.wifi {
@@ -396,21 +412,20 @@ pub fn signs(system: &System) -> Vec<Sign> {
                     None if network.wired => "Connected by cable".into(),
                     None => "Not connected".into(),
                 };
-                signs.push(sign("tray.wifi", "wifi", "Wi-Fi", value, wifi.on));
+                let icon = match used {
+                    None if wifi.on && network.wired => "tray-wired",
+                    Some(used) if wifi.on && used.used == Use::Yes && used.bars > 1 => "tray-wifi",
+                    Some(_) if wifi.on => "tray-wifi-weak",
+                    _ => "tray-wifi-off",
+                };
+                signs.push(sign("tray.wifi", icon, "Wi-Fi", value));
             }
             None => {
-                let value = if network.wired {
-                    "Connected by cable"
-                } else {
-                    "Not connected"
+                let (icon, value) = match network.wired {
+                    true => ("tray-wired", "Connected by cable"),
+                    false => ("tray-wired-off", "Not connected"),
                 };
-                signs.push(sign(
-                    "tray.wifi",
-                    "wired",
-                    "Network",
-                    value.into(),
-                    network.wired,
-                ));
+                signs.push(sign("tray.wifi", icon, "Network", value.into()));
             }
         }
     }
@@ -426,20 +441,17 @@ pub fn signs(system: &System) -> Vec<Sign> {
             (true, []) => "On".into(),
             (true, used) => super::list(used),
         };
-        signs.push(sign(
-            "tray.bluetooth",
-            "bluetooth",
-            "Bluetooth",
-            value,
-            bluetooth.on,
-        ));
+        signs.push(Sign {
+            on: bluetooth.on,
+            ..sign("tray.bluetooth", "tray-bluetooth", "Bluetooth", value)
+        });
     }
     if let Some(sound) = &system.sound {
-        let glyph = match sound.volume {
-            _ if sound.muted => "volume-muted",
-            0 => "volume-muted",
-            1..=33 => "volume-low",
-            _ => "volume",
+        let icon = match sound.volume {
+            _ if sound.muted => "tray-muted",
+            0 => "tray-muted",
+            1..=33 => "tray-volume-low",
+            _ => "tray-volume",
         };
         let value = if sound.muted {
             "Off".into()
@@ -447,32 +459,30 @@ pub fn signs(system: &System) -> Vec<Sign> {
             format!("{}%", sound.volume)
         };
         signs.push(Sign {
-            slides: true,
-            ..sign("tray.volume", glyph, "Volume", value, true)
+            opens: Opens::Slider,
+            ..sign("tray.volume", icon, "Volume", value)
         });
     }
     let night = system.night.unwrap_or(Night::Off);
     if let Some(percent) = system.brightness {
         // One sign for the light of the screen.
-        let (glyph, value) = match night {
-            Night::Off => ("sun", format!("{percent}%")),
+        let (icon, value) = match night {
+            Night::Off => ("tray-sun", format!("{percent}%")),
             night => (
-                "moon",
+                "tray-moon",
                 format!("{percent}%, night light {}", super::uncapital(night.name())),
             ),
         };
         signs.push(Sign {
-            slides: true,
-            ..sign("tray.night-light", glyph, "Brightness", value, true)
+            opens: Opens::Slider,
+            ..sign("tray.night-light", icon, "Brightness", value)
         });
     } else if system.night.is_some() {
-        signs.push(sign(
-            "tray.night-light",
-            "moon",
-            "Night light",
-            night.name().to_owned(),
-            night != Night::Off,
-        ));
+        let value = night.name().to_owned();
+        signs.push(Sign {
+            on: night != Night::Off,
+            ..sign("tray.night-light", "tray-moon", "Night light", value)
+        });
     }
     if let Some(battery) = &system.battery {
         let (percent, more) = battery.words();
@@ -480,18 +490,15 @@ pub fn signs(system: &System) -> Vec<Sign> {
             Some(more) => format!("{percent}, {}", super::uncapital(&more)),
             None => percent,
         };
-        let glyph = match battery.percent {
-            _ if battery.charging => "battery-charging",
-            0..=5 => "battery-empty",
-            6..=25 => "battery-low",
-            26..=60 => "battery-half",
-            61..=90 => "battery-high",
-            _ => "battery-full",
+        let icon = match battery.percent {
+            _ if battery.charging => "tray-battery-charging",
+            0..=10 => "tray-battery-empty",
+            11..=25 => "tray-battery-low",
+            26..=60 => "tray-battery-half",
+            61..=90 => "tray-battery-high",
+            _ => "tray-battery",
         };
-        signs.push(Sign {
-            alarm: battery.low(),
-            ..sign("tray.battery", glyph, "Battery", value, true)
-        });
+        signs.push(sign("tray.battery", icon, "Battery", value));
     }
     signs
 }
@@ -536,13 +543,13 @@ mod tests {
         let signs = signs(&wired);
         assert_eq!(signs.len(), 1);
         assert_eq!(
-            (signs[0].glyph, signs[0].value.as_str()),
-            ("wired", "Connected by cable")
+            (signs[0].icon.as_str(), signs[0].value.as_str()),
+            ("tray-wired", "Connected by cable")
         );
     }
 
     #[test]
-    fn a_sign_is_pale_while_its_thing_is_off() {
+    fn a_sign_is_grey_while_its_thing_is_off() {
         let system = System {
             network: Some(Network {
                 wired: false,
@@ -572,24 +579,16 @@ mod tests {
         };
         let all: Vec<_> = signs(&system)
             .into_iter()
-            .map(|s| {
-                format!(
-                    "{} {} {}{}",
-                    s.id,
-                    s.value,
-                    s.on,
-                    if s.alarm { " !" } else { "" }
-                )
-            })
+            .map(|s| format!("{} {} {}", s.icon, s.value, s.on))
             .collect();
         assert_eq!(
             all,
             [
-                "tray.wifi Atelier true",
-                "tray.bluetooth Off false",
-                "tray.volume 62% true",
-                "tray.night-light Warm true",
-                "tray.battery 8% true !",
+                "tray-wifi Atelier true",
+                "tray-bluetooth Off false",
+                "tray-volume 62% true",
+                "tray-moon Warm true",
+                "tray-battery-empty 8% true",
             ]
         );
     }

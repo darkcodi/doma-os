@@ -7,10 +7,10 @@ use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use doma_profile::{Activation, Difference, Display};
 use doma_screens::protocol::{Rect, Window};
 use doma_taskbar::app::{APP, Bar, Msg};
-use doma_taskbar::model::apps::{App as Installed, Catalog, Icon};
+use doma_taskbar::model::apps::{App as Installed, Catalog, Icon, Kind};
 use doma_taskbar::model::tray::*;
-use doma_taskbar::model::{How, ItemUse, News, Order, Refusal, Reply, Sent};
-use doma_toolkit::{Harness, Kind, Layer, Sender};
+use doma_taskbar::model::{How, ItemUse, News, Order, Recent, Refusal, Reply, Sent};
+use doma_toolkit::{Harness, Kind as Sort, Layer, MouseButton, Sender};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -31,10 +31,18 @@ fn catalog() -> Catalog {
         icon: Icon::look(id),
         class: None,
         hidden: false,
+        kind: None,
     };
     Catalog::new(vec![
-        app("firefox", "Firefox"),
-        app("terminal", "Terminal"),
+        Installed {
+            kind: Some(Kind::Browser),
+            ..app("firefox", "Firefox")
+        },
+        app("blender", "Blender"),
+        Installed {
+            kind: Some(Kind::Terminal),
+            ..app("terminal", "Terminal")
+        },
         app("editor", "Text Editor"),
         Installed {
             hidden: true,
@@ -67,24 +75,18 @@ fn window(id: u64, app: &str, title: &str, area: (f64, f64, f64, f64)) -> Window
     }
 }
 
-/// The windows in the scene `desktop` of the design.
+/// The windows in the scene `work` of the design.
 fn windows() -> Vec<Window> {
-    let editor = (118.0, 530.0, 526.0, 340.0);
+    let place = (118.0, 30.0, 526.0, 340.0);
     vec![
-        window(
-            1,
-            "firefox",
-            "The Harbor Museum",
-            (440.0, 44.0, 724.0, 520.0),
-        ),
-        window(2, "explorer", "Home", (36.0, 104.0, 616.0, 384.0)),
-        window(3, "viewer", "harbor.jpg", (696.0, 606.0, 356.0, 268.0)),
+        window(1, "firefox", "The Harbor Museum - Firefox", place),
+        window(2, "terminal", "Terminal", place),
+        window(3, "editor", "script.txt - Text Editor", place),
         Window {
             active: true,
-            ..window(4, "editor", "script.txt", editor)
+            icon: Some("home".into()),
+            ..window(4, "explorer", "Home", place)
         },
-        window(5, "terminal", "Terminal", editor),
-        window(6, "editor", "studio-notes.txt", editor),
     ]
 }
 
@@ -112,14 +114,14 @@ impl Desk {
         }
     }
 
-    /// The scene `desktop` of the design.
+    /// The scene `work` of the design.
     fn new() -> Desk {
         let mut desk = Desk::empty();
         desk.hear(News::Time(
             "2026-12-24T14:05:00+01:00[Europe/Berlin]".parse().unwrap(),
         ));
         desk.hear(News::Apps(catalog()));
-        desk.hear(News::Status(Box::default()));
+        desk.hear(News::Status(Box::new(changes(2))));
         desk.hear(News::Night(Night::Warm));
         let network = |name: &str, used, ready| Wireless {
             id: name.into(),
@@ -234,24 +236,36 @@ impl Desk {
 #[test]
 fn it_looks_like_the_design() {
     let mut desk = Desk::new();
-    desk.save("desktop");
-    let names: Vec<String> = (0..6)
+    desk.save("work");
+    let names: Vec<String> = (0..4)
         .map(|n| desk.app.node(&format!("taskbar.window.{n}")).name)
         .collect();
     assert_eq!(
         names,
         [
-            "The Harbor Museum",
+            "The Harbor Museum - Firefox",
+            "Terminal",
+            "script.txt - Text Editor",
             "Home",
-            "harbor.jpg",
-            "script.txt",
-            "studio-notes.txt",
-            "Terminal"
         ]
     );
+    assert_eq!(desk.app.size_of("taskbar"), (1440.0, 30.0));
+    let place = |id: &str| {
+        let bounds = desk.app.node(id).bounds;
+        (bounds.x, bounds.y, bounds.width, bounds.height)
+    };
+    // As measured in design/index.html.
+    assert_eq!(place("taskbar.start"), (2.0, 4.0, 65.0, 24.0));
+    assert_eq!(place("taskbar.window.0"), (182.0, 4.0, 160.0, 24.0));
+    assert_eq!(place("taskbar.window.3"), (671.0, 4.0, 160.0, 24.0));
+    // The signs are 20 apart, and the last one is beside the time.
+    assert_eq!(place("tray.wifi").0, place("taskbar.changes").0 + 20.0);
     assert_eq!(desk.app.node("taskbar.clock").name, "14:05");
-    assert_eq!(desk.app.node("taskbar.changes").name, "No changes");
-    assert_eq!(desk.app.size_of("taskbar").0, 164.0);
+    let node = desk.app.node("taskbar.changes");
+    assert_eq!(
+        (node.name.as_str(), node.value.as_deref()),
+        ("2 changes", Some("2"))
+    );
 }
 
 fn difference(key: &str, text: &str) -> Difference {
@@ -302,13 +316,16 @@ fn job(percent: u8) -> Job {
 }
 
 #[test]
-fn the_part_about_changes_says_what_matters() {
+fn the_sign_for_changes_is_there_while_there_is_something_to_do() {
     let mut desk = Desk::empty();
+    let there = |desk: &Desk| desk.app.has("taskbar.changes");
     desk.hear(News::Apps(catalog()));
-    desk.save("changes-loading");
-    assert_eq!(desk.app.node("taskbar.changes").name, "Your changes");
+    assert!(!there(&desk), "nothing is known yet");
+    desk.hear(News::Status(Box::default()));
+    assert!(!there(&desk), "nothing to commit");
     desk.hear(News::ProfileGone);
     desk.save("changes-unavailable");
+    assert!(there(&desk));
 
     let mut status = changes(1);
     status.pending = blender(PendingState::Building);
@@ -316,40 +333,6 @@ fn the_part_about_changes_says_what_matters() {
     desk.hear(News::Job(Box::new(job(40))));
     desk.save("changes-building");
     assert_eq!(desk.app.node("taskbar.changes").name, "1 change");
-    assert_eq!(
-        desk.app.node("taskbar.changes.state").name,
-        "Building Blender"
-    );
-    assert_eq!(
-        desk.app.node("taskbar.changes.progress").value.as_deref(),
-        Some("40")
-    );
-
-    let mut status = changes(3);
-    status.pending = blender(PendingState::Built);
-    status.incoming = vec![doma_bus::types::IncomingFrom {
-        computer: "thinkpad".into(),
-        versions: 2,
-    }];
-    desk.hear(News::Status(Box::new(status.clone())));
-    desk.hear(News::Job(Box::new(Job {
-        state: JobState::Done,
-        ..job(100)
-    })));
-    desk.save("changes-built");
-    assert_eq!(desk.app.node("taskbar.changes").value.as_deref(), Some("3"));
-    assert_eq!(
-        desk.app.node("taskbar.changes.state").name,
-        "Blender is built"
-    );
-
-    status.pending = blender(PendingState::Failed);
-    desk.hear(News::Status(Box::new(status.clone())));
-    desk.save("changes-failed");
-    status.notice =
-        Some("Your profile can't be read, so the desktop runs with an older copy of it.".into());
-    desk.hear(News::Status(Box::new(status.clone())));
-    desk.save("changes-notice");
 
     status = Status {
         visiting: Some(Version {
@@ -365,19 +348,79 @@ fn the_part_about_changes_says_what_matters() {
     };
     desk.hear(News::Status(Box::new(status)));
     desk.save("changes-visiting");
-    assert_eq!(
-        desk.app.node("taskbar.changes").value.as_deref(),
-        Some("visiting")
-    );
+    let node = desk.app.node("taskbar.changes");
+    assert_eq!(node.value.as_deref(), Some("visiting"));
 
     desk.app.click("taskbar.changes");
-    assert_eq!(
-        desk.orders(),
-        [Order::Open {
-            app: "changes".into(),
-            files: vec![]
-        }]
-    );
+    assert_eq!(desk.orders(), [opens("changes")]);
+}
+
+fn opens(app: &str) -> Order {
+    Order::Open {
+        app: app.into(),
+        files: vec![],
+    }
+}
+
+const BALLOON: &str = "taskbar.balloon";
+
+#[test]
+fn a_balloon_says_once_that_changes_are_not_committed() {
+    let mut desk = Desk::new();
+    assert!(!desk.app.has(BALLOON), "more may follow");
+    desk.app.pass(Duration::from_secs(3));
+    desk.save("balloon");
+    assert_eq!(desk.app.node(BALLOON).name, "2 changes are not committed");
+    desk.hear(News::Status(Box::new(changes(3))));
+    assert_eq!(desk.app.node(BALLOON).name, "3 changes are not committed");
+    desk.app.pass(Duration::from_secs(20));
+    assert!(!desk.app.has(BALLOON), "it goes by itself");
+    desk.hear(News::Status(Box::new(changes(4))));
+    desk.app.pass(Duration::from_secs(5));
+    assert!(!desk.app.has(BALLOON), "once is enough");
+    desk.app.restart();
+    desk.hear(News::Status(Box::new(changes(4))));
+    desk.app.pass(Duration::from_secs(5));
+    assert!(!desk.app.has(BALLOON), "also after a restart");
+
+    // Everything was committed, and then there is something new.
+    desk.hear(News::Status(Box::default()));
+    desk.hear(News::Status(Box::new(changes(1))));
+    desk.app.pass(Duration::from_secs(5));
+    assert_eq!(desk.app.node(BALLOON).name, "1 change is not committed");
+    desk.app.click(BALLOON);
+    assert!(!desk.app.has(BALLOON));
+    assert_eq!(desk.orders(), [opens("changes")]);
+}
+
+#[test]
+fn balloons_come_one_at_a_time_and_not_to_someone_who_is_looking() {
+    let mut desk = Desk::new();
+    let mut shown = mail(5, "Ben Okafor", "The boats are in.", false);
+    shown.shown = true;
+    desk.hear(News::Missed(vec![shown.clone()]));
+    desk.app.pass(Duration::from_secs(5));
+    assert!(!desk.app.has(BALLOON), "a notification is on the screen");
+    shown.shown = false;
+    desk.hear(News::Missed(vec![shown]));
+    desk.app.pass(Duration::from_secs(5));
+    assert!(desk.app.has(BALLOON));
+    desk.app.pass(Duration::from_secs(20));
+
+    let mut status = changes(2);
+    status.pending = blender(PendingState::Built);
+    desk.hear(News::Status(Box::new(status.clone())));
+    desk.app.pass(Duration::from_secs(5));
+    assert_eq!(desk.app.node(BALLOON).name, "Blender is built");
+    desk.app.pass(Duration::from_secs(20));
+
+    let mut own = window(9, "changes", "Your changes", (0.0, 0.0, 9.0, 9.0));
+    own.active = true;
+    desk.says(ToProgram::WindowChanged { window: own });
+    status.pending = blender(PendingState::Failed);
+    desk.hear(News::Status(Box::new(status)));
+    desk.app.pass(Duration::from_secs(5));
+    assert!(!desk.app.has(BALLOON));
 }
 
 fn item(key: &str, id: &str, color: [u8; 4], only_menu: bool) -> Item {
@@ -527,7 +570,12 @@ fn return_chooses_the_line_that_is_marked() {
     assert_eq!(focused(&desk.app.tree()), ["tray.volume.level"]);
     assert!(marked(&desk).is_empty());
     desk.app.press("Tab");
-    assert_eq!(marked(&desk), ["Studio speaker"], "Tab marks as well");
+    assert!(
+        desk.app.node("tray.volume.mute").selected,
+        "Tab marks as well"
+    );
+    desk.app.press("Down");
+    assert_eq!(marked(&desk), ["Studio speaker"]);
     desk.app.press("Down");
     assert_eq!(marked(&desk), ["Built-in sound"], "and only one is marked");
     desk.app.press("Return");
@@ -554,10 +602,10 @@ fn return_chooses_the_line_that_is_marked() {
 
 #[test]
 fn a_shortcut_leads_to_the_taskbar_and_back() {
-    use doma_toolkit::{BarKeyboard, Kind};
+    use doma_toolkit::BarKeyboard;
     let mut desk = laptop();
     let keyboard = |desk: &Desk| match &desk.app.windows()[0].kind {
-        Kind::Bar(bar) => bar.keyboard,
+        Sort::Bar(bar) => bar.keyboard,
         other => panic!("{other:?}"),
     };
     assert_eq!(keyboard(&desk), BarKeyboard::OnDemand);
@@ -566,7 +614,7 @@ fn a_shortcut_leads_to_the_taskbar_and_back() {
     assert_eq!(focused(&desk.app.tree()), ["taskbar.start"]);
     desk.save("by-key");
     desk.app.press("Tab");
-    assert_eq!(focused(&desk.app.tree()), ["tray.wifi"]);
+    assert_eq!(focused(&desk.app.tree()), ["taskbar.show-desktop"]);
     desk.app.press("Escape");
     assert_eq!(keyboard(&desk), BarKeyboard::OnDemand, "Esc goes back");
 
@@ -617,6 +665,11 @@ fn icons_of_other_apps_are_used_and_show_their_menu() {
 #[test]
 fn the_menu_opens_apps_and_ends_the_session() {
     let mut desk = Desk::new();
+    desk.hear(News::Recent(vec![Recent {
+        path: "/home/ana/Projects/film/script.txt".into(),
+        name: "script.txt".into(),
+        icon: "text",
+    }]));
     desk.app.click("taskbar.start");
     assert_eq!(desk.orders(), [Order::ReadApps]);
     desk.save("menu");
@@ -625,27 +678,52 @@ fn the_menu_opens_apps_and_ends_the_session() {
         .open_menu()
         .into_iter()
         .map(|item| item.text)
+        .filter(|text| !text.is_empty())
         .collect();
-    assert_eq!(names[0], "Explorer");
-    assert_eq!(names.last().unwrap(), "Shut down…");
+    assert_eq!(
+        names,
+        [
+            "Doma",
+            "Apps",
+            "Recent files",
+            "Explorer",
+            "Software",
+            "Settings",
+            "Search",
+            "History",
+            "Updates",
+            "About Doma",
+            "Lock",
+            "Shut down…",
+        ]
+    );
+    desk.app.click("menu.apps");
+    desk.save("menu-apps");
     desk.app.click("menu.firefox");
+    assert_eq!(desk.orders(), [opens("firefox")]);
+    desk.app.click("taskbar.start");
+    desk.orders();
+    desk.app.click("menu.recent");
+    desk.app.click("menu.recent.1");
+    let script = "/home/ana/Projects/film/script.txt".to_owned();
     assert_eq!(
         desk.orders(),
         [Order::Open {
-            app: "firefox".into(),
-            files: vec![]
+            app: "explorer".into(),
+            files: vec![script]
         }]
     );
 
     desk.app.click("taskbar.start");
-    desk.app.click("menu.restart");
-    assert_eq!(desk.app.windows().len(), 1);
+    desk.orders();
+    desk.app.click("menu.shut-down");
+    assert_eq!(desk.sent.borrow()[0].order, Order::AtRisk);
+    assert_eq!(desk.app.active_window(), "leaving");
     desk.answer(Ok(Reply::AtRisk(vec![
         "~/Renders".into(),
         "~/Scratch".into(),
     ])));
-    desk.save("restart");
-    assert_eq!(desk.app.active_window(), "question");
+    desk.save("leaving");
     assert_eq!(
         desk.app.node("alert.text").name,
         "These have new files and will be gone:"
@@ -655,11 +733,15 @@ fn the_menu_opens_apps_and_ends_the_session() {
     assert_eq!(desk.app.windows().len(), 1);
 
     desk.app.click("taskbar.start");
+    desk.orders();
     desk.app.click("menu.shut-down");
-    desk.answer(Ok(Reply::AtRisk(vec!["~/Scratch".into()])));
-    desk.app.click("alert.shut-down");
+    desk.answer(Ok(Reply::AtRisk(vec![])));
+    desk.app.click("alert.how");
+    desk.app.click("alert.restart");
+    desk.save("leaving-nothing");
+    desk.app.press("Return");
     let leave = |anyway| Order::Leave {
-        how: How::ShutDown,
+        how: How::Restart,
         anyway,
     };
     assert_eq!(desk.sent.borrow()[0].order, leave(false));
@@ -668,66 +750,112 @@ fn the_menu_opens_apps_and_ends_the_session() {
         text: "Blender asks to wait: rendering.".into(),
     }));
     desk.save("busy");
-    desk.app.click("alert.shut-down");
+    desk.app.click("alert.restart");
     assert_eq!(desk.orders(), [leave(true)]);
 }
 
 #[test]
-fn a_line_shows_and_minimizes_its_window() {
+fn super_opens_the_menu_and_a_letter_there_opens_search() {
+    let mut desk = Desk::new();
+    desk.app.told_desktop.clear();
+    desk.says(ToProgram::Super);
+    assert!(!desk.app.open_menu().is_empty());
+    desk.orders();
+    desk.app.press("f");
+    assert!(desk.app.open_menu().is_empty());
+    assert_eq!(
+        desk.orders(),
+        [Order::Open {
+            app: "search".into(),
+            files: vec!["doma:search/f".into()]
+        }]
+    );
+    assert_eq!(desk.app.told_desktop, [ToCompositor::HoldKeys]);
+}
+
+#[test]
+fn a_button_shows_and_minimizes_its_window() {
     let mut desk = Desk::new();
     desk.app.told_desktop.clear();
     desk.app.click("taskbar.window.1");
     desk.app.click("taskbar.window.3");
     desk.app.right_click("taskbar.window.0");
-    desk.save("window-menu");
-    desk.app.click("taskbar.window.maximize");
+    desk.app.click("taskbar.show-desktop");
     let does = |id, action| ToCompositor::Window { id, action };
     assert_eq!(
         desk.app.told_desktop,
         [
             does(2, WindowAction::Activate),
             does(4, WindowAction::Minimize),
-            does(1, WindowAction::Maximize),
+            ToCompositor::WindowMenu { id: 1 },
+            ToCompositor::ToggleDesktop,
         ]
     );
     assert!(desk.orders().is_empty(), "nobody else is asked");
+    desk.app.click("taskbar.quick.firefox");
+    assert_eq!(desk.orders(), [opens("firefox")]);
 
     let mut hidden = windows()[1].clone();
     hidden.minimized = true;
     desk.says(ToProgram::WindowChanged { window: hidden });
-    let mut asks = windows()[2].clone();
-    asks.attention = true;
-    desk.says(ToProgram::WindowChanged { window: asks });
-    desk.save("hidden");
-    assert_eq!(
-        desk.app.node("taskbar.window.1").value.as_deref(),
-        Some("hidden")
-    );
-    assert_eq!(
-        desk.app.node("taskbar.window.2").value.as_deref(),
-        Some("needs-attention")
-    );
+    let value = |desk: &Desk, id: &str| desk.app.node(id).value.unwrap();
+    assert_eq!(value(&desk, "taskbar.window.1"), "hidden");
     desk.says(ToProgram::WindowClosed { id: 1 });
-    assert_eq!(desk.app.node("taskbar.window.0").name, "Home");
+    assert_eq!(desk.app.node("taskbar.window.0").name, "Terminal");
 }
 
 #[test]
-fn a_long_list_stays_on_the_display() {
+fn a_window_that_calls_blinks_for_a_while() {
     let mut desk = Desk::new();
-    let many = (0..80)
-        .map(|n| {
-            let title = format!("A window with quite a long title, number {n}");
-            window(n + 1, "firefox", &title, (0.0, 0.0, 100.0, 100.0))
-        })
-        .collect();
-    desk.says(ToProgram::Windows { list: many });
+    desk.hear(News::Status(Box::default()));
+    let mut asks = windows()[2].clone();
+    asks.attention = true;
+    let before = desk.app.counts().frames;
+    desk.says(ToProgram::WindowChanged {
+        window: asks.clone(),
+    });
+    desk.save("calls");
+    let node = desk.app.node("taskbar.window.2");
+    assert_eq!(node.value.as_deref(), Some("needs-attention"));
+    desk.app.pass(Duration::from_secs(60));
+    let after = desk.app.counts().frames;
+    assert_eq!(after - before, 7, "it stays dark after six changes");
+    desk.app.pass(Duration::from_secs(60));
+    assert_eq!(desk.app.counts().frames, after, "and nothing wakes up");
+    asks.attention = false;
+    desk.says(ToProgram::WindowChanged { window: asks });
+    assert_eq!(desk.app.counts().frames, after + 1);
+}
+
+#[test]
+fn many_windows_get_narrower_buttons_and_then_a_menu() {
+    let mut desk = Desk::new();
+    let many = |count: u64| ToProgram::Windows {
+        list: (0..count)
+            .map(|n| {
+                let title = format!("A window with quite a long title, number {n}");
+                window(n + 1, "firefox", &title, (0.0, 0.0, 100.0, 100.0))
+            })
+            .collect(),
+    };
+    desk.says(many(12));
     desk.save("many");
-    let (_, height) = desk.app.size_of("taskbar");
-    assert!(height <= 1080.0, "{height}");
-    // The last ones are a turn of the wheel away.
-    assert!(height > 600.0, "{height}");
-    desk.app.scroll("taskbar.window.3", 5000.0);
-    desk.save("many-end");
+    let wide = |desk: &Desk, n: u32| {
+        let bounds = desk.app.node(&format!("taskbar.window.{n}")).bounds;
+        (bounds.width, bounds.x + bounds.width)
+    };
+    assert!((90.0..=93.0).contains(&wide(&desk, 0).0));
+    let tray = desk.app.node("taskbar.changes").bounds.x;
+    assert!(wide(&desk, 11).1 <= tray - 5.0);
+
+    desk.says(many(80));
+    desk.save("too-many");
+    let shown = (0..80).take_while(|n| desk.app.has(&format!("taskbar.window.{n}")));
+    let shown = shown.count();
+    assert!((30..60).contains(&shown), "{shown}");
+    let more = format!("taskbar.more.{shown}");
+    assert!(desk.app.node(&more).bounds.x + 24.0 <= tray - 5.0);
+    desk.app.click(&more);
     desk.app.click("taskbar.window.79");
     let told = desk.app.told_desktop.last();
     assert!(
@@ -746,9 +874,9 @@ fn the_volume_follows_the_hand() {
         Some("62")
     );
     desk.app.point_at("tray.volume.level", 0.3, 0.5);
-    desk.app.press_button(doma_toolkit::MouseButton::Left);
+    desk.app.press_button(MouseButton::Left);
     desk.app.point_at("tray.volume.level", 0.5, 0.5);
-    desk.app.release_button(doma_toolkit::MouseButton::Left);
+    desk.app.release_button(MouseButton::Left);
     assert_eq!(
         desk.app.node("tray.volume.level").value.as_deref(),
         Some("50")
@@ -788,9 +916,9 @@ fn the_brightness_follows_the_hand_and_the_wheel() {
     assert_eq!(focused(&desk.app.tree()), [level]);
     assert_eq!(desk.app.node(level).value.as_deref(), Some("75"));
     desk.app.point_at(level, 0.5, 0.5);
-    desk.app.press_button(doma_toolkit::MouseButton::Left);
+    desk.app.press_button(MouseButton::Left);
     desk.app.point_at(level, 0.0, 0.5);
-    desk.app.release_button(doma_toolkit::MouseButton::Left);
+    desk.app.release_button(MouseButton::Left);
     assert_eq!(
         desk.app.node(level).value.as_deref(),
         Some("5"),
@@ -879,7 +1007,7 @@ fn a_menu_takes_the_place_of_a_popup() {
 }
 
 #[test]
-fn its_own_question_has_no_line_among_the_windows() {
+fn its_own_question_has_no_button() {
     let mut desk = Desk::empty();
     let own = window(1, "taskbar", "Restart", (0.0, 0.0, 400.0, 150.0));
     desk.says(ToProgram::Windows { list: vec![own] });
@@ -887,7 +1015,7 @@ fn its_own_question_has_no_line_among_the_windows() {
 }
 
 #[test]
-fn tray_menus_look_like_the_design() {
+fn tray_menus_open_above_their_signs() {
     let mut desk = Desk::new();
     for (id, name) in [
         ("tray.wifi", "wifi"),
@@ -925,11 +1053,12 @@ fn everything_can_be_reached_with_the_keyboard() {
         reached.extend(focused(&desk.app.tree()));
     }
     for id in [
+        "taskbar.quick.explorer",
+        "taskbar.window.3",
+        "taskbar.changes",
         "tray.wifi",
         "tray.volume",
         "taskbar.clock",
-        "taskbar.changes",
-        "taskbar.window.5",
     ] {
         assert!(
             reached.iter().any(|other| other == id),
@@ -993,7 +1122,7 @@ fn after_a_restart_the_icons_of_other_apps_are_looked_for() {
 fn nothing_covers_the_sign_that_somebody_is_watching() {
     let mut desk = Desk::new();
     let layer = |desk: &Desk| match &desk.app.windows()[0].kind {
-        Kind::Bar(bar) => bar.layer,
+        Sort::Bar(bar) => bar.layer,
         other => panic!("{other:?}"),
     };
     assert_eq!(layer(&desk), Layer::Top);

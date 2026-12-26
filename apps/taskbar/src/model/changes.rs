@@ -21,7 +21,17 @@ pub struct Line {
     pub percent: Option<u8>,
 }
 
-/// The part of the taskbar that opens **Your changes**.
+/// Something about the changes that a balloon says, once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saying {
+    /// The same for as long as it is about the same thing, so that it isn't said again.
+    pub key: String,
+    pub icon: &'static str,
+    pub title: String,
+    pub words: String,
+}
+
+/// The sign that opens **Your changes**.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Changes {
     /// The profile service hasn't answered yet.
@@ -38,6 +48,77 @@ pub enum Changes {
         line: Option<Line>,
     },
 }
+
+impl Changes {
+    /// What is worth a balloon now, the most important first.
+    pub fn sayings(&self) -> Vec<Saying> {
+        let say = |key: &str, icon, title: String, words: &str| Saying {
+            key: key.into(),
+            icon,
+            title,
+            words: words.into(),
+        };
+        let mut all = Vec::new();
+        let (Changes::Visiting { line, .. } | Changes::Here { line, .. }) = self else {
+            return all;
+        };
+        if let Some(line) = line {
+            let text = line.text.as_str();
+            let several = text.starts_with(|first: char| first.is_ascii_digit());
+            match line.tone {
+                Tone::Plain => {}
+                Tone::Good => {
+                    let words = match several {
+                        true => "Click here to look at them, then activate them.",
+                        false => "Click here to look at it, then activate it.",
+                    };
+                    all.push(say(text, "info", text.into(), words));
+                }
+                // The words are a sentence that says what is wrong.
+                Tone::Bad if text.ends_with('.') => {
+                    all.push(say(text, "warning", "Your changes".into(), text));
+                }
+                Tone::Bad => {
+                    all.push(say(text, "error", text.into(), "Click here to see why."));
+                }
+                Tone::Attention => {
+                    let title = format!("Something {}", super::uncapital(text));
+                    all.push(say(text, "info", title, "Click here to see what it is."));
+                }
+            }
+        }
+        let Changes::Here { count, new, .. } = self else {
+            return all;
+        };
+        if let Some((versions, from)) = new {
+            let title = match versions {
+                1 => "1 new version".to_owned(),
+                many => format!("{many} new versions"),
+            };
+            let words = format!("{from}. Click here to get what is new.");
+            all.push(say(&format!("{versions} {from}"), "info", title, &words));
+        }
+        match count {
+            0 => {}
+            1 => all.push(say(
+                UNCOMMITTED,
+                "info",
+                "1 change is not committed".into(),
+                "Click here to look at it, then commit and push.",
+            )),
+            many => all.push(say(
+                UNCOMMITTED,
+                "info",
+                format!("{many} changes are not committed"),
+                "Click here to look at them, then commit and push.",
+            )),
+        }
+        all
+    }
+}
+
+/// However many they are, a balloon says it once.
+const UNCOMMITTED: &str = "uncommitted";
 
 /// What the profile service has said so far.
 #[derive(Debug, Clone, PartialEq, Default)]

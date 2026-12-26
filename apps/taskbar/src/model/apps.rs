@@ -27,24 +27,33 @@ pub struct App {
     pub class: Option<String>,
     /// Not in the menu, such as a helper that only opens addresses. Its windows still get their name from it.
     pub hidden: bool,
+    pub kind: Option<Kind>,
 }
 
-/// Doma's own apps: short name, name and icon. The first ones are in the menu, in this order.
-const OWN: [(&str, &str, &str); 11] = [
+/// What an app is, as far as the taskbar has a place for one of its kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Browser,
+    Terminal,
+}
+
+/// Doma's own apps: short name, name and icon.
+const OWN: [(&str, &str, &str); 12] = [
     ("explorer", "Explorer", "explorer"),
     ("software", "Software", "software"),
     ("settings", "Settings", "settings"),
+    ("search", "Search", "search"),
     ("history", "History", "history"),
     ("updates", "Updates", "updates"),
     ("share", "Share", "share"),
     ("about", "About Doma", "doma"),
-    ("changes", "Your changes", "git"),
+    ("changes", "Your changes", "changes"),
     ("welcome", "Welcome to Doma", "doma"),
     ("preview", "Preview", "window"),
     ("installer", "Install Doma", "installer"),
 ];
-/// How many of them have a line of their own at the top of the menu.
-const IN_MENU: usize = 6;
+/// Those that have no line of their own in the main menu, and stand below the installed ones.
+const AMONG_APPS: [&str; 2] = ["changes", "share"];
 
 /// Every app that can be opened.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -73,9 +82,39 @@ impl Catalog {
         self.on_a_drive.then(|| self.find("installer")).flatten()
     }
 
-    /// The apps at the top of the menu.
-    pub fn own() -> impl Iterator<Item = App> {
-        OWN.iter().take(IN_MENU).map(|own| own_app(*own))
+    /// Doma's own app of this name.
+    pub fn own(name: &str) -> Option<App> {
+        let own = OWN.iter().find(|own| own.0 == name)?;
+        Some(own_app(*own))
+    }
+
+    /// Doma's own apps that stand among the installed ones.
+    pub fn small() -> impl Iterator<Item = App> {
+        AMONG_APPS.into_iter().filter_map(Catalog::own)
+    }
+
+    /// What a small icon beside the main menu opens: Explorer, a browser and a terminal.
+    pub fn quick(&self) -> Vec<App> {
+        let of = |kind: Kind, best: &str| {
+            let mut all = self.installed().filter(|app| app.kind == Some(kind));
+            let named = self
+                .installed()
+                .find(|app| app.kind == Some(kind) && app.id.contains(best));
+            named.or_else(|| all.next()).cloned()
+        };
+        let browser = of(Kind::Browser, "firefox").map(|app| App {
+            icon: Icon::look("browser"),
+            ..app
+        });
+        let terminal = of(Kind::Terminal, "foot").map(|app| App {
+            icon: Icon::look("terminal"),
+            ..app
+        });
+        Catalog::own("explorer")
+            .into_iter()
+            .chain(browser)
+            .chain(terminal)
+            .collect()
     }
 
     /// What has been installed, by name.
@@ -85,8 +124,8 @@ impl Catalog {
 
     /// Finds an app by the name it has in the profile, or by the ID of its desktop file.
     pub fn find(&self, name: &str) -> Option<App> {
-        if let Some(own) = OWN.iter().find(|own| own.0 == name) {
-            return Some(own_app(*own));
+        if let Some(own) = Catalog::own(name) {
+            return Some(own);
         }
         let wanted = name.to_lowercase();
         let last = |id: &str| id.rsplit('.').next().unwrap_or(id).to_lowercase();
@@ -114,6 +153,7 @@ impl Catalog {
                 icon: Icon::look("app"),
                 class: None,
                 hidden: true,
+                kind: None,
             }
         })
     }
@@ -132,6 +172,7 @@ fn own_app((id, name, icon): (&str, &str, &str)) -> App {
         icon: Icon::look(icon),
         class: None,
         hidden: false,
+        kind: None,
     }
 }
 
@@ -154,6 +195,7 @@ mod tests {
             icon: Icon::look("app"),
             class: None,
             hidden: false,
+            kind: None,
         }
     }
 
@@ -187,12 +229,23 @@ mod tests {
         ]);
         let names: Vec<_> = catalog.installed().map(|app| app.name.as_str()).collect();
         assert_eq!(names, ["Firefox", "terminal"]);
-        let own: Vec<_> = Catalog::own().map(|app| app.name).collect();
-        assert_eq!(
-            own,
-            [
-                "Explorer", "Software", "Settings", "History", "Updates", "Share"
-            ]
-        );
+    }
+
+    #[test]
+    fn beside_the_menu_are_a_browser_and_a_terminal() {
+        let of = |id: &str, kind| App {
+            kind: Some(kind),
+            ..app(id, id)
+        };
+        let ids = |catalog: &Catalog| -> Vec<String> {
+            catalog.quick().into_iter().map(|app| app.id).collect()
+        };
+        assert_eq!(ids(&Catalog::default()), ["explorer"]);
+        let all = Catalog::new(vec![
+            of("chromium", Kind::Browser),
+            of("org.mozilla.firefox", Kind::Browser),
+            of("kitty", Kind::Terminal),
+        ]);
+        assert_eq!(ids(&all), ["explorer", "org.mozilla.firefox", "kitty"]);
     }
 }

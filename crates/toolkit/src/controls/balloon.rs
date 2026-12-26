@@ -41,18 +41,27 @@ pub fn balloon(
     words: impl Into<String>,
 ) -> View {
     let (id, title, words) = (id.into(), title.into(), words.into());
-    let most = 320.0;
     let title_view = text(title.as_str()).id(format!("{id}.title")).strong();
-    let mut lines = vec![title_view.max_width(most)];
+    let mut lines = vec![title_view.max_width(MOST)];
     if !words.is_empty() {
-        lines.push(
-            paragraph(words)
-                .id(format!("{id}.words"))
-                .max_width(most)
-                .margins(1.0, 0.0, 0.0, 0.0),
-        );
+        let words = paragraph(words).id(format!("{id}.words"));
+        lines.push(words.max_width(MOST).margins(1.0, 0.0, 0.0, 0.0));
     }
-    let mut row = crate::row([icon(picture, 16.0), crate::column(lines)]);
+    balloon_with(id, icon(picture, 16.0), title, lines)
+}
+
+/// The most that a line in a balloon takes.
+const MOST: f32 = 320.0;
+
+/// A [`balloon`] with a picture of 16 and lines of your own. `title` is what it is called.
+#[track_caller]
+pub fn balloon_with(
+    id: impl Into<String>,
+    picture: View,
+    title: impl Into<String>,
+    lines: impl IntoIterator<Item = View>,
+) -> View {
+    let mut row = crate::row([picture.rigid(), crate::column(lines)]);
     row = row.align(Align::Start).gap(8.0);
     View::of(id, Kit::Alert, Balloon { tail: Some(24.0) })
         .name(title)
@@ -83,10 +92,11 @@ impl Control for Balloon {
         Lay {
             flow: Some(Flow::Column),
             padding: [
-                px(down),
-                px(across),
-                px(down + 1.0 + TAIL),
+                // Counted from the outside of its line.
+                px(down + 1.0),
                 px(across + 1.0),
+                px(down + 2.0 + TAIL),
+                px(across + 2.0),
             ],
             gap: px(6.0),
             shrink: Some(0.0),

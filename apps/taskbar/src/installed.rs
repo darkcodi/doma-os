@@ -1,7 +1,7 @@
 //! Finds the apps that are installed, by their
 //! [desktop files](https://specifications.freedesktop.org/desktop-entry-spec/latest/), and their icons.
 
-use crate::model::apps::{App, Catalog, Icon};
+use crate::model::apps::{App, Catalog, Icon, Kind};
 use crate::model::plain;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -89,6 +89,7 @@ impl Places {
             name: entry.name,
             class: entry.class,
             hidden: entry.hidden,
+            kind: entry.kind,
         })
     }
 
@@ -232,6 +233,7 @@ struct Entry {
     /// The app is only there if this program is.
     only_with: Option<String>,
     hidden: bool,
+    kind: Option<Kind>,
 }
 
 impl Entry {
@@ -259,6 +261,13 @@ impl Entry {
                 // Made for one other desktop, or not for this one.
                 "OnlyShowIn" => entry.hidden |= !value.split(';').any(|name| name == "Doma"),
                 "NotShowIn" => entry.hidden |= value.split(';').any(|name| name == "Doma"),
+                "Categories" => {
+                    entry.kind = value.split(';').find_map(|name| match name {
+                        "WebBrowser" => Some(Kind::Browser),
+                        "TerminalEmulator" => Some(Kind::Terminal),
+                        _ => None,
+                    });
+                }
                 "Icon" => entry.icon = Some(unescape(value)).filter(|icon| !icon.is_empty()),
                 "StartupWMClass" => entry.class = Some(unescape(value)).filter(|c| !c.is_empty()),
                 "TryExec" => entry.only_with = Some(unescape(value)).filter(|p| !p.is_empty()),
@@ -348,7 +357,7 @@ mod tests {
         app(
             "system",
             "org.mozilla.firefox",
-            "Name=Firefox Web Browser\nName[de]=Firefox-Webbrowser\nIcon=firefox\nStartupWMClass=firefox",
+            "Name=Firefox Web Browser\nName[de]=Firefox-Webbrowser\nIcon=firefox\nStartupWMClass=firefox\nCategories=Network;WebBrowser;",
         );
         app("system", "example", "Name=Example\\sapp\nIcon=example");
         app("more", "example", "Name=Not this one");
@@ -388,6 +397,7 @@ mod tests {
                 ("there", "There"),
             ]
         );
+        assert_eq!(catalog.quick()[1].id, "org.mozilla.firefox");
         assert_eq!(catalog.of_window("helper").name, "Opens addresses");
         assert_eq!(catalog.of_window("firefox").icon, Icon::look("firefox"));
         assert_eq!(

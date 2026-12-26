@@ -409,9 +409,14 @@ text = "control"
 like = "button"
 text = "control-strong"
 selected = { border = { start = "@dark", end = "@light" }, inner = { start = "@shadow", end = "@face" } }
+pressed = { border = { start = "@dark", end = "@light" }, inner = { start = "@shadow", end = "@face" } }
 [surface.task]                                         # the button of a window. selected is the one in front
 like = "button"
 selected = { border = { start = "@dark", end = "@light" }, inner = { start = "@shadow", end = "@face" }, pattern = { checks = 1, color = "@light" }, text = "control-strong" }
+[surface.task-calls]                                   # its window wants to be looked at
+like = "button"
+fill = "@select"
+ink = "@select-ink"
 [surface.quick]                                        # a small icon that opens something
 hover = { border = { start = "@light", end = "@shadow" } }
 pressed = { border = { start = "@shadow", end = "@light" } }

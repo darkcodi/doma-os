@@ -191,6 +191,7 @@ names! {
         Taskbar = "taskbar",
         Start = "start",
         Task = "task",
+        TaskCalls = "task-calls",
         Quick = "quick",
         Tray = "tray",
         TraySign = "tray-sign",

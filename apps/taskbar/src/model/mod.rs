@@ -16,18 +16,18 @@ pub mod windows;
 mod tests;
 
 use apps::Catalog;
-use changes::{Changes, Known};
+use changes::{Changes, Known, Saying};
 use doma_bus::types::{Job, JobState, Missed, Shared, Status};
 use doma_profile::Change;
 use jiff::ZonedDateTime;
 use menu::{Entry, Menu};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use tray::{
-    Battery, Bluetooth, Item, ItemStatus, Key, Network, Night, Sign, Sound, System, Wish,
+    Battery, Bluetooth, Item, ItemStatus, Key, Network, Night, Opens, Sign, Sound, System, Wish,
     next_brightness,
 };
-use windows::{Area, Row, Window, Windows};
+use windows::{Area, Window, WindowRow, Windows};
 
 /// Joins an order and its answer.
 pub type Ticket = u64;
@@ -50,6 +50,8 @@ pub enum News {
     Desktop(Area),
 
     Apps(Catalog),
+    /// The files that were opened last, the latest first.
+    Recent(Vec<Recent>),
     Night(Night),
     Status(Box<Status>),
     Job(Box<Job>),
@@ -68,8 +70,15 @@ pub enum News {
     Sharing(Vec<Shared>),
 
     Answer(Ticket, Result<Reply, Refusal>),
-    /// There is no answer yet, and the owner should see that.
-    Slow(Ticket),
+}
+
+/// A file that was opened not long ago.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recent {
+    pub path: String,
+    pub name: String,
+    /// The name of its icon in the look.
+    pub icon: &'static str,
 }
 
 /// What an order brought.
@@ -103,6 +112,10 @@ pub enum Order {
         files: Vec<String>,
     },
     Window(u64, WindowUse),
+    /// The menu of a window, at the pointer.
+    WindowMenu(u64),
+    /// Minimizes all windows, or brings them back.
+    ToggleDesktop,
     Lock,
     /// Which folders would lose something by a restart.
     AtRisk,
@@ -118,7 +131,7 @@ pub enum Order {
     System(Wish),
     /// Looks for networks, because someone wants to see them.
     LookForNetworks,
-    /// Looks which apps are installed.
+    /// Looks which apps are installed, and which files were opened last.
     ReadApps,
     /// Does something with the icon of a third-party app.
     Item(String, ItemUse),
@@ -139,10 +152,6 @@ pub enum Order {
 pub enum WindowUse {
     Show,
     Minimize,
-    Maximize,
-    /// Back to how it was before.
-    Restore,
-    Close,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +161,9 @@ pub enum How {
 }
 
 impl How {
+    /// In the order of the dialog.
+    pub const ALL: [How; 2] = [How::ShutDown, How::Restart];
+
     pub fn words(self) -> &'static str {
         match self {
             How::Restart => "Restart",
@@ -182,16 +194,24 @@ pub enum Act {
     Settings(String),
     /// Opens Search with this text.
     Search(String),
-    /// The part about changes.
+    /// Opens a file with its app.
+    File(String),
+    /// The window about changes.
     Changes,
-    /// A click on a window's line: shows it, or hides the one in front.
+    /// A click on a window's button: shows it, or minimizes the one in front.
     Line(u64),
-    Window(u64, WindowUse),
+    WindowMenu(u64),
+    ToggleDesktop,
     Wish(Wish),
     Lock,
-    Leave(How),
+    /// The dialog that asks what the computer should do.
+    AskToLeave,
+    /// Another choice in it.
+    LeaveBy(How),
+    /// Its button **OK**.
+    Leave,
     LeaveAnyway(How),
-    /// From the question before a restart.
+    /// From that dialog.
     ShowFiles,
     KeepVersion,
     Dismiss,
@@ -225,27 +245,64 @@ pub struct Button {
     pub default: bool,
 }
 
+/// What the dialog before a restart shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Leaving {
+    pub how: How,
+    pub risk: Risk,
+}
+
+/// What the computer loses when it is off.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Risk {
+    /// The answer isn't there yet.
+    Looking(Ticket),
+    Nothing,
+    /// Folders with new files in them.
+    Folders(Vec<String>),
+    /// Nobody could say.
+    Unknown,
+}
+
+impl Risk {
+    /// What to say about it: a line, and more below that.
+    pub fn words(&self) -> Option<(&'static str, String)> {
+        Some(match self {
+            Risk::Nothing => return None,
+            Risk::Looking(_) => (
+                "Looking for new files that would be gone…",
+                "Temporary folders are empty after the next start.".into(),
+            ),
+            Risk::Folders(folders) => (
+                "These have new files and will be gone:",
+                format!(
+                    "{}\n{}",
+                    folder_names(folders),
+                    match folders.iter().all(|folder| is_hidden(folder)) {
+                        true =>
+                            "To keep one, choose Hidden files in Explorer, right-click it and choose Keep after restart.",
+                        false =>
+                            "To keep one, right-click it in Explorer and choose Keep after restart.",
+                    }
+                ),
+            ),
+            Risk::Unknown => (
+                "Doma can't say which folders have new files.",
+                "Temporary folders are empty after the next start. Explorer shows which ones they are."
+                    .into(),
+            ),
+        })
+    }
+}
+
 /// What the question is about.
 #[derive(Debug, Clone, PartialEq)]
 enum Asking {
-    /// Waits for the answer before anything shows, because usually there is nothing to ask.
-    AtRisk(How, Ticket),
-    /// The answer takes its time.
-    Slow(How, Ticket),
-    Risk(How, Vec<String>),
-    /// Nobody could say.
-    Unknown(How),
+    Leaving(Leaving),
     Busy(How, String),
     CantLeave(How, String),
     /// The change to make once the version is kept, and what that version is called.
     Visit(Wish, String),
-}
-
-/// How many missed notifications there are, for the line in the taskbar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MissedCount {
-    pub all: usize,
-    pub new: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -261,6 +318,9 @@ pub struct Taskbar {
     items: Vec<Item>,
     missed: Vec<Missed>,
     shared: Vec<Shared>,
+    recent: Vec<Recent>,
+    /// What balloons have said and what still is as they said it.
+    said: BTreeSet<String>,
     /// The one in the list that shows its whole text.
     reading: Option<u32>,
     /// The owner came here with the keyboard, so what only a pointer gets to is here as well.
@@ -287,6 +347,8 @@ impl Taskbar {
             items: Vec::new(),
             missed: Vec::new(),
             shared: Vec::new(),
+            recent: Vec::new(),
+            said: BTreeSet::new(),
             reading: None,
             by_key: false,
             front_before: None,
@@ -305,12 +367,134 @@ impl Taskbar {
         self.known.say(&self.apps)
     }
 
-    pub fn rows(&self) -> Vec<Row> {
+    /// The buttons of the windows, the oldest window first.
+    pub fn rows(&self) -> Vec<WindowRow> {
         self.windows.rows(&self.apps)
     }
 
+    /// The small icons beside the main menu.
+    pub fn quick(&self) -> Vec<apps::App> {
+        self.apps.quick()
+    }
+
+    /// The signs from left to right: changes, the computer, notifications. That somebody is watching and the icons of other
+    /// apps come before them.
     pub fn signs(&self) -> Vec<Sign> {
-        tray::signs(&self.system())
+        let mut signs = Vec::from_iter(self.changes_sign());
+        signs.extend(tray::signs(&self.system()));
+        signs.extend(self.missed_sign());
+        signs
+    }
+
+    /// `None` while there is nothing to commit, to get or to wait for.
+    fn changes_sign(&self) -> Option<Sign> {
+        let sign = |icon: &str, name: String, value: String, line: Option<changes::Line>| {
+            let mut hint = name.clone();
+            let mut percent = None;
+            if let Some(line) = line {
+                hint = format!("{hint}\n{}", line.text);
+                percent = line.percent;
+            }
+            Sign {
+                hint,
+                percent,
+                opens: Opens::Window,
+                ..Sign::new("taskbar.changes", icon, &name, value)
+            }
+        };
+        match self.changes() {
+            // Says nothing rather than something that may be wrong.
+            Changes::Loading => None,
+            Changes::Unavailable => Some(Sign {
+                on: false,
+                ..sign("tray-changes", "Your changes".into(), String::new(), None)
+            })
+            .map(|sign| Sign {
+                hint: "Nothing is known about your changes".into(),
+                ..sign
+            }),
+            Changes::Visiting { version, line } => {
+                let name = format!("Looking at {version}");
+                Some(sign("history", name, "visiting".into(), line))
+            }
+            Changes::Here {
+                count: 0,
+                new: None,
+                line: None,
+            } => None,
+            Changes::Here { count, new, line } => {
+                let name = match count {
+                    0 => "No changes".into(),
+                    1 => "1 change".into(),
+                    many => format!("{many} changes"),
+                };
+                let icon = match count {
+                    0 => "tray-changes".into(),
+                    many => format!("tray-changes-{}", many.min(9)),
+                };
+                let mut sign = sign(&icon, name, count.to_string(), line);
+                if count > 0 {
+                    sign.hint =
+                        sign.hint
+                            .replacen(&sign.name, &format!("{} not committed", sign.name), 1);
+                }
+                if let Some((versions, from)) = new {
+                    sign.hint = format!("{}\n{versions} {}", sign.hint, uncapital(&from));
+                }
+                Some(sign)
+            }
+        }
+    }
+
+    /// `None` while there is nothing on the list. A notification that is on the screen is there as well, because its balloon
+    /// points here.
+    fn missed_sign(&self) -> Option<Sign> {
+        let new = self.missed.iter().filter(|missed| missed.new).count();
+        let name = match (self.missed.len(), new) {
+            (0, _) => return None,
+            (1, 0) => "1 notification".to_owned(),
+            (all, 0) => format!("{all} notifications"),
+            (_, new) => format!("{new} missed"),
+        };
+        Some(Sign {
+            hint: name.clone(),
+            opens: Opens::Panel,
+            ..Sign::new("taskbar.missed", "notifications", &name, new.to_string())
+        })
+    }
+
+    /// Something that a balloon should say now, unless a notification is on the screen: there is one balloon at a time.
+    pub fn next_saying(&self) -> Option<Saying> {
+        if self.missed.iter().any(|missed| missed.shown) {
+            return None;
+        }
+        self.sayings()
+            .into_iter()
+            .find(|saying| !self.said.contains(&saying.key))
+    }
+
+    fn sayings(&self) -> Vec<Saying> {
+        self.changes().sayings()
+    }
+
+    /// How a balloon says this now. `None` if it isn't so any more.
+    pub fn saying(&self, key: &str) -> Option<Saying> {
+        self.sayings().into_iter().find(|saying| saying.key == key)
+    }
+
+    /// Once is enough, until it is about something else.
+    pub fn has_said(&mut self, key: &str) {
+        self.said.insert(key.to_owned());
+    }
+
+    /// What balloons have said, for the next start.
+    pub fn said(&self) -> Vec<String> {
+        self.said.iter().cloned().collect()
+    }
+
+    /// The owner has the window about changes in front.
+    pub fn looks_at_changes(&self) -> bool {
+        self.windows.front_app() == Some("changes")
     }
 
     /// `None` while nobody sees anything. Then there is no sign at all.
@@ -320,15 +504,12 @@ impl Taskbar {
             [one] => menu::sees(one),
             more => format!("{} apps see your screen", more.len()),
         };
-        Some(Sign {
-            id: "tray.sharing",
-            glyph: "screen",
-            name: "Screen sharing",
+        Some(Sign::new(
+            "tray.sharing",
+            "tray-screen",
+            "Screen sharing",
             value,
-            on: true,
-            alarm: true,
-            slides: false,
-        })
+        ))
     }
 
     /// The icons of third-party apps, each with the ID of its control. An item with nothing to say has none.
@@ -354,21 +535,9 @@ impl Taskbar {
         self.items.iter().map(|item| item.key.clone()).collect()
     }
 
-    /// `None` while there is nothing on the list.
-    pub fn missed(&self) -> Option<MissedCount> {
-        let all = self.listed().count();
-        (all > 0).then(|| MissedCount {
-            all,
-            new: self.listed().filter(|m| m.new).count(),
-        })
-    }
-
-    /// The notifications in the list. Those on the screen are there only for someone who can't click on them.
-    fn listed(&self) -> impl Iterator<Item = &Missed> {
-        let by_key = self.by_key;
-        self.missed
-            .iter()
-            .filter(move |missed| by_key || !missed.shown)
+    /// Whether anything is on the list of notifications.
+    pub fn has_missed(&self) -> bool {
+        !self.missed.is_empty()
     }
 
     /// Whether the owner came here with a key. Then the taskbar has the keyboard until something else should have it.
@@ -409,6 +578,10 @@ impl Taskbar {
     /// Takes in what has happened.
     pub fn hear(&mut self, news: News) -> Vec<Sent> {
         let sent = self.take_in(news);
+        if self.known.status.is_some() {
+            let now: BTreeSet<String> = self.sayings().into_iter().map(|one| one.key).collect();
+            self.said.retain(|key| now.contains(key));
+        }
         // Another window came to the front, and that is where the owner goes on.
         let front = self.windows.front();
         if self.by_key && front.is_some() && front != self.front_before {
@@ -430,6 +603,7 @@ impl Taskbar {
             }
             News::Desktop(area) => self.windows.desktop = area,
             News::Apps(apps) => self.apps = apps,
+            News::Recent(recent) => self.recent = recent,
             News::Night(night) => self.system.night = Some(night),
             News::Status(status) => {
                 self.known.status = Some(*status);
@@ -459,13 +633,6 @@ impl Taskbar {
             News::Items(items) => self.items = items,
             News::Missed(missed) => self.missed = missed,
             News::Sharing(shared) => self.shared = shared,
-            News::Slow(ticket) => {
-                if let Some(Asking::AtRisk(how, waiting)) = self.asking
-                    && waiting == ticket
-                {
-                    self.asking = Some(Asking::Slow(how, ticket));
-                }
-            }
             News::Answer(ticket, result) => return self.answered(ticket, result),
         }
         Vec::new()
@@ -485,22 +652,15 @@ impl Taskbar {
 
         match (&order, result) {
             (Order::AtRisk, result) => {
-                let how = match self.asking {
-                    Some(Asking::AtRisk(how, waiting) | Asking::Slow(how, waiting))
-                        if waiting == ticket =>
-                    {
-                        how
-                    }
-                    // The owner has thought better of it.
-                    _ => return Vec::new(),
-                };
-                self.asking = match result {
-                    Ok(Reply::AtRisk(folders)) if folders.is_empty() => None,
-                    Ok(Reply::AtRisk(folders)) => Some(Asking::Risk(how, folders)),
-                    Ok(Reply::Done) | Err(_) => Some(Asking::Unknown(how)),
-                };
-                if self.asking.is_none() {
-                    return self.one(Order::Leave { how, anyway: false });
+                // The owner may have thought better of it.
+                if let Some(Asking::Leaving(leaving)) = &mut self.asking
+                    && leaving.risk == Risk::Looking(ticket)
+                {
+                    leaving.risk = match result {
+                        Ok(Reply::AtRisk(folders)) if folders.is_empty() => Risk::Nothing,
+                        Ok(Reply::AtRisk(folders)) => Risk::Folders(folders),
+                        Ok(Reply::Done) | Err(_) => Risk::Unknown,
+                    };
                 }
                 Vec::new()
             }
@@ -595,6 +755,8 @@ impl Taskbar {
             Order::AnswerMissed(..) => "The notification couldn't be opened".into(),
             Order::StopSharing(_) => "The app may still see your screen".into(),
             Order::Window(..)
+            | Order::WindowMenu(_)
+            | Order::ToggleDesktop
             | Order::System(Wish::Night(_))
             | Order::AtRisk
             | Order::Leave { .. }
@@ -641,17 +803,38 @@ impl Taskbar {
                 };
                 self.one(Order::Window(id, what))
             }
-            Act::Window(id, what) => self.one(Order::Window(id, what)),
+            Act::WindowMenu(id) => self.one(Order::WindowMenu(id)),
+            Act::ToggleDesktop => self.one(Order::ToggleDesktop),
+            Act::File(path) => self.one(Order::Open {
+                app: "explorer".into(),
+                files: vec![path],
+            }),
             Act::Wish(wish) => self.wish(wish),
             Act::Lock => self.one(Order::Lock),
             Act::StopSharing(id) => self.one(Order::StopSharing(id)),
-            Act::Leave(how) => {
+            Act::AskToLeave => {
                 let sent = self.send(Order::AtRisk);
-                self.asking = Some(Asking::AtRisk(how, sent.ticket));
+                self.asking = Some(Asking::Leaving(Leaving {
+                    how: How::ShutDown,
+                    risk: Risk::Looking(sent.ticket),
+                }));
                 vec![sent]
             }
+            Act::LeaveBy(how) => {
+                if let Some(Asking::Leaving(leaving)) = &mut self.asking {
+                    leaving.how = how;
+                }
+                Vec::new()
+            }
+            Act::Leave => match self.leaving() {
+                Some(leaving) => {
+                    let how = leaving.how;
+                    self.act(Act::LeaveAnyway(how))
+                }
+                None => Vec::new(),
+            },
             Act::LeaveAnyway(how) => {
-                // After the list of folders, a program can still ask to wait. After that question, nothing is asked any more.
+                // After the dialog, a program can still ask to wait. After that question, nothing is asked any more.
                 let anyway = matches!(self.asking, Some(Asking::Busy(..)));
                 self.asking = None;
                 self.one(Order::Leave { how, anyway })
@@ -809,13 +992,8 @@ impl Taskbar {
             "taskbar.clock" => Menu::Clock,
             "taskbar.missed" => Menu::Missed,
             _ => {
-                if let Some(number) = control.strip_prefix("taskbar.window.") {
-                    let number: usize = number.parse().ok()?;
-                    let id = self.rows().into_iter().find_map(|row| match row {
-                        Row::Window(row) if row.number == number => Some(row.id),
-                        _ => None,
-                    })?;
-                    Menu::Window(id)
+                if let Some(shown) = control.strip_prefix("taskbar.more.") {
+                    Menu::More(shown.parse().ok()?)
                 } else {
                     let items = self.items();
                     let (_, item) = items.iter().find(|(id, _)| id == control)?;
@@ -823,6 +1001,20 @@ impl Taskbar {
                 }
             }
         })
+    }
+
+    /// The window that this button is for.
+    pub fn window_of(&self, control: &str) -> Option<u64> {
+        let number: usize = control.strip_prefix("taskbar.window.")?.parse().ok()?;
+        self.rows().get(number).map(|row| row.id)
+    }
+
+    /// The dialog that asks what the computer should do, while it is open.
+    pub fn leaving(&self) -> Option<&Leaving> {
+        match &self.asking {
+            Some(Asking::Leaving(leaving)) => Some(leaving),
+            _ => None,
+        }
     }
 
     /// What to ask the owner in a window of its own. Closing that window is [`Act::Dismiss`].
@@ -837,7 +1029,6 @@ impl Taskbar {
             default: true,
             ..button("alert.cancel", "Cancel", Act::Dismiss)
         };
-        let show = || button("alert.show-in-explorer", "Show in Explorer", Act::ShowFiles);
         let go = |how: How| {
             let id = match how {
                 How::Restart => "alert.restart",
@@ -846,43 +1037,14 @@ impl Taskbar {
             button(id, how.words(), Act::LeaveAnyway(how))
         };
         let question = |how: How, text: &str, more: Vec<String>, buttons| Question {
-            icon: "warn",
+            icon: "warning",
             title: how.words().into(),
             text: text.into(),
             more,
             buttons,
         };
         Some(match self.asking.as_ref()? {
-            Asking::AtRisk(..) => return None,
-            Asking::Slow(how, _) => question(
-                *how,
-                "Looking for new files that would be gone…",
-                vec!["Temporary folders are empty after the next start.".into()],
-                vec![go(*how), cancel()],
-            ),
-            Asking::Risk(how, folders) => question(
-                *how,
-                "These have new files and will be gone:",
-                vec![
-                    folder_names(folders),
-                    if folders.iter().all(|folder| is_hidden(folder)) {
-                        "To keep one, choose Hidden files in Explorer, right-click it and choose Keep after restart."
-                    } else {
-                        "To keep one, right-click it in Explorer and choose Keep after restart."
-                    }
-                    .into(),
-                ],
-                vec![show(), go(*how), cancel()],
-            ),
-            Asking::Unknown(how) => question(
-                *how,
-                "Doma can't say which folders have new files.",
-                vec![
-                    "Temporary folders are empty after the next start. Explorer shows which ones they are."
-                        .into(),
-                ],
-                vec![show(), go(*how), cancel()],
-            ),
+            Asking::Leaving(_) => return None,
             Asking::Busy(how, text) => question(
                 *how,
                 text,

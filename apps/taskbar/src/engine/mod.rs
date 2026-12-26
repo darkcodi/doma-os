@@ -126,9 +126,6 @@ struct Hands {
     tell: Tell,
 }
 
-/// After this time the owner should see that something is going on.
-const SLOW: Duration = Duration::from_millis(300);
-
 fn deadline(order: &Order) -> Duration {
     Duration::from_secs(match order {
         // Nobody wants to wait long for a question about waiting.
@@ -143,20 +140,7 @@ fn deadline(order: &Order) -> Duration {
 impl Hands {
     async fn answer(self: Arc<Self>, Sent { ticket, order }: Sent) {
         let time = deadline(&order);
-        let shows_waiting = order == Order::AtRisk;
-        let work = tokio::time::timeout(time, self.act(order));
-        tokio::pin!(work);
-        let first = tokio::select! {
-            result = &mut work => Some(result),
-            () = tokio::time::sleep(SLOW), if shows_waiting => None,
-        };
-        let result = match first {
-            Some(result) => result,
-            None => {
-                self.tell(News::Slow(ticket));
-                work.await
-            }
-        };
+        let result = tokio::time::timeout(time, self.act(order)).await;
         let result = result.unwrap_or_else(|_| {
             Err(refusal(format!(
                 "There was no answer after {} seconds.",
@@ -193,7 +177,9 @@ impl Hands {
         let done = |()| Reply::Done;
         match order {
             // See `desktop::line`: the window has the connection to the compositor.
-            Order::Window(..) => Err(refusal("The compositor isn't there.")),
+            Order::Window(..) | Order::WindowMenu(_) | Order::ToggleDesktop => {
+                Err(refusal("The compositor isn't there."))
+            }
             Order::Open { app, files } => services::open(self.bus()?, &app, &files).await.map(done),
             Order::Lock => services::lock(self.bus()?).await.map(done),
             Order::AtRisk => services::at_risk(self.bus()?).await.map(Reply::AtRisk),

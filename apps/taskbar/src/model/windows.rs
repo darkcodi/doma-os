@@ -1,6 +1,6 @@
-//! Running apps and their windows.
+//! The windows that are open.
 
-use super::apps::{App, Catalog, Icon};
+use super::apps::{Catalog, Icon};
 use std::collections::BTreeMap;
 
 /// A place on the desktop, in logical pixels.
@@ -58,26 +58,15 @@ pub struct Window {
     pub icon: Option<String>,
 }
 
-/// A line in the list of running apps.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Row {
-    /// The name of an app with more than one window. Its windows follow.
-    App {
-        name: String,
-        icon: Icon,
-    },
-    Window(WindowRow),
-}
-
+/// The button of a window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowRow {
-    /// `taskbar.window.<number>`. Counts from 0 and leaves out the names of apps.
+    /// `taskbar.window.<number>`, counted from 0.
     pub number: usize,
     pub id: u64,
     pub title: String,
     pub app: String,
-    /// Only where the app has no line of its own.
-    pub icon: Option<Icon>,
+    pub icon: Icon,
     pub front: bool,
     pub minimized: bool,
     pub attention: bool,
@@ -140,66 +129,44 @@ impl Windows {
         at
     }
 
-    /// The windows that get a line, the oldest first. Nothing moves when another window is activated.
-    fn listed(&self) -> Vec<&Window> {
-        self.all
-            .values()
-            .filter(|w| {
-                // A dialog whose window is gone would otherwise be out of reach. The taskbar's own questions belong to
-                // the taskbar, which is no window.
-                let alone = w
-                    .parent
-                    .is_none_or(|parent| !self.all.contains_key(&parent));
-                alone && w.app != OWN
+    /// The windows that get a button, the oldest first. Nothing moves when another window is activated.
+    pub fn rows(&self, apps: &Catalog) -> Vec<WindowRow> {
+        let front = self.front();
+        let listed = self.all.values().filter(|w| {
+            // A dialog whose window is gone would otherwise be out of reach. The taskbar's own questions belong to the
+            // taskbar, which is no window.
+            let alone = w
+                .parent
+                .is_none_or(|parent| !self.all.contains_key(&parent));
+            alone && w.app != OWN
+        });
+        listed
+            .enumerate()
+            .map(|(number, window)| {
+                let app = apps.of_window(&window.app);
+                let own = window
+                    .icon
+                    .as_deref()
+                    .and_then(|wanted| doma_look::icon_names().find(|icon| *icon == wanted));
+                let dialogs = self.all.values().filter(|w| w.parent == Some(window.id));
+                WindowRow {
+                    number,
+                    id: window.id,
+                    title: title(&window.title, &app.name),
+                    app: app.name,
+                    icon: own.map_or(app.icon, Icon::look),
+                    front: front == Some(window.id),
+                    minimized: window.minimized,
+                    attention: window.attention || dialogs.into_iter().any(|w| w.attention),
+                }
             })
             .collect()
     }
 
-    /// The list of running apps: an app with one window has one line, and one with several has its name above them.
-    pub fn rows(&self, apps: &Catalog) -> Vec<Row> {
-        let front = self.front();
-        let mut groups: Vec<(App, Vec<&Window>)> = Vec::new();
-        for window in self.listed() {
-            let app = apps.of_window(&window.app);
-            match groups.iter_mut().find(|(other, _)| other.id == app.id) {
-                Some((_, windows)) => windows.push(window),
-                None => groups.push((app, vec![window])),
-            }
-        }
-        let mut rows = Vec::new();
-        let mut number = 0;
-        for (app, windows) in groups {
-            let one = windows.len() == 1;
-            if !one {
-                rows.push(Row::App {
-                    name: app.name.clone(),
-                    icon: app.icon.clone(),
-                });
-            }
-            for window in windows {
-                rows.push(Row::Window(WindowRow {
-                    number,
-                    id: window.id,
-                    title: title(&window.title, &app.name),
-                    app: app.name.clone(),
-                    icon: one.then(|| {
-                        let own = window.icon.as_deref().and_then(|wanted| {
-                            doma_look::icon_names().find(|icon| *icon == wanted)
-                        });
-                        own.map_or_else(|| app.icon.clone(), Icon::look)
-                    }),
-                    front: front == Some(window.id),
-                    minimized: window.minimized,
-                    attention: window.attention
-                        || self
-                            .all
-                            .values()
-                            .any(|w| w.attention && w.parent == Some(window.id)),
-                }));
-                number += 1;
-            }
-        }
-        rows
+    /// The app in front, by its ID.
+    pub fn front_app(&self) -> Option<&str> {
+        let front = self.get(self.front()?)?;
+        Some(front.app.as_str())
     }
 }
 
@@ -240,76 +207,54 @@ mod tests {
         windows
             .rows(&Catalog::default())
             .into_iter()
-            .map(|row| match row {
-                Row::App { name, .. } => format!("{name}:"),
-                Row::Window(row) => format!(
-                    "{}{} {}{}",
-                    if row.icon.is_some() { "" } else { "  " },
-                    row.number,
-                    row.title,
-                    if row.front { " *" } else { "" }
-                ),
+            .map(|row| {
+                let front = if row.front { " *" } else { "" };
+                format!("{} {}{front}", row.number, row.title)
             })
             .collect()
     }
 
-    /// The scene `desktop` of the mock.
-    fn the_mock() -> Windows {
+    #[test]
+    fn each_window_has_a_button_that_keeps_its_place() {
         let mut script = window(4, "editor", "script.txt");
         script.active = true;
-        windows(vec![
+        let mut windows = windows(vec![
+            window(6, "editor", "studio-notes.txt"),
             window(1, "firefox", "The Harbor Museum"),
             window(2, "explorer", "Home"),
-            window(3, "viewer", "harbor.jpg"),
             script,
-            window(5, "terminal", "Terminal"),
-            window(6, "editor", "studio-notes.txt"),
-        ])
-    }
-
-    #[test]
-    fn an_app_with_several_windows_has_its_name_above_them() {
+        ]);
+        let before = lines(&windows);
         assert_eq!(
-            lines(&the_mock()),
+            before,
             [
                 "0 The Harbor Museum",
                 "1 Home",
-                "2 harbor.jpg",
-                "Editor:",
-                "  3 script.txt *",
-                "  4 studio-notes.txt",
-                "5 Terminal",
+                "2 script.txt *",
+                "3 studio-notes.txt",
             ]
         );
-    }
-
-    #[test]
-    fn the_list_keeps_its_order_when_another_window_comes_to_the_front() {
-        let mut windows = the_mock();
-        let before = lines(&windows);
         let mut home = windows.get(2).unwrap().clone();
         home.active = true;
         windows.change(home);
         let after = lines(&windows);
-        assert_eq!(after[1], "1 Home *");
-        assert_eq!(after[4], "  3 script.txt", "only one window is in front");
-        let plain = |lines: Vec<String>| -> Vec<String> {
-            lines.iter().map(|l| l.replace(" *", "")).collect()
-        };
-        assert_eq!(plain(after), plain(before));
+        assert_eq!(
+            after[1..3],
+            ["1 Home *", "2 script.txt"],
+            "only one is in front"
+        );
+        assert_eq!(after.len(), before.len());
     }
 
     #[test]
-    fn a_dialog_has_no_line_and_shows_its_window_as_the_front_one() {
+    fn a_dialog_has_no_button_and_shows_its_window_as_the_front_one() {
         let mut dialog = window(3, "explorer", "Rename");
         dialog.parent = Some(2);
         dialog.active = true;
         dialog.attention = true;
         let windows = windows(vec![window(2, "explorer", "Home"), dialog]);
         assert_eq!(lines(&windows), ["0 Home *"]);
-        let Row::Window(row) = &windows.rows(&Catalog::default())[0] else {
-            panic!("a window");
-        };
+        let row = &windows.rows(&Catalog::default())[0];
         assert!(row.attention, "a dialog that asks counts for its window");
     }
 

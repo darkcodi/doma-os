@@ -1,12 +1,12 @@
 //! The taskbar as an app: takes what happens to the [`model`](crate::model), and what the model wants to where it is done.
 
-use crate::controls::{CHOOSE, DOWN, MARKED, OPENS, REMOVE, SECONDARY, UNMARKED, UP};
+use crate::controls::{CHOOSE, DOWN, MARKED, OPENS, Place, REMOVE, RIGHT, SECONDARY, UNMARKED, UP};
 use crate::engine::desktop;
 use crate::model::apps::Icon;
+use crate::model::changes::Saying;
 use crate::model::menu::{Entry, Kind as Sort, Menu as Which};
 use crate::model::tray::{DARKEST, Picture as ItemPicture, Wish};
-use crate::model::windows::Row;
-use crate::model::{Act, ItemUse, News, Reply, Sent, Taskbar};
+use crate::model::{Act, How, ItemUse, News, Reply, Sent, Taskbar};
 use crate::pictures::{self, Pictures};
 use crate::view::{Shown, place_of};
 use doma_desktop::{ToCompositor, ToProgram};
@@ -26,8 +26,14 @@ const BAR: &str = "taskbar";
 /// The button with the main menu.
 const START: &str = "taskbar.start";
 const QUESTION: &str = "question";
+/// The dialog before the computer goes off.
+const LEAVING: &str = "leaving";
 /// The slider that shows while a key moves it.
 const LEVEL: &str = "taskbar.level";
+/// What there is to say about changes.
+const BALLOON: &str = "taskbar.balloon";
+/// From a balloon to the right edge of the display.
+pub const BESIDE: f32 = 6.0;
 /// A popup closes by a press and would open again by the release that follows.
 const SAME_CLICK: Duration = Duration::from_millis(400);
 
@@ -37,6 +43,14 @@ pub enum Msg {
     Read(Vec<(PathBuf, Option<Picture>)>),
     /// The slider has shown long enough since the key was pressed this many times.
     Shown(u32),
+    /// So far is the sign for changes from the right edge of the bar.
+    Place(f32),
+    /// Changes come one after the other, and now they have settled.
+    Say,
+    /// The balloon with this number has shown long enough.
+    Said(u32),
+    /// The buttons of windows that want to be looked at get their other color.
+    Blink,
 }
 
 /// What is there after a restart. Whatever is missing has a default, and what a newer version added is ignored.
@@ -45,6 +59,8 @@ pub enum Msg {
 struct Saved {
     /// The tray icons of other apps. Not every app announces its own a second time.
     items: Vec<String>,
+    /// What balloons have said, so that nobody hears it twice.
+    said: Vec<String>,
 }
 
 /// Where orders go.
@@ -74,6 +90,14 @@ const NOTCH: f32 = 60.0;
 /// How long a slider shows after a key has moved it.
 const SHOWN: Duration = Duration::from_millis(1500);
 
+/// A balloon waits until nothing has changed for so long, and then stays for this time.
+const SETTLED: Duration = Duration::from_secs(2);
+const SAID: Duration = Duration::from_secs(12);
+
+/// A button that wants to be looked at changes its color so many times and then stays dark.
+const BLINKS: u32 = 6;
+const BLINK: Duration = Duration::from_millis(500);
+
 pub struct Bar {
     model: Taskbar,
     orders: Orders,
@@ -88,6 +112,17 @@ pub struct Bar {
     pictures: Pictures,
     /// The pictures that apps sent for their tray icons, ready to be drawn. By the key of the icon.
     items: HashMap<String, (ItemPicture, Arc<Picture>)>,
+    /// The balloon that shows, and how many there were.
+    balloon: Option<Saying>,
+    balloons: u32,
+    /// `Msg::Say` is on its way, and how many of them don't count because something has changed since.
+    settling: u32,
+    place: Place,
+    /// Where the sign for changes is.
+    place_at: f32,
+    /// The windows that want to be looked at, and how many times their buttons still blink.
+    calling: Vec<u64>,
+    blinks: u32,
 }
 
 impl Bar {
@@ -99,8 +134,13 @@ impl Bar {
     ) -> Bar {
         let saved: Saved = start.saved_as();
         cx.desktop(desktop::watch());
+        let mut model = Taskbar::new(cx.now().clone());
+        for key in &saved.said {
+            model.has_said(key);
+        }
+        let sender = cx.sender();
         Bar {
-            model: Taskbar::new(cx.now().clone()),
+            model,
             orders: begin(saved.items, cx),
             popup: None,
             level: None,
@@ -109,6 +149,13 @@ impl Bar {
             wheel: None,
             pictures: Pictures::default(),
             items: HashMap::new(),
+            balloon: None,
+            balloons: 0,
+            settling: 0,
+            place: Place::new(move |at| sender.send(Msg::Place(at))),
+            place_at: 0.0,
+            calling: Vec::new(),
+            blinks: 0,
         }
     }
 
@@ -128,9 +175,11 @@ impl Bar {
             self.show_level(menu, cx);
         }
         if called && self.model.is_by_key() {
-            cx.focus(BAR, "taskbar.start");
+            cx.focus(BAR, START);
         }
         self.send(sent, cx);
+        self.say(cx);
+        self.call(cx);
         if items {
             self.take_pictures();
         }
@@ -139,10 +188,55 @@ impl Bar {
         if self
             .popup
             .as_ref()
-            .is_some_and(|popup| popup.menu == Which::Missed && self.model.missed().is_none())
+            .is_some_and(|popup| popup.menu == Which::Missed && !self.model.has_missed())
         {
             self.close_popup(cx);
         }
+    }
+
+    /// Keeps the balloon up to date, and gets the next one ready if there is something new to say.
+    fn say(&mut self, cx: &mut Cx<Msg>) {
+        if let Some(balloon) = &self.balloon {
+            self.balloon = self.model.saying(&balloon.key);
+        }
+        if self.balloon.is_none() && self.model.next_saying().is_some() {
+            self.settling += 1;
+            cx.after(SETTLED, Msg::Say);
+        }
+    }
+
+    fn say_now(&mut self, cx: &mut Cx<Msg>) {
+        self.settling = self.settling.saturating_sub(1);
+        if self.settling > 0 || self.balloon.is_some() {
+            return;
+        }
+        let Some(saying) = self.model.next_saying() else {
+            return;
+        };
+        self.model.has_said(&saying.key);
+        // Whoever has them in front of him knows.
+        if !self.model.looks_at_changes() {
+            self.balloon = Some(saying);
+            self.balloons = self.balloons.wrapping_add(1);
+            cx.after(SAID, Msg::Said(self.balloons));
+        }
+    }
+
+    /// The buttons of windows that newly want to be looked at begin to blink.
+    fn call(&mut self, cx: &mut Cx<Msg>) {
+        let rows = self.model.rows().into_iter();
+        let calling: Vec<u64> = rows
+            .filter(|row| row.attention && !row.front)
+            .map(|row| row.id)
+            .collect();
+        if calling.iter().any(|id| !self.calling.contains(id)) {
+            // One that is on its way goes on for the new one as well.
+            if self.blinks == 0 {
+                cx.after(BLINK, Msg::Blink);
+            }
+            self.blinks = BLINKS;
+        }
+        self.calling = calling;
     }
 
     /// Shows a slider for a moment, without taking the keyboard from anybody. Not beside the menu that has the same one.
@@ -200,12 +294,7 @@ impl Bar {
             Icon::Look(_) => None,
         };
         let mut wanted: Vec<PathBuf> = Vec::new();
-        for row in self.model.rows() {
-            match row {
-                Row::App { icon, .. } => wanted.extend(file(&icon)),
-                Row::Window(window) => wanted.extend(window.icon.as_ref().and_then(file)),
-            }
-        }
+        wanted.extend(self.model.rows().iter().filter_map(|row| file(&row.icon)));
         for (_, item) in self.model.items() {
             if let ItemPicture::Icon(icon) = &item.picture {
                 wanted.extend(file(icon));
@@ -391,7 +480,7 @@ impl Bar {
         let before = self.lines();
         let sent = self.model.choose(&menu, id);
         self.send(sent, cx);
-        if !stays || self.model.missed().is_none() {
+        if !stays || !self.model.has_missed() {
             self.close_popup(cx);
             self.model.let_go();
             return;
@@ -449,13 +538,17 @@ impl Bar {
                     self.act(Act::Changes, cx);
                     self.model.let_go();
                 }
+                "taskbar.show-desktop" => {
+                    self.act(Act::ToggleDesktop, cx);
+                    self.model.let_go();
+                }
                 _ => {
-                    match self.model.menu_of(id) {
-                        Some(Which::Window(window)) => self.act(Act::Line(window), cx),
-                        Some(Which::Item(key)) => {
-                            self.act(Act::Item(key, ItemUse::Activate), cx);
-                        }
-                        _ => {}
+                    if let Some(app) = id.strip_prefix("taskbar.quick.") {
+                        self.act(Act::Open(app.to_owned()), cx);
+                    } else if let Some(window) = self.model.window_of(id) {
+                        self.act(Act::Line(window), cx);
+                    } else if let Some(Which::Item(key)) = self.model.menu_of(id) {
+                        self.act(Act::Item(key, ItemUse::Activate), cx);
                     }
                     self.model.let_go();
                 }
@@ -478,6 +571,12 @@ impl Bar {
                 } else if let Some(Which::Item(key)) = self.model.menu_of(id) {
                     let by = dy.round().clamp(-1000.0, 1000.0) as i32;
                     self.act(Act::Item(key, ItemUse::Scroll(by)), cx);
+                }
+            }
+            What::Custom(what) if what.as_str() == Some(RIGHT) => {
+                self.close_popup(cx);
+                if let Some(window) = self.model.window_of(id) {
+                    self.act(Act::WindowMenu(window), cx);
                 }
             }
             What::Custom(what) => match (self.model.menu_of(id), what.as_str()) {
@@ -509,6 +608,7 @@ impl App for Bar {
 
     fn windows(&self) -> Vec<WindowSpec> {
         let look = Look::built_in();
+        let sizes = &look.size.taskbar;
         let bar = doma_toolkit::Bar {
             name: "taskbar".into(),
             // A window that fills the display covers the taskbar, but never the sign that somebody is watching.
@@ -516,23 +616,27 @@ impl App for Bar {
                 Some(_) => Layer::Overlay,
                 None => Layer::Top,
             },
-            sides: [true, true, false, false],
+            sides: [false, true, true, true],
+            keeps_free: sizes.height,
             // On demand, only a click gives it the keyboard. A question has a window of its own, which needs it.
-            keyboard: if self.model.is_by_key() && self.model.question().is_none() {
+            keyboard: if self.model.is_by_key()
+                && self.model.question().is_none()
+                && self.model.leaving().is_none()
+            {
                 BarKeyboard::Exclusive
             } else {
                 BarKeyboard::OnDemand
             },
             ..doma_toolkit::Bar::default()
         };
-        let mut windows = vec![WindowSpec::bar(
-            BAR,
-            bar,
-            Extent::FitHeight(look.size.deskbar.width),
-        )];
+        // As wide as the display, whatever stands here.
+        let size = Extent::Fixed(1440.0, sizes.height);
+        let mut windows = vec![WindowSpec::bar(BAR, bar, size)];
         if let Some(popup) = &self.popup {
             let anchor = match popup.menu {
-                Which::Clock | Which::Volume | Which::Night => place_of(&popup.anchor),
+                Which::Clock | Which::Volume | Which::Night | Which::Missed => {
+                    place_of(&popup.anchor)
+                }
                 _ => popup.anchor.clone(),
             };
             windows.push(WindowSpec::popup(popup.key(), BAR, anchor, Extent::Fit));
@@ -544,10 +648,24 @@ impl App for Bar {
                 layer: Layer::Overlay,
                 // In the middle, where it covers nothing of the taskbar.
                 sides: [false, false, true, false],
-                margins: [0.0, 0.0, look.size.deskbar.level[1], 0.0].map(Into::into),
+                margins: [0.0, 0.0, sizes.level[1], 0.0].map(Into::into),
                 ..doma_toolkit::Bar::default()
             };
             windows.push(WindowSpec::bar(LEVEL, bar, Extent::Fit));
+        }
+        if self.balloon.is_some() {
+            let bar = doma_toolkit::Bar {
+                name: BALLOON.into(),
+                sides: [false, true, true, false],
+                margins: [0.0, BESIDE, 28.0, 0.0].map(Into::into),
+                // The tail reaches into the bar.
+                keeps_free: -1.0,
+                ..doma_toolkit::Bar::default()
+            };
+            windows.push(WindowSpec::bar(BALLOON, bar, Extent::Fit));
+        }
+        if let Some(leaving) = self.model.leaving() {
+            windows.push(WindowSpec::alert(LEAVING, leaving.how.words(), BAR));
         }
         if let Some(question) = self.model.question() {
             windows.push(WindowSpec::alert(QUESTION, question.title, BAR));
@@ -563,10 +681,20 @@ impl App for Bar {
             items: &items,
             open: self.popup.as_ref().map(|popup| popup.anchor.as_str()),
             hot: self.popup.as_ref().and_then(|popup| popup.hot.as_deref()),
+            lit: self.blinks.is_multiple_of(2),
+            place: &self.place,
         };
         match (window, &self.popup, self.model.question()) {
             (BAR, ..) => shown.bar(cx),
-            (QUESTION, _, Some(question)) => shown.question(&question, cx),
+            (QUESTION, _, Some(question)) => shown.question(&question),
+            (LEAVING, ..) => match self.model.leaving() {
+                Some(leaving) => shown.leaving(leaving),
+                None => View::new(),
+            },
+            (BALLOON, ..) => match &self.balloon {
+                Some(saying) => shown.balloon(saying, self.place_at - BESIDE),
+                None => View::new(),
+            },
             (LEVEL, ..) => {
                 let entries = self.level.iter().flat_map(|menu| self.model.menu(menu));
                 shown.level(entries, cx)
@@ -580,7 +708,19 @@ impl App for Bar {
         let Some(menu) = self.model.menu_of(id) else {
             return Vec::new();
         };
-        items(&self.model.menu(&menu), &self.pictures)
+        let mut items = items(&self.model.menu(&menu), &self.pictures);
+        if menu == Which::Doma {
+            for item in &mut items {
+                item.big = item.kind == MenuKind::Item;
+            }
+            let version = concat!(
+                env!("CARGO_PKG_VERSION_MAJOR"),
+                ".",
+                env!("CARGO_PKG_VERSION_MINOR")
+            );
+            items.insert(0, MenuItem::stripe("Doma", version));
+        }
+        items
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
@@ -597,6 +737,26 @@ impl App for Bar {
                 };
                 if let Some(act) = act {
                     self.act(act, cx);
+                }
+            }
+            LEAVING => {
+                let act = match (event.what, event.id.as_str()) {
+                    (What::Change(Value::Choice(chosen)), "alert.how") => {
+                        How::ALL.get(chosen).map(|how| Act::LeaveBy(*how))
+                    }
+                    (What::Activate, "alert.ok") => Some(Act::Leave),
+                    (What::Activate, "alert.show-in-explorer") => Some(Act::ShowFiles),
+                    (What::Activate, "alert.cancel") | (What::Close, _) => Some(Act::Dismiss),
+                    _ => None,
+                };
+                if let Some(act) = act {
+                    self.act(act, cx);
+                }
+            }
+            BALLOON => {
+                if event.what == What::Activate {
+                    self.balloon = None;
+                    self.act(Act::Changes, cx);
                 }
             }
             LEVEL => {
@@ -617,6 +777,19 @@ impl App for Bar {
             Msg::Read(read) => self.pictures.learn(read),
             Msg::Shown(moved) if moved == self.moved => self.level = None,
             Msg::Shown(_) => {}
+            Msg::Place(at) => self.place_at = at,
+            Msg::Say => self.say_now(cx),
+            Msg::Said(number) if number == self.balloons => self.balloon = None,
+            Msg::Said(_) => {}
+            Msg::Blink => {
+                self.blinks = self.blinks.saturating_sub(1);
+                if self.calling.is_empty() {
+                    self.blinks = 0;
+                }
+                if self.blinks > 0 {
+                    cx.after(BLINK, Msg::Blink);
+                }
+            }
         }
     }
 
@@ -636,6 +809,7 @@ impl App for Bar {
     fn save(&self) -> serde_json::Value {
         let saved = Saved {
             items: self.model.item_keys(),
+            said: self.model.said(),
         };
         serde_json::to_value(saved).unwrap_or_default()
     }
@@ -650,9 +824,10 @@ fn items(entries: &[Entry], pictures: &Pictures) -> Vec<MenuItem> {
                 Sort::Separator => return MenuItem::line(),
                 Sort::Heading => return MenuItem::heading(entry.text.as_str()),
                 Sort::Note => MenuItem::new("", entry.text.as_str()).disabled(true),
-                Sort::Check(on) | Sort::Radio(on) => {
+                Sort::Check(on) => {
                     MenuItem::new(entry.id.as_str(), entry.text.as_str()).checked(on)
                 }
+                Sort::Radio(on) => MenuItem::new(entry.id.as_str(), entry.text.as_str()).chosen(on),
                 _ => MenuItem::new(entry.id.as_str(), entry.text.as_str()),
             };
             let item = match &entry.icon {

@@ -461,7 +461,7 @@ async fn a_refusal_shows_what_is_true_and_says_why() {
             .unwrap()
             .contains(&r#"open settings ["doma:settings/wifi"]"#.to_owned())
     );
-    running.until(|bar| bar.missed().is_some()).await;
+    running.until(|bar| bar.has_missed()).await;
     assert_eq!(running.bar.menu(&Menu::Missed)[0].text, "Mail from Ben");
 }
 
@@ -514,18 +514,17 @@ async fn a_restart_waits_for_nobody_and_loses_nothing_unasked() {
     *profile.at_risk.lock().unwrap() = vec!["~/Scratch".into()];
     running.until(|bar| count(bar) == Some(0)).await;
 
-    running.act(Act::Leave(How::Restart));
-    assert_eq!(running.bar.question(), None);
-    let text = |bar: &Taskbar| bar.question().map(|q| q.text).unwrap_or_default();
-    running
-        .until(|bar| text(bar).starts_with("Looking for"))
-        .await;
+    running.act(Act::AskToLeave);
+    running.act(Act::LeaveBy(How::Restart));
+    let risk = |bar: &Taskbar| bar.leaving().and_then(|leaving| leaving.risk.words());
+    let says =
+        |bar: &Taskbar, what: &str| risk(bar).is_some_and(|(says, _)| says.starts_with(what));
+    assert!(says(&running.bar, "Looking for"));
     late.notify_one();
-    running
-        .until(|bar| text(bar).starts_with("These have new files"))
-        .await;
-    assert_eq!(running.bar.question().unwrap().more[0], "Scratch");
-    running.act(Act::LeaveAnyway(How::Restart));
+    running.until(|bar| says(bar, "These have new files")).await;
+    assert!(risk(&running.bar).unwrap().1.starts_with("Scratch\n"));
+    running.act(Act::Leave);
+    let text = |bar: &Taskbar| bar.question().map(|q| q.text).unwrap_or_default();
     running
         .until(|bar| text(bar).starts_with("Blender asks to wait"))
         .await;
@@ -542,10 +541,14 @@ async fn a_restart_waits_for_nobody_and_loses_nothing_unasked() {
     );
 
     // Nobody ever answers this time.
-    running.act(Act::Leave(How::ShutDown));
-    running
-        .until(|bar| text(bar).starts_with("Doma can't say"))
-        .await;
+    running.act(Act::AskToLeave);
+    running.until(|bar| says(bar, "Doma can't say")).await;
+}
+
+/// What the sign for the network says.
+fn wifi(bar: &Taskbar) -> String {
+    let sign = bar.signs().into_iter().find(|sign| sign.id == "tray.wifi");
+    sign.map(|sign| sign.value).unwrap_or_default()
 }
 
 #[tokio::test]
@@ -574,10 +577,8 @@ async fn networks_come_from_the_adapter_and_a_wrong_password_is_told() {
         assert!(matches!(sent.order, Order::System(Wish::Join(_))));
         running.orders.send(sent).unwrap();
     }
-    assert_eq!(running.bar.signs()[0].value, "Connecting to Harbor Cafe");
-    running
-        .until(|bar| bar.signs()[0].value == "Not connected")
-        .await;
+    assert_eq!(wifi(&running.bar), "Connecting to Harbor Cafe");
+    running.until(|bar| wifi(bar) == "Not connected").await;
     assert_eq!(
         notices.wait().await,
         "No connection to Harbor Cafe: The network is too far away."
@@ -589,7 +590,5 @@ async fn networks_come_from_the_adapter_and_a_wrong_password_is_told() {
     {
         running.orders.send(sent).unwrap();
     }
-    running
-        .until(|bar| bar.signs()[0].value == "Harbor Cafe")
-        .await;
+    running.until(|bar| wifi(bar) == "Harbor Cafe").await;
 }

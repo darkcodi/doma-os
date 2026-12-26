@@ -19,6 +19,7 @@ fn bar() -> Taskbar {
         icon: Icon::look(id),
         class: None,
         hidden: false,
+        kind: None,
     };
     let network = |name: &str, used, ready| Wireless {
         id: format!("net/{name}"),
@@ -132,44 +133,49 @@ fn the_menu_is_that_of_the_mock() {
     assert_eq!(
         lines(&entries),
         [
+            "Apps",
+            "Recent files",
+            "-",
             "Explorer",
             "Software",
             "Settings",
+            "-",
+            "Search",
             "History",
             "Updates",
-            "Share",
+            "About Doma",
             "-",
+            "Lock",
+            "Shut down…",
+        ]
+    );
+    assert_eq!(
+        lines(&entries[0].children),
+        [
             "Firefox",
             "Terminal",
             "Text Editor",
             "-",
-            "About Doma",
-            "Lock",
-            "Restart…",
-            "Shut down…",
+            "Your changes",
+            "Share"
         ]
     );
-    let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
-    assert_eq!(
-        [ids[0], ids[7], ids[11], ids[12], ids[13], ids[14]],
-        [
-            "menu.explorer",
-            "menu.firefox",
-            "menu.about",
-            "menu.lock",
-            "menu.restart",
-            "menu.shut-down",
-        ]
-    );
+    assert_eq!(lines(&entries[1].children), ["(No files yet)"]);
+    for id in [
+        "menu.explorer",
+        "menu.firefox",
+        "menu.share",
+        "menu.about",
+        "menu.lock",
+    ] {
+        assert!(Entry::find(&entries, id).is_some(), "{id}");
+    }
 }
 
 #[test]
 fn without_installed_apps_the_menu_has_no_empty_part() {
     let entries = Taskbar::new(now()).menu(&Menu::Doma);
-    assert_eq!(
-        lines(&entries).iter().filter(|line| *line == "-").count(),
-        1
-    );
+    assert_eq!(lines(&entries[0].children), ["Your changes", "Share"]);
 }
 
 #[test]
@@ -209,7 +215,7 @@ fn if_nobody_can_be_told_that_is_the_end_of_it() {
 }
 
 #[test]
-fn a_click_on_a_line_shows_the_window_and_another_one_hides_it() {
+fn a_click_on_a_button_shows_the_window_and_another_one_hides_it() {
     let mut bar = bar();
     assert_eq!(
         one(bar.act(Act::Line(1))).1,
@@ -236,41 +242,18 @@ fn a_click_on_a_line_shows_the_window_and_another_one_hides_it() {
 }
 
 #[test]
-fn a_line_has_a_menu_for_its_window() {
+fn a_button_has_the_menu_of_its_window() {
     let mut bar = bar();
-    let mut a = window(1, "firefox", "The Harbor Museum");
-    let mut b = window(2, "explorer", "Home");
-    (a.maximized, b.active) = (true, true);
-    bar.hear(News::Windows(vec![a, b]));
-    let menu = bar.menu_of("taskbar.window.1").unwrap();
-    assert_eq!(menu, Menu::Window(2));
-    assert_eq!(
-        lines(&bar.menu(&menu)),
-        [
-            "Show (off)",
-            "Restore (off)",
-            "Minimize",
-            "Maximize",
-            "-",
-            "Close",
-        ]
-    );
-    assert_eq!(
-        one(bar.choose(&menu, "taskbar.window.maximize")).1,
-        Order::Window(2, WindowUse::Maximize)
-    );
-    assert_eq!(
-        one(bar.choose(&menu, "taskbar.window.close")).1,
-        Order::Window(2, WindowUse::Close)
-    );
-    assert_eq!(bar.menu_of("taskbar.window.9"), None);
-    assert_eq!(bar.menu_of("taskbar.window.x"), None);
+    assert_eq!(bar.window_of("taskbar.window.1"), Some(2));
+    assert_eq!(bar.window_of("taskbar.window.9"), None);
+    assert_eq!(bar.window_of("taskbar.window.x"), None);
+    assert_eq!(one(bar.act(Act::WindowMenu(2))).1, Order::WindowMenu(2));
 }
 
 #[test]
 fn wifi_is_off_at_once_and_comes_back_if_it_is_refused() {
     let mut bar = bar();
-    let on = |bar: &Taskbar| bar.signs()[0].on;
+    let on = |bar: &Taskbar| bar.signs()[0].icon == "tray-wifi";
     let (ticket, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.on"));
     assert_eq!(order, Order::System(Wish::Wifi(false)));
     assert!(!on(&bar), "before anyone has answered");
@@ -297,7 +280,7 @@ fn a_change_stays_when_its_answer_comes_before_the_news() {
     let mut bar = bar();
     let (ticket, _) = one(bar.act(Act::Wish(Wish::Wifi(false))));
     bar.hear(News::Answer(ticket, Ok(Reply::Done)));
-    assert!(!bar.signs()[0].on, "nothing flickers back");
+    assert!(bar.signs()[0].icon != "tray-wifi", "nothing flickers back");
 }
 
 #[test]
@@ -369,7 +352,8 @@ fn menus_of_things_that_are_gone_say_so() {
     ] {
         bar.hear(news);
     }
-    assert!(bar.signs().is_empty());
+    let signs: Vec<&str> = bar.signs().iter().map(|sign| sign.id).collect();
+    assert_eq!(signs, ["taskbar.changes"], "it says that nothing is known");
     assert_eq!(bar.changes(), Changes::Unavailable);
     assert_eq!(lines(&bar.menu(&Menu::Volume)), ["(Sound isn't running.)"]);
     assert_eq!(
@@ -463,12 +447,12 @@ fn a_laptop_has_the_brightness_above_the_night_light() {
     let sign = |bar: &Taskbar| {
         let signs = bar.signs();
         let sign = signs.iter().find(|sign| sign.id == "tray.night-light");
-        sign.map(|sign| format!("{} {} {}", sign.glyph, sign.name, sign.value))
+        sign.map(|sign| format!("{} {} {}", sign.icon, sign.name, sign.value))
     };
     bar.hear(News::Night(Night::Off));
-    assert_eq!(sign(&bar).unwrap(), "moon Night light Off");
+    assert_eq!(sign(&bar).unwrap(), "tray-moon Night light Off");
     bar.hear(News::Brightness(Some(80)));
-    assert_eq!(sign(&bar).unwrap(), "sun Brightness 80%");
+    assert_eq!(sign(&bar).unwrap(), "tray-sun Brightness 80%");
     assert_eq!(
         lines(&bar.menu(&Menu::Night)),
         [
@@ -483,7 +467,10 @@ fn a_laptop_has_the_brightness_above_the_night_light() {
         ]
     );
     bar.hear(News::Night(Night::Warm));
-    assert_eq!(sign(&bar).unwrap(), "moon Brightness 80%, night light warm");
+    assert_eq!(
+        sign(&bar).unwrap(),
+        "tray-moon Brightness 80%, night light warm"
+    );
     // Two sliders at once don't get in each other's way.
     let (light, _) = one(bar.act(Act::Wish(Wish::Brightness(50))));
     let (sound, _) = one(bar.act(Act::Wish(Wish::Volume(50))));
@@ -500,12 +487,18 @@ fn the_sound_menu_is_that_of_the_mock() {
     let mut bar = bar();
     assert_eq!(
         lines(&bar.menu(&Menu::Volume)),
-        ["Volume 62", "-", "[x] Studio speaker", "Built-in sound"]
+        [
+            "Volume 62",
+            "Mute",
+            "-",
+            "[x] Studio speaker",
+            "Built-in sound"
+        ]
     );
     let (_, order) = one(bar.choose(&Menu::Volume, "tray.volume.output.Built-in sound"));
     assert_eq!(order, Order::System(Wish::Output("2".into())));
     assert_eq!(
-        lines(&bar.menu(&Menu::Volume))[2..],
+        lines(&bar.menu(&Menu::Volume))[3..],
         ["[x] Built-in sound", "Studio speaker"],
         "the one in use comes first"
     );
@@ -624,44 +617,37 @@ fn at_risk(folders: &[&str]) -> Result<Reply, Refusal> {
     Ok(Reply::AtRisk(folders.iter().map(|f| (*f).into()).collect()))
 }
 
-#[test]
-fn a_restart_with_nothing_to_lose_just_happens() {
-    let mut bar = bar();
-    let (ticket, order) = one(bar.choose(&Menu::Doma, "menu.restart"));
+/// The dialog before a restart, as soon as it is known what would be gone.
+fn leaving(bar: &mut Taskbar, answer: Result<Reply, Refusal>) -> Leaving {
+    let (ticket, order) = one(bar.choose(&Menu::Doma, "menu.shut-down"));
     assert_eq!(order, Order::AtRisk);
-    assert_eq!(bar.question(), None, "no window flashes up");
-    let (_, order) = one(bar.hear(News::Answer(ticket, at_risk(&[]))));
-    assert_eq!(
-        order,
-        Order::Leave {
-            how: How::Restart,
-            anyway: false
-        }
-    );
+    assert!(bar.hear(News::Answer(ticket, answer)).is_empty());
+    bar.leaving().unwrap().clone()
+}
+
+fn leave(how: How, anyway: bool) -> Order {
+    Order::Leave { how, anyway }
+}
+
+#[test]
+fn a_restart_with_nothing_to_lose_says_nothing_more() {
+    let mut bar = bar();
+    let dialog = leaving(&mut bar, at_risk(&[]));
+    assert_eq!(dialog.how, How::ShutDown);
+    assert_eq!(dialog.risk.words(), None);
+    assert!(bar.act(Act::LeaveBy(How::Restart)).is_empty());
+    assert_eq!(one(bar.act(Act::Leave)).1, leave(How::Restart, false));
+    assert_eq!(bar.leaving(), None);
+    assert!(bar.act(Act::Leave).is_empty(), "once is enough");
 }
 
 #[test]
 fn a_restart_shows_what_would_be_gone() {
     let mut bar = bar();
-    let (ticket, _) = one(bar.act(Act::Leave(How::ShutDown)));
-    bar.hear(News::Answer(ticket, at_risk(&["~/Renders", "~/Scratch"])));
-    let question = bar.question().unwrap();
-    assert_eq!(question.title, "Shut down");
-    assert_eq!(question.text, "These have new files and will be gone:");
-    assert_eq!(question.more[0], "Renders, Scratch");
-    let buttons: Vec<_> = question
-        .buttons
-        .iter()
-        .map(|b| (b.id, b.text.as_str(), b.default))
-        .collect();
-    assert_eq!(
-        buttons,
-        [
-            ("alert.show-in-explorer", "Show in Explorer", false),
-            ("alert.shut-down", "Shut down", false),
-            ("alert.cancel", "Cancel", true),
-        ]
-    );
+    let dialog = leaving(&mut bar, at_risk(&["~/Renders", "~/Scratch"]));
+    let (title, more) = dialog.risk.words().unwrap();
+    assert_eq!(title, "These have new files and will be gone:");
+    assert!(more.starts_with("Renders, Scratch\n"), "{more}");
     let (_, order) = one(bar.act(Act::ShowFiles));
     assert_eq!(
         order,
@@ -670,7 +656,7 @@ fn a_restart_shows_what_would_be_gone() {
             files: vec![]
         }
     );
-    assert_eq!(bar.question(), None);
+    assert_eq!(bar.leaving(), None);
 }
 
 #[test]
@@ -685,7 +671,6 @@ fn folders_with_the_same_name_are_told_apart_and_many_are_counted() {
 
 #[test]
 fn the_owners_own_folders_come_before_the_hidden_ones() {
-    let mut bar = bar();
     let mut all: Vec<String> = [".config", ".local", ".ssh"]
         .map(|f| format!("~/{f}"))
         .into();
@@ -697,10 +682,9 @@ fn the_owners_own_folders_come_before_the_hidden_ones() {
         "Scratch, Shoot0, Shoot1, Shoot2, Shoot3, Shoot4, Shoot5, Shoot6, files right in Home, \
          and 7 more folders and 3 hidden folders"
     );
-    let mut asks = |folders: Vec<String>| {
-        let (ticket, _) = one(bar.act(Act::Leave(How::Restart)));
-        bar.hear(News::Answer(ticket, Ok(Reply::AtRisk(folders))));
-        bar.question().unwrap().more
+    let asks = |folders: Vec<String>| -> Vec<String> {
+        let (_, more) = Risk::Folders(folders).words().unwrap();
+        more.lines().map(str::to_owned).collect()
     };
     let few = asks(vec!["~/.config".into(), "~/Scratch".into()]);
     assert_eq!(few[0], "Scratch, and 1 hidden folder");
@@ -716,53 +700,31 @@ fn the_owners_own_folders_come_before_the_hidden_ones() {
 #[test]
 fn a_late_answer_to_a_restart_is_shown_as_such() {
     let mut bar = bar();
-    let (ticket, _) = one(bar.act(Act::Leave(How::Restart)));
-    bar.hear(News::Slow(ticket));
-    assert_eq!(
-        bar.question().unwrap().text,
-        "Looking for new files that would be gone…"
-    );
-    // The owner has changed their mind, and then the answer comes.
+    let (ticket, _) = one(bar.act(Act::AskToLeave));
+    let words = |bar: &Taskbar| bar.leaving().unwrap().risk.words().unwrap().0;
+    assert_eq!(words(&bar), "Looking for new files that would be gone…");
+    // The owner has changed their mind, and then the answer comes. It doesn't count for the next time either.
     bar.act(Act::Dismiss);
-    assert!(
-        bar.hear(News::Answer(ticket, at_risk(&[]))).is_empty(),
-        "nothing restarts"
-    );
-    assert_eq!(bar.question(), None);
-}
-
-#[test]
-fn an_answer_to_an_earlier_question_does_not_count_for_a_later_one() {
-    let mut bar = bar();
-    let (restart, _) = one(bar.act(Act::Leave(How::Restart)));
-    let (shut_down, _) = one(bar.act(Act::Leave(How::ShutDown)));
-    assert!(bar.hear(News::Answer(restart, at_risk(&[]))).is_empty());
-    let (_, order) = one(bar.hear(News::Answer(shut_down, at_risk(&[]))));
-    assert_eq!(
-        order,
-        Order::Leave {
-            how: How::ShutDown,
-            anyway: false
-        }
-    );
+    assert!(bar.hear(News::Answer(ticket, at_risk(&[]))).is_empty());
+    assert_eq!(bar.leaving(), None);
+    let (first, _) = one(bar.act(Act::AskToLeave));
+    bar.act(Act::Dismiss);
+    bar.act(Act::AskToLeave);
+    bar.hear(News::Answer(first, at_risk(&[])));
+    assert_eq!(words(&bar), "Looking for new files that would be gone…");
 }
 
 #[test]
 fn without_the_profile_service_the_owner_can_still_restart() {
     let mut bar = bar();
-    let (ticket, _) = one(bar.act(Act::Leave(How::Restart)));
-    bar.hear(News::Answer(ticket, no("It isn't running.")));
+    let dialog = leaving(&mut bar, no("It isn't running."));
     assert_eq!(
-        bar.question().unwrap().text,
+        dialog.risk.words().unwrap().0,
         "Doma can't say which folders have new files."
     );
-    let (_, order) = one(bar.act(Act::LeaveAnyway(How::Restart)));
     assert_eq!(
-        order,
-        Order::Leave {
-            how: How::Restart,
-            anyway: false
-        },
+        one(bar.act(Act::Leave)).1,
+        leave(How::ShutDown, false),
         "a program that asks to wait is still heard"
     );
 }
@@ -770,8 +732,9 @@ fn without_the_profile_service_the_owner_can_still_restart() {
 #[test]
 fn a_program_that_asks_to_wait_is_named_and_can_be_overruled() {
     let mut bar = bar();
-    let (ticket, _) = one(bar.act(Act::Leave(How::Restart)));
-    let (ticket, _) = one(bar.hear(News::Answer(ticket, at_risk(&[]))));
+    leaving(&mut bar, at_risk(&[]));
+    bar.act(Act::LeaveBy(How::Restart));
+    let (ticket, _) = one(bar.act(Act::Leave));
     let busy = Refusal {
         busy: true,
         text: "Blender asks to wait: rendering.".into(),
@@ -781,13 +744,7 @@ fn a_program_that_asks_to_wait_is_named_and_can_be_overruled() {
     assert_eq!(question.text, "Blender asks to wait: rendering.");
     assert_eq!(question.buttons[0].text, "Restart anyway");
     let (ticket, order) = one(bar.act(question.buttons[0].act.clone()));
-    assert_eq!(
-        order,
-        Order::Leave {
-            how: How::Restart,
-            anyway: true
-        }
-    );
+    assert_eq!(order, leave(How::Restart, true));
     bar.hear(News::Answer(
         ticket,
         no("Your account isn't allowed to restart this computer."),
@@ -865,6 +822,15 @@ fn icons_of_other_apps_have_a_place_and_their_menu() {
     assert!(bar.choose(&menu, "tray.entry.1").is_empty());
 }
 
+/// What the sign for notifications says: its name, and how many are new.
+fn missed_sign(bar: &Taskbar) -> Option<String> {
+    let sign = bar
+        .signs()
+        .into_iter()
+        .find(|sign| sign.id == "taskbar.missed")?;
+    Some(format!("{}: {}", sign.name, sign.value))
+}
+
 fn missed(id: u32, title: &str, new: bool) -> Missed {
     Missed {
         id,
@@ -881,12 +847,12 @@ fn missed(id: u32, title: &str, new: bool) -> Missed {
 #[test]
 fn missed_notifications_are_counted_until_they_were_seen() {
     let mut bar = bar();
-    assert_eq!(bar.missed(), None);
+    assert_eq!(missed_sign(&bar), None);
     bar.hear(News::Missed(vec![
         missed(4, "Mail from Ben", true),
         missed(2, "", false),
     ]));
-    assert_eq!(bar.missed(), Some(MissedCount { all: 2, new: 1 }));
+    assert_eq!(missed_sign(&bar), Some("1 missed: 1".into()));
     assert!(bar.opened(&Menu::Missed).is_empty());
     let entries = bar.menu(&Menu::Missed);
     assert_eq!(entries[0].text, "Mail from Ben");
@@ -904,19 +870,19 @@ fn missed_notifications_are_counted_until_they_were_seen() {
         "one without a title has the app's name"
     );
     assert_eq!(one(bar.closed(&Menu::Missed)).1, Order::SeenMissed);
-    assert_eq!(bar.missed(), Some(MissedCount { all: 2, new: 0 }));
+    assert_eq!(missed_sign(&bar), Some("2 notifications: 0".into()));
     assert!(bar.closed(&Menu::Missed).is_empty());
 
     assert_eq!(
         one(bar.choose(&Menu::Missed, "taskbar.missed.4")).1,
         Order::AnswerMissed(4, String::new())
     );
-    assert_eq!(bar.missed(), Some(MissedCount { all: 1, new: 0 }));
+    assert_eq!(missed_sign(&bar), Some("1 notification: 0".into()));
     assert_eq!(
         one(bar.choose(&Menu::Missed, "taskbar.missed.clear")).1,
         Order::ForgetMissed(vec![2])
     );
-    assert_eq!(bar.missed(), None);
+    assert_eq!(missed_sign(&bar), None);
 }
 
 #[test]
@@ -953,7 +919,7 @@ fn a_message_that_leads_nowhere_can_be_read_to_its_end() {
         one(bar.choose(&Menu::Missed, "taskbar.missed.7.close")).1,
         Order::ForgetMissed(vec![7])
     );
-    assert_eq!(bar.missed(), Some(MissedCount { all: 1, new: 0 }));
+    assert_eq!(missed_sign(&bar), Some("1 notification: 0".into()));
 }
 
 #[test]
@@ -976,22 +942,26 @@ fn whoever_was_too_slow_still_has_the_buttons() {
         one(bar.choose(&Menu::Missed, "taskbar.missed.4.action.reply")).1,
         Order::AnswerMissed(4, "reply".into())
     );
-    assert_eq!(bar.missed(), None);
+    assert_eq!(missed_sign(&bar), None);
 }
 
 #[test]
-fn whoever_comes_by_key_finds_what_is_on_the_screen_as_well() {
+fn what_is_on_the_screen_is_on_the_list_as_well() {
     let mut bar = bar();
     let mut shown = missed(9, "The disk is full", false);
     shown.shown = true;
     bar.hear(News::Missed(vec![shown]));
-    assert_eq!(bar.missed(), None, "a pointer can click on it");
+    assert_eq!(missed_sign(&bar), Some("1 notification: 0".into()));
+    assert_eq!(bar.menu(&Menu::Missed)[0].text, "The disk is full");
+}
+
+#[test]
+fn a_shortcut_gives_the_keyboard_and_takes_it_back() {
+    let mut bar = bar();
     bar.hear(News::Called);
     assert!(bar.is_by_key());
-    assert_eq!(bar.missed(), Some(MissedCount { all: 1, new: 0 }));
     bar.hear(News::Called);
     assert!(!bar.is_by_key(), "the same key gives the keyboard back");
-    assert_eq!(bar.missed(), None);
 
     // So does another window that comes to the front, but not one that was there.
     let window = |id: u64| Window {
@@ -1053,7 +1023,7 @@ fn text_from_outside_is_one_line() {
 #[test]
 fn a_drive_to_install_from_offers_that_first() {
     let mut bar = bar();
-    assert_eq!(bar.menu(&Menu::Doma)[0].text, "Explorer");
+    assert_eq!(bar.menu(&Menu::Doma)[0].text, "Apps");
     bar.hear(News::Apps(Catalog::new(vec![]).on_a_drive(true)));
     assert_eq!(bar.menu(&Menu::Doma)[0].text, "Install Doma");
     let (_, order) = one(bar.choose(&Menu::Doma, "menu.installer"));
@@ -1069,16 +1039,19 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
         icon: Icon::look("app"),
         class: None,
         hidden: false,
+        kind: None,
     };
-    let count = |bar: &Taskbar| bar.menu(&Menu::Doma).len();
-    bar.hear(News::Apps(Catalog::new((0..20).map(app).collect())));
+    let count = |bar: &Taskbar| bar.menu(&Menu::Doma)[0].children.len();
+    // Below them are a line and two of Doma's own.
+    bar.hear(News::Apps(Catalog::new((0..30).map(app).collect())));
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1440.0, 900.0)));
-    assert_eq!(count(&bar), 6 + 1 + 20 + 1 + 4);
+    assert_eq!(count(&bar), 30 + 3);
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1280.0, 600.0)));
-    assert_eq!(count(&bar), 6 + 1 + 1 + 1 + 4);
+    assert_eq!(count(&bar), 2 + 3);
     bar.hear(News::Apps(Catalog::new((0..60).map(app).collect())));
     let menu = bar.menu(&Menu::Doma);
-    let parts: Vec<_> = menu
+    let parts: Vec<_> = menu[0]
+        .children
         .iter()
         .filter(|entry| !entry.children.is_empty())
         .map(|entry| (entry.text.as_str(), entry.children.len()))

@@ -1,16 +1,18 @@
 //! The menus of the taskbar as plain data. What a line does is part of it, so tests can choose one without a window.
 
-use super::apps::{Catalog, Icon};
+use super::apps::{App, Catalog, Icon};
 use super::clock::{self, Month};
 use super::tray::{ItemEntry, Night, Use, Wish};
-use super::{Act, How, ItemUse, Taskbar, WindowUse};
+use super::{Act, ItemUse, Recent, Taskbar};
 use doma_bus::types::{Missed, Shared};
 
 /// Which menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Menu {
-    /// All apps, and the ways to leave.
+    /// The main menu: all apps, and the way out.
     Doma,
+    /// The windows whose buttons don't fit on the bar any more. The first so many do.
+    More(usize),
     Wifi,
     Bluetooth,
     Volume,
@@ -20,8 +22,6 @@ pub enum Menu {
     Sharing,
     Clock,
     Missed,
-    /// The right mouse button on a line in the list of windows.
-    Window(u64),
     /// Of a third-party icon, by its key.
     Item(String),
 }
@@ -109,6 +109,16 @@ impl Entry {
         }
     }
 
+    fn submenu(id: &str, text: &str, icon: &str, children: Vec<Entry>) -> Entry {
+        Entry {
+            id: id.into(),
+            icon: Some(Icon::look(icon)),
+            enabled: true,
+            children,
+            ..Entry::only(Kind::Command, text)
+        }
+    }
+
     pub fn separator() -> Entry {
         Entry::only(Kind::Separator, "")
     }
@@ -157,7 +167,7 @@ impl Taskbar {
             Menu::Sharing => self.sharing_menu(),
             Menu::Clock => vec![Entry::only(Kind::Month(clock::month(self.now())), "")],
             Menu::Missed => self.missed_menu(),
-            Menu::Window(id) => self.window_menu(*id),
+            Menu::More(shown) => self.more_windows(*shown),
             Menu::Item(key) => self
                 .items
                 .iter()
@@ -168,53 +178,66 @@ impl Taskbar {
     }
 
     fn doma(&self) -> Vec<Entry> {
-        let open = |id: &str, name: &str, icon: Icon| {
-            Entry::new(format!("menu.{id}"), name, Act::Open(id.to_owned())).icon(icon)
+        let open = |app: App| {
+            Entry::new(format!("menu.{}", app.id), app.name, Act::Open(app.id)).icon(app.icon)
         };
+        let own = |names: &[&str]| -> Vec<Entry> {
+            let apps = names.iter().filter_map(|name| Catalog::own(name));
+            apps.map(open).collect()
+        };
+        let mut apps: Vec<Entry> = self.apps.installed().cloned().map(open).collect();
+        if apps.len() > self.room_for_apps() {
+            apps = by_letter(apps);
+        }
+        if !apps.is_empty() {
+            apps.push(Entry::separator());
+        }
+        apps.extend(Catalog::small().map(open));
+
         let mut entries = Vec::new();
         if let Some(app) = self.apps.installer() {
-            entries.extend([open(&app.id, &app.name, app.icon), Entry::separator()]);
+            entries.extend([open(app), Entry::separator()]);
         }
-        entries.extend(Catalog::own().map(|app| open(&app.id, &app.name, app.icon)));
+        entries.push(Entry::submenu("menu.apps", "Apps", "apps", apps));
+        entries.push(Entry::submenu(
+            "menu.recent",
+            "Recent files",
+            "recent",
+            recent_files(&self.recent),
+        ));
         entries.push(Entry::separator());
-        let mut installed: Vec<Entry> = self
-            .apps
-            .installed()
-            .map(|app| open(&app.id, &app.name, app.icon.clone()))
-            .collect();
-        if installed.len() > self.room_for_apps() {
-            installed = by_letter(installed);
-        }
-        if !installed.is_empty() {
-            entries.extend(installed);
-            entries.push(Entry::separator());
-        }
-        let own = |id: &str, text: &str, icon: &str, act: Act| {
+        entries.extend(own(&["explorer", "software", "settings"]));
+        entries.push(Entry::separator());
+        entries.extend(own(&["search", "history", "updates", "about"]));
+        entries.push(Entry::separator());
+        let ends = |id: &str, text: &str, icon: &str, act: Act| {
             Entry::new(format!("menu.{id}"), text, act).icon(Icon::look(icon))
         };
         entries.extend([
-            own("about", "About Doma", "doma", Act::Open("about".into())),
-            own("lock", "Lock", "lock", Act::Lock),
-            own("restart", "Restart…", "restart", Act::Leave(How::Restart)),
-            own(
-                "shut-down",
-                "Shut down…",
-                "shutdown",
-                Act::Leave(How::ShutDown),
-            ),
+            ends("lock", "Lock", "lock", Act::Lock),
+            ends("shut-down", "Shut down…", "shutdown", Act::AskToLeave),
         ]);
         entries
     }
 
-    /// How many lines are left for installed apps on the display.
+    /// How many lines are left for installed apps on the display, in a menu beside the main menu.
     fn room_for_apps(&self) -> usize {
         let height = match self.windows.desktop.height {
             height if height > 0.0 => height,
             _ => 900.0,
         };
-        // Everything else in the menu, in the sizes of the design, and the button above it.
-        const REST: f64 = 28.0 + 10.0 * 24.0 + 3.0 * 7.0 + 8.0;
-        ((height - REST) / 24.0).max(4.0) as usize
+        // The bar, the line above Doma's own apps, these apps and the edges of the menu.
+        const REST: f64 = 30.0 + 9.0 + 2.0 * 20.0 + 6.0;
+        ((height - REST) / 20.0).max(4.0) as usize
+    }
+
+    fn more_windows(&self, shown: usize) -> Vec<Entry> {
+        let rows = self.rows().into_iter().skip(shown);
+        rows.map(|row| {
+            let id = format!("taskbar.window.{}", row.number);
+            Entry::new(id, super::plain(&row.title, 60), Act::Line(row.id)).icon(row.icon)
+        })
+        .collect()
     }
 
     fn wifi(&self) -> Vec<Entry> {
@@ -336,7 +359,15 @@ impl Taskbar {
         };
         // Moving it is also the way out of silence.
         let level = Kind::Slider(sound.volume, sound.muted);
-        let mut entries = vec![Entry::slider("tray.volume.level", "Volume", level)];
+        let mut entries = vec![
+            Entry::slider("tray.volume.level", "Volume", level),
+            Entry::new(
+                "tray.volume.mute",
+                "Mute",
+                Act::Wish(Wish::Mute(!sound.muted)),
+            )
+            .kind(Kind::Check(sound.muted)),
+        ];
         if !sound.outputs.is_empty() {
             entries.push(Entry::separator());
         }
@@ -414,11 +445,11 @@ impl Taskbar {
     }
 
     fn missed_menu(&self) -> Vec<Entry> {
-        let listed: Vec<&Missed> = self.listed().collect();
-        if listed.is_empty() {
+        if self.missed.is_empty() {
             return vec![Entry::note("Nothing was missed.")];
         }
-        let mut entries: Vec<Entry> = listed
+        let mut entries: Vec<Entry> = self
+            .missed
             .iter()
             .take(MOST_MISSED)
             .map(|missed| {
@@ -470,7 +501,7 @@ impl Taskbar {
                 entry
             })
             .collect();
-        let more = listed.len().saturating_sub(MOST_MISSED);
+        let more = self.missed.len().saturating_sub(MOST_MISSED);
         if more > 0 {
             entries.push(Entry::note(format!("and {more} more")));
         }
@@ -478,33 +509,27 @@ impl Taskbar {
         entries.push(Entry::new(
             "taskbar.missed.clear",
             "Clear all",
-            Act::ForgetMissed(listed.iter().map(|missed| missed.id).collect()),
+            Act::ForgetMissed(self.missed.iter().map(|missed| missed.id).collect()),
         ));
         entries
     }
+}
 
-    fn window_menu(&self, id: u64) -> Vec<Entry> {
-        let Some(window) = self.windows.get(id) else {
-            return Vec::new();
-        };
-        let does = |name: &str, text: &str, what: WindowUse| {
-            Entry::new(
-                format!("taskbar.window.{name}"),
-                text,
-                Act::Window(id, what),
-            )
-        };
-        let mut entries = Vec::new();
-        entries
-            .push(does("show", "Show", WindowUse::Show).enabled(self.windows.front() != Some(id)));
-        let restore = window.minimized || window.maximized;
-        entries.push(does("restore", "Restore", WindowUse::Restore).enabled(restore));
-        entries.push(does("minimize", "Minimize", WindowUse::Minimize).enabled(!window.minimized));
-        entries.push(does("maximize", "Maximize", WindowUse::Maximize).enabled(!window.maximized));
-        entries.push(Entry::separator());
-        entries.push(does("close", "Close", WindowUse::Close));
-        entries
+/// The files that were opened last, the latest first.
+fn recent_files(recent: &[Recent]) -> Vec<Entry> {
+    if recent.is_empty() {
+        return vec![Entry::note("No files yet")];
     }
+    let files = recent.iter().enumerate().map(|(number, file)| {
+        let id = format!("menu.recent.{}", number + 1);
+        Entry::new(
+            id,
+            super::plain(&file.name, 50),
+            Act::File(file.path.clone()),
+        )
+        .icon(Icon::look(file.icon))
+    });
+    files.collect()
 }
 
 /// More apps than fit on the display, in menus of their own: `A – F`, `G – P`, `Q – Z`.

@@ -1,34 +1,34 @@
 //! How the taskbar looks. Every size and color comes from the look, and every word from the model.
 
-use crate::controls::{Arrow, Knob, Marked};
+use crate::controls::{Drawing, Face, Knob, Mark, Marked, Place, Progress};
 use crate::model::apps::Icon;
-use crate::model::changes::{Changes, Line, Tone};
+use crate::model::changes::Saying;
 use crate::model::clock::{Month, WEEKDAYS};
 use crate::model::menu::{Entry, Kind as Sort};
-use crate::model::tray::{Item, ItemStatus, Picture as ItemPicture, Sign};
-use crate::model::windows::{Row, WindowRow};
-use crate::model::{Question, Taskbar};
+use crate::model::tray::{Item, ItemStatus, Opens, Picture as ItemPicture, Sign};
+use crate::model::windows::WindowRow;
+use crate::model::{How, Leaving, Question, Risk, Taskbar};
 use crate::pictures::Pictures;
 use doma_toolkit::*;
+use std::rc::Rc;
 use std::sync::Arc;
 
-/// From a sign in the tray to its menu.
-const BELOW_TRAY: f32 = 4.0;
-/// The month below the clock ends where the clock does. This wide it is on most days.
-const MONTH_WIDTH: f32 = 207.0;
+/// From a sign up to the edge of the bar, where its menu begins.
+const ABOVE: f32 = 4.0;
 /// So many lines of a missed notification show at once. Longer ones scroll.
 const MOST_LINES: usize = 14;
+/// A button with nothing but its icon. More windows than fit in this size are in a menu.
+const LEAST: f32 = 24.0;
 
-/// The place below a control where its popup opens, `width` wide and with the control's right edge.
+/// The place of a sign where its panel opens. It is as high as the bar.
 pub fn place_of(control: &str) -> String {
     format!("{control}.place")
 }
 
-fn popup_place(control: &str, width: f32) -> View {
+fn popup_place(control: &str) -> View {
     View::new()
         .id(place_of(control))
-        .pinned(Len::Auto, Len::Auto, 0.0, -BELOW_TRAY)
-        .size(width, 1.0)
+        .pinned(-ABOVE, 0.0, -2.0, 0.0)
 }
 
 /// Everything the drawing needs besides the model.
@@ -41,146 +41,242 @@ pub struct Shown<'a> {
     pub open: Option<&'a str>,
     /// The line of the popup that is marked.
     pub hot: Option<&'a str>,
+    /// A window that wants to be looked at is dark at this moment.
+    pub lit: bool,
+    /// Hears where the sign for changes is.
+    pub place: &'a Place,
 }
 
 impl Shown<'_> {
     pub fn bar(&self, cx: &ViewCx) -> View {
-        let sizes = &cx.look().size.deskbar;
-        let mut parts = vec![self.menu_button(cx), self.tray(cx)];
-        parts.extend(self.missed(cx));
-        parts.push(self.changes(cx));
-        parts.extend(self.apps(cx));
-        column(parts)
+        let sizes = &cx.look().size.taskbar;
+        let line = || {
+            let line = View::new()
+                .surface(Part::SeparatorDown)
+                .size(2.0, sizes.button);
+            let grip = View::new().surface(Part::Grip).size(3.0, 20.0);
+            row([line.rigid(), grip.margins(2.0, 0.0, 0.0, 2.0).rigid()])
+                .align(Align::Start)
+                .rigid()
+        };
+        let near = || gap(sizes.button_gap);
+        let mut left = vec![self.start(cx), near(), line(), near()];
+        left.extend(self.quick(cx));
+        left.extend([near(), line(), gap(sizes.button_gap + 1.0)]);
+        // The start button, the two lines and the gaps between them.
+        let quick = left.len() as f32 - 7.0;
+        let left_width = 66.0 + 2.0 * 7.0 + 4.0 * sizes.button_gap + 1.0 + quick * sizes.quick;
+        let (tray, tray_width) = self.tray(cx);
+        let room =
+            cx.window_size().0 - left_width - tray_width - 2.0 * sizes.side - sizes.button_gap;
+        let parts = left.into_iter().chain([self.tasks(room, cx), near(), tray]);
+        row(parts)
+            .align(Align::Start)
             .id("taskbar")
             .role(Kit::Pane)
             .name("Taskbar")
-            .surface(Part::Deskbar)
-            .paddings(0.0, 0.0, sizes.bottom, sizes.left)
+            .surface(Part::Taskbar)
+            .paddings(sizes.top, sizes.side, 0.0, sizes.side)
     }
 
-    fn menu_button(&self, cx: &ViewCx) -> View {
-        let sizes = &cx.look().size.deskbar;
-        let mut button = row([
-            icon("doma", cx.look().size.icon_medium),
-            text("Doma"),
-            spacer(),
-            View::of("", Role::None, Arrow).rigid(),
-        ])
-        .gap(sizes.menu_gap)
-        .paddings(0.0, sizes.menu_right, 0.0, sizes.menu_left)
-        .height(sizes.menu)
-        .surface(Part::DeskbarMenu)
-        .id("taskbar.start")
-        .role(Kit::Button)
-        .name("Doma")
-        .with_menu();
-        button.control = Some(std::rc::Rc::new(Knob {
-            // The menu begins right below the line under the button.
-            menu: Some(1.0),
+    fn start(&self, cx: &ViewCx) -> View {
+        let face = Face {
+            icon: Drawing::Icon("doma".into()),
+            words: "Doma".into(),
+        };
+        let start = Knob {
+            menu: Some(0.0),
             // A shortcut leads here.
             by_key: self.model.is_by_key(),
+            face: Some(face),
             ..Knob::default()
-        }));
-        button
+        };
+        knob(View::new(), start)
+            // Its words and the room around them are all it measures, also what the edge lies on.
+            .padding(0.0)
+            .rigid()
+            .height(cx.look().size.taskbar.button)
+            .surface(Part::Start)
+            .id("taskbar.start")
+            .role(Kit::Button)
+            .name("Doma")
+            .tooltip("Begin here")
+            .with_menu()
     }
 
-    /// The parts below the menu button keep these distances.
-    fn beside(&self, view: View, above: f32, cx: &ViewCx) -> View {
-        let sizes = &cx.look().size.deskbar;
-        view.margins(above, sizes.side_right, 0.0, sizes.side_left)
+    /// The small icons beside the start button.
+    fn quick(&self, cx: &ViewCx) -> Vec<View> {
+        let small = |id: String, name: String, drawing: View| {
+            let size = cx.look().size.taskbar.quick;
+            knob(row([drawing]).justify(Justify::Center), Knob::default())
+                .size(size, size)
+                .rigid()
+                .margins(1.0, 0.0, 0.0, 0.0)
+                .surface(Part::Quick)
+                .id(id)
+                .role(Kit::Button)
+                .tooltip(name.as_str())
+                .name(name)
+        };
+        let size = cx.look().size.icon_small;
+        let desktop = small(
+            "taskbar.show-desktop".into(),
+            "Show the desktop".into(),
+            icon("show-desktop", size),
+        );
+        let apps = self.model.quick().into_iter().map(|app| {
+            let drawing = self.icon(&app.icon, size);
+            small(format!("taskbar.quick.{}", app.id), app.name, drawing)
+        });
+        std::iter::once(desktop).chain(apps).collect()
     }
 
-    fn tray(&self, cx: &ViewCx) -> View {
-        let sizes = &cx.look().size.deskbar;
-        let signs = self
-            .model
-            .signs()
-            .into_iter()
-            .map(|sign| self.sign(sign, cx));
+    /// The buttons of the windows, in so much room. They are all equally wide, and get narrower.
+    fn tasks(&self, room: f32, cx: &ViewCx) -> View {
+        let sizes = &cx.look().size.taskbar;
+        let rows = self.model.rows();
+        let fit = ((room + sizes.button_gap) / (LEAST + sizes.button_gap)).max(1.0) as usize;
+        let shown = if rows.len() > fit {
+            fit.max(2) - 1
+        } else {
+            rows.len()
+        };
+        let more = (shown < rows.len()).then(|| {
+            let hidden = &rows[shown..];
+            let more = Knob {
+                menu: Some(ABOVE),
+                ..Knob::default()
+            };
+            knob(row([text("»")]).justify(Justify::Center), more)
+                .size(LEAST, sizes.button)
+                .rigid()
+                .surface(Part::Task)
+                .selected(hidden.iter().any(|row| row.front))
+                .id(format!("taskbar.more.{shown}"))
+                .role(Kit::Button)
+                .name(format!("{} more windows", hidden.len()))
+                .with_menu()
+        });
+        let buttons = rows.iter().take(shown).map(|row| self.task(row, cx));
+        row(buttons.chain(more))
+            .gap(sizes.button_gap)
+            .min_width(0.0)
+            .grow()
+    }
+
+    fn task(&self, window: &WindowRow, cx: &ViewCx) -> View {
+        let sizes = &cx.look().size.taskbar;
+        let calls = window.attention && !window.front;
+        let value = match (window.front, window.minimized, window.attention) {
+            (true, ..) => "front",
+            (.., true) => "needs-attention",
+            (_, true, _) => "hidden",
+            _ => "open",
+        };
+        let hint = if window.title.contains(&window.app) {
+            window.title.clone()
+        } else {
+            format!("{}\n{}", window.title, window.app)
+        };
+        let face = Face {
+            icon: self.drawing(&window.icon),
+            words: window.title.clone(),
+        };
+        let button = Knob {
+            right: true,
+            face: Some(face),
+            ..Knob::default()
+        };
+        knob(View::new(), button)
+            .width(sizes.button_width)
+            .min_width(LEAST)
+            .height(sizes.button)
+            .surface(match calls && self.lit {
+                true => Part::TaskCalls,
+                false => Part::Task,
+            })
+            .selected(window.front)
+            .id(format!("taskbar.window.{}", window.number))
+            .role(Kit::Button)
+            .name(window.title.as_str())
+            .value(value)
+            .tooltip(hint)
+    }
+
+    /// The tray, and how wide it is.
+    fn tray(&self, cx: &ViewCx) -> (View, f32) {
+        let sizes = &cx.look().size.taskbar;
+        // Each sign has the room up to the next one, so that the pointer always is on one of them.
+        let beside = sizes.tray_padding - sizes.tray_gap / 2.0;
         let time = crate::model::clock::time(self.model.now());
         let clock = knob(
-            row([
-                text(time.clone()),
-                popup_place("taskbar.clock", MONTH_WIDTH),
-            ])
-            .height(sizes.tray_glyph),
+            row([text(time.as_str()), popup_place("taskbar.clock")]),
             Knob::default(),
         )
+        .height(sizes.button)
+        .paddings(0.0, sizes.tray_padding, 0.0, 1.0)
+        .rigid()
         .id("taskbar.clock")
         .role(Kit::Button)
         .name(time)
         .tooltip(crate::model::clock::date(self.model.now()))
         .expanded(self.open == Some("taskbar.clock"));
-        let first = row(signs.chain([spacer(), clock]))
-            .gap(sizes.tray_gap)
-            .height(sizes.tray - 2.0);
-        let items = self.model.items();
+        // The sign that somebody is watching comes before all others.
         let sharing = self.model.sharing();
-        let mut lines = vec![first];
-        if !items.is_empty() || sharing.is_some() {
-            // The sign that somebody is watching comes before all others.
-            let items = sharing
-                .into_iter()
-                .map(|sign| self.sign(sign, cx))
-                .chain(items.into_iter().map(|(id, item)| self.item(id, item, cx)));
-            lines.push(
-                row(items)
-                    .wrap()
-                    .gap(sizes.tray_gap)
-                    .line_gap(sizes.tray_gap)
-                    .paddings(0.0, 0.0, 2.0, 0.0),
-            );
-        }
-        let tray = column(lines).surface(Part::DeskbarTray).paddings(
-            0.0,
-            sizes.tray_right,
-            0.0,
-            sizes.tray_left,
-        );
-        self.beside(tray, sizes.above_part, cx)
+        let mut parts: Vec<View> = sharing.iter().map(|sign| self.sign(sign, cx)).collect();
+        let items = self.model.items().into_iter();
+        parts.extend(items.map(|(id, item)| self.item(id, item, cx)));
+        parts.extend(self.model.signs().iter().map(|sign| self.sign(sign, cx)));
+        // The time in even digits, with what is around it.
+        let width = beside + parts.len() as f32 * sizes.tray_step + 1.0 + 31.0 + sizes.tray_padding;
+        parts.push(clock);
+        let tray = row(parts)
+            .height(sizes.button)
+            .surface(Part::Tray)
+            .paddings(0.0, 0.0, 0.0, beside)
+            .rigid();
+        (tray, width)
     }
 
-    fn sign(&self, sign: Sign, cx: &ViewCx) -> View {
-        let size = cx.look().size.deskbar.tray_glyph;
-        let popup = sign.slides;
-        let drawing = View::of(
-            "",
-            Role::None,
-            Glyph {
-                name: sign.glyph.into(),
-                width: None,
-                paint: sign.alarm.then_some(Paint::No),
-                off: !sign.on,
-            },
-        );
-        let place = popup.then(|| popup_place(sign.id, size));
-        let mut view = knob(
-            row(std::iter::once(drawing).chain(place))
-                .justify(Justify::Center)
-                .size(size, size),
-            Knob {
-                menu: (!popup).then_some(BELOW_TRAY),
-                wheel: popup,
-                ..Knob::default()
-            },
-        )
-        .rigid()
-        .surface(Part::DeskbarGlyph)
-        .id(sign.id)
-        .role(Kit::Button)
-        .name(sign.name)
-        .value(sign.value.clone())
-        .tooltip(format!("{}: {}", sign.name, sign.value));
-        if popup {
-            view = view.expanded(self.open == Some(sign.id));
-        } else {
-            view = view.with_menu();
+    fn sign(&self, sign: &Sign, cx: &ViewCx) -> View {
+        let sizes = &cx.look().size.taskbar;
+        let drawing = icon(sign.icon.as_str(), cx.look().size.icon_small).disabled(!sign.on);
+        let mut parts = vec![drawing];
+        if let Some(percent) = sign.percent {
+            let bar = View::of("", Role::None, Progress(percent));
+            parts.push(bar.pinned(Len::Auto, 2.0, 2.0, 2.0).height(5.0));
         }
-        view
+        if sign.id == "taskbar.changes" {
+            let place = self.place.within(cx.window_size().0);
+            parts.push(View::of("", Role::None, place).pinned(0.0, 0.0, 0.0, 0.0));
+        }
+        let is_menu = sign.opens == Opens::Menu;
+        if matches!(sign.opens, Opens::Slider | Opens::Panel) {
+            parts.push(popup_place(sign.id));
+        }
+        let opens = Knob {
+            menu: is_menu.then_some(ABOVE),
+            wheel: sign.opens == Opens::Slider,
+            ..Knob::default()
+        };
+        let view = knob(row(parts).justify(Justify::Center), opens)
+            .size(sizes.tray_step, sizes.button)
+            .rigid()
+            .surface(Part::TraySign)
+            .id(sign.id)
+            .role(Kit::Button)
+            .name(sign.name.as_str())
+            .value(sign.value.as_str())
+            .tooltip(sign.hint.as_str());
+        if is_menu {
+            view.with_menu()
+        } else {
+            view.expanded(self.open == Some(sign.id))
+        }
     }
 
     fn item(&self, id: String, item: &Item, cx: &ViewCx) -> View {
-        let size = cx.look().size.deskbar.tray_glyph;
+        let sizes = &cx.look().size.taskbar;
         let small = cx.look().size.icon_small;
         let drawing = match (&item.picture, self.items.get(&item.key)) {
             (ItemPicture::Pixels(_), Some(picture)) => {
@@ -194,16 +290,17 @@ impl Shown<'_> {
             hint = format!("{hint}\n{}", item.hint);
         }
         let mut view = knob(
-            row([drawing]).justify(Justify::Center).size(size, size),
+            row([drawing]).justify(Justify::Center),
             Knob {
-                menu: item.only_menu.then_some(BELOW_TRAY),
+                menu: item.only_menu.then_some(ABOVE),
                 wheel: true,
                 middle: true,
-                by_key: false,
+                ..Knob::default()
             },
         )
+        .size(sizes.tray_step, sizes.button)
         .rigid()
-        .surface(Part::DeskbarGlyph)
+        .surface(Part::TraySign)
         .id(id)
         .role(Kit::Button)
         .name(item.name.clone())
@@ -220,222 +317,23 @@ impl Shown<'_> {
 
     /// An icon of the look, or one from a file once that has been read.
     pub fn icon(&self, name: &Icon, size: f32) -> View {
+        match self.drawing(name) {
+            Drawing::Icon(name) => icon(name, size),
+            Drawing::Picture(picture) => image(picture, Fit::Whole).size(size, size).rigid(),
+        }
+    }
+
+    fn drawing(&self, name: &Icon) -> Drawing {
         match name {
-            Icon::Look(name) => icon(name.as_str(), size),
+            Icon::Look(name) => Drawing::Icon(name.clone()),
             Icon::File(path) => match self.pictures.get(path) {
-                Some(picture) => image(picture, Fit::Whole).size(size, size).rigid(),
-                None => icon("app", size),
+                Some(picture) => Drawing::Picture(picture),
+                None => Drawing::Icon("app".into()),
             },
         }
     }
 
-    fn missed(&self, cx: &ViewCx) -> Option<View> {
-        let sizes = &cx.look().size.deskbar;
-        let missed = self.model.missed()?;
-        let (number, words) = match missed.new {
-            0 => (None, count(missed.all, "notification")),
-            new => (Some(new), "missed".to_owned()),
-        };
-        let name = match number {
-            Some(number) => format!("{number} missed"),
-            None => words.clone(),
-        };
-        let mut line = Vec::from_iter(number.map(|number| badge(number, cx)));
-        let words = text(words).grow();
-        line.push(if number.is_some() {
-            words
-        } else {
-            words.soft()
-        });
-        let [across, down] = sizes.changes_padding;
-        let view = knob(row(line), Knob::default())
-            .gap(sizes.changes_gap)
-            .paddings(down + 1.0, across + 1.0, down + 1.0, across + 1.0)
-            .min_height(sizes.changes)
-            .surface(Part::DeskbarChanges)
-            .id("taskbar.missed")
-            .role(Kit::Button)
-            .name(name)
-            .value(missed.new.to_string())
-            .expanded(self.open == Some("taskbar.missed"));
-        Some(self.beside(view, sizes.above_part, cx))
-    }
-
-    fn changes(&self, cx: &ViewCx) -> View {
-        let sizes = &cx.look().size.deskbar;
-        let mut value = String::new();
-        let mut hint = "Your changes".to_owned();
-        let mut name = "Your changes".to_owned();
-        let mut visiting = false;
-        let lines = match self.model.changes() {
-            // Says nothing rather than something that may be wrong.
-            Changes::Loading => vec![text("")],
-            Changes::Unavailable => vec![text("Not available").soft()],
-            Changes::Visiting { version, line } => {
-                visiting = true;
-                value = "visiting".into();
-                name = format!("Looking at {version}");
-                let mut lines = vec![text("Looking at").small().soft(), text(version).strong()];
-                lines.extend(self.second(line, cx));
-                lines
-            }
-            Changes::Here { count, new, line } => {
-                value = count.to_string();
-                let mut first = match count {
-                    0 => vec![text("No changes").soft().grow()],
-                    1 => vec![badge(1, cx), text("change").grow()],
-                    many => vec![badge(many, cx), text("changes").grow()],
-                };
-                name = match count {
-                    0 => "No changes".into(),
-                    count => crate::view::count(count, "change"),
-                };
-                if let Some((versions, from)) = new {
-                    first.push(text(format!("+{versions} new")).soft().rigid());
-                    hint = format!("{hint}\n{from}");
-                }
-                let mut lines = vec![row(first).gap(sizes.changes_gap)];
-                if let Some(line) = &line {
-                    hint = format!("{hint}\n{}", line.text);
-                }
-                lines.extend(self.second(line, cx));
-                lines
-            }
-        };
-        // The box has a line around it only under the pointer, but always leaves room for it.
-        let [across, down] = sizes.changes_padding;
-        let view = knob(column(lines), Knob::default())
-            .justify(Justify::Center)
-            .paddings(down + 1.0, across + 1.0, down + 1.0, across + 1.0)
-            .min_height(sizes.changes)
-            .surface(Part::DeskbarChanges)
-            .selected(visiting)
-            .id("taskbar.changes")
-            .role(Kit::Button)
-            .name(name)
-            .value(value)
-            .tooltip(hint);
-        self.beside(view, sizes.above_part, cx)
-    }
-
-    /// What is being built, or what waits.
-    fn second(&self, line: Option<Line>, cx: &ViewCx) -> Vec<View> {
-        let Some(line) = line else {
-            return Vec::new();
-        };
-        let sizes = &cx.look().size;
-        let words = label("taskbar.changes.state", line.text).small();
-        let words = match line.tone {
-            Tone::Plain => words.soft(),
-            Tone::Good => words.ink(Paint::Yes),
-            Tone::Attention => words.ink(Paint::Warn),
-            Tone::Bad => words.ink(Paint::No),
-        };
-        let mut lines = vec![words];
-        if let Some(percent) = line.percent {
-            lines.push(
-                progress(
-                    "taskbar.changes.progress",
-                    "Progress",
-                    f64::from(percent) / 100.0,
-                )
-                .value(percent.to_string())
-                .height(sizes.progress.height_small)
-                .margins(
-                    sizes.deskbar.progress_above,
-                    0.0,
-                    sizes.deskbar.progress_below,
-                    0.0,
-                ),
-            );
-        }
-        lines
-    }
-
-    fn apps(&self, cx: &ViewCx) -> Option<View> {
-        let sizes = &cx.look().size.deskbar;
-        let rows = self.model.rows();
-        if rows.is_empty() {
-            return None;
-        }
-        let height: f32 = rows
-            .iter()
-            .map(|row| match row {
-                Row::Window(WindowRow { icon: None, .. }) => sizes.window,
-                _ => sizes.app,
-            })
-            .sum();
-        let list = column(rows.into_iter().map(|row| self.app(row, cx)));
-        // Everything above the list, and room for a line of tray icons, missed notifications and a build.
-        let room = (cx.display_size().1 - 220.0).max(sizes.app * 4.0);
-        let list = if height > room {
-            scroll("taskbar.windows", list).height(room)
-        } else {
-            list
-        };
-        Some(
-            column([list])
-                .surface(Part::DeskbarApps)
-                .paddings(sizes.apps_padding, 1.0, 0.0, 0.0)
-                .margins(sizes.apps_above, 0.0, 0.0, 0.0),
-        )
-    }
-
-    fn app(&self, line: Row, cx: &ViewCx) -> View {
-        let sizes = &cx.look().size.deskbar;
-        let small = cx.look().size.icon_small;
-        match line {
-            Row::App { name, icon } => row([self.icon(&icon, small), text(name).grow()])
-                .gap(sizes.app_gap)
-                .paddings(0.0, sizes.app_padding, 0.0, sizes.app_padding)
-                .height(sizes.app),
-            Row::Window(window) => {
-                let title = if window.minimized {
-                    format!("({})", window.title)
-                } else {
-                    window.title.clone()
-                };
-                let mut words = text(title).grow();
-                if window.minimized {
-                    words = words.soft();
-                }
-                let (left, height) = match window.icon {
-                    Some(_) => (sizes.app_padding, sizes.app),
-                    None => (sizes.window_left, sizes.window),
-                };
-                let mut parts = Vec::from_iter(window.icon.map(|icon| self.icon(&icon, small)));
-                parts.push(words);
-                if window.attention {
-                    // The yellow of a badge, without a number.
-                    parts.push(View::new().surface(Part::PegKept).size(9.0, 9.0).rigid());
-                }
-                let value = match (window.front, window.minimized, window.attention) {
-                    (true, ..) => "front",
-                    (_, true, _) => "hidden",
-                    (.., true) => "needs-attention",
-                    _ => "open",
-                };
-                knob(row(parts), Knob::default())
-                    .gap(sizes.app_gap)
-                    .paddings(0.0, sizes.app_padding, 0.0, left)
-                    .height(height)
-                    .surface(Part::DeskbarApp)
-                    .selected(window.front)
-                    .id(format!("taskbar.window.{}", window.number))
-                    .role(Kit::ListItem)
-                    .name(window.title.clone())
-                    .value(value)
-                    .tooltip(if window.title == window.app {
-                        window.title
-                    } else {
-                        format!("{}\n{}", window.title, window.app)
-                    })
-                    .with_menu()
-            }
-        }
-    }
-
-    /// What opens below the clock, a sign with a slider or the missed notifications.
+    /// What opens above the clock, a sign with a slider or the missed notifications.
     pub fn popup(&self, entries: &[Entry], cx: &ViewCx) -> View {
         let sizes = &cx.look().size.menu;
         let lines = entries.iter().map(|entry| self.line(entry, cx));
@@ -450,14 +348,27 @@ impl Shown<'_> {
         let size = &cx.look().size;
         let sliders = entries.filter_map(|entry| match entry.kind {
             Sort::Slider(value, silent) => {
-                Some(level(&entry, value, silent, size.deskbar.level[0], cx))
+                let sign = match entry.id.as_str() {
+                    "tray.brightness.level" => "tray-sun",
+                    _ if silent || value == 0 => "tray-muted",
+                    _ => "tray-volume",
+                };
+                let line = [
+                    icon(sign, size.icon_small),
+                    slider_of(&entry, value).grow(),
+                    text(says(value, silent))
+                        .text(Type::Number)
+                        .width(34.0)
+                        .rigid(),
+                ];
+                Some(row(line).gap(8.0).width(size.taskbar.level[0]))
             }
             _ => None,
         });
         column(sliders)
             .role(Kit::Menu)
             .surface(Part::Menu)
-            .padding(size.menu.padding)
+            .paddings(7.0, 10.0, 7.0, 12.0)
     }
 
     fn line(&self, entry: &Entry, cx: &ViewCx) -> View {
@@ -465,24 +376,13 @@ impl Shown<'_> {
         let sizes = &look.size.menu;
         let hot = self.hot == Some(entry.id.as_str()) && entry.enabled;
         let words = text(entry.text.as_str());
-        let marked = |on: bool, line: Vec<View>| {
-            let check = if on {
-                View::of(
-                    "",
-                    Role::None,
-                    Glyph {
-                        name: "check".into(),
-                        width: Some(13.0),
-                        paint: (!hot).then_some(Paint::Mark),
-                        off: false,
-                    },
-                )
-            } else {
-                View::new()
-            };
-            let mut parts = vec![row([check]).width(sizes.mark).rigid()];
-            parts.extend(line);
-            row(parts).paddings(0.0, sizes.item_right, 0.0, sizes.item_left)
+        let marked = |sign: Option<signs::Sign>, words: View| {
+            let mark = sign.map(|sign| {
+                View::of("", Role::None, Mark(sign)).margins(0.0, 0.0, 0.0, sizes.mark_left)
+            });
+            row([row(mark).width(sizes.mark).rigid(), words])
+                .paddings(0.0, sizes.keys_right, 0.0, 0.0)
+                .height(sizes.item)
         };
         let usable = |mut view: View, role: Kit| {
             view.control = Some(std::rc::Rc::new(Marked));
@@ -505,15 +405,15 @@ impl Shown<'_> {
                 words.soft().paddings(down, across, down, across)
             }
             Sort::Check(on) => usable(
-                marked(*on, vec![words]).height(sizes.item).checked(*on),
+                marked(on.then_some(signs::TICK), words).checked(*on),
                 Kit::MenuItemCheckBox,
             ),
             Sort::Radio(on) => usable(
-                marked(*on, vec![words]).height(sizes.item).checked(*on),
+                marked(on.then_some(signs::DOT), words).checked(*on),
                 Kit::MenuItemRadio,
             ),
-            Sort::Command => usable(marked(false, vec![words]).height(sizes.item), Kit::MenuItem),
-            Sort::Slider(value, silent) => level(entry, *value, *silent, 196.0, cx),
+            Sort::Command => usable(marked(None, words), Kit::MenuItem),
+            Sort::Slider(value, silent) => level(entry, *value, *silent),
             Sort::Month(month) => calendar(month),
             Sort::Message {
                 text,
@@ -545,30 +445,23 @@ impl Shown<'_> {
         cx: &ViewCx,
     ) -> View {
         let look = cx.look();
-        let sizes = &look.size.menu;
         let title = text(entry.text.as_str()).when(open, View::wrapped).grow();
-        let size = look.size.tab.close;
         let buttons = entry.children.split_last();
         let close = match buttons {
             // Its room is always there, so that nothing moves under the pointer.
-            Some((close, _)) if hot || open => View::new()
-                .surface(Part::TabBox)
-                .id(close.id.as_str())
-                .role(Kit::Button)
-                .name(close.text.as_str())
-                .clickable(),
+            Some((close, _)) if hot || open => cross(&close.id, &close.text),
             _ => View::new(),
         };
         let mut lines = vec![
             row([
                 if new { title.strong() } else { title },
-                text(when).small().soft().rigid(),
-                close.size(size, size).rigid(),
+                text(when).soft().rigid(),
+                close.size(16.0, 14.0).rigid(),
             ])
             .gap(8.0),
         ];
         if !words.is_empty() && !open {
-            lines.push(text(words).small().soft());
+            lines.push(text(words).soft());
         }
         if !words.is_empty() && open {
             let body = paragraph(words).margins(3.0, 0.0, 0.0, 0.0);
@@ -599,31 +492,18 @@ impl Shown<'_> {
             );
         }
         let drawing = match &entry.icon {
-            Some(icon) => self.icon(icon, look.size.icon_medium),
-            None => icon("app", look.size.icon_medium),
+            Some(icon) => self.icon(icon, look.size.icon_small),
+            None => icon("app", look.size.icon_small),
         };
         row([drawing, column(lines).grow()])
-            .align(if open { Align::Start } else { Align::Center })
-            .gap(sizes.icon_gap)
-            .paddings(4.0, sizes.item_right, 4.0, sizes.item_left_icons)
-            .width(300.0)
+            .align(Align::Start)
+            .gap(8.0)
+            .paddings(4.0, 4.0, 5.0, 6.0)
+            .width(320.0)
     }
 
-    /// A question or a message in a window of its own, with the strip of BeOS on its left.
-    pub fn question(&self, question: &Question, cx: &ViewCx) -> View {
-        let line = cx.look().text(Type::Body).line;
-        let mut words = vec![
-            label("alert.text", question.text.as_str())
-                .wrapped()
-                .strong(),
-        ];
-        words.extend(question.more.iter().enumerate().map(|(at, more)| {
-            // An empty line between two of them.
-            let above = if at == 0 { 7.0 } else { line };
-            paragraph(more.as_str())
-                .soft()
-                .margins(above, 0.0, 0.0, 0.0)
-        }));
+    /// A question or a message in a window of its own.
+    pub fn question(&self, question: &Question) -> View {
         let buttons = question.buttons.iter().map(|choice| {
             let view = button(choice.id, choice.text.as_str())
                 .when(choice.default, |view| view.on_return().first_focus());
@@ -632,76 +512,114 @@ impl Shown<'_> {
                 _ => view,
             }
         });
-        dialog(question.icon, words, buttons)
+        alert(
+            "alert",
+            question.icon,
+            question.text.as_str(),
+            question.more.join("\n"),
+            buttons,
+        )
     }
+
+    /// Asks what the computer should do, and says what that would erase.
+    pub fn leaving(&self, leaving: &Leaving) -> View {
+        let chosen = How::ALL.iter().position(|how| *how == leaving.how);
+        let choices = How::ALL.map(|how| {
+            let id = match how {
+                How::Restart => "alert.restart",
+                How::ShutDown => "alert.shut-down",
+            };
+            Choice::new(how.words()).id(id)
+        });
+        let does = match leaving.how {
+            How::Restart => "Closes all programs, and starts the computer again.",
+            How::ShutDown => "Closes all programs, and turns the computer off.",
+        };
+        let mut lines = vec![
+            text("What do you want the computer to do?"),
+            drop_down("alert.how", chosen, choices)
+                .name("What the computer does")
+                .margins(6.0, 0.0, 6.0, 0.0),
+            paragraph(does),
+        ];
+        if let Some((title, more)) = leaving.risk.words() {
+            lines.push(separator().margins(9.0, 0.0, 8.0, 0.0));
+            lines.push(label("alert.text", title).strong().wrapped());
+            lines.extend(
+                more.split('\n')
+                    .map(|line| paragraph(line).margins(4.0, 0.0, 0.0, 0.0)),
+            );
+        }
+        // Nobody loses files by pressing Return.
+        let safe = leaving.risk == Risk::Nothing;
+        let shows = matches!(leaving.risk, Risk::Folders(_) | Risk::Unknown)
+            .then(|| button("alert.show-in-explorer", "Show in Explorer"));
+        let buttons = shows.into_iter().chain([
+            button("alert.ok", "OK").when(safe, |view| view.on_return().first_focus()),
+            button("alert.cancel", "Cancel")
+                .on_escape()
+                .when(!safe, |view| view.on_return().first_focus()),
+        ]);
+        dialog("shutdown", lines, buttons)
+    }
+
+    /// What there is to say about changes, above their sign, which is this far from the right end of the balloon.
+    pub fn balloon(&self, saying: &Saying, tail: f32) -> View {
+        balloon("taskbar.balloon", saying.icon, &saying.title, &saying.words).tail_at(tail)
+    }
+}
+
+/// A small x that closes something.
+pub fn cross(id: &str, name: &str) -> View {
+    row([View::of("", Role::None, Mark(signs::SHUT))])
+        .justify(Justify::Center)
+        .size(16.0, 14.0)
+        .rigid()
+        .surface(Part::Quick)
+        .id(id)
+        .role(Kit::Button)
+        .name(name)
+        .clickable()
 }
 
 fn knob(mut view: View, control: Knob) -> View {
-    view.control = Some(std::rc::Rc::new(control));
+    view.control = Some(Rc::new(control));
     view
 }
 
-fn badge(number: usize, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size.deskbar;
-    let [width, height] = sizes.badge;
-    // Three digits are enough to say that it is a lot.
-    let number = if number > 999 {
-        "999+".into()
-    } else {
-        number.to_string()
-    };
-    row([text(number)])
-        .justify(Justify::Center)
-        .surface(Part::Badge)
-        .min_width(width)
-        .height(height)
-        .paddings(
-            0.0,
-            sizes.badge_padding - 1.0,
-            0.0,
-            sizes.badge_padding - 1.0,
-        )
-        .rigid()
-}
-
-fn count(number: usize, what: &str) -> String {
-    match number {
-        1 => format!("1 {what}"),
-        number => format!("{number} {what}s"),
+fn says(value: u8, silent: bool) -> String {
+    match silent {
+        true => "Silent".into(),
+        false => format!("{value}%"),
     }
 }
 
-fn level(entry: &Entry, value: u8, silent: bool, width: f32, cx: &ViewCx) -> View {
-    let says = if silent {
-        "Silent".to_owned()
-    } else {
-        format!("{value}%")
-    };
+fn slider_of(entry: &Entry, value: u8) -> View {
+    let (id, name) = (entry.id.as_str(), entry.text.as_str());
+    slider(id, name, f64::from(value), 0.0..=100.0)
+}
+
+fn level(entry: &Entry, value: u8, silent: bool) -> View {
     column([
         row([
             text(entry.text.as_str()).grow(),
-            text(says).text(Type::Number).soft(),
+            text(says(value, silent)).text(Type::Number),
         ]),
-        slider(
-            entry.id.as_str(),
-            entry.text.as_str(),
-            f64::from(value),
-            0.0..=100.0,
-        )
-        .first_focus()
-        .margins(5.0, 0.0, 0.0, 0.0),
+        slider_of(entry, value)
+            .first_focus()
+            .margins(3.0, 0.0, 0.0, 0.0),
     ])
-    .paddings(6.0, 10.0, 8.0, 10.0)
-    .width(width)
-    .min_width(cx.look().size.menu.min_width)
+    .paddings(6.0, 8.0, 6.0, 8.0)
+    .width(196.0)
 }
 
 fn calendar(month: &Month) -> View {
-    let cell = |words: View| row([words]).justify(Justify::Center).size(24.0, 20.0);
-    let mut cells: Vec<View> = WEEKDAYS
-        .iter()
-        .map(|day| cell(text(*day).soft()).height(16.0))
-        .collect();
+    let cell = |words: View| row([words]).justify(Justify::Center).size(26.0, 18.0);
+    let names = WEEKDAYS.iter().map(|day| cell(text(*day)));
+    let names = row(names)
+        .surface(Part::PaneCap)
+        .paddings(0.0, 4.0, 0.0, 4.0);
+    let mut cells = Vec::new();
     for day in month.weeks.iter().flatten() {
         cells.push(match day {
             None => View::new(),
@@ -720,12 +638,13 @@ fn calendar(month: &Month) -> View {
             }
         });
     }
-    let columns = vec![Track::Is(24.0.into()); 7];
+    let columns = vec![Track::Is(26.0.into()); 7];
+    let days = column([names, grid(columns, cells).paddings(3.0, 4.0, 4.0, 4.0)]);
     column([
-        label("taskbar.date", month.title.as_str()).strong(),
-        grid(columns, cells)
-            .line_gap(2.0)
-            .margins(8.0, 0.0, 0.0, 0.0),
+        row([label("taskbar.date", month.title.as_str()).strong()])
+            .justify(Justify::Center)
+            .margins(0.0, 0.0, 6.0, 0.0),
+        days.surface(Part::Sunk).padding(2.0),
     ])
-    .paddings(8.0, 10.0, 10.0, 10.0)
+    .paddings(7.0, 8.0, 8.0, 8.0)
 }

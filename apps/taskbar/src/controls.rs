@@ -2,42 +2,106 @@
 
 use doma_toolkit::*;
 use serde_json::json;
+use std::cell::Cell;
+use std::fmt;
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// What a [`Knob`] tells the app when its menu is about to open, so that it can be up to date.
 pub const OPENS: &str = "opens";
-/// What it tells for the middle button.
+/// What it tells for the middle button, and for the right one where the app does something of its own.
 pub const SECONDARY: &str = "secondary";
+pub const RIGHT: &str = "right";
 
 /// A part of the taskbar that opens a menu when it is pressed, or tells the app that it was clicked.
 ///
-/// With one menu open, the pointer opens the others by moving to them, as in a menu bar.
+/// With one menu of the tray open, the pointer opens the others by moving to them, as in a menu bar.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Knob {
-    /// Opens the app's menu for it, this far below, in logical pixels.
+    /// Opens the app's menu for it, this far above, in logical pixels.
     pub menu: Option<f32>,
     /// Tells the app when the wheel turns over it.
     pub wheel: bool,
     /// Tells the app about the middle button.
     pub middle: bool,
+    /// Tells the app about the right button. Otherwise that one opens the menu.
+    pub right: bool,
     /// Shows that it has the keyboard, however it got it. Usually only `Tab` makes that visible.
     pub by_key: bool,
+    pub face: Option<Face>,
+}
+
+/// What is on a button: an icon and words, which move by a pixel while it is down.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Face {
+    pub icon: Drawing,
+    pub words: String,
+}
+
+/// An icon of the look, or the picture of an app.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Drawing {
+    Icon(String),
+    Picture(Arc<Picture>),
 }
 
 impl Knob {
-    fn open(&self, below: f32, cx: &mut InputCx) {
-        let gap = cx.px(below);
+    fn open(&self, above: f32, cx: &mut InputCx) {
+        let gap = cx.px(above);
         let size = cx.rect().size();
         cx.tell(What::Custom(json!(OPENS)));
+        // Below the bar the display ends, so it opens above.
         cx.open_own_menu(MenuPlace::Below(Rect::new(
             0,
-            0,
+            -gap,
             size.width,
             size.height + gap,
         )));
     }
 }
 
+impl Face {
+    /// The words, from `left` on.
+    fn draw(&self, left: f32, right: f32, cx: &mut DrawCx) {
+        let down = cx.mood().pressed || cx.mood().selected;
+        let by = if down { cx.px(1.0) } else { 0 };
+        let rect = cx.rect().translate(by, by);
+        let side = cx.look.size.icon_small;
+        let (gap, padding) = (cx.look.size.taskbar.start_gap, cx.px(left));
+        let place = Rect::new(rect.x + padding, rect.y, cx.px(side), rect.height);
+        match &self.icon {
+            Drawing::Icon(name) => cx.icon(name, side, IconState::default(), place),
+            Drawing::Picture(picture) => {
+                let (wide, high) = (picture.width.max(1) as f32, picture.height.max(1) as f32);
+                let by = cx.px(side) as f32 / wide.max(high);
+                let size = Size::new((wide * by).round() as i32, (high * by).round() as i32);
+                cx.picture(picture.clone(), place.centered(size));
+            }
+        }
+        let x = place.right() + cx.px(gap);
+        let mut spec = TextSpec::new(self.words.as_str(), cx.text_style());
+        spec.overflow = Overflow::Ellipsis;
+        let words = cx.lay_out_as(&spec.within(cx.rect().right() - cx.px(right) - (x - by)));
+        let y = rect.y + (rect.height - words.size().height).div_euclid(2);
+        cx.text(&words, Point::new(x, y));
+    }
+}
+
 impl Control for Knob {
+    fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
+        let Some(face) = &self.face else {
+            return Size::ZERO;
+        };
+        let sizes = &cx.look.size.taskbar;
+        let around = sizes.start_padding[0] + sizes.start_padding[1] + sizes.start_gap;
+        let words = cx.text(&TextSpec::new(face.words.as_str(), cx.text_style()));
+        let words = words.size();
+        Size::new(
+            cx.px(around + cx.look.size.icon_small) + words.width,
+            words.height,
+        )
+    }
+
     /// The taskbar ends at the edge of the display, so the ring has to be inside.
     fn has_focus_ring(&self) -> bool {
         false
@@ -47,9 +111,16 @@ impl Control for Knob {
         self.by_key
     }
 
+    fn draw(&self, cx: &mut DrawCx) {
+        if let Some(face) = &self.face {
+            let [left, right] = cx.look.size.taskbar.start_padding;
+            face.draw(left, right, cx);
+        }
+    }
+
     fn draw_over(&self, cx: &mut DrawCx) {
         if cx.mood().shows_focus {
-            let inside = cx.rect().inset(cx.px(2.0));
+            let inside = cx.rect().inset(cx.px(3.0));
             cx.focus_ring(Part::Focus, inside);
         }
     }
@@ -63,27 +134,25 @@ impl Control for Knob {
                     button: MouseButton::Left,
                     ..
                 },
-                Some(below),
+                Some(above),
             ) => {
                 if own {
                     cx.close_menus();
                 } else {
-                    self.open(below, cx);
+                    self.open(above, cx);
                 }
                 true
             }
-            (Input::Move { .. }, Some(below)) => {
-                // The menu of a window's line is another kind, and nobody wants it to jump away.
-                let other =
-                    open.is_some_and(|open| open == "taskbar.start" || open.starts_with("tray."));
-                if !own && other {
-                    self.open(below, cx);
+            (Input::Move { .. }, Some(above)) => {
+                let other = open.is_some_and(|open| open.starts_with("tray."));
+                if !own && other && cx.id().starts_with("tray.") {
+                    self.open(above, cx);
                 }
                 true
             }
-            (Input::Key(press), Some(below)) if press.uses() => {
+            (Input::Key(press), Some(above)) if press.uses() => {
                 if !press.repeat {
-                    self.open(below, cx);
+                    self.open(above, cx);
                 }
                 true
             }
@@ -107,6 +176,16 @@ impl Control for Knob {
                 },
                 _,
             ) => self.middle,
+            (
+                Input::Press {
+                    button: MouseButton::Right,
+                    ..
+                },
+                _,
+            ) if self.right => {
+                cx.tell(What::Custom(json!(RIGHT)));
+                true
+            }
             // The toolkit opens the menu for this one.
             (
                 Input::Press {
@@ -214,18 +293,88 @@ impl Control for Marked {
     }
 }
 
-/// The triangle that says that there is a menu, in the color of the text beside it.
+/// A sign of the design in the color of the text beside it: a tick, a dot, or the cross that closes something.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Arrow;
+pub struct Mark(pub signs::Sign);
 
-impl Control for Arrow {
+impl Control for Mark {
     fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
-        let (width, height) = cx.glyph_size("down").unwrap_or((8.0, 5.0));
+        let (width, height) = signs::size(self.0);
         Size::new(cx.px(width), cx.px(height))
     }
 
     fn draw(&self, cx: &mut DrawCx) {
-        let (color, place) = (cx.ink().faded(0.7), cx.rect());
-        cx.sign("down", color, place);
+        let (at, ink) = (cx.inner().origin(), cx.ink());
+        cx.pixels(self.0, at, ink);
+    }
+}
+
+/// How far something is, over the lower edge of a sign.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Progress(pub u8);
+
+impl Control for Progress {
+    fn draw(&self, cx: &mut DrawCx) {
+        let (rect, one) = (cx.rect(), cx.px(1.0));
+        let (dark, free, done) = (
+            cx.color(Paint::Dark),
+            cx.color(Paint::Light),
+            cx.color(Paint::Select),
+        );
+        let inside = rect.inset(one);
+        let wide = (inside.width * i32::from(self.0.min(100)) + 50) / 100;
+        cx.fill(rect, dark);
+        cx.fill(inside, free);
+        cx.fill(Rect::new(inside.x, inside.y, wide, inside.height), done);
+    }
+}
+
+/// Tells how far the middle of a sign is from the right edge of the bar, so that a balloon can point there.
+#[derive(Clone)]
+pub struct Place {
+    tell: Rc<dyn Fn(f32)>,
+    told: Rc<Cell<f32>>,
+    /// How wide the bar is.
+    width: f32,
+}
+
+impl Place {
+    pub fn new(tell: impl Fn(f32) + 'static) -> Place {
+        Place {
+            tell: Rc::new(tell),
+            told: Rc::default(),
+            width: 0.0,
+        }
+    }
+
+    /// For a bar of this width.
+    pub fn within(&self, width: f32) -> Place {
+        Place {
+            width,
+            ..self.clone()
+        }
+    }
+}
+
+impl fmt::Debug for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Place({})", self.told.get())
+    }
+}
+
+impl PartialEq for Place {
+    fn eq(&self, other: &Place) -> bool {
+        self.width == other.width
+    }
+}
+
+impl Control for Place {
+    fn draw(&self, cx: &mut DrawCx) {
+        let rect = cx.rect();
+        let middle = (rect.x as f32 + rect.width as f32 / 2.0) / cx.scale();
+        let from_right = self.width - middle;
+        if self.told.replace(from_right) != from_right {
+            (self.tell)(from_right);
+        }
     }
 }
