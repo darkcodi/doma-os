@@ -3,9 +3,9 @@
 //! [`State::items`] is the one list of everything that shows. Drawing, pictures for tests, finding what is under the pointer,
 //! frame callbacks and the scale that surfaces are told all come from it.
 //!
-//! From the front: the cover, or else the menu of a window and the box of `Alt+Tab`, what is being dragged, the overlay layer, the top layer, windows with their popups and
-//! frames, the bottom layer and the background. The top layer goes away on a display that a window fills, also while a dialog
-//! of that window is open. The pointer is on top of it all.
+//! From the front: the cover, or else the menu of a window and the box of `Alt+Tab`, what is being dragged, the overlay layer,
+//! the top layer, windows with their popups and frames, the bottom layer and the background. The top layer goes away on a
+//! display that a window fills, also while a dialog of that window is open. The pointer is on top of it all.
 
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ use smithay::{
             render_elements,
             solid::SolidColorRenderElement,
             surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            utils::CropRenderElement,
         },
         utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
@@ -133,6 +134,17 @@ impl Item {
                 shown.whole.merge(drawn).overlaps(area) || !self.popups().is_empty()
             }
         }
+    }
+
+    /// What is seen of an app that draws a shadow around itself: only what is inside of its frame.
+    fn cut(&self) -> Option<Rectangle<i32, Logical>> {
+        let Item::Window(shown) = self else {
+            return None;
+        };
+        let mut drawn = shown.window.bbox();
+        drawn.loc += shown.content.loc - shown.window.geometry().loc;
+        let is_larger = shown.dress.is_some() && !shown.content.contains_rect(drawn);
+        is_larger.then_some(shown.content)
     }
 
     fn with_surfaces(
@@ -257,6 +269,7 @@ render_elements! {
     /// Everything a picture is made of. A backend draws a list of these, the first one on top.
     pub Element<R> where R: ImportAll + ImportMem;
     Surface = WaylandSurfaceRenderElement<R>,
+    Cut = CropRenderElement<WaylandSurfaceRenderElement<R>>,
     Picture = Exact<MemoryRenderBufferRenderElement<R>>,
     Fill = SolidColorRenderElement,
 }
@@ -367,11 +380,11 @@ impl State {
                 continue;
             }
             for (popup, at) in item.popups() {
-                tree(renderer, view, popup.wl_surface(), at, &mut elements);
+                tree(renderer, view, popup.wl_surface(), at, None, &mut elements);
             }
             let mut part = 0;
             if let Some((root, at)) = item.root() {
-                tree(renderer, view, &root, at, &mut elements);
+                tree(renderer, view, &root, at, item.cut(), &mut elements);
             }
             let Item::Window(shown) = &item else {
                 continue;
@@ -548,19 +561,26 @@ fn tree<R>(
     view: &View,
     surface: &WlSurface,
     at: Point<i32, Logical>,
+    within: Option<Rectangle<i32, Logical>>,
     elements: &mut Vec<Element<R>>,
 ) where
     R: Renderer + ImportAll + ImportMem,
     <R as RendererSuper>::TextureId: Clone + Send + 'static,
 {
-    elements.extend(render_elements_from_surface_tree(
-        renderer,
-        surface,
-        view.place(at),
-        view.scale,
-        1.0,
-        Kind::Unspecified,
-    ));
+    let place = view.place(at);
+    let kind = Kind::Unspecified;
+    let Some(within) = within else {
+        elements.extend(render_elements_from_surface_tree(
+            renderer, surface, place, view.scale, 1.0, kind,
+        ));
+        return;
+    };
+    let within =
+        Rectangle::from_extremities(view.place(within.loc), view.place(within.loc + within.size));
+    let all: Vec<WaylandSurfaceRenderElement<R>> =
+        render_elements_from_surface_tree(renderer, surface, place, view.scale, 1.0, kind);
+    let cut = |element| CropRenderElement::from_element(element, view.scale, within);
+    elements.extend(all.into_iter().filter_map(cut).map(Element::Cut));
 }
 
 /// Windows share their pictures, and a long edge has the same one several times. The damage tracker takes all of them for one
