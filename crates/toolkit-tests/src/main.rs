@@ -49,12 +49,13 @@ impl App for Sample {
     type Msg = Msg;
 
     fn windows(&self) -> Vec<WindowSpec> {
-        let mut windows = vec![WindowSpec::new("main", "Sample", 400.0, 300.0)];
+        let mut windows =
+            vec![WindowSpec::new("main", "Sample", 400.0, 300.0).min_size(400.0, 300.0)];
         if self.asking {
             windows.push(WindowSpec::dialog("ask", "Sure?", "main", 260.0));
         }
         if self.second {
-            windows.push(WindowSpec::new("second", "Second", 200.0, 120.0));
+            windows.push(WindowSpec::new("second", "Second", 200.0, 120.0).min_size(200.0, 120.0));
         }
         windows
     }

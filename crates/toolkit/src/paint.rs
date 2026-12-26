@@ -18,6 +18,7 @@ use crate::{
     geometry::{Rect, Region, Size},
     glyphs::{Letters, Pen},
     look::{Color, Picture},
+    text::TextLayout,
 };
 
 /// Draws, and keeps what it needs for that from one picture to the next.
@@ -183,6 +184,15 @@ impl Painter {
     }
 
     /// Draws one thing, and nothing of it outside of `bounds`.
+    /// The pixels that the letters of each line of a text touch, counted from its top left corner.
+    pub(crate) fn touched(&mut self, text: &TextLayout) -> Vec<Rect> {
+        let mut pen = Pen {
+            context: &mut self.context,
+            resources: &mut self.resources,
+        };
+        self.letters.touched(text, &mut pen)
+    }
+
     fn draw(&mut self, op: &Op, bounds: Rect, canvas: &mut Band) {
         match op {
             Op::Text {
@@ -218,7 +228,7 @@ impl Painter {
     /// Draws a text as always, and copies it turned to the left.
     fn upwards(
         &mut self,
-        text: &crate::text::TextLayout,
+        text: &TextLayout,
         rect: Rect,
         ink: Color,
         bounds: Rect,

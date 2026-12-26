@@ -26,10 +26,11 @@ impl App for Notes {
     type Msg = ();
 
     fn windows(&self) -> Vec<WindowSpec> {
-        let mut windows = vec![WindowSpec::new("main", "Notes", 300.0, 200.0)];
+        let mut windows =
+            vec![WindowSpec::new("main", "Notes", 300.0, 200.0).min_size(300.0, 200.0)];
         windows.extend(
             self.second
-                .then(|| WindowSpec::new("second", "Second", 250.0, 150.0)),
+                .then(|| WindowSpec::new("second", "Second", 250.0, 150.0).min_size(250.0, 150.0)),
         );
         windows
     }

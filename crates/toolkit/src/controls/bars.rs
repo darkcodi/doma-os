@@ -12,6 +12,7 @@ use crate::{
     event::{Key, MouseButton, What},
     geometry::{Point, Rect, Size},
     look::{IconState, Look, Paint, Part, State},
+    review::Flaw,
     style::{Align, Lay, Len},
     text::TextSpec,
     text_input::text_field,
@@ -113,7 +114,9 @@ pub fn address_bar(
         tool_line().height(18.0).margins(1.0, 2.0, 0.0, 4.0),
         tool(format!("{id}.go"), "go")
             .words("Go")
-            .margins(-1.0, 0.0, 0.0, 0.0),
+            .margins(-1.0, 0.0, 0.0, 0.0)
+            // So it is in the design.
+            .on_purpose(Flaw::Crooked),
     ])
     .surface(Part::ToolBar)
     .align(Align::Start);

@@ -546,6 +546,7 @@ pub struct ViewCx<'a> {
     pub(crate) told: RefCell<Vec<Told>>,
     /// The window, and a number that is higher for each view.
     pub(crate) made: (crate::host::WinId, u64),
+    pub(crate) trial: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -588,6 +589,12 @@ impl ViewCx<'_> {
     pub fn window_size(&self) -> (f32, f32) {
         self.told.borrow_mut().push(Told::Size);
         self.size
+    }
+
+    /// Whether nobody will see this view, because it is only made to look for mistakes in the layout, at another scale or
+    /// size. Show what is there, and don't ask for anything else, such as a picture in that size.
+    pub fn is_trial(&self) -> bool {
+        self.trial
     }
 
     /// Whether the window has the keyboard.

@@ -358,7 +358,7 @@ mod own_window {
         type Msg = ();
 
         fn windows(&self) -> Vec<WindowSpec> {
-            vec![WindowSpec::new("main", "Plain", 300.0, 200.0)]
+            vec![WindowSpec::new("main", "Plain", 300.0, 200.0).min_size(300.0, 200.0)]
         }
 
         fn view(&self, _: &str, _: &ViewCx) -> View {
@@ -419,7 +419,7 @@ fn typing_in_the_main_menu_goes_to_the_app() {
     impl App for Bar {
         type Msg = ();
         fn windows(&self) -> Vec<WindowSpec> {
-            vec![WindowSpec::new("main", "Bar", 300.0, 60.0)]
+            vec![WindowSpec::new("main", "Bar", 300.0, 60.0).min_size(300.0, 60.0)]
         }
         fn view(&self, _: &str, _: &ViewCx) -> View {
             column([
@@ -469,10 +469,11 @@ fn a_row_can_be_shown_in_a_window_that_only_opens_now() {
     impl App for Late {
         type Msg = ();
         fn windows(&self) -> Vec<WindowSpec> {
-            let mut windows = vec![WindowSpec::new("main", "Main", 200.0, 100.0)];
+            let mut windows =
+                vec![WindowSpec::new("main", "Main", 200.0, 100.0).min_size(200.0, 100.0)];
             windows.extend(
                 self.0
-                    .then(|| WindowSpec::new("late", "Late", 200.0, 200.0)),
+                    .then(|| WindowSpec::new("late", "Late", 200.0, 200.0).min_size(200.0, 200.0)),
             );
             windows
         }
@@ -553,7 +554,8 @@ fn a_popup_is_a_part_of_the_window_it_hangs_on() {
     impl App for Volume {
         type Msg = ();
         fn windows(&self) -> Vec<WindowSpec> {
-            let mut windows = vec![WindowSpec::new("main", "Main", 300.0, 200.0)];
+            let mut windows =
+                vec![WindowSpec::new("main", "Main", 300.0, 200.0).min_size(300.0, 200.0)];
             if self.open {
                 windows.push(WindowSpec::popup(
                     "level",
@@ -611,7 +613,7 @@ fn an_idle_scroll_bar_can_go_away() {
     impl App for Pages {
         type Msg = ();
         fn windows(&self) -> Vec<WindowSpec> {
-            vec![WindowSpec::new("main", "Pages", 300.0, 200.0)]
+            vec![WindowSpec::new("main", "Pages", 300.0, 200.0).min_size(300.0, 200.0)]
         }
         fn view(&self, _: &str, cx: &ViewCx) -> View {
             List::new("pages.list", self.0)
@@ -664,7 +666,7 @@ fn the_keyboard_waits_for_a_control_that_is_still_turned_off() {
     impl App for Wifi {
         type Msg = ();
         fn windows(&self) -> Vec<WindowSpec> {
-            vec![WindowSpec::new("main", "Wi-Fi", 300.0, 200.0)]
+            vec![WindowSpec::new("main", "Wi-Fi", 300.0, 200.0).min_size(300.0, 200.0)]
         }
         fn view(&self, _: &str, _: &ViewCx) -> View {
             column([

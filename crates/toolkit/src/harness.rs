@@ -23,6 +23,7 @@ use crate::{
     host::{Clock, Content, Counts, Display, Host, Request, WinId},
     look::Picture,
     paint::{Canvas, Painter},
+    review::Finding,
 };
 
 type Make<A> = Box<dyn Fn(Start, &mut Cx<<A as App>::Msg>) -> A>;
@@ -50,6 +51,8 @@ pub struct Harness<A: App> {
     active: Option<WinId>,
     /// What comes from another program, in its forms.
     dragged_in: Vec<(String, Vec<u8>)>,
+    /// Look for mistakes in the layout of everything it shows.
+    reviews: bool,
 }
 
 /// Rings when a message from slow work has arrived.
@@ -126,11 +129,34 @@ impl<A: App> Harness<A> {
         args: Vec<String>,
         make: impl Fn(Start, &mut Cx<A::Msg>) -> A + 'static,
     ) -> Harness<A> {
+        let mut harness = Harness::unsettled(info, scale, saved, args, make);
+        harness.settle();
+        harness
+    }
+
+    /// The same as [`Harness::new`], but nobody looks for mistakes in the layout. For a test that makes some on purpose.
+    pub fn unreviewed(
+        info: AppInfo,
+        make: impl Fn(Start, &mut Cx<A::Msg>) -> A + 'static,
+    ) -> Harness<A> {
+        let mut harness = Harness::unsettled(info, 1.0, Value::Null, Vec::new(), make);
+        harness.reviews = false;
+        harness.settle();
+        harness
+    }
+
+    fn unsettled(
+        info: AppInfo,
+        scale: f32,
+        saved: Value,
+        args: Vec<String>,
+        make: impl Fn(Start, &mut Cx<A::Msg>) -> A + 'static,
+    ) -> Harness<A> {
         let place = LookPlace::find();
         let make: Make<A> = Box::new(make);
         let bell = Arc::new(Bell::default());
         let host = start(info, &place, saved, args, &make, &bell, None);
-        let mut harness = Harness {
+        Harness {
             host,
             make,
             info,
@@ -148,9 +174,8 @@ impl<A: App> Harness<A> {
             quit: false,
             active: None,
             dragged_in: Vec::new(),
-        };
-        harness.settle();
-        harness
+            reviews: true,
+        }
     }
 
     /// Does everything that can be done without waiting: messages, windows, pictures.
@@ -185,6 +210,17 @@ impl<A: App> Harness<A> {
         panic!(
             "the app never comes to rest: does a view depend on something that changes each time?"
         );
+    }
+
+    /// What looks wrong in the open windows, as they would be at every scale, as large as they are and as small as they get:
+    /// words that are cut off, things that lie on each other, things out of reach. See [`Flaw`](crate::Flaw).
+    ///
+    /// [`View::on_purpose`] says that something only looks wrong.
+    pub fn review(&mut self) -> Vec<Finding> {
+        let ids: Vec<WinId> = self.host.wins.iter().map(|win| win.id).collect();
+        ids.into_iter()
+            .flat_map(|id| self.host.review(id))
+            .collect()
     }
 
     fn fulfill(&mut self, request: Request) {

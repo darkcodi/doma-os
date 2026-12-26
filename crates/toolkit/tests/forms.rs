@@ -186,7 +186,7 @@ impl App for Many {
     type Msg = ();
 
     fn windows(&self) -> Vec<WindowSpec> {
-        vec![WindowSpec::new("many", "Many", 300.0, 200.0)]
+        vec![WindowSpec::new("many", "Many", 300.0, 200.0).min_size(300.0, 200.0)]
     }
 
     fn view(&self, _: &str, _: &ViewCx) -> View {

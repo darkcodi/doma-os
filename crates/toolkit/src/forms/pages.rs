@@ -11,6 +11,7 @@ use crate::{
     event::{Key, Selection, Value, What},
     geometry::{Point, Rect, Size},
     look::{Look, Paint, Part, State, Type},
+    review::Flaw,
     style::{Align, Lay, Len},
     text::TextSpec,
     view::View,
@@ -118,7 +119,11 @@ pub fn tabs<C: Into<Choice>>(
     let mut strip = crate::row(titles)
         .align(Align::Start)
         .id(id.as_str())
-        .role(Kit::TabList);
+        .role(Kit::TabList)
+        // The one in front is higher and wider than the others, and lies on them.
+        .on_purpose(Flaw::Covered)
+        .on_purpose(Flaw::Crooked)
+        .on_purpose(Flaw::Ragged);
     strip.control = Some(std::rc::Rc::new(TabStrip));
     let mut page = crate::column([page.grow()])
         .id(format!("{id}.page"))

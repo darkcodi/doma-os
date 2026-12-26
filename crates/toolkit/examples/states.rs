@@ -18,10 +18,10 @@ impl App for States {
 
     fn windows(&self) -> Vec<WindowSpec> {
         vec![
-            WindowSpec::new("forms", "Forms", 460.0, 470.0),
-            WindowSpec::new("wizard", "Wizard", 495.0, 333.0),
-            WindowSpec::new("first", "First page", 495.0, 333.0),
-            WindowSpec::new("trial", "Displays", 402.0, 150.0),
+            WindowSpec::new("forms", "Forms", 460.0, 470.0).min_size(460.0, 470.0),
+            WindowSpec::new("wizard", "Wizard", 495.0, 333.0).min_size(495.0, 333.0),
+            WindowSpec::new("first", "First page", 495.0, 333.0).min_size(495.0, 333.0),
+            WindowSpec::new("trial", "Displays", 402.0, 150.0).min_size(402.0, 150.0),
         ]
     }
 

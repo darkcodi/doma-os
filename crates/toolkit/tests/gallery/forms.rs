@@ -99,7 +99,8 @@ impl Forms {
                     radios_across("forms.light", "Night light", radios),
                     spacer(),
                     text("From sunset to sunrise").soft(),
-                ])],
+                ])
+                .align(Align::Baseline)],
             ),
             group(
                 "forms.numbers",
@@ -292,8 +293,8 @@ impl App for Forms {
 
     fn windows(&self) -> Vec<WindowSpec> {
         let mut windows = vec![
-            WindowSpec::new("arranged", "Pages", 620.0, 280.0),
-            WindowSpec::new("forms", "Forms", 502.0, 500.0),
+            WindowSpec::new("arranged", "Pages", 620.0, 280.0).min_size(620.0, 280.0),
+            WindowSpec::new("forms", "Forms", 502.0, 500.0).min_size(502.0, 500.0),
         ];
         windows.extend(self.dialogs());
         windows

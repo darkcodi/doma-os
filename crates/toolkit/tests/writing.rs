@@ -56,7 +56,7 @@ fn a_field_that_asks_for_it_says_when_the_keyboard_goes_elsewhere() {
     impl App for Form {
         type Msg = ();
         fn windows(&self) -> Vec<WindowSpec> {
-            let window = |key: &str| WindowSpec::new(key, key, 300.0, 200.0);
+            let window = |key: &str| WindowSpec::new(key, key, 300.0, 200.0).min_size(300.0, 200.0);
             vec![window("form"), window("other")]
         }
         fn view(&self, _: &str, _: &ViewCx) -> View {
@@ -543,7 +543,7 @@ struct Paper {
 impl App for Paper {
     type Msg = ();
     fn windows(&self) -> Vec<WindowSpec> {
-        vec![WindowSpec::new("paper", "Paper", 300.0, 200.0)]
+        vec![WindowSpec::new("paper", "Paper", 300.0, 200.0).min_size(300.0, 200.0)]
     }
     fn view(&self, _: &str, _: &ViewCx) -> View {
         (self.show)(self)
@@ -865,7 +865,7 @@ fn a_click_in_an_address_selects_all_of_it_and_the_next_one_puts_the_cursor() {
     impl App for Places {
         type Msg = ();
         fn windows(&self) -> Vec<WindowSpec> {
-            vec![WindowSpec::new("main", "Places", 400.0, 100.0)]
+            vec![WindowSpec::new("main", "Places", 400.0, 100.0).min_size(400.0, 100.0)]
         }
         fn view(&self, _: &str, _: &ViewCx) -> View {
             column([

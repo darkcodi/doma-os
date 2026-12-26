@@ -60,7 +60,7 @@ impl App for Album {
     type Msg = Msg;
 
     fn windows(&self) -> Vec<WindowSpec> {
-        vec![WindowSpec::new("album", "Album", 420.0, 460.0)]
+        vec![WindowSpec::new("album", "Album", 420.0, 460.0).min_size(420.0, 460.0)]
     }
 
     fn view(&self, _: &str, cx: &ViewCx) -> View {

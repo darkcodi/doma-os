@@ -18,7 +18,8 @@ const TABLE: AppInfo = AppInfo {
 };
 
 fn table(rows: usize) -> Harness<Table> {
-    Harness::new(TABLE, move |_, _| Table {
+    // The review of the layout costs more than the app.
+    Harness::unreviewed(TABLE, move |_, _| Table {
         rows,
         selection: Selection::one(3),
         done: 0,
@@ -29,7 +30,7 @@ impl App for Table {
     type Msg = ();
 
     fn windows(&self) -> Vec<WindowSpec> {
-        vec![WindowSpec::new("main", "Table", 800.0, 600.0)]
+        vec![WindowSpec::new("main", "Table", 800.0, 600.0).min_size(800.0, 600.0)]
     }
 
     fn view(&self, _: &str, cx: &ViewCx) -> View {

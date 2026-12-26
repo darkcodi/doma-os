@@ -121,6 +121,8 @@ pub struct View {
     pub lead: Option<bool>,
     pub control: Option<Rc<dyn Control>>,
     pub children: Vec<View>,
+    /// What only looks like a mistake, as bits of [`Flaw`](crate::Flaw). See [`View::on_purpose`].
+    pub on_purpose: u8,
     /// Where in the source it was made. Only in development builds.
     pub source: Option<&'static Location<'static>>,
 }
@@ -481,6 +483,18 @@ impl View {
     /// forms, with [`List::accepts`](crate::List::accepts).
     pub fn takes_drops(mut self) -> View {
         self.drop_target = true;
+        self
+    }
+
+    /// This only looks like a mistake in the layout, here and in everything inside. Say why in a comment.
+    ///
+    /// ```
+    /// use doma_toolkit::{Flaw, icon, row};
+    /// // The badge hangs over the corner of the icon.
+    /// row([icon("folder", 32.0), icon("badge-clock", 16.0).margins(16.0, 0.0, 0.0, -16.0)]).on_purpose(Flaw::Covered);
+    /// ```
+    pub fn on_purpose(mut self, flaw: crate::Flaw) -> View {
+        self.on_purpose |= flaw.bit();
         self
     }
 

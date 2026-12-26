@@ -26,7 +26,7 @@
 //!
 //!     // 1. Which windows are open? The toolkit opens and closes them until that is true.
 //!     fn windows(&self) -> Vec<WindowSpec> {
-//!         vec![WindowSpec::new("main", "Notes", 320.0, 240.0)]
+//!         vec![WindowSpec::new("main", "Notes", 320.0, 240.0).min_size(260.0, 140.0)]
 //!     }
 //!
 //!     // 2. What does a window show? Asked again after every change. Only what looks different is drawn.
@@ -174,6 +174,7 @@ mod local;
 mod look;
 mod memory;
 mod paint;
+mod review;
 mod runner;
 #[cfg(feature = "shell")]
 mod shell;
@@ -201,6 +202,7 @@ pub use local::{local_time, local_zone};
 pub use look::*;
 pub use memory::Keep;
 pub use paint::{Canvas, Painter};
+pub use review::{Finding, Flaw, Sight};
 #[cfg(feature = "shell")]
 pub use shell::{run, run_once};
 pub use style::*;

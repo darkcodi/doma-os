@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use parley::PositionedLayoutItem;
+use parley::{GlyphRun, PositionedLayoutItem};
 use skrifa::FontRef;
 use vello_cpu::{
     Glyph, PixmapMut, RasterizerSettings, RenderContext, ResetOptions, Resources, TargetInit,
@@ -17,7 +17,7 @@ use crate::{
     look::{Color, Paint},
     paint::{Band, for_rows, over},
     strikes,
-    text::TextLayout,
+    text::{Ink, TextLayout},
 };
 
 /// Where letters don't stand on whole pixels, one is drawn for each quarter.
@@ -71,6 +71,66 @@ impl Letters {
         self.known.len()
     }
 
+    /// Calls this for every letter of a line that has a drawing, with the place of its pixels.
+    fn each(
+        &mut self,
+        glyphs: &GlyphRun<'_, Ink>,
+        text: &TextLayout,
+        at: Point,
+        pen: &mut Pen,
+        mut work: impl FnMut(&Letter, Rect),
+    ) {
+        let run = glyphs.run();
+        let font = run.font();
+        let coords: &[i16] = bytemuck::cast_slice(run.normalized_coords());
+        for glyph in glyphs.positioned_glyphs() {
+            let x = if text.snaps() {
+                glyph.x.round()
+            } else {
+                (glyph.x * PARTS).round() / PARTS
+            };
+            let whole = x.floor();
+            let key = Key {
+                font: (font.data.id(), font.index),
+                size: run.font_size().to_bits(),
+                glyph: glyph.id,
+                part: ((x - whole) * PARTS) as u8,
+                times: text.times(),
+            };
+            let letter = self
+                .known
+                .entry(key)
+                .or_insert_with(|| draw_letter(font, &key, coords, &mut self.room, pen));
+            if let Some(letter) = letter {
+                let place = Rect::new(
+                    at.x + whole as i32 + letter.left,
+                    // Halves would go up in one picture and down in the next.
+                    at.y + glyph.y.round() as i32 + letter.top,
+                    letter.width,
+                    letter.height,
+                );
+                work(letter, place);
+            }
+        }
+    }
+
+    /// The pixels that the letters of each line touch, counted from the top left corner of the text. A line without any
+    /// letter is empty.
+    pub fn touched(&mut self, text: &TextLayout, pen: &mut Pen) -> Vec<Rect> {
+        let at = Point::new(0, text.lower());
+        let mut lines = Vec::new();
+        for line in text.parley().lines() {
+            let mut all = Rect::EMPTY;
+            for item in line.items() {
+                if let PositionedLayoutItem::GlyphRun(glyphs) = item {
+                    self.each(&glyphs, text, at, pen, |_, place| all = all.union(place));
+                }
+            }
+            lines.push(all);
+        }
+        lines
+    }
+
     pub fn draw(
         &mut self,
         text: &TextLayout,
@@ -94,40 +154,11 @@ impl Letters {
                     .brush
                     .and_then(|own| tones.iter().find(|(paint, _)| *paint == own))
                     .map_or(ink, |(_, color)| *color);
-                let run = glyphs.run();
-                let font = run.font();
-                let coords: &[i16] = bytemuck::cast_slice(run.normalized_coords());
-                for glyph in glyphs.positioned_glyphs() {
-                    let x = if text.snaps() {
-                        glyph.x.round()
-                    } else {
-                        (glyph.x * PARTS).round() / PARTS
-                    };
-                    let whole = x.floor();
-                    let key = Key {
-                        font: (font.data.id(), font.index),
-                        size: run.font_size().to_bits(),
-                        glyph: glyph.id,
-                        part: ((x - whole) * PARTS) as u8,
-                        times: text.times(),
-                    };
-                    let letter = self
-                        .known
-                        .entry(key)
-                        .or_insert_with(|| draw_letter(font, &key, coords, &mut self.room, pen));
-                    if let Some(letter) = letter {
-                        let place = Rect::new(
-                            at.x + whole as i32 + letter.left,
-                            // Halves would go up in one picture and down in the next.
-                            at.y + glyph.y.round() as i32 + letter.top,
-                            letter.width,
-                            letter.height,
-                        );
-                        letter.copy(place, color, clip, canvas);
-                    }
-                }
+                self.each(&glyphs, text, at, pen, |letter, place| {
+                    letter.copy(place, color, clip, canvas);
+                });
                 if glyphs.style().underline.is_some() {
-                    let metrics = run.font_metrics();
+                    let metrics = glyphs.run().font_metrics();
                     // As many whole pixels of its letters below them and thick as at a scale of 100%.
                     let times = i32::from(text.times().max(1));
                     let whole = |length: f32| (length / times as f32).round() as i32;

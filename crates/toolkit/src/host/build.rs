@@ -41,7 +41,7 @@ impl Host {
     }
 
     /// How large the content wants to be.
-    fn natural_size(&mut self, at: usize) -> (f32, f32) {
+    pub(super) fn natural_size(&mut self, at: usize) -> (f32, f32) {
         let scale = self.wins[at].scale;
         let width = match self.wins[at].spec.size {
             Extent::Fixed(..) => return self.wins[at].size,
@@ -106,7 +106,7 @@ impl Host {
     }
 
     /// Asks the app for the view. False if it is the same as before.
-    fn make_view(&mut self, at: usize) -> bool {
+    pub(super) fn make_view(&mut self, at: usize) -> bool {
         let win = &self.wins[at];
         let (view, told) = match win.content {
             Content::App => {
@@ -130,6 +130,7 @@ impl Host {
                     scrolled,
                     told: RefCell::default(),
                     made: (win.id, self.counts.views),
+                    trial: win.trial,
                 };
                 let view = self.app.view(&win.spec.key, &cx);
                 (view, cx.told.into_inner())
@@ -241,7 +242,7 @@ impl Host {
     }
 
     /// Whether the rows the view made are enough for what shows.
-    fn view_knows_enough(&self, at: usize) -> bool {
+    pub(super) fn view_knows_enough(&self, at: usize) -> bool {
         let win = &self.wins[at];
         let scrolled = |id: &str| {
             let element = win.elements.iter().find(|element| element.view.id == id)?;

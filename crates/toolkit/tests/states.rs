@@ -92,7 +92,7 @@ impl App for States {
     type Msg = ();
 
     fn windows(&self) -> Vec<WindowSpec> {
-        vec![WindowSpec::new("states", "States", SIZE.0, SIZE.1)]
+        vec![WindowSpec::new("states", "States", SIZE.0, SIZE.1).min_size(SIZE.0, SIZE.1)]
     }
 
     fn view(&self, _: &str, _: &ViewCx) -> View {
@@ -136,7 +136,8 @@ impl App for States {
                 10.0,
                 110.0,
                 23.0,
-                button("button.wide", "Go to this version"),
+                // As narrow as in the design.
+                button("button.wide", "Go to this version").on_purpose(Flaw::Outside),
             ),
             at(
                 10.0,

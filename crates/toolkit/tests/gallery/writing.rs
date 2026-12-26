@@ -153,9 +153,9 @@ impl App for Writing {
 
     fn windows(&self) -> Vec<WindowSpec> {
         vec![
-            WindowSpec::new("diff", "Diff", 560.0, 420.0),
-            WindowSpec::new("log", "Log", 300.0, 200.0),
-            WindowSpec::new("fields", "Fields", 460.0, 470.0),
+            WindowSpec::new("diff", "Diff", 560.0, 420.0).min_size(560.0, 420.0),
+            WindowSpec::new("log", "Log", 300.0, 200.0).min_size(300.0, 200.0),
+            WindowSpec::new("fields", "Fields", 460.0, 470.0).min_size(460.0, 470.0),
         ]
     }
 

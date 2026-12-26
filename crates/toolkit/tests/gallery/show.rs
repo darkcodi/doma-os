@@ -160,7 +160,7 @@ impl Gallery {
             text(self.last.as_str()).soft(),
         ])
         .gap(6.0)
-        .padding(3.0)
+        .padding(4.0)
         .id("gallery.area")
         .role(Kit::Button)
         .name("Clickable")
@@ -211,7 +211,6 @@ impl Gallery {
                     .grow(),
                     text(format!("{} KB", at * 7 % 100))
                         .soft()
-                        .text(Type::Number)
                         .text_right()
                         .paddings(0.0, 8.0, 0.0, 8.0)
                         .width(90.0),
@@ -362,9 +361,10 @@ impl App for Gallery {
         let mut windows = self.writing.windows();
         windows.extend(self.forms.windows());
         windows.extend([
-            WindowSpec::new("shelf", "Lists, icons and a tree", 640.0, 700.0),
-            WindowSpec::new("history", "History", size[0], size[1]),
-            WindowSpec::new("controls", "Gallery", 660.0, 560.0),
+            WindowSpec::new("shelf", "Lists, icons and a tree", 640.0, 700.0)
+                .min_size(640.0, 700.0),
+            WindowSpec::new("history", "History", size[0], size[1]).min_size(size[0], size[1]),
+            WindowSpec::new("controls", "Gallery", 660.0, 560.0).min_size(660.0, 560.0),
         ]);
         windows
     }

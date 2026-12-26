@@ -372,7 +372,7 @@ impl App for Shelf {
     type Msg = Msg;
 
     fn windows(&self) -> Vec<WindowSpec> {
-        vec![WindowSpec::new("shelf", "Shelf", 640.0, 700.0)]
+        vec![WindowSpec::new("shelf", "Shelf", 640.0, 700.0).min_size(640.0, 700.0)]
     }
 
     fn view(&self, _: &str, cx: &ViewCx) -> View {

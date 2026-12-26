@@ -8,6 +8,7 @@ mod menus;
 mod records;
 mod tips;
 mod tree;
+mod trial;
 mod windows;
 
 use std::{
@@ -170,6 +171,8 @@ pub(crate) struct Win {
     /// Somebody reads the tree, and it is different.
     pub tree_changed: bool,
     pub opened: bool,
+    /// It is only laid out to look for mistakes, and nobody sees it.
+    pub trial: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -750,6 +753,7 @@ impl Host {
             reveal_parts: Vec::new(),
             tree_changed: true,
             opened: false,
+            trial: false,
         }
     }
 

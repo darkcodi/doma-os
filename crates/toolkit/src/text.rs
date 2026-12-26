@@ -119,6 +119,8 @@ pub struct TextLayout(Arc<Laid>);
 struct Laid {
     /// The same for the same text, style, width and scale.
     key: u64,
+    /// All of it, also what an ellipsis stands for.
+    said: Arc<str>,
     layout: parley::Layout<Ink>,
     size: Size,
     cut: bool,
@@ -157,6 +159,29 @@ impl TextLayout {
     /// Add this to the places of Parley's lines before drawing.
     pub(crate) fn lower(&self) -> i32 {
         self.0.lower
+    }
+
+    /// The words, also those that an ellipsis stands for.
+    pub(crate) fn said(&self) -> &str {
+        &self.0.said
+    }
+
+    /// How many letters show, without counting an ellipsis.
+    pub(crate) fn letters(&self) -> usize {
+        let shown = self
+            .0
+            .layout
+            .lines()
+            .flat_map(|line| line.runs().collect::<Vec<_>>());
+        let letters: usize = shown.map(|run| run.clusters().count()).sum();
+        letters.saturating_sub(usize::from(self.is_cut()))
+    }
+
+    /// How large its first letters are, in physical pixels.
+    pub(crate) fn letter_size(&self) -> f32 {
+        let line = self.0.layout.lines().next();
+        line.and_then(|line| line.runs().next())
+            .map_or(0.0, |run| run.font_size())
     }
 
     /// Whether an ellipsis stands for a part of it.
@@ -442,6 +467,7 @@ impl TextEngine {
             Laid {
                 lower: own.map_or(0, |own| baseline - own),
                 key,
+                said: spec.text.clone(),
                 layout,
                 size,
                 cut,
