@@ -232,9 +232,13 @@ in
         pkgs = pkgsFor.${system};
         inherit nixosSystem fromFolder;
       };
-      firmware = import ./checks/firmware.nix rec {
+      firmware = import ./checks/firmware.nix {
         pkgs = pkgsFor.${system};
-        trimmed = pkgs.callPackage ./modules/firmware.nix { };
+        inherit (pkgsFor.${system}.linuxPackages) kernel;
+      };
+      firmware-latest = import ./checks/firmware.nix {
+        pkgs = pkgsFor.${system};
+        inherit (pkgsFor.${system}.linuxPackages_latest) kernel;
       };
       nix-formatting = pkgsFor.${system}.runCommand "doma-nix-formatting" { } ''
         find ${

@@ -54,7 +54,12 @@ in
     (
       final: prev:
       lib.optionalAttrs prev.stdenv.hostPlatform.isx86_64 {
-        linux-firmware = final.callPackage ./firmware.nix { inherit (prev) linux-firmware; };
+        linux-firmware = final.callPackage ./firmware.nix {
+          inherit (prev) linux-firmware;
+          inherit (config.boot.kernelPackages) kernel;
+        };
+        # For TV cards.
+        libreelec-dvb-firmware = final.runCommandLocal "no-firmware" { } "mkdir -p $out/lib/firmware";
       }
     )
   ];
