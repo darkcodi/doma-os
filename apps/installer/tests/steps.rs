@@ -412,12 +412,10 @@ fn a_new_computer_gets_a_name_and_may_leave_out_apps() {
         let problem = bench.model.computer_name_problem().unwrap();
         assert!(problem.contains(part), "{problem}");
     }
-    bench
-        .act(Act::ComputerName("workshop".into()))
-        .act(Act::App {
-            name: "gimp".into(),
-            wanted: false,
-        });
+    bench.act(Act::ComputerName("studio".into())).act(Act::App {
+        name: "gimp".into(),
+        wanted: false,
+    });
     bench
         .act(Act::App {
             name: "no-such-app".into(),
@@ -430,7 +428,7 @@ fn a_new_computer_gets_a_name_and_may_leave_out_apps() {
     assert_eq!(
         wanted.which,
         Which::New {
-            name: "workshop".into(),
+            name: "studio".into(),
             without: vec!["gimp".into()]
         }
     );

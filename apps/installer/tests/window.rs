@@ -107,6 +107,11 @@ fn a_whole_installation_by_mouse() {
     app.click(&ids::disk(0));
     app.wait();
     look(&mut app, "08-disk-plan");
+    // The two bars say in words what they show.
+    let now = app.node(ids::DISK_NOW).name;
+    assert!(now.contains("Windows") && now.contains("Free"), "{now}");
+    let afterwards = app.node(ids::DISK_PLAN).name;
+    assert!(afterwards.contains("Doma") && !afterwards.contains("Windows"));
     app.click(ids::NEXT);
     look(&mut app, "09-confirm");
     assert!(app.node(ids::CONFIRM_INSTALL).disabled);
@@ -405,7 +410,13 @@ fn while_it_works_there_is_something_to_see() {
     app.wait_until("the last step", |app| {
         app.node(ids::PROGRESS).value.as_deref() == Some("install")
     });
+    app.wait_until("a part of it", |app| {
+        app.node(ids::PROGRESS).name.contains("Blender")
+    });
     look(&mut app, "60-working");
+    let steps = app.node(ids::STEPS).children;
+    let marks: Vec<_> = steps.iter().map(|step| step.value.as_deref()).collect();
+    assert_eq!(marks, [Some("done"), Some("done"), Some("busy")]);
     app.click(ids::CANCEL);
     look(&mut app, "61-stop");
     app.click(ids::QUESTION_YES);
@@ -458,7 +469,7 @@ fn a_restarted_window_goes_on() {
     let (mut app, _) = open(quick("offline"));
     app.wait();
     app.click(ids::NEXT);
-    fill(&mut app, ids::COMPUTER_NAME, "workshop");
+    fill(&mut app, ids::COMPUTER_NAME, "studio");
     app.click(ids::NEXT);
     fill(&mut app, ids::ACCOUNT_FULL_NAME, "Ana");
     app.restart();
@@ -470,7 +481,7 @@ fn a_restarted_window_goes_on() {
     app.click(ids::BACK);
     assert_eq!(
         app.node(ids::COMPUTER_NAME).value.as_deref(),
-        Some("workshop")
+        Some("studio")
     );
 }
 

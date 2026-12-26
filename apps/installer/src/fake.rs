@@ -104,7 +104,7 @@ pub fn scenario(name: &str) -> Option<Script> {
         // Names and lists that are longer than any window.
         "long" => {
             let offer = &mut script.drive.offer;
-            offer.name = "The complete animation, sound and print workshop of the Harbor Museum, spring edition".into();
+            offer.name = "The complete animation, sound and print studio of the Harbor Museum, spring edition".into();
             offer.apps = (1..=400)
                 .map(|n| App {
                     name: format!("package-{n}"),
