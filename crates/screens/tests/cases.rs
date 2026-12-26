@@ -53,7 +53,7 @@ fn case(name: &str) -> Vec<doma_screens::Case> {
 fn own_case(place: &Place, text: &str) -> Vec<doma_screens::Case> {
     let folder = place.folder.path().join("cases/own");
     fs::create_dir_all(&folder).unwrap();
-    let start = "schema = 1\ntitle = \"Test\"\nfixture = \"temporary-home\"\n[[step]]\ndo = \"run\"\ncommand = [\"files\"]\nwait-ready = true\n";
+    let start = "schema = 1\ntitle = \"Test\"\nfixture = \"temporary-home\"\n[[step]]\ndo = \"run\"\ncommand = [\"explorer\"]\nwait-ready = true\n";
     fs::write(folder.join("test.toml"), format!("{start}{text}")).unwrap();
     Cases::find(folder.parent().unwrap())
         .unwrap()
@@ -70,7 +70,10 @@ fn failure(result: &RunResult) -> &CaseFailure {
 fn every_case_in_the_repository_can_be_read() {
     let all = cases();
     let names: Vec<String> = all.names().map(str::to_owned).collect();
-    assert!(names.contains(&"files.persistence".to_owned()), "{names:?}");
+    assert!(
+        names.contains(&"explorer.persistence".to_owned()),
+        "{names:?}"
+    );
     for name in names {
         let case = all.select(&name).unwrap().remove(0);
         assert!(
@@ -81,20 +84,20 @@ fn every_case_in_the_repository_can_be_read() {
         doma_screens::Fixture::load(&fixture).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(case.runs.contains(&RunsOn::Screen));
     }
-    assert_eq!(all.about("files.persistence")[0], "files.persistence");
+    assert_eq!(all.about("explorer.persistence")[0], "explorer.persistence");
 }
 
 #[test]
 fn the_cases_about_files_pass() {
     let place = Place::new();
-    // What the stand-in for Files can do. All others need the real one.
+    // What the stand-in for Explorer can do. All others need the real one.
     let chosen: Vec<_> = [
-        "files.persistence",
-        "files.keep-after-reboot",
-        "files.inherited",
-        "files.stop-keeping",
-        "files.parent-of-kept",
-        "files.whole-names",
+        "explorer.persistence",
+        "explorer.keep-after-reboot",
+        "explorer.inherited",
+        "explorer.stop-keeping",
+        "explorer.parent-of-kept",
+        "explorer.whole-names",
     ]
     .into_iter()
     .flat_map(case)
@@ -125,11 +128,11 @@ fn the_cases_about_files_pass() {
 #[test]
 fn a_window_at_rest_draws_nothing_and_stays_asleep() {
     let place = Place::new();
-    let file = repository().join("tests/cases/files/at-rest.toml");
+    let file = repository().join("tests/cases/explorer/at-rest.toml");
     let text = fs::read_to_string(&file)
         .unwrap()
         .replace("for-ms = 60000", "for-ms = 3000");
-    let case = doma_screens::Case::parse(&text, &file, "files.at-rest").unwrap();
+    let case = doma_screens::Case::parse(&text, &file, "explorer.at-rest").unwrap();
     let result = runner(&place).run(&[case]).unwrap();
     assert!(result.passed, "{:?}", result.cases[0]);
 }
@@ -138,14 +141,14 @@ fn a_window_at_rest_draws_nothing_and_stays_asleep() {
 fn the_first_failure_is_something_to_act_on() {
     let place = Place::new();
     let result = with_bug(&place, "forgets-inherited")
-        .run(&case("files.persistence"))
+        .run(&case("explorer.persistence"))
         .unwrap();
     let case = &result.cases[0];
     let failure = failure(&result);
     assert!(
         failure
             .at
-            .ends_with("tests/cases/files/persistence.toml:49"),
+            .ends_with("tests/cases/explorer/persistence.toml:49"),
         "{}",
         failure.at
     );
@@ -155,7 +158,10 @@ fn the_first_failure_is_something_to_act_on() {
     );
     assert_eq!(failure.expected.as_deref(), Some("value \"inherited\""));
     assert_eq!(failure.actual.as_deref(), Some("value \"temporary\""));
-    assert_eq!(failure.source.as_deref(), Some("apps/files/src/view.rs:1"));
+    assert_eq!(
+        failure.source.as_deref(),
+        Some("apps/explorer/src/view.rs:1")
+    );
     assert_eq!(result.build.as_deref(), Some("3f2a"));
     // The rest at the end is still checked, and is fine.
     assert!(case.more.is_empty(), "{:?}", case.more);
@@ -178,7 +184,7 @@ fn the_first_failure_is_something_to_act_on() {
 #[test]
 fn a_rule_too_many_is_found_in_the_profile() {
     let place = Place::new();
-    let text = "[[step]]\ndo = \"open\"\ntarget = { role = \"folder\", name = \"Sample\" }\n[[step]]\ndo = \"click\"\ntarget = { role = \"folder\", name = \"Projects\" }\nbutton = \"right\"\n[[step]]\ndo = \"click\"\ntarget = { id = \"files.keep-after-reboot\" }\n[[expect]]\ndo = \"profile\"\nchanged = []\n[[expect]]\ndo = \"profile\"\nkey = \"keep.folders\"\nis = [\"~/Sample\"]\n";
+    let text = "[[step]]\ndo = \"open\"\ntarget = { role = \"folder\", name = \"Sample\" }\n[[step]]\ndo = \"click\"\ntarget = { role = \"folder\", name = \"Projects\" }\nbutton = \"right\"\n[[step]]\ndo = \"click\"\ntarget = { id = \"explorer.keep-after-reboot\" }\n[[expect]]\ndo = \"profile\"\nchanged = []\n[[expect]]\ndo = \"profile\"\nkey = \"keep.folders\"\nis = [\"~/Sample\"]\n";
     let mut cases = own_case(&place, text);
     cases[0].fixture = "kept-parent".into();
     let result = with_bug(&place, "second-rule").run(&cases).unwrap();
@@ -204,7 +210,7 @@ fn a_build_that_doesnt_start_fails_its_case() {
     runner
         .environment
         .insert("DOMA_FAKE_REFUSES".into(), "No renderer.".into());
-    let result = runner.run(&case("files.persistence")).unwrap();
+    let result = runner.run(&case("explorer.persistence")).unwrap();
     let failure = failure(&result);
     assert_eq!(
         (failure.action.as_str(), failure.code.as_str()),
@@ -228,7 +234,7 @@ fn a_build_that_doesnt_start_fails_its_case() {
 fn a_crash_is_called_one() {
     let place = Place::new();
     let result = with_bug(&place, "crash")
-        .run(&case("files.keep-after-reboot"))
+        .run(&case("explorer.keep-after-reboot"))
         .unwrap();
     let failure = failure(&result);
     assert_eq!(failure.code, "crashed", "{failure:?}");
@@ -244,12 +250,12 @@ fn anyone_with_the_bundle_gets_the_same_failure() {
     let place = Place::new();
     // The workspace it comes from, with an edit and a new file that Git doesn't know.
     let workspace = tempfile::tempdir().unwrap();
-    for folder in ["snapshot", "source/apps/files/src"] {
+    for folder in ["snapshot", "source/apps/explorer/src"] {
         fs::create_dir_all(workspace.path().join(folder)).unwrap();
     }
     fs::write(workspace.path().join("snapshot/setup.json"), "{}").unwrap();
     fs::write(
-        workspace.path().join("source/apps/files/src/new.rs"),
+        workspace.path().join("source/apps/explorer/src/new.rs"),
         "// new",
     )
     .unwrap();
@@ -261,10 +267,10 @@ fn anyone_with_the_bundle_gets_the_same_failure() {
     first.source = Some(workspace.path().join("source"));
     // Its case and fixture are copies that change afterwards.
     let tests = workspace.path().join("tests");
-    fs::create_dir_all(tests.join("cases/files")).unwrap();
+    fs::create_dir_all(tests.join("cases/explorer")).unwrap();
     fs::create_dir_all(tests.join("fixtures/temporary-home/profile")).unwrap();
     for file in [
-        "cases/files/persistence.toml",
+        "cases/explorer/persistence.toml",
         "fixtures/temporary-home/fixture.toml",
         "fixtures/temporary-home/profile/doma.toml",
     ] {
@@ -279,7 +285,7 @@ fn anyone_with_the_bundle_gets_the_same_failure() {
     first.fixtures = tests.join("fixtures");
     let cases = Cases::find(&tests.join("cases"))
         .unwrap()
-        .select("files")
+        .select("explorer")
         .unwrap();
     let result = first.run(&cases).unwrap();
     let recorded = failure(&result).clone();
@@ -304,7 +310,7 @@ fn anyone_with_the_bundle_gets_the_same_failure() {
         "fixture/profile/doma.toml",
         "home/Shortcut",
         "snapshot/setup.json",
-        "source/apps/files/src/new.rs",
+        "source/apps/explorer/src/new.rs",
         "input.jsonl",
         "logs/compositor.log",
         "trees/last.json",
@@ -331,7 +337,7 @@ fn anyone_with_the_bundle_gets_the_same_failure() {
             .source
             .as_ref()
             .unwrap()
-            .join("apps/files/src/new.rs")
+            .join("apps/explorer/src/new.rs")
             .is_file()
     );
     let mut second = runner(&other);
@@ -390,7 +396,7 @@ fn what_isnt_a_replay_bundle_is_refused() {
     assert!(!into.exists());
     // Damaged on the way.
     let result = with_bug(&place, "forgets-inherited")
-        .run(&case("files.persistence"))
+        .run(&case("explorer.persistence"))
         .unwrap();
     let mut bytes = fs::read(result.bundle.unwrap()).unwrap();
     let middle = bytes.len() / 2;
@@ -411,7 +417,7 @@ fn a_retry_that_passes_doesnt_hide_the_first_failure() {
     let outside = Once { tried: false };
     let cases = own_case(
         &place,
-        "[[step]]\ndo = \"restart\"\npart = \"files\"\n[[expect]]\ndo = \"check\"\ntarget = { window = \"files\" }\nuntil = {}\n",
+        "[[step]]\ndo = \"restart\"\npart = \"explorer\"\n[[expect]]\ndo = \"check\"\ntarget = { window = \"explorer\" }\nuntil = {}\n",
     );
     let mut runner = runner(&place);
     runner.retries = 2;
@@ -451,7 +457,7 @@ fn a_failed_screen_stays_open_if_asked() {
     let place = Place::new();
     let mut runner = with_bug(&place, "forgets-inherited");
     runner.keep = Keep::Failed;
-    let result = runner.run(&case("files.persistence")).unwrap();
+    let result = runner.run(&case("explorer.persistence")).unwrap();
     let name = result.screen.unwrap();
     let screen = place.screens.open(&name).unwrap();
     let tree = screen
@@ -471,7 +477,7 @@ fn a_picture_counts_only_once_a_person_has_approved_it() {
     let place = Place::new();
     let cases = own_case(
         &place,
-        "[[expect]]\ndo = \"picture\"\nwindow = \"files\"\nsame-as = \"files/home.png\"\n",
+        "[[expect]]\ndo = \"picture\"\nwindow = \"explorer\"\nsame-as = \"files/home.png\"\n",
     );
     let result = runner(&place).run(&cases).unwrap();
     let missing = failure(&result);
@@ -532,7 +538,7 @@ fn files_in_the_home_folder_are_checked() {
 #[test]
 fn two_builds_side_by_side() {
     let place = Place::new();
-    let chosen = case("files.keep-after-reboot");
+    let chosen = case("explorer.keep-after-reboot");
     let before = runner(&place).run(&chosen).unwrap();
     let again = runner(&place).run(&chosen).unwrap();
     let folder = |result: &RunResult| result.cases[0].folder.clone();

@@ -5,7 +5,7 @@ fixture = "ana"
 
 [[step]]
 do = "run"
-command = ["files"]
+command = ["explorer"]
 wait-ready = true
 
 [[step]]
@@ -44,5 +44,5 @@ keys = "Return"
 
 [[expect]]
 do = "wait"
-target = { window = "files", id = "files.list" }
+target = { window = "explorer", id = "explorer.list" }
 timeout-ms = 10000

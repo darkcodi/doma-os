@@ -1,4 +1,4 @@
-//! What the Deskbar, Search, the lock screen and the session manager rely on: a place on the desktop, a session that stays
+//! What the taskbar, Search, the lock screen and the session manager rely on: a place on the desktop, a session that stays
 //! covered, the lines of `desktop.sock`, and windows that come back in the next compositor.
 
 mod common;
@@ -273,7 +273,7 @@ mod places {
         let mut bar = Part::connect(&session.shell_socket());
         let corner = Anchor::Top | Anchor::Right;
         bar.layer(
-            "deskbar",
+            "taskbar",
             Spot::new(Layer::Top, (120, 80)).at(corner),
             GREEN,
         );
@@ -288,14 +288,14 @@ mod places {
         bar.until("the click arrives", |bar| {
             bar.saw(&Seen::Button(LEFT, true))
                 && bar.saw(&Seen::PointerEnter {
-                    on: "deskbar".into(),
+                    on: "taskbar".into(),
                     at,
                 })
         });
         app.roundtrip();
         assert!(!app.saw(&Seen::Button(LEFT, true)));
 
-        bar.close_layer("deskbar");
+        bar.close_layer("taskbar");
         assert_eq!(pixel(&session, 799, 0), RED);
     }
 
@@ -306,7 +306,7 @@ mod places {
         let mut bar = Part::connect(&session.shell_socket());
         let corner = Anchor::Top | Anchor::Right;
         bar.layer(
-            "deskbar",
+            "taskbar",
             Spot::new(Layer::Top, (120, 80)).at(corner),
             GREEN,
         );
@@ -340,8 +340,8 @@ mod places {
             keeps_free: 40,
             ..Spot::new(Layer::Top, (0, 40)).at(Anchor::Top | Anchor::Left | Anchor::Right)
         };
-        bar.layer("deskbar", edge, GREEN);
-        assert_eq!(bar.asked_size("deskbar"), (800, 40));
+        bar.layer("taskbar", edge, GREEN);
+        assert_eq!(bar.asked_size("taskbar"), (800, 40));
         app.until("it makes room", |app| app.size("One") == (800, 560));
         assert_eq!(session.place("One"), (0, 40, 800, 560));
         // A bar that crashes takes nothing with it.
@@ -379,7 +379,7 @@ mod places {
 
     /// Somebody started a slow app and goes on typing in Search.
     #[test]
-    fn a_window_that_opens_takes_the_keyboard_from_the_deskbar_and_not_from_search() {
+    fn a_window_that_opens_takes_the_keyboard_from_the_taskbar_and_not_from_search() {
         let session = start(&["800x600"]);
         let mut parts = Part::connect(&session.shell_socket());
         parts.layer("search", overlay().with_keys(), GREEN);
@@ -404,7 +404,7 @@ mod places {
         // It is in front of everything while somebody sees a window.
         for (layer, next) in [(Layer::Top, "Next"), (Layer::Overlay, "Last")] {
             let spot = Spot::new(layer, (100, 50)).at(corner).with_keys();
-            parts.layer("deskbar", spot, BLUE);
+            parts.layer("taskbar", spot, BLUE);
             parts.take();
             session.click(750.0, 10.0);
             parts.until("the click arrives", |parts| {
@@ -414,7 +414,7 @@ mod places {
             app.until("the new window has the keyboard", |app| {
                 app.saw(&Seen::KeyboardEnter(next.into()))
             });
-            parts.close_layer("deskbar");
+            parts.close_layer("taskbar");
         }
     }
 
@@ -453,7 +453,7 @@ mod places {
         let mut parts = Part::connect(&session.shell_socket());
         let corner = Anchor::Top | Anchor::Right;
         parts.layer(
-            "deskbar",
+            "taskbar",
             Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
             GREEN,
         );
@@ -465,7 +465,7 @@ mod places {
         );
         session.click(750.0, 10.0);
         parts.until("the bar has the keyboard", |parts| {
-            parts.saw(&Seen::KeyboardEnter("deskbar".into()))
+            parts.saw(&Seen::KeyboardEnter("taskbar".into()))
         });
         session.click(400.0, 300.0);
         parts.roundtrip();
@@ -478,7 +478,7 @@ mod places {
     }
 
     #[test]
-    fn a_menu_of_the_deskbar_stays_on_the_display_and_closes_with_a_click_elsewhere() {
+    fn a_menu_of_the_taskbar_stays_on_the_display_and_closes_with_a_click_elsewhere() {
         let session = start(&["800x600"]);
         let mut app = session.app();
         app.window("One", (300, 200), RED);
@@ -486,7 +486,7 @@ mod places {
         let mut bar = Part::connect(&session.shell_socket());
         let corner = Anchor::Bottom | Anchor::Right;
         bar.layer(
-            "deskbar",
+            "taskbar",
             Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
             GREEN,
         );
@@ -500,7 +500,7 @@ mod places {
             size: (150, 200),
             reactive: false,
         };
-        bar.menu("menu", "deskbar", place, serial, BLUE);
+        bar.menu("menu", "taskbar", place, serial, BLUE);
         // There is no room below the bar and to the right, so it opens above and moves over.
         assert_eq!(pixel(&session, 650, 350), BLUE);
         assert_eq!(pixel(&session, 799, 549), BLUE);
@@ -521,7 +521,7 @@ mod places {
     }
 
     #[test]
-    fn a_menu_of_the_deskbar_lies_over_notifications_and_gives_the_keyboard_back() {
+    fn a_menu_of_the_taskbar_lies_over_notifications_and_gives_the_keyboard_back() {
         // It is among them while somebody sees a window.
         for layer in [Layer::Top, Layer::Overlay] {
             menu_over_notifications(layer);
@@ -535,7 +535,7 @@ mod places {
         let mut parts = Part::connect(&session.shell_socket());
         let corner = Anchor::Top | Anchor::Right;
         parts.layer(
-            "deskbar",
+            "taskbar",
             Spot::new(layer, (100, 50)).at(corner).with_keys(),
             GREEN,
         );
@@ -550,7 +550,7 @@ mod places {
             size: (150, 200),
             reactive: false,
         };
-        parts.menu("menu", "deskbar", place, serial, BLUE);
+        parts.menu("menu", "taskbar", place, serial, BLUE);
         parts.layer("notification", beside, WHITE);
         assert_eq!(pixel(&session, 700, 100), BLUE, "the menu is in front");
         assert_eq!(pixel(&session, 550, 100), WHITE);
@@ -629,7 +629,7 @@ mod lock {
         session.put("Letter", 0, 0);
         session.put("Second", 400, 0);
         let mut bar = Part::connect(&session.shell_socket());
-        bar.layer("deskbar", overlay().on(0).with_keys(), BLUE);
+        bar.layer("taskbar", overlay().on(0).with_keys(), BLUE);
         (session, app, bar)
     }
 
@@ -677,7 +677,7 @@ mod lock {
         assert_eq!(desk.states(), [Open, Covered, Locked, Open]);
         // Whoever had the keyboard has it again.
         bar.until("the keyboard is back", |bar| {
-            bar.count(|seen| *seen == Seen::KeyboardEnter("deskbar".into())) == 2
+            bar.count(|seen| *seen == Seen::KeyboardEnter("taskbar".into())) == 2
         });
     }
 
@@ -1041,7 +1041,7 @@ mod lines {
     #[test]
     fn a_program_is_welcomed_after_hello_and_cut_off_without() {
         let session = start(&["400x300"]);
-        let mut desk = Desk::of(&session, "deskbar");
+        let mut desk = Desk::of(&session, "taskbar");
         desk.until("it is welcome", |line| match line {
             ToProgram::Welcome {
                 version: doma_desktop::VERSION,
@@ -1265,7 +1265,7 @@ mod lines {
         app.window("One", (300, 200), RED);
         app.window("Two", (100, 100), GREEN);
         session.put("One", 20, 30);
-        let mut bar = Desk::of(&session, "deskbar");
+        let mut bar = Desk::of(&session, "taskbar");
         bar.watch(&[Topic::Windows, Topic::Workspaces]);
         assert!(bar.lines.contains(&ToProgram::Workspaces {
             current: 1,
@@ -1313,7 +1313,7 @@ mod lines {
         let mut app = session.app();
         app.window("One", (300, 200), RED);
         session.put("One", 100, 100);
-        let mut bar = Desk::of(&session, "deskbar");
+        let mut bar = Desk::of(&session, "taskbar");
         bar.watch(&[Topic::Windows]);
         bar.take();
         session.inputs([key_down(keys::SUPER), motion(150.0, 150.0), press(LEFT)]);
@@ -1343,7 +1343,7 @@ mod lines {
         }
         session.put("One", 100, 100);
         session.put("Two", 450, 350);
-        let mut bar = Desk::of(&session, "deskbar");
+        let mut bar = Desk::of(&session, "taskbar");
         bar.watch(&[Topic::Windows]);
         session.click(150.0, 150.0);
         session.inputs([key_down(keys::SUPER), motion(150.0, 150.0), press(LEFT)]);
@@ -1364,12 +1364,12 @@ mod lines {
     }
 
     #[test]
-    fn the_deskbar_shows_hides_stacks_and_closes_windows() {
+    fn the_taskbar_shows_hides_stacks_and_closes_windows() {
         let session = start(&["800x600"]);
         let mut app = session.app();
         app.window("One", (300, 200), RED);
         app.window("Two", (100, 100), GREEN);
-        let mut bar = Desk::of(&session, "deskbar");
+        let mut bar = Desk::of(&session, "taskbar");
         bar.watch(&[Topic::Windows, Topic::Workspaces]);
         let (one, two) = (bar.window("One").id, bar.window("Two").id);
         let send = |bar: &mut Desk, id: u64, action: WindowAction| {
@@ -1425,14 +1425,14 @@ mod lines {
     }
 
     #[test]
-    fn the_deskbar_gives_the_keyboard_to_the_window_it_shows() {
+    fn the_taskbar_gives_the_keyboard_to_the_window_it_shows() {
         let session = start(&["800x600"]);
         let mut app = session.app();
         app.window("One", (300, 200), RED);
         let mut bar = Part::connect(&session.shell_socket());
         let corner = Anchor::Top | Anchor::Right;
         bar.layer(
-            "deskbar",
+            "taskbar",
             Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
             GREEN,
         );
@@ -1441,7 +1441,7 @@ mod lines {
             app.saw(&Seen::KeyboardLeave("One".into()))
         });
         app.take();
-        let mut desk = Desk::of(&session, "deskbar");
+        let mut desk = Desk::of(&session, "taskbar");
         let id = session.window("One").0;
         desk.client.send(&ToCompositor::Window {
             id,
@@ -1456,15 +1456,15 @@ mod lines {
     fn files(session: &Session) -> (App, Desk) {
         let mut app = session.app();
         app.prepare_window("Home", (300, 200), RED);
-        name_window(&mut app, "Home", "files", "~");
+        name_window(&mut app, "Home", "explorer", "~");
         app.show_window("Home");
-        (app, Desk::of(session, "files"))
+        (app, Desk::of(session, "explorer"))
     }
 
     fn new_folder() -> Commands {
         Commands {
             list: vec![MenuLine {
-                id: "files.new-folder".into(),
+                id: "explorer.new-folder".into(),
                 name: "New folder".into(),
                 menu: "File".into(),
                 keys: Some("Alt+N".into()),
@@ -1496,7 +1496,7 @@ mod lines {
         let list: Commands = serde_json::from_value(search.answer(request).unwrap()).unwrap();
         assert_eq!(list, new_folder());
 
-        let command = "files.new-folder".to_owned();
+        let command = "explorer.new-folder".to_owned();
         search
             .client
             .send(&ToCompositor::RunCommand { id, command });
@@ -1509,7 +1509,7 @@ mod lines {
             } => Some((*request, id.clone(), action.clone())),
             _ => None,
         });
-        assert_eq!((&*id_, &*action), ("files.new-folder", "click"));
+        assert_eq!((&*id_, &*action), ("explorer.new-folder", "click"));
         files.client.answer(asked, Ok(()));
 
         // The window's own connection is asked first. If it is gone, the other one is, and it doesn't know.
@@ -1576,7 +1576,7 @@ mod lines {
             });
             files.sync();
             app.prepare_window(title, (300, 200), GREEN);
-            name_window(&mut app, title, "files", "diff");
+            name_window(&mut app, title, "explorer", "diff");
             app.show_window(title);
             let (home, diff) = (session.place("Home"), session.place(title));
             assert_eq!(home.1, diff.1, "the same top");
@@ -1609,7 +1609,7 @@ mod lines {
             style: style.into(),
             label: label.map(Into::into),
         };
-        let mut desk = Desk::of(&session, "files");
+        let mut desk = Desk::of(&session, "explorer");
         desk.client.send(&frame(Some("~"), "temporary", None));
         desk.sync();
         let (mut app, _files) = files(&session);
@@ -1839,11 +1839,11 @@ mod lines {
         let mut parts = Part::connect(&session.shell_socket());
         let corner = Anchor::Top | Anchor::Right;
         parts.layer(
-            "deskbar",
+            "taskbar",
             Spot::new(Layer::Top, (100, 50)).at(corner),
             GREEN,
         );
-        let mut bar = Desk::of(&session, "deskbar");
+        let mut bar = Desk::of(&session, "taskbar");
         bar.watch(&[
             Topic::Windows,
             Topic::Workspaces,
@@ -1984,7 +1984,7 @@ mod handover {
 
     fn open(app: &mut App, title: &str, key: &str) {
         app.prepare_window(title, (200, 100), RED);
-        name_window(app, title, "files", key);
+        name_window(app, title, "explorer", key);
         app.show_window(title);
     }
 
@@ -2131,7 +2131,7 @@ mod handover {
         session.stop();
     }
 
-    /// Where a window of Files opens: the corner of its content.
+    /// Where a window of Explorer opens: the corner of its content.
     fn place(session: &Session, title: &str) -> (i32, i32) {
         let (x, y, ..) = session.place(title);
         (x, y)

@@ -17,7 +17,7 @@ name = "doma_portal"
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
-doma-files = { path = "../../apps/files" }
+doma-explorer = { path = "../../apps/explorer" }
 doma-profile.workspace = true
 doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false }

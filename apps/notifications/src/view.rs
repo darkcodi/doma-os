@@ -1,4 +1,4 @@
-//! How a notification looks: one of BeOS's alerts, small, without a tab, beside the Deskbar.
+//! How a notification looks: one of BeOS's alerts, small, without a tab, beside the taskbar.
 
 use crate::markup::Span;
 use crate::model::{Notice, Urgency};

@@ -75,7 +75,7 @@ impl Computer {
         computer
     }
 
-    /// With a build that virtual screens can use: a compositor that only pretends, and a Files that only waits.
+    /// With a build that virtual screens can use: a compositor that only pretends, and an Explorer that only waits.
     pub fn with_screens() -> Computer {
         use std::os::unix::fs::{PermissionsExt, symlink};
         let mut computer = Computer::empty();
@@ -93,8 +93,8 @@ impl Computer {
         if fs::hard_link(&fake, &place).is_err() {
             fs::copy(&fake, &place).unwrap();
         }
-        computer.write("build/doma-files", "#!/bin/sh\nexec sleep 1000000\n");
-        let files = computer.path("build/doma-files");
+        computer.write("build/doma-explorer", "#!/bin/sh\nexec sleep 1000000\n");
+        let files = computer.path("build/doma-explorer");
         fs::set_permissions(&files, fs::Permissions::from_mode(0o755)).unwrap();
         symlink("nowhere", computer.path("build/doma-gone")).unwrap();
         let build = computer.path("build").to_str().unwrap().to_owned();

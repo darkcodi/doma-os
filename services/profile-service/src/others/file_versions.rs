@@ -1,4 +1,4 @@
-//! **Earlier versions** of a file in the repository (docs/DESIGN.md, "Files").
+//! **Earlier versions** of a file in the repository (docs/DESIGN.md, "Explorer").
 
 use super::Here;
 use super::place::{Content, Home, Placed};

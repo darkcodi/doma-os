@@ -175,14 +175,14 @@ impl Storage {
         }
     }
 
-    /// Shows one of the temporary items where it is, in Files.
+    /// Shows one of the temporary items where it is, in Explorer.
     pub fn show_item(&mut self, name: &str, cx: &mut Cx<Msg>) {
-        cx.open("files", vec![format!("doma:files/show/~/{name}")]);
+        cx.open("explorer", vec![format!("doma:explorer/show/~/{name}")]);
     }
 
     /// **Show what was cleared away…**
     pub fn show_cleared(&mut self, cx: &mut Cx<Msg>) {
-        cx.open("files", vec!["doma:files/cleared-away".into()]);
+        cx.open("explorer", vec!["doma:explorer/cleared-away".into()]);
     }
 }
 
@@ -397,18 +397,18 @@ mod tests {
         assert_eq!(
             bench.fake.sent("open"),
             [
-                "files doma:files/cleared-away",
-                "files doma:files/show/~/shopping.txt"
+                "files doma:explorer/cleared-away",
+                "files doma:explorer/show/~/shopping.txt"
             ]
         );
-        // If Files doesn't start, the page says so.
+        // If Explorer doesn't start, the page says so.
         bench.settle();
-        bench.fake.refuse("open", "Files didn't start.");
+        bench.fake.refuse("open", "Explorer didn't start.");
         bench.on::<Storage>(|page, _, cx| page.show_cleared(cx));
         bench.settle();
         assert_eq!(
             bench.frame.desk().trouble().unwrap().text,
-            "Files didn't start."
+            "Explorer didn't start."
         );
     }
 }

@@ -31,7 +31,7 @@ pub fn build() -> Option<PathBuf> {
     Some(program().ok()?.parent()?.parent()?.to_owned())
 }
 
-/// Follows the links from a path to a program, such as `/run/current-system/sw/bin/doma-files`. Returns the last place on the
+/// Follows the links from a path to a program, such as `/run/current-system/sw/bin/doma-explorer`. Returns the last place on the
 /// way that is in a build, without links in its folder.
 pub fn in_build(program: &Path) -> Option<PathBuf> {
     let mut at = absolute(program).ok()?;
@@ -82,19 +82,23 @@ mod tests {
         for bin in ["files/bin", "one/bin", "two/bin", "system/sw"] {
             fs::create_dir_all(root.join(bin)).unwrap();
         }
-        fs::write(root.join("files/bin/doma-files"), "").unwrap();
+        fs::write(root.join("files/bin/doma-explorer"), "").unwrap();
         for build in ["one", "two"] {
             let build = root.join(build);
             fs::create_dir_all(build.join("share/doma")).unwrap();
             fs::write(build.join("share/doma/session.toml"), "").unwrap();
-            symlink("../../files/bin/doma-files", build.join("bin/doma-files")).unwrap();
+            symlink(
+                "../../explorer/bin/doma-explorer",
+                build.join("bin/doma-explorer"),
+            )
+            .unwrap();
         }
         // The system has a folder of links, and a link to that folder.
         fs::create_dir_all(root.join("path/bin")).unwrap();
         symlink(root.join("two/share"), root.join("path/share")).unwrap();
         symlink(
-            root.join("two/bin/doma-files"),
-            root.join("path/bin/doma-files"),
+            root.join("two/bin/doma-explorer"),
+            root.join("path/bin/doma-explorer"),
         )
         .unwrap();
         symlink(root.join("path/bin"), root.join("system/sw/bin")).unwrap();
@@ -104,7 +108,7 @@ mod tests {
     #[test]
     fn links_lead_through_the_build() {
         let (_folder, root) = store();
-        let real = root.join("files/bin/doma-files");
+        let real = root.join("files/bin/doma-explorer");
         let called = |name: &str, path: &str| {
             let name = match name.contains('/') {
                 true => root.join(name).into_os_string(),
@@ -112,17 +116,17 @@ mod tests {
             };
             called_as(&name, root.join(path).as_os_str(), &real)
         };
-        let two = Some(root.join("two/bin/doma-files"));
+        let two = Some(root.join("two/bin/doma-explorer"));
         assert_eq!(
-            called("one/bin/doma-files", ""),
-            Some(root.join("one/bin/doma-files"))
+            called("one/bin/doma-explorer", ""),
+            Some(root.join("one/bin/doma-explorer"))
         );
-        assert_eq!(called("two/bin/doma-files", ""), two);
-        assert_eq!(called("system/sw/bin/doma-files", ""), two);
-        assert_eq!(called("doma-files", "system/sw/bin"), two);
+        assert_eq!(called("two/bin/doma-explorer", ""), two);
+        assert_eq!(called("system/sw/bin/doma-explorer", ""), two);
+        assert_eq!(called("doma-explorer", "system/sw/bin"), two);
         // Started where it really is, or called something else.
-        assert_eq!(called("files/bin/doma-files", ""), None);
-        assert_eq!(called("doma-files", "nowhere"), None);
+        assert_eq!(called("files/bin/doma-explorer", ""), None);
+        assert_eq!(called("doma-explorer", "nowhere"), None);
         assert_eq!(called("", "one/bin"), None);
     }
 
@@ -130,7 +134,7 @@ mod tests {
     fn a_name_that_leads_elsewhere_doesnt_count() {
         let (_folder, root) = store();
         fs::write(root.join("one/bin/other"), "").unwrap();
-        let real = root.join("files/bin/doma-files");
+        let real = root.join("files/bin/doma-explorer");
         assert_eq!(
             called_as(
                 root.join("one/bin/other").as_os_str(),
@@ -144,10 +148,10 @@ mod tests {
     #[test]
     fn a_program_can_be_a_real_file_of_the_build() {
         let (_folder, root) = store();
-        fs::write(root.join("one/bin/doma-tray"), "").unwrap();
+        fs::write(root.join("one/bin/doma-changes"), "").unwrap();
         assert_eq!(
-            in_build(&root.join("one/bin/doma-tray")),
-            Some(root.join("one/bin/doma-tray"))
+            in_build(&root.join("one/bin/doma-changes")),
+            Some(root.join("one/bin/doma-changes"))
         );
         assert_eq!(in_build(&root.join("one/bin/doma-gone")), None);
     }

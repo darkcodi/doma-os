@@ -56,7 +56,7 @@ public = "git@codeberg.org:studio/my-desktop.git"
 
 [[shortcut]]
 keys = "Super+E"
-open = "files"
+open = "explorer"
 
 [[shortcut]]
 keys = "Super+Return"

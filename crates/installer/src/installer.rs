@@ -124,7 +124,7 @@ pub struct Installed {
     /// The code to compare when another computer lets this one read the secrets. `None` if they are open, or there are
     /// none.
     pub code: Option<String>,
-    /// Files that are in no folder that is kept. The first start clears them away, and Files lists them under
+    /// Files that are in no folder that is kept. The first start clears them away, and Explorer lists them under
     /// **Cleared away**.
     pub temporary: Vec<String>,
     /// Files that weren't copied, because another one has the same name.
@@ -773,7 +773,7 @@ impl Installer {
         let before = desktop::uncommitted(places, &profile);
         desktop::lay_over(&prepared.folder, &profile)?;
         if let Err(error) = before.and_then(|before| self.commit(order, prepared, home, before)) {
-            // It is all there, only not committed. The tray offers that.
+            // It is all there, only not committed. Your changes offers that.
             installed.notes.push(error.message);
         }
         Ok(())

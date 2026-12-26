@@ -1,6 +1,6 @@
-# Whoever wasn't there finds it in the Deskbar later.
+# Whoever wasn't there finds it in the taskbar later.
 schema = 1
-title = "A notification that nobody saw is in the Deskbar"
+title = "A notification that nobody saw is in the taskbar"
 fixture = "studio"
 
 [[step]]
@@ -13,12 +13,12 @@ command = [
 
 [[step]]
 do = "wait"
-target = { window = "deskbar", id = "deskbar.missed" }
+target = { window = "taskbar", id = "taskbar.missed" }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { window = "deskbar", id = "deskbar.missed" }
+target = { window = "taskbar", id = "taskbar.missed" }
 
 [[step]]
 do = "wait"
@@ -27,10 +27,10 @@ timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { id = "deskbar.missed.clear" }
+target = { id = "taskbar.missed.clear" }
 
 [[expect]]
 do = "wait"
-target = { window = "deskbar", id = "deskbar.missed" }
+target = { window = "taskbar", id = "taskbar.missed" }
 until = { gone = true }
 timeout-ms = 10000

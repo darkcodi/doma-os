@@ -2044,7 +2044,7 @@ url = "https://cache.example.org"
 key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 [[startup]]
-open = "files"
+open = "explorer"
 "#
     ));
     let ready = ada.review(Form::Folder);

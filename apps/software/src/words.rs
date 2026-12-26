@@ -12,7 +12,7 @@ pub fn and<S: AsRef<str>>(names: &[S]) -> String {
     }
 }
 
-/// `1.4 GB`, `312 MB`, `40 KB`. One digit after the point below ten, as Files says it.
+/// `1.4 GB`, `312 MB`, `40 KB`. One digit after the point below ten, as Explorer says it.
 pub fn size(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     let mut value = bytes as f64 / 1000.0;

@@ -1,10 +1,10 @@
 //! Doma's own notifications. The session bus starts this program when somebody sends one.
 
-use doma_deskbar::installed::Places;
 use doma_notifications::app::{APP, Acts, Msg, Notifications};
 use doma_notifications::desk;
 use doma_notifications::model::Saved;
 use doma_notifications::service::Apps;
+use doma_taskbar::installed::Places;
 use doma_toolkit::Cx;
 use std::path::Path;
 use std::sync::Arc;
@@ -40,7 +40,7 @@ fn begin(saved: Saved, cx: &mut Cx<Msg>) -> Acts {
             move |picture| sender.send(Msg::Desk(Box::new(picture)))
         };
         // The clock of a virtual screen stands still.
-        let clock = doma_deskbar::engine::fixed_clock(|name| std::env::var(name).ok());
+        let clock = doma_taskbar::engine::fixed_clock(|name| std::env::var(name).ok());
         match zbus::Connection::session().await {
             Ok(bus) => {
                 let work = desk::run(bus, Arc::new(apps), saved, desk::IDLE, clock, acts, tell);

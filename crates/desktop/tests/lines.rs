@@ -6,13 +6,13 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::fmt::Debug;
 
-const TREE: &str = r#"{"id":"files.item.Sample","role":"folder","name":"Sample","bounds":{"x":8.0,"y":52.0,"width":120.0,"height":20.0},"focused":true,"disabled":false,"selected":true,"actions":["open","focus","show-context-menu"]}"#;
-const WINDOW: &str = r#"{"id":7,"app":"files","title":"Home","bounds":{"x":0.0,"y":24.0,"width":640.0,"height":420.0},"tab":{"x":0.0,"y":0.0,"width":90.0,"height":24.0},"active":true,"visible":true,"workspace":1,"stack":null,"pid":4711,"has-tree":true}"#;
+const TREE: &str = r#"{"id":"explorer.item.Sample","role":"folder","name":"Sample","bounds":{"x":8.0,"y":52.0,"width":120.0,"height":20.0},"focused":true,"disabled":false,"selected":true,"actions":["open","focus","show-context-menu"]}"#;
+const WINDOW: &str = r#"{"id":7,"app":"explorer","title":"Home","bounds":{"x":0.0,"y":24.0,"width":640.0,"height":420.0},"tab":{"x":0.0,"y":0.0,"width":90.0,"height":24.0},"active":true,"visible":true,"workspace":1,"stack":null,"pid":4711,"has-tree":true}"#;
 const DISPLAY: &str = r#"{"name":"Dell U2723QE 7J2K","on":true,"x":0,"y":0,"width":3840,"height":2160,"refresh":60000,"scale":1.5,"rotation":0}"#;
 
 fn to_compositor() -> Vec<String> {
     let mut lines: Vec<String> = [
-        r#"{"type":"hello","version":1,"app":"files","build":"3f2a"}"#,
+        r#"{"type":"hello","version":1,"app":"explorer","build":"3f2a"}"#,
         r#"{"type":"done","request":4,"ok":true}"#,
         r#"{"type":"done","request":7,"ok":true,"result":{"differing-pixels":0,"largest-difference":0}}"#,
         r#"{"type":"done","request":5,"ok":false,"code":"disabled","message":"This can't be used right now."}"#,
@@ -27,7 +27,7 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"show-workspace","workspace":2}"#,
         r#"{"type":"set-layout","layout":1}"#,
         r#"{"type":"commands","request":5,"id":7}"#,
-        r#"{"type":"run-command","id":7,"command":"files.new-folder"}"#,
+        r#"{"type":"run-command","id":7,"command":"explorer.new-folder"}"#,
         r#"{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}"#,
         r#"{"type":"keep-displays","request":4}"#,
         r#"{"type":"drop-displays","request":4}"#,
@@ -59,10 +59,10 @@ fn to_program() -> Vec<String> {
         r#"{"type":"describe","on":true}"#,
         r#"{"type":"sync","request":4}"#,
         r#"{"type":"idle","request":6}"#,
-        r#"{"type":"invoke","request":5,"window":"~","id":"files.list","action":"scroll-into-view","value":"Sample"}"#,
-        r#"{"type":"invoke","request":5,"window":"~","id":"files.back","action":"click"}"#,
+        r#"{"type":"invoke","request":5,"window":"~","id":"explorer.list","action":"scroll-into-view","value":"Sample"}"#,
+        r#"{"type":"invoke","request":5,"window":"~","id":"explorer.back","action":"click"}"#,
         r#"{"type":"commands","request":5,"window":"~"}"#,
-        r#"{"type":"done","request":5,"ok":true,"result":{"list":[{"id":"files.new-folder","name":"New folder","menu":"File","keys":"Alt+N"}]}}"#,
+        r#"{"type":"done","request":5,"ok":true,"result":{"list":[{"id":"explorer.new-folder","name":"New folder","menu":"File","keys":"Alt+N"}]}}"#,
         r#"{"type":"repaint","request":7,"window":"~"}"#,
         r#"{"type":"counts","request":8}"#,
         r#"{"type":"save","request":10}"#,

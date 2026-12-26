@@ -62,7 +62,7 @@ in
           machine.connected = False
           machine.connect()
           desktop_is_up(VISITOR)
-          wait_for_window("deskbar", user=VISITOR)
+          wait_for_window("taskbar", user=VISITOR)
           machine.succeed("test -e /iso/nix-store.squashfs")
           machine.log(machine.succeed("free --mega; losetup --list; df -h / /run /nix/.rw-store"))
           # The installer writes the boot entry there.

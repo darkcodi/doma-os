@@ -58,7 +58,7 @@ fn remember(service: &Service, how: impl FnOnce(&mut Notes)) -> Result<()> {
     write_whole(&notes_path(service), &serde_json::to_vec(&after)?)
 }
 
-/// What Files shows about a folder or file.
+/// What Explorer shows about a folder or file.
 pub fn folder(service: &Service, path: &str) -> Result<Folder> {
     let path = check_folder(path)?;
     let setup = service.setup()?;

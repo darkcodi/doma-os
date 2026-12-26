@@ -220,8 +220,8 @@ impl Dispatch<XdgToplevelTagManagerV1, ()> for common::app::Notes {
     }
 }
 
-/// A small copy of Files that talks to the desktop the way Doma's toolkit does.
-struct Files {
+/// A small copy of Explorer that talks to the desktop the way Doma's toolkit does.
+struct Explorer {
     app: App,
     desktop: Desktop,
     describing: bool,
@@ -267,16 +267,16 @@ fn control(id: &str, role: &str, name: &str, at: (i32, i32, i32, i32), actions: 
     }
 }
 
-impl Files {
-    fn open() -> Files {
+impl Explorer {
+    fn open() -> Explorer {
         let mut app = App::connect(&runtime_folder().join("wayland-doma-0"));
-        let mut desktop = Desktop::connect("files", "test").unwrap().unwrap();
+        let mut desktop = Desktop::connect("explorer", "test").unwrap().unwrap();
         let what = vec![Topic::Super];
         desktop.send(&ToCompositor::Watch { what });
-        open_window(&mut app, "files", "Home", "~", (400, 300), TEMPORARY);
+        open_window(&mut app, "explorer", "Home", "~", (400, 300), TEMPORARY);
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let us = xkb::Keymap::new_from_names(&context, "", "", "us", "", None, 0).unwrap();
-        Files {
+        Explorer {
             app,
             desktop,
             describing: false,
@@ -307,7 +307,7 @@ impl Files {
         let folder = ["click", "open", "show-context-menu"];
         root.children = vec![
             control(
-                "files.new",
+                "explorer.new",
                 "button",
                 "New folder",
                 (10, 10, 80, 20),
@@ -315,18 +315,18 @@ impl Files {
             ),
             control("", "folder", "Sample", (10, 40, 120, 20), &folder),
             control("", "folder", "Other", (10, 70, 120, 20), &folder),
-            status("files.count", self.count.to_string(), 10),
+            status("explorer.count", self.count.to_string(), 10),
             status(
-                "files.persistence",
+                "explorer.persistence",
                 if self.kept { "persistent" } else { "temporary" }.into(),
                 40,
             ),
-            status("files.heard", self.heard.join(", "), 70),
+            status("explorer.heard", self.heard.join(", "), 70),
             Node {
                 value: Some(self.name.clone()),
                 focused: self.typing,
                 ..control(
-                    "files.name",
+                    "explorer.name",
                     "text-input",
                     "Name",
                     (10, 100, 200, 20),
@@ -335,28 +335,34 @@ impl Files {
             },
             Node {
                 disabled: true,
-                ..control("files.off", "button", "Off", (10, 130, 80, 20), &["click"])
+                ..control(
+                    "explorer.off",
+                    "button",
+                    "Off",
+                    (10, 130, 80, 20),
+                    &["click"],
+                )
             },
             control(
-                "files.crash",
+                "explorer.crash",
                 "button",
                 "Crash",
                 (250, 160, 80, 20),
                 &["click"],
             ),
             control(
-                "files.hang",
+                "explorer.hang",
                 "button",
                 "Hang",
                 (250, 190, 80, 20),
                 &["click"],
             ),
         ];
-        let mut list = control("files.list", "scroll-view", "", (10, 160, 200, 50), &[]);
+        let mut list = control("explorer.list", "scroll-view", "", (10, 160, 200, 50), &[]);
         list.children = (0..10)
             .map(|row| {
                 let y = 160 + row * 20 - self.scrolled as i32;
-                let id = format!("files.row.{row}");
+                let id = format!("explorer.row.{row}");
                 let name = format!("Row {row}");
                 control(
                     &id,
@@ -373,14 +379,14 @@ impl Files {
             let mut menu = control("", "menu", "", (x, y, 150, 40), &[]);
             menu.children = vec![
                 control(
-                    "files.keep-after-reboot",
+                    "explorer.keep-after-reboot",
                     "menu-item",
                     "Keep after reboot",
                     (x, y, 150, 20),
                     &["click"],
                 ),
                 control(
-                    "files.include",
+                    "explorer.include",
                     "menu-item",
                     "Include in repo",
                     (x, y + 20, 150, 20),
@@ -397,7 +403,7 @@ impl Files {
         root.children = vec![
             control("", "folder", "Projects", (10, 10, 120, 20), &["click"]),
             control(
-                "files.new",
+                "explorer.new",
                 "button",
                 "New folder",
                 (10, 40, 80, 20),
@@ -405,7 +411,7 @@ impl Files {
             ),
             Node {
                 value: Some("inherited".into()),
-                ..control("files.persistence", "status", "", (10, 70, 120, 20), &[])
+                ..control("explorer.persistence", "status", "", (10, 70, 120, 20), &[])
             },
         ];
         root
@@ -520,21 +526,21 @@ impl Files {
     }
 
     fn click(&mut self, what: &str, role: &str) {
-        self.typing = what == "files.name";
+        self.typing = what == "explorer.name";
         self.dirty = true;
         match what {
-            "files.new" => self.count += 1,
-            "files.keep-after-reboot" => {
+            "explorer.new" => self.count += 1,
+            "explorer.keep-after-reboot" => {
                 self.close_menu();
                 // Real work takes a while.
                 let soon = Instant::now() + Duration::from_millis(150);
                 self.later.push_back((soon, Later::Keep));
             }
-            "files.crash" => {
+            "explorer.crash" => {
                 eprintln!("out of ideas");
                 std::process::exit(3);
             }
-            "files.hang" => loop {
+            "explorer.hang" => loop {
                 std::thread::park();
             },
             _ if role == "folder" || role == "list-item" => self.hear(format!("click {what}")),
@@ -566,7 +572,7 @@ impl Files {
         if !std::mem::replace(&mut self.folder_open, true) {
             open_window(
                 &mut self.app,
-                "files",
+                "explorer",
                 "Sample",
                 "~/Sample",
                 (200, 150),
@@ -593,8 +599,8 @@ impl Files {
 
     fn invoke(&mut self, id: &str, action: &str, value: Option<String>) -> Result<(), Refusal> {
         match (id, action) {
-            ("files.new", "click") => self.click("files.new", "button"),
-            ("files.name", "set-value") => {
+            ("explorer.new", "click") => self.click("explorer.new", "button"),
+            ("explorer.name", "set-value") => {
                 let value = value.unwrap_or_default();
                 if value.contains('/') {
                     return Err(Refusal::new(
@@ -607,13 +613,13 @@ impl Files {
             }
             (row, "scroll-into-view") => {
                 let row = row
-                    .strip_prefix("files.row.")
+                    .strip_prefix("explorer.row.")
                     .and_then(|row| row.parse::<f64>().ok());
                 let row = row.ok_or(Refusal::new(code::NOT_FOUND, "No such row."))?;
                 self.scrolled = (row * 20.0 - 10.0).clamp(0.0, 150.0);
                 self.dirty = true;
             }
-            _ => return Err(Refusal::new(code::UNSUPPORTED, "Files can't do that.")),
+            _ => return Err(Refusal::new(code::UNSUPPORTED, "Explorer can't do that.")),
         }
         Ok(())
     }
@@ -720,7 +726,7 @@ fn open_window(app: &mut App, id: &str, title: &str, key: &str, size: (i32, i32)
 #[test]
 fn an_app_like_files() {
     if is_on_a_screen() {
-        Files::open().live();
+        Explorer::open().live();
     }
 }
 
@@ -764,7 +770,7 @@ fn the_example_in_the_documentation() {
     let tree = agent.ok(json!({"do": "tree"})).tree.unwrap();
     assert_eq!(tree.role, "screen");
     assert_eq!(
-        tree.by_id("files.persistence").unwrap().value.as_deref(),
+        tree.by_id("explorer.persistence").unwrap().value.as_deref(),
         Some("temporary")
     );
 
@@ -773,16 +779,16 @@ fn the_example_in_the_documentation() {
     assert!(
         menu.changed
             .iter()
-            .any(|node| node.id == "files.keep-after-reboot"),
+            .any(|node| node.id == "explorer.keep-after-reboot"),
         "{menu:#?}"
     );
-    let chosen = agent.click(json!({"id": "files.keep-after-reboot"}));
+    let chosen = agent.click(json!({"id": "explorer.keep-after-reboot"}));
     assert!(chosen.frame > menu.frame);
     // The app takes a moment. The picture belongs to what was waited for.
     let out = screen.folder.path().join("result.png");
     let reply = agent.steps(json!([
-        {"do": "wait", "target": {"id": "files.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000},
-        {"do": "capture", "window": "files", "out": out},
+        {"do": "wait", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000},
+        {"do": "capture", "window": "explorer", "out": out},
     ]));
     assert!(reply.ok, "{:#?}", reply.failure);
     let result = picture(&reply.results[1]);
@@ -795,9 +801,9 @@ fn the_example_in_the_documentation() {
     assert_eq!(result.pixel(x, y)[..2], KEPT[..2]);
 
     agent.ok(json!({"do": "open", "target": sample}));
-    agent.ok(json!({"do": "wait", "target": {"window": "files", "name": "Projects"}, "timeout-ms": 10000}));
+    agent.ok(json!({"do": "wait", "target": {"window": "explorer", "name": "Projects"}, "timeout-ms": 10000}));
     agent.click(json!({"role": "folder", "name": "Projects"}));
-    let inherited = json!({"do": "wait", "target": {"id": "files.persistence"}, "until": {"value": "inherited"}, "timeout-ms": 10000});
+    let inherited = json!({"do": "wait", "target": {"id": "explorer.persistence"}, "until": {"value": "inherited"}, "timeout-ms": 10000});
     agent.ok(inherited);
     let open = windows(&mut agent);
     assert_eq!(
@@ -805,7 +811,7 @@ fn the_example_in_the_documentation() {
         ["Sample", "Home"]
     );
     assert!(open[0].active && open[0].has_tree && open[0].visible);
-    assert_eq!((open[0].app.as_str(), open[0].workspace), ("files", 1));
+    assert_eq!((open[0].app.as_str(), open[0].workspace), ("explorer", 1));
 }
 
 #[test]
@@ -813,17 +819,17 @@ fn a_click_that_would_miss_is_refused() {
     let screen = Screen::start("800x600");
     screen.run("an_app_like_files");
     let mut agent = screen.agent();
-    let new = json!({"id": "files.new"});
+    let new = json!({"id": "explorer.new"});
     let before = agent.click(new.clone());
     assert_eq!(before.changed.len(), 1, "{:#?}", before.changed);
     assert_eq!(before.changed[0].value.as_deref(), Some("1"));
 
-    let off = agent.fails(json!({"do": "click", "target": {"id": "files.off"}}));
+    let off = agent.fails(json!({"do": "click", "target": {"id": "explorer.off"}}));
     assert_eq!(off.code, "disabled");
-    let lost = agent.fails(json!({"do": "click", "target": {"id": "files.neu"}}));
+    let lost = agent.fails(json!({"do": "click", "target": {"id": "explorer.neu"}}));
     assert_eq!(
         (lost.code.as_str(), lost.near[0].id.as_str()),
-        ("not-found", "files.new")
+        ("not-found", "explorer.new")
     );
     assert!(lost.picture.is_some());
     let twice = agent.fails(json!({"do": "click", "target": {"role": "folder"}}));
@@ -832,11 +838,11 @@ fn a_click_that_would_miss_is_refused() {
     // It has drawn since it was looked at.
     let seen = before.frame;
     agent.click(new.clone());
-    let stale = json!({"do": "click", "target": {"id": "files.new", "seen": seen}});
+    let stale = json!({"do": "click", "target": {"id": "explorer.new", "seen": seen}});
     assert_eq!(agent.fails(stale).code, "stale");
-    let seen = agent.ok(json!({"do": "tree", "window": "files"})).frame;
-    agent.ok(json!({"do": "click", "target": {"id": "files.new", "seen": seen}}));
-    assert_eq!(agent.value("files.count"), "3");
+    let seen = agent.ok(json!({"do": "tree", "window": "explorer"})).frame;
+    agent.ok(json!({"do": "click", "target": {"id": "explorer.new", "seen": seen}}));
+    assert_eq!(agent.value("explorer.count"), "3");
 
     // Another window lies over it. One request holds several steps and stops at the first that fails.
     screen.run("an_app_from_elsewhere");
@@ -864,12 +870,12 @@ fn a_click_that_would_miss_is_refused() {
     let failure = reply.failure.unwrap();
     assert_eq!((failure.step, failure.code.as_str()), (1, "covered"));
     assert!(failure.message.contains("Elsewhere"), "{}", failure.message);
-    assert_eq!(agent.value("files.count"), "3");
+    assert_eq!(agent.value("explorer.count"), "3");
 
     // Its own action needs no free spot. What the app refuses fails, with the app's words.
-    let step = |value: &str| json!({"do": "invoke", "target": {"id": "files.name"}, "action": "set-value", "value": value});
+    let step = |value: &str| json!({"do": "invoke", "target": {"id": "explorer.name"}, "action": "set-value", "value": value});
     agent.ok(step("Plans"));
-    assert_eq!(agent.value("files.name"), "Plans");
+    assert_eq!(agent.value("explorer.name"), "Plans");
     let refused = agent.fails(step("a/b"));
     assert_eq!(refused.message, "A name can't have a slash in it.");
 }
@@ -879,30 +885,30 @@ fn text_arrives_letter_by_letter() {
     let screen = Screen::start("800x600");
     screen.run("an_app_like_files");
     let mut agent = screen.agent();
-    let name = json!({"id": "files.name"});
+    let name = json!({"id": "explorer.name"});
     let typed = agent.ok(json!({"do": "type", "text": "Hello, World! 100% (a+b)", "target": name}));
-    assert_eq!(typed.node.unwrap().id, "files.name");
-    assert_eq!(agent.value("files.name"), "Hello, World! 100% (a+b)");
+    assert_eq!(typed.node.unwrap().id, "explorer.name");
+    assert_eq!(agent.value("explorer.name"), "Hello, World! 100% (a+b)");
 
     // More than fits into the socket of an app at once.
     let long: String = ('a'..='z').cycle().take(6000).collect();
     agent.ok(json!({"do": "type", "text": long}));
-    assert_eq!(agent.value("files.name").len(), 24 + 6000);
-    assert!(agent.value("files.name").ends_with(&long[5900..]));
+    assert_eq!(agent.value("explorer.name").len(), 24 + 6000);
+    assert!(agent.value("explorer.name").ends_with(&long[5900..]));
 
     let failure = agent.fails(json!({"do": "type", "text": "abcü"}));
     assert_eq!(failure.code, "unsupported");
     assert!(failure.message.contains("\"ü\""), "{}", failure.message);
     assert_eq!(
-        agent.value("files.name").len(),
+        agent.value("explorer.name").len(),
         24 + 6000,
         "not even the beginning"
     );
 
-    agent.click(json!({"id": "files.new"}));
+    agent.click(json!({"id": "explorer.new"}));
     agent.ok(json!({"do": "press", "keys": "Ctrl+Shift+Right"}));
     assert_eq!(
-        agent.value("files.heard"),
+        agent.value("explorer.heard"),
         "key Control_L, key Shift_L, key Right"
     );
 }
@@ -929,31 +935,31 @@ fn dragging_scrolling_and_clicking_twice() {
     let mut agent = screen.agent();
     let (sample, other) = (json!({"name": "Sample"}), json!({"name": "Other"}));
     agent.ok(json!({"do": "drag", "from": sample, "to": other}));
-    assert_eq!(agent.value("files.heard"), "drop Sample on Other");
+    assert_eq!(agent.value("explorer.heard"), "drop Sample on Other");
 
     // Something goes wrong halfway. Nothing is dropped, and nothing stays pressed.
-    let off = agent.fails(json!({"do": "drag", "from": sample, "to": {"id": "files.off"}}));
+    let off = agent.fails(json!({"do": "drag", "from": sample, "to": {"id": "explorer.off"}}));
     assert_eq!(off.code, "disabled");
     agent.ok(json!({"do": "hover", "target": other}));
     let before = "drop Sample on Other, put back";
-    assert_eq!(agent.value("files.heard"), before);
+    assert_eq!(agent.value("explorer.heard"), before);
 
     // Two steps are two clicks. One step with two of them is a double-click.
     agent.click(sample.clone());
     agent.click(sample.clone());
     assert_eq!(
-        agent.value("files.heard"),
+        agent.value("explorer.heard"),
         format!("{before}, click Sample, click Sample")
     );
     assert_eq!(windows(&mut agent).len(), 1);
 
-    let row = json!({"id": "files.row.1"});
+    let row = json!({"id": "explorer.row.1"});
     agent.ok(json!({"do": "scroll", "target": row, "dx": 0, "dy": 40}));
-    assert!(agent.value("files.heard").ends_with("wheel 40"));
+    assert!(agent.value("explorer.heard").ends_with("wheel 40"));
     // Far down in the list. It is brought into view first.
-    let clicked = agent.click(json!({"id": "files.row.8"}));
+    let clicked = agent.click(json!({"id": "explorer.row.8"}));
     assert_eq!(clicked.node.unwrap().bounds.y, 170.0);
-    assert!(agent.value("files.heard").ends_with("click files.row.8"));
+    assert!(agent.value("explorer.heard").ends_with("click files.row.8"));
 
     // Only now, so that the second window isn't in the way.
     agent.ok(json!({"do": "open", "target": sample}));
@@ -1014,17 +1020,17 @@ fn one_waits_while_another_one_works() {
     screen.run("an_app_like_files");
     let mut waiting = screen.agent();
     let waiter = std::thread::spawn(move || {
-        waiting.ok(json!({"do": "wait", "target": {"id": "files.count"}, "until": {"value": "3"}, "timeout-ms": 20000}))
+        waiting.ok(json!({"do": "wait", "target": {"id": "explorer.count"}, "until": {"value": "3"}, "timeout-ms": 20000}))
     });
     let mut agent = screen.agent();
     for _ in 0..3 {
-        agent.click(json!({"id": "files.new"}));
+        agent.click(json!({"id": "explorer.new"}));
     }
     assert_eq!(
         waiter.join().unwrap().node.unwrap().value.as_deref(),
         Some("3")
     );
-    let late = agent.fails(json!({"do": "wait", "target": {"id": "files.count"}, "until": {"value": "9"}, "timeout-ms": 300}));
+    let late = agent.fails(json!({"do": "wait", "target": {"id": "explorer.count"}, "until": {"value": "9"}, "timeout-ms": 300}));
     assert_eq!(
         (late.code.as_str(), late.actual.as_deref()),
         ("timeout", Some("value \"3\""))
@@ -1036,7 +1042,7 @@ fn the_owner_takes_over_and_hands_back() {
     let screen = Screen::start("800x600");
     screen.run("an_app_like_files");
     let (mut agent, mut owner) = (screen.agent(), screen.owner());
-    let new = json!({"id": "files.new"});
+    let new = json!({"id": "explorer.new"});
     agent.click(new.clone());
 
     // An agent in the middle of a long text.
@@ -1044,21 +1050,21 @@ fn the_owner_takes_over_and_hands_back() {
     let long: String = ('a'..='z').cycle().take(60_000).collect();
     let typing = std::thread::spawn(move || {
         busy.steps(json!([
-            {"do": "type", "text": long, "target": {"id": "files.name"}},
-            {"do": "click", "target": {"id": "files.new"}},
+            {"do": "type", "text": long, "target": {"id": "explorer.name"}},
+            {"do": "click", "target": {"id": "explorer.new"}},
         ]))
     });
-    let begun = json!({"do": "wait", "target": {"id": "files.name"}, "until": {"value": ""}, "timeout-ms": 10000});
+    let begun = json!({"do": "wait", "target": {"id": "explorer.name"}, "until": {"value": ""}, "timeout-ms": 10000});
     // It is typed in parts, so the value goes on changing.
     let empty = owner.steps(json!([begun]));
     assert!(empty.ok, "{:#?}", empty.failure);
     owner.ok(json!({"do": "take-over"}));
     let reply = typing.join().unwrap();
     assert_eq!(reply.failure.unwrap().code, "refused");
-    let typed = agent.value("files.name").len();
+    let typed = agent.value("explorer.name").len();
     assert!(typed < 60_000, "all of it was typed");
     assert_eq!(
-        agent.value("files.count"),
+        agent.value("explorer.count"),
         "1",
         "what was waiting is dropped"
     );
@@ -1068,20 +1074,24 @@ fn the_owner_takes_over_and_hands_back() {
     assert_eq!(agent.fails(json!({"do": "hand-back"})).code, "refused");
     owner.click(new.clone());
     assert_eq!(
-        agent.value("files.name").len(),
+        agent.value("explorer.name").len(),
         typed,
         "nothing goes on being typed"
     );
     owner.ok(json!({"do": "hand-back"}));
     agent.click(new.clone());
-    assert_eq!(agent.value("files.count"), "3");
+    assert_eq!(agent.value("explorer.count"), "3");
 
     owner.ok(json!({"do": "pause"}));
     assert_eq!(
         agent.fails(json!({"do": "click", "target": new})).code,
         "refused"
     );
-    assert_eq!(agent.value("files.count"), "3", "looking is still possible");
+    assert_eq!(
+        agent.value("explorer.count"),
+        "3",
+        "looking is still possible"
+    );
     owner.ok(json!({"do": "resume"}));
     agent.click(new);
 }
@@ -1104,7 +1114,7 @@ fn displays_change_and_windows_follow() {
         (1800, 1200),
         "as sharp as the sharpest"
     );
-    agent.click(json!({"id": "files.new"}));
+    agent.click(json!({"id": "explorer.new"}));
     let same = json!({"do": "set-displays", "displays": [left, left]});
     assert_eq!(agent.fails(same).code, "refused");
 }
@@ -1128,7 +1138,7 @@ fn a_new_look_shows_and_a_mistake_in_it_is_told() {
 
     paint_tabs("#1c60ff");
     agent.ok(look.clone());
-    assert_eq!(agent.value("files.heard"), "new look");
+    assert_eq!(agent.value("explorer.heard"), "new look");
     let blue = picture(&agent.ok(seen.clone()));
     assert!(blue.pixels != yellow.pixels, "the tab looks as before");
 
@@ -1136,7 +1146,7 @@ fn a_new_look_shows_and_a_mistake_in_it_is_told() {
     let refused = agent.fails(look);
     assert_eq!(refused.code, "refused");
     assert!(refused.message.contains("look.toml"), "{refused:?}");
-    assert_eq!(agent.value("files.heard"), "new look", "only the first");
+    assert_eq!(agent.value("explorer.heard"), "new look", "only the first");
     let still = picture(&agent.ok(seen));
     assert!(still.pixels == blue.pixels, "the last good look is gone");
 }
@@ -1156,7 +1166,7 @@ fn what_everything_costs() {
     assert_eq!((rest.frames, rest.damaged_pixels), (0, 0));
     let names: Vec<&str> = rest.programs.iter().map(|p| p.name.as_str()).collect();
     // Two apps, and what the second one has started. It has no window.
-    for name in ["compositor", "files", "Elsewhere", "cat"] {
+    for name in ["compositor", "explorer", "Elsewhere", "cat"] {
         assert!(names.contains(&name), "{names:?}");
     }
     for program in &rest.programs {
@@ -1172,10 +1182,10 @@ fn what_everything_costs() {
     let mut measuring = screen.agent();
     let stats = std::thread::spawn(move || measuring.ok(json!({"do": "stats", "for-ms": 1500})));
     for _ in 0..5 {
-        agent.click(json!({"id": "files.new", "window": "files"}));
+        agent.click(json!({"id": "explorer.new", "window": "explorer"}));
     }
     let busy = stats.join().unwrap().stats.unwrap();
-    let files = busy.programs.iter().find(|p| p.name == "files").unwrap();
+    let files = busy.programs.iter().find(|p| p.name == "explorer").unwrap();
     assert!((1..=5).contains(&files.frames), "{files:?}");
     assert!(busy.frames >= files.frames && busy.damaged_pixels > 0 && files.wakeups > 0);
     let compositor = busy.programs.iter().find(|p| p.name == "compositor");
@@ -1191,7 +1201,7 @@ fn a_crash_and_a_hang_are_told_apart() {
     let screen = Screen::start("800x600");
     screen.run("an_app_like_files");
     let mut agent = screen.agent();
-    let crashed = agent.fails(json!({"do": "click", "target": {"id": "files.crash"}}));
+    let crashed = agent.fails(json!({"do": "click", "target": {"id": "explorer.crash"}}));
     assert_eq!(crashed.code, "crashed", "{}", crashed.message);
     assert!(
         crashed.message.contains("out of ideas"),
@@ -1201,10 +1211,10 @@ fn a_crash_and_a_hang_are_told_apart() {
 
     screen.run("an_app_like_files");
     let start = Instant::now();
-    let hangs = agent.fails(json!({"do": "click", "target": {"id": "files.hang"}}));
+    let hangs = agent.fails(json!({"do": "click", "target": {"id": "explorer.hang"}}));
     assert_eq!(hangs.code, "timeout", "{}", hangs.message);
     assert!(start.elapsed() >= Duration::from_secs(5));
-    let old = agent.fails(json!({"do": "click", "target": {"id": "files.new"}}));
+    let old = agent.fails(json!({"do": "click", "target": {"id": "explorer.new"}}));
     assert_eq!(old.code, "stale", "{}", old.message);
 
     // Nobody else has to wait for it.
@@ -1228,19 +1238,19 @@ fn tabs_are_controls_too() {
     screen.run("an_app_like_files");
     let mut agent = screen.agent();
     let tree = agent
-        .ok(json!({"do": "tree", "window": "files"}))
+        .ok(json!({"do": "tree", "window": "explorer"}))
         .tree
         .unwrap();
-    let tab = tree.by_id("window.files.tab").expect("a tab").clone();
+    let tab = tree.by_id("window.explorer.tab").expect("a tab").clone();
     assert_eq!(tab.name, "Home");
     assert!(tab.bounds.y < 0.0, "above the content: {tab:?}");
 
     screen.run("an_app_from_elsewhere");
-    let title = json!({"id": "window.files.tab"});
+    let title = json!({"id": "window.explorer.tab"});
     let clicked = agent.click(title);
-    assert_eq!(clicked.node.unwrap().id, "window.files.tab");
+    assert_eq!(clicked.node.unwrap().id, "window.explorer.tab");
     let before = windows(&mut agent).remove(0);
-    assert_eq!((before.app.as_str(), before.active), ("files", true));
+    assert_eq!((before.app.as_str(), before.active), ("explorer", true));
     let (x, y) = before.tab.center();
     let to = json!({"at": [x + 100.0, y + 60.0]});
     agent.ok(json!({"do": "drag", "from": {"at": [x, y]}, "to": to}));
@@ -1251,8 +1261,8 @@ fn tabs_are_controls_too() {
     );
     assert_eq!(way, (100.0, 60.0));
 
-    agent.click(json!({"id": "window.files.close"}));
-    let gone = json!({"do": "wait", "target": {"window": "files"}, "until": {"gone": true}, "timeout-ms": 10000});
+    agent.click(json!({"id": "window.explorer.close"}));
+    let gone = json!({"do": "wait", "target": {"window": "explorer"}, "until": {"gone": true}, "timeout-ms": 10000});
     agent.ok(gone);
     assert_eq!(windows(&mut agent).len(), 1);
 }
@@ -1263,20 +1273,20 @@ fn parts_of_the_desktop_go_by_their_name() {
     let mut agent = screen.agent();
     let mut part = Part::connect(&screen.path("doma/wayland-shell"));
     let spot = Spot::new(Layer::Top, (120, 40));
-    part.layer("deskbar", spot, GREEN);
+    part.layer("taskbar", spot, GREEN);
     let bar = windows(&mut agent).remove(0);
     assert_eq!(
         (bar.app.as_str(), bar.visible, bar.has_tree),
-        ("deskbar", true, false)
+        ("taskbar", true, false)
     );
     assert_eq!((bar.bounds.width, bar.bounds.height), (120.0, 40.0));
-    let shown = picture(&agent.ok(json!({"do": "capture", "window": "deskbar"})));
+    let shown = picture(&agent.ok(json!({"do": "capture", "window": "taskbar"})));
     assert_eq!(
         (shown.width, shown.height, shown.pixel(3, 3)),
         (120, 40, GREEN)
     );
     part.take();
-    agent.click(json!({"window": "deskbar"}));
+    agent.click(json!({"window": "taskbar"}));
     part.until("the click arrives", |part| {
         part.saw(&Seen::Button(LEFT, false))
     });
@@ -1303,17 +1313,17 @@ fn a_covered_session_shows_and_takes_nothing() {
     let behind = windows(&mut agent).remove(0);
     assert_eq!(
         (behind.app.as_str(), behind.visible, behind.active),
-        ("files", false, false)
+        ("explorer", false, false)
     );
     assert_eq!(
         agent
-            .fails(json!({"do": "click", "target": {"id": "files.new"}}))
+            .fails(json!({"do": "click", "target": {"id": "explorer.new"}}))
             .code,
         "covered"
     );
     assert_eq!(
         agent
-            .fails(json!({"do": "capture", "window": "files"}))
+            .fails(json!({"do": "capture", "window": "explorer"}))
             .code,
         "refused"
     );
@@ -1462,8 +1472,8 @@ fn a_screen_of_the_doma_command() {
 
     let mut agent = screen.client().unwrap();
     agent.ok(json!({"do": "run", "command": [app, "--exact", "an_app_like_files", "--nocapture"], "wait-ready": true}));
-    agent.click(json!({"id": "files.new"}));
-    assert_eq!(agent.value("files.count"), "1");
+    agent.click(json!({"id": "explorer.new"}));
+    assert_eq!(agent.value("explorer.count"), "1");
     agent.ok(json!({"do": "capture", "out": folder.path().join("screen.png")}));
     screen.owner().unwrap().ok(json!({"do": "take-over"}));
     assert_eq!(

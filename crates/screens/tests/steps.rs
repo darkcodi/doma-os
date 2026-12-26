@@ -147,7 +147,7 @@ fn connect(folder: &TempDir, name: &str) -> Line {
     }
 }
 
-/// The home folder of docs/TESTING.md, with the small copy of Files.
+/// The home folder of docs/TESTING.md, with the small copy of Explorer.
 fn files() -> (TempDir, FakeScreen) {
     let home = tempfile::tempdir().unwrap();
     fs::create_dir_all(home.path().join("Sample/Projects")).unwrap();
@@ -197,22 +197,22 @@ fn the_example_from_the_docs() {
     let mut bench = Bench::new(screen);
     let reply = bench.ok(json!([
         {"do": "click", "target": {"role": "folder", "name": "Sample"}, "button": "right"},
-        {"do": "click", "target": {"id": "files.keep-after-reboot"}},
-        {"do": "wait", "target": {"id": "files.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000},
+        {"do": "click", "target": {"id": "explorer.keep-after-reboot"}},
+        {"do": "wait", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000},
         {"do": "open", "target": {"role": "folder", "name": "Sample"}},
         {"do": "click", "target": {"role": "folder", "name": "Projects"}},
-        {"do": "wait", "target": {"id": "files.persistence"}, "until": {"value": "inherited"}, "timeout-ms": 10000},
-        {"do": "capture", "window": "files", "out": "result.png"},
+        {"do": "wait", "target": {"id": "explorer.persistence"}, "until": {"value": "inherited"}, "timeout-ms": 10000},
+        {"do": "capture", "window": "explorer", "out": "result.png"},
         {"do": "tree"}
     ]));
     assert_eq!(reply.results.len(), 8);
     // An action returns what it changed: the menu that opened, and the status that is different.
     let changed = &reply.results[0].changed;
-    assert!(changed.iter().any(|n| n.id == "files.keep-after-reboot"));
+    assert!(changed.iter().any(|n| n.id == "explorer.keep-after-reboot"));
     let changed = &reply.results[1].changed;
     let status = changed
         .iter()
-        .find(|n| n.id == "files.persistence")
+        .find(|n| n.id == "explorer.persistence")
         .unwrap();
     assert_eq!(status.value.as_deref(), Some("persistent"));
     assert!(reply.results.windows(2).all(|r| r[0].frame <= r[1].frame));
@@ -240,15 +240,15 @@ fn the_first_failure_ends_the_request_and_the_screen_stays_open() {
     let picture = Picture::load(failure.picture.unwrap().as_ref()).unwrap();
     // Cut out around the window that was asked for, and not the whole screen.
     assert!(picture.width < 1440 && picture.height < 900, "{picture:?}");
-    bench.ok(json!([{"do": "check", "target": {"window": "files"}, "until": {}}]));
+    bench.ok(json!([{"do": "check", "target": {"window": "explorer"}, "until": {}}]));
 }
 
 #[test]
 fn a_wait_ends_with_the_event_and_not_with_a_timer() {
     let mut screen = FakeScreen::default();
-    let window = screen.open("files", "Home", (0.0, 50.0, 400.0, 300.0), Some(vec![]));
+    let window = screen.open("explorer", "Home", (0.0, 50.0, 400.0, 300.0), Some(vec![]));
     let mut bench = Bench::new(screen);
-    bench.send(json!([{"do": "wait", "target": {"id": "files.done"}, "timeout-ms": 10000}]));
+    bench.send(json!([{"do": "wait", "target": {"id": "explorer.done"}, "timeout-ms": 10000}]));
     assert_eq!(bench.agent.reply(), None);
     // The only timer is the deadline itself. Nothing looks again before that.
     assert_eq!(
@@ -258,11 +258,11 @@ fn a_wait_ends_with_the_event_and_not_with_a_timer() {
     bench.later(Duration::from_secs(3));
     assert_eq!(bench.agent.reply(), None);
     bench.screen.edit(window, |root| {
-        root.children.push(button("files.done", "Done", 0.0))
+        root.children.push(button("explorer.done", "Done", 0.0))
     });
     bench.dispatch();
     let reply = bench.agent.reply().unwrap();
-    assert_eq!(reply.results[0].node.as_ref().unwrap().id, "files.done");
+    assert_eq!(reply.results[0].node.as_ref().unwrap().id, "explorer.done");
     assert_eq!(bench.server.deadline(), None);
 }
 
@@ -270,7 +270,7 @@ fn a_wait_ends_with_the_event_and_not_with_a_timer() {
 fn a_wait_that_runs_out_says_what_was_there_instead() {
     let (_home, screen) = files();
     let mut bench = Bench::new(screen);
-    bench.send(json!([{"do": "wait", "target": {"id": "files.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000}]));
+    bench.send(json!([{"do": "wait", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000}]));
     bench.later(Duration::from_millis(9999));
     assert_eq!(bench.agent.reply(), None);
     bench.later(Duration::from_millis(1));
@@ -280,7 +280,7 @@ fn a_wait_that_runs_out_says_what_was_there_instead() {
     assert_eq!(failure.actual.as_deref(), Some("value \"temporary\""));
     assert_eq!(
         failure.near[0].source.as_deref(),
-        Some("apps/files/src/view.rs:1")
+        Some("apps/explorer/src/view.rs:1")
     );
     assert!(
         failure.message.contains("Waited 10 s."),
@@ -312,12 +312,12 @@ fn a_check_fails_at_once() {
     let (_home, screen) = files();
     let mut bench = Bench::new(screen);
     let failure = bench.fails(
-        json!([{"do": "check", "target": {"id": "files.persistence"}, "until": {"value": "persistent"}}]),
+        json!([{"do": "check", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}}]),
         "not-true",
     );
     assert_eq!(failure.actual.as_deref(), Some("value \"temporary\""));
     bench.fails(
-        json!([{"do": "check", "target": {"id": "files.nothing"}, "until": {}}]),
+        json!([{"do": "check", "target": {"id": "explorer.nothing"}, "until": {}}]),
         "not-found",
     );
 }
@@ -326,7 +326,7 @@ fn a_check_fails_at_once() {
 fn an_ambiguous_target_is_refused_with_everything_it_could_mean() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 400.0, 300.0),
         Some(vec![folder("Sample", 0), folder("Sample", 1)]),
@@ -352,7 +352,7 @@ fn an_ambiguous_target_is_refused_with_everything_it_could_mean() {
 fn a_control_under_another_window_is_not_clicked() {
     let mut screen = FakeScreen::default();
     let files = screen.open(
-        "files",
+        "explorer",
         "Home",
         (100.0, 100.0, 300.0, 300.0),
         Some(vec![folder("Sample", 0)]),
@@ -360,7 +360,7 @@ fn a_control_under_another_window_is_not_clicked() {
     screen.open("blender", "Blender", (50.0, 60.0, 600.0, 500.0), None);
     let heard = app(&mut screen, |_, _, _| {});
     let mut bench = Bench::new(screen);
-    let target = json!({"window": "files", "role": "folder", "name": "Sample"});
+    let target = json!({"window": "explorer", "role": "folder", "name": "Sample"});
     let failure = bench.fails(json!([{"do": "click", "target": target}]), "covered");
     assert!(
         failure
@@ -388,8 +388,8 @@ fn a_control_under_a_menu_is_not_clicked() {
     let mut bench = Bench::new(screen);
     let window = bench.screen.windows()[0].id;
     bench.screen.edit(window, |root| {
-        let mut menu = control("files.menu", "menu", "", 0.0, 0.0, 320.0, 200.0);
-        menu.children = vec![button("files.first", "First", 0.0)];
+        let mut menu = control("explorer.menu", "menu", "", 0.0, 0.0, 320.0, 200.0);
+        menu.children = vec![button("explorer.first", "First", 0.0)];
         root.children.push(menu);
     });
     let failure = bench.fails(
@@ -407,14 +407,14 @@ fn a_control_under_a_menu_is_not_clicked() {
 fn a_window_on_another_workspace_cant_be_clicked() {
     let mut screen = FakeScreen::default();
     let id = screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
         Some(vec![folder("Sample", 0)]),
     );
     screen.change_window(id, |w| w.visible = false);
     let mut bench = Bench::new(screen);
-    let target = json!({"window": "files", "role": "folder", "name": "Sample"});
+    let target = json!({"window": "explorer", "role": "folder", "name": "Sample"});
     bench.fails(json!([{"do": "click", "target": target}]), "covered");
     let failure = bench.fails(
         json!([{"do": "check", "target": target, "until": {}}]),
@@ -425,21 +425,28 @@ fn a_window_on_another_workspace_cant_be_clicked() {
 
 #[test]
 fn what_is_scrolled_away_is_brought_into_view_first() {
-    let mut list = control("files.list", "scroll-view", "", 0.0, 0.0, 300.0, 100.0);
+    let mut list = control("explorer.list", "scroll-view", "", 0.0, 0.0, 300.0, 100.0);
     list.children = vec![Node {
         actions: vec!["click".into(), "scroll-into-view".into()],
-        ..control("files.last", "folder", "Last", 0.0, 500.0, 300.0, 24.0)
+        ..control("explorer.last", "folder", "Last", 0.0, 500.0, 300.0, 24.0)
     }];
     let mut screen = FakeScreen::default();
-    screen.open("files", "Home", (0.0, 50.0, 300.0, 300.0), Some(vec![list]));
+    screen.open(
+        "explorer",
+        "Home",
+        (0.0, 50.0, 300.0, 300.0),
+        Some(vec![list]),
+    );
     let heard = app(&mut screen, |screen, window, event| {
         if matches!(event, Event::Invoke { action, .. } if action == "scroll-into-view") {
             screen.edit(window, |root| root.children[0].children[0].bounds.y = 40.0);
         }
     });
     let mut bench = Bench::new(screen);
-    bench.ok(json!([{"do": "click", "target": {"id": "files.last"}}]));
-    assert!(matches!(heard.borrow().last(), Some(Event::Click { id, .. }) if id == "files.last"));
+    bench.ok(json!([{"do": "click", "target": {"id": "explorer.last"}}]));
+    assert!(
+        matches!(heard.borrow().last(), Some(Event::Click { id, .. }) if id == "explorer.last")
+    );
     // An app that can't do that is told apart from one that did nothing.
     let window = bench.screen.windows()[0].id;
     bench.screen.edit(window, |root| {
@@ -447,7 +454,7 @@ fn what_is_scrolled_away_is_brought_into_view_first() {
         root.children[0].children[0].actions.clear();
     });
     let failure = bench.fails(
-        json!([{"do": "click", "target": {"id": "files.last"}}]),
+        json!([{"do": "click", "target": {"id": "explorer.last"}}]),
         "covered",
     );
     assert!(
@@ -475,12 +482,12 @@ fn a_tree_that_is_out_of_date_is_refused() {
             "stale",
         ),
         (
-            json!({"do": "check", "target": {"id": "files.persistence"}, "until": {}}),
+            json!({"do": "check", "target": {"id": "explorer.persistence"}, "until": {}}),
             "stale",
         ),
-        (json!({"do": "tree", "window": "files"}), "stale"),
+        (json!({"do": "tree", "window": "explorer"}), "stale"),
         (
-            json!({"do": "wait", "target": {"id": "files.persistence"}, "timeout-ms": 100}),
+            json!({"do": "wait", "target": {"id": "explorer.persistence"}, "timeout-ms": 100}),
             "timeout",
         ),
     ] {
@@ -502,8 +509,8 @@ fn a_slow_answer_is_waited_for() {
     let mut bench = Bench::new(screen);
     bench.send(json!([
         {"do": "click", "target": {"role": "folder", "name": "Sample"}, "button": "right"},
-        {"do": "click", "target": {"id": "files.keep-after-reboot"}},
-        {"do": "check", "target": {"id": "files.persistence"}, "until": {"value": "persistent"}}
+        {"do": "click", "target": {"id": "explorer.keep-after-reboot"}},
+        {"do": "check", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}}
     ]));
     let mut turns = 0;
     let reply = loop {
@@ -527,10 +534,10 @@ fn a_slow_answer_is_waited_for() {
 fn an_app_that_takes_input_and_never_answers() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
-        Some(vec![button("files.go", "Go", 0.0)]),
+        Some(vec![button("explorer.go", "Go", 0.0)]),
     );
     screen.prompt = false;
     let mut bench = Bench::new(screen);
@@ -549,13 +556,13 @@ fn an_app_that_takes_input_and_never_answers() {
 fn a_control_that_runs_away_from_the_pointer() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 600.0, 300.0),
-        Some(vec![button("files.go", "Go", 0.0)]),
+        Some(vec![button("explorer.go", "Go", 0.0)]),
     );
     let heard = app(&mut screen, |screen, window, event| {
-        if matches!(event, Event::Enter { id, .. } if id == "files.go") {
+        if matches!(event, Event::Enter { id, .. } if id == "explorer.go") {
             screen.edit(window, |root| {
                 let x = root.children[0].bounds.x;
                 root.children[0].bounds.x = if x > 0.0 { 0.0 } else { 300.0 };
@@ -564,7 +571,7 @@ fn a_control_that_runs_away_from_the_pointer() {
     });
     let mut bench = Bench::new(screen);
     let failure = bench.fails(
-        json!([{"do": "click", "target": {"id": "files.go"}}]),
+        json!([{"do": "click", "target": {"id": "explorer.go"}}]),
         "stale",
     );
     assert!(
@@ -584,29 +591,29 @@ fn a_control_that_runs_away_from_the_pointer() {
 fn a_control_that_moves_once_is_followed() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 600.0, 300.0),
-        Some(vec![button("files.go", "Go", 0.0)]),
+        Some(vec![button("explorer.go", "Go", 0.0)]),
     );
     let heard = app(&mut screen, |screen, window, event| {
-        if matches!(event, Event::Enter { id, .. } if id == "files.go") {
+        if matches!(event, Event::Enter { id, .. } if id == "explorer.go") {
             screen.edit(window, |root| root.children[0].bounds.x = 300.0);
         }
     });
     let mut bench = Bench::new(screen);
-    bench.ok(json!([{"do": "click", "target": {"id": "files.go"}}]));
-    assert!(matches!(heard.borrow().last(), Some(Event::Click { id, .. }) if id == "files.go"));
+    bench.ok(json!([{"do": "click", "target": {"id": "explorer.go"}}]));
+    assert!(matches!(heard.borrow().last(), Some(Event::Click { id, .. }) if id == "explorer.go"));
 }
 
 #[test]
 fn a_control_that_disappears_on_the_way() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 600.0, 300.0),
-        Some(vec![button("files.go", "Go", 0.0)]),
+        Some(vec![button("explorer.go", "Go", 0.0)]),
     );
     app(&mut screen, |screen, window, event| {
         if matches!(event, Event::Enter { .. }) {
@@ -615,7 +622,7 @@ fn a_control_that_disappears_on_the_way() {
     });
     let mut bench = Bench::new(screen);
     let failure = bench.fails(
-        json!([{"do": "click", "target": {"id": "files.go"}}]),
+        json!([{"do": "click", "target": {"id": "explorer.go"}}]),
         "stale",
     );
     assert!(failure.message.contains("was gone"), "{}", failure.message);
@@ -626,16 +633,21 @@ fn what_is_switched_off_isnt_used() {
     let mut screen = FakeScreen::default();
     let off = Node {
         disabled: true,
-        ..button("files.go", "Go", 0.0)
+        ..button("explorer.go", "Go", 0.0)
     };
-    screen.open("files", "Home", (0.0, 50.0, 600.0, 300.0), Some(vec![off]));
+    screen.open(
+        "explorer",
+        "Home",
+        (0.0, 50.0, 600.0, 300.0),
+        Some(vec![off]),
+    );
     let mut bench = Bench::new(screen);
     bench.fails(
-        json!([{"do": "click", "target": {"id": "files.go"}}]),
+        json!([{"do": "click", "target": {"id": "explorer.go"}}]),
         "disabled",
     );
     bench.fails(
-        json!([{"do": "invoke", "target": {"id": "files.go"}, "action": "click"}]),
+        json!([{"do": "invoke", "target": {"id": "explorer.go"}, "action": "click"}]),
         "disabled",
     );
 }
@@ -644,22 +656,22 @@ fn what_is_switched_off_isnt_used() {
 fn an_action_of_the_control_itself() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 600.0, 300.0),
-        Some(vec![button("files.go", "Go", 0.0)]),
+        Some(vec![button("explorer.go", "Go", 0.0)]),
     );
     let heard = app(&mut screen, |screen, _, event| {
         if matches!(event, Event::Invoke { value: Some(v), .. } if v == "no") {
-            screen.refuse(Refusal::refused("Files doesn't want to."));
+            screen.refuse(Refusal::refused("Explorer doesn't want to."));
         }
     });
     let mut bench = Bench::new(screen);
-    bench.ok(json!([{"do": "invoke", "target": {"id": "files.go"}, "action": "click"}]));
+    bench.ok(json!([{"do": "invoke", "target": {"id": "explorer.go"}, "action": "click"}]));
     assert!(bench.screen.sent.is_empty(), "no pointer is involved");
     assert_eq!(heard.borrow().len(), 1);
     let failure = bench.fails(
-        json!([{"do": "invoke", "target": {"id": "files.go"}, "action": "expand"}]),
+        json!([{"do": "invoke", "target": {"id": "explorer.go"}, "action": "expand"}]),
         "unsupported",
     );
     assert!(
@@ -668,24 +680,24 @@ fn an_action_of_the_control_itself() {
         failure.message
     );
     let failure = bench.fails(
-        json!([{"do": "invoke", "target": {"id": "files.go"}, "action": "click", "value": "no"}]),
+        json!([{"do": "invoke", "target": {"id": "explorer.go"}, "action": "click", "value": "no"}]),
         "refused",
     );
-    assert_eq!(failure.message, "Files doesn't want to.");
+    assert_eq!(failure.message, "Explorer doesn't want to.");
 }
 
 #[test]
 fn clicks_with_keys_held_and_counted() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 600.0, 300.0),
-        Some(vec![button("files.go", "Go", 0.0)]),
+        Some(vec![button("explorer.go", "Go", 0.0)]),
     );
     let heard = app(&mut screen, |_, _, _| {});
     let mut bench = Bench::new(screen);
-    bench.ok(json!([{"do": "click", "target": {"id": "files.go"}, "count": 2, "held": ["Shift", "Ctrl"]}]));
+    bench.ok(json!([{"do": "click", "target": {"id": "explorer.go"}, "count": 2, "held": ["Shift", "Ctrl"]}]));
     let clicks: Vec<u32> = heard
         .borrow()
         .iter()
@@ -705,7 +717,7 @@ fn clicks_with_keys_held_and_counted() {
 fn dragging_one_thing_onto_another() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
         Some(vec![folder("Sample", 0), folder("Archive", 5)]),
@@ -737,7 +749,7 @@ fn dragging_one_thing_onto_another() {
 fn an_app_that_takes_a_moment_gets_one_press_for_a_drag() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
         Some(vec![folder("Sample", 0), folder("Archive", 5)]),
@@ -764,14 +776,14 @@ fn an_app_that_takes_a_moment_gets_one_press_for_a_drag() {
 fn a_drag_into_an_app_that_says_nothing_rests_there_before_the_drop() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
         Some(vec![folder("Sample", 0)]),
     );
     screen.open("firefox", "Page", (400.0, 50.0, 300.0, 300.0), None);
     let mut bench = Bench::new(screen);
-    bench.send(json!([{"do": "drag", "from": {"window": "files", "role": "folder", "name": "Sample"}, "to": {"at": [500, 200]}}]));
+    bench.send(json!([{"do": "drag", "from": {"window": "explorer", "role": "folder", "name": "Sample"}, "to": {"at": [500, 200]}}]));
     for _ in 0..6 {
         bench.later(Duration::from_millis(100));
     }
@@ -808,7 +820,7 @@ fn a_mistake_in_the_look_file_is_reported() {
 fn a_window_behind_others_in_its_stack_shows_its_tab() {
     let mut screen = FakeScreen::default();
     let back = screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
         Some(vec![folder("Sample", 0)]),
@@ -824,7 +836,7 @@ fn a_window_behind_others_in_its_stack_shows_its_tab() {
     // What is in it can't be clicked.
     bench.fails(json!([{"do": "click", "target": {"window": format!("#{back}"), "role": "folder", "name": "Sample"}}]), "covered");
     let reply = {
-        bench.send(json!([{"do": "click", "target": {"window": format!("#{back}"), "id": "window.files.tab"}}]));
+        bench.send(json!([{"do": "click", "target": {"window": format!("#{back}"), "id": "window.explorer.tab"}}]));
         bench.reply()
     };
     let hidden = reply
@@ -837,7 +849,7 @@ fn a_window_behind_others_in_its_stack_shows_its_tab() {
 fn a_drag_whose_goal_disappears_drops_nothing() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
         Some(vec![folder("Sample", 0), folder("Archive", 5)]),
@@ -866,18 +878,18 @@ fn typing_goes_to_the_control_that_was_named() {
     let mut screen = FakeScreen::default();
     let field = Node {
         actions: vec!["click".into(), "focus".into()],
-        ..control("files.name", "text-input", "Name", 0.0, 0.0, 200.0, 24.0)
+        ..control("explorer.name", "text-input", "Name", 0.0, 0.0, 200.0, 24.0)
     };
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
-        Some(vec![field, button("files.go", "Go", 0.0)]),
+        Some(vec![field, button("explorer.go", "Go", 0.0)]),
     );
     let window = screen.windows()[0].id;
     screen.edit(window, |root| root.children[1].bounds.y = 100.0);
     let heard = app(&mut screen, |screen, window, event| match event {
-        Event::Click { id, .. } if id == "files.name" => {
+        Event::Click { id, .. } if id == "explorer.name" => {
             screen.edit(window, |root| root.children[0].focused = true);
         }
         Event::Text(text) => {
@@ -888,8 +900,8 @@ fn typing_goes_to_the_control_that_was_named() {
     });
     let mut bench = Bench::new(screen);
     let reply = bench.ok(json!([
-        {"do": "type", "text": "Sketches", "target": {"id": "files.name"}},
-        {"do": "check", "target": {"id": "files.name"}, "until": {"value": "Sketches", "focused": true}},
+        {"do": "type", "text": "Sketches", "target": {"id": "explorer.name"}},
+        {"do": "check", "target": {"id": "explorer.name"}, "until": {"value": "Sketches", "focused": true}},
         {"do": "type", "text": "More"}
     ]));
     assert_eq!(
@@ -905,10 +917,10 @@ fn typing_goes_to_the_control_that_was_named() {
     };
     assert_eq!(clicks(&heard), 1);
     // It has the keyboard already, so it isn't clicked again.
-    bench.ok(json!([{"do": "type", "text": "Again", "target": {"id": "files.name"}}]));
+    bench.ok(json!([{"do": "type", "text": "Again", "target": {"id": "explorer.name"}}]));
     assert_eq!(clicks(&heard), 1);
     let failure = bench.fails(
-        json!([{"do": "type", "text": "x", "target": {"id": "files.go"}}]),
+        json!([{"do": "type", "text": "x", "target": {"id": "explorer.go"}}]),
         "refused",
     );
     assert!(
@@ -1000,7 +1012,7 @@ fn taking_over_stops_input_at_once_and_drops_what_was_queued() {
     let mut owner = connect(&bench.folder, "o");
     // The agent waits, and has two more requests in line.
     bench.send(json!([
-        {"do": "wait", "target": {"id": "files.never"}, "timeout-ms": 60000},
+        {"do": "wait", "target": {"id": "explorer.never"}, "timeout-ms": 60000},
         {"do": "press", "keys": "Return"}
     ]));
     bench.send(json!([{"do": "press", "keys": "Return"}]));
@@ -1057,7 +1069,7 @@ fn taking_over_stops_input_at_once_and_drops_what_was_queued() {
     // What was in line before stays dropped, even now that the screen is back.
     let window = bench.screen.windows()[0].id;
     bench.screen.edit(window, |root| {
-        root.children.push(button("files.never", "x", 0.0))
+        root.children.push(button("explorer.never", "x", 0.0))
     });
     bench.dispatch();
     assert_eq!(bench.reply().failure.unwrap().code, "refused");
@@ -1081,7 +1093,7 @@ fn taking_over_stops_input_at_once_and_drops_what_was_queued() {
 fn taking_over_in_the_middle_of_a_drag_lets_go() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
         Some(vec![folder("Sample", 0), folder("Archive", 5)]),
@@ -1129,12 +1141,12 @@ fn a_paused_screen_can_be_read_and_not_used() {
 fn only_one_connection_at_a_time_uses_the_pointer() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
         Some(vec![
-            button("files.a", "A", 0.0),
-            button("files.b", "B", 150.0),
+            button("explorer.a", "A", 0.0),
+            button("explorer.b", "B", 150.0),
         ]),
     );
     screen.prompt = false;
@@ -1142,10 +1154,10 @@ fn only_one_connection_at_a_time_uses_the_pointer() {
     let mut bench = Bench::new(screen);
     let mut other = connect(&bench.folder, "a");
     bench.agent.send(
-        &json!({"version": 1, "id": 1, "steps": [{"do": "click", "target": {"id": "files.a"}}]}),
+        &json!({"version": 1, "id": 1, "steps": [{"do": "click", "target": {"id": "explorer.a"}}]}),
     );
     other.send(
-        &json!({"version": 1, "id": 2, "steps": [{"do": "click", "target": {"id": "files.b"}}]}),
+        &json!({"version": 1, "id": 2, "steps": [{"do": "click", "target": {"id": "explorer.b"}}]}),
     );
     // Reading goes on beside it.
     let mut reader = connect(&bench.folder, "a");
@@ -1168,14 +1180,14 @@ fn only_one_connection_at_a_time_uses_the_pointer() {
             _ => None,
         })
         .collect();
-    assert_eq!(clicked, ["files.a", "files.b"]);
+    assert_eq!(clicked, ["explorer.a", "explorer.b"]);
 }
 
 #[test]
 fn whoever_leaves_in_the_middle_leaves_nothing_pressed() {
     let mut screen = FakeScreen::default();
     screen.open(
-        "files",
+        "explorer",
         "Home",
         (0.0, 50.0, 300.0, 300.0),
         Some(vec![folder("Sample", 0), folder("Archive", 5)]),
@@ -1327,9 +1339,9 @@ fn pictures_go_into_their_folder_and_nowhere_else() {
     assert!(!outside.exists());
     let reply = bench.ok(json!([
         {"do": "capture"},
-        {"do": "capture", "window": "files"},
+        {"do": "capture", "window": "explorer"},
         {"do": "capture", "region": {"x": 0, "y": 0, "width": 50, "height": 40}},
-        {"do": "capture", "window": "files", "region": {"x": 0, "y": 0, "width": 30, "height": 20}}
+        {"do": "capture", "window": "explorer", "region": {"x": 0, "y": 0, "width": 30, "height": 20}}
     ]));
     let sizes: Vec<(u32, u32)> = reply
         .results
@@ -1518,7 +1530,7 @@ fn the_types_of_the_protocol_are_what_is_sent() {
             },
             Action::Wait {
                 target: Target {
-                    id: Some("files.keep-after-reboot".into()),
+                    id: Some("explorer.keep-after-reboot".into()),
                     ..Target::default()
                 },
                 until: Until::default(),

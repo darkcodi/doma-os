@@ -1,0 +1,42 @@
+# docs/ROADMAP.md, M2: Explorer starts again, and everything is where it was.
+schema = 1
+title = "After a restart, Explorer shows the same folders in the same way"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer", "~/Scratch"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { id = "explorer.menu.view" }
+
+[[step]]
+do = "click"
+target = { id = "explorer.view-icons" }
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "ideas.txt" }
+
+[[step]]
+do = "restart"
+part = "desktop"
+
+[[expect]]
+do = "wait"
+target = { window = "explorer", name = "ideas.txt" }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { id = "explorer.persistence" }
+until = { name = "ideas.txt: Temporary, gone after the next reboot" }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { id = "explorer.sort.name" }
+until = { gone = true }
+timeout-ms = 10000

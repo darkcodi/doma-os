@@ -1,0 +1,351 @@
+//! What the model wants from the world, and what the world has to say.
+
+use crate::disk::drives::Drive;
+use crate::disk::inspect::Found;
+use crate::disk::read::Entry;
+use crate::disk::transfer::{Answer, Order, Progress, Question, Sum};
+use crate::disk::trash::Trashed;
+use crate::disk::watch::{Changes, Closeness};
+use crate::kinds::Kind;
+use doma_bus::types::{Cleared, Job, Status, Version};
+use doma_profile::{Change, Setup};
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+/// A sentence for the owner about what went wrong.
+pub type Sentence = String;
+
+/// Something that takes time. The model goes on without waiting for it.
+///
+/// `turn` comes back with the answer. An answer to an older turn is thrown away, because the window has moved on.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ask {
+    /// The contents of a folder.
+    Read {
+        folder: PathBuf,
+        turn: u64,
+    },
+    /// How many things are in each of these folders inside of it.
+    Count {
+        folder: PathBuf,
+        turn: u64,
+        names: Vec<OsString>,
+        hidden: bool,
+    },
+    /// Exactly these folders are of interest from now on.
+    Watch(Vec<(PathBuf, Closeness)>),
+    /// Where a link leads.
+    Follow(PathBuf),
+    NewFolder(PathBuf),
+    Rename {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    /// Copying, moving, and putting things into the Trash. They show progress and can be stopped.
+    Transfer {
+        work: u64,
+        order: Order,
+    },
+    ToTrash {
+        work: u64,
+        items: Vec<(PathBuf, Option<String>)>,
+    },
+    /// Removes the originals that a transfer has held back.
+    Finish(u64),
+    /// Leaves them where they are after all.
+    Forget(u64),
+    Answer {
+        work: u64,
+        answer: Answer,
+        all: bool,
+    },
+    Stop(u64),
+    /// Removes half copies that were left behind when Explorer ended: this one, and those directly in the folder.
+    CleanUp {
+        into: Option<PathBuf>,
+        unfinished: Option<PathBuf>,
+    },
+
+    /// Whether `~/Desktop` and `~/Projects` are there.
+    Desk,
+    /// What is in the Trash.
+    Trash,
+    PutBack(Vec<Trashed>),
+    Erase(Vec<Trashed>),
+
+    /// Do these hold keys or large files?
+    Inspect {
+        paths: Vec<PathBuf>,
+        turn: u64,
+    },
+    /// How much there is in it, and what opens it.
+    Measure {
+        path: PathBuf,
+        turn: u64,
+    },
+    /// Whether a file may be changed, and may run as a program.
+    Rights {
+        path: PathBuf,
+        change: bool,
+        run: bool,
+    },
+
+    /// Opens a file with the app for it.
+    Open(PathBuf),
+    /// Opens a terminal in a folder.
+    Terminal(PathBuf),
+    /// Shows an app in Software, or all of them.
+    Software(Option<String>),
+    /// The page in Settings about how long files stay.
+    Settings(String),
+    /// Opens the installer.
+    Installer,
+
+    /// The profile of this computer.
+    Setup,
+    /// The computers, and what isn't committed.
+    Status,
+    /// Which of these folders only stay until the next reboot.
+    Lapsing(Vec<String>),
+    Keep(String),
+    StopKeeping(String),
+    Cancel(String),
+    /// Changes to the profile. `about` names the file for a sentence if it fails.
+    Apply {
+        changes: Vec<Change>,
+        about: String,
+    },
+    Versions {
+        path: String,
+        turn: u64,
+    },
+    BringBack {
+        path: String,
+        version: String,
+    },
+
+    Cleared,
+    BringBackCleared(Vec<String>),
+    EraseCleared(Vec<String>),
+
+    /// Opens a drive.
+    Mount(String),
+    /// Opens the encryption of a drive.
+    Unlock {
+        drive: String,
+        password: Password,
+    },
+    /// Makes sure that everything is written, so that a drive can be taken out.
+    Eject(String),
+
+    /// Comes back as [`News::Time`] after this many milliseconds.
+    Wait {
+        ms: u64,
+        token: u64,
+    },
+}
+
+/// A password on its way. It never shows up in a log or a saved state.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Password(String);
+
+impl Password {
+    pub fn new(text: impl Into<String>) -> Self {
+        Password(text.into())
+    }
+
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for Password {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Password")
+    }
+}
+
+/// Why a file didn't open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotOpened {
+    /// No app on this computer opens files like this.
+    NoApp(Kind),
+    Because(Sentence),
+}
+
+/// Which step of moving a folder into persistent storage it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Moving {
+    Copying,
+    Checking,
+    /// These programs have files open in it.
+    Waiting(Vec<String>),
+    Switching,
+}
+
+/// What a file can tell about itself, for Properties.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Facts {
+    pub sum: Sum,
+    /// Still adding up.
+    pub more: bool,
+    /// The app that opens it.
+    pub opens_with: Option<String>,
+    pub change: bool,
+    pub run: bool,
+    /// It belongs to this person, so its rights can be changed.
+    pub own: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum News {
+    Read {
+        folder: PathBuf,
+        turn: u64,
+        result: Result<Vec<Entry>, Sentence>,
+    },
+    Counted {
+        folder: PathBuf,
+        turn: u64,
+        counts: Vec<(OsString, Option<u64>)>,
+    },
+    Changed(Changes),
+    /// Where a link leads, and whether that is a folder.
+    Followed {
+        link: PathBuf,
+        to: Result<(PathBuf, bool), Sentence>,
+    },
+    /// These folders are there, or aren't.
+    Desk {
+        desktop: bool,
+        projects: bool,
+        /// Doma can be installed from where it runs.
+        installer: bool,
+    },
+    NewFolder(Result<PathBuf, Sentence>),
+    Renamed {
+        from: PathBuf,
+        to: PathBuf,
+        result: Result<(), Sentence>,
+    },
+    /// The folder is mounted, so it has to be copied to get another name.
+    RenameNeedsCopy {
+        from: PathBuf,
+        to: PathBuf,
+    },
+
+    Progress {
+        work: u64,
+        progress: Progress,
+    },
+    Question {
+        work: u64,
+        question: Question,
+    },
+    Transferred {
+        work: u64,
+        done: Outcome,
+    },
+
+    Trash(Result<Vec<Trashed>, Sentence>),
+    PutBack(Vec<(Trashed, Result<PathBuf, Sentence>)>),
+    Erased(Result<(), Sentence>),
+
+    Inspected {
+        turn: u64,
+        found: Found,
+    },
+    Measured {
+        turn: u64,
+        facts: Facts,
+    },
+    RightsSet(Result<(), Sentence>),
+
+    Opened {
+        path: PathBuf,
+        result: Result<(), NotOpened>,
+    },
+    /// For everything else that is started. The name and what went wrong.
+    NotStarted {
+        what: String,
+        why: Sentence,
+    },
+
+    Setup(Result<Box<Setup>, Sentence>),
+    /// These keys of the profile are different now.
+    ProfileChanged(Vec<String>),
+    StatusChanged,
+    Status(Result<Box<Status>, Sentence>),
+    Lapsing(Vec<(String, bool)>),
+    /// The folder is on its way, and this is the job.
+    KeepStarted {
+        folder: String,
+        job: Result<String, Sentence>,
+    },
+    Job(Job),
+    Moving {
+        folder: String,
+        step: Moving,
+        done: u64,
+        total: u64,
+    },
+    StoppedKeeping {
+        folder: String,
+        result: Result<(), Sentence>,
+    },
+    Applied {
+        about: String,
+        result: Result<(), Sentence>,
+    },
+    Versions {
+        turn: u64,
+        result: Result<Vec<Version>, Sentence>,
+    },
+    BroughtBack {
+        path: String,
+        result: Result<String, Sentence>,
+    },
+    /// The profile service isn't on the bus any more, or is back.
+    Service(bool),
+
+    Cleared(Result<Vec<Cleared>, Sentence>),
+    /// Where the files are now.
+    BroughtBackCleared(Vec<Result<String, Sentence>>),
+    ErasedCleared(Result<(), Sentence>),
+
+    Drives(Vec<Drive>),
+    Mounted {
+        drive: String,
+        result: Result<PathBuf, Sentence>,
+    },
+    Unlocked {
+        drive: String,
+        result: Result<(), Sentence>,
+    },
+    Ejected {
+        drive: String,
+        result: Result<(), Sentence>,
+    },
+
+    Time(u64),
+}
+
+/// What came out of a transfer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// From where, to where.
+    pub landed: Vec<(PathBuf, PathBuf)>,
+    /// Folders in `landed` that were there before, and only got something new in them.
+    pub merged: Vec<PathBuf>,
+    /// What didn't work and nobody has been asked about, and what else there is to know.
+    pub notes: Vec<(PathBuf, String)>,
+    /// Empty folders that go with the next reboot.
+    pub leftovers: Vec<PathBuf>,
+    /// Originals wait for [`Ask::Finish`].
+    pub held: bool,
+    pub stopped: bool,
+}

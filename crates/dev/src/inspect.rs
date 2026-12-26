@@ -24,7 +24,7 @@ pub struct Control {
     pub role: String,
     pub name: String,
     pub value: Option<String>,
-    /// `apps/files/src/view.rs:120`, in development builds only.
+    /// `apps/explorer/src/view.rs:120`, in development builds only.
     pub source: Option<String>,
     pub key: Option<String>,
     pub children: Vec<Control>,
@@ -61,7 +61,7 @@ pub struct Inspected {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct NewCase {
-    /// `files.persistence`
+    /// `explorer.persistence`
     pub name: String,
     pub title: String,
     /// The made-up data it started with.
@@ -353,16 +353,16 @@ mod tests {
     #[test]
     fn a_case_holds_what_somebody_did() {
         let case = NewCase {
-            name: "files.keep".into(),
+            name: "explorer.keep".into(),
             title: "Keep Sample".into(),
             fixture: "temporary-home".into(),
             steps: vec![
-                json!({"do": "run", "command": ["files"], "wait-ready": true}),
+                json!({"do": "run", "command": ["explorer"], "wait-ready": true}),
                 json!({"do": "tree", "window": null}),
                 json!({"do": "click", "target": {"role": "folder", "name": "Sample", "seen": 12, "at": null}, "held": []}),
             ],
             expect: vec![
-                json!({"do": "wait", "target": {"id": "files.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000}),
+                json!({"do": "wait", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000}),
             ],
         };
         let text = case_text(&case).unwrap();
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(steps.len(), 2, "{text}");
         assert_eq!(steps[1]["target"].as_table().unwrap().len(), 2);
         assert_eq!(value["expect"][0]["timeout-ms"].as_integer(), Some(10000));
-        assert!(names(&value.into(), "id", "files.persistence"));
+        assert!(names(&value.into(), "id", "explorer.persistence"));
         assert!(case_text(&NewCase::default()).is_err());
     }
 
@@ -393,13 +393,13 @@ mod tests {
     #[test]
     fn a_control_is_found_anywhere_in_the_tree() {
         let tree = json!({"role": "window", "bounds": {"x": 0}, "children": [
-            {"id": "files.list", "children": [{"id": "files.persistence", "value": "inherited", "source": "apps/files/src/view.rs:120"}]},
+            {"id": "explorer.list", "children": [{"id": "explorer.persistence", "value": "inherited", "source": "apps/explorer/src/view.rs:120"}]},
         ]});
         let tree: Control = serde_json::from_value(tree).unwrap();
         assert_eq!(
-            tree.find("files.persistence").unwrap().value.as_deref(),
+            tree.find("explorer.persistence").unwrap().value.as_deref(),
             Some("inherited")
         );
-        assert!(tree.find("files.gone").is_none());
+        assert!(tree.find("explorer.gone").is_none());
     }
 }

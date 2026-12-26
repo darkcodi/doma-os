@@ -109,7 +109,7 @@ impl Builds {
         }
     }
 
-    /// Notes what the tray shows from now on.
+    /// Notes what Your changes shows from now on.
     fn ended(&self, key: &str, job: &str, failure: Option<&Failure>) {
         let mut now = self.now();
         // A newer build has taken over. What became of this one matters to nobody.
@@ -337,7 +337,7 @@ impl Running {
             return Ok(running);
         }
         let running = Running::of(places, &places.profile, loaded);
-        // On a full disk, the tray still has to say what it can.
+        // On a full disk, Your changes still has to say what it can.
         if let Err(failure) = running.write(places) {
             tracing::warn!("{failure}");
         }
@@ -644,7 +644,7 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
     Ok(id)
 }
 
-/// Makes the system of the present profile ready, as a part of another job. The tray shows it like any other build, and
+/// Makes the system of the present profile ready, as a part of another job. Your changes shows it like any other build, and
 /// if it fails, the reason stays there with **Retry** and **Undo**. Builds exactly what the profile and its lock file say,
 /// because the owner may have reviewed that.
 pub async fn build_present(service: &Arc<Service>, job: &Handle) -> Result<(Wanted, Prepared)> {
@@ -1017,7 +1017,7 @@ pub async fn activate(service: &Arc<Service>, caller: &Caller, snapshot: &str) -
             let wanted = self::key(places, &places.profile, &loaded.setup, &machine)?;
             let frozen = Snapshot::open(&places.snapshots(), &id)?;
             // The settings of the session may have moved on since the build. If anything else has, this is an older
-            // state of the profile, and the tray shows the difference.
+            // state of the profile, and Your changes shows the difference.
             let running = Running {
                 setup: match wanted == key {
                     true => loaded.setup.clone(),

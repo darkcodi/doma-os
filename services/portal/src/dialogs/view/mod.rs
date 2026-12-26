@@ -12,7 +12,7 @@ use super::{Answer, Request, access, ids};
 use crate::dialogs::access::Access;
 use crate::dialogs::share::Share;
 use doma_desktop::{ToCompositor, ToProgram, Topic};
-use doma_files::home::Home;
+use doma_explorer::home::Home;
 use doma_toolkit::*;
 use files::Files;
 use std::path::PathBuf;

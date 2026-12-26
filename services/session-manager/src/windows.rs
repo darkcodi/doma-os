@@ -1,6 +1,6 @@
 //! Shortcuts that do something to a window, such as closing it.
 //!
-//! These lines are the compositor's ordinary ones, the same that the Deskbar uses. They aren't part of the handover.
+//! These lines are the compositor's ordinary ones, the same that the taskbar uses. They aren't part of the handover.
 
 use crate::handover::{ToCompositor, VERSION};
 use serde::{Deserialize, Serialize};

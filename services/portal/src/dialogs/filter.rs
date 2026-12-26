@@ -1,7 +1,7 @@
 //! Which files an app can open: by pattern, such as `*.png`, or by type, such as `image/*`.
 
 use super::text;
-use doma_files::kinds;
+use doma_explorer::kinds;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

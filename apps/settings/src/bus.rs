@@ -576,7 +576,9 @@ mod tests {
             bus.choose_git_key("~/.ssh/id_studio".into()).await.unwrap();
             assert!(bus.git_key().await.unwrap().starts_with("ssh-ed25519 "));
             assert!(bus.cleared().await.unwrap().is_empty());
-            bus.open("files".into(), vec!["~/x".into()]).await.unwrap();
+            bus.open("explorer".into(), vec!["~/x".into()])
+                .await
+                .unwrap();
             assert_eq!(fake.sent("open"), ["files ~/x"]);
         };
         tokio::time::timeout(DEADLINE, test).await.unwrap();

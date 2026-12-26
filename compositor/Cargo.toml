@@ -74,5 +74,5 @@ doma-screens.workspace = true
 proptest = "1"
 tempfile.workspace = true
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
-# Smithay and the toolkit use it, too. Here, a test plays the Deskbar.
+# Smithay and the toolkit use it, too. Here, a test plays the taskbar.
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }

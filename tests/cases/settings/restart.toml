@@ -6,16 +6,16 @@ fixture = "studio"
 # Opened from the menu, because only what the session started can be started again by it.
 [[step]]
 do = "wait"
-target = { id = "deskbar.menu" }
+target = { id = "taskbar.start" }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "deskbar.menu" }
+target = { id = "taskbar.start" }
 
 [[step]]
 do = "click"
-target = { id = "deskbar.menu.settings" }
+target = { id = "menu.settings" }
 
 [[step]]
 do = "wait"

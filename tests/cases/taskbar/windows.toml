@@ -1,0 +1,48 @@
+# docs/DESIGN.md: the taskbar lists what is open. A click shows a window, and another one hides it.
+schema = 1
+title = "A click on its line hides a window and brings it back"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.files" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.files" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.window.0" }
+until = { value = "front" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.window.0" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.window.0" }
+until = { value = "hidden" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.window.0" }
+
+[[expect]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.window.0" }
+until = { value = "front" }
+timeout-ms = 10000

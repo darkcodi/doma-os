@@ -2081,7 +2081,7 @@ fn descends_from(pid: u32, ancestor: u32) -> bool {
     false
 }
 
-/// `files` for `/nix/store/…/bin/doma-files`.
+/// `explorer` for `/nix/store/…/bin/doma-explorer`.
 pub(crate) fn app_name(command: &str) -> String {
     let name = command.rsplit('/').next().unwrap_or(command);
     match name.strip_prefix("doma-") {

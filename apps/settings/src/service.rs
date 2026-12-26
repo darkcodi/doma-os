@@ -63,7 +63,7 @@ impl std::error::Error for Fault {}
 pub enum News {
     /// Settings are different, by a click, a command or an edit by hand.
     Changed,
-    /// What the tray shows is different: a commit, a visit, a new computer.
+    /// What Your changes shows is different: a commit, a visit, a new computer.
     Status,
     Job(Job),
     /// The profile service has stopped.
@@ -80,7 +80,7 @@ pub trait Service: Send + Sync + 'static {
     /// The settings for which this computer has a value of its own.
     fn own(&self) -> Answer<Vec<String>>;
     fn apply(&self, changes: Vec<Change>) -> Answer<Applied>;
-    /// Builds what needs a build. It then waits in the tray.
+    /// Builds what needs a build. It then waits in Your changes.
     fn build(&self) -> Answer<()>;
     /// Ends a visit by making the visited version the current one.
     fn keep_version(&self) -> Answer<()>;

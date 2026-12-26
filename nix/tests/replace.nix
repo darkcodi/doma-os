@@ -1,4 +1,4 @@
-# Acceptance tests 17, 21 and 23 in docs/TESTING.md, on a real display: another build of the desktop takes over while Files
+# Acceptance tests 17, 21 and 23 in docs/TESTING.md, on a real display: another build of the desktop takes over while Explorer
 # and a terminal with a half-written line stay open, also while the session is locked. The lock screen and the compositor
 # are killed while it is locked. And a display layout that nobody confirms goes back.
 #
@@ -82,7 +82,7 @@ in
           return {
               window["app"]: (window["bounds"], window["workspace"], window["stack"] is None)
               for window in windows()
-              if window["app"] in ("files", "foot")
+              if window["app"] in ("explorer", "foot")
           }
 
 
@@ -94,7 +94,7 @@ in
 
 
       def same_apps() -> None:
-          wait_for_window("files")
+          wait_for_window("explorer")
           wait_for_window("foot")
           assert places() == before, f"{before}\n{places()}"
           assert machine.succeed("pgrep -x foot") == foot
@@ -103,7 +103,7 @@ in
       machine.start()
       started()
 
-      with subtest("Files, and a terminal with a line that nobody has sent"):
+      with subtest("Explorer, and a terminal with a line that nobody has sent"):
           start_fresh()
           open_app("foot")
           wait_for_window("foot")
@@ -126,8 +126,8 @@ in
           photo("02-after")
 
       with subtest("Back to the one before while the session is locked"):
-          click("deskbar", id="deskbar.menu")
-          click("deskbar", id="deskbar.menu.lock")
+          click("taskbar", id="taskbar.start")
+          click("taskbar", id="menu.lock")
           shows("lock", {"focused": True}, id="lock.password")
           nothing_shows()
           replace(system, "${one}")
@@ -153,7 +153,7 @@ in
           same_apps()
           assert of_session("Locked") == "b false"
           photo("04-open")
-          # On a busy computer, the terminal comes back after Files, and then Files is the active one.
+          # On a busy computer, the terminal comes back after Explorer, and then Explorer is the active one.
           if not next(window for window in windows() if window["app"] == "foot")["active"]:
               press("meta_l-tab")
           machine.send_chars("\n")

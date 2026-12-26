@@ -100,13 +100,13 @@ in
 
 
       def menu_has(app: str, there: bool) -> None:
-          """Waits until the menu of the Deskbar offers this app, or doesn't any more. The system switches a moment after the
+          """Waits until the menu of the taskbar offers this app, or doesn't any more. The system switches a moment after the
           profile."""
-          click("deskbar", id="deskbar.menu")
-          shows("deskbar", id="deskbar.menu.settings")
-          shows("deskbar", {"gone": not there}, patience=BUILD, id=f"deskbar.menu.{app}")
+          click("taskbar", id="taskbar.start")
+          shows("taskbar", id="menu.settings")
+          shows("taskbar", {"gone": not there}, patience=BUILD, id=f"menu.{app}")
           press("esc")
-          shows("deskbar", {"gone": True}, id="deskbar.menu.settings")
+          shows("taskbar", {"gone": True}, id="menu.settings")
 
 
       def opens_the_app() -> None:
@@ -154,18 +154,18 @@ in
           click("software", id="software.app.foot")
           click("software", id="software.install")
           shows("software", id="software.state")
-          click("deskbar", id="deskbar.changes")
-          shows("tray", patience=BUILD, id="tray.progress.software-apps-foot")
+          click("taskbar", id="taskbar.changes")
+          shows("changes", patience=BUILD, id="changes.progress.software-apps-foot")
           photo("03-building")
-          shows("tray", {"disabled": False}, patience=BUILD, id="tray.activate")
+          shows("changes", {"disabled": False}, patience=BUILD, id="changes.activate")
           photo("04-built")
           assert running() == installed
 
       with subtest("Activate, and it is in the menu"):
-          click("tray", id="tray.activate")
-          shows("tray", {"name": "Everything is active"}, patience=BUILD, id="tray.waiting")
+          click("changes", id="changes.activate")
+          shows("changes", {"name": "Everything is active"}, patience=BUILD, id="changes.waiting")
           photo("05-active")
-          close("tray", id="tray.message")
+          close("changes", id="changes.message")
           close("software", id="software.search")
           assert running() != installed
           menu_has("foot", True)
@@ -196,24 +196,24 @@ in
           close("settings", id="settings.page.appearance")
 
       with subtest("Review three changes, commit them together and push"):
-          click("deskbar", id="deskbar.changes")
-          shows("tray", {"checked": True}, id="tray.change.app-foot")
-          shows("tray", {"checked": True}, id="tray.change.cut-Super-B")
-          shows("tray", {"checked": True, "name": "Wallpaper: harbor.jpg"}, id="tray.change.wallpaper")
-          click("tray", id="tray.show-diff")
-          shows("tray", role="window", name="Diff")
+          click("taskbar", id="taskbar.changes")
+          shows("changes", {"checked": True}, id="changes.change.app-foot")
+          shows("changes", {"checked": True}, id="changes.change.cut-Super-B")
+          shows("changes", {"checked": True, "name": "Wallpaper: harbor.jpg"}, id="changes.change.wallpaper")
+          click("changes", id="changes.show-diff")
+          shows("changes", role="window", name="Diff")
           photo("09-the-changes")
           press("meta_l-q")
-          shows("tray", {"gone": True}, role="window", name="Diff")
-          click("tray", id="tray.message")
+          shows("changes", {"gone": True}, role="window", name="Diff")
+          click("changes", id="changes.message")
           machine.send_chars(MESSAGE)
-          click("tray", id="tray.commit")
-          shows("tray", {"name": "3 versions"}, id="tray.not-pushed")
+          click("changes", id="changes.commit")
+          shows("changes", {"name": "3 versions"}, id="changes.not-pushed")
           photo("10-committed")
-          click("tray", id="tray.push")
-          shows("tray", {"name": "Nothing. Pushed just now"}, id="tray.not-pushed")
+          click("changes", id="changes.push")
+          shows("changes", {"name": "Nothing. Pushed just now"}, id="changes.not-pushed")
           photo("11-pushed")
-          close("tray", id="tray.message")
+          close("changes", id="changes.message")
 
       with subtest("The Git host has the commit, and nothing personal"):
           commit_id = git_host("rev-parse main")
@@ -279,8 +279,8 @@ in
           photo("16-in-use-on-the-laptop")
           assert running() != before
           click("about", id="use.show-changes")
-          shows("tray", {"name": "Everything is active"}, id="tray.waiting")
-          close("tray", id="tray.message")
+          shows("changes", {"name": "Everything is active"}, id="changes.waiting")
+          close("changes", id="changes.message")
           where("about", id="use.cancel")
           press("meta_l-q")
           shows("about", {"gone": True}, id="use.cancel")

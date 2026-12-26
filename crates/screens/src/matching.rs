@@ -128,7 +128,7 @@ impl View {
         if let Some(name) = &target.window {
             return self.named(name).map(|w| vec![w]);
         }
-        // `files.persistence` belongs to the active window of Files, `window.files.tab` too.
+        // `explorer.persistence` belongs to the active window of Explorer, `window.explorer.tab` too.
         if let Some(app) = target.id.as_deref().and_then(|id| self.app_of(id)) {
             return self.named(app).map(|w| vec![w]);
         }
@@ -156,7 +156,7 @@ impl View {
             .then_some(app)
     }
 
-    /// `files` is the active window of Files, `#7` the window with this number.
+    /// `explorer` is the active window of Explorer, `#7` the window with this number.
     pub fn named(&self, name: &str) -> Result<&Seen, Miss> {
         if let Some(number) = name.strip_prefix('#').and_then(|n| n.parse().ok()) {
             return self.window(number).ok_or_else(|| {
@@ -657,10 +657,18 @@ mod tests {
         let mut screen = FakeScreen::default();
         let status = |value: &str| Node {
             value: Some(value.into()),
-            ..control("files.persistence", "status", "", 0.0, 300.0, 400.0, 20.0)
+            ..control(
+                "explorer.persistence",
+                "status",
+                "",
+                0.0,
+                300.0,
+                400.0,
+                20.0,
+            )
         };
         screen.open(
-            "files",
+            "explorer",
             "Home",
             (100.0, 100.0, 400.0, 320.0),
             Some(vec![
@@ -670,7 +678,7 @@ mod tests {
             ]),
         );
         screen.open(
-            "files",
+            "explorer",
             "Sample",
             (300.0, 200.0, 400.0, 320.0),
             Some(vec![folder("Projects", 0), status("inherited")]),
@@ -682,7 +690,7 @@ mod tests {
     fn an_id_means_the_active_window_of_its_app() {
         let screen = two_windows();
         let view = View::of(&screen);
-        let found = view.find(&target("files.persistence")).unwrap();
+        let found = view.find(&target("explorer.persistence")).unwrap();
         assert_eq!(found.window.title, "Sample");
         assert_eq!(found.node.value.as_deref(), Some("inherited"));
     }
@@ -692,7 +700,7 @@ mod tests {
         let mut screen = two_windows();
         screen.open("firefox", "Doma", (0.0, 0.0, 200.0, 200.0), None);
         let found = View::of(&screen)
-            .find(&target("files.persistence"))
+            .find(&target("explorer.persistence"))
             .unwrap();
         assert_eq!(found.window.title, "Sample");
     }
@@ -709,7 +717,7 @@ mod tests {
         let number = format!("#{}", home.window.id);
         let with_window = |window: &str| Target {
             window: Some(window.into()),
-            ..target("files.persistence")
+            ..target("explorer.persistence")
         };
         let found = view.find(&with_window(&number)).unwrap();
         assert_eq!(found.node.value.as_deref(), Some("persistent"));
@@ -802,14 +810,14 @@ mod tests {
         let miss = view.find(&named("folder", "Projetcs")).unwrap_err();
         assert_eq!(miss.code, Code::NotFound);
         assert_eq!(miss.near[0].name, "Projects");
-        let miss = view.find(&target("files.persistance")).unwrap_err();
-        assert_eq!(miss.near[0].id, "files.persistence");
+        let miss = view.find(&target("explorer.persistance")).unwrap_err();
+        assert_eq!(miss.near[0].id, "explorer.persistence");
     }
 
     #[test]
     fn a_control_in_another_window_is_pointed_out() {
         let mut screen = two_windows();
-        let only_here = control("files.empty", "label", "Empty", 0.0, 0.0, 50.0, 10.0);
+        let only_here = control("explorer.empty", "label", "Empty", 0.0, 0.0, 50.0, 10.0);
         let home = screen
             .windows()
             .iter()
@@ -817,7 +825,9 @@ mod tests {
             .unwrap()
             .id;
         screen.edit(home, |root| root.children.push(only_here));
-        let miss = View::of(&screen).find(&target("files.empty")).unwrap_err();
+        let miss = View::of(&screen)
+            .find(&target("explorer.empty"))
+            .unwrap_err();
         assert!(
             miss.message
                 .contains(&format!("It is in files #{home} \"Home\"")),
@@ -864,9 +874,9 @@ mod tests {
         let mut screen = two_windows();
         let sample = screen.windows()[0].id;
         screen.edit(sample, |root| {
-            let mut menu = control("files.menu", "menu", "", 5.0, 5.0, 150.0, 60.0);
+            let mut menu = control("explorer.menu", "menu", "", 5.0, 5.0, 150.0, 60.0);
             menu.children = vec![control(
-                "files.open",
+                "explorer.open",
                 "menu-item",
                 "Open",
                 5.0,
@@ -880,23 +890,28 @@ mod tests {
         let view = View::of(&screen);
         let seen = view.window(sample).unwrap();
         let (_, hit) = seen.hit(10.0, 10.0).unwrap();
-        assert_eq!(hit.id, "files.open");
+        assert_eq!(hit.id, "explorer.open");
     }
 
     #[test]
     fn what_is_scrolled_away_has_no_visible_part() {
-        let mut list = control("files.list", "scroll-view", "", 0.0, 0.0, 200.0, 100.0);
+        let mut list = control("explorer.list", "scroll-view", "", 0.0, 0.0, 200.0, 100.0);
         list.children = vec![
-            control("files.first", "folder", "First", 0.0, 80.0, 200.0, 40.0),
-            control("files.last", "folder", "Last", 0.0, 120.0, 200.0, 40.0),
+            control("explorer.first", "folder", "First", 0.0, 80.0, 200.0, 40.0),
+            control("explorer.last", "folder", "Last", 0.0, 120.0, 200.0, 40.0),
         ];
         let mut screen = FakeScreen::default();
-        screen.open("files", "Home", (0.0, 50.0, 400.0, 300.0), Some(vec![list]));
+        screen.open(
+            "explorer",
+            "Home",
+            (0.0, 50.0, 400.0, 300.0),
+            Some(vec![list]),
+        );
         let view = View::of(&screen);
         let seen = &view.windows[0];
         let part = |id: &str| seen.visible_part(&view.find(&target(id)).unwrap().place);
-        assert_eq!(part("files.first").height, 20.0);
-        assert!(part("files.last").is_empty());
+        assert_eq!(part("explorer.first").height, 20.0);
+        assert!(part("explorer.last").is_empty());
         assert_eq!(
             seen.hit(10.0, 130.0).map(|(_, n)| n.role.as_str()),
             Some("window")

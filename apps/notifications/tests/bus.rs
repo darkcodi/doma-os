@@ -1,6 +1,6 @@
 //! Notifications over a real bus, as apps send them.
 
-#[path = "../../deskbar/tests/common/mod.rs"]
+#[path = "../../taskbar/tests/common/mod.rs"]
 mod common;
 
 use common::{Bus, soon};
@@ -149,8 +149,8 @@ fn heard(name: &str, words: &str) -> (String, String) {
     (name.into(), words.into())
 }
 
-async fn list(deskbar: &NotificationsProxy<'_>) -> Vec<Missed> {
-    serde_json::from_str(&soon(deskbar.missed()).await.unwrap()).unwrap()
+async fn list(taskbar: &NotificationsProxy<'_>) -> Vec<Missed> {
+    serde_json::from_str(&soon(taskbar.missed()).await.unwrap()).unwrap()
 }
 
 #[tokio::test]
@@ -178,7 +178,7 @@ async fn an_app_hears_what_the_owner_does() {
     assert_eq!(notice.buttons.len(), 1);
     assert!(matches!(
         notice.picture,
-        doma_deskbar::model::tray::Picture::Pixels(_)
+        doma_taskbar::model::tray::Picture::Pixels(_)
     ));
 
     desk.act(Act::Button(id, "reply".into()), "token-1");
@@ -212,9 +212,9 @@ async fn what_was_missed_can_still_be_answered() {
     let mut desk = Desk::start(&bus, desk::IDLE, Saved::default()).await;
     let mut app = App::start(&bus).await;
     let watching = bus.connect().await;
-    let deskbar = NotificationsProxy::new(&watching).await.unwrap();
-    let mut changes = deskbar.receive_missed_changed().await.unwrap();
-    assert!(list(&deskbar).await.is_empty());
+    let taskbar = NotificationsProxy::new(&watching).await.unwrap();
+    let mut changes = taskbar.receive_missed_changed().await.unwrap();
+    assert!(list(&taskbar).await.is_empty());
 
     // This one is told that its time is over.
     let short = app.notify("Short", &["default", "Open"], &[], 50).await;
@@ -223,7 +223,7 @@ async fn what_was_missed_can_still_be_answered() {
         app.hears().await,
         heard("NotificationClosed", &format!("{short} 1"))
     );
-    let all = list(&deskbar).await;
+    let all = list(&taskbar).await;
     assert_eq!(
         (all[0].title.as_str(), all[0].new, all[0].opens),
         ("Short", true, false)
@@ -235,13 +235,13 @@ async fn what_was_missed_can_still_be_answered() {
         all[0].time
     );
 
-    deskbar.seen().await.unwrap();
+    taskbar.seen().await.unwrap();
     soon(changes.next()).await.unwrap();
-    assert!(!list(&deskbar).await[0].new);
-    deskbar.forget(&[short]).await.unwrap();
+    assert!(!list(&taskbar).await[0].new);
+    taskbar.forget(&[short]).await.unwrap();
     soon(changes.next()).await.unwrap();
-    assert!(list(&deskbar).await.is_empty());
-    assert!(deskbar.answer(short, "").await.is_err());
+    assert!(list(&taskbar).await.is_empty());
+    assert!(taskbar.answer(short, "").await.is_err());
     assert!(!desk.task.is_finished());
     desk.until(|p| p.shown.is_empty()).await;
 }
@@ -270,8 +270,8 @@ async fn it_ends_when_nobody_needs_it_and_goes_on_later() {
 
     let _desk = Desk::start(&bus, desk::IDLE, picture.saved).await;
     let connection = bus.connect().await;
-    let deskbar = NotificationsProxy::new(&connection).await.unwrap();
-    assert_eq!(list(&deskbar).await[0].title, "Kept");
+    let taskbar = NotificationsProxy::new(&connection).await.unwrap();
+    assert_eq!(list(&taskbar).await[0].title, "Kept");
 }
 
 #[tokio::test]

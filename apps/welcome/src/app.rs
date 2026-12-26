@@ -50,14 +50,14 @@ pub enum Msg {
     Created(Result<(), Trouble>),
     Opened(Result<(), Trouble>),
     ProfileIsThere,
-    /// Files is on its way, and nothing is left to do.
+    /// Explorer is on its way, and nothing is left to do.
     Done,
 }
 
 pub struct WelcomeWindow {
     welcome: Welcome,
     desktop: Arc<dyn Desktop>,
-    /// The window is gone. The program stays until Files has been asked for.
+    /// The window is gone. The program stays until Explorer has been asked for.
     closed: bool,
 }
 
@@ -114,10 +114,10 @@ impl WelcomeWindow {
                     cx.spawn(async { Msg::Opened(answer.await) });
                 }
                 Do::OpenFiles => {
-                    let answer = desktop.open("files", &[]);
+                    let answer = desktop.open("explorer", &[]);
                     cx.spawn(async {
                         if let Err(why) = answer.await {
-                            tracing::warn!("Files doesn't open: {why:?}");
+                            tracing::warn!("Explorer doesn't open: {why:?}");
                         }
                         Msg::Done
                     });
@@ -296,7 +296,7 @@ impl App for WelcomeWindow {
     }
 
     fn stays_without_windows(&self) -> bool {
-        // It ends by itself, once Files has been asked for.
+        // It ends by itself, once Explorer has been asked for.
         self.closed
     }
 

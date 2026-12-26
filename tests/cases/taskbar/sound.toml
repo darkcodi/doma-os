@@ -1,0 +1,40 @@
+# The volume follows the hand, and the popup closes without a trace.
+schema = 1
+title = "The volume changes in the tray"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+until = { value = "62%" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.volume" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.volume.level" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Right"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+until = { value = "67%" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[expect]]
+do = "wait"
+target = { id = "tray.volume.level" }
+until = { gone = true }
+timeout-ms = 10000

@@ -73,32 +73,32 @@ def pending() -> list[str]:
 def start_fresh() -> None:
     sign_in()
     click("welcome", id="welcome.start-fresh")
-    shows("files", id="files.list")
+    shows("explorer", id="explorer.list")
 
 
 def open_app(name: str) -> None:
-    """From the menu of the Deskbar."""
-    click("deskbar", id="deskbar.menu")
-    click("deskbar", id=f"deskbar.menu.{name}")
+    """From the menu of the taskbar."""
+    click("taskbar", id="taskbar.start")
+    click("taskbar", id=f"menu.{name}")
 
 
 def commit(message: str) -> None:
     """Your changes, with everything in it."""
-    click("deskbar", id="deskbar.changes")
-    click("tray", id="tray.message")
+    click("taskbar", id="taskbar.changes")
+    click("changes", id="changes.message")
     machine.send_chars(message)
-    click("tray", id="tray.commit")
+    click("changes", id="changes.commit")
     subject = "runuser -u amber -- git -C /home/amber/.config/doma log -1 --format=%s"
     machine.wait_until_succeeds(f"{subject} | grep -Fx {shlex.quote(message)}", timeout=PATIENCE)
     # Nothing is left to commit.
-    shows("tray", {"disabled": True}, id="tray.commit")
-    close("tray", id="tray.message")
+    shows("changes", {"disabled": True}, id="changes.commit")
+    close("changes", id="changes.message")
 
 
 def activate() -> None:
     """Waits for the build that began by itself, and switches to what came out of it."""
-    click("deskbar", id="deskbar.changes")
-    shows("tray", {"disabled": False}, patience=BUILD, id="tray.activate")
-    click("tray", id="tray.activate")
-    shows("tray", {"name": "Everything is active"}, patience=BUILD, id="tray.waiting")
-    close("tray", id="tray.message")
+    click("taskbar", id="taskbar.changes")
+    shows("changes", {"disabled": False}, patience=BUILD, id="changes.activate")
+    click("changes", id="changes.activate")
+    shows("changes", {"name": "Everything is active"}, patience=BUILD, id="changes.waiting")
+    close("changes", id="changes.message")

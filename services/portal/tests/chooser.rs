@@ -1,10 +1,10 @@
-//! Choosing files: late, missing and hostile answers, and the promise to show folders as Files does.
+//! Choosing files: late, missing and hostile answers, and the promise to show folders as Explorer does.
 
-use doma_files::disk::read::{self, Entry};
-use doma_files::home::Home;
-use doma_files::kinds::Kind;
-use doma_files::rules::Rules;
-use doma_files::words::Now;
+use doma_explorer::disk::read::{self, Entry};
+use doma_explorer::home::Home;
+use doma_explorer::kinds::Kind;
+use doma_explorer::rules::Rules;
+use doma_explorer::words::Now;
 use doma_portal::dialogs::chooser::*;
 use doma_portal::dialogs::folder::{Found, Place, Why};
 use doma_portal::dialogs::{Answer, Asking, FilesRequest, Filter, Pattern, Purpose};
@@ -48,7 +48,7 @@ fn entry(name: &str) -> Entry {
         kind: if folder {
             Kind::Folder
         } else {
-            doma_files::kinds::kind_of(name, false)
+            doma_explorer::kinds::kind_of(name, false)
         },
         folder,
         link: None,

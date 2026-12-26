@@ -18,7 +18,7 @@ pub struct Rect {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Node {
-    /// `files.keep-after-reboot`. Empty for controls nobody needs to find.
+    /// `explorer.keep-after-reboot`. Empty for controls nobody needs to find.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub id: String,
     /// AccessKit's role in kebab-case: `button`, `menu-item`, `text-input`… and Doma's `folder` and `file`.
@@ -38,7 +38,7 @@ pub struct Node {
     /// `click`, `focus`, `set-value`, `expand`, `scroll-into-view`…
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<String>,
-    /// `apps/files/src/view.rs:120`, in development builds only.
+    /// `apps/explorer/src/view.rs:120`, in development builds only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// The profile key it shows or changes.
@@ -52,7 +52,7 @@ pub struct Node {
 #[serde(rename_all = "kebab-case")]
 pub struct Window {
     pub id: u64,
-    /// `files`, or the app ID of a third-party app.
+    /// `explorer`, or the app ID of a third-party app.
     pub app: String,
     pub title: String,
     pub bounds: Rect,
@@ -68,7 +68,7 @@ pub struct Window {
     /// The window that this one is a dialog of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<u64>,
-    /// Only the Deskbar shows it.
+    /// Only the taskbar shows it.
     #[serde(default)]
     pub minimized: bool,
     /// It wants to be looked at, and hasn't been yet.

@@ -1,0 +1,87 @@
+# docs/DESIGN.md, "Explorer": a drive that is plugged in shows up on the desktop and in the menus. A virtual screen has the
+# folders in $DOMA_PERSISTENT/drives for drives.
+schema = 1
+title = "A file goes to a drive and stays at home as well, and the drive can be taken out"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "mkdir -p $DOMA_PERSISTENT/drives/STICK"]
+
+[[step]]
+do = "wait"
+target = { window = "desktop", name = "STICK" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "shopping.txt" }
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.menu.edit" }
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.copy" }
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.menu.file" }
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "Open STICK" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", id = "explorer.amount" }
+until = { name = "0 items" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.menu.edit" }
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.paste" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", name = "shopping.txt" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.menu.file" }
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "Eject STICK" }
+
+[[step]]
+do = "wait"
+target = { window = "desktop", name = "STICK" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "cp $DOMA_PERSISTENT/drives/.STICK/shopping.txt ~/from-drive.txt"]
+
+[[expect]]
+do = "file"
+path = "~/from-drive.txt"
+contains = "olives"
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/shopping.txt"
+contains = "olives"

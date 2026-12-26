@@ -710,7 +710,7 @@ fn lines_view(id: &str, lines: &[Line], at: Option<usize>, cx: &ViewCx) -> View 
                 plain_row(picture, name, detail).role(Role::File)
             }
             Line::Missing(words) => plain_row("info", words, ""),
-            Line::Gone(path) => plain_row("warn", path, "Take the entry out in Files"),
+            Line::Gone(path) => plain_row("warn", path, "Take the entry out in Explorer"),
             Line::Same => plain_row("info", "It is the same as yours.", ""),
         };
         view.id(format!("{id}.{n}"))

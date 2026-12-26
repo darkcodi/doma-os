@@ -199,7 +199,7 @@ async fn opening_works_or_says_why() {
         async move { services.open(&app, &files, "token", "It".into()).await }
     };
     // Nobody is there to open anything.
-    let Some(Input::Failed { why, .. }) = open("files", &[]).await else {
+    let Some(Input::Failed { why, .. }) = open("explorer", &[]).await else {
         panic!("it can't have worked");
     };
     assert_eq!(
@@ -221,8 +221,8 @@ async fn opening_works_or_says_why() {
         .build()
         .await
         .unwrap();
-    assert_eq!(open("files", &["~/Projects"]).await, None);
-    let opened = ("files".to_string(), vec!["~/Projects".to_string()]);
+    assert_eq!(open("explorer", &["~/Projects"]).await, None);
+    let opened = ("explorer".to_string(), vec!["~/Projects".to_string()]);
     assert_eq!(*session.opened.lock().unwrap(), [opened]);
     let failed = Input::Failed {
         name: "It".into(),

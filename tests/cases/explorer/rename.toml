@@ -1,0 +1,67 @@
+# docs/DESIGN.md, "Explorer": the entries of a file follow it to its new name. Only with the keyboard.
+schema = 1
+title = "A renamed file keeps its place in the repository"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+[[step]]
+do = "type"
+text = "studio"
+
+[[step]]
+do = "wait"
+target = { id = "explorer.persistence" }
+until = { value = "persistent" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Alt+R"
+
+[[step]]
+do = "wait"
+target = { id = "rename.name" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "lamp"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "file"
+path = "~/lamp.txt"
+contains = "Ask Mira"
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/studio-notes.txt"
+exists = false
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { id = "explorer.persistence" }
+until = { name = "lamp.txt: Kept" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = 'files."~/lamp.txt".include'
+is = true
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = 'files."~/studio-notes.txt"'
+absent = true
+timeout-ms = 10000

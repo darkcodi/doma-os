@@ -47,11 +47,11 @@ fn both() -> (Client, Server, ProgramId) {
     let (here, there) = UnixStream::pair().unwrap();
     let mut server = Server::new().unwrap();
     let id = server.add(there).unwrap();
-    let client = Client::new(here, "files", "3f2a").unwrap();
+    let client = Client::new(here, "explorer", "3f2a").unwrap();
     assert!(is_readable(&server, PATIENCE));
     let hello = ToCompositor::Hello {
         version: VERSION,
-        app: "files".into(),
+        app: "explorer".into(),
         build: "3f2a".into(),
     };
     assert_eq!(server.dispatch(), [ServerEvent::Line(id, hello)]);
@@ -62,7 +62,7 @@ fn both() -> (Client, Server, ProgramId) {
 fn a_program_answers_the_desktop() {
     let folder = tempfile::tempdir().unwrap();
     let desktop = Fake::start(folder.path()).unwrap();
-    let mut client = Client::connect_to(desktop.path(), "files", "3f2a").unwrap();
+    let mut client = Client::connect_to(desktop.path(), "explorer", "3f2a").unwrap();
 
     let program = std::thread::spawn(move || {
         let mut described = false;
@@ -111,26 +111,28 @@ fn a_program_answers_the_desktop() {
         }
     });
 
-    let tree = desktop.wait_for("files", "its tree", |files| files.trees.get("~").cloned());
+    let tree = desktop.wait_for("explorer", "its tree", |files| {
+        files.trees.get("~").cloned()
+    });
     assert_eq!(tree.name, "Home");
-    let pid = desktop.wait_for("files", "hello", |files| Some(files.pid));
+    let pid = desktop.wait_for("explorer", "hello", |files| Some(files.pid));
     assert_eq!(pid, std::process::id());
-    let counts = desktop.ask("files", |request| ToProgram::Counts { request });
+    let counts = desktop.ask("explorer", |request| ToProgram::Counts { request });
     let counts: Counts = serde_json::from_value(counts.unwrap()).unwrap();
     assert_eq!(counts.frames, 2);
-    let refused = desktop.ask("files", |request| ToProgram::Invoke {
+    let refused = desktop.ask("explorer", |request| ToProgram::Invoke {
         request,
         window: "~".into(),
-        id: "files.nothing".into(),
+        id: "explorer.nothing".into(),
         action: "click".into(),
         value: None,
     });
     assert_eq!(refused.unwrap_err().code, code::NOT_FOUND);
 
-    desktop.hang_up("files");
+    desktop.hang_up("explorer");
     assert!(program.join().unwrap(), "nobody asked for trees");
     // Nobody can answer any more, and nobody waits for it either.
-    let late = desktop.ask("files", |request| ToProgram::Save { request });
+    let late = desktop.ask("explorer", |request| ToProgram::Save { request });
     assert_eq!(late.unwrap_err().code, code::UNAVAILABLE);
     drop(desktop);
     assert!(!folder.path().join("doma/desktop.sock").exists());
@@ -140,7 +142,7 @@ fn a_program_answers_the_desktop() {
 fn a_watcher_sees_the_present_and_then_every_change() {
     let folder = tempfile::tempdir().unwrap();
     let desktop = Fake::start(folder.path()).unwrap();
-    let mut bar = Client::connect_to(desktop.path(), "deskbar", "3f2a").unwrap();
+    let mut bar = Client::connect_to(desktop.path(), "taskbar", "3f2a").unwrap();
     bar.send(&ToCompositor::Watch {
         what: vec![Topic::Windows, Topic::Workspaces, Topic::Super],
     });
@@ -225,7 +227,7 @@ fn a_layout_is_on_trial_until_somebody_decides() {
 fn only_the_session_manager_locks() {
     let folder = tempfile::tempdir().unwrap();
     let desktop = Fake::start(folder.path()).unwrap();
-    let mut files = Client::connect_to(desktop.path(), "files", "3f2a").unwrap();
+    let mut files = Client::connect_to(desktop.path(), "explorer", "3f2a").unwrap();
     let number = files.ask(|request| ToCompositor::Lock { request });
     let lines = until(&mut files, is_answer(number));
     let Some(ToProgram::Done(done)) = lines.into_iter().find(is_answer(number)) else {
@@ -423,7 +425,7 @@ fn line_length(line: &ToProgram) -> usize {
 fn a_missing_desktop_is_explained() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("doma/desktop.sock");
-    let Err(error) = Client::connect_to(&path, "files", "3f2a") else {
+    let Err(error) = Client::connect_to(&path, "explorer", "3f2a") else {
         panic!("connected to nothing");
     };
     assert_eq!(error.code(), code::UNAVAILABLE);
@@ -440,7 +442,7 @@ fn a_connection_waits_in_line() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("desktop.sock");
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-    let mut client = Client::connect_to(&path, "files", "3f2a").unwrap();
+    let mut client = Client::connect_to(&path, "explorer", "3f2a").unwrap();
     let number = client.ask(|request| ToCompositor::KeepDisplays { request });
 
     let mut server = Server::new().unwrap();

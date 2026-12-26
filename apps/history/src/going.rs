@@ -1,7 +1,7 @@
 //! What going to a version does, as one sentence: *Going there removes Blender and its shortcut.*
 
+use doma_changes::words::{and, inside, plain};
 use doma_profile::{Activation, Difference, Shortcut, app_title};
-use doma_tray::words::{and, inside, plain};
 
 /// How many things the sentence names before it only counts.
 const NAMED: usize = 6;
@@ -223,7 +223,7 @@ mod tests {
             "appearance": { "wallpaper": { "file": "assets/harbor.jpg" } },
             "night-light": { "on": true },
             "services": { "printing": true },
-            "shortcut": [{ "keys": "Super+E", "open": "files" }, { "keys": "Super+T", "open": "settings" }],
+            "shortcut": [{ "keys": "Super+E", "open": "explorer" }, { "keys": "Super+T", "open": "settings" }],
         });
         let to = json!({
             "appearance": { "wallpaper": { "file": "assets/default.jpg" } },

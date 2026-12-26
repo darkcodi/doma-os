@@ -119,7 +119,7 @@ pub struct CaseResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct CaseFailure {
-    /// `tests/cases/files/persistence.toml:18`
+    /// `tests/cases/explorer/persistence.toml:18`
     pub at: String,
     /// Counted from 0, the steps first and then what is expected.
     pub step: usize,
@@ -127,7 +127,7 @@ pub struct CaseFailure {
     pub action: String,
     pub code: String,
     pub message: String,
-    /// Where the control is made, in development builds: `apps/files/src/view.rs:120`.
+    /// Where the control is made, in development builds: `apps/explorer/src/view.rs:120`.
     pub source: Option<String>,
     pub expected: Option<String>,
     pub actual: Option<String>,

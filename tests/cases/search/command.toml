@@ -1,11 +1,11 @@
 # docs/DESIGN.md, "Search": commands in the menus of the app in front.
 schema = 1
-title = "A command of Files is chosen in Search"
+title = "A command of Explorer is chosen in Search"
 fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["files"]
+command = ["explorer"]
 wait-ready = true
 
 [[step]]

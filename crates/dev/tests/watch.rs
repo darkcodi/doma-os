@@ -104,7 +104,7 @@ impl Events {
 #[test]
 fn late_results_are_thrown_away() {
     let project = Project::new();
-    let task = project.start("late", Some("files.persistence"));
+    let task = project.start("late", Some("explorer.persistence"));
     let schema = task.worktree.join("crates/schema/src/lib.rs");
     let screen = Screen::default();
     screen.let_finish(1);
@@ -177,12 +177,12 @@ fn a_color_shows_up_without_a_build() {
         ),
     );
     project.git(&["commit", "--quiet", "--all", "-m", "Test colors, too"]);
-    let task = project.start("color", Some("files.persistence"));
+    let task = project.start("color", Some("explorer.persistence"));
     let screen = Screen::default();
     (1..=4).for_each(|edit| screen.let_finish(edit));
     watching(&project.engine, &task, Some(&screen), |events| {
         events.until(1, State::Passed);
-        assert_eq!(screen.asked(1).programs, ["files"]);
+        assert_eq!(screen.asked(1).programs, ["explorer"]);
         write(
             &task.worktree.join("crates/schema/look/colors.toml"),
             "accent = \"#ff0000\"\n",
@@ -195,7 +195,7 @@ fn a_color_shows_up_without_a_build() {
         write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
         events.until(3, State::Building);
         events.until(3, State::Passed);
-        assert_eq!(screen.asked(3).programs, ["files"]);
+        assert_eq!(screen.asked(3).programs, ["explorer"]);
         // Saving the same text again is no edit, and neither is a file that Git ignores.
         write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
         write(&task.worktree.join("target/x"), "");
@@ -211,7 +211,7 @@ fn a_color_shows_up_without_a_build() {
 #[test]
 fn the_command_on_the_map_runs_the_case() {
     let project = Project::new();
-    let task = project.start("command", Some("files.persistence"));
+    let task = project.start("command", Some("explorer.persistence"));
     watching(&project.engine, &task, None, |events| {
         let failed = events.until(1, State::Failed);
         assert_eq!(failed.failure.unwrap().actual.as_deref(), Some("temporary"));
@@ -240,7 +240,7 @@ fn a_color_uses_the_programs_that_are_there() {
         &text.replace("[uses]", &format!("{reload}\n\n[uses]")),
     );
     project.git(&["commit", "--quiet", "--all", "-m", "Load colors again"]);
-    let task = project.start("reload", Some("files.persistence"));
+    let task = project.start("reload", Some("explorer.persistence"));
     watching(&project.engine, &task, None, |events| {
         events.until(1, State::Failed);
         write(
@@ -260,14 +260,14 @@ fn a_color_uses_the_programs_that_are_there() {
 #[test]
 fn the_last_picture_of_a_case_is_its_frame() {
     let project = Project::new();
-    let task = project.start("picture", Some("files.persistence"));
+    let task = project.start("picture", Some("explorer.persistence"));
     write(
         &task.worktree.join("tests/run-case.sh"),
-        r#"case=$DOMA_STATE/runs/run-1/files.persistence
+        r#"case=$DOMA_STATE/runs/run-1/explorer.persistence
 mkdir -p $case/pictures $DOMA_STATE/snapshots/one/source
 chmod -R a-w $DOMA_STATE/snapshots/one
 echo picture > $case/pictures/last.png
-echo '{"passed":true,"cases":[{"case":"files.persistence","passed":true,"folder":"'$case'"}]}'
+echo '{"passed":true,"cases":[{"case":"explorer.persistence","passed":true,"folder":"'$case'"}]}'
 "#,
     );
     watching(&project.engine, &task, None, |events| {
@@ -310,21 +310,21 @@ fn from_a_control_to_its_source() {
     let project = Project::new();
     let task = project.start("inspect", None);
     write(
-        &task.worktree.join("tests/cases/files/open.toml"),
-        "title = \"Open\"\n[[step]]\ndo = \"click\"\ntarget = { id = \"files.list\" }\n",
+        &task.worktree.join("tests/cases/explorer/open.toml"),
+        "title = \"Open\"\n[[step]]\ndo = \"click\"\ntarget = { id = \"explorer.list\" }\n",
     );
     // Without a running app, the source is searched. The new case is found although nobody has committed it.
     let found = project
         .engine
-        .inspect(&task, "files.persistence", None)
+        .inspect(&task, "explorer.persistence", None)
         .unwrap();
-    assert_eq!(found.source.as_deref(), Some("apps/files/src/main.rs:3"));
-    assert_eq!(found.package.as_deref(), Some("files"));
-    assert_eq!(found.cases, ["files.persistence", "files.open"]);
+    assert_eq!(found.source.as_deref(), Some("apps/explorer/src/main.rs:3"));
+    assert_eq!(found.package.as_deref(), Some("explorer"));
+    assert_eq!(found.cases, ["explorer.persistence", "explorer.open"]);
     // With one, the control says it itself, and its key as well.
     let tree = Control {
         children: vec![Control {
-            id: "files.persistence".into(),
+            id: "explorer.persistence".into(),
             role: "label".into(),
             value: Some("inherited".into()),
             source: Some("crates/schema/src/lib.rs:2".into()),
@@ -335,7 +335,7 @@ fn from_a_control_to_its_source() {
     };
     let found = project
         .engine
-        .inspect(&task, "files.persistence", Some(&tree))
+        .inspect(&task, "explorer.persistence", Some(&tree))
         .unwrap();
     let json = serde_json::to_value(&found).unwrap();
     assert_eq!(
@@ -358,24 +358,24 @@ fn what_somebody_did_becomes_a_case() {
     let project = Project::new();
     let task = project.start("record", None);
     let case = NewCase {
-        name: "files.keep".into(),
+        name: "explorer.keep".into(),
         title: "Keep Sample".into(),
         fixture: "temporary-home".into(),
-        steps: vec![serde_json::json!({"do": "click", "target": {"id": "files.persistence"}})],
+        steps: vec![serde_json::json!({"do": "click", "target": {"id": "explorer.persistence"}})],
         expect: Vec::new(),
     };
     let path = project.engine.record_case(&task, &case).unwrap();
-    assert_eq!(path, task.worktree.join("tests/cases/files/keep.toml"));
+    assert_eq!(path, task.worktree.join("tests/cases/explorer/keep.toml"));
     let found = project
         .engine
-        .inspect(&task, "files.persistence", None)
+        .inspect(&task, "explorer.persistence", None)
         .unwrap();
-    assert_eq!(found.cases, ["files.persistence", "files.keep"]);
+    assert_eq!(found.cases, ["explorer.persistence", "explorer.keep"]);
     // Never over an existing one, never outside, and never with somebody's real files.
     for (name, fixture) in [
-        ("files.keep", "temporary-home"),
+        ("explorer.keep", "temporary-home"),
         ("../x.y", "temporary-home"),
-        ("files.new", "my-home"),
+        ("explorer.new", "my-home"),
     ] {
         let case = NewCase {
             name: name.into(),

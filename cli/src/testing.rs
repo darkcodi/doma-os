@@ -1063,7 +1063,10 @@ mod tests {
         ] {
             assert!(is_noise(Path::new(noise)), "{noise}");
         }
-        for edit in ["/d/apps/files/src/view.rs", "/d/profiles/amber/doma.toml"] {
+        for edit in [
+            "/d/apps/explorer/src/view.rs",
+            "/d/profiles/amber/doma.toml",
+        ] {
             assert!(!is_noise(Path::new(edit)), "{edit}");
         }
     }

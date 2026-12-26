@@ -1,6 +1,6 @@
-# docs/DESIGN.md, "Greeter, lock screen and welcome", and docs/ROADMAP.md, M4: choose Start fresh, and the session opens Files.
+# docs/DESIGN.md, "Greeter, lock screen and welcome", and docs/ROADMAP.md, M4: choose Start fresh, and the session opens Explorer.
 schema = 1
-title = "Start fresh makes a profile and opens Files"
+title = "Start fresh makes a profile and opens Explorer"
 fixture = "no-profile"
 
 # Nobody has started it: the session manager opens it, because there is no profile.
@@ -37,5 +37,5 @@ timeout-ms = 10000
 
 [[expect]]
 do = "wait"
-target = { window = "files", id = "files.list" }
+target = { window = "explorer", id = "explorer.list" }
 timeout-ms = 20000

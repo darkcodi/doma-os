@@ -1,0 +1,78 @@
+# From the key on the keyboard, over the compositor and the session manager, to the sound. No window has to be in front.
+schema = 1
+title = "The keys for the volume change it"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+until = { value = "62%" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "XF86AudioRaiseVolume"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+until = { value = "67%" }
+timeout-ms = 10000
+
+# The slider shows for a moment.
+[[step]]
+do = "wait"
+target = { window = "taskbar.level", id = "tray.volume.level" }
+until = { value = "67" }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { window = "taskbar.level", id = "tray.volume.level" }
+until = { gone = true }
+timeout-ms = 10000
+
+# It takes the keyboard from nobody: a word goes on where it was.
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "he"
+
+[[step]]
+do = "press"
+keys = "XF86AudioLowerVolume"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar.level", id = "tray.volume.level" }
+until = { value = "62" }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "llo"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { value = "hello" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "XF86AudioMute"
+
+[[expect]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+until = { value = "Off" }
+timeout-ms = 10000

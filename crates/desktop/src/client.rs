@@ -54,7 +54,7 @@ pub enum ClientEvent {
 /// use doma_desktop::{Client, ClientEvent, Refusal, ToProgram, code};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let Some(mut client) = Client::connect("files", "3f2a")? else {
+/// let Some(mut client) = Client::connect("explorer", "3f2a")? else {
 ///     return Ok(()); // On another desktop.
 /// };
 /// // … when the descriptor is readable:
@@ -63,7 +63,7 @@ pub enum ClientEvent {
 ///         ClientEvent::Line(ToProgram::Save { request }) => client.answer(request, Ok(())),
 ///         ClientEvent::Line(line) => {
 ///             if let Some(request) = line.request() {
-///                 let refusal = Refusal::new(code::UNSUPPORTED, "Files can't do that.");
+///                 let refusal = Refusal::new(code::UNSUPPORTED, "Explorer can't do that.");
 ///                 client.answer(request, Err::<(), _>(refusal));
 ///             }
 ///         }
@@ -81,7 +81,7 @@ pub struct Client {
 }
 
 impl Client {
-    /// Connects to the desktop this program was started in and says hello. `app` is the short name, such as `files`.
+    /// Connects to the desktop this program was started in and says hello. `app` is the short name, such as `explorer`.
     ///
     /// `None` with `DOMA_FOREIGN=1`: the program runs on another desktop, on purpose. In every other case, a program without
     /// a connection has to stop, so that no test ever opens a window on somebody's desktop.

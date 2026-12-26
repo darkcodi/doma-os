@@ -366,7 +366,7 @@ fn keys_that_are_taken_or_wrong_say_so() {
     screen.choose("settings.shortcut.open", "settings.shortcut.open.firefox");
     assert_eq!(
         screen.name("settings.shortcut.note"),
-        "Now opens Files. Saving replaces that."
+        "Now opens Explorer. Saving replaces that."
     );
     screen.picture("taken-shortcut");
     // Pressing works like typing, and wins over what the keys usually do in a field.
@@ -434,8 +434,8 @@ fn storage_shows_what_wont_last() {
     assert_eq!(
         screen.fake.sent("open"),
         [
-            "files doma:files/show/~/Scratch",
-            "files doma:files/cleared-away"
+            "files doma:explorer/show/~/Scratch",
+            "files doma:explorer/cleared-away"
         ]
     );
 }

@@ -34,9 +34,9 @@ pub struct App {
 /// Doma's own apps: short name, name, picture and other words.
 const OWN: &[(&str, &str, &str, &[&str])] = &[
     (
-        "files",
-        "Files",
-        "files",
+        "explorer",
+        "Explorer",
+        "explorer",
         &["folders", "documents", "home", "explorer"],
     ),
     (
@@ -59,7 +59,7 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
     ),
     ("updates", "Updates", "updates", &["upgrade", "security"]),
     (
-        "tray",
+        "changes",
         "Your changes",
         "git",
         &["commit", "push", "changes", "diff"],
@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(name("firefox.desktop"), Some("Firefox"));
         assert_eq!(name("kdePackages.kate"), Some("Kate"));
         assert_eq!(name("blender"), Some("Blender"));
-        assert_eq!(name("files"), Some("Files"));
+        assert_eq!(name("explorer"), Some("Explorer"));
         assert_eq!(name("welcome"), Some("Welcome to Doma"));
         assert_eq!(name("gimp"), None);
         assert_eq!(name(""), None);

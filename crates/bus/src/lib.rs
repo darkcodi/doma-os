@@ -93,7 +93,7 @@ pub trait Profile {
     fn problems(&self) -> zbus::Result<String>;
     /// Returns a list of `doma_profile::Display` for this computer.
     fn displays(&self) -> zbus::Result<String>;
-    /// Returns [`types::Status`]: what the tray shows.
+    /// Returns [`types::Status`]: what Your changes shows.
     fn status(&self) -> zbus::Result<String>;
     /// Takes a list of `doma_profile::Change`, applied together or not at all. Returns [`types::Applied`].
     fn apply(&self, changes: &str) -> zbus::Result<String>;
@@ -240,7 +240,7 @@ pub trait Profile {
     /// Settings that need no build have changed. The dotted keys.
     #[zbus(signal)]
     fn changed(&self, keys: Vec<String>) -> zbus::Result<()>;
-    /// The tray has something new to show.
+    /// Your changes has something new to show.
     #[zbus(signal)]
     fn status_changed(&self) -> zbus::Result<()>;
     /// A [`types::Job`] moved on.
@@ -349,7 +349,7 @@ pub trait Confirm {
     fn ask(&self, ask: &str) -> zbus::Result<String>;
 }
 
-/// The notifications that nobody has answered. The Deskbar lists them.
+/// The notifications that nobody has answered. The taskbar lists them.
 #[zbus::proxy(
     interface = "os.doma.Notifications1",
     default_service = "org.freedesktop.Notifications",
@@ -368,7 +368,7 @@ pub trait Notifications {
     fn missed_changed(&self) -> zbus::Result<()>;
 }
 
-/// Displays and windows that apps see right now. The Deskbar shows it the whole time.
+/// Displays and windows that apps see right now. The taskbar shows it the whole time.
 #[zbus::proxy(
     interface = "os.doma.Sharing1",
     default_service = "os.doma.Sharing",

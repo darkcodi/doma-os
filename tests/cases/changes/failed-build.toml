@@ -1,0 +1,63 @@
+# docs/ARCHITECTURE.md, "When something fails": the edit stays in the profile, and Your changes shows the error with Retry and
+# Undo.
+schema = 1
+title = "A build that fails says why, works the second time, and can be undone"
+fixture = "changes"
+
+[[step]]
+do = "run"
+command = ["changes"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "changes.waiting" }
+until = { name = "Everything is active" }
+timeout-ms = 20000
+
+# On a virtual screen, what is in the profile at the first look counts as the running system. So the change comes after it.
+[[step]]
+do = "run"
+command = [
+  "bash", "-c",
+  "echo 'fail = \"prepare\"' > ~/.local/state/doma/fake.toml; doma profile add software.apps gimp && doma profile build",
+]
+
+[[step]]
+do = "wait"
+target = { id = "changes.error.software-apps-gimp" }
+timeout-ms = 20000
+
+# The edit is still there.
+[[step]]
+do = "check"
+target = { id = "changes.change.app-gimp" }
+until = { checked = true }
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "rm ~/.local/state/doma/fake.toml && touch ~/repaired"]
+
+[[step]]
+do = "click"
+target = { id = "changes.retry" }
+
+[[step]]
+do = "wait"
+target = { id = "changes.activate" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "changes.activate" }
+
+[[step]]
+do = "wait"
+target = { id = "changes.waiting" }
+until = { name = "Everything is active" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+changed = ["software.apps"]

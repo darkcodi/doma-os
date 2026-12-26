@@ -101,7 +101,7 @@ impl Look {
         let sources = mounts.lines().filter_map(|line| {
             let (before, after) = line.split_once(" - ")?;
             let place = before.split(' ').nth(4)?;
-            // What the owner has open in Files is on the drive they want to write to, and only gets unmounted.
+            // What the owner has open in Explorer is on the drive they want to write to, and only gets unmounted.
             let elsewhere = ["/run/media/", "/media/", "/mnt/"];
             if elsewhere.iter().any(|folder| place.starts_with(folder)) {
                 return None;

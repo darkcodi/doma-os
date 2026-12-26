@@ -3,10 +3,10 @@
 //! `DOMA_PICTURES=/some/folder cargo test -p doma-portal --test window` leaves a picture of every state there.
 
 use doma_desktop::ToProgram;
-use doma_files::disk::Stop;
-use doma_files::disk::read::Entry;
-use doma_files::home::Home;
-use doma_files::rules::Rules;
+use doma_explorer::disk::Stop;
+use doma_explorer::disk::read::Entry;
+use doma_explorer::home::Home;
+use doma_explorer::rules::Rules;
 use doma_portal::dialogs::folder::{Disk, Found, Place, RealDisk, Why};
 use doma_portal::dialogs::ids::{access, chooser, share};
 use doma_portal::dialogs::share::{Kind, Source};
@@ -427,7 +427,7 @@ fn sharing_a_window() {
     look(&mut app, "41-share-nothing");
     *there.lock().unwrap() = vec![
         source("screen-DP-1", Kind::Screen, "DP-1", "2560 × 1440"),
-        source("w1", Kind::Window, "Projects", "files"),
+        source("w1", Kind::Window, "Projects", "explorer"),
         source("w2", Kind::Window, "blocks.blend", "blender"),
     ];
     app.from_desktop(&ToProgram::Windows { list: vec![] });

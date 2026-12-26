@@ -1,0 +1,862 @@
+//! Explorer on screen: real clicks and keys through layout and hit test, with real files behind them.
+//!
+//! With `EXPLORER_PICTURES=/some/folder`, every test leaves pictures of what it saw.
+
+mod common;
+
+use common::Service;
+use doma_explorer::disk::drives::Drive;
+use doma_explorer::home::Home;
+use doma_explorer::model::{Ask, Moving, News};
+use doma_explorer::outside::{Hands, Work, apps::Apps};
+use doma_explorer::view::{APP, ExplorerApp, Msg, World};
+use doma_toolkit::*;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, SystemTime};
+
+/// Real files, and a profile service in memory.
+struct Fake {
+    home: Home,
+    hands: Option<Hands>,
+    service: Arc<Mutex<Service>>,
+    tell: Arc<Mutex<Option<Sender<Msg>>>>,
+}
+
+impl World for Fake {
+    fn work(&self, ask: Ask) -> Result<Work, Ask> {
+        self.hands.as_ref().unwrap().work(ask)
+    }
+
+    fn send(&self, ask: Ask, cx: &mut Cx<Msg>) {
+        let news = self.service.lock().unwrap().answer(ask);
+        let sender = cx.sender();
+        for one in news {
+            sender.send(Msg::News(one));
+        }
+        sender.send(Msg::Ended(None));
+    }
+
+    fn listen(&mut self, cx: &mut Cx<Msg>) {
+        *self.tell.lock().unwrap() = Some(cx.sender());
+        let sender = cx.sender();
+        let data = self.home.path().join(".local/share");
+        let changed = move |changes| sender.send(Msg::News(News::Changed(changes)));
+        self.hands = Some(Hands::new(
+            self.home.clone(),
+            &data,
+            Apps::default(),
+            changed,
+        ));
+    }
+
+    fn drives(&self, _: Vec<PathBuf>) {}
+
+    fn profile(&self) -> PathBuf {
+        self.home.path().join(".config/doma")
+    }
+}
+
+struct Screen {
+    app: Harness<ExplorerApp<Fake>>,
+    home: PathBuf,
+    service: Arc<Mutex<Service>>,
+    tell: Arc<Mutex<Option<Sender<Msg>>>>,
+    name: &'static str,
+    _dir: tempfile::TempDir,
+}
+
+/// Files with their size and the time they were changed, as in the mock.
+type Data = &'static [(&'static str, u64, &'static str)];
+
+const HOME: Data = &[
+    ("Desktop/", 4, "24 13:20"),
+    ("Documents/", 31, "23 10:00"),
+    ("Downloads/", 12, "24 09:41"),
+    ("Music/", 208, "02 10:00"),
+    ("Pictures/", 640, "23 10:00"),
+    ("Projects/", 9, "24 13:52"),
+    ("Videos/", 17, "09 10:00"),
+    ("Builds/", 5, "24 10:15"),
+    ("Renders/", 88, "24 12:30"),
+    ("Scratch/", 7, "24 13:58"),
+    ("studio-notes.txt", 3_000, "24 11:06"),
+    ("recovery-codes.txt", 1_000, "04 10:00"),
+    ("shopping.txt", 1_000, "23 10:00"),
+    ("Projects/blueprints/", 6, "18 10:00"),
+    ("Projects/film/", 24, "24 13:52"),
+    ("Projects/sketches/", 41, "23 10:00"),
+    ("Projects/blocks.blend", 6_200_000, "24 12:44"),
+    ("Projects/budget.ods", 48_000, "11 10:00"),
+    ("Projects/contract.pdf", 310_000, "03 10:00"),
+    ("Projects/logo.png", 120_000, "01 10:00"),
+    ("Projects/voice-over.flac", 9_100_000, "23 10:00"),
+    ("Projects/shots.toml", 1_000, "24 11:30"),
+    ("Scratch/test-render/", 120, "24 13:58"),
+    ("Scratch/old-export.zip", 81_000_000, "24 11:12"),
+    ("Scratch/walk-01.mp4", 34_000_000, "24 12:51"),
+    ("Scratch/walk-02.mp4", 36_000_000, "24 13:40"),
+    ("Scratch/frame.png", 2_100_000, "24 13:41"),
+    ("Scratch/ideas.txt", 2_000, "24 10:02"),
+    ("Scratch/numbers.ods", 18_000, "24 09:20"),
+];
+
+fn fill(home: &Path, data: Data) {
+    for (path, size, _) in data {
+        let place = home.join(path);
+        if path.ends_with('/') {
+            fs::create_dir_all(&place).unwrap();
+        } else {
+            fs::create_dir_all(place.parent().unwrap()).unwrap();
+            fs::File::create(&place).unwrap().set_len(*size).unwrap();
+        }
+    }
+    for (path, count, _) in data.iter().filter(|(path, ..)| path.ends_with('/')) {
+        let place = home.join(path);
+        let there = fs::read_dir(&place).unwrap().count() as u64;
+        for i in there..*count {
+            fs::File::create(place.join(format!("file {i}"))).unwrap();
+        }
+    }
+    for (path, _, time) in data.iter().rev() {
+        let (day, hour) = time.split_once(' ').unwrap();
+        let time: jiff::Timestamp = format!("2026-12-{day}T{hour}:00+00:00").parse().unwrap();
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(time.as_second() as u64);
+        fs::File::open(home.join(path))
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+}
+
+fn screen(
+    name: &'static str,
+    data: Data,
+    args: &[&str],
+    set_up: impl FnOnce(&mut Service),
+) -> Screen {
+    let dir = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(dir.path()).unwrap();
+    fill(&home, data);
+    let mut service = Service::new();
+    set_up(&mut service);
+    let service = Arc::new(Mutex::new(service));
+    let tell = Arc::new(Mutex::new(None));
+    let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+    let app = {
+        let (home, service, tell) = (home.clone(), service.clone(), tell.clone());
+        Harness::new(APP, move |mut start: Start, cx| {
+            // The session starts the desktop the same way each time.
+            if start.saved.is_none() || args.iter().any(|arg| arg == "--desktop") {
+                start.args.clone_from(&args);
+            }
+            let home = Home::new(&home);
+            let world = Fake {
+                home: home.clone(),
+                hands: None,
+                service: service.clone(),
+                tell: tell.clone(),
+            };
+            ExplorerApp::new(home, world, start, cx)
+        })
+    };
+    let mut screen = Screen {
+        app,
+        home,
+        service,
+        tell,
+        name,
+        _dir: dir,
+    };
+    screen.app.wait();
+    screen
+}
+
+/// The home folder of the mock.
+fn home(name: &'static str) -> Screen {
+    screen(name, HOME, &["~"], |service| {
+        let kept = [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Music",
+            "Pictures",
+            "Projects",
+            "Videos",
+        ];
+        service.setup.keep.folders = kept.map(|name| format!("~/{name}")).to_vec();
+        service.includes("~/studio-notes.txt", false);
+        service.includes("~/recovery-codes.txt", true);
+        service.includes("~/Projects", false);
+        service.includes("~/Projects/contract.pdf", true);
+        service.computers = vec!["desktop".into(), "thinkpad".into()];
+    })
+}
+
+impl Screen {
+    fn service(&self) -> MutexGuard<'_, Service> {
+        self.service.lock().unwrap()
+    }
+
+    fn hears(&mut self, news: News) {
+        self.tell
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .send(Msg::News(news));
+        self.app.wait();
+    }
+
+    /// Clicks, and waits until everything that follows is done.
+    fn click(&mut self, id: &str) {
+        // The pointer comes from somewhere, as with a real hand.
+        self.app.point_at(id, 0.4, 0.4);
+        self.app.click(id);
+        self.app.wait();
+    }
+
+    fn menu(&mut self, item: &str, command: &str) {
+        self.app.right_click(item);
+        self.click(command);
+    }
+
+    fn press(&mut self, keys: &str) {
+        self.app.press(keys);
+        self.app.wait();
+    }
+
+    /// Leaves a picture for somebody to look at, and checks that nothing was missed while drawing.
+    fn look(&mut self, what: &str) {
+        let windows: Vec<String> = self.app.windows().iter().map(|w| w.key.clone()).collect();
+        for (at, window) in windows.iter().enumerate() {
+            let (pixels, most) = self.app.repaint(window);
+            assert!(most <= 2, "{pixels} pixels of {window} were not drawn");
+            if let Some(folder) = std::env::var_os("EXPLORER_PICTURES") {
+                let picture = self.app.picture_of(window);
+                let path = Path::new(&folder).join(format!("{}-{what}-{at}.png", self.name));
+                write_png(&picture, path).unwrap();
+            }
+        }
+    }
+
+    fn status(&self) -> (String, String) {
+        let node = self.app.node("explorer.persistence");
+        (node.name, node.value.unwrap_or_default())
+    }
+}
+
+#[test]
+fn home_looks_like_the_mock() {
+    let mut s = home("home");
+    assert_eq!(s.app.windows()[0].title, "Home");
+    assert_eq!(s.status(), ("9 kept, 4 temporary".into(), String::new()));
+    assert!(s.app.has("explorer.menu.window"));
+    s.look("plain");
+    s.app.right_click("explorer.item.Scratch");
+    assert_eq!(
+        s.status(),
+        (
+            "Scratch: Temporary, gone after the next reboot".into(),
+            "temporary".into()
+        )
+    );
+    let menu: Vec<String> = s
+        .app
+        .open_menu()
+        .into_iter()
+        .map(|item| item.text)
+        .collect();
+    assert_eq!(
+        menu,
+        [
+            "Open",
+            "Open in Terminal",
+            "",
+            "Keep after reboot",
+            "Include in repo",
+            "Encrypted",
+            "Earlier versions…",
+            "",
+            "Rename…",
+            "Duplicate",
+            "Move to Trash",
+            "Properties…",
+        ]
+    );
+    s.app.hover("explorer.keep-after-reboot");
+    s.look("menu");
+}
+
+#[test]
+fn the_example_of_the_docs_works() {
+    let mut s = home("keep");
+    s.service().quick = false;
+    s.menu("explorer.item.Scratch", "explorer.keep-after-reboot");
+    s.hears(News::Moving {
+        folder: "~/Scratch".into(),
+        step: Moving::Copying,
+        done: 60,
+        total: 100,
+    });
+    assert_eq!(
+        s.status(),
+        ("Scratch: copying the files, 37%".into(), "temporary".into())
+    );
+    s.look("copying");
+    let programs = Moving::Waiting(vec!["Blender".into()]);
+    s.hears(News::Moving {
+        folder: "~/Scratch".into(),
+        step: programs,
+        done: 0,
+        total: 0,
+    });
+    s.look("waiting");
+    s.service().setup.keep.folders.push("~/Scratch".into());
+    let done = s.service().job(1, doma_bus::types::JobState::Done);
+    s.hears(News::Job(done));
+    assert_eq!(s.app.windows().len(), 1);
+    assert_eq!(s.status(), ("Scratch: Kept".into(), "persistent".into()));
+    s.look("kept");
+    s.app.double_click("explorer.item.Scratch");
+    s.app.wait();
+    s.click("explorer.item.test-render");
+    assert_eq!(
+        s.status(),
+        ("test-render: Kept with Scratch".into(), "inherited".into())
+    );
+    s.look("inside");
+}
+
+#[test]
+fn everything_works_by_keyboard() {
+    let mut s = home("keyboard");
+    s.press("Down");
+    assert_eq!(s.status().0, "Desktop: Kept");
+    s.app.type_text("scr");
+    s.app.wait();
+    assert_eq!(s.status().1, "temporary");
+    s.press("Shift+Down");
+    assert_eq!(s.status().0, "2 items selected, all temporary");
+    s.press("Escape");
+    assert_eq!(s.status().0, "9 kept, 4 temporary");
+    // A moment later, letters begin another name.
+    s.app.pass(Duration::from_secs(1));
+    s.app.type_text("Projects");
+    s.press("Return");
+    assert_eq!(s.app.windows().len(), 2);
+    assert_eq!(s.app.active_window(), "~/Projects");
+    s.look("projects");
+    s.press("End");
+    s.press("Alt+R");
+    assert_eq!(s.app.windows()[2].title, "Rename voice-over.flac");
+    s.app.type_text("speech");
+    s.look("rename");
+    s.press("Return");
+    assert!(
+        s.home.join("Projects/speech.flac").exists(),
+        "only the part before the ending was selected"
+    );
+    assert_eq!(s.status().0, "speech.flac: Kept with Projects");
+    s.press("Delete");
+    assert!(!s.home.join("Projects/speech.flac").exists());
+    s.press("Alt+N");
+    assert!(s.home.join("Projects/New folder").exists());
+    s.press("Alt+W");
+    assert_eq!(s.app.windows().len(), 1);
+}
+
+#[test]
+fn the_menu_of_a_file_opens_by_keyboard() {
+    let mut s = home("menu-key");
+    s.app.type_text("scr");
+    s.app.wait();
+    s.press("Menu");
+    s.look("open");
+    assert!(s.app.has("explorer.keep-after-reboot"));
+    let (row, item) = (
+        s.app.node("explorer.item.Scratch"),
+        s.app.node("explorer.open"),
+    );
+    let near = item.bounds.y - row.bounds.y;
+    assert!((0.0..60.0).contains(&near), "it opens at the file: {near}");
+    s.press("Escape");
+    s.press("Shift+F10");
+    assert!(s.app.has("explorer.keep-after-reboot"));
+    // From the first item to the third.
+    s.press("Down");
+    s.press("Down");
+    s.press("Return");
+    assert!(s.service().kept().contains(&"~/Scratch"));
+    // With nothing selected, it is the menu of the window, wherever it is asked for.
+    s.press("Escape");
+    s.press("Menu");
+    assert!(s.app.has("explorer.new-folder") && !s.app.has("explorer.encrypted"));
+    s.press("Escape");
+    // Icons have the same menu, also on the desktop.
+    s.click("explorer.menu.view");
+    s.click("explorer.view-icons");
+    s.app.pass(Duration::from_secs(1));
+    s.app.type_text("doc");
+    s.app.wait();
+    s.press("Menu");
+    s.look("icons");
+    assert!(s.app.has("explorer.stop-keeping"));
+}
+
+#[test]
+fn the_name_of_the_kept_folder_shows() {
+    let mut s = home("kept-with");
+    s.app.double_click("explorer.item.Documents");
+    s.app.wait();
+    s.look("documents");
+}
+
+#[test]
+fn icons_stay_where_they_are_put() {
+    let mut s = screen("icons", HOME, &["~/Scratch"], |_| {});
+    s.look("list");
+    s.click("explorer.menu.view");
+    s.click("explorer.view-icons");
+    s.look("icons");
+    // Drag one to the lower right.
+    let before = s.app.node("explorer.item.frame.png").bounds;
+    s.app.point_at("explorer.item.frame.png", 0.5, 0.3);
+    s.app.press_button(MouseButton::Left);
+    let (x, y) = (
+        before.x + before.width / 2.0,
+        before.y + before.height * 0.3,
+    );
+    s.app.move_to(x + 20.0, y + 20.0);
+    s.app.move_to(x + 130.0, y + 90.0);
+    s.look("dragging");
+    s.app.release_button(MouseButton::Left);
+    s.app.wait();
+    let after = s.app.node("explorer.item.frame.png").bounds;
+    assert_eq!((after.x - before.x, after.y - before.y), (130.0, 90.0));
+    s.look("moved");
+    s.app.restart();
+    s.app.wait();
+    assert_eq!(s.app.node("explorer.item.frame.png").bounds, after);
+    assert!(s.app.windows()[0].temporary);
+}
+
+#[test]
+fn dragging_across_the_line_keeps_and_lets_go() {
+    let mut s = home("drag");
+    let to = |s: &mut Screen, item: &str, over: &str| {
+        s.app.point_at(item, 0.2, 0.5);
+        s.app.press_button(MouseButton::Left);
+        s.app.move_to(300.0, 100.0);
+        s.app.point_at(over, 0.3, 0.5);
+        s.look("over");
+        s.app.release_button(MouseButton::Left);
+        s.app.wait();
+    };
+    to(
+        &mut s,
+        "explorer.item.Renders",
+        "explorer.item.studio-notes.txt",
+    );
+    assert!(s.service().kept().contains(&"~/Renders"));
+    to(&mut s, "explorer.item.Music", "explorer.item.shopping.txt");
+    assert!(!s.service().kept().contains(&"~/Music"));
+    assert_eq!(
+        s.status().0,
+        "Music: stays until the next reboot, and is temporary from then on"
+    );
+    s.look("lapsing");
+    // Onto a folder: into it.
+    to(
+        &mut s,
+        "explorer.item.shopping.txt",
+        "explorer.item.Documents",
+    );
+    assert!(s.home.join("Documents/shopping.txt").exists());
+}
+
+#[test]
+fn files_are_dragged_from_window_to_window() {
+    let mut s = home("windows");
+    s.app.double_click("explorer.item.Scratch");
+    s.app.wait();
+    s.app.activate_window("~");
+    s.app.point_at("explorer.item.shopping.txt", 0.2, 0.5);
+    s.app.press_button(MouseButton::Left);
+    s.app.move_to(300.0, 300.0);
+    s.app.activate_window("~/Scratch");
+    s.app.point_at("explorer.item.ideas.txt", 0.5, 0.5);
+    s.look("over");
+    s.app.release_button(MouseButton::Left);
+    s.app.wait();
+    assert!(s.home.join("Scratch/shopping.txt").exists());
+    assert!(!s.home.join("shopping.txt").exists());
+    // Onto a folder in it.
+    s.app.activate_window("~");
+    s.app.point_at("explorer.item.Builds", 0.2, 0.5);
+    s.app.press_button(MouseButton::Left);
+    s.app.move_to(300.0, 300.0);
+    s.app.activate_window("~/Scratch");
+    s.app.point_at("explorer.item.test-render", 0.5, 0.5);
+    s.app.release_button(MouseButton::Left);
+    s.app.wait();
+    assert!(s.home.join("Scratch/test-render/Builds").is_dir());
+}
+
+#[test]
+fn files_come_from_other_programs_and_go_there() {
+    let mut s = home("others");
+    let taken = |s: &Screen, kind: &str| {
+        let taken = s.app.taken().expect("something was copied");
+        let (_, data) = taken.forms.iter().find(|(own, _)| own == kind).unwrap();
+        String::from_utf8(data.to_vec()).unwrap()
+    };
+    s.app.click("explorer.item.shopping.txt");
+    s.app.press("Ctrl+C");
+    let address = format!("file://{}/shopping.txt", s.home.display());
+    assert_eq!(taken(&s, FILES), format!("{address}\r\n"));
+    s.app.press("Ctrl+X");
+    assert_eq!(
+        taken(&s, "x-special/gnome-copied-files"),
+        format!("cut\n{address}")
+    );
+
+    // What another program takes counts from then on.
+    let there = s.home.join("Scratch/ideas.txt");
+    s.app.others_take(std::slice::from_ref(&there), false);
+    s.app.press("Ctrl+V");
+    s.app.wait();
+    assert!(s.home.join("shopping.txt").exists());
+    assert!(s.home.join("ideas.txt").exists());
+    assert!(there.exists());
+    fs::remove_file(s.home.join("ideas.txt")).unwrap();
+    s.app.others_take(std::slice::from_ref(&there), true);
+    s.app.press("Ctrl+V");
+    s.app.wait();
+    assert!(s.home.join("ideas.txt").exists());
+    assert!(!there.exists());
+}
+
+#[test]
+fn a_frame_around_files_selects_them() {
+    let mut s = home("frame");
+    s.app.point_at("explorer.item.shopping.txt", 0.5, 2.5);
+    s.app.press_button(MouseButton::Left);
+    s.app.point_at("explorer.item.Renders", 0.8, 0.5);
+    assert_eq!(s.status().0, "3 items selected, all temporary");
+    s.look("pulling");
+    s.app.release_button(MouseButton::Left);
+    assert_eq!(s.status().0, "3 items selected, all temporary");
+    // A click beside the files lets go of them.
+    s.app.point_at("explorer.item.shopping.txt", 0.5, 2.5);
+    s.app.press_button(MouseButton::Left);
+    s.app.release_button(MouseButton::Left);
+    assert_eq!(s.status().0, "9 kept, 4 temporary");
+}
+
+#[test]
+fn search_finds_what_only_the_menu_of_a_folder_has() {
+    let mut s = home("commands");
+    let window = s.app.windows()[0].key.clone();
+    let keep = "explorer.keep-after-reboot";
+    let offers = |s: &Screen| {
+        let commands = s.app.commands(&window);
+        let names: Vec<_> = commands.iter().map(|command| &command.id).collect();
+        assert!((1..names.len()).all(|at| !names[..at].contains(&names[at])));
+        commands.iter().any(|command| command.id == keep)
+    };
+    assert!(!offers(&s), "nothing is selected");
+    s.app.click("explorer.item.Scratch");
+    assert!(offers(&s));
+    s.app.invoke(&window, keep, "click", None).unwrap();
+    s.app.wait();
+    let rule = s
+        .service()
+        .kept()
+        .iter()
+        .any(|kept| kept.ends_with("Scratch"));
+    assert!(rule || !offers(&s));
+}
+
+#[test]
+fn questions_look_like_the_mock() {
+    let mut s = home("questions");
+    s.menu("explorer.item.shopping.txt", "explorer.include-in-repo");
+    s.look("include");
+    s.click("include.computer.thinkpad");
+    s.click("include.confirm");
+    assert_eq!(s.service().rule("~/shopping.txt"), Some((true, false)));
+    s.menu("explorer.item.shopping.txt", "explorer.move-to-trash");
+    s.menu("explorer.item.Builds", "explorer.move-to-trash");
+    s.click("explorer.menu.file");
+    s.look("file-menu");
+    s.click("explorer.trash");
+    s.look("trash");
+    s.click("trash.empty");
+    s.look("empty-trash");
+    s.press("Escape");
+    s.click("trash.item.0");
+    s.click("trash.put-back");
+    assert!(s.home.join("Builds").exists());
+}
+
+#[test]
+fn earlier_versions_and_cleared_files() {
+    let mut s = home("earlier");
+    s.service().versions = vec![
+        common::version("c2", "Warmer evenings", "2026-12-24T11:06:00+01:00"),
+        common::version("c1", "Firefox and printing", "2026-12-21T18:40:00+01:00"),
+        common::version("c0", "Plain blue wallpaper", "2026-12-12T21:17:00+01:00"),
+    ];
+    s.service().cleared = vec![
+        common::cleared("a", "~/Scratch/walk-00.mp4", "2026-12-30T15:00:00+01:00"),
+        common::cleared("b", "~/Scratch/try-lamp.png", "2026-12-30T15:00:00+01:00"),
+        common::cleared("c", "~/meeting.txt", "2026-12-28T15:00:00+01:00"),
+    ];
+    s.menu(
+        "explorer.item.studio-notes.txt",
+        "explorer.earlier-versions",
+    );
+    s.look("versions");
+    s.press("Escape");
+    s.click("explorer.menu.file");
+    s.click("explorer.cleared-away");
+    s.click("cleared.item.0");
+    s.look("cleared");
+}
+
+#[test]
+fn properties_and_conflicts() {
+    let mut s = home("more");
+    s.menu("explorer.item.Projects", "explorer.properties");
+    s.look("properties");
+    s.click("properties.close");
+    s.app.click("explorer.item.studio-notes.txt");
+    s.menu("explorer.item.studio-notes.txt", "explorer.properties");
+    s.look("properties-file");
+    s.click("properties.close");
+    s.app.click("explorer.item.shopping.txt");
+    s.press("Alt+C");
+    fs::write(s.home.join("Scratch/shopping.txt"), "the one there").unwrap();
+    s.app.double_click("explorer.item.Scratch");
+    s.app.wait();
+    s.app.press("Alt+V");
+    s.app
+        .wait_until("the question is there", |app| app.has("question.text"));
+    s.look("conflict");
+    s.app.click("question.keep-both");
+    s.app.wait();
+    assert!(s.home.join("Scratch/shopping 2.txt").exists());
+}
+
+#[test]
+fn an_encrypted_drive_asks_for_its_password() {
+    let mut s = home("drive");
+    s.hears(News::Drives(vec![Drive {
+        id: "sdb1".into(),
+        label: "Backup".into(),
+        size: 2_000_000_000_000,
+        mounted: None,
+        locked: true,
+        icon: "usb",
+    }]));
+    s.click("explorer.menu.file");
+    s.click("explorer.drive.sdb1");
+    assert!(s.app.node("unlock.open").disabled);
+    s.app.type_text("a long one");
+    s.app.wait();
+    s.look("password");
+    assert!(!s.app.node("unlock.open").disabled);
+    // Wrong: it says so, and the field is ready for the next try.
+    s.press("Return");
+    s.hears(News::Unlocked {
+        drive: "sdb1".into(),
+        result: Err("That isn't the password of this drive".into()),
+    });
+    s.look("wrong");
+    assert!(s.app.node("unlock.password").focused);
+    s.press("Escape");
+    assert_eq!(s.app.windows().len(), 1);
+}
+
+#[test]
+fn every_state_of_a_folder_looks_right() {
+    let mut s = screen(
+        "states",
+        &[("empty/", 0, "24 10:00"), ("Documents/", 2, "24 10:00")],
+        &["~/empty"],
+        |s| {
+            s.keeps(&["~/Documents"]);
+        },
+    );
+    assert_eq!(s.app.node("explorer.empty").name, "This folder is empty");
+    s.look("empty");
+    let long = "a very long name that nobody would give a file unless a web page did it for them "
+        .repeat(2);
+    fs::write(s.home.join("empty").join(format!("{long}.txt")), "x").unwrap();
+    s.app
+        .wait_until("it shows", |app| !app.has("explorer.empty"));
+    s.look("long");
+    s.app.resize("~/empty", 300.0, 200.0);
+    s.look("narrow");
+    s.app.resize("~/empty", 210.0, 110.0);
+    s.look("smallest");
+    s.app.set_scale(1.5);
+    s.look("large");
+}
+
+/// The desktop of the mock.
+fn desk(name: &'static str, data: Data) -> Screen {
+    let mut s = screen(name, data, &["--desktop"], |service| {
+        service.setup.keep.folders = ["Desktop", "Documents", "Projects"]
+            .map(|name| format!("~/{name}"))
+            .to_vec();
+    });
+    s.app.resize("desktop", 1440.0, 900.0);
+    s.app.wait();
+    s
+}
+
+#[test]
+fn the_desktop_looks_like_the_mock() {
+    let mut s = desk(
+        "desk",
+        &[
+            ("Projects/", 2, "24 10:00"),
+            ("Desktop/idea.txt", 20, "24 10:00"),
+            ("Desktop/walk-01.mp4", 20, "24 10:00"),
+            ("Desktop/walk with the lamp, take 4.mp4", 20, "24 10:00"),
+        ],
+    );
+    let ids: Vec<(String, f64, f64)> = ["Doma", "Home", "Projects", "idea.txt", "Trash"]
+        .iter()
+        .map(|name| {
+            let at = s.app.node(&format!("desktop.item.{name}")).bounds;
+            (name.to_string(), at.x, at.y)
+        })
+        .collect();
+    let x = 1440.0 - 164.0 - 98.0;
+    let there = |name: &str, y: f64| (name.to_string(), x, y);
+    assert_eq!(
+        ids,
+        [
+            there("Doma", 14.0),
+            there("Home", 96.0),
+            there("Projects", 178.0),
+            there("idea.txt", 260.0),
+            there("Trash", 812.0)
+        ]
+    );
+    // A moment later, the wallpaper is there.
+    let bare = s.app.picture().pixels[0];
+    s.app
+        .wait_until("the wallpaper shows", |app| app.picture().pixels[0] != bare);
+    s.look("plain");
+    s.click("desktop.item.Home");
+    assert!(s.app.node("desktop.item.Home").selected);
+    s.look("selected");
+    // Drags the Home icon away, and it stays there.
+    s.app.point_at("desktop.item.Home", 0.5, 0.3);
+    s.app.press_button(MouseButton::Left);
+    s.app.move_to(500.0, 300.0);
+    s.app.move_to(400.0, 200.0);
+    s.app.release_button(MouseButton::Left);
+    s.app.wait();
+    let at = s.app.node("desktop.item.Home").bounds;
+    assert!((350.0..=400.0).contains(&at.x) && at.y > 150.0, "{at:?}");
+    s.app.restart();
+    s.app.wait();
+    s.app.resize("desktop", 1440.0, 900.0);
+    assert_eq!(s.app.node("desktop.item.Home").bounds, at);
+    s.app.right_click("desktop.icons");
+    let menu: Vec<String> = s
+        .app
+        .open_menu()
+        .into_iter()
+        .map(|item| item.text)
+        .collect();
+    assert_eq!(
+        menu,
+        [
+            "New folder",
+            "Clean up",
+            "",
+            "Change the wallpaper…",
+            "Displays…"
+        ]
+    );
+    s.look("menu");
+    s.click("explorer.clean-up");
+    assert_eq!(s.app.node("desktop.item.Home").bounds.y, 96.0);
+    s.app.double_click("desktop.item.Home");
+    s.app.wait();
+    let keys: Vec<String> = s.app.windows().iter().map(|w| w.key.clone()).collect();
+    assert_eq!(keys, ["desktop", "~"]);
+}
+
+#[test]
+fn the_desktop_is_a_folder_too() {
+    let mut s = desk("desk-files", &[("Desktop/idea.txt", 20, "24 10:00")]);
+    assert!(!s.app.has("desktop.item.Projects"));
+    s.click("desktop.item.idea.txt");
+    s.app.point_at("desktop.item.idea.txt", 0.5, 0.3);
+    s.app.press_button(MouseButton::Left);
+    s.app.move_to(300.0, 100.0);
+    s.app.point_at("desktop.item.Trash", 0.5, 0.5);
+    s.app.release_button(MouseButton::Left);
+    s.app.wait();
+    assert!(!s.home.join("Desktop/idea.txt").exists());
+    // The Trash is full now, although its folder wasn't there when the desktop opened.
+    s.app.wait_until("the Trash can be emptied", |app| {
+        app.right_click("desktop.item.Trash");
+        let menu = app.open_menu();
+        app.press("Escape");
+        menu.iter()
+            .any(|item| item.id == "desktop.empty-trash" && !item.disabled)
+    });
+    s.app
+        .wait_until("the icon is gone", |app| !app.has("desktop.item.idea.txt"));
+    s.app.right_click("desktop.icons");
+    s.click("explorer.new-folder");
+    assert!(s.home.join("Desktop/New folder").exists());
+    s.app
+        .wait_until("it shows", |app| app.has("desktop.item.New folder"));
+    // A folder made elsewhere shows as well.
+    fs::create_dir(s.home.join("Projects")).unwrap();
+    s.app
+        .wait_until("Projects shows", |app| app.has("desktop.item.Projects"));
+    // Every display has a wallpaper, and one of them the icons.
+    let display = |name: &str, x| doma_profile::Display {
+        name: name.into(),
+        on: true,
+        x,
+        y: 0,
+        width: 1440,
+        height: 900,
+        refresh: 60_000,
+        scale: 1.0,
+        rotation: 0,
+    };
+    s.app.from_desktop(&doma_desktop::ToProgram::Displays {
+        list: vec![display("A", 0), display("B", 1440)],
+        unconfirmed: false,
+        seconds: None,
+        screens: Vec::new(),
+    });
+    let keys: Vec<String> = s.app.windows().iter().map(|w| w.key.clone()).collect();
+    assert_eq!(keys, ["desktop@A", "desktop@B"]);
+    s.app.resize("desktop@A", 1440.0, 900.0);
+    s.app.activate_window("desktop@A");
+    s.click("desktop.item.Home");
+    assert!(s.app.node("desktop.item.Home").selected);
+}
+
+#[test]
+fn at_rest_nothing_is_drawn() {
+    let mut s = home("rest");
+    let before = s.app.counts();
+    s.app.pass(Duration::from_secs(60));
+    s.app.wait();
+    assert_eq!(s.app.counts().frames, before.frames);
+}

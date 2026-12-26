@@ -34,7 +34,7 @@ open = "terminal"
 
 [[shortcut]]
 keys = "Super+E"
-open = "files"
+open = "explorer"
 
 [[shortcut]]
 keys = "Super+B"

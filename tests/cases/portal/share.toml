@@ -7,7 +7,7 @@ fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["files", "~/Projects"]
+command = ["explorer", "~/Projects"]
 wait-ready = true
 
 [[step]]

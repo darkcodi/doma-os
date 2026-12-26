@@ -955,7 +955,7 @@ fn a_player_that_opens_on_the_whole_display_goes_back_to_its_old_size() {
 }
 
 #[test]
-fn a_minimized_stack_is_only_in_the_deskbar() {
+fn a_minimized_stack_is_only_in_the_taskbar() {
     let mut desk = Desk::new();
     let [a, b, c] = ["a", "b", "c"].map(|app| desk.open(app));
     desk.stack(b, a);
@@ -976,7 +976,7 @@ fn a_minimized_stack_is_only_in_the_deskbar() {
 }
 
 #[test]
-fn the_deskbar_hides_and_shows_all_windows_of_an_app() {
+fn the_taskbar_hides_and_shows_all_windows_of_an_app() {
     let mut desk = Desk::new();
     let a = desk.open("files");
     let b = desk.open_as(folder("~/Music"));
@@ -1044,7 +1044,7 @@ fn every_workspace_has_its_own_windows_and_focus() {
     assert_eq!(desk.wm.active(), Some(b));
     assert_eq!(desk.visible(), [a, b]);
     desk.wm.activate(c);
-    assert_eq!(desk.wm.workspace(), 1, "a choice in the Deskbar goes there");
+    assert_eq!(desk.wm.workspace(), 1, "a choice in the taskbar goes there");
     assert_eq!(desk.wm.switch_workspace(9), Err(Refusal::NoWorkspace));
     assert_eq!(desk.wm.send_to_workspace(a, 4), Err(Refusal::NoWorkspace));
 }

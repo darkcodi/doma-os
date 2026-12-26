@@ -1,0 +1,52 @@
+# docs/DESIGN.md, "Explorer": Keep after reboot, without a mouse.
+schema = 1
+title = "A folder is kept with the keyboard alone"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+[[step]]
+do = "type"
+text = "scr"
+
+[[step]]
+do = "wait"
+target = { id = "explorer.persistence" }
+until = { value = "temporary" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Menu"
+
+[[step]]
+do = "wait"
+target = { id = "explorer.keep-after-reboot" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { id = "explorer.persistence" }
+until = { value = "persistent" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "keep.folders"
+contains = "~/Scratch"
+timeout-ms = 10000

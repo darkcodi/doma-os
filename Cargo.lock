@@ -916,6 +916,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-changes"
+version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-look",
+ "doma-profile",
+ "doma-screens",
+ "doma-toolkit",
+ "futures-util",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-cli"
 version = "0.1.0"
 dependencies = [
@@ -983,35 +1002,11 @@ name = "doma-confirm"
 version = "0.1.0"
 dependencies = [
  "doma-bus",
+ "doma-changes",
  "doma-profile",
  "doma-toolkit",
- "doma-tray",
  "futures-util",
  "serde_json",
- "tokio",
- "tracing",
- "zbus",
-]
-
-[[package]]
-name = "doma-deskbar"
-version = "0.1.0"
-dependencies = [
- "doma-bus",
- "doma-desktop",
- "doma-look",
- "doma-platform",
- "doma-profile",
- "doma-screens",
- "doma-toolkit",
- "futures-util",
- "image",
- "jiff",
- "resvg",
- "rustix 1.1.7",
- "serde",
- "serde_json",
- "tempfile",
  "tokio",
  "tracing",
  "zbus",
@@ -1053,6 +1048,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-explorer"
+version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-desktop",
+ "doma-look",
+ "doma-platform",
+ "doma-profile",
+ "doma-toolkit",
+ "futures-util",
+ "image",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-fakes"
 version = "0.1.0"
 dependencies = [
@@ -1073,28 +1090,6 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "walkdir",
- "zbus",
-]
-
-[[package]]
-name = "doma-files"
-version = "0.1.0"
-dependencies = [
- "doma-bus",
- "doma-desktop",
- "doma-look",
- "doma-platform",
- "doma-profile",
- "doma-toolkit",
- "futures-util",
- "image",
- "jiff",
- "rustix 1.1.7",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
  "zbus",
 ]
 
@@ -1156,10 +1151,10 @@ name = "doma-history-app"
 version = "0.1.0"
 dependencies = [
  "doma-bus",
+ "doma-changes",
  "doma-profile",
  "doma-screens",
  "doma-toolkit",
- "doma-tray",
  "jiff",
  "serde",
  "serde_json",
@@ -1257,8 +1252,8 @@ name = "doma-notifications"
 version = "0.1.0"
 dependencies = [
  "doma-bus",
- "doma-deskbar",
  "doma-look",
+ "doma-taskbar",
  "doma-toolkit",
  "futures-util",
  "jiff",
@@ -1295,7 +1290,7 @@ dependencies = [
  "doma-bus",
  "doma-compositor",
  "doma-desktop",
- "doma-files",
+ "doma-explorer",
  "doma-profile",
  "doma-screens",
  "doma-toolkit",
@@ -1406,7 +1401,7 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-desktop",
- "doma-files",
+ "doma-explorer",
  "doma-look",
  "doma-profile",
  "doma-screens",
@@ -1564,6 +1559,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-taskbar"
+version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-desktop",
+ "doma-look",
+ "doma-platform",
+ "doma-profile",
+ "doma-screens",
+ "doma-toolkit",
+ "futures-util",
+ "image",
+ "jiff",
+ "resvg",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-toolkit"
 version = "0.1.0"
 dependencies = [
@@ -1608,25 +1627,6 @@ dependencies = [
  "tempfile",
  "wayland-client",
  "wayland-protocols",
-]
-
-[[package]]
-name = "doma-tray"
-version = "0.1.0"
-dependencies = [
- "doma-bus",
- "doma-look",
- "doma-profile",
- "doma-screens",
- "doma-toolkit",
- "futures-util",
- "jiff",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "zbus",
 ]
 
 [[package]]

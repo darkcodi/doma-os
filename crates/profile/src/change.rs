@@ -73,7 +73,7 @@ pub enum Change {
         #[serde(default)]
         computers: Computers,
     },
-    /// Files was asked to rename or move something: entries and kept folders follow.
+    /// Explorer was asked to rename or move something: entries and kept folders follow.
     Moved {
         from: String,
         to: String,

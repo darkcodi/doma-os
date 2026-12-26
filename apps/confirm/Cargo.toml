@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 doma-bus.workspace = true
 doma-toolkit.workspace = true
-doma-tray = { path = "../tray" }
+doma-changes = { path = "../changes" }
 futures-util = { version = "0.3", default-features = false }
 serde_json.workspace = true
 tokio.workspace = true
@@ -22,4 +22,4 @@ zbus.workspace = true
 
 [dev-dependencies]
 doma-profile.workspace = true
-doma-tray = { path = "../tray", features = ["fake"] }
+doma-changes = { path = "../changes", features = ["fake"] }

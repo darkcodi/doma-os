@@ -132,7 +132,7 @@ fn saving_a_bundle() {
     picture(&mut app, "share-saved");
     click(&mut app, "share.show");
     let show = Ask::Show {
-        app: "files".into(),
+        app: "explorer".into(),
         what: vec![path.into()],
     };
     assert!(service.with(|f| f.done.contains(&show)));

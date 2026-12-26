@@ -1,5 +1,5 @@
 //! The notifications on the bus: the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) for
-//! apps, and `os.doma.Notifications1` for the Deskbar.
+//! apps, and `os.doma.Notifications1` for the taskbar.
 //!
 //! Every call is passed on as a [`Call`], so that all state is in one place. The caller waits for the answer, and nobody else
 //! does.
@@ -7,9 +7,9 @@
 use crate::model::{Asked, Effect, Urgency};
 use crate::picture;
 use doma_bus::{Error, NOTIFICATIONS, SessionProxy};
-use doma_deskbar::installed::Places;
-use doma_deskbar::model::apps::{Catalog, Icon};
-use doma_deskbar::model::tray::Picture;
+use doma_taskbar::installed::Places;
+use doma_taskbar::model::apps::{Catalog, Icon};
+use doma_taskbar::model::tray::Picture;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::path::Path;
@@ -256,7 +256,7 @@ impl Standard {
     ) -> zbus::Result<()>;
 }
 
-struct ForDeskbar {
+struct ForTaskbar {
     calls: Calls,
 }
 
@@ -265,7 +265,7 @@ fn ending() -> Error {
 }
 
 #[zbus::interface(name = "os.doma.Notifications1")]
-impl ForDeskbar {
+impl ForTaskbar {
     async fn missed(&self) -> Result<String, Error> {
         let (answer, list) = oneshot::channel();
         self.calls
@@ -338,12 +338,12 @@ impl Service {
             calls: calls.clone(),
             apps,
         };
-        let for_deskbar = ForDeskbar {
+        let for_taskbar = ForTaskbar {
             calls: calls.clone(),
         };
         let objects = connection.object_server();
         objects.at(PATH, standard).await?;
-        objects.at(NOTIFICATIONS.path, for_deskbar).await?;
+        objects.at(NOTIFICATIONS.path, for_taskbar).await?;
         // Before the name, so that nothing shows on a locked screen.
         let lock = follow_lock(&connection, calls.clone()).await;
         let service = Service {
@@ -410,9 +410,9 @@ impl Service {
                 }
                 Effect::Missed => {
                     let objects = self.connection.object_server();
-                    match objects.interface::<_, ForDeskbar>(NOTIFICATIONS.path).await {
+                    match objects.interface::<_, ForTaskbar>(NOTIFICATIONS.path).await {
                         Ok(interface) => {
-                            ForDeskbar::missed_changed(interface.signal_emitter()).await
+                            ForTaskbar::missed_changed(interface.signal_emitter()).await
                         }
                         Err(e) => Err(e),
                     }

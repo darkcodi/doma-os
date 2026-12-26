@@ -1,0 +1,616 @@
+//! What stands in the windows of Your changes, word for word.
+
+use super::{Action, Changes, Merge};
+use crate::service::Call;
+use crate::words::{and, count, inside, on_day, plain, since, slug, title};
+use doma_bus::types::{Incoming, JobState, Pending, PendingState, Question, Uncommitted};
+use doma_profile::Activation;
+use jiff::ZonedDateTime;
+use std::collections::BTreeMap;
+
+/// The text next to it, and how it is meant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tone {
+    #[default]
+    Plain,
+    /// Nothing to do here.
+    Soft,
+    Good,
+    Bad,
+}
+
+/// A line of text with a button at its end.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Line {
+    pub title: String,
+    pub text: String,
+    pub tone: Tone,
+    pub button: String,
+    pub enabled: bool,
+}
+
+/// Something that isn't active yet.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Waiting {
+    pub key: String,
+    /// The app it is about.
+    pub app: Option<String>,
+    pub name: String,
+    pub state: String,
+    pub tone: Tone,
+    /// 0 to 100. `None` without a bar.
+    pub percent: Option<u8>,
+    /// What went wrong.
+    pub error: Option<String>,
+    /// What to know before the click, such as that it needs a restart.
+    pub note: Option<String>,
+    pub buttons: Vec<WaitingButton>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaitingButton {
+    pub id: String,
+    pub label: &'static str,
+    pub action: Action,
+    /// The next step, with a double border.
+    pub main: bool,
+}
+
+/// Something that isn't committed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    /// For [`Action::Tick`].
+    pub id: String,
+    /// `changes.change.app-blender`
+    pub control: String,
+    pub key: String,
+    pub text: String,
+    pub ticked: bool,
+}
+
+/// The version on a visit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VisitBar {
+    pub title: String,
+    pub enabled: bool,
+}
+
+/// Everything in the main window.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Shown {
+    pub visit: Option<VisitBar>,
+    /// Something the owner should know, above everything else, and whether asking again can help.
+    pub notice: Option<(String, bool)>,
+    pub new: Line,
+    pub waiting: Vec<Waiting>,
+    /// In place of an empty list.
+    pub waiting_empty: String,
+    pub changes: Vec<Row>,
+    pub changes_empty: String,
+    pub message: String,
+    pub hint: &'static str,
+    pub can_show_diff: bool,
+    pub can_commit: bool,
+    pub not_pushed: Line,
+}
+
+/// Everything in the window of **Get changes**.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MergeShown {
+    /// `2 versions from thinkpad would change this on desktop:`
+    pub text: String,
+    pub changes: Vec<String>,
+    pub questions: Vec<Asked>,
+    pub note: String,
+    pub tone: Tone,
+    pub percent: Option<u8>,
+    pub can_take: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub id: String,
+    /// `Both computers changed night light`
+    pub title: String,
+    pub sides: Vec<Side>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Side {
+    /// `merge.mine`, and `merge.mine.2` for the second question.
+    pub control: String,
+    pub keep: &'static str,
+    pub text: String,
+    /// The computer it comes from.
+    pub from: String,
+    pub picked: bool,
+}
+
+/// Everything in the window **Diff**.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DiffShown {
+    /// Without what nobody can read. See [`diff::readable`].
+    pub diff: String,
+    /// In place of an empty diff.
+    pub empty: String,
+    pub footer: String,
+}
+
+impl Changes {
+    pub fn shown(&self, now: &ZonedDateTime) -> Shown {
+        let ready = self.reachable();
+        let visiting = self.visiting();
+        Shown {
+            visit: visiting.map(|version| VisitBar {
+                title: title(&version.message),
+                enabled: ready && !self.travelling(),
+            }),
+            notice: self.notice(),
+            new: self.new_from(now),
+            waiting: self.waiting(),
+            waiting_empty: if self.status.is_some() {
+                "Everything is active".into()
+            } else {
+                String::new()
+            },
+            changes: self.rows(),
+            changes_empty: match &self.status {
+                Some(_) => "Nothing. Your profile is as you last committed it".into(),
+                None if self.trouble.is_some() => String::new(),
+                None => "Reading your profile".into(),
+            },
+            message: self.message.clone(),
+            hint: if self.uncommitted().is_empty() {
+                ""
+            } else {
+                "What did you change?"
+            },
+            can_show_diff: ready,
+            can_commit: self.can_commit(),
+            not_pushed: self.not_pushed(now),
+        }
+    }
+
+    fn rows(&self) -> Vec<Row> {
+        let mut names: BTreeMap<String, usize> = BTreeMap::new();
+        let row = |change: &Uncommitted| {
+            let name = control_name(&change.difference.key);
+            // Two computers can have the same setting changed, each in its own way.
+            let nth = names
+                .entry(name.clone())
+                .and_modify(|nth| *nth += 1)
+                .or_insert(1);
+            Row {
+                id: change.id.clone(),
+                control: match nth {
+                    1 => format!("changes.change.{name}"),
+                    nth => format!("changes.change.{name}.{nth}"),
+                },
+                key: change.difference.key.clone(),
+                text: change.difference.text.clone(),
+                ticked: !self.left_out.contains(&change.id),
+            }
+        };
+        self.uncommitted().iter().map(row).collect()
+    }
+
+    fn notice(&self) -> Option<(String, bool)> {
+        if let Some(trouble) = &self.trouble {
+            return Some((trouble.text.clone(), true));
+        }
+        let notice = self.status.as_ref()?.notice.clone()?;
+        Some((notice, false))
+    }
+
+    fn new_from(&self, now: &ZonedDateTime) -> Line {
+        let versions = self.incoming();
+        let (text, tone) = if versions > 0 {
+            let newest = self
+                .status
+                .as_ref()
+                .and_then(|status| status.newest.as_deref());
+            let pushed = newest.map(|time| format!(", pushed {}", on_day(time, now)));
+            (
+                format!(
+                    "{}{}",
+                    count(versions, "version"),
+                    pushed.unwrap_or_default()
+                ),
+                Tone::Plain,
+            )
+        } else if self.status.is_none() {
+            (String::new(), Tone::Soft)
+        } else if self.looking() {
+            ("Looking".into(), Tone::Soft)
+        } else if let Some(trouble) = &self.look_trouble {
+            (trouble.clone(), Tone::Bad)
+        } else if self.address == Some(None) {
+            ("Nothing. There is no repository yet".into(), Tone::Soft)
+        } else if let Some(looked) = self.looked() {
+            (
+                format!("Nothing. Checked {}", since(&looked, now, self.rest)),
+                Tone::Soft,
+            )
+        } else {
+            ("Nothing".into(), Tone::Soft)
+        };
+        let busy = self.show_when_found || self.merge.is_some() || self.travelling();
+        Line {
+            title: format!("New from {}", self.others()),
+            text,
+            tone,
+            button: "Get changes".into(),
+            enabled: self.reachable() && !busy,
+        }
+    }
+
+    fn not_pushed(&self, now: &ZonedDateTime) -> Line {
+        let unpushed = self
+            .status
+            .as_ref()
+            .map_or(&[][..], |status| &status.unpushed);
+        let (text, tone) = match (unpushed, &self.pushed) {
+            _ if self.status.is_none() => (String::new(), Tone::Soft),
+            ([], Some(pushed)) => (
+                format!("Nothing. Pushed {}", since(pushed, now, self.rest)),
+                Tone::Soft,
+            ),
+            ([], None) => ("Nothing".into(), Tone::Soft),
+            ([one], _) => (title(one), Tone::Plain),
+            (more, _) => (count(more.len(), "version"), Tone::Plain),
+        };
+        let pushing = self.pushing();
+        Line {
+            title: "Not pushed".into(),
+            text,
+            tone,
+            button: if pushing { "Pushing" } else { "Push" }.into(),
+            enabled: self.reachable() && !unpushed.is_empty() && !pushing && !self.old,
+        }
+    }
+
+    fn waiting(&self) -> Vec<Waiting> {
+        let pending = self.pending();
+        let ready = self.reachable();
+        let activating = self.activating();
+        let asked = self.service.busy(|call| *call == Call::Build);
+        let building = asked || pending.iter().any(|p| p.state == PendingState::Building);
+        let build = self.service.under_way("build");
+        // One click activates all that is built and builds all that waits. So the button is there once, at the last one.
+        let first = |state: PendingState| pending.iter().position(|p| p.state == state);
+
+        let row = |(at, pending): (usize, &Pending)| {
+            let key = pending.difference.key.clone();
+            let app = key.strip_prefix("software.apps.").map(str::to_owned);
+            let mut row = Waiting {
+                name: match (&app, pending.difference.text.split_once(" installed")) {
+                    (Some(_), Some((name, _))) => name.into(),
+                    _ => pending.difference.text.clone(),
+                },
+                app,
+                key,
+                tone: Tone::Soft,
+                ..Waiting::default()
+            };
+            let here = |state: PendingState| ready && first(state) == Some(at);
+            let button = |id: &str, label, action, main| WaitingButton {
+                id: id.into(),
+                label,
+                action,
+                main,
+            };
+            match pending.state {
+                PendingState::Failed if building => row.state = "Waiting".into(),
+                PendingState::Waiting | PendingState::Building if building => {
+                    row.state = "Building".into();
+                    row.percent = build.and_then(|job| job.percent);
+                    if pending.state == PendingState::Waiting && !asked {
+                        row.state = "Waiting".into();
+                        row.percent = None;
+                    }
+                }
+                PendingState::Waiting | PendingState::Building => {
+                    row.state = "Not built yet".into();
+                    if here(PendingState::Waiting) {
+                        row.buttons
+                            .push(button("changes.build", "Build", Action::Build, true));
+                    }
+                }
+                PendingState::Built if activating => {
+                    let job = self.service.under_way("activate");
+                    // It can wait for the owner, such as for a program to close.
+                    let waits = job.filter(|job| job.state == JobState::Waiting);
+                    row.state = waits.map_or_else(|| "Activating".into(), |job| plain(&job.text));
+                    row.percent = job.and_then(|job| job.percent).filter(|_| waits.is_none());
+                }
+                PendingState::Built => {
+                    row.state = "Built.".into();
+                    row.tone = Tone::Good;
+                    if here(PendingState::Built) {
+                        row.note = self.status.as_ref().and_then(|s| s.restart.clone());
+                        row.buttons.push(button(
+                            "changes.activate",
+                            "Activate",
+                            Action::Activate,
+                            true,
+                        ));
+                    }
+                }
+                PendingState::Failed => {
+                    let error = pending
+                        .error
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|e| !e.is_empty());
+                    row.error = Some(error.unwrap_or("The build failed.").into());
+                    row.tone = Tone::Bad;
+                    let log = pending
+                        .log
+                        .as_deref()
+                        .map(str::trim_end)
+                        .filter(|log| !log.is_empty());
+                    if log.is_some() {
+                        let id = format!("changes.details.{}", slug(&row.key));
+                        let details = Action::Details(row.key.clone());
+                        row.buttons
+                            .push(button(&id, "Show details", details, false));
+                    }
+                    if ready && !self.old {
+                        let id = format!("changes.undo.{}", slug(&row.key));
+                        row.buttons
+                            .push(button(&id, "Undo", Action::Undo(row.key.clone()), false));
+                    }
+                    if here(PendingState::Failed) {
+                        row.buttons
+                            .push(button("changes.retry", "Retry", Action::Build, true));
+                    }
+                }
+                PendingState::NeedsRestart => {
+                    row.state = "Starts after a restart".into();
+                    if here(PendingState::NeedsRestart) {
+                        row.buttons.push(button(
+                            "changes.restart",
+                            "Restart…",
+                            Action::Restart,
+                            false,
+                        ));
+                    }
+                }
+                PendingState::NeedsSignIn => row.state = "Starts when you sign in again".into(),
+            }
+            row
+        };
+        pending.iter().enumerate().map(row).collect()
+    }
+
+    pub fn merge_shown(&self) -> Option<MergeShown> {
+        let merge = self.merge.as_ref()?;
+        let here = self
+            .status
+            .as_ref()
+            .and_then(|status| status.computer.as_deref());
+        let here = here.map_or("this computer".into(), plain);
+        let taking = self.taking();
+        let mut shown = MergeShown {
+            can_take: self.reachable() && !taking && merge.incoming.is_some(),
+            ..MergeShown::default()
+        };
+        if let Some(incoming) = &merge.incoming {
+            let mut from: Vec<String> = incoming
+                .versions
+                .iter()
+                .map(|v| plain(&v.computer))
+                .collect();
+            from.sort();
+            from.dedup();
+            let versions = format!(
+                "{} from {}",
+                count(incoming.versions.len(), "version"),
+                and(&from)
+            );
+            let one = incoming.versions.len() == 1;
+            let change = if one { "changes" } else { "change" };
+            shown.text = match (&incoming.differences[..], &incoming.questions[..]) {
+                ([], []) => format!("{versions} {change} nothing on {here}."),
+                // Whatever the answers are, it isn't nothing.
+                ([], _) => format!("{versions} {change} only what {here} has changed, too."),
+                _ => format!("{versions} would change this on {here}:"),
+            };
+            shown.changes = incoming
+                .differences
+                .iter()
+                .map(|d| d.text.clone())
+                .collect();
+            let questions = incoming.questions.iter().enumerate();
+            shown.questions = questions
+                .map(|(at, question)| asked(merge, at, question, &here))
+                .collect();
+            shown.note = your_own_stay(incoming);
+        } else if merge.trouble.is_none() {
+            shown.text = "Looking at what would change".into();
+        }
+        if let Some(trouble) = &merge.trouble {
+            shown.note = trouble.clone();
+            shown.tone = Tone::Bad;
+        } else {
+            shown.tone = Tone::Soft;
+        }
+        if taking {
+            let job = self
+                .service
+                .job_of(|call| matches!(call, Call::GetChanges(_)));
+            let doing = job
+                .map(|job| job.text.trim())
+                .filter(|text| !text.is_empty());
+            shown.note = doing.unwrap_or("Getting the changes").into();
+            shown.tone = Tone::Soft;
+            shown.percent = job.and_then(|job| job.percent);
+        }
+        Some(shown)
+    }
+
+    /// What it is about, and what the build said last.
+    pub fn details_shown(&self) -> Option<(String, String)> {
+        let key = self.details.as_ref()?;
+        let pending = self
+            .pending()
+            .iter()
+            .find(|pending| pending.difference.key == *key)?;
+        Some((
+            pending.difference.text.clone(),
+            pending.log.clone()?.trim_end().into(),
+        ))
+    }
+
+    pub fn diff_shown(&self) -> Option<DiffShown> {
+        let diff = self.diff.as_ref()?;
+        let (all, picked) = (self.uncommitted().len(), self.picked().len());
+        let base = match self.visiting() {
+            Some(version) => Some(title(&version.message)),
+            None => diff.base.clone(),
+        };
+        let since = base.map(|base| format!("“{base}”"));
+        let footer = match (all, since) {
+            (0, Some(since)) => format!("Same as {since}"),
+            (0, None) => String::new(),
+            (all, since) => {
+                let changes = match picked {
+                    picked if picked == all || picked == 0 => count(all, "change"),
+                    picked => format!("{picked} of {}", count(all, "change")),
+                };
+                since.map_or(changes.clone(), |since| format!("{changes} since {since}"))
+            }
+        };
+        let empty = match (&diff.trouble, &diff.text) {
+            (Some(trouble), _) => trouble.clone(),
+            (None, Some(_)) => "Nothing to show. Everything is committed.".into(),
+            (None, None) => String::new(),
+        };
+        let text = match &diff.trouble {
+            Some(_) => String::new(),
+            None => diff.text.clone().unwrap_or_default(),
+        };
+        Some(DiffShown {
+            diff: text,
+            empty,
+            footer,
+        })
+    }
+}
+
+/// The end of a change's control ID. The design calls them `app-blender` and `cut-Super-B`.
+fn control_name(key: &str) -> String {
+    const NAMES: &[(&str, &str)] = &[
+        ("software.apps.", "app-"),
+        ("shortcut.", "cut-"),
+        ("services.", "svc-"),
+        ("keep.folders.", "keep-"),
+        ("files.", "file-"),
+        ("appearance.", ""),
+        ("night-light.on", "nightlight"),
+        ("night-light.", "nightlight-"),
+    ];
+    let named = NAMES.iter().find_map(|(long, short)| {
+        let rest = key.strip_prefix(long)?;
+        Some(format!("{short}{}", slug(rest)))
+    });
+    named.unwrap_or_else(|| slug(key))
+}
+
+fn asked(merge: &Merge, at: usize, question: &Question, here: &str) -> Asked {
+    let picked = merge.picks.get(&question.id).map_or("here", String::as_str);
+    let there = plain(&question.from);
+    let side = |name: &str, keep: &'static str, text: &str, from: &str| Side {
+        control: match at {
+            0 => format!("merge.{name}"),
+            _ => format!("merge.{name}.{}", at + 1),
+        },
+        keep,
+        text: plain(text),
+        // `The one from thinkpad` says it already.
+        from: match text.starts_with("The one ") || text.starts_with("The settings ") {
+            true => String::new(),
+            false => from.into(),
+        },
+        picked: picked == keep,
+    };
+    let mut sides = vec![
+        side("mine", "here", &question.here, here),
+        side("theirs", "there", &question.there, &there),
+    ];
+    // Two files fit next to each other. Two values of one setting don't.
+    let file = question.about.starts_with("~/")
+        && ![&question.here, &question.there].contains(&&"Removed".to_owned());
+    if file {
+        sides.push(side(
+            "both",
+            "both",
+            "Both",
+            "the other one gets a name of its own",
+        ));
+    }
+    let about = plain(&question.about);
+    let about = match file || question.about.starts_with("~/") {
+        true => about,
+        false => named(&about),
+    };
+    Asked {
+        id: question.id.clone(),
+        title: format!("Both computers changed {about}"),
+        sides,
+    }
+}
+
+/// The name of a setting in a sentence: `the time zone`, `night light`, `Super + B`.
+fn named(setting: &str) -> String {
+    const THINGS: &[&str] = &[
+        "Account name",
+        "Beginning of ",
+        "Display ",
+        "DNS servers",
+        "Doma build",
+        "End of ",
+        "Kernel",
+        "Keyboard layout",
+        "Language",
+        "Name of ",
+        "Package cache ",
+        "Private repository",
+        "Proxy",
+        "Public repository",
+        "Time zone",
+        "Wallpaper",
+        "Warmth of ",
+    ];
+    let name = inside(setting);
+    match THINGS.iter().any(|thing| setting.starts_with(thing)) {
+        true => format!("the {name}"),
+        false => name,
+    }
+}
+
+/// `Your own changes stay. Thunderbird waits in Your changes until you activate it.`
+fn your_own_stay(incoming: &Incoming) -> String {
+    let build: Vec<String> = incoming
+        .differences
+        .iter()
+        .filter(|difference| difference.activation >= Activation::Rebuild)
+        .map(
+            |difference| match difference.text.split_once(" installed") {
+                Some((name, _)) if difference.key.starts_with("software.apps.") => name.into(),
+                _ => String::new(),
+            },
+        )
+        .collect();
+    let stay = "Your own changes stay.";
+    match &build[..] {
+        [] => stay.into(),
+        [app] if !app.is_empty() => {
+            format!("{stay} {app} waits in Your changes until you activate it.")
+        }
+        [a, b] if !a.is_empty() && !b.is_empty() => {
+            format!("{stay} {a} and {b} wait in Your changes until you activate them.")
+        }
+        _ => format!("{stay} What has to be built waits in Your changes until you activate it."),
+    }
+}

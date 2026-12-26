@@ -670,7 +670,7 @@ impl Screen for FakeScreen {
     }
 }
 
-/// Just enough of Files to keep a folder: spatial windows, a menu, and the rule in the profile.
+/// Just enough of Explorer to keep a folder: spatial windows, a menu, and the rule in the profile.
 /// Its rules about folders are its own, so that a case also tests the test.
 pub struct FakeFiles {
     home: PathBuf,
@@ -733,7 +733,7 @@ impl FakeFiles {
         }
         let nth = screen.windows().len() as f64;
         let place = (120.0 + nth * 340.0, 100.0 + nth * 30.0, 320.0, 300.0);
-        let id = screen.open("files", title, place, Some(Vec::new()));
+        let id = screen.open("explorer", title, place, Some(Vec::new()));
         let pid = self.pid;
         screen.change_window(id, |w| w.pid = pid);
         screen.edit(id, |root| root.value = Some(folder.into()));
@@ -773,7 +773,7 @@ impl FakeFiles {
             .filter(|name| !name.starts_with('.'))
             .collect();
         names.sort();
-        let mut list = control("files.list", "list", "", 0.0, 0.0, 320.0, 260.0);
+        let mut list = control("explorer.list", "list", "", 0.0, 0.0, 320.0, 260.0);
         for (row, name) in (0..).zip(&names) {
             list.children.push(Node {
                 selected: selected == Some(name),
@@ -786,8 +786,16 @@ impl FakeFiles {
             Node {
                 value: Some(self.state(&shown).into()),
                 key: Some("keep.folders".into()),
-                source: Some("apps/files/src/view.rs:1".into()),
-                ..control("files.persistence", "status", "", 0.0, 270.0, 320.0, 20.0)
+                source: Some("apps/explorer/src/view.rs:1".into()),
+                ..control(
+                    "explorer.persistence",
+                    "status",
+                    "",
+                    0.0,
+                    270.0,
+                    320.0,
+                    20.0,
+                )
             },
         ];
         if menu {
@@ -795,7 +803,7 @@ impl FakeFiles {
                 .and_then(|name| names.iter().position(|n| n == name))
                 .unwrap_or(0) as f64;
             let mut menu = control(
-                "files.menu",
+                "explorer.menu",
                 "menu",
                 "",
                 40.0,
@@ -805,9 +813,9 @@ impl FakeFiles {
             );
             let kept = self.state(&shown) == "persistent";
             let (id, name) = if kept {
-                ("files.stop-keeping", "Stop keeping")
+                ("explorer.stop-keeping", "Stop keeping")
             } else {
-                ("files.keep-after-reboot", "Keep after reboot")
+                ("explorer.keep-after-reboot", "Keep after reboot")
             };
             menu.children = vec![Node {
                 actions: vec!["click".into()],
@@ -847,7 +855,7 @@ impl FakeFiles {
 
     fn refresh(&self, screen: &mut FakeScreen) {
         for window in screen.windows() {
-            if window.app == "files" {
+            if window.app == "explorer" {
                 let selected = selected(screen, window.id);
                 self.show(screen, window.id, selected.as_deref(), false);
             }
@@ -889,7 +897,7 @@ impl FakeApp for FakeFiles {
             } if role == "folder" => {
                 self.show(screen, window, Some(name), *button == Button::Right);
             }
-            Event::Click { id, .. } if id == "files.keep-after-reboot" => {
+            Event::Click { id, .. } if id == "explorer.keep-after-reboot" => {
                 if self.has_bug("crash") {
                     if let Some(pid) = self
                         .pid
@@ -904,11 +912,11 @@ impl FakeApp for FakeFiles {
                 }
                 self.refresh(screen);
             }
-            Event::Click { id, .. } if id == "files.stop-keeping" => {
+            Event::Click { id, .. } if id == "explorer.stop-keeping" => {
                 self.write(&folder, false);
                 self.refresh(screen);
             }
-            Event::Click { id, .. } if id != "files.menu" => {
+            Event::Click { id, .. } if id != "explorer.menu" => {
                 self.show(screen, window, None, false);
             }
             Event::Keys(chord) if chord.to_string() == "Esc" => {

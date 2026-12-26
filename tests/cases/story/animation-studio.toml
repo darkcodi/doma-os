@@ -18,24 +18,24 @@ path = "~/ready"
 exists = true
 timeout-ms = 30000
 
-# Software, from the menu of the Deskbar. Blender isn't in there yet.
+# Software, from the menu of the taskbar. Blender isn't in there yet.
 [[step]]
 do = "click"
-target = { id = "deskbar.menu" }
+target = { id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { id = "deskbar.menu.software" }
+target = { id = "menu.software" }
 timeout-ms = 10000
 
 [[step]]
 do = "check"
-target = { id = "deskbar.menu.blender" }
+target = { id = "menu.blender" }
 until = { gone = true }
 
 [[step]]
 do = "click"
-target = { id = "deskbar.menu.software" }
+target = { id = "menu.software" }
 
 [[step]]
 do = "wait"
@@ -86,43 +86,43 @@ target = { id = "install.confirm" }
 # It builds by itself, and Your changes shows how far it is and what it is about.
 [[step]]
 do = "click"
-target = { id = "deskbar.changes" }
+target = { id = "taskbar.changes" }
 
 [[step]]
 do = "wait"
-target = { id = "tray.progress.software-apps-blender" }
+target = { id = "changes.progress.software-apps-blender" }
 timeout-ms = 10000
 
 # It is built, and nothing on the desktop has changed yet.
 [[step]]
 do = "wait"
-target = { id = "tray.activate" }
+target = { id = "changes.activate" }
 until = { disabled = false }
 timeout-ms = 60000
 
 [[step]]
 do = "click"
-target = { id = "tray.activate" }
+target = { id = "changes.activate" }
 
 [[step]]
 do = "wait"
-target = { id = "tray.waiting" }
+target = { id = "changes.waiting" }
 until = { name = "Everything is active" }
 timeout-ms = 30000
 
 # Now Blender is in the menu, and Settings is there for a shortcut.
 [[step]]
 do = "click"
-target = { id = "deskbar.menu" }
+target = { id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { id = "deskbar.menu.blender" }
+target = { id = "menu.blender" }
 timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { id = "deskbar.menu.settings" }
+target = { id = "menu.settings" }
 
 [[step]]
 do = "wait"
@@ -239,39 +239,39 @@ timeout-ms = 20000
 # Three changes, in plain words.
 [[step]]
 do = "click"
-target = { id = "deskbar.changes" }
+target = { id = "taskbar.changes" }
 
 [[step]]
 do = "wait"
-target = { id = "tray.change.app-blender" }
+target = { id = "changes.change.app-blender" }
 until = { name = "Blender installed", checked = true }
 timeout-ms = 20000
 
 [[step]]
 do = "wait"
-target = { id = "tray.change.cut-Super-B" }
+target = { id = "changes.change.cut-Super-B" }
 until = { name = "Super + B opens Blender", checked = true }
 timeout-ms = 20000
 
 [[step]]
 do = "wait"
-target = { id = "tray.change.wallpaper" }
+target = { id = "changes.change.wallpaper" }
 until = { name = "Wallpaper: harbor.jpg", checked = true }
 timeout-ms = 20000
 
 [[step]]
 do = "wait"
-target = { id = "tray.show-diff" }
+target = { id = "changes.show-diff" }
 until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "tray.show-diff" }
+target = { id = "changes.show-diff" }
 
 [[step]]
 do = "wait"
-target = { window = "tray", role = "window", name = "Diff" }
+target = { window = "changes", role = "window", name = "Diff" }
 timeout-ms = 20000
 
 [[step]]
@@ -285,55 +285,55 @@ keys = "Super+Q"
 
 [[step]]
 do = "wait"
-target = { id = "tray.message" }
+target = { id = "changes.message" }
 timeout-ms = 10000
 
 # One commit with all three.
 [[step]]
 do = "type"
-target = { id = "tray.message" }
+target = { id = "changes.message" }
 text = "Set up my animation studio"
 
 [[step]]
 do = "wait"
-target = { id = "tray.commit" }
+target = { id = "changes.commit" }
 until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "tray.commit" }
+target = { id = "changes.commit" }
 
 [[step]]
 do = "wait"
-target = { id = "tray.not-pushed" }
+target = { id = "changes.not-pushed" }
 until = { name = "2 versions" }
 timeout-ms = 20000
 
 [[step]]
 do = "wait"
-target = { id = "tray.push" }
+target = { id = "changes.push" }
 until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "tray.push" }
+target = { id = "changes.push" }
 
 [[step]]
 do = "wait"
-target = { id = "tray.not-pushed" }
+target = { id = "changes.not-pushed" }
 until = { name = "Nothing. Pushed just now" }
 timeout-ms = 20000
 
 # History: go to the version before, and see it.
 [[step]]
 do = "click"
-target = { id = "deskbar.menu" }
+target = { id = "taskbar.start" }
 
 [[step]]
 do = "click"
-target = { id = "deskbar.menu.history" }
+target = { id = "menu.history" }
 
 [[step]]
 do = "wait"
@@ -369,11 +369,11 @@ timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "deskbar.menu" }
+target = { id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { id = "deskbar.menu.blender" }
+target = { id = "menu.blender" }
 until = { gone = true }
 timeout-ms = 10000
 
@@ -407,11 +407,11 @@ timeout-ms = 20000
 # The files are back at once, and the system with the apps a moment later.
 [[step]]
 do = "click"
-target = { id = "deskbar.menu" }
+target = { id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { id = "deskbar.menu.blender" }
+target = { id = "menu.blender" }
 timeout-ms = 60000
 
 [[step]]

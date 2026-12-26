@@ -49,8 +49,8 @@ program = "doma-lock"
 socket = "shell"
 
 [[part]]
-name = "deskbar"
-program = "doma-deskbar"
+name = "taskbar"
+program = "doma-taskbar"
 socket = "shell"
 
 [[part]]
@@ -63,13 +63,13 @@ opens = true
 # The wallpaper and the icons on the desktop.
 [[part]]
 name = "desktop"
-program = "doma-files"
+program = "doma-explorer"
 arguments = ["--desktop"]
 socket = "shell"
 
 [[app]]
-name = "files"
-program = "doma-files"
+name = "explorer"
+program = "doma-explorer"
 
 [[app]]
 name = "settings"
@@ -88,8 +88,8 @@ name = "history"
 program = "doma-history"
 
 [[app]]
-name = "tray"
-program = "doma-tray"
+name = "changes"
+program = "doma-changes"
 
 [[app]]
 name = "share"

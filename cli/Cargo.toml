@@ -45,7 +45,7 @@ path = "src/main.rs"
 name = "doma-profile-service"
 path = "../services/profile-service/src/main.rs"
 
-# The screen that these tests run on. It draws boxes and knows a small copy of Files.
+# The screen that these tests run on. It draws boxes and knows a small copy of Explorer.
 [[example]]
 name = "doma-fake-screen"
 path = "../crates/screens/src/bin/doma-fake-screen.rs"

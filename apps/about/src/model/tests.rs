@@ -982,7 +982,7 @@ fn a_copy_has_the_changes_made_inside() {
                 folder: folder.clone()
             },
             Ask::Show {
-                app: "files".into(),
+                app: "explorer".into(),
                 what: vec![folder]
             }
         ]

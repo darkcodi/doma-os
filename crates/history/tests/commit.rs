@@ -1,4 +1,4 @@
-//! What isn't committed, and making versions of it (docs/DESIGN.md, "The tray", and docs/TESTING.md, test 22).
+//! What isn't committed, and making versions of it (docs/DESIGN.md, "Your changes", and docs/TESTING.md, test 22).
 
 mod common;
 

@@ -37,10 +37,10 @@ keys = "Down"
 do = "press"
 keys = "Return"
 
-# Files comes to the front, and would close Search if that opened before.
+# Explorer comes to the front, and would close Search if that opened before.
 [[step]]
 do = "wait"
-target = { window = "files", id = "files.list" }
+target = { window = "explorer", id = "explorer.list" }
 timeout-ms = 20000
 
 [[step]]

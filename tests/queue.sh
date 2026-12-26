@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs a heavy command when it is its turn, so that several agents can build on one computer that its owner still uses.
 #
-#   tests/queue.sh cargo test -p doma-files
+#   tests/queue.sh cargo test -p doma-explorer
 #   tests/queue.sh tests/stage.sh target /tmp/doma-build
 #
 # All agents and all clones on a computer share one line. Whoever comes first goes first, and the command's result is passed

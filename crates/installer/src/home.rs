@@ -2,7 +2,7 @@
 //!
 //! A clean root starts at every boot, also at the first one after the installation. So a file that belongs into a folder
 //! that is kept goes to where such folders really are, `/persistent/home/<user>`. The others go into the root, exactly
-//! where they were on the old computer: the first boot clears them away, and Files lists them under **Cleared away**.
+//! where they were on the old computer: the first boot clears them away, and Explorer lists them under **Cleared away**.
 //! Files of the owner's repository are the exception, because the folder helper carries those over
 //! (docs/PROFILES.md, "Files in your repository").
 //!

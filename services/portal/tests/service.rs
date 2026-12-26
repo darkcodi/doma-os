@@ -893,7 +893,7 @@ async fn a_shared_window_ends_with_the_window() {
     );
 }
 
-/// Acceptance test 4 as far as the portal goes. The Deskbar has tests of its own for what it shows of this.
+/// Acceptance test 4 as far as the portal goes. The taskbar has tests of its own for what it shows of this.
 #[tokio::test]
 async fn the_owner_sees_who_watches_and_ends_it_by_hand_or_by_locking() {
     let mut desk = Desk::new(&["300x200"]).await;

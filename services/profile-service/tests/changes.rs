@@ -1,4 +1,4 @@
-//! What isn't committed, pushed or active: the tray, commits, pushes, building and activating.
+//! What isn't committed, pushed or active: Your changes, commits, pushes, building and activating.
 
 mod common;
 
@@ -142,7 +142,7 @@ async fn an_included_file_goes_along_and_stays_an_ordinary_file() {
     let files = computer.git(&["ls-tree", "-r", "--name-only", "HEAD"]);
     assert_eq!(files, "doma.toml\nhome/film/a.txt\nhome/film/sub/b.txt");
 
-    // Any program can change it. Nobody is told, but the next look at the tray notices.
+    // Any program can change it. Nobody is told, but the next look at Your changes notices.
     computer.write("film/a.txt", "another");
     let status = computer
         .status_until(|status| !status.uncommitted.is_empty())

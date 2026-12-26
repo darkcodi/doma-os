@@ -54,7 +54,7 @@ pub struct Task {
 pub struct StartOptions {
     /// Small letters, digits and dashes.
     pub name: String,
-    /// `files.persistence`, or `files` for the whole folder.
+    /// `explorer.persistence`, or `explorer` for the whole folder.
     pub case: Option<String>,
     /// What the task is about. The title of the case, if this is empty.
     pub scope: Option<String>,

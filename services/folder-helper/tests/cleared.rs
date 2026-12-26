@@ -1,4 +1,4 @@
-//! **Cleared away** and what each boot does with files that aren't kept, as docs/DESIGN.md ("Files") and
+//! **Cleared away** and what each boot does with files that aren't kept, as docs/DESIGN.md ("Explorer") and
 //! docs/DECISIONS.md ("How the root is reset") promise them.
 
 mod common;

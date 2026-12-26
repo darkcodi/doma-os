@@ -1,0 +1,72 @@
+# docs/DESIGN.md, "Before anything risky": nothing is replaced without a word. The question stays in front, however long
+# somebody thinks about it, and the keyboard answers it.
+schema = 1
+title = "A question about a taken name stays in front until it is answered"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "shopping.txt" }
+
+[[step]]
+do = "press"
+keys = "Alt+C"
+
+[[step]]
+do = "open"
+target = { window = "explorer", name = "Documents" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", name = "reading-list.txt" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Alt+V"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", name = "shopping.txt" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Alt+V"
+
+[[step]]
+do = "wait"
+target = { id = "question.replace" }
+until = { focused = true }
+timeout-ms = 10000
+
+# Longer than it takes until work shows its progress.
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { id = "question.replace" }
+until = { focused = true }
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[expect]]
+do = "wait"
+target = { id = "question.replace" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/Documents/shopping.txt"
+contains = "olives"

@@ -5,11 +5,11 @@
 
 use super::folder::{Found, Place, Why};
 use super::{Answer, Choices, FilesRequest, Filter, Purpose, text, uri};
-use doma_files::disk::read::Entry;
-use doma_files::home::{Home, shown};
-use doma_files::kinds::{Kind, stem};
-use doma_files::rules::{InFolder, Lasting, Repo, Rules};
-use doma_files::words::{self, Now};
+use doma_explorer::disk::read::Entry;
+use doma_explorer::home::{Home, shown};
+use doma_explorer::kinds::{Kind, stem};
+use doma_explorer::rules::{InFolder, Lasting, Repo, Rules};
+use doma_explorer::words::{self, Now};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -121,7 +121,7 @@ pub struct Zones {
     pub known: bool,
 }
 
-/// One file or folder as it is shown, in the same words as in Files.
+/// One file or folder as it is shown, in the same words as in Explorer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub id: String,
@@ -645,7 +645,7 @@ impl Chooser {
                         .is_none_or(|at| self.filters[at].fits(&entry.name.to_string_lossy()))))
     }
 
-    /// Orders what is shown, in the zones of Files: what is kept, then what goes.
+    /// Orders what is shown, in the zones of Explorer: what is kept, then what goes.
     fn arrange(&mut self) {
         self.in_folder = InFolder::new(self.rules.as_ref(), &self.home, &self.folder);
         let states: Vec<(Lasting, Repo)> = self
@@ -1018,7 +1018,7 @@ impl Chooser {
         };
         match (&self.purpose, self.chosen().as_slice()) {
             (Purpose::Save { .. }, _) => match self.target() {
-                Ok(path) => about(doma_files::home::name_of(&path), &state(&path)),
+                Ok(path) => about(doma_explorer::home::name_of(&path), &state(&path)),
                 Err(_) => (String::new(), ""),
             },
             (Purpose::SaveAll { names }, chosen) => {
@@ -1068,7 +1068,7 @@ fn came_from(parent: &Path, child: &Path) -> Option<OsString> {
         .map(|part| part.as_os_str().to_owned())
 }
 
-/// The order of Files: `walk-2` before `walk-10`, and `a` beside `A`.
+/// The order of Explorer: `walk-2` before `walk-10`, and `a` beside `A`.
 fn natural(a: &str, b: &str) -> Ordering {
     fn number(chars: &mut std::iter::Peekable<std::str::Chars>) -> String {
         let mut digits = String::new();

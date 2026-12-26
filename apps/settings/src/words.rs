@@ -209,6 +209,6 @@ mod tests {
         assert_eq!(of(&["a", "b"]), "a and b");
         assert_eq!(of(&["a", "b", "c"]), "a, b and c");
         assert_eq!((days(1), days(7)), ("1 day".into(), "7 days".into()));
-        assert_eq!(small("Opens Files"), "opens Files");
+        assert_eq!(small("Opens Explorer"), "opens Explorer");
     }
 }

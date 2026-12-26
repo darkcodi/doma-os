@@ -3,9 +3,9 @@
 
 use crate::markup::{self, Span};
 use doma_bus::types::{Missed, MissedButton};
-use doma_deskbar::model::apps::Icon;
-use doma_deskbar::model::plain;
-use doma_deskbar::model::tray::Picture;
+use doma_taskbar::model::apps::Icon;
+use doma_taskbar::model::plain;
+use doma_taskbar::model::tray::Picture;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -364,7 +364,7 @@ impl Notices {
             .collect()
     }
 
-    /// The same from the list in the Deskbar. A missed one leaves the list. `None` if it isn't there any more.
+    /// The same from the list in the taskbar. A missed one leaves the list. `None` if it isn't there any more.
     pub fn answer(&mut self, id: u32, key: &str) -> Option<Vec<Effect>> {
         if self.shown().any(|notice| notice.id == id) {
             return Some(self.choose(id, key));
@@ -435,7 +435,7 @@ impl Notices {
         all
     }
 
-    /// All of them for the Deskbar, the newest first. Those on the screen come before the missed ones.
+    /// All of them for the taskbar, the newest first. Those on the screen come before the missed ones.
     pub fn missed(&self) -> Vec<Missed> {
         let one = |notice: &Notice, new: bool, shown: bool| Missed {
             id: notice.id,

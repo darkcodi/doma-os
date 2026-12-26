@@ -1,0 +1,59 @@
+# A click opens the menu, and from there everything works with the keyboard: it closes, goes to a line and starts what it says.
+schema = 1
+title = "The menu works by keyboard"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.files" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.files" }
+until = { gone = true }
+timeout-ms = 10000
+
+# The next key is for the window that was in use. So the menu takes another click.
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.files" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Up"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.window.0", name = "Home" }
+timeout-ms = 20000

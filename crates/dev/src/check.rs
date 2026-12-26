@@ -46,7 +46,7 @@ pub struct Identity {
 #[serde(rename_all = "kebab-case", default)]
 pub struct CheckOptions {
     pub selection: crate::Selection,
-    /// Cargo features to turn on, such as `doma-files/debug`.
+    /// Cargo features to turn on, such as `doma-explorer/debug`.
     pub features: Vec<String>,
     /// Everything is stopped after this many seconds.
     pub seconds: u64,
@@ -1048,7 +1048,7 @@ mod tests {
             case_outcome(
                 Path::new("/s"),
                 &Map::default(),
-                "files.open",
+                "explorer.open",
                 status,
                 out,
                 err,
@@ -1066,13 +1066,16 @@ mod tests {
             (failure.code.as_str(), failure.message.as_str()),
             ("not-found", "There is no fixture x.")
         );
-        assert_eq!(failure.at.as_deref(), Some("tests/cases/files/open.toml"));
+        assert_eq!(
+            failure.at.as_deref(),
+            Some("tests/cases/explorer/open.toml")
+        );
 
-        let compiler = "error[E0425]: cannot find value `x`\n --> apps/files/src/a.rs:3:1\nerror: could not compile `files`\n";
+        let compiler = "error[E0425]: cannot find value `x`\n --> apps/explorer/src/a.rs:3:1\nerror: could not compile `explorer`\n";
         let failure = read(8, refused, compiler).failure.unwrap();
         assert_eq!(
             (failure.code.as_str(), failure.at.as_deref()),
-            ("build-failed", Some("apps/files/src/a.rs:3:1"))
+            ("build-failed", Some("apps/explorer/src/a.rs:3:1"))
         );
 
         let failure = read(5, "", "").failure.unwrap();

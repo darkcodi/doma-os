@@ -1,6 +1,6 @@
 # docs/DESIGN.md, "Search": Return opens the first match. Here it is a folder, with the keyboard alone.
 schema = 1
-title = "A folder opens in Files"
+title = "A folder opens in Explorer"
 fixture = "studio"
 
 # Search has to be there before the tap.
@@ -41,5 +41,5 @@ timeout-ms = 20000
 
 [[expect]]
 do = "wait"
-target = { window = "files", id = "files.list" }
+target = { window = "explorer", id = "explorer.list" }
 timeout-ms = 20000

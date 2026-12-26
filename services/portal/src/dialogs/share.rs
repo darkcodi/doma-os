@@ -196,7 +196,7 @@ mod tests {
                     Kind::Window
                 },
                 name: format!("The {id}\n"),
-                detail: "Files".into(),
+                detail: "Explorer".into(),
             })
             .collect()
     }

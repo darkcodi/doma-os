@@ -170,7 +170,7 @@ impl Computer {
         self.repository.uncommitted().unwrap()
     }
 
-    /// The sentences of the tray.
+    /// The sentences of Your changes.
     pub fn said(&self) -> Vec<String> {
         let changes = self.uncommitted().into_iter();
         changes.map(|c| c.difference.text).collect()

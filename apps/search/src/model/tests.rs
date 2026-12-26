@@ -54,7 +54,7 @@ fn before_anything_is_typed_there_are_apps() {
         [
             "Firefox | App",
             "Blender | App",
-            "Files | App",
+            "Explorer | App",
             "Terminal | App",
             "Software | App",
             "Settings | App"
@@ -85,12 +85,12 @@ fn every_kind_of_thing_opens_in_its_own_way() {
         (
             "sketch",
             "sketches | Projects | Folder",
-            opened("files", &["~/Projects/sketches"], "sketches"),
+            opened("explorer", &["~/Projects/sketches"], "sketches"),
         ),
         (
             "budget",
             "budget.ods | Projects | File",
-            opened("files", &["~/Projects/budget.ods"], "budget.ods"),
+            opened("explorer", &["~/Projects/budget.ods"], "budget.ods"),
         ),
         (
             "inksc",
@@ -158,13 +158,13 @@ fn the_menus_of_the_app_in_front_are_searched() {
     home.active = true;
     desktop.tell(Input::WindowChanged(home));
     desktop.search_for("new f");
-    assert_eq!(desktop.rows(), ["New folder | Files, File | Command"]);
+    assert_eq!(desktop.rows(), ["New folder | Explorer, File | Command"]);
     desktop.search_for("prop");
-    assert_eq!(desktop.rows(), ["Properties | Files, File | Command"]);
+    assert_eq!(desktop.rows(), ["Properties | Explorer, File | Command"]);
     desktop.press("Return");
     let run = Effect::RunCommand {
         window: 2,
-        command: "files.get-info".into(),
+        command: "explorer.get-info".into(),
     };
     assert_eq!(desktop.done, [run]);
 }
@@ -181,7 +181,7 @@ fn the_app_in_front_stays_that_while_search_has_the_keyboard() {
     // Closed and opened again, before the compositor has said that Home is active again.
     desktop.press("Super");
     desktop.search_for("new f");
-    assert_eq!(desktop.rows(), ["New folder | Files, File | Command"]);
+    assert_eq!(desktop.rows(), ["New folder | Explorer, File | Command"]);
 
     desktop.tell(Input::WindowClosed(2));
     desktop.search_for("new f");
@@ -426,7 +426,10 @@ fn return_can_be_faster_than_the_files() {
     assert!(desktop.model.is_open());
     while desktop.answer() {}
     let path = "~/Projects/film/storyboard.pdf";
-    assert_eq!(desktop.done, [opened("files", &[path], "storyboard.pdf")]);
+    assert_eq!(
+        desktop.done,
+        [opened("explorer", &[path], "storyboard.pdf")]
+    );
     assert!(!desktop.model.is_open());
 }
 
@@ -443,7 +446,7 @@ fn a_guess_waits_for_the_files_but_not_forever() {
     let path = "~/Projects/film/storyboard.pdf";
     assert_eq!(
         desktop.done.pop(),
-        Some(opened("files", &[path], "storyboard.pdf"))
+        Some(opened("explorer", &[path], "storyboard.pdf"))
     );
 
     desktop.manner = Manner::Silent;
@@ -535,7 +538,7 @@ fn an_empty_desktop_is_enough() {
     let mut model = Model::new(None, Notation::Point);
     model.handle(Input::Toggle, NOW);
     let names: Vec<&str> = model.rows().iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(names, ["Files", "Software", "Settings"]);
+    assert_eq!(names, ["Explorer", "Software", "Settings"]);
     model.handle(Input::Type("wall".into()), NOW);
     assert_eq!(model.rows()[0].kind, Kind::Setting);
 }

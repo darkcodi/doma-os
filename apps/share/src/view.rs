@@ -233,7 +233,7 @@ fn bottom(share: &Share, look: &Look) -> View {
         buttons.push(button(ids::STOP, "Stop"));
     } else {
         if matches!(share.handing(), Handing::Done(Outcome::Saved(_))) {
-            buttons.push(button(ids::SHOW, "Show in Files"));
+            buttons.push(button(ids::SHOW, "Show in Explorer"));
         }
         if share.form() == Form::Repository {
             let words = if share.copied() {
@@ -363,7 +363,7 @@ fn line(row_: &Row, rows: &[Row], cx: &ViewCx) -> View {
             icon("warn", look.size.icon_medium),
             column([
                 text(format!("{} is gone", plain(last(path)))).strong(),
-                text("Its entry is still in your profile. Take it out in Files.").soft(),
+                text("Its entry is still in your profile. Take it out in Explorer.").soft(),
             ])
             .grow(),
         ])

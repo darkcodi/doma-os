@@ -106,7 +106,7 @@ fn a_slow_service_is_waited_for_and_asked_once() {
     assert_eq!(app.windows().len(), 1, "not in the middle of it");
     late.notify_one();
     app.wait_until("the window closes", |app| app.windows().is_empty());
-    assert!(!app.has_quit(), "Files hasn't been asked for yet");
+    assert!(!app.has_quit(), "Explorer hasn't been asked for yet");
     late.notify_one();
     app.wait();
     assert!(app.has_quit());

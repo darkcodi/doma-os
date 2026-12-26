@@ -7,10 +7,10 @@ use crate::dialogs::folder::Disk;
 use crate::dialogs::ids::chooser as ids;
 use crate::dialogs::memory::Memory;
 use crate::dialogs::{Answer, FilesRequest, Purpose};
-use doma_files::disk::Stop;
-use doma_files::disk::watch::{Changes, Closeness, Watcher};
-use doma_files::kinds::Kind;
-use doma_files::words::Now;
+use doma_explorer::disk::Stop;
+use doma_explorer::disk::watch::{Changes, Closeness, Watcher};
+use doma_explorer::kinds::Kind;
+use doma_explorer::words::Now;
 use doma_toolkit::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -29,7 +29,7 @@ pub struct Files {
     columns: Columns,
 }
 
-/// The columns of Files, and what each sorts by.
+/// The columns of Explorer, and what each sorts by.
 const COLUMNS: [(&str, Sort); 5] = [
     ("name", Sort::Name),
     ("after-reboot", Sort::AfterReboot),
@@ -510,7 +510,7 @@ impl Files {
     fn question(&self) -> View {
         match self.chooser.question() {
             Some(Question::Replace(path)) => {
-                let name = doma_files::home::name_of(path);
+                let name = doma_explorer::home::name_of(path);
                 alert(
                     ids::QUESTION,
                     "warn",
@@ -623,7 +623,7 @@ fn file_row(row_: &crate::dialogs::chooser::Row, columns: &Columns, cx: &ViewCx)
         .value(row_.value)
 }
 
-/// The icon for a kind of file, as in Files.
+/// The icon for a kind of file, as in Explorer.
 fn picture(kind: Kind) -> &'static str {
     match kind {
         Kind::Folder => "folder",

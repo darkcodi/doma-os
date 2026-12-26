@@ -1,0 +1,48 @@
+# docs/DESIGN.md, "Explorer": the line between kept and temporary is a place to drag things across.
+schema = 1
+title = "A folder dragged across the line is kept, and dragged back it isn't"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+[[step]]
+do = "drag"
+from = { window = "explorer", name = "Renders" }
+to = { window = "explorer", name = "studio-notes.txt" }
+
+[[step]]
+do = "wait"
+target = { id = "explorer.persistence" }
+until = { value = "persistent" }
+timeout-ms = 10000
+
+[[step]]
+do = "profile"
+key = "keep.folders"
+contains = "~/Renders"
+timeout-ms = 10000
+
+[[step]]
+do = "drag"
+from = { window = "explorer", name = "Renders" }
+to = { window = "explorer", name = "shopping.txt" }
+
+[[expect]]
+do = "wait"
+target = { id = "explorer.persistence" }
+until = { value = "temporary" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "keep.folders"
+is = ["~/Desktop", "~/Documents", "~/Downloads", "~/Music", "~/Pictures", "~/Projects", "~/Videos"]
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/Renders/night-pass"
+exists = true

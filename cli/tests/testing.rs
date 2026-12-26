@@ -16,7 +16,7 @@ fixture = "temporary-home"
 
 [[step]]
 do = "run"
-command = ["files"]
+command = ["explorer"]
 wait-ready = true
 
 [[step]]
@@ -26,11 +26,11 @@ button = "right"
 
 [[step]]
 do = "click"
-target = { id = "files.keep-after-reboot" }
+target = { id = "explorer.keep-after-reboot" }
 
 [[expect]]
 do = "wait"
-target = { id = "files.persistence" }
+target = { id = "explorer.persistence" }
 until = { value = "persistent" }
 timeout-ms = 10000
 
@@ -49,7 +49,7 @@ fn with_source() -> Computer {
         &source().join("tests/fixtures"),
         &doma.join("tests/fixtures"),
     );
-    computer.write("home/doma/tests/cases/files/keep.toml", KEEP);
+    computer.write("home/doma/tests/cases/explorer/keep.toml", KEEP);
     computer.write("home/doma/README.md", "# Doma\n");
     computer.write(
         "home/doma/crates/look/assets/look.toml",
@@ -82,12 +82,12 @@ fn copy(from: &Path, to: &Path) {
 fn a_case_with_the_profile_of_its_fixture() {
     let computer = with_source();
     let result = computer
-        .shell("cd doma && doma test --source . --screen --case files.keep")
+        .shell("cd doma && doma test --source . --screen --case explorer.keep")
         .ok()
         .json();
     assert_eq!(
         (&result["passed"], &result["cases"][0]["case"]),
-        (&json!(true), &json!("files.keep"))
+        (&json!(true), &json!("explorer.keep"))
     );
     assert!(result["run"].as_str().unwrap().starts_with("run-"));
     assert!(result["snapshot"].as_str().unwrap().starts_with("sha256-"));
@@ -105,7 +105,8 @@ fn a_case_with_somebody_elses_profile() {
     let computer = with_source();
     // Amber's folders, and none of her computers. Then one of them.
     let test = |more: &str| {
-        let line = format!("cd doma && doma test ./profiles/amber --case files --keep all {more}");
+        let line =
+            format!("cd doma && doma test ./profiles/amber --case explorer --keep all {more}");
         computer.shell(&line).ok().json()
     };
     let common = test("");
@@ -149,7 +150,7 @@ fn a_case_with_somebody_elses_profile() {
         shown["appearance"]["wallpaper"]
     );
     let unknown =
-        computer.shell("cd doma && doma test ./profiles/amber --host thinkpat --case files");
+        computer.shell("cd doma && doma test ./profiles/amber --host thinkpat --case explorer");
     assert_eq!(unknown.exit, 3);
     assert!(unknown.out.contains("thinkpad"), "{}", unknown.out);
 }
@@ -158,14 +159,16 @@ fn a_case_with_somebody_elses_profile() {
 fn a_failure_can_be_replayed_somewhere_else() {
     let computer = with_source();
     let broken = KEEP.replace("contains = \"~/Sample\"", "contains = \"~/Other\"");
-    computer.write("home/doma/tests/cases/files/keep.toml", &broken);
-    let failed = computer.shell("cd doma && doma test --case files");
+    computer.write("home/doma/tests/cases/explorer/keep.toml", &broken);
+    let failed = computer.shell("cd doma && doma test --case explorer");
     assert_eq!(failed.exit, 1);
     let failed = failed.json();
     let failure = &failed["cases"][0]["failure"];
     assert_eq!(failure["do"], "profile");
     // There is a screen to look at, and only one, however often somebody tries.
-    let again = computer.shell("cd doma && doma test --case files").json();
+    let again = computer
+        .shell("cd doma && doma test --case explorer")
+        .json();
     let open = computer.doma(&["screen", "list"]).ok().json();
     assert_eq!(open.as_array().unwrap().len(), 1);
     assert_eq!(open[0]["name"], again["screen"]);
@@ -197,10 +200,10 @@ fn a_failure_can_be_replayed_somewhere_else() {
 fn code_that_doesnt_compile_never_passes() {
     let computer = with_source();
     computer.write("home/doma/broken", "");
-    let answer = computer.shell("cd doma && doma test --source . --case files");
+    let answer = computer.shell("cd doma && doma test --source . --case explorer");
     assert_eq!((answer.exit, answer.error().as_str()), (8, "build-failed"));
     assert!(answer.err.contains("error: nonsense"), "{}", answer.err);
-    let nowhere = computer.shell("doma test --source . --tests doma --case files");
+    let nowhere = computer.shell("doma test --source . --tests doma --case explorer");
     assert_eq!((nowhere.exit, nowhere.error().as_str()), (4, "not-found"));
     let typo = computer.shell("cd doma && doma test --case fils");
     assert_eq!((typo.exit, typo.error().as_str()), (4, "not-found"));
@@ -211,17 +214,17 @@ fn code_that_doesnt_compile_never_passes() {
 fn two_runs_side_by_side() {
     let computer = with_source();
     let first = computer
-        .shell("cd doma && doma test --case files")
+        .shell("cd doma && doma test --case explorer")
         .ok()
         .json();
     let run = first["run"].as_str().unwrap();
     let same = computer
         .shell(&format!(
-            "cd doma && doma test --case files --against {run}"
+            "cd doma && doma test --case explorer --against {run}"
         ))
         .ok()
         .json();
-    let difference = &same["against"]["cases"]["files.keep"];
+    let difference = &same["against"]["cases"]["explorer.keep"];
     assert_eq!(
         (&difference["picture"], &difference["controls"]),
         (&Value::Null, &json!([]))
@@ -229,19 +232,19 @@ fn two_runs_side_by_side() {
     let without = KEEP
         .replace("button = \"right\"", "button = \"left\"")
         .replace(
-            "[[step]]\ndo = \"click\"\ntarget = { id = \"files.keep-after-reboot\" }\n",
+            "[[step]]\ndo = \"click\"\ntarget = { id = \"explorer.keep-after-reboot\" }\n",
             "",
         );
     let without = without.replace("\"persistent\"", "\"temporary\"");
     let without = &without[..without.rfind("[[expect]]").unwrap()];
-    computer.write("home/doma/tests/cases/files/keep.toml", without);
+    computer.write("home/doma/tests/cases/explorer/keep.toml", without);
     let other = computer
         .shell(&format!(
-            "cd doma && doma test --case files --against {run}"
+            "cd doma && doma test --case explorer --against {run}"
         ))
         .ok()
         .json();
-    let difference = &other["against"]["cases"]["files.keep"];
+    let difference = &other["against"]["cases"]["explorer.keep"];
     assert!(!difference["controls"].as_array().unwrap().is_empty());
     assert_eq!(
         difference["profile"]["differences"][0]["key"],
@@ -249,7 +252,7 @@ fn two_runs_side_by_side() {
     );
     assert_eq!(
         computer
-            .shell("cd doma && doma test --case files --against run-x")
+            .shell("cd doma && doma test --case explorer --against run-x")
             .exit,
         4
     );
@@ -296,12 +299,12 @@ fn every_edit_is_tested_again() {
     // Words change nothing. The case does, and so does the profile.
     computer.write("home/doma/README.md", "# Doma OS\n");
     computer.write(
-        "home/doma/tests/cases/files/keep.toml",
+        "home/doma/tests/cases/explorer/keep.toml",
         &KEEP.replace("contains = \"~/Sample\"", "contains = \"~/Other\""),
     );
     let second = next();
     assert_eq!(second["passed"], false, "{second}");
-    computer.write("home/doma/tests/cases/files/keep.toml", KEEP);
+    computer.write("home/doma/tests/cases/explorer/keep.toml", KEEP);
     assert_eq!(next()["passed"], true);
     let profile = computer.read("home/doma/profiles/amber/doma.toml");
     let profile = profile.replace("Animation studio", "Film studio");

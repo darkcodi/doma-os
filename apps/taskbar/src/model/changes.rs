@@ -1,0 +1,408 @@
+//! What the taskbar says about changes: how many there are, what is being built, and which version is being looked at.
+
+use super::apps::Catalog;
+use doma_bus::types::{Job, JobState, Pending, PendingState, Status};
+
+/// How the second line reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    Good,
+    /// Something waits for the owner.
+    Attention,
+    Bad,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    pub text: String,
+    pub tone: Tone,
+    /// 0 to 100, with a bar.
+    pub percent: Option<u8>,
+}
+
+/// The part of the taskbar that opens **Your changes**.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Changes {
+    /// The profile service hasn't answered yet.
+    Loading,
+    /// It isn't running.
+    Unavailable,
+    /// An earlier version is in place, as long as the visit lasts.
+    Visiting { version: String, line: Option<Line> },
+    Here {
+        /// Changes that aren't committed.
+        count: usize,
+        /// Versions that other computers have pushed, and what to say about them: `New from thinkpad`.
+        new: Option<(u32, String)>,
+        line: Option<Line>,
+    },
+}
+
+/// What the profile service has said so far.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Known {
+    /// `None`: nothing yet.
+    pub status: Option<Status>,
+    pub gone: bool,
+    /// The build that is running.
+    pub build: Option<Job>,
+    /// The job that puts another version in place, by its ID.
+    pub switching: Option<String>,
+}
+
+impl Known {
+    /// A job moved on.
+    pub fn job(&mut self, job: Job) {
+        if job.kind == "visit" {
+            match job.state {
+                JobState::Running | JobState::Waiting => self.switching = Some(job.id),
+                _ if self.switching.as_ref() == Some(&job.id) => self.switching = None,
+                _ => {}
+            }
+            return;
+        }
+        if job.kind != "build" {
+            return;
+        }
+        match job.state {
+            JobState::Running | JobState::Waiting => self.build = Some(job),
+            // An older build may end after a newer one has begun. Its result doesn't count.
+            _ if self.build.as_ref().is_some_and(|b| b.id != job.id) => {}
+            _ => self.build = None,
+        }
+    }
+
+    pub fn say(&self, apps: &Catalog) -> Changes {
+        let Some(status) = &self.status else {
+            return if self.gone {
+                Changes::Unavailable
+            } else {
+                Changes::Loading
+            };
+        };
+        let line = self.line(status, apps);
+        if let Some(version) = &status.visiting {
+            return Changes::Visiting {
+                version: super::plain(&version.message, 200),
+                line,
+            };
+        }
+        let new: u32 = status
+            .incoming
+            .iter()
+            .fold(0, |sum, from| sum.saturating_add(from.versions));
+        let from: Vec<&str> = status
+            .incoming
+            .iter()
+            .filter(|from| from.versions > 0)
+            .map(|from| from.computer.as_str())
+            .collect();
+        Changes::Here {
+            count: status.uncommitted.len(),
+            new: (new > 0).then(|| (new, format!("New from {}", super::list(&from)))),
+            line,
+        }
+    }
+
+    /// The one thing that matters most: what went wrong, what is going on, what waits.
+    fn line(&self, status: &Status, apps: &Catalog) -> Option<Line> {
+        let line = |text: String, tone: Tone, percent: Option<u8>| {
+            Some(Line {
+                text,
+                tone,
+                percent,
+            })
+        };
+        let in_state = |state: PendingState| -> Vec<&Pending> {
+            status.pending.iter().filter(|p| p.state == state).collect()
+        };
+        if let Some(notice) = &status.notice {
+            return line(super::plain(notice, 300), Tone::Bad, None);
+        }
+        let building = in_state(PendingState::Building);
+        if self.build.is_some() || !building.is_empty() {
+            let text = match (building.as_slice(), &self.build) {
+                ([one], _) if app(one).is_some() => format!("Building {}", name(one, apps)),
+                ([], Some(job)) if !job.text.trim().is_empty() => super::plain(&job.text, 100),
+                ([] | [_], _) => "Building".into(),
+                (several, _) => format!("Building {} changes", several.len()),
+            };
+            let percent = self.build.as_ref().and_then(|job| job.percent);
+            return line(text, Tone::Plain, Some(percent.unwrap_or(0).min(100)));
+        }
+        match in_state(PendingState::Failed).as_slice() {
+            [] => {}
+            [one] if app(one).is_some() => {
+                return line(format!("{} wasn't built", name(one, apps)), Tone::Bad, None);
+            }
+            _ => return line("The build failed".into(), Tone::Bad, None),
+        }
+        // The files are those of the new version already, and the system isn't yet. What waits now won't in a moment.
+        if self.switching.is_some() {
+            return None;
+        }
+        match in_state(PendingState::Built).as_slice() {
+            [] => {}
+            [one] if app(one).is_some() => {
+                let is = if one.difference.text.ends_with("removed") {
+                    "can be removed"
+                } else {
+                    "is built"
+                };
+                return line(format!("{} {is}", name(one, apps)), Tone::Good, None);
+            }
+            [_] => return line("One change is built".into(), Tone::Good, None),
+            several => {
+                return line(
+                    format!("{} changes are built", several.len()),
+                    Tone::Good,
+                    None,
+                );
+            }
+        }
+        let waits = in_state(PendingState::NeedsRestart);
+        if !waits.is_empty() {
+            // A part that only shows at the next start is nothing that anybody has to see to.
+            return match waits.iter().all(|pending| pending.shows_at_next_start()) {
+                true => line("A part waits for a restart".into(), Tone::Plain, None),
+                false => line("Waits for a restart".into(), Tone::Attention, None),
+            };
+        }
+        if !in_state(PendingState::NeedsSignIn).is_empty() {
+            return line("Waits for a sign-in".into(), Tone::Attention, None);
+        }
+        None
+    }
+}
+
+/// The name in the profile, if this change installs or removes an app.
+fn app(pending: &Pending) -> Option<&str> {
+    pending.difference.key.strip_prefix("software.apps.")
+}
+
+fn name(pending: &Pending, apps: &Catalog) -> String {
+    app(pending)
+        .map(|app| apps.name_of(app))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doma_bus::types::{IncomingFrom, Reach, Uncommitted, Version};
+    use doma_profile::{Activation, Difference};
+
+    fn difference(key: &str, text: &str) -> Difference {
+        Difference {
+            key: key.into(),
+            text: text.into(),
+            activation: Activation::Rebuild,
+            sensitive: false,
+            computers: vec![],
+        }
+    }
+
+    fn pending(key: &str, text: &str, state: PendingState) -> Pending {
+        Pending {
+            difference: difference(key, text),
+            state,
+            snapshot: None,
+            error: None,
+            log: None,
+        }
+    }
+
+    fn job(id: &str, state: JobState, percent: Option<u8>) -> Job {
+        Job {
+            id: id.into(),
+            kind: "build".into(),
+            state,
+            text: "Building Blender".into(),
+            percent,
+            error: None,
+            code: None,
+            result: None,
+        }
+    }
+
+    fn known(status: Status) -> Known {
+        Known {
+            status: Some(status),
+            ..Known::default()
+        }
+    }
+
+    fn line(known: &Known) -> Option<(String, Tone)> {
+        match known.say(&Catalog::default()) {
+            Changes::Here { line, .. } | Changes::Visiting { line, .. } => {
+                line.map(|line| (line.text, line.tone))
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn before_the_first_answer_nothing_is_claimed() {
+        let mut known = Known::default();
+        assert_eq!(known.say(&Catalog::default()), Changes::Loading);
+        known.gone = true;
+        assert_eq!(known.say(&Catalog::default()), Changes::Unavailable);
+    }
+
+    #[test]
+    fn counts_changes_and_new_versions() {
+        let uncommitted = |id: &str| Uncommitted {
+            id: id.into(),
+            difference: difference(id, id),
+            files: vec![],
+        };
+        let from = |computer: &str, versions| IncomingFrom {
+            computer: computer.into(),
+            versions,
+        };
+        let known = known(Status {
+            uncommitted: vec![uncommitted("a"), uncommitted("b"), uncommitted("c")],
+            incoming: vec![from("thinkpad", 2), from("studio", 1), from("old", 0)],
+            ..Status::default()
+        });
+        assert_eq!(
+            known.say(&Catalog::default()),
+            Changes::Here {
+                count: 3,
+                new: Some((3, "New from thinkpad and studio".into())),
+                line: None
+            }
+        );
+    }
+
+    #[test]
+    fn a_build_shows_its_progress_and_then_its_result() {
+        let blender = |state| pending("software.apps.blender", "Blender installed", state);
+        let mut known = known(Status {
+            pending: vec![blender(PendingState::Building)],
+            ..Status::default()
+        });
+        known.job(job("job-1", JobState::Running, Some(40)));
+        let Changes::Here {
+            line: Some(bar), ..
+        } = known.say(&Catalog::default())
+        else {
+            panic!("a line");
+        };
+        assert_eq!(
+            (bar.text.as_str(), bar.percent),
+            ("Building Blender", Some(40))
+        );
+
+        known.job(job("job-1", JobState::Done, Some(100)));
+        assert_eq!(known.build, None);
+        known.status.as_mut().unwrap().pending = vec![blender(PendingState::Built)];
+        assert_eq!(line(&known), Some(("Blender is built".into(), Tone::Good)));
+        known.status.as_mut().unwrap().pending = vec![blender(PendingState::Failed)];
+        assert_eq!(
+            line(&known),
+            Some(("Blender wasn't built".into(), Tone::Bad))
+        );
+        known.status.as_mut().unwrap().pending = vec![blender(PendingState::NeedsRestart)];
+        assert_eq!(
+            line(&known),
+            Some(("Waits for a restart".into(), Tone::Attention))
+        );
+        let screen = pending("next-start.screen", "", PendingState::NeedsRestart);
+        known.status.as_mut().unwrap().pending = vec![screen];
+        assert_eq!(
+            line(&known),
+            Some(("A part waits for a restart".into(), Tone::Plain))
+        );
+    }
+
+    #[test]
+    fn an_older_build_that_ends_late_changes_nothing() {
+        let mut known = known(Status::default());
+        known.job(job("job-1", JobState::Running, Some(90)));
+        known.job(job("job-2", JobState::Running, Some(5)));
+        known.job(job("job-1", JobState::Cancelled, None));
+        assert_eq!(known.build.as_ref().map(|b| b.id.as_str()), Some("job-2"));
+        let mut push = job("job-3", JobState::Running, None);
+        push.kind = "push".into();
+        known.job(push);
+        assert_eq!(known.build.as_ref().map(|b| b.id.as_str()), Some("job-2"));
+    }
+
+    #[test]
+    fn several_changes_are_counted() {
+        let several = |state| Status {
+            pending: vec![
+                pending("software.apps.gimp", "GIMP installed", state),
+                pending("services.printing", "Printing turned on", state),
+            ],
+            ..Status::default()
+        };
+        let say = |state| line(&known(several(state))).unwrap().0;
+        assert_eq!(say(PendingState::Building), "Building 2 changes");
+        assert_eq!(say(PendingState::Built), "2 changes are built");
+        assert_eq!(say(PendingState::Failed), "The build failed");
+        assert_eq!(line(&known(several(PendingState::Waiting))), None);
+    }
+
+    #[test]
+    fn a_visit_says_which_version_it_is() {
+        let known = known(Status {
+            visiting: Some(Version {
+                id: "abc".into(),
+                message: "Firefox and printing\n".into(),
+                computer: "desktop".into(),
+                time: String::new(),
+                current: true,
+                reach: Reach::RightAway,
+                local: false,
+            }),
+            ..Status::default()
+        });
+        assert_eq!(
+            known.say(&Catalog::default()),
+            Changes::Visiting {
+                version: "Firefox and printing".into(),
+                line: None
+            }
+        );
+    }
+
+    #[test]
+    fn a_notice_comes_before_everything_else() {
+        let known = known(Status {
+            notice: Some("Your profile can't be read.".into()),
+            pending: vec![pending("software.apps.gimp", "", PendingState::Built)],
+            ..Status::default()
+        });
+        assert_eq!(
+            line(&known),
+            Some(("Your profile can't be read.".into(), Tone::Bad))
+        );
+    }
+
+    #[test]
+    fn while_another_version_is_put_in_place_nothing_seems_to_wait() {
+        let mut known = known(Status {
+            pending: vec![pending(
+                "software.apps.blender",
+                "Blender removed",
+                PendingState::Built,
+            )],
+            ..Status::default()
+        });
+        let visit = |id: &str, state| Job {
+            kind: "visit".into(),
+            ..job(id, state, None)
+        };
+        assert!(line(&known).is_some());
+        known.job(visit("1", JobState::Running));
+        assert_eq!(line(&known), None);
+        // The end of an earlier one says nothing about this one.
+        known.job(visit("0", JobState::Done));
+        assert_eq!(line(&known), None);
+        known.job(visit("1", JobState::Failed));
+        assert!(line(&known).is_some());
+    }
+}

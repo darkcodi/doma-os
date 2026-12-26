@@ -87,7 +87,7 @@ impl Default for Fake {
         setup.software.apps = vec!["firefox".into(), "blender".into()];
         setup.shortcuts = vec![
             shortcut("Super+Return", "terminal"),
-            shortcut("Super+E", "files"),
+            shortcut("Super+E", "explorer"),
             shortcut("Super+B", "blender"),
         ];
         setup.services = [("printing".into(), true)].into();

@@ -155,8 +155,8 @@ in
           sign_in()
           assert amber("cat .config/doma/doma.toml") == profile
           assert [entry["difference"]["key"] for entry in status()["pending"]] == ["services.remote-sign-in"], pending()
-          click("deskbar", id="deskbar.changes")
-          shows("tray", {"disabled": False}, id="tray.activate")
+          click("taskbar", id="taskbar.changes")
+          shows("changes", {"disabled": False}, id="changes.activate")
           photo("08-side-by-side")
           # Nobody asked for it to be built again.
           assert set(generations()) == set(after) and running() == updated

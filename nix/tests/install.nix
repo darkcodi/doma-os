@@ -77,7 +77,7 @@ in
           machine.screenshot("menu-" + choice.split()[0].lower())
           machine.send_key("ret")
           desktop_is_up(VISITOR)
-          wait_for_window("deskbar", user=VISITOR)
+          wait_for_window("taskbar", user=VISITOR)
           assert machine.succeed("ls /sys/class/net").split() == ["lo"]
 
 

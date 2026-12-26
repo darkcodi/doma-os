@@ -1,4 +1,4 @@
-//! A part of the desktop for tests: the Deskbar, Search, a lock screen. It is an [`App`] that came through the other door, and
+//! A part of the desktop for tests: the taskbar, Search, a lock screen. It is an [`App`] that came through the other door, and
 //! draws everything in one color.
 
 use std::{

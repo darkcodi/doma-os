@@ -11,7 +11,7 @@ use std::process::{Command, ExitCode, Stdio};
 
 /// The first argument for this.
 pub const WRITE: &str = "--write-image";
-/// Where Files opens what is on a drive.
+/// Where Explorer opens what is on a drive.
 const OPENED: [&str; 3] = ["/run/media/", "/media/", "/mnt/"];
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -95,7 +95,7 @@ fn go(drive: &std::ffi::OsStr, image: &Path, checksum: &std::ffi::OsStr, job: &J
     usb::write(&places, drive, image, Some(sum), job)
 }
 
-/// Closes what the owner has open on the drive in Files. The owner has agreed to lose what is on it. If something still
+/// Closes what the owner has open on the drive in Explorer. The owner has agreed to lose what is on it. If something still
 /// uses it, it stays open, and [`usb::write`] says so.
 fn close(device: &Path) {
     let Some(name) = device.file_name().and_then(|name| name.to_str()) else {

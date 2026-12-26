@@ -152,7 +152,7 @@ The session manager is replaced together with the desktop, in the moment in whic
 2. If it can, the old one waits until nobody waits for an answer that only it could give. It writes the notes once more and becomes `doma-session-manager --take-over 20`. The descriptors that the notes name stay open.
 3. The new one starts its compositor, and goes on with [section 6](#6-replacing). If its build doesn't start, it goes back in the same way, also to the session manager from before.
 
-**If it can't, is too old to know the options, or crashes, the old one stays.** The desktop is replaced all the same. The tray then says that the rest of the update starts when you sign in again.
+**If it can't, is too old to know the options, or crashes, the old one stays.** The desktop is replaced all the same. Your changes then says that the rest of the update starts when you sign in again.
 
 **If it fails in step 3 before it has taken everything over, it becomes the old one again**, and that one starts the new desktop. For this, the notes name the old program and all descriptors, and the new one keeps a copy of each until then. It works for errors and panics. If the new one is killed, the session ends.
 

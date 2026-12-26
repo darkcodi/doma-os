@@ -7,7 +7,7 @@
 //! | [`access`] | Access: a question with two answers |
 //! | [`screenshot`] | Screenshot |
 //! | [`screencast`] | ScreenCast |
-//! | [`sharing`] | Doma's own: who sees something right now, for the Deskbar |
+//! | [`sharing`] | Doma's own: who sees something right now, for the taskbar |
 //! | [`request`] | Request and Session, the objects for a question that is open and for a screen that is shared |
 //! | [`options`] | Reads what apps send along |
 //!

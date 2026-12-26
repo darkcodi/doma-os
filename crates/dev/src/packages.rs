@@ -238,7 +238,7 @@ pub(crate) mod tests {
         assert_eq!(owner("crates/a/src/lib.rs"), Some("a"));
         assert_eq!(owner("crates/ab/src/lib.rs"), None);
         assert_eq!(owner("src/main.rs"), Some("root"));
-        assert_eq!(owner("tests/cases/files/persistence.toml"), None);
+        assert_eq!(owner("tests/cases/explorer/persistence.toml"), None);
         assert_eq!(owner("assets/look.toml"), None);
         assert_eq!(packages.get("c").unwrap().programs, ["c"]);
     }

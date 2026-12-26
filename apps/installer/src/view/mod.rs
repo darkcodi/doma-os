@@ -137,7 +137,7 @@ impl Installer {
             .map(|line| self.step(line, look))
             .collect();
         let files = &look.size.files;
-        // The same edge as in Files: solid ground above, and below it nothing stays as it was.
+        // The same edge as in Explorer: solid ground above, and below it nothing stays as it was.
         let ledge = column([
             parts::fill(Paint::Kept).height(files.kept_line),
             row([text("Erases the disk")

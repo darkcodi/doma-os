@@ -36,8 +36,8 @@ fn desktop(build: &str) -> Plan {
             part("app-proxy", Role::Proxy, &[]),
             part("compositor", Role::Compositor, &[]),
             part("lock", Role::Lock, &["compositor"]),
-            part("deskbar", Role::Part, &["compositor", "profile-service"]),
-            part("files", Role::App, &["compositor"]),
+            part("taskbar", Role::Part, &["compositor", "profile-service"]),
+            part("explorer", Role::App, &["compositor"]),
             part("settings", Role::App, &["compositor"]),
         ]
         .into_iter()
@@ -371,13 +371,13 @@ fn parts_start_in_order_and_only_what_is_needed() {
             "a/profile-service",
             "a/app-proxy",
             "a/compositor",
-            "a/deskbar"
+            "a/taskbar"
         ]
     );
     assert_eq!(world.count(&Effect::Startup), 1);
     assert_eq!(world.state("lock"), "stopped");
     assert_eq!(
-        world.state("files"),
+        world.state("explorer"),
         "",
         "an app that isn't open isn't listed"
     );
@@ -386,16 +386,16 @@ fn parts_start_in_order_and_only_what_is_needed() {
 #[test]
 fn nothing_starts_before_the_compositor_is_ready() {
     let mut world = World::with(desktop("a"), &[("a", "compositor", Does::Hangs)]);
-    assert!(!world.runs("deskbar"));
+    assert!(!world.runs("taskbar"));
     assert_eq!(world.count(&Effect::Startup), 0);
-    world.open("files");
-    assert!(!world.runs("files"));
+    world.open("explorer");
+    assert!(!world.runs("explorer"));
     let instance = world.instance("compositor");
     world.send(Event::Ready {
         instance,
         x11: Some(":1".into()),
     });
-    assert!(world.runs("deskbar") && world.runs("files"));
+    assert!(world.runs("taskbar") && world.runs("explorer"));
     assert!(world.log.contains(&Effect::CompositorUp {
         x11: Some(":1".into())
     }));
@@ -413,7 +413,7 @@ fn a_part_that_gives_up_doesnt_hold_up_the_others() {
     let mut world = World::with(desktop("a"), &[("a", "profile-service", Does::Crashes)]);
     world.pass(Duration::from_secs(5));
     assert_eq!(world.state("profile-service"), "failed");
-    assert!(world.runs("deskbar"));
+    assert!(world.runs("taskbar"));
     assert_eq!(world.count(&Effect::Startup), 1);
     assert!(world.notices()[0].contains("profile-service"));
 }
@@ -425,15 +425,15 @@ fn a_part_that_stops_is_started_again_at_once() {
     let mut world = World::new(desktop("a"));
     for exit in [CRASH, Exit::Code(1), Exit::Code(0)] {
         world.pass(STEADY);
-        world.ends("deskbar", exit);
-        assert!(world.runs("deskbar"), "after {exit:?}");
+        world.ends("taskbar", exit);
+        assert!(world.runs("taskbar"), "after {exit:?}");
     }
     assert_eq!(
         world
             .machine
             .parts()
             .iter()
-            .find(|p| p.name == "deskbar")
+            .find(|p| p.name == "taskbar")
             .unwrap()
             .restarts,
         3
@@ -443,24 +443,24 @@ fn a_part_that_stops_is_started_again_at_once() {
 #[test]
 fn the_third_failure_in_a_row_is_the_last() {
     let mut world = World::new(desktop("a"));
-    world.ends("deskbar", CRASH);
-    assert!(world.runs("deskbar"));
-    world.ends("deskbar", CRASH);
-    assert!(!world.runs("deskbar"), "the second time, it waits a moment");
-    assert_eq!(world.state("deskbar"), "starting");
+    world.ends("taskbar", CRASH);
+    assert!(world.runs("taskbar"));
+    world.ends("taskbar", CRASH);
+    assert!(!world.runs("taskbar"), "the second time, it waits a moment");
+    assert_eq!(world.state("taskbar"), "starting");
     world.pass(SECOND);
-    assert!(world.runs("deskbar"));
-    world.ends("deskbar", CRASH);
+    assert!(world.runs("taskbar"));
+    world.ends("taskbar", CRASH);
     world.pass(Duration::from_secs(3600));
-    assert_eq!(world.state("deskbar"), "failed");
+    assert_eq!(world.state("taskbar"), "failed");
     assert_eq!(world.notices().len(), 1);
     assert_eq!(world.machine.next_deadline(), None, "nobody keeps trying");
 
     // The owner can still start it.
     let ticket = world.ask(Request::Restart {
-        part: "deskbar".into(),
+        part: "taskbar".into(),
     });
-    assert!(world.done(ticket) && world.runs("deskbar"));
+    assert!(world.done(ticket) && world.runs("taskbar"));
 }
 
 #[test]
@@ -476,42 +476,45 @@ fn a_crash_every_minute_never_adds_up() {
     let mut world = World::new(desktop("a"));
     for _ in 0..50 {
         world.pass(Duration::from_secs(60));
-        world.ends("deskbar", CRASH);
-        assert!(world.runs("deskbar"));
+        world.ends("taskbar", CRASH);
+        assert!(world.runs("taskbar"));
     }
 }
 
 #[test]
 fn a_closed_app_stays_closed_and_a_crashed_one_comes_back() {
     let mut world = World::new(desktop("a"));
-    let ticket = world.open("files");
+    let ticket = world.open("explorer");
     assert!(matches!(world.answers[&ticket], Ok(Answer::Pid(_))));
     world.pass(SECOND);
-    world.ends("files", CRASH);
-    assert!(world.runs("files"));
-    world.ends("files", Exit::Code(0));
-    assert!(!world.runs("files"));
+    world.ends("explorer", CRASH);
+    assert!(world.runs("explorer"));
+    world.ends("explorer", Exit::Code(0));
+    assert!(!world.runs("explorer"));
     world.ends("compositor", CRASH);
-    assert!(world.runs("files"), "it ended together with its compositor");
+    assert!(
+        world.runs("explorer"),
+        "it ended together with its compositor"
+    );
     world.pass(STEADY);
-    world.ends("files", Exit::Signal(15));
+    world.ends("explorer", Exit::Signal(15));
     world.pass(STEADY);
     world.ends("compositor", CRASH);
-    assert!(!world.runs("files"), "it was closed long before");
+    assert!(!world.runs("explorer"), "it was closed long before");
 }
 
 #[test]
 fn restarting_waits_for_the_new_process() {
     let mut world = World::new(desktop("a"));
-    let before = world.instance("deskbar");
+    let before = world.instance("taskbar");
     let ticket = world.ask(Request::Restart {
-        part: "deskbar".into(),
+        part: "taskbar".into(),
     });
     assert!(world.done(ticket));
-    assert_ne!(world.instance("deskbar"), before);
+    assert_ne!(world.instance("taskbar"), before);
     for (part, code) in [
         ("nothing", Code::NotFound),
-        ("files", Code::NotFound),
+        ("explorer", Code::NotFound),
         ("lock", Code::Refused),
         ("app-proxy", Code::Refused),
     ] {
@@ -522,9 +525,9 @@ fn restarting_waits_for_the_new_process() {
 
 #[test]
 fn a_stubborn_part_is_ended_by_force() {
-    let mut world = World::with(desktop("a"), &[("a", "deskbar", Does::Stubborn)]);
+    let mut world = World::with(desktop("a"), &[("a", "taskbar", Does::Stubborn)]);
     let ticket = world.ask(Request::Restart {
-        part: "deskbar".into(),
+        part: "taskbar".into(),
     });
     assert!(!world.done(ticket));
     assert_eq!(world.signals(Signal::Kill), 0);
@@ -538,19 +541,19 @@ fn a_stubborn_part_is_ended_by_force() {
 #[test]
 fn a_crashed_compositor_comes_back_with_everything() {
     let mut world = World::new(desktop("a"));
-    world.open("files");
+    world.open("explorer");
     let proxy = world.instance("app-proxy");
     world.pass(STEADY);
     // Its clients notice the end first, and leave as they are meant to.
     let compositor = world.instance("compositor");
     world.alive.remove(&compositor);
-    world.ends("files", Exit::Code(0));
-    world.ends("deskbar", Exit::Code(0));
+    world.ends("explorer", Exit::Code(0));
+    world.ends("taskbar", Exit::Code(0));
     world.send(Event::Exited {
         instance: compositor,
         exit: CRASH,
     });
-    for name in ["compositor", "deskbar", "files"] {
+    for name in ["compositor", "taskbar", "explorer"] {
         assert!(world.runs(name), "{name}");
     }
     assert_eq!(world.instance("app-proxy"), proxy);
@@ -601,14 +604,14 @@ fn its_last_words_reach_the_owner() {
 #[test]
 fn a_new_desktop_takes_over_and_the_proxy_stays() {
     let mut world = World::new(desktop("a"));
-    world.open("files");
+    world.open("explorer");
     let proxy = world.instance("app-proxy");
     world.started.clear();
     let ticket = world.replace(desktop("b"));
     assert!(world.done(ticket));
     assert_eq!(
         world.started,
-        ["b/profile-service", "b/compositor", "b/deskbar", "b/files"]
+        ["b/profile-service", "b/compositor", "b/taskbar", "b/files"]
     );
     assert_eq!(world.instance("app-proxy"), proxy);
     assert!(
@@ -669,7 +672,7 @@ fn a_proxy_that_can_makes_room_for_the_next_one_and_keeps_its_apps() {
 #[test]
 fn services_stop_last_and_the_compositor_after_its_clients() {
     let mut world = World::new(desktop("a"));
-    world.open("files");
+    world.open("explorer");
     let of: BTreeMap<Instance, String> = world
         .alive
         .iter()
@@ -686,7 +689,7 @@ fn services_stop_last_and_the_compositor_after_its_clients() {
         })
         .collect();
     let at = |name: &str| order.iter().position(|n| n == name).unwrap();
-    assert!(at("files") < at("compositor") && at("deskbar") < at("compositor"));
+    assert!(at("explorer") < at("compositor") && at("taskbar") < at("compositor"));
     assert!(at("compositor") < at("profile-service"));
     let kept = world
         .log
@@ -717,10 +720,10 @@ fn the_same_build_again_does_nothing() {
 fn a_new_compositor_that_doesnt_start_brings_the_previous_one_back() {
     for does in [Does::Crashes, Does::Hangs] {
         let mut world = World::with(desktop("a"), &[("b", "compositor", does)]);
-        world.open("files");
+        world.open("explorer");
         let ticket = world.replace(desktop("b"));
         world.pass(Duration::from_secs(30));
-        for name in ["compositor", "deskbar", "files"] {
+        for name in ["compositor", "taskbar", "explorer"] {
             assert_eq!(world.build_of(name), "a", "{does:?}");
         }
         assert!(world.refusal(ticket).text.contains("doesn't start"));
@@ -797,15 +800,15 @@ fn two_bad_builds_after_a_good_one_lead_back_to_the_good_one() {
 #[test]
 fn a_required_part_that_fails_brings_the_previous_desktop_back() {
     let mut new = desktop("b");
-    let deskbar = new.parts.iter_mut().find(|p| p.name == "deskbar").unwrap();
-    let deskbar = Arc::make_mut(deskbar);
-    deskbar.required = true;
-    deskbar.ready = ReadyWhen::Line;
-    let mut world = World::with(desktop("a"), &[("b", "deskbar", Does::Crashes)]);
+    let taskbar = new.parts.iter_mut().find(|p| p.name == "taskbar").unwrap();
+    let taskbar = Arc::make_mut(taskbar);
+    taskbar.required = true;
+    taskbar.ready = ReadyWhen::Line;
+    let mut world = World::with(desktop("a"), &[("b", "taskbar", Does::Crashes)]);
     let ticket = world.replace(new);
     world.pass(Duration::from_secs(5));
-    assert_eq!(world.build_of("deskbar"), "a");
-    assert!(world.refusal(ticket).text.contains("deskbar"));
+    assert_eq!(world.build_of("taskbar"), "a");
+    assert!(world.refusal(ticket).text.contains("taskbar"));
 }
 
 #[test]
@@ -844,16 +847,16 @@ fn without_a_proxy_a_new_desktop_waits_for_the_next_sign_in() {
 fn an_app_that_the_other_version_doesnt_have_is_left_out() {
     let mut world = World::new(desktop("a"));
     world.open("settings");
-    world.open("files");
+    world.open("explorer");
     let ticket = world.replace(without(desktop("b"), "settings"));
     assert!(world.done(ticket));
-    assert!(world.runs("files") && !world.runs("settings"));
+    assert!(world.runs("explorer") && !world.runs("settings"));
 
     // Back again, it has the same windows as before.
     world.pass(TRIAL);
     let ticket = world.replace(desktop("a"));
     assert!(world.done(ticket));
-    assert!(world.runs("files") && world.runs("settings"));
+    assert!(world.runs("explorer") && world.runs("settings"));
 
     let mut world = World::with(desktop("a"), &[("b", "compositor", Does::Crashes)]);
     world.open("settings");
@@ -869,10 +872,10 @@ fn requests_in_the_middle_of_a_replacement() {
     let second = world.replace(desktop("c"));
     assert_eq!(world.refusal(second).code, Code::Busy);
     let restart = world.ask(Request::Restart {
-        part: "deskbar".into(),
+        part: "taskbar".into(),
     });
     assert_eq!(world.refusal(restart).code, Code::Busy);
-    let open = world.open("files");
+    let open = world.open("explorer");
     assert!(
         !world.answers.contains_key(&open),
         "it opens a little later"
@@ -882,7 +885,7 @@ fn requests_in_the_middle_of_a_replacement() {
         instance,
         x11: None,
     });
-    assert!(world.done(first) && world.done(open) && world.runs("files"));
+    assert!(world.done(first) && world.done(open) && world.runs("explorer"));
 
     let mut world = World::with(desktop("a"), &[("b", "compositor", Does::Hangs)]);
     let replace = world.replace(desktop("b"));
@@ -1106,8 +1109,8 @@ fn sleep_waits_until_the_session_is_covered() {
 
 #[test]
 fn leaving_stops_everything_once_and_ends() {
-    let mut world = World::with(desktop("a"), &[("a", "files", Does::Stubborn)]);
-    world.open("files");
+    let mut world = World::with(desktop("a"), &[("a", "explorer", Does::Stubborn)]);
+    world.open("explorer");
     let ticket = world.ask(Request::Leave {
         how: How::SignOut,
         anyway: false,
@@ -1132,7 +1135,7 @@ fn a_shutdown_that_logind_refuses_changes_nothing() {
         how: How::ShutDown,
         anyway: false,
     });
-    assert!(world.runs("deskbar"));
+    assert!(world.runs("taskbar"));
     let no = Refusal::new(Code::Refused, "Backup is still running.");
     world.send(Event::MayLeave {
         ticket,
@@ -1140,7 +1143,7 @@ fn a_shutdown_that_logind_refuses_changes_nothing() {
         answer: Err(no.clone()),
     });
     assert_eq!(world.refusal(ticket), &no);
-    assert!(world.runs("deskbar") && world.finished().is_none());
+    assert!(world.runs("taskbar") && world.finished().is_none());
 
     let ticket = world.ask(Request::Leave {
         how: How::ShutDown,
@@ -1157,7 +1160,7 @@ fn a_shutdown_that_logind_refuses_changes_nothing() {
 
 #[test]
 fn signing_out_can_still_become_a_shutdown() {
-    let mut world = World::with(desktop("a"), &[("a", "deskbar", Does::Stubborn)]);
+    let mut world = World::with(desktop("a"), &[("a", "taskbar", Does::Stubborn)]);
     world.send(Event::EndNow);
     world.ask(Request::Leave {
         how: How::ShutDown,
@@ -1196,24 +1199,24 @@ fn the_greeter_ends_its_session_by_ending() {
 #[test]
 fn an_app_that_runs_is_shown_and_others_are_launched() {
     let mut world = World::new(desktop("a"));
-    world.open("files");
+    world.open("explorer");
     let ticket = world.ask(Request::Open {
-        app: "files".into(),
+        app: "explorer".into(),
         files: vec!["~/Projects".into()],
         token: "t".into(),
     });
-    let pid = world.instance("files") as u32 + 1000;
+    let pid = world.instance("explorer") as u32 + 1000;
     assert!(world.log.contains(&Effect::Show {
-        app: "files".into(),
+        app: "explorer".into(),
         pid,
         files: vec!["~/Projects".into()],
         token: "t".into(),
         ticket,
     }));
     // It has just been closed: then it starts with these files.
-    world.ends("files", Exit::Code(0));
+    world.ends("explorer", Exit::Code(0));
     let ticket = world.ask(Request::Open {
-        app: "files".into(),
+        app: "explorer".into(),
         files: vec!["~/Projects".into()],
         token: "t".into(),
     });
@@ -1284,7 +1287,7 @@ fn whatever_happens_it_stays_in_order() {
             Does::Deaf,
         ];
         for build in ["a", "b", "c"] {
-            for part in ["compositor", "deskbar", "lock", "files"] {
+            for part in ["compositor", "taskbar", "lock", "explorer"] {
                 if pick(4) == 0 {
                     let does = kinds[pick(5) as usize];
                     world.does.insert((build.into(), part.into()), does);
@@ -1292,7 +1295,7 @@ fn whatever_happens_it_stays_in_order() {
             }
         }
         for _ in 0..60 {
-            let names = ["compositor", "deskbar", "lock", "files", "app-proxy"];
+            let names = ["compositor", "taskbar", "lock", "explorer", "app-proxy"];
             let name = names[pick(5) as usize];
             match pick(12) {
                 0 | 1 if world.runs(name) => {
@@ -1321,7 +1324,7 @@ fn whatever_happens_it_stays_in_order() {
                     world.replace(plan);
                 }
                 5 => {
-                    world.open("files");
+                    world.open("explorer");
                 }
                 6 => {
                     world.ask(Request::Restart { part: name.into() });

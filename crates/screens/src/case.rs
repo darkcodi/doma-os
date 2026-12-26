@@ -1,6 +1,6 @@
 //! Case files: a starting point, steps, and what has to be true at the end (docs/TESTING.md, "Cases and fixtures").
 //!
-//! `tests/cases/files/persistence.toml` is the case `files.persistence`. Its steps are the actions of `doma screen`,
+//! `tests/cases/explorer/persistence.toml` is the case `explorer.persistence`. Its steps are the actions of `doma screen`,
 //! word for word, and a few checks that no screen can answer.
 
 use crate::error::{Error, Result, did_you_mean};
@@ -18,7 +18,7 @@ use toml::de::{DeTable, DeValue};
 /// One case, read and checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Case {
-    /// `files.persistence`
+    /// `explorer.persistence`
     pub name: String,
     pub file: PathBuf,
     /// The file as it is, for a replay bundle.
@@ -466,7 +466,7 @@ fn line_at(text: &str, offset: usize) -> usize {
         + 1
 }
 
-/// `tests/cases/files/persistence.toml:7: unknown key…`, on one line.
+/// `tests/cases/explorer/persistence.toml:7: unknown key…`, on one line.
 pub(crate) fn toml_problem(file: &Path, text: &str, error: &toml::de::Error) -> String {
     let line = error.span().map_or(1, |span| line_at(text, span.start));
     let message = error.message().replace('`', "\"").replace('\n', " ");
@@ -532,7 +532,7 @@ impl Cases {
         self.files.keys().map(String::as_str)
     }
 
-    /// `files.persistence` is one case, `files` is everything in that folder.
+    /// `explorer.persistence` is one case, `explorer` is everything in that folder.
     pub fn select(&self, name: &str) -> Result<Vec<Case>> {
         let inside = format!("{name}.");
         let chosen: Vec<_> = self
@@ -585,7 +585,7 @@ fixture = "temporary-home"
 
 [[step]]
 do = "run"
-command = ["files"]
+command = ["explorer"]
 wait-ready = true
 
 [[step]]
@@ -595,7 +595,7 @@ button = "right"
 
 [[expect]]
 do = "wait"
-target = { id = "files.persistence" }
+target = { id = "explorer.persistence" }
 until = { value = "inherited" }
 timeout-ms = 10000
 
@@ -606,7 +606,7 @@ is = ["~/Sample"]
 "#;
 
     fn parse(text: &str) -> Result<Case> {
-        Case::parse(text, Path::new("case.toml"), "files.persistence")
+        Case::parse(text, Path::new("case.toml"), "explorer.persistence")
     }
 
     #[test]
@@ -728,21 +728,24 @@ is = ["~/Sample"]
         let cases = Cases::find(root.path()).unwrap();
         assert_eq!(
             cases.names().collect::<Vec<_>>(),
-            ["files.deep.other", "files.persistence"]
+            ["explorer.deep.other", "explorer.persistence"]
         );
-        assert_eq!(cases.select("files").unwrap().len(), 2);
-        assert_eq!(cases.select("files.persistence").unwrap().len(), 1);
-        let error = cases.select("files.persistance").unwrap_err().to_string();
+        assert_eq!(cases.select("explorer").unwrap().len(), 2);
+        assert_eq!(cases.select("explorer.persistence").unwrap().len(), 1);
+        let error = cases
+            .select("explorer.persistance")
+            .unwrap_err()
+            .to_string();
         assert!(
-            error.contains("Did you mean \"files.persistence\"?"),
+            error.contains("Did you mean \"explorer.persistence\"?"),
             "{error}"
         );
         assert!(cases.select("fil").is_err());
         assert_eq!(
-            cases.about("files.persistence"),
-            ["files.persistence", "files.deep.other"]
+            cases.about("explorer.persistence"),
+            ["explorer.persistence", "explorer.deep.other"]
         );
-        assert!(cases.about("files.nothing").is_empty());
+        assert!(cases.about("explorer.nothing").is_empty());
         fs::write(folder.join("My Case.toml"), GOOD).unwrap();
         assert!(Cases::find(root.path()).is_err());
     }

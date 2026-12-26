@@ -242,7 +242,9 @@ fn what_a_case_left_behind_goes_along() {
     let mut bundle = tar::Archive::new(bundle);
     let mut entries = bundle.entries().unwrap().map(Result::unwrap);
     let mut left = entries
-        .find(|entry| entry.path().unwrap().as_ref() == Path::new("cases/files.persistence.doma"))
+        .find(|entry| {
+            entry.path().unwrap().as_ref() == Path::new("cases/explorer.persistence.doma")
+        })
         .unwrap();
     let mut text = String::new();
     std::io::Read::read_to_string(&mut left, &mut text).unwrap();

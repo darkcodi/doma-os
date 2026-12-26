@@ -220,7 +220,7 @@ impl Desk {
         }
     }
 
-    /// What the tray shows. Never older than the last news.
+    /// What Your changes shows. Never older than the last news.
     pub fn status(&self) -> &Status {
         &self.status
     }
@@ -397,7 +397,7 @@ impl Desk {
                     Err(fault) => self.refuse(first.tell, fault),
                 }
             }
-            // A build that can't start is the tray's to show. It has Retry and Undo.
+            // A build that can't start is for Your changes to show. It has Retry and Undo.
             Msg::Built(_) => return false,
             Msg::News(News::Changed) => {
                 self.read(cx);

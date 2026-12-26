@@ -87,11 +87,11 @@ in
 
 
       def bring(*apps: str) -> None:
-          """Comes to the front by its line in the Deskbar, unless it is there."""
+          """Comes to the front by its line in the taskbar, unless it is there."""
           window = next(window for window in windows() if window["app"] in apps)
           if not window["active"]:
-              click("deskbar", name=window["title"])
-          # A key that is faster than the Deskbar would go to the window that was in front, and `Super+Q` close that one.
+              click("taskbar", name=window["title"])
+          # A key that is faster than the taskbar would go to the window that was in front, and `Super+Q` close that one.
           end = time.monotonic() + SOON
           while not any(window["active"] for window in windows() if window["app"] in apps):
               assert time.monotonic() < end, f"{apps} doesn't come to the front"
@@ -108,12 +108,12 @@ in
           click("portal", role="list-item", name=title)
           click("portal", id="share-screen.share")
           said("sees")
-          shows("deskbar", {"value": f"Firefox sees {title}"}, id="tray.sharing")
+          shows("taskbar", {"value": f"Firefox sees {title}"}, id="tray.sharing")
 
 
       def nobody_sees_anything() -> None:
           said("ended")
-          shows("deskbar", {"gone": True}, id="tray.sharing")
+          shows("taskbar", {"gone": True}, id="tray.sharing")
           machine.fail("runuser -u amber -- env XDG_RUNTIME_DIR=/run/user/1000 pw-dump | grep -F doma-screen")
 
 
@@ -175,14 +175,14 @@ in
           bring("foot")
           machine.send_chars("echo shown\n")
           said("sees")
-          click("deskbar", id="tray.sharing")
-          click("deskbar", id="tray.sharing.stop.1")
+          click("taskbar", id="tray.sharing")
+          click("taskbar", id="tray.sharing.stop.1")
           nobody_sees_anything()
 
       with subtest("Locking the screen ends it, and unlocking doesn't bring it back"):
           share("Notes")
-          click("deskbar", id="deskbar.menu")
-          click("deskbar", id="deskbar.menu.lock")
+          click("taskbar", id="taskbar.start")
+          click("taskbar", id="menu.lock")
           shows("lock", {"focused": True}, id="lock.password")
           machine.send_chars("amber\n")
           shows("lock", {"gone": True}, id="lock.password")

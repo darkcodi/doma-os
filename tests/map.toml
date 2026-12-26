@@ -3,7 +3,7 @@
 # changed one. A changed file that neither of them knows makes everything run.
 schema = 1
 
-# `{case}` is the name of a case, such as files.persistence. The command ends with 0 if it passes and prints the result as
+# `{case}` is the name of a case, such as explorer.persistence. The command ends with 0 if it passes and prints the result as
 # JSON.
 [cases]
 folder = "tests/cases"
@@ -22,31 +22,31 @@ reload = ["sh", "-c", "for build in $CARGO_TARGET_DIR/stages/*/; do cp -r crates
   "doma-fakes",
   "doma-cli",
 ]
-about = ["doma-about", "doma-files"]
+about = ["doma-about", "doma-explorer"]
 confirm = ["doma-confirm"]
-deskbar = ["doma-deskbar", "doma-files", "doma-notifications", "doma-tray"]
-files = ["doma-files"]
+taskbar = ["doma-taskbar", "doma-explorer", "doma-notifications", "doma-changes"]
+explorer = ["doma-explorer"]
 greeter = ["doma-greeter"]
 history = ["doma-history-app"]
 installer = ["doma-installer-app"]
-lock = ["doma-files", "doma-lock"]
-notifications = ["doma-deskbar", "doma-notifications"]
-portal = ["doma-files", "doma-portal"]
-search = ["doma-files", "doma-search", "doma-settings", "doma-software"]
-settings = ["doma-deskbar", "doma-settings"]
+lock = ["doma-explorer", "doma-lock"]
+notifications = ["doma-taskbar", "doma-notifications"]
+portal = ["doma-explorer", "doma-portal"]
+search = ["doma-explorer", "doma-search", "doma-settings", "doma-software"]
+settings = ["doma-taskbar", "doma-settings"]
 share = ["doma-share"]
 software = ["doma-software", "doma-updates"]
 story = [
-  "doma-deskbar",
-  "doma-files",
+  "doma-taskbar",
+  "doma-explorer",
   "doma-history-app",
   "doma-settings",
   "doma-software",
-  "doma-tray",
+  "doma-changes",
 ]
-tray = ["doma-deskbar", "doma-tray"]
+changes = ["doma-taskbar", "doma-changes"]
 updates = ["doma-history-app", "doma-updates-app"]
-welcome = ["doma-about", "doma-files", "doma-welcome"]
+welcome = ["doma-about", "doma-explorer", "doma-welcome"]
 
 [[map]]
 files = ["crates/look/assets/**"]
@@ -54,7 +54,7 @@ why = "colors, fonts, icons and wallpapers"
 compiled = false
 reload = true
 packages = ["doma-look"]
-cases = ["files"]
+cases = ["explorer"]
 
 [[map]]
 files = ["crates/profile/tests/data/schema.json"]
@@ -65,19 +65,19 @@ packages = ["doma-profile"]
 files = ["crates/bus/**", "crates/desktop/**"]
 why = "messages between programs"
 packages = ["doma-profile-service", "doma-session-manager", "doma-activation-helper", "doma-folder-helper", "doma-cli"]
-cases = ["files"]
+cases = ["explorer"]
 
 [[map]]
 files = ["services/session-manager/session.toml", "services/session-manager/HANDOVER.md"]
 why = "the parts of a session"
 packages = ["doma-session-manager", "doma-compositor"]
-cases = ["files"]
+cases = ["explorer"]
 
 [[map]]
 files = ["services/*/data/**", "crates/fakes/data/**", "tests/*.sh"]
 why = "how a build is put together and started"
 packages = ["doma-session-manager", "doma-fakes"]
-cases = ["files"]
+cases = ["explorer"]
 
 [[map]]
 files = ["nix/programs.sh", "tests/hooks/**"]

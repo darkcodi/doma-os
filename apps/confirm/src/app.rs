@@ -2,8 +2,8 @@
 
 use crate::bus::{self, News};
 use crate::prompts::{Prompts, Shown, Ticket};
+use doma_changes::parts;
 use doma_toolkit::*;
-use doma_tray::parts;
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::oneshot;

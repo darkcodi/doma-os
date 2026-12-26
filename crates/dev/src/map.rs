@@ -16,14 +16,14 @@
 //! # `*` is for what every case uses. A folder without a line of its own runs after every change of code.
 //! [uses]
 //! "*" = ["doma-compositor", "doma-profile-service"]
-//! files = ["doma-files"]
+//! explorer = ["doma-explorer"]
 //!
 //! [[map]]
 //! files = ["crates/toolkit/look/**"]
 //! why = "colors, fonts and spacing"
 //! compiled = false            # no Rust code contains them, although they are in a crate
 //! reload = true               # a running program can load them again
-//! cases = ["files"]
+//! cases = ["explorer"]
 //!
 //! [[map]]
 //! files = ["crates/bus/**"]
@@ -165,7 +165,7 @@ impl Map {
         })
     }
 
-    /// `files.persistence` for `tests/cases/files/persistence.toml`.
+    /// `explorer.persistence` for `tests/cases/explorer/persistence.toml`.
     pub(crate) fn case_name(&self, path: &str) -> Option<String> {
         let name = path.strip_prefix(self.cases.folder.trim_end_matches('/'))?;
         Some(
@@ -195,7 +195,7 @@ impl Map {
     }
 }
 
-/// `files.persistence` is in `files`, and in itself.
+/// `explorer.persistence` is in `explorer`, and in itself.
 pub(crate) fn case_in(case: &str, name: &str) -> bool {
     case.strip_prefix(name)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
@@ -238,8 +238,8 @@ mod tests {
     fn what_every_case_uses_is_said_once() {
         let map = Map::read("schema = 1\n[uses]\n\"*\" = [\"base\"]\nfiles = [\"files\"]\n");
         let map = map.unwrap();
-        let expected = BTreeSet::from(["base", "files"]);
-        assert_eq!(map.used_by_case("files.open"), Some(expected));
+        let expected = BTreeSet::from(["base", "explorer"]);
+        assert_eq!(map.used_by_case("explorer.open"), Some(expected));
         // Nobody has looked yet what this one uses besides.
         assert_eq!(map.used_by_case("history.open"), None);
     }
@@ -248,15 +248,17 @@ mod tests {
     fn cases_are_named_after_their_place() {
         let map = Map::default();
         assert_eq!(
-            map.case_name("tests/cases/files/persistence.toml")
+            map.case_name("tests/cases/explorer/persistence.toml")
                 .as_deref(),
-            Some("files.persistence")
+            Some("explorer.persistence")
         );
-        assert_eq!(map.case_name("tests/cases/files/picture.png"), None);
+        assert_eq!(map.case_name("tests/cases/explorer/picture.png"), None);
         assert_eq!(
-            map.case_file("files.persistence"),
-            "tests/cases/files/persistence.toml"
+            map.case_file("explorer.persistence"),
+            "tests/cases/explorer/persistence.toml"
         );
-        assert!(case_in("files.persistence", "files") && !case_in("filesystem.x", "files"));
+        assert!(
+            case_in("explorer.persistence", "explorer") && !case_in("filesystem.x", "explorer")
+        );
     }
 }

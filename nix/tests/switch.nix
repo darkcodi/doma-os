@@ -149,16 +149,16 @@
           machine.succeed("grep -Fx 'the author' /run/current-system/etc/made-with")
           assert pending() == [], pending()
 
-      with subtest("The tray says so if the computer was started with something else than what it would start with now"):
+      with subtest("Your changes says so if the computer was started with something else than what it would start with now"):
           # Putting another initrd together takes tools that this computer doesn't have. So it gets another past instead.
           machine.succeed(
               "cp -a $(readlink -f /run/booted-system) /run/before && chmod u+w /run/before && rm /run/before/initrd",
               "cd /tmp && (cat /run/booted-system/initrd; echo source/flake.nix | cpio -o -H newc) > /run/before/initrd",
               "ln -sfn /run/before /run/booted-system",
           )
-          click("deskbar", id="deskbar.changes")
-          shows("tray", {"name": "Starts after a restart"}, id="tray.state.next-start-initrd")
-          shows("tray", {"disabled": False}, id="tray.restart")
+          click("taskbar", id="taskbar.changes")
+          shows("changes", {"name": "Starts after a restart"}, id="changes.state.next-start-initrd")
+          shows("changes", {"disabled": False}, id="changes.restart")
           photo("07-shows-at-the-next-start")
           assert pending() == ["What starts the computer"], pending()
     '';

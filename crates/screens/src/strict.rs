@@ -297,12 +297,12 @@ mod tests {
 
     fn every_action() -> Vec<Action> {
         let target = Target {
-            id: Some("files.persistence".into()),
+            id: Some("explorer.persistence".into()),
             ..Target::default()
         };
         vec![
             Action::Run {
-                command: vec!["files".into()],
+                command: vec!["explorer".into()],
                 wait_ready: true,
             },
             Action::Click {

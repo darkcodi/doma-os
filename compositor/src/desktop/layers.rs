@@ -147,7 +147,7 @@ impl State {
 /// The Deskbar lies over everything while somebody sees a window. Unlike other parts there, it has the keyboard only for as
 /// long as it is used.
 pub(crate) fn is_deskbar(layer: &LayerSurface) -> bool {
-    layer.namespace() == "deskbar"
+    layer.namespace() == "taskbar"
 }
 
 impl WlrLayerShellHandler for State {

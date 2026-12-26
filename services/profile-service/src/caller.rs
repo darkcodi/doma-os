@@ -99,7 +99,7 @@ impl Caller {
 /// known by where it really is.
 fn is_ours(programs: &Path, program: &Path) -> bool {
     let name = program.file_name().and_then(|name| name.to_str());
-    // Nix can put a small starter in front of a program, which then is `.doma-files-wrapped`.
+    // Nix can put a small starter in front of a program, which then is `.doma-explorer-wrapped`.
     let name = name.map(|name| {
         let inner = name
             .strip_prefix('.')
@@ -121,28 +121,30 @@ mod tests {
     #[test]
     fn only_domas_own_apps_speak_for_the_owner() {
         let ours = |path: &str| is_ours(Path::new("/nix/store/x-doma/bin"), Path::new(path));
-        assert!(ours("/nix/store/x-doma/bin/doma-tray"));
-        assert!(ours("/nix/store/x-doma/bin/.doma-tray-wrapped"));
+        assert!(ours("/nix/store/x-doma/bin/doma-changes"));
+        assert!(ours("/nix/store/x-doma/bin/.doma-changes-wrapped"));
         assert!(!ours("/nix/store/x-doma/bin/doma"));
         assert!(!ours("/nix/store/x-doma/bin/.doma-wrapped"));
-        assert!(!ours("/nix/store/y-doma/bin/doma-tray"));
-        assert!(!ours("/nix/store/x-doma/bin/sub/doma-tray"));
+        assert!(!ours("/nix/store/y-doma/bin/doma-changes"));
+        assert!(!ours("/nix/store/x-doma/bin/sub/doma-changes"));
         assert!(!ours("/usr/bin/python3"));
-        assert!(!ours("/nix/store/x-doma/bin/doma-tray (deleted)/../bash"));
+        assert!(!ours(
+            "/nix/store/x-doma/bin/doma-changes (deleted)/../bash"
+        ));
     }
 
     #[test]
     fn a_link_in_the_build_makes_a_program_ours() {
         let folder = tempfile::tempdir().unwrap();
         let store = folder.path().canonicalize().unwrap();
-        for bin in ["doma/bin", "tray/bin", "cli/bin", "other/bin"] {
+        for bin in ["doma/bin", "changes/bin", "cli/bin", "other/bin"] {
             std::fs::create_dir_all(store.join(bin)).unwrap();
         }
         for (program, linked) in [
-            ("tray/bin/doma-tray", true),
+            ("changes/bin/doma-changes", true),
             ("cli/bin/doma", true),
-            ("other/bin/doma-tray", false),
-            ("other/bin/doma-files", false),
+            ("other/bin/doma-changes", false),
+            ("other/bin/doma-explorer", false),
         ] {
             std::fs::write(store.join(program), "").unwrap();
             if linked {
@@ -152,10 +154,10 @@ mod tests {
             }
         }
         let ours = |path: &str| is_ours(&store.join("doma/bin"), &store.join(path));
-        assert!(ours("tray/bin/doma-tray"));
-        assert!(ours("tray/bin/.doma-tray-wrapped"));
+        assert!(ours("changes/bin/doma-changes"));
+        assert!(ours("changes/bin/.doma-changes-wrapped"));
         assert!(!ours("cli/bin/doma"));
-        assert!(!ours("other/bin/doma-tray"));
-        assert!(!ours("other/bin/doma-files"));
+        assert!(!ours("other/bin/doma-changes"));
+        assert!(!ours("other/bin/doma-explorer"));
     }
 }

@@ -1877,7 +1877,7 @@ impl Session {
         let to_window = match what {
             "nothing" => return,
             what if setup::is_for_the_computer(what) => {
-                self.tell_deskbar(what.to_owned());
+                self.tell_taskbar(what.to_owned());
                 return;
             }
             what if media::method(what).is_some() => {
@@ -1946,7 +1946,7 @@ impl Session {
         });
     }
 
-    fn tell_deskbar(&self, what: String) {
+    fn tell_taskbar(&self, what: String) {
         let Some(bus) = self.bus.clone() else {
             return;
         };
@@ -1958,8 +1958,8 @@ impl Session {
                 HashMap<&str, zbus::Variant<'_>>,
             ) = (what.as_str(), values, about);
             let told = bus.call_method(
-                Some("os.doma.App.deskbar"),
-                "/os/doma/App/deskbar",
+                Some("os.doma.App.taskbar"),
+                "/os/doma/App/taskbar",
                 Some("org.freedesktop.Application"),
                 "ActivateAction",
                 &words,
@@ -1967,7 +1967,7 @@ impl Session {
             match tokio::time::timeout(PATIENCE, told).await {
                 Ok(Ok(_)) => {}
                 Ok(Err(e)) => tracing::warn!("the key for {what} did nothing: {e}"),
-                Err(_) => tracing::warn!("the key for {what} did nothing: the Deskbar is silent"),
+                Err(_) => tracing::warn!("the key for {what} did nothing: the taskbar is silent"),
             }
         });
     }

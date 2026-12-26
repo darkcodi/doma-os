@@ -1,6 +1,6 @@
 //! `os.doma.Folders1` without root: it can't mount, so a kept folder stays where it is, and storage below `DOMA_PERSISTENT`
 //! gets a link to it. Everybody finds the same folder in both places, as on a real computer, and in the home folder it is a
-//! plain one. A link there would look like a link: Files would follow it, and the repository would hold it.
+//! plain one. A link there would look like a link: Explorer would follow it, and the repository would hold it.
 //!
 //! What it says about a path is what the real helper says, and `doma/folders/<user>.json` below `DOMA_PERSISTENT` looks the
 //! same. The two folders under **Cleared away** are real ones, so that bringing them back brings something back.

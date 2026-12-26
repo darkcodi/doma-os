@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(welcome.start_fresh(), []);
     }
 
-    /// The service says "there is one" before it answers. Files opens all the same, and once.
+    /// The service says "there is one" before it answers. Explorer opens all the same, and once.
     #[test]
     fn its_own_profile_isnt_one_from_elsewhere() {
         let mut welcome = named();

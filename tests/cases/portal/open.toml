@@ -1,11 +1,11 @@
-# docs/ARCHITECTURE.md, "Third-party apps": file dialogs, with folders as Files shows them.
+# docs/ARCHITECTURE.md, "Third-party apps": file dialogs, with folders as Explorer shows them.
 schema = 1
 title = "A dialog of another app shows what is kept, and hands over the file that was chosen"
 fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["bash", "-c", '''printf '%s\n' '{"dialog":"files","asking":{"id":"org.mozilla.firefox","name":"Firefox"},"purpose":{"open":{"multiple":false}},"folder":"file:///"}' | doma-portal dialog > ~/answer.new && mv ~/answer.new ~/answer''']
+command = ["bash", "-c", '''printf '%s\n' '{"dialog":"explorer","asking":{"id":"org.mozilla.firefox","name":"Firefox"},"purpose":{"open":{"multiple":false}},"folder":"file:///"}' | doma-portal dialog > ~/answer.new && mv ~/answer.new ~/answer''']
 
 [[step]]
 do = "wait"

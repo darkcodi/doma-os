@@ -256,7 +256,7 @@ pub(crate) fn plan(change: &Change) -> Result<Plan> {
         }
     }
     for name in change.failed {
-        // A test looks like `package::binary$name`, a case like `files.persistence`.
+        // A test looks like `package::binary$name`, a case like `explorer.persistence`.
         let there = match name.split_once("::") {
             Some((package, _)) => change.packages.get(package).is_some(),
             None => change.cases.iter().any(|case| case.name == *name),
@@ -433,7 +433,7 @@ mod tests {
         why = "colors"
         compiled = false
         reload = true
-        cases = ["files"]
+        cases = ["explorer"]
         [[map]]
         files = ["crates/a/schema.json"]
         why = "the schema"
@@ -449,8 +449,8 @@ mod tests {
 
     fn cases() -> Vec<Case> {
         [
-            ("files.persistence", Some("temporary-home")),
-            ("files.open", None),
+            ("explorer.persistence", Some("temporary-home")),
+            ("explorer.open", None),
             ("greeter.sign-in", None),
         ]
         .map(|(name, fixture)| Case {
@@ -492,7 +492,7 @@ mod tests {
         // `greeter.sign-in` isn't in `uses`, so nobody knows that it isn't affected.
         assert_eq!(
             plan.cases,
-            set(&["files.open", "files.persistence", "greeter.sign-in"])
+            set(&["explorer.open", "explorer.persistence", "greeter.sign-in"])
         );
         assert!(!plan.everything && !plan.reload);
         assert!(
@@ -507,7 +507,7 @@ mod tests {
     fn a_color_compiles_nothing() {
         let plan = plan_for(&["crates/b/look/colors.toml"]);
         assert!(plan.reload && plan.packages.is_empty() && plan.nextest().is_none());
-        assert_eq!(plan.cases, set(&["files.open", "files.persistence"]));
+        assert_eq!(plan.cases, set(&["explorer.open", "explorer.persistence"]));
         // Together with code it is an ordinary change.
         let plan = plan_for(&["crates/b/look/colors.toml", "crates/b/src/lib.rs"]);
         assert!(!plan.reload);
@@ -551,13 +551,13 @@ mod tests {
     fn locks_cases_and_fixtures_reach_their_users() {
         assert_eq!(plan_for(&["Cargo.lock"]).packages, set(&["d"]));
         assert_eq!(
-            plan_for(&["tests/cases/files/open.toml"]).cases,
-            set(&["files.open"])
+            plan_for(&["tests/cases/explorer/open.toml"]).cases,
+            set(&["explorer.open"])
         );
         let plan = plan_for(&["tests/fixtures/temporary-home/home/notes.txt"]);
-        assert_eq!(plan.cases, set(&["files.persistence"]));
+        assert_eq!(plan.cases, set(&["explorer.persistence"]));
         assert_eq!(
-            plan_for(&["tests/cases/files/deleted.toml"]).cases,
+            plan_for(&["tests/cases/explorer/deleted.toml"]).cases,
             set(&[])
         );
     }

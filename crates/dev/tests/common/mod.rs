@@ -29,12 +29,12 @@ const FILES: &[(&str, &str)] = &[
         "/// How long a folder stays.\npub fn state() -> &'static str {\n    \"temporary\"\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn has_a_state() {\n        assert!(!super::state().is_empty());\n    }\n}\n",
     ),
     (
-        "apps/files/Cargo.toml",
-        "[package]\nname = \"files\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nschema = { path = \"../../crates/schema\" }\n",
+        "apps/explorer/Cargo.toml",
+        "[package]\nname = \"explorer\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nschema = { path = \"../../crates/schema\" }\n",
     ),
     (
-        "apps/files/src/main.rs",
-        "fn main() {\n    // The control \"files.persistence\"\n    let id = \"files.persistence\";\n    println!(\"{id}={}\", schema::state());\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn shows_a_state() {\n        assert!(schema::state().len() > 3);\n    }\n}\n",
+        "apps/explorer/src/main.rs",
+        "fn main() {\n    // The control \"explorer.persistence\"\n    let id = \"explorer.persistence\";\n    println!(\"{id}={}\", schema::state());\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn shows_a_state() {\n        assert!(schema::state().len() > 3);\n    }\n}\n",
     ),
     (
         "apps/greeter/Cargo.toml",
@@ -62,14 +62,14 @@ const FILES: &[(&str, &str)] = &[
 command = ["sh", "tests/run-case.sh", "{case}"]
 
 [uses]
-files = ["files"]
+explorer = ["explorer"]
 
 [[map]]
 files = ["crates/schema/look/**"]
 why = "colors"
 compiled = false
 reload = true
-cases = ["files"]
+cases = ["explorer"]
 
 [[map]]
 files = ["docs/**", "tests/run-case.sh"]
@@ -79,19 +79,19 @@ why = "text for people"
     // Says what the program shows, like `doma test` does.
     (
         "tests/run-case.sh",
-        r#"out=$(cargo run --quiet --locked --package files) || exit 8
-actual=${out#files.persistence=}
+        r#"out=$(cargo run --quiet --locked --package explorer) || exit 8
+actual=${out#explorer.persistence=}
 if [ "$actual" = inherited ]; then
     echo '{"passed":true,"screen":"files-test","frame":1}'
 else
-    echo '{"passed":false,"cases":[{"case":"files.persistence","passed":false,"failure":{"step":2,"code":"timeout","message":"It is '"$actual"'","expected":"inherited","actual":"'"$actual"'"}}]}'
+    echo '{"passed":false,"cases":[{"case":"explorer.persistence","passed":false,"failure":{"step":2,"code":"timeout","message":"It is '"$actual"'","expected":"inherited","actual":"'"$actual"'"}}]}'
     exit 1
 fi
 "#,
     ),
     (
-        "tests/cases/files/persistence.toml",
-        "schema = 1\ntitle = \"A subfolder is kept with its parent\"\nfixture = \"temporary-home\"\n\n[[expect]]\ndo = \"wait\"\ntarget = { id = \"files.persistence\" }\nuntil = { value = \"inherited\" }\n",
+        "tests/cases/explorer/persistence.toml",
+        "schema = 1\ntitle = \"A subfolder is kept with its parent\"\nfixture = \"temporary-home\"\n\n[[expect]]\ndo = \"wait\"\ntarget = { id = \"explorer.persistence\" }\nuntil = { value = \"inherited\" }\n",
     ),
     ("tests/fixtures/temporary-home/fixture.toml", "schema = 1\n"),
 ];
@@ -101,8 +101,8 @@ pub const LEAVES_FILES: &str = r#"run=$DOMA_STATE/runs/run-1
 mkdir -p $run $DOMA_STATE/snapshots/one/source
 chmod -R a-w $DOMA_STATE/snapshots
 echo picture > $run/a.png
-echo input events > $run/files.persistence.doma
-echo '{"passed":false,"bundle":"'$run/files.persistence.doma'","cases":[{"case":"files.persistence","passed":false,"failure":{"at":"'$PWD'/tests/a.toml:3","step":1,"code":"timeout","message":"No","picture":"'$run/a.png'"}}]}'
+echo input events > $run/explorer.persistence.doma
+echo '{"passed":false,"bundle":"'$run/explorer.persistence.doma'","cases":[{"case":"explorer.persistence","passed":false,"failure":{"at":"'$PWD'/tests/a.toml:3","step":1,"code":"timeout","message":"No","picture":"'$run/a.png'"}}]}'
 exit 1
 "#;
 

@@ -338,11 +338,11 @@ mod tests {
 
     #[test]
     fn a_build_without_a_file_gets_the_usual_parts_that_it_has() {
-        let folder = build(&["doma-compositor", "doma-profile-service", "doma-files"]);
+        let folder = build(&["doma-compositor", "doma-profile-service", "doma-explorer"]);
         let plan = Plan::load(folder.path(), Kind::Session).unwrap();
         assert_eq!(
             names(&plan),
-            ["profile-service", "compositor", "desktop", "files"]
+            ["profile-service", "compositor", "desktop", "explorer"]
         );
         assert!(!plan.has(Role::Proxy) && !plan.has(Role::Lock));
         let service = &plan.parts[0];
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn a_build_without_a_compositor_is_refused() {
-        let folder = build(&["doma-files"]);
+        let folder = build(&["doma-explorer"]);
         let e = format!(
             "{:#}",
             Plan::load(folder.path(), Kind::Session).unwrap_err()

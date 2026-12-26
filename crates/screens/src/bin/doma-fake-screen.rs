@@ -1,5 +1,5 @@
 //! Stands in for `doma-compositor --backend headless` in tests of screens, cases and replays.
-//! Takes the same options and answers the same socket. It draws boxes and knows one app, a small copy of Files.
+//! Takes the same options and answers the same socket. It draws boxes and knows one app, a small copy of Explorer.
 
 use doma_screens::fake::{FakeFiles, FakeScreen};
 use doma_screens::protocol::Display;
@@ -101,7 +101,7 @@ fn run() -> Result<(), String> {
 }
 
 fn open(screen: &mut FakeScreen, app: &str, pid: u32) {
-    if app != "files" {
+    if app != "explorer" {
         let id = screen.open(app, app, (200.0, 200.0, 400.0, 300.0), None);
         screen.change_window(id, |w| w.pid = Some(pid));
         return;

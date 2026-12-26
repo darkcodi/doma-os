@@ -41,7 +41,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("XF86MonBrightnessDown", "brightness-down"),
 ];
 
-/// Whether this is about the computer itself. The Deskbar does it, because it knows the sound and the screen. A lock screen
+/// Whether this is about the computer itself. The taskbar does it, because it knows the sound and the screen. A lock screen
 /// doesn't stand in the way: nobody types a password on a screen that is too dark to see.
 pub fn is_for_the_computer(action: &str) -> bool {
     matches!(
@@ -233,7 +233,7 @@ mod tests {
             r#"{"schema":7,"name":"Studio","new":{"a":1},
                 "shortcut":[{"keys":"Super+B","open":"blender"},{"keys":"Super+T","run":"echo hi","label":"x"},
                             {"keys":"Super+L","do":"lock"},{"open":"no keys"},{"keys":"Super+N","beep":true}],
-                "startup":[{"open":"files"},{"run":"syncthing"},{},{"open":"a","run":"b"}]}"#,
+                "startup":[{"open":"explorer"},{"run":"syncthing"},{},{"open":"a","run":"b"}]}"#,
         )
         .unwrap();
         assert_eq!(
@@ -247,7 +247,7 @@ mod tests {
         assert_eq!(
             setup.startup,
             [
-                Action::Open("files".into()),
+                Action::Open("explorer".into()),
                 Action::Run("syncthing".into())
             ]
         );
@@ -263,11 +263,11 @@ mod tests {
             found[0].1.clone()
         };
         let setup = Setup::parse(
-            r#"{"shortcut":[{"keys":"Super+Q","do":"nothing"},{"keys":"Super+1","open":"files"}]}"#,
+            r#"{"shortcut":[{"keys":"Super+Q","do":"nothing"},{"keys":"Super+1","open":"explorer"}]}"#,
         )
         .unwrap();
         assert_eq!(does(&setup, "Super+Q"), Action::Do("nothing".into()));
-        assert_eq!(does(&setup, "Super+1"), Action::Open("files".into()));
+        assert_eq!(does(&setup, "Super+1"), Action::Open("explorer".into()));
         assert_eq!(does(&setup, "Super+2"), Action::Do("workspace-2".into()));
         let without = Setup::default();
         assert_eq!(does(&without, "Super+Q"), Action::Do("close-window".into()));

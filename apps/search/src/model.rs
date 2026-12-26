@@ -9,7 +9,7 @@ use crate::files::{Found, Hit};
 use crate::learn::Learned;
 use crate::rank::{Fit, Kind, Query, file_points};
 use crate::sum::{self, Notation};
-use doma_files::kinds::{self, kind_of};
+use doma_explorer::kinds::{self, kind_of};
 use doma_profile::{FolderState, folder_state};
 use doma_settings::places::PLACES;
 use serde_json::{Value, json};
@@ -189,7 +189,7 @@ pub struct Model {
     keep: Option<Vec<String>>,
     index: bool,
     windows: Vec<Window>,
-    /// The window that was active last. It is still the one in front while Search or the Deskbar has the keyboard.
+    /// The window that was active last. It is still the one in front while Search or the taskbar has the keyboard.
     last_active: Option<u64>,
     /// The one in front when Search opened.
     front: Option<u64>,
@@ -565,7 +565,7 @@ impl Model {
 
     /// Before anything is typed: what was opened most, then the apps in the profile, then Doma's own.
     fn first_apps(&self) -> Vec<Row> {
-        const THEN: &[&str] = &["files", "terminal", "software", "settings"];
+        const THEN: &[&str] = &["explorer", "terminal", "software", "settings"];
         let points = self.learned.points(&self.query, self.now);
         let points_of = |app: &App| points.get(format!("app:{}", app.id).as_str()).copied();
         let mut used: Vec<(&App, i32)> = self
@@ -666,7 +666,7 @@ impl Model {
     /// Whether the app can be opened, and so is found as such.
     fn is_there(&self, offer: &Offer) -> bool {
         // Many apps call themselves something else than nixpkgs does, and then only the name for people is the same.
-        // That counts for a chosen app. Any other one may just be a namesake, as there is more than one Files.
+        // That counts for a chosen app. Any other one may just be a namesake, as there is more than one app of that name.
         let same_name = |app: &App| {
             let mut names = std::iter::once(&app.name).chain(&app.words);
             names.any(|name| name.to_lowercase() == offer.name.to_lowercase())
@@ -794,9 +794,9 @@ impl Model {
                 .keep
                 .as_ref()
                 .is_some_and(|keep| folder_state(keep, lasting) == FolderState::Temporary),
-            // Files opens a folder itself, and knows which app opens what.
+            // Explorer opens a folder itself, and knows which app opens what.
             act: Act::Open {
-                app: "files".into(),
+                app: "explorer".into(),
                 files: vec![hit.path.clone()],
             },
             key: Some(format!("file:{}", hit.path)),

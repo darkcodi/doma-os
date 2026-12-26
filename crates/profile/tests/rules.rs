@@ -1004,7 +1004,7 @@ mod differences_in_plain_words {
             (
                 "",
                 "[[shortcut]]\nkeys = \"Ctrl+Alt+F\"\nopen = \"files\"",
-                "Ctrl + Alt + F opens Files",
+                "Ctrl + Alt + F opens Explorer",
             ),
             (
                 "",
@@ -2113,7 +2113,7 @@ mod amber {
                 "Printing on",
                 "Ctrl + Alt + S opens Settings",
                 "Super + B opens Blender",
-                "Super + E opens Files",
+                "Super + E opens Explorer",
                 "Super + K opens Krita",
                 "Super + W opens Firefox",
                 "Wallpaper: harbor.jpg",

@@ -6,7 +6,7 @@
 //!
 //! | Part | What it does |
 //! | --- | --- |
-//! | [`chooser`] | Opening and saving, with folders as Files shows them |
+//! | [`chooser`] | Opening and saving, with folders as Explorer shows them |
 //! | [`access`] | A question with two answers |
 //! | [`share`] | Which screen or window an app may see |
 //! | [`folder`] | Reads folders and the profile's rules, beside the window |

@@ -81,7 +81,7 @@ impl Forms {
                             "forms.app",
                             self.app,
                             [
-                                Choice::new("Files").icon("files"),
+                                Choice::new("Explorer").icon("explorer"),
                                 Choice::new("Terminal").icon("terminal"),
                                 Choice::new("Blender").icon("blender").disabled(true),
                             ],

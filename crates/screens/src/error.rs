@@ -10,7 +10,7 @@ pub enum Error {
     /// A full sentence with the place and a way out.
     #[error("{0}")]
     Refused(String),
-    /// `what` says what was being done, such as `Can't read tests/cases/files/persistence.toml`.
+    /// `what` says what was being done, such as `Can't read tests/cases/explorer/persistence.toml`.
     #[error("{what}: {error}")]
     Io { what: String, error: io::Error },
     /// The programs of a screen didn't come up. For a test, that is a failure like any other.

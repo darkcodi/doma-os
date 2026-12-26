@@ -83,7 +83,7 @@ impl Gallery {
                 "gallery.menu.apps",
                 "Apps",
                 [
-                    MenuItem::new("gallery.files", "Files").icon("files"),
+                    MenuItem::new("gallery.explorer", "Explorer").icon("explorer"),
                     MenuItem::new("gallery.settings", "Settings").icon("settings"),
                     MenuItem::new("gallery.software", "Software").icon("software"),
                 ],
@@ -124,7 +124,7 @@ impl Gallery {
             label("gallery.off", "Turned off").disabled(true),
         ]);
         let icons = row([
-            "folder", "files", "settings", "software", "history", "trash",
+            "folder", "explorer", "settings", "software", "history", "trash",
         ]
         .map(|name| icon(name, 32.0)))
         .gap(8.0)

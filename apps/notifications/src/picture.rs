@@ -1,6 +1,6 @@
 //! Pictures that come with a notification.
 
-use doma_deskbar::model::tray::Pixels;
+use doma_taskbar::model::tray::Pixels;
 
 /// The hint `image-data`: width, height, bytes in a line, whether there is alpha, bits in a color, colors in a pixel, and the
 /// bytes.

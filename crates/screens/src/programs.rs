@@ -14,12 +14,12 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
-/// Doma's own apps, which are started by their plain name: `files` is the program `doma-files`.
+/// Doma's own apps, which are started by their plain name: `explorer` is the program `doma-explorer`.
 pub const OWN_APPS: &[&str] = &[
     "about",
     "confirm",
-    "deskbar",
-    "files",
+    "taskbar",
+    "explorer",
     "greeter",
     "history",
     "installer",
@@ -28,7 +28,7 @@ pub const OWN_APPS: &[&str] = &[
     "settings",
     "share",
     "software",
-    "tray",
+    "changes",
     "updates",
     "welcome",
 ];
@@ -37,7 +37,7 @@ pub const OWN_APPS: &[&str] = &[
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ended {
     pub pid: u32,
-    /// The name it was started by, such as `files`.
+    /// The name it was started by, such as `explorer`.
     pub name: String,
     pub code: Option<i32>,
     pub signal: Option<i32>,
@@ -373,14 +373,17 @@ mod tests {
     #[test]
     fn own_apps_go_by_their_plain_name() {
         let folder = tempfile::tempdir().unwrap();
-        for name in ["doma-files", "files", "blender"] {
+        for name in ["doma-explorer", "explorer", "blender"] {
             let file = folder.path().join(name);
             fs::write(&file, "").unwrap();
             fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
         }
         fs::write(folder.path().join("settings"), "not a program").unwrap();
         let find = |name| find_program(name, folder.path().as_os_str());
-        assert_eq!(find("files").unwrap(), folder.path().join("doma-files"));
+        assert_eq!(
+            find("explorer").unwrap(),
+            folder.path().join("doma-explorer")
+        );
         assert_eq!(find("blender").unwrap(), folder.path().join("blender"));
         assert_eq!(
             find("settings").unwrap_err(),

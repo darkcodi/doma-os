@@ -1,9 +1,9 @@
 //! Through real clicks and keys, against services on a bus of their own.
 
 use super::*;
-use doma_tray::fake::World;
-use doma_tray::fake_bus::Stage;
-use doma_tray::service::Call;
+use doma_changes::fake::World;
+use doma_changes::fake_bus::Stage;
+use doma_changes::service::Call;
 
 fn open(stage: &Stage) -> Harness<History> {
     let bus = stage.address().to_owned();

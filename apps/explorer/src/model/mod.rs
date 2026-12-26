@@ -1,0 +1,1346 @@
+//! Everything Explorer knows and decides, without drawing any of it.
+//!
+//! [`Explorer`] is told what the owner does, by the names of the controls ([`Explorer::click`], [`Explorer::select`] …), and what
+//! the world answers ([`Explorer::news`]). It says what it wants from the world with [`Explorer::asks`]. Nothing in here waits,
+//! reads a clock or touches a disk, so every order of events can be played through in a test.
+
+mod ask;
+mod desk;
+mod dialogs;
+mod folder;
+mod keep;
+mod lists;
+mod menus;
+mod repo;
+mod saved;
+mod work;
+
+pub use ask::*;
+pub use desk::{DESK, Fixed, Thing};
+pub use dialogs::{Alert, AlertButton, Properties, Rename, Unlock};
+pub use folder::{Around, Folder, Ground, Look, Reading, Row, Sort, Zone, natural};
+pub use keep::{Keeping, Phase};
+pub use lists::{ClearedList, TrashList};
+pub use menus::{Item, Menu};
+pub use repo::{Computer, Earlier, Include};
+pub use saved::{Saved, SavedWork};
+pub use work::{Job as Work, WorkKind};
+
+use crate::disk::drives::Drive;
+use crate::disk::trash::Trashed;
+use crate::disk::watch::Closeness;
+use crate::home::{Home, follow, is_in, name_of};
+use crate::rules::{Lasting, Repo, Rules};
+use crate::words::Now;
+use dialogs::Then;
+use keep::Relocation;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+
+/// After how long a folder that is still being read says so.
+const SLOW: u64 = 300;
+/// Folders inside a folder whose count is kept up to date. More would cost memory in the kernel for little.
+const MOST_COUNTED: usize = 256;
+
+/// One window.
+#[derive(Debug, Clone)]
+pub struct Window {
+    /// Names the window as long as it is open. For a folder it is the path, so that it finds its place again.
+    pub key: String,
+    /// The window a question belongs to.
+    pub parent: Option<String>,
+    pub what: Show,
+}
+
+/// What is in a window.
+#[derive(Debug, Clone)]
+pub enum Show {
+    Folder(Box<Folder>),
+    Trash(TrashList),
+    Cleared(ClearedList),
+    Properties(Box<Properties>),
+    Rename(Rename),
+    Include(Box<Include>),
+    Earlier(Earlier),
+    Alert(Alert),
+    Unlock(Unlock),
+    /// How far a transfer has got.
+    Progress(u64),
+    /// A transfer has a question.
+    Question(u64),
+}
+
+/// What was cut or copied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Clip {
+    paths: Vec<PathBuf>,
+    cut: bool,
+}
+
+/// The whole state of Explorer.
+#[derive(Debug)]
+pub struct Explorer {
+    home: Home,
+    windows: Vec<Window>,
+    /// `None` until the profile has been read, or if it can't be.
+    rules: Option<Rules>,
+    /// Why nobody knows what is kept.
+    unknown: Option<String>,
+    computers: Vec<String>,
+    this_computer: Option<String>,
+    /// Whether somebody has answered the question about them, even if only that there is no answer.
+    knows_computers: bool,
+    /// Files with changes that aren't committed.
+    uncommitted: BTreeSet<String>,
+    status_is_old: bool,
+    /// Folders that stay until the next reboot only.
+    lapsing: BTreeSet<String>,
+    keeping: BTreeMap<String, Keeping>,
+    /// Jobs that were heard of before anybody said whose they are.
+    early_jobs: HashMap<String, doma_bus::types::Job>,
+    relocations: Vec<Relocation>,
+    /// Empty folders that can't go before the next reboot. Nobody has to see them.
+    leftovers: BTreeSet<PathBuf>,
+    works: BTreeMap<u64, Work>,
+    /// Copies that were made while nobody could say what others may read.
+    unchecked: Vec<(PathBuf, PathBuf)>,
+    /// Copies that are about to be closed to others, by the name of the change.
+    closing: Vec<(String, Vec<PathBuf>)>,
+    /// These are kept as soon as their folder shows them.
+    keep_next: BTreeSet<PathBuf>,
+    clip: Option<Clip>,
+    /// Another program has put files on the clipboard.
+    others_clip: bool,
+    looks: saved::Looks,
+    drives: Vec<Drive>,
+    trash: Option<Vec<Trashed>>,
+    desk: desk::Desk,
+    /// As the profile says. `None` until somebody knows.
+    wallpaper: Option<Option<doma_profile::Wallpaper>>,
+    /// Which window a wait is about.
+    waits: HashMap<u64, Wait>,
+    /// Folder windows that wait for a link to be followed, or a drive to open.
+    asks: Vec<Ask>,
+    watched: Vec<(PathBuf, Closeness)>,
+    /// A window that is open already and should come to the front.
+    raise: Option<String>,
+    next: u64,
+}
+
+#[derive(Debug, Clone)]
+enum Wait {
+    Reading(PathBuf, u64),
+    Work(u64),
+}
+
+impl Explorer {
+    pub fn new(home: Home, saved: Saved) -> Self {
+        let mut files = Explorer {
+            home,
+            windows: Vec::new(),
+            rules: None,
+            unknown: None,
+            computers: Vec::new(),
+            this_computer: None,
+            knows_computers: false,
+            uncommitted: BTreeSet::new(),
+            status_is_old: false,
+            lapsing: BTreeSet::new(),
+            keeping: BTreeMap::new(),
+            early_jobs: HashMap::new(),
+            relocations: Vec::new(),
+            leftovers: BTreeSet::new(),
+            works: BTreeMap::new(),
+            unchecked: Vec::new(),
+            closing: Vec::new(),
+            keep_next: BTreeSet::new(),
+            clip: None,
+            others_clip: false,
+            looks: saved::Looks::default(),
+            drives: Vec::new(),
+            trash: None,
+            desk: desk::Desk::default(),
+            wallpaper: None,
+            waits: HashMap::new(),
+            asks: vec![Ask::Setup, Ask::Status],
+            watched: Vec::new(),
+            raise: None,
+            next: 1,
+        };
+        files.restore(saved);
+        files
+    }
+
+    pub fn home(&self) -> &Home {
+        &self.home
+    }
+
+    /// What the model wants from the world since the last time somebody asked.
+    pub fn asks(&mut self) -> Vec<Ask> {
+        self.watch();
+        std::mem::take(&mut self.asks)
+    }
+
+    fn ask(&mut self, ask: Ask) {
+        self.asks.push(ask);
+    }
+
+    fn turn(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+
+    /// Every window that is open, the oldest first.
+    pub fn windows(&self) -> &[Window] {
+        &self.windows
+    }
+
+    pub fn window(&self, key: &str) -> Option<&Window> {
+        self.windows.iter().find(|window| window.key == key)
+    }
+
+    fn window_mut(&mut self, key: &str) -> Option<&mut Window> {
+        self.windows.iter_mut().find(|window| window.key == key)
+    }
+
+    pub fn folder(&self, key: &str) -> Option<&Folder> {
+        match &self.window(key)?.what {
+            Show::Folder(folder) => Some(folder),
+            _ => None,
+        }
+    }
+
+    fn folder_mut(&mut self, key: &str) -> Option<&mut Folder> {
+        match &mut self.window_mut(key)?.what {
+            Show::Folder(folder) => Some(folder),
+            _ => None,
+        }
+    }
+
+    fn folders(&self) -> impl Iterator<Item = (&str, &Folder)> {
+        self.windows.iter().filter_map(|window| match &window.what {
+            Show::Folder(folder) => Some((window.key.as_str(), &**folder)),
+            _ => None,
+        })
+    }
+
+    fn folders_mut(&mut self) -> impl Iterator<Item = &mut Folder> {
+        self.windows
+            .iter_mut()
+            .filter_map(|window| match &mut window.what {
+                Show::Folder(folder) => Some(&mut **folder),
+                _ => None,
+            })
+    }
+
+    /// The title in a window's tab.
+    pub fn title(&self, window: &Window) -> String {
+        match &window.what {
+            Show::Folder(folder) => self.title_of(&folder.path),
+            Show::Trash(_) => "Trash".into(),
+            Show::Cleared(_) => "Cleared away".into(),
+            Show::Properties(properties) => format!("Properties of {}", properties.name()),
+            Show::Rename(rename) => format!("Rename {}", name_of(&rename.path)),
+            Show::Include(include) => format!("Include {}", include.name()),
+            Show::Earlier(earlier) => format!("Earlier versions of {}", name_of(&earlier.path)),
+            Show::Alert(alert) => alert.title.clone(),
+            Show::Unlock(unlock) => format!("Open {}", unlock.title),
+            Show::Progress(work) | Show::Question(work) => {
+                self.works.get(work).map(Work::title).unwrap_or_default()
+            }
+        }
+    }
+
+    /// The name of a folder. A drive has the one its owner gave it.
+    fn title_of(&self, folder: &Path) -> String {
+        let drive = self
+            .drives
+            .iter()
+            .find(|drive| drive.mounted.as_deref() == Some(folder));
+        drive.map_or_else(|| self.home.title(folder), Drive::title)
+    }
+
+    /// Whether everything in a folder's window goes with the next reboot. Its tab shows it.
+    pub fn is_temporary(&self, window: &Window) -> bool {
+        match &window.what {
+            Show::Folder(folder) => {
+                !self.home.is_home(&folder.path)
+                    && *folder.rules.most() == Lasting::Temporary
+                    && folder.zones.len() == 1
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether Explorer has to go on although no window is open.
+    pub fn is_busy(&self) -> bool {
+        !self.works.is_empty() || !self.relocations.is_empty()
+    }
+
+    // Folders and their windows.
+
+    /// Opens what somebody has named: `~`, `~/Projects`, a path from the root, or an address of a file.
+    ///
+    /// Other parts of Doma also use `doma:explorer/trash`, `doma:explorer/cleared-away` and `doma:explorer/show/~/shopping.txt`.
+    pub fn open_named(&mut self, name: &str) {
+        match name.strip_prefix("doma:explorer/") {
+            Some("trash") => return self.show_trash(),
+            Some("cleared-away") => return self.show_cleared(),
+            Some(place) => {
+                // As it is, without any escapes.
+                return self.show_named(place.strip_prefix("show/").unwrap_or(place));
+            }
+            None => {}
+        }
+        let path = match name.strip_prefix("file://") {
+            Some(address) => Some(unescape_address(address)).filter(|path| path.is_absolute()),
+            None => self.home.long(name),
+        };
+        match path {
+            Some(path) if self.home.is_home(&path) => self.open_folder(&path),
+            Some(path) => self.ask(Ask::Follow(path)),
+            None => self.sorry(
+                "Open",
+                format!("{name} can't be opened."),
+                "It isn't the name of a file or folder.",
+            ),
+        }
+    }
+
+    /// Shows where a file is: its folder opens, with the file selected. Browsers ask for this after a download.
+    pub fn show_named(&mut self, name: &str) {
+        let path = match name.strip_prefix("file://") {
+            Some(address) => unescape_address(address),
+            None => self.home.long(name).unwrap_or_default(),
+        };
+        let (Some(folder), Some(name)) = (path.parent().map(Path::to_owned), path.file_name())
+        else {
+            return;
+        };
+        let name = name.to_owned();
+        self.open_folder(&folder);
+        for open in self.folders_mut().filter(|open| open.path == folder) {
+            if open.entry(&name).is_some() {
+                open.select([name.clone()]);
+            } else {
+                open.select_next = [name.clone()].into();
+            }
+        }
+    }
+
+    /// Shows a folder in its own window, or brings the window it already has to the front.
+    pub fn open_folder(&mut self, path: &Path) {
+        let open = self
+            .folders()
+            .find(|(key, folder)| *key != DESK && folder.path == path);
+        let key = match open {
+            Some((key, _)) => key.to_owned(),
+            None => {
+                let mut key = self.home.key(path);
+                // A window that was renamed keeps its key, and somebody made a new folder by the old name.
+                while self.window(&key).is_some() {
+                    key.push('\'');
+                }
+                key
+            }
+        };
+        self.ask_again_what_is_kept();
+        if let Some(at) = self.windows.iter().position(|window| window.key == key) {
+            let window = self.windows.remove(at);
+            self.windows.push(window);
+            self.raise = Some(key);
+            return;
+        }
+        let turn = self.turn();
+        let look = self.looks.of(&self.home.key(path));
+        let folder = Folder::new(path.to_owned(), look, turn, self.rules.as_ref(), &self.home);
+        self.windows.push(Window {
+            key,
+            parent: None,
+            what: Show::Folder(Box::new(folder)),
+        });
+        self.ask(Ask::Read {
+            folder: path.to_owned(),
+            turn,
+        });
+        let token = self.turn();
+        self.waits
+            .insert(token, Wait::Reading(path.to_owned(), turn));
+        self.ask(Ask::Wait { ms: SLOW, token });
+    }
+
+    /// A profile that couldn't be read may be fine by now, and nobody says so.
+    fn ask_again_what_is_kept(&mut self) {
+        if self.unknown.is_some() && !self.asks.contains(&Ask::Setup) {
+            self.ask(Ask::Setup);
+        }
+    }
+
+    /// Reads a folder again, after something in it has changed.
+    fn read_again(&mut self, path: &Path) {
+        let turn = self.turn();
+        let mut read = false;
+        for folder in self.folders_mut().filter(|folder| folder.path == path) {
+            if matches!(folder.reading, Reading::Early | Reading::Slow) {
+                // One look at a time. The one after this will find everything.
+                folder.again = true;
+            } else {
+                folder.turn = turn;
+                read = true;
+            }
+        }
+        if read {
+            self.ask(Ask::Read {
+                folder: path.to_owned(),
+                turn,
+            });
+        }
+    }
+
+    /// Closes a window. Whatever it was asking about doesn't happen.
+    pub fn close(&mut self, key: &str) {
+        let Some(at) = self.windows.iter().position(|window| window.key == key) else {
+            return;
+        };
+        if key == DESK {
+            return;
+        }
+        match &self.windows[at].what {
+            Show::Folder(folder) => self.looks.keep(&self.home.key(&folder.path), &folder.look),
+            Show::Question(work) => {
+                // Nothing is replaced without a word, so closing the question means to leave this one out.
+                let work = *work;
+                self.answer(work, crate::disk::transfer::Answer::Skip);
+                return;
+            }
+            Show::Progress(work) => {
+                if let Some(work) = self.works.get_mut(work) {
+                    work.hidden = true;
+                }
+            }
+            _ => {}
+        }
+        self.windows.remove(at);
+        // Questions go with the window they belong to, but work doesn't.
+        let children: Vec<String> = self
+            .windows
+            .iter()
+            .filter(|window| window.parent.as_deref() == Some(key))
+            .map(|window| window.key.clone())
+            .collect();
+        for child in children {
+            match self.window(&child).map(|window| &window.what) {
+                Some(Show::Progress(_) | Show::Question(_)) => {
+                    if let Some(window) = self.window_mut(&child) {
+                        window.parent = None;
+                    }
+                }
+                _ => self.close(&child),
+            }
+        }
+    }
+
+    /// The window that should come to the front, if there is one. Only once.
+    pub fn take_raise(&mut self) -> Option<String> {
+        self.raise.take()
+    }
+
+    /// Tells the kernel which folders are of interest.
+    fn watch(&mut self) {
+        let mut wanted: BTreeMap<PathBuf, Closeness> = BTreeMap::new();
+        for (_, folder) in self.folders() {
+            let inside = folder
+                .shown()
+                .filter(|entry| entry.folder && entry.link.is_none());
+            for entry in inside.take(MOST_COUNTED) {
+                wanted
+                    .entry(folder.path.join(&entry.name))
+                    .or_insert(Closeness::Count);
+            }
+        }
+        for (_, folder) in self.folders() {
+            wanted.insert(folder.path.clone(), Closeness::Whole);
+        }
+        let trash = self
+            .windows
+            .iter()
+            .any(|window| matches!(window.what, Show::Trash(_)));
+        if trash {
+            wanted.insert(
+                self.home.path().join(".local/share/Trash/files"),
+                Closeness::Count,
+            );
+        }
+        for folder in self.watched_for_desk() {
+            wanted.entry(folder).or_insert(Closeness::Count);
+        }
+        let wanted: Vec<_> = wanted.into_iter().collect();
+        if wanted != self.watched {
+            self.watched.clone_from(&wanted);
+            self.ask(Ask::Watch(wanted));
+        }
+    }
+
+    /// Watches everything anew, because another folder may be at the same path now.
+    fn watch_anew(&mut self) {
+        self.watched.clear();
+    }
+
+    // What the owner does in a folder's window.
+
+    /// Selects these files, and nothing else.
+    pub fn select(&mut self, key: &str, names: impl IntoIterator<Item = OsString>) {
+        let mut names: Vec<OsString> = names.into_iter().collect();
+        if key == DESK {
+            names = self.select_fixed(names);
+        }
+        match self.window_mut(key).map(|window| &mut window.what) {
+            Some(Show::Folder(folder)) => {
+                folder.select_next.clear();
+                folder.select(names);
+            }
+            Some(Show::Trash(list)) => list.selected = places(names),
+            Some(Show::Cleared(list)) => list.selected = places(names),
+            Some(Show::Earlier(earlier)) => {
+                if let Some(first) = places(names).first() {
+                    earlier.selected = *first;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Opens one thing in a folder, or one of its windows' rows.
+    pub fn open(&mut self, key: &str, name: &OsStr) {
+        self.select(key, [name.to_owned()]);
+        self.open_chosen(key);
+    }
+
+    fn open_chosen(&mut self, key: &str) {
+        if key == DESK {
+            self.open_fixed();
+        }
+        let Some(folder) = self.folder(key) else {
+            return;
+        };
+        let chosen: Vec<(PathBuf, bool, bool)> = folder
+            .chosen()
+            .iter()
+            .map(|entry| {
+                (
+                    folder.path.join(&entry.name),
+                    entry.folder,
+                    entry.link.is_some(),
+                )
+            })
+            .collect();
+        for (path, is_folder, is_link) in chosen {
+            match (is_folder, is_link) {
+                (true, false) => self.open_folder(&path),
+                // One folder has one window, also when a link leads there.
+                (true, true) => self.ask(Ask::Follow(path)),
+                (false, _) => self.ask(Ask::Open(path)),
+            }
+        }
+    }
+
+    /// The paths of what is selected in a folder's window.
+    fn chosen(&self, key: &str) -> Vec<PathBuf> {
+        let Some(folder) = self.folder(key) else {
+            return Vec::new();
+        };
+        folder
+            .chosen()
+            .iter()
+            .map(|entry| folder.path.join(&entry.name))
+            .collect()
+    }
+
+    /// The same paths as the profile writes them.
+    fn chosen_short(&self, key: &str) -> Vec<String> {
+        self.chosen(key)
+            .iter()
+            .filter_map(|path| self.home.short(path))
+            .collect()
+    }
+
+    /// Something was clicked, or chosen in a menu. `id` names the control.
+    pub fn click(&mut self, key: &str, id: &str) {
+        let Some(window) = self.window(key) else {
+            return;
+        };
+        match &window.what {
+            Show::Folder(_) => {
+                if key != DESK || !self.click_desk(id) {
+                    self.click_folder(key, id);
+                }
+            }
+            Show::Trash(_) => self.click_trash(key, id),
+            Show::Cleared(_) => self.click_cleared(key, id),
+            Show::Properties(_) => self.click_properties(key, id),
+            Show::Rename(_) => self.click_rename(key, id),
+            Show::Include(_) => self.click_include(key, id),
+            Show::Earlier(_) => self.click_earlier(key, id),
+            Show::Alert(_) => self.click_alert(key, id),
+            Show::Unlock(_) => self.click_unlock(key, id),
+            Show::Progress(work) => {
+                let work = *work;
+                match id {
+                    "work.stop" => self.stop(work),
+                    _ => self.close(key),
+                }
+            }
+            Show::Question(work) => {
+                let work = *work;
+                self.click_question(work, id);
+            }
+        }
+    }
+
+    fn click_folder(&mut self, key: &str, id: &str) {
+        match id {
+            "explorer.new-folder" => {
+                if let Some(folder) = self.folder(key) {
+                    self.ask(Ask::NewFolder(folder.path.clone()));
+                }
+            }
+            "explorer.open" => self.open_chosen(key),
+            "explorer.open-above" => self.open_above(key),
+            "explorer.try-again" => {
+                self.ask_again_what_is_kept();
+                if let Some(path) = self.folder(key).map(|folder| folder.path.clone()) {
+                    self.read_again(&path);
+                }
+            }
+            "explorer.home" => {
+                let home = self.home.path().to_owned();
+                self.open_folder(&home);
+            }
+            "explorer.open-in-terminal" => self.open_terminal(key),
+            "explorer.rename" => self.start_rename(key),
+            "explorer.duplicate" => self.duplicate(key),
+            "explorer.move-to-trash" => self.trash_chosen(key),
+            "explorer.properties" => self.show_properties(key),
+            "explorer.cleared-away" => self.show_cleared(),
+            "explorer.trash" => self.show_trash(),
+            "explorer.close" => self.close(key),
+            "explorer.cut" => self.take(key, true),
+            "explorer.copy" => self.take(key, false),
+            "explorer.paste" => self.paste(key),
+            "explorer.select-all" => {
+                if let Some(folder) = self.folder_mut(key) {
+                    let all: Vec<OsString> =
+                        folder.shown().map(|entry| entry.name.clone()).collect();
+                    folder.select(all);
+                }
+            }
+            "explorer.view-list" => self.relook(key, |look| look.icons = false),
+            "explorer.view-icons" => self.relook(key, |look| look.icons = true),
+            "explorer.hidden-files" => self.relook(key, |look| look.hidden = !look.hidden),
+            "explorer.clean-up" => self.relook(key, |look| look.places.clear()),
+            "explorer.sort.name" => self.sort(key, Sort::Name),
+            "explorer.sort.after-reboot" => self.sort(key, Sort::AfterReboot),
+            "explorer.sort.repository" => self.sort(key, Sort::Repository),
+            "explorer.sort.size" => self.sort(key, Sort::Size),
+            "explorer.sort.changed" => self.sort(key, Sort::Changed),
+            "explorer.keep-after-reboot" => self.keep(key),
+            "explorer.stop-keeping" => self.stop_keeping(key),
+            "explorer.stop-copying" => self.stop_copying(key),
+            "explorer.include-in-repo" => self.switch_include(key),
+            "explorer.encrypted" => self.switch_encrypted(key),
+            "explorer.earlier-versions" => self.show_earlier(key),
+            _ => {
+                if let Some(drive) = id.strip_prefix("explorer.drive.") {
+                    self.open_drive(drive);
+                } else if let Some(drive) = id.strip_prefix("explorer.eject.") {
+                    self.eject(drive);
+                } else {
+                    tracing::warn!("Nobody knows the control {id}.");
+                }
+            }
+        }
+    }
+
+    /// Changes how a folder is shown, and remembers it.
+    fn relook(&mut self, key: &str, change: impl FnOnce(&mut Look)) {
+        let (home, rules) = (self.home.clone(), self.rules.clone());
+        let Some(folder) = self.folder_mut(key) else {
+            return;
+        };
+        let hidden = folder.look.hidden;
+        change(&mut folder.look);
+        folder.arrange(rules.as_ref(), &home);
+        let (look, path, hidden) = (
+            folder.look.clone(),
+            folder.path.clone(),
+            hidden != folder.look.hidden,
+        );
+        let known = self.look_key(key, &path);
+        self.looks.keep(&known, &look);
+        if hidden {
+            self.count(&path);
+        }
+    }
+
+    /// A second click on the same column turns the order around.
+    fn sort(&mut self, key: &str, sort: Sort) {
+        self.relook(key, |look| {
+            look.backwards = look.sort == sort && !look.backwards;
+            look.sort = sort;
+        });
+    }
+
+    /// An icon was put somewhere by hand.
+    pub fn place(&mut self, key: &str, name: &OsStr, at: (i32, i32)) {
+        let Some(name) = name.to_str().map(String::from) else {
+            return;
+        };
+        self.relook(key, |look| {
+            look.places.insert(name, at);
+        });
+    }
+
+    /// A window has another size now.
+    pub fn resized(&mut self, key: &str, size: (f32, f32)) {
+        if key == DESK {
+            return;
+        }
+        self.relook(key, |look| look.size = Some(size));
+    }
+
+    fn open_above(&mut self, key: &str) {
+        let Some(folder) = self.folder(key) else {
+            return;
+        };
+        let from = folder.path.clone();
+        let Some(above) = from.parent().map(Path::to_owned) else {
+            return;
+        };
+        self.open_folder(&above);
+        // Shows where you came from.
+        let name = from.file_name().map(OsStr::to_owned);
+        for folder in self.folders_mut().filter(|folder| folder.path == above) {
+            if folder.reading == Reading::Ready {
+                folder.select(name.clone());
+            } else {
+                folder.select_next = name.iter().cloned().collect();
+            }
+        }
+    }
+
+    fn open_terminal(&mut self, key: &str) {
+        let Some(folder) = self.folder(key) else {
+            return;
+        };
+        let place = match folder.chosen().as_slice() {
+            [one] if one.folder => folder.path.join(&one.name),
+            _ => folder.path.clone(),
+        };
+        self.ask(Ask::Terminal(place));
+    }
+
+    // Drives.
+
+    pub fn drives(&self) -> &[Drive] {
+        &self.drives
+    }
+
+    /// Opens a drive's window, and makes its files readable first if they aren't.
+    pub fn open_drive(&mut self, id: &str) {
+        let Some(drive) = self.drives.iter().find(|drive| drive.id == id) else {
+            return;
+        };
+        match drive.mounted.clone() {
+            Some(place) => self.open_folder(&place),
+            None if drive.locked => self.ask_for_password(&drive.clone()),
+            None => self.ask(Ask::Mount(id.to_owned())),
+        }
+    }
+
+    pub fn eject(&mut self, id: &str) {
+        self.ask(Ask::Eject(id.to_owned()));
+    }
+
+    fn drives_changed(&mut self, drives: Vec<Drive>) {
+        let gone: Vec<PathBuf> = self
+            .drives
+            .iter()
+            .filter_map(|drive| drive.mounted.clone())
+            .filter(|place| {
+                !drives
+                    .iter()
+                    .any(|drive| drive.mounted.as_ref() == Some(place))
+            })
+            .collect();
+        self.drives = drives;
+        for place in gone {
+            self.close_folders_in(&place);
+        }
+        if self
+            .windows
+            .iter()
+            .any(|window| matches!(window.what, Show::Trash(_)))
+        {
+            self.ask(Ask::Trash);
+        }
+    }
+
+    /// Closes the windows of a folder that is gone, and of everything in it.
+    fn close_folders_in(&mut self, path: &Path) {
+        let keys: Vec<String> = self
+            .folders()
+            .filter(|(key, folder)| *key != DESK && is_in(&folder.path, path))
+            .map(|(key, _)| key.to_owned())
+            .collect();
+        for key in keys {
+            self.close(&key);
+        }
+    }
+
+    // What the world says.
+
+    /// Takes an answer or a piece of news.
+    pub fn news(&mut self, news: News) {
+        match news {
+            News::Read {
+                folder,
+                turn,
+                result,
+            } => self.has_read(&folder, turn, result),
+            News::Counted {
+                folder,
+                turn,
+                counts,
+            } => {
+                for open in self
+                    .folders_mut()
+                    .filter(|f| f.path == folder && f.turn == turn)
+                {
+                    let mut counts: HashMap<OsString, Option<u64>> =
+                        counts.iter().cloned().collect();
+                    for entry in &mut open.entries {
+                        if let Some(count) = counts.remove(&entry.name) {
+                            entry.items = count;
+                        }
+                    }
+                }
+                self.arrange_if(|look| look.sort == Sort::Size);
+            }
+            News::Changed(changes) => {
+                for folder in &changes.whole {
+                    self.read_again(folder);
+                }
+                if changes.count.contains(self.home.path()) {
+                    self.ask(Ask::Desk);
+                }
+                for folder in changes.count {
+                    if folder.ends_with(".local/share/Trash/files") {
+                        self.ask(Ask::Trash);
+                    }
+                    if let Some(above) = folder.parent()
+                        && !changes.whole.contains(above)
+                    {
+                        self.count(above);
+                    }
+                }
+            }
+            News::Followed { link, to } => match to {
+                Ok((folder, true)) => self.open_folder(&folder),
+                Ok((file, false)) => self.ask(Ask::Open(file)),
+                Err(why) => {
+                    let text = format!("{} can't be opened.", name_of(&link));
+                    self.sorry("Open", text, &sentence(&why));
+                }
+            },
+            News::NewFolder(result) => match result {
+                Ok(path) => self.appears(&path),
+                Err(why) => self.sorry(
+                    "New folder",
+                    "There is no new folder.".into(),
+                    &sentence(&why),
+                ),
+            },
+            News::Desk {
+                desktop,
+                projects,
+                installer,
+            } => self.has_seen_desk(desktop, projects, installer),
+            News::Renamed { from, to, result } => self.has_renamed(&from, &to, result),
+            News::RenameNeedsCopy { from, to } => self.rename_by_copy(from, to),
+            News::Progress { work, progress } => self.progressed(work, progress),
+            News::Question { work, question } => self.asked(work, question),
+            News::Transferred { work, done } => self.transferred(work, done),
+            News::Trash(result) => self.has_read_trash(result),
+            News::PutBack(results) => self.has_put_back(results),
+            News::Erased(result) => {
+                self.ask(Ask::Trash);
+                if let Err(why) = result {
+                    self.sorry(
+                        "Trash",
+                        "Not everything could be erased.".into(),
+                        &sentence(&why),
+                    );
+                }
+            }
+            News::Inspected { turn, found } => self.inspected(turn, found),
+            News::Measured { turn, facts } => self.measured(turn, facts),
+            News::RightsSet(result) => {
+                if let Err(why) = result {
+                    self.sorry(
+                        "Properties",
+                        "That can't be changed.".into(),
+                        &sentence(&why),
+                    );
+                    self.measure_again();
+                }
+            }
+            News::Opened { path, result } => {
+                if let Err(why) = result {
+                    self.not_opened(&path, why);
+                }
+            }
+            News::NotStarted { what, why } => {
+                self.sorry(
+                    &what.clone(),
+                    format!("{what} can't be opened."),
+                    &sentence(&why),
+                );
+            }
+            News::Setup(result) => self.has_setup(result),
+            News::ProfileChanged(keys) => {
+                // `profile` says that there is one now, or none any more.
+                let concerns = |key: &String| {
+                    ["profile", "keep", "files", "storage", "appearance"]
+                        .iter()
+                        .any(|part| key.split('.').next() == Some(part))
+                };
+                if keys.is_empty() || keys.iter().any(concerns) {
+                    self.ask(Ask::Setup);
+                }
+            }
+            News::StatusChanged => {
+                self.status_is_old = true;
+                self.look_for_changes();
+            }
+            News::Status(result) => {
+                // Without an answer, the last one counts, and the next question that depends on it asks again.
+                self.status_is_old |= result.is_err();
+                if let Ok(status) = result {
+                    self.computers = status.computers;
+                    self.this_computer = status.computer;
+                    self.uncommitted = status
+                        .uncommitted
+                        .into_iter()
+                        .flat_map(|change| change.files)
+                        .collect();
+                    self.status_is_old = false;
+                    self.computers_known();
+                    self.changes_known();
+                }
+                self.knows_computers = true;
+                self.include_without_a_question();
+            }
+            News::Lapsing(folders) => {
+                for (folder, lapsing) in folders {
+                    if lapsing {
+                        self.lapsing.insert(folder);
+                    } else {
+                        self.lapsing.remove(&folder);
+                    }
+                }
+            }
+            News::KeepStarted { folder, job } => self.keep_started(&folder, job),
+            News::Job(job) => self.job_changed(job),
+            News::Moving {
+                folder,
+                step,
+                done,
+                total,
+            } => self.moving(&folder, step, done, total),
+            News::StoppedKeeping { folder, result } => self.has_stopped_keeping(&folder, result),
+            News::Applied { about, result } => {
+                self.ask(Ask::Setup);
+                let copies = self.take_closing(&about);
+                if let (Err(why), Some(copies)) = (&result, copies) {
+                    self.copies_stayed_open(copies, why);
+                } else if let Err(why) = result {
+                    self.sorry(
+                        &about.clone(),
+                        format!("Nothing changed for {about}."),
+                        &sentence(&why),
+                    );
+                }
+            }
+            News::Versions { turn, result } => self.has_versions(turn, result),
+            News::BroughtBack { path, result } => self.has_brought_back(&path, result),
+            News::Service(there) => self.service(there),
+            News::Cleared(result) => self.has_cleared(result),
+            News::BroughtBackCleared(results) => self.has_brought_back_cleared(results),
+            News::ErasedCleared(result) => {
+                self.ask(Ask::Cleared);
+                if let Err(why) = result {
+                    self.sorry(
+                        "Cleared away",
+                        "Not everything could be erased.".into(),
+                        &sentence(&why),
+                    );
+                }
+            }
+            News::Drives(drives) => self.drives_changed(drives),
+            News::Mounted { drive, result } => {
+                let title = self.drive_title(&drive);
+                match result {
+                    Ok(place) => {
+                        for known in self.drives.iter_mut().filter(|known| known.id == drive) {
+                            known.mounted = Some(place.clone());
+                        }
+                        self.open_folder(&place);
+                    }
+                    Err(why) => self.sorry(
+                        &title.clone(),
+                        format!("{title} can't be opened."),
+                        &sentence(&why),
+                    ),
+                }
+            }
+            News::Unlocked { drive, result } => self.unlocked(&drive, result),
+            News::Ejected { drive, result } => {
+                let title = self.drive_title(&drive);
+                match result {
+                    Ok(()) => {
+                        let place = self.drives.iter().find(|known| known.id == drive);
+                        if let Some(place) = place.and_then(|drive| drive.mounted.clone()) {
+                            self.close_folders_in(&place);
+                        }
+                    }
+                    Err(why) => {
+                        let text = format!("Don't take {title} out yet.");
+                        self.sorry(&title, text, &sentence(&why));
+                    }
+                }
+            }
+            News::Time(token) => match self.waits.remove(&token) {
+                Some(Wait::Reading(path, turn)) => {
+                    for folder in self
+                        .folders_mut()
+                        .filter(|f| f.path == path && f.turn == turn)
+                    {
+                        if folder.reading == Reading::Early {
+                            folder.reading = Reading::Slow;
+                        }
+                    }
+                }
+                Some(Wait::Work(work)) => self.show_work(work),
+                None => {}
+            },
+        }
+    }
+
+    fn drive_title(&self, id: &str) -> String {
+        let drive = self.drives.iter().find(|drive| drive.id == id);
+        drive.map_or_else(|| "The drive".into(), Drive::title)
+    }
+
+    fn has_read(
+        &mut self,
+        path: &Path,
+        turn: u64,
+        result: Result<Vec<crate::disk::read::Entry>, String>,
+    ) {
+        let (home, rules, leftovers) = (
+            self.home.clone(),
+            self.rules.clone(),
+            self.leftovers.clone(),
+        );
+        let mut again = false;
+        let mut gone = false;
+        let mut read = false;
+        for folder in self
+            .folders_mut()
+            .filter(|folder| folder.path == path && folder.turn == turn)
+        {
+            match &result {
+                Ok(entries) => {
+                    // Counts take a moment longer. Until then, the old ones are better than none.
+                    let counts: HashMap<&OsString, u64> = folder
+                        .entries
+                        .iter()
+                        .filter_map(|e| Some((&e.name, e.items?)))
+                        .collect();
+                    let mut entries = entries.clone();
+                    entries.retain(|entry| {
+                        !(entry.folder && leftovers.contains(&folder.path.join(&entry.name)))
+                    });
+                    for entry in &mut entries {
+                        entry.items = entry.items.or_else(|| counts.get(&entry.name).copied());
+                    }
+                    folder.entries = entries;
+                    folder.reading = Reading::Ready;
+                    let here: BTreeSet<OsString> =
+                        folder.entries.iter().map(|e| e.name.clone()).collect();
+                    if folder.select_next.iter().any(|name| here.contains(name)) {
+                        folder.selected = std::mem::take(&mut folder.select_next);
+                    }
+                    folder.selected.retain(|name| here.contains(name));
+                    folder.arrange(rules.as_ref(), &home);
+                    read = true;
+                }
+                Err(why) => {
+                    gone |= matches!(folder.reading, Reading::Ready);
+                    folder.entries.clear();
+                    folder.arrange(rules.as_ref(), &home);
+                    folder.reading = Reading::Failed(sentence(why));
+                }
+            }
+            again |= std::mem::take(&mut folder.again);
+        }
+        if gone
+            && result
+                .as_ref()
+                .is_err_and(|why| why.contains("isn't there any more"))
+        {
+            // It was open, and somebody has removed it. An empty window would only be in the way.
+            self.close_folders_in(path);
+            return;
+        }
+        if read {
+            self.count(path);
+            self.look_for_lapsing(path);
+            self.keep_what_came(path);
+        }
+        if again {
+            self.read_again(path);
+        }
+    }
+
+    /// Asks how many things are in the folders of a window.
+    fn count(&mut self, path: &Path) {
+        let Some((_, folder)) = self.folders().find(|(_, folder)| folder.path == path) else {
+            return;
+        };
+        let folders = folder.shown().filter(|entry| entry.folder);
+        let ask = Ask::Count {
+            folder: path.to_owned(),
+            turn: folder.turn,
+            names: folders.map(|entry| entry.name.clone()).collect(),
+            hidden: folder.look.hidden,
+        };
+        if !matches!(&ask, Ask::Count { names, .. } if names.is_empty()) {
+            self.ask(ask);
+        }
+    }
+
+    fn arrange_if(&mut self, wanted: impl Fn(&Look) -> bool) {
+        let (home, rules) = (self.home.clone(), self.rules.clone());
+        for folder in self.folders_mut().filter(|folder| wanted(&folder.look)) {
+            folder.arrange(rules.as_ref(), &home);
+        }
+    }
+
+    /// Selects something new in the window of its folder, as soon as it shows up there.
+    fn appears(&mut self, path: &Path) {
+        self.all_appear(std::slice::from_ref(&path.to_owned()));
+    }
+
+    fn all_appear(&mut self, paths: &[PathBuf]) {
+        let mut folders: BTreeMap<PathBuf, BTreeSet<OsString>> = BTreeMap::new();
+        for path in paths {
+            if let (Some(folder), Some(name)) = (path.parent(), path.file_name()) {
+                folders
+                    .entry(folder.to_owned())
+                    .or_default()
+                    .insert(name.to_owned());
+            }
+        }
+        for (path, names) in folders {
+            for folder in self.folders_mut().filter(|folder| folder.path == path) {
+                folder.select_next.clone_from(&names);
+            }
+            self.read_again(&path);
+        }
+    }
+
+    /// Something has another path now, and everything that names it follows.
+    fn moved(&mut self, from: &Path, to: &Path) {
+        for window in self.windows.iter_mut().filter(|window| window.key != DESK) {
+            if let Show::Folder(folder) = &mut window.what
+                && let Some(new) = follow(&folder.path, from, to)
+            {
+                folder.path = new;
+            }
+        }
+        if let Some(clip) = &mut self.clip {
+            for path in &mut clip.paths {
+                if let Some(new) = follow(path, from, to) {
+                    *path = new;
+                }
+            }
+        }
+        self.looks.moved(&self.home.key(from), &self.home.key(to));
+        // An icon keeps its place under its new name.
+        if let (Some(old), Some(new)) = (
+            from.file_name().and_then(OsStr::to_str).map(String::from),
+            to.file_name().and_then(OsStr::to_str).map(String::from),
+        ) && from.parent() == to.parent()
+        {
+            for folder in self
+                .folders_mut()
+                .filter(|folder| Some(&*folder.path) == to.parent())
+            {
+                if let Some(place) = folder.look.places.remove(&old) {
+                    folder.look.places.insert(new.clone(), place);
+                }
+            }
+        }
+        self.arrange_if(|_| true);
+        self.watch_anew();
+    }
+
+    /// Whether something survives a reboot, and whether it is in the repository.
+    pub fn state(&self, path: &Path) -> (Lasting, Repo) {
+        self.state_of(path)
+    }
+
+    /// The kind of something that is in an open folder, and whether it is temporary.
+    pub fn kind_of(&self, path: &Path) -> (crate::kinds::Kind, bool) {
+        let entry = self
+            .folders()
+            .filter(|(_, folder)| Some(&*folder.path) == path.parent())
+            .find_map(|(_, folder)| folder.entry(path.file_name()?));
+        let kind = entry.map_or(crate::kinds::Kind::Other, |entry| entry.kind);
+        (kind, self.state_of(path).0.is_temporary())
+    }
+
+    fn state_of(&self, path: &Path) -> (Lasting, Repo) {
+        match (&self.rules, self.home.short(path)) {
+            (Some(rules), Some(short)) => (rules.lasting(&short), rules.repo(&short)),
+            (None, Some(_)) => (Lasting::Unknown, Repo::No),
+            _ => (Lasting::Elsewhere, Repo::No),
+        }
+    }
+
+    fn has_setup(&mut self, result: Result<Box<doma_profile::Setup>, String>) {
+        match result {
+            Ok(setup) => {
+                self.wallpaper = Some(setup.appearance.wallpaper.clone());
+                self.rules = Some(Rules::of(&setup));
+                self.unknown = None;
+                self.rules_changed();
+                let unchecked = std::mem::take(&mut self.unchecked);
+                self.copies_stay_closed(unchecked);
+            }
+            Err(why) => {
+                // What was true a moment ago is still the best guess. Only without one, nobody knows.
+                if self.rules.is_none() {
+                    self.unknown = Some(sentence(&why));
+                }
+                // Whoever has no profile yet has chosen no picture either, and gets the one that comes with Doma.
+                self.wallpaper.get_or_insert(None);
+            }
+        }
+        self.arrange_if(|_| true);
+        let paths: Vec<PathBuf> = self
+            .folders()
+            .map(|(_, folder)| folder.path.clone())
+            .collect();
+        for path in paths {
+            self.look_for_lapsing(&path);
+        }
+    }
+
+    // For the view.
+
+    /// What a folder window's rows depend on.
+    pub fn row(&self, folder: &Folder, entry: &crate::disk::read::Entry, now: &Now) -> Row {
+        folder.row(
+            entry,
+            &Around {
+                now,
+                home: &self.home,
+                rules: self.rules.as_ref(),
+                keeping: &|short| self.keeping.get(short).map(Keeping::percent),
+                lapsing: &self.lapsing,
+                cut: &|path| {
+                    self.clip
+                        .as_ref()
+                        .is_some_and(|clip| clip.cut && clip.paths.iter().any(|p| p == path))
+                },
+            },
+        )
+    }
+
+    /// The text of the status line about what is kept, and its value for tests.
+    pub fn persistence(&self, folder: &Folder) -> (String, &'static str) {
+        if let [one] = folder.chosen().as_slice()
+            && let Some(short) = self.home.short(&folder.path.join(&one.name))
+            && let Some(keeping) = self.keeping.get(&short)
+        {
+            return (
+                format!("{}: {}", crate::home::shown(&one.name), keeping.words()),
+                "temporary",
+            );
+        }
+        if let (Some(unknown), Lasting::Unknown) = (&self.unknown, folder.rules.most()) {
+            return (format!("Doma can't say what is kept. {unknown}"), "");
+        }
+        folder.status(&self.home, self.rules.as_ref(), &self.lapsing)
+    }
+
+    /// The right end of the status line: whether the selected file is in the repository, and how much there is.
+    pub fn amount(&self, folder: &Folder) -> (&'static str, String) {
+        let repo = match folder.chosen().as_slice() {
+            [one] => folder.state_of(&one.name).1.words(),
+            _ => "",
+        };
+        (repo, crate::words::items(folder.count() as u64))
+    }
+}
+
+/// The rows that names such as `3` stand for.
+fn places(names: impl IntoIterator<Item = OsString>) -> BTreeSet<usize> {
+    names
+        .into_iter()
+        .filter_map(|name| name.to_str()?.parse().ok())
+        .collect()
+}
+
+/// Turns the end of a sentence into a sentence of its own: `the disk is full` becomes `The disk is full.`
+fn sentence(why: &str) -> String {
+    let why = why.trim();
+    let mut letters = why.chars();
+    let mut text: String = match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => return String::new(),
+    };
+    if !text.ends_with(['.', '!', '?', ':']) {
+        text.push('.');
+    }
+    text
+}
+
+/// `%20` and its like in an address of a file.
+fn unescape_address(text: &str) -> PathBuf {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let code = after
+            .get(..2)
+            .and_then(|code| std::str::from_utf8(code).ok());
+        match code
+            .and_then(|code| u8::from_str_radix(code, 16).ok())
+            .filter(|_| first == b'%')
+        {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = &after[2..];
+            }
+            None => {
+                bytes.push(first);
+                rest = after;
+            }
+        }
+    }
+    PathBuf::from(OsString::from_vec(bytes))
+}

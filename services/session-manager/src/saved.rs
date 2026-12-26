@@ -151,16 +151,16 @@ mod tests {
         let root = folder.path().join("doma");
         let saved = Saved::open(root.clone()).unwrap();
         write(saved.windows().join("state.json"), "old places");
-        write(root.join("apps/files.json"), "old text");
+        write(root.join("apps/explorer.json"), "old text");
         saved.keep().unwrap();
         write(saved.windows().join("state.json"), "new places");
-        write(root.join("apps/files.json"), "new text");
+        write(root.join("apps/explorer.json"), "new text");
         saved.bring_back().unwrap();
         let read = |path: &str| fs::read_to_string(root.join(path)).unwrap();
         assert_eq!(read("windows/state.json"), "old places");
-        assert_eq!(read("apps/files.json"), "new text");
+        assert_eq!(read("apps/explorer.json"), "new text");
         assert_eq!(read("windows.aside/state.json"), "new places");
-        assert_eq!(read("before/1/apps/files.json"), "old text");
+        assert_eq!(read("before/1/apps/explorer.json"), "old text");
     }
 
     #[test]

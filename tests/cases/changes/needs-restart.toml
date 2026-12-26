@@ -1,0 +1,51 @@
+# docs/DESIGN.md, "Your changes": what can only start with a restart says so, and waits as long as the owner wants.
+schema = 1
+title = "A version that needs a restart says so, and Later changes nothing"
+fixture = "changes"
+
+[[step]]
+do = "run"
+command = ["changes"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "changes.waiting" }
+until = { name = "Everything is active" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = [
+  "bash", "-c",
+  "echo 'needs-restart = true' > ~/.local/state/doma/fake.toml; doma profile add software.apps gimp && doma profile build",
+]
+
+[[step]]
+do = "wait"
+target = { id = "changes.activate" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "changes.activate" }
+
+[[step]]
+do = "wait"
+target = { id = "alert.restart-now" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "alert.later" }
+
+[[expect]]
+do = "wait"
+target = { id = "changes.state.software-apps-gimp" }
+until = { name = "Starts after a restart" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+changed = ["software.apps"]

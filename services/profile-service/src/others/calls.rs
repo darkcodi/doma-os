@@ -123,7 +123,7 @@ pub(super) async fn with_own<T: Send + 'static>(
     service.apart(work).await
 }
 
-/// Runs something that changes files of the repository besides the setup, and lets the tray know.
+/// Runs something that changes files of the repository besides the setup, and lets Your changes know.
 async fn changing<T: Send + 'static>(
     service: &Arc<Service>,
     work: impl FnOnce(Here) -> Result<T> + Send + 'static,

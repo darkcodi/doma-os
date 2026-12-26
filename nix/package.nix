@@ -1,5 +1,5 @@
 # Doma's programs. All of them come from one Cargo workspace, but each has a build of its own, made from nothing but its own
-# source. So an edit in Files compiles Files, and computers download only that.
+# source. So an edit in Explorer compiles Explorer, and computers download only that.
 {
   pkgs,
   # Its source.

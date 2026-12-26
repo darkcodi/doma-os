@@ -193,7 +193,7 @@ fn a_bar_waits_for_its_display() {
     stage.wait_for("the bar is back", || shows(&stage));
 }
 
-/// The Deskbar does this while somebody sees a window, so that the sign for it can't be covered.
+/// The taskbar does this while somebody sees a window, so that the sign for it can't be covered.
 #[test]
 fn a_bar_can_come_in_front_of_a_window_that_fills_the_display() {
     let stage = Stage::new("1000x700");

@@ -1,7 +1,7 @@
 //! `os.doma.Sharing1`: who sees a display or a window right now.
 //!
-//! The Deskbar shows it for as long as it lasts, and the owner can end it there. The name on the bus is there only while
-//! something is shared. So the Deskbar doesn't have to start this program to learn that nothing is.
+//! The taskbar shows it for as long as it lasts, and the owner can end it there. The name on the bus is there only while
+//! something is shared. So the taskbar doesn't have to start this program to learn that nothing is.
 
 use std::sync::Arc;
 
@@ -78,7 +78,7 @@ impl Told {
             Sharing::sharing_changed(&SignalEmitter::new(&self.bus, name.path)?).await
         };
         if let Err(error) = told.await {
-            tracing::warn!("The Deskbar doesn't learn what is shared: {error}");
+            tracing::warn!("The taskbar doesn't learn what is shared: {error}");
         }
     }
 }

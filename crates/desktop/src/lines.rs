@@ -7,7 +7,7 @@ use serde_json::Value;
 
 /// Lines from a program to the compositor.
 ///
-/// `window` is the program's own key for one of its windows: a folder path in Files, the namespace for a layer. The program
+/// `window` is the program's own key for one of its windows: a folder path in Explorer, the namespace for a layer. The program
 /// sets the same key as `xdg_toplevel_tag_v1`, and the compositor joins the two by process and key. `id` is the compositor's
 /// number for a window, as in [`Window`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -559,7 +559,7 @@ pub struct Commands {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Command {
-    /// `files.new-folder`
+    /// `explorer.new-folder`
     pub id: String,
     pub name: String,
     /// The menu it is in, such as `File`.

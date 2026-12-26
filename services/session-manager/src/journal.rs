@@ -1,7 +1,7 @@
 //! The system's journal, for what the parts of a session write.
 //!
 //! greetd starts a session on a terminal that the desktop covers a moment later. Whatever is written there, nobody ever reads.
-//! So the session manager and its parts write to the journal instead, each under its own name: `journalctl -t doma-files`.
+//! So the session manager and its parts write to the journal instead, each under its own name: `journalctl -t doma-explorer`.
 
 use std::io::Write;
 use std::mem::ManuallyDrop;
@@ -62,12 +62,15 @@ mod tests {
 
     #[test]
     fn a_name_stays_on_its_line() {
-        assert_eq!(greeting("doma-files"), "doma-files\n\n6\n1\n0\n0\n0\n");
+        assert_eq!(
+            greeting("doma-explorer"),
+            "doma-explorer\n\n6\n1\n0\n0\n0\n"
+        );
         assert_eq!(greeting("a\nb").lines().next(), Some("ab"));
     }
 
     #[test]
     fn nothing_goes_there_before_the_session_manager_does() {
-        assert!(stream_for("doma-files").is_none());
+        assert!(stream_for("doma-explorer").is_none());
     }
 }

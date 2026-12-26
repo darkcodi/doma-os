@@ -3,8 +3,8 @@
 use super::*;
 use doma_bus::types::Ask;
 use doma_bus::{ConfirmProxy, PROFILE};
+use doma_changes::fake_bus::TestBus;
 use doma_profile::{Activation, Difference};
-use doma_tray::fake_bus::TestBus;
 use std::sync::mpsc::{Receiver, channel};
 
 fn open(bus: &TestBus) -> Harness<Confirm> {

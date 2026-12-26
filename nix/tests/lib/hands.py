@@ -170,4 +170,4 @@ def sign_in(password: str = "amber") -> None:
     greeter()
     machine.send_chars(password + "\n")
     desktop_is_up("amber")
-    wait_for_window("deskbar")
+    wait_for_window("taskbar")

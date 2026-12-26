@@ -56,7 +56,7 @@ def cleared(folder: str = "~/") -> dict[str, dict[str, Any]]:
     return found
 
 
-# --- Files
+# --- Explorer
 
 
 def amber(command: str) -> str:

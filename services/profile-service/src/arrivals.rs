@@ -284,7 +284,7 @@ fn in_the_way(path: &str) -> Failure {
     ))
 }
 
-/// Builds what arrived and isn't active, where there is a helper that can. It then waits in the tray.
+/// Builds what arrived and isn't active, where there is a helper that can. It then waits in Your changes.
 async fn build_the_rest(service: &Arc<Service>) {
     let needed = service
         .apart(|service| Ok(!not_active(&service.places, &*service.loaded()?)?.is_empty()))
@@ -396,7 +396,7 @@ async fn without_a_click(service: &Arc<Service>, job: &Handle) -> Result<Value> 
     }
     let result = match service.apart(|service| get(service, &[])).await {
         Ok(result) => result,
-        // They wait in the tray.
+        // They wait in Your changes.
         Err(failure) if failure.code == "needs-answer" => return Ok(Value::Null),
         Err(failure) => return Err(failure),
     };

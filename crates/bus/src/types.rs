@@ -10,7 +10,7 @@ pub struct Name {
     pub interface: &'static str,
 }
 
-/// The tray's four questions, each with an answer of its own.
+/// The four questions of Your changes, each with an answer of its own.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Status {

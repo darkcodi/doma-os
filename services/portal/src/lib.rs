@@ -16,7 +16,7 @@
 //! | [`dialogs`] | The windows, each in a process of its own |
 //! | [`screen`] | What can be shared, and pictures of it |
 //! | [`cast`] | Pictures as a stream |
-//! | [`service::sharing`] | Tells the Deskbar who sees something, and lets the owner end it |
+//! | [`service::sharing`] | Tells the taskbar who sees something, and lets the owner end it |
 //! | [`apps`] | What people call an app |
 //!
 //! The bus starts it with the first question, and it ends half a minute after the last one.

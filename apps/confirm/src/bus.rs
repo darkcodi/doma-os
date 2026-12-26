@@ -100,7 +100,7 @@ impl Prompt {
 mod tests {
     use super::*;
     use doma_bus::ConfirmProxy;
-    use doma_tray::fake_bus::TestBus;
+    use doma_changes::fake_bus::TestBus;
     use std::time::Duration;
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 

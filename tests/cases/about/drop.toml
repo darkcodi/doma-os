@@ -5,7 +5,7 @@ fixture = "friend"
 
 [[step]]
 do = "run"
-command = ["files", "~/Downloads"]
+command = ["explorer", "~/Downloads"]
 wait-ready = true
 
 [[step]]
@@ -15,7 +15,7 @@ wait-ready = true
 
 [[step]]
 do = "drag"
-from = { window = "files", name = "mira-desktop" }
+from = { window = "explorer", name = "mira-desktop" }
 to = { id = "about.window" }
 
 [[expect]]

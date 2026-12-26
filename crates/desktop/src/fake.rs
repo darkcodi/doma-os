@@ -8,12 +8,12 @@
 //!
 //! # fn main() -> std::io::Result<()> {
 //! let desktop = Fake::start(std::path::Path::new("/tmp/test-runtime-folder"))?;
-//! // … start Files with this folder as XDG_RUNTIME_DIR, then:
-//! let tree = desktop.wait_for("files", "the tree of Home", |files| files.trees.get("~").cloned());
-//! let answer = desktop.ask("files", |request| ToProgram::Invoke {
+//! // … start Explorer with this folder as XDG_RUNTIME_DIR, then:
+//! let tree = desktop.wait_for("explorer", "the tree of Home", |files| files.trees.get("~").cloned());
+//! let answer = desktop.ask("explorer", |request| ToProgram::Invoke {
 //!     request,
 //!     window: "~".into(),
-//!     id: "files.back".into(),
+//!     id: "explorer.back".into(),
 //!     action: "click".into(),
 //!     value: None,
 //! });
@@ -336,7 +336,7 @@ impl State {
                 "id": id, "app": app, "title": title, "workspace": workspace,
                 "bounds": {"x": x, "y": y, "width": 640.0, "height": 420.0},
                 "tab": {"x": x, "y": y - 24.0, "width": 120.0, "height": 24.0},
-                "active": id == 1, "visible": workspace == 1, "has-tree": app == "files",
+                "active": id == 1, "visible": workspace == 1, "has-tree": app == "explorer",
             });
             serde_json::from_value(window).expect("a window needs more than the fake knows")
         };
@@ -345,7 +345,7 @@ impl State {
             programs: BTreeMap::new(),
             watchers: BTreeMap::new(),
             windows: vec![
-                window(1, "files", "Home", 1),
+                window(1, "explorer", "Home", 1),
                 window(2, "org.mozilla.firefox", "Doma", 1),
                 window(3, "org.blender.Blender", "Untitled", 2),
             ],
@@ -477,14 +477,14 @@ impl State {
         }
     }
 
-    /// Only its own Files has a menu, and only this line in it.
+    /// Only its own Explorer has a menu, and only this line in it.
     fn commands(&self, window: u64) -> Vec<Command> {
         let is_files = self
             .windows
             .iter()
-            .any(|it| it.id == window && it.app == "files");
+            .any(|it| it.id == window && it.app == "explorer");
         let new_folder = Command {
-            id: "files.new-folder".into(),
+            id: "explorer.new-folder".into(),
             name: "New folder".into(),
             menu: "File".into(),
             keys: Some("Alt+N".into()),

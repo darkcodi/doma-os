@@ -76,7 +76,7 @@ pub struct DropDown {
 /// ```
 /// use doma_toolkit::{Choice, drop_down};
 /// drop_down("settings.wallpaper.fit", Some(0), ["Fill the screen", "Show all of it", "Repeat"]).name("Fit");
-/// drop_down("settings.shortcut.open", None, [Choice::new("Files").icon("files")]).unchosen("Choose an app");
+/// drop_down("settings.shortcut.open", None, [Choice::new("Explorer").icon("explorer")]).unchosen("Choose an app");
 /// ```
 ///
 /// Its name isn't shown: put it beside it, for example with [`line`](crate::line), which also gives it that name.

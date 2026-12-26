@@ -63,7 +63,7 @@ pub async fn run(
             tell(picture.clone());
             last = picture;
             if !same {
-                // The Deskbar has those on the screen as well.
+                // The taskbar has those on the screen as well.
                 service.perform(vec![Effect::Missed], "").await;
             }
         }

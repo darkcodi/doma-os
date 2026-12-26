@@ -1,11 +1,11 @@
-//! The windows of the notifications: one for each, below each other, beside the Deskbar.
+//! The windows of the notifications: one for each, below each other, beside the taskbar.
 
 use crate::desk::{Act, Picture as Desk};
 use crate::model::{Notice, Saved};
 use crate::view::{self, Fold, GAP, Height};
-use doma_deskbar::model::apps::Icon;
-use doma_deskbar::model::tray::Picture as Drawing;
-use doma_deskbar::pictures::{self, Pictures};
+use doma_taskbar::model::apps::Icon;
+use doma_taskbar::model::tray::Picture as Drawing;
+use doma_taskbar::pictures::{self, Pictures};
 use doma_toolkit::*;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -157,12 +157,12 @@ impl App for Notifications {
             .take(count)
             .map(|notice| {
                 let key = format!("{KEY}{}", notice.id);
-                let deskbar = Look::built_in().size.deskbar.width;
+                let taskbar = Look::built_in().size.deskbar.width;
                 let bar = Bar {
                     name: key.clone(),
                     layer: Layer::Overlay,
                     sides: [true, true, false, false],
-                    margins: [top.into(), (deskbar + GAP).into(), 0.0.into(), 0.0.into()],
+                    margins: [top.into(), (taskbar + GAP).into(), 0.0.into(), 0.0.into()],
                     ..Bar::default()
                 };
                 top += self.heights.get(&notice.id).copied().unwrap_or(0.0) + GAP;

@@ -3,7 +3,7 @@
 #
 #   TARGET    where cargo compiles, such as target
 #   STAGE     the build: a folder with bin/ and share/, as nix/package.nix makes it. Replaced if it is there already
-#   PROGRAM   only these, such as doma-files. Without any, all of them
+#   PROGRAM   only these, such as doma-explorer. Without any, all of them
 #
 # It compiles in the dev profile, or for measurements in the release profile with DOMA_RELEASE=1, and copies the programs, so a session can run from STAGE while the next build is under way.
 # On top of the real package, it has doma-fake, and the bus of a virtual screen finds that in place of the helpers that run

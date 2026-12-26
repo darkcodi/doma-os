@@ -156,7 +156,7 @@ async fn follow(welcome: &mut Welcome, service: &Service, next: Vec<Do>) -> bool
                 let result = service.open(OPEN_PROFILE.0, OPEN_PROFILE.1).await;
                 welcome.opened(result);
             }
-            Do::OpenFiles => service.open("files", &[]).await.unwrap(),
+            Do::OpenFiles => service.open("explorer", &[]).await.unwrap(),
             Do::Close => return true,
         }
     }
@@ -181,7 +181,7 @@ async fn start_fresh_creates_a_profile_and_opens_files() {
     let state = state.0.lock().unwrap();
     let expected = ("My desktop".to_owned(), "desktop".to_owned());
     assert_eq!(state.profile, Some(expected));
-    assert_eq!(state.opened, [("files".to_owned(), vec![])]);
+    assert_eq!(state.opened, [("explorer".to_owned(), vec![])]);
 }
 
 #[tokio::test]
@@ -225,7 +225,10 @@ async fn without_a_service_it_says_so() {
         service.create("My desktop", "desktop").await,
         Err(Trouble::Unavailable)
     );
-    assert_eq!(service.open("files", &[]).await, Err(Trouble::Unavailable));
+    assert_eq!(
+        service.open("explorer", &[]).await,
+        Err(Trouble::Unavailable)
+    );
     assert!(!service.has_profile().await);
 }
 

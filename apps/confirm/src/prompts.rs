@@ -1,7 +1,7 @@
 //! Who is asking, what for, and what the owner said. Nothing here draws or talks to anybody.
 
 use doma_bus::types::Ask;
-use doma_tray::words::{plain, short};
+use doma_changes::words::{plain, short};
 use std::collections::VecDeque;
 
 /// Tells questions apart. Whoever takes them in gives each one of its own.

@@ -19,7 +19,7 @@ pub enum Error {
     /// another program, and then nothing keeps it out under its new name.
     #[error(
         "The profile keeps these out of a preview, but they are gone: {}. If one was renamed or moved, the preview could \
-         read it under its new name. Look for them in Files first.",
+         read it under its new name. Look for them in Explorer first.",
         .0.join(", ")
     )]
     Gone(Vec<String>),

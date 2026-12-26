@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 doma-bus.workspace = true
 # Its library knows which apps are installed and how their pictures are read.
-doma-deskbar = { path = "../deskbar" }
+doma-taskbar = { path = "../taskbar" }
 doma-look.workspace = true
 doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

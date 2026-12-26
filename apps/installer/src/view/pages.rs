@@ -1244,7 +1244,7 @@ fn notes(installed: &Installed) -> Vec<String> {
             ("folders that aren't", "them")
         };
         notes.push(format!(
-            "{} went into {what} kept: {}. The next restart clears {them} away, and Files still has {them} under Cleared \
+            "{} went into {what} kept: {}. The next restart clears {them} away, and Explorer still has {them} under Cleared \
              away for a few days.",
             count(installed.temporary.len(), "file", "files"),
             named(&installed.temporary)

@@ -364,7 +364,7 @@ fn use_on_this_machine() {
     assert!(service.with(|f| {
         f.done
             .iter()
-            .any(|a| matches!(a, Ask::Show { app, .. } if app == "tray"))
+            .any(|a| matches!(a, Ask::Show { app, .. } if app == "changes"))
     }));
 }
 

@@ -1,4 +1,4 @@
-//! `doma-fake folders` as the profile service and Files see it.
+//! `doma-fake folders` as the profile service and Explorer see it.
 
 mod common;
 

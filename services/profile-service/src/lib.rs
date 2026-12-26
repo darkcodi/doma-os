@@ -9,7 +9,7 @@
 //! | [`watch`], [`layers`] | Edits by hand, and which files they can be in |
 //! | [`folders`] | Folders to keep, with the folder helper |
 //! | [`included`] | Copies of the owner's files in the repository |
-//! | [`changes`] | What isn't committed, pushed or active yet: the tray, commits, pushes |
+//! | [`changes`] | What isn't committed, pushed or active yet: Your changes, commits, pushes |
 //! | [`builds`] | Building and activating, with the activation helper |
 //! | [`visits`] | History: the timeline, going to a version and back |
 //! | [`arrivals`] | **Get changes** from the owner's other computers |

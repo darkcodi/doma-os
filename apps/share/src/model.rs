@@ -120,7 +120,7 @@ pub enum Act {
     Save,
     TryAgain,
     Stop,
-    /// Shows what was saved in Files.
+    /// Shows what was saved in Explorer.
     ShowResult,
     OtherFiles,
 
@@ -820,7 +820,7 @@ impl Share {
             }
             Act::ShowResult => {
                 if let Handing::Done(Outcome::Saved(path)) = &self.handing {
-                    self.show("files", path.clone());
+                    self.show("explorer", path.clone());
                 }
             }
             Act::OtherFiles => {

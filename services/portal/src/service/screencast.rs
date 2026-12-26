@@ -1,7 +1,7 @@
 //! `org.freedesktop.impl.portal.ScreenCast`: sharing displays and windows in a call.
 //!
 //! An app makes a session, says what it would like, and starts it. Then the owner picks what the app sees, and only that
-//! becomes a stream. It ends when the app ends the session, when the owner ends it in the Deskbar, when the window is closed,
+//! becomes a stream. It ends when the app ends the session, when the owner ends it in the taskbar, when the window is closed,
 //! when the screen is locked, and when xdg-desktop-portal goes.
 //!
 //! If the app asked for it and the owner agreed, the choice is remembered. The next time, the same displays and windows are
@@ -131,7 +131,7 @@ fn find(remembered: &[Known], there: &[Source], wish: &Wish) -> Option<Vec<Strin
 pub(super) struct Shared {
     wish: Wish,
     casts: Vec<Cast>,
-    /// What the Deskbar says about it.
+    /// What the taskbar says about it.
     pub(super) told: Option<doma_bus::types::Shared>,
     /// For as long as something is shared, this program goes on.
     _busy: Option<Busy>,

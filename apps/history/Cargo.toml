@@ -14,14 +14,14 @@ workspace = true
 doma-bus.workspace = true
 doma-profile.workspace = true
 doma-toolkit.workspace = true
-doma-tray = { path = "../tray" }
+doma-changes = { path = "../changes" }
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 doma-screens = { workspace = true, default-features = false }
-doma-tray = { path = "../tray", features = ["fake"] }
+doma-changes = { path = "../changes", features = ["fake"] }
 
 [[bin]]
 name = "doma-history"

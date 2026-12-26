@@ -31,7 +31,7 @@ pub struct Gone {
     /// As it is in the profile, such as `~/Projects/film/contract.pdf`.
     pub path: String,
     /// It keeps the file out of a preview, because the file is excluded or encrypted. If somebody renamed the file
-    /// with a program other than Files, nothing keeps it out any more, and it may be in a folder that is included.
+    /// with a program other than Explorer, nothing keeps it out any more, and it may be in a folder that is included.
     pub private: bool,
 }
 
@@ -368,7 +368,7 @@ mod tests {
         assert!(error.to_string().contains("~/film/contract.pdf"), "{error}");
         yours.check(&["~/film/contract.pdf".into()]).unwrap();
 
-        // Renamed in Files, which takes the entry along.
+        // Renamed in Explorer, which takes the entry along.
         let rule = owner.rules.remove("~/film/contract.pdf").unwrap();
         owner.rules.insert("~/film/deal.pdf".into(), rule);
         owner.look().check(&[]).unwrap();

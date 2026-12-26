@@ -19,7 +19,7 @@ fn a_task_begins_with_a_baseline_and_leaves_the_owner_alone() {
 
     let options = StartOptions {
         name: "files-inheritance".into(),
-        case: Some("files.persistence".into()),
+        case: Some("explorer.persistence".into()),
         ..StartOptions::default()
     };
     let started = project
@@ -39,7 +39,10 @@ fn a_task_begins_with_a_baseline_and_leaves_the_owner_alone() {
     assert_eq!(task.branch, "task/files-inheritance");
     assert_eq!(task.scope, "A subfolder is kept with its parent");
     assert_eq!(task.base, project.git(&["rev-parse", "HEAD"]));
-    assert_eq!(task.next, "doma dev inspect --id files.persistence --json");
+    assert_eq!(
+        task.next,
+        "doma dev inspect --id explorer.persistence --json"
+    );
     assert_eq!(
         git(&task.worktree, &["branch", "--show-current"]),
         task.branch
@@ -54,9 +57,9 @@ fn a_task_begins_with_a_baseline_and_leaves_the_owner_alone() {
     );
     assert_eq!(
         failure.at.as_deref(),
-        Some("tests/cases/files/persistence.toml")
+        Some("tests/cases/explorer/persistence.toml")
     );
-    assert_eq!(task.known_failures, ["files.persistence"]);
+    assert_eq!(task.known_failures, ["explorer.persistence"]);
     assert_eq!(
         project.engine.task_at(&task.worktree.join("apps")).unwrap(),
         *task
@@ -69,7 +72,7 @@ fn a_task_begins_with_a_baseline_and_leaves_the_owner_alone() {
     assert_eq!(error.code(), "refused");
     let options = StartOptions {
         name: "other".into(),
-        case: Some("files.persistance".into()),
+        case: Some("explorer.persistance".into()),
         ..StartOptions::default()
     };
     let error = project
@@ -79,7 +82,7 @@ fn a_task_begins_with_a_baseline_and_leaves_the_owner_alone() {
     assert!(
         error
             .to_string()
-            .contains("Did you mean \"files.persistence\"?"),
+            .contains("Did you mean \"explorer.persistence\"?"),
         "{error}"
     );
     assert_eq!(project.engine.tasks().unwrap().len(), 1);
@@ -88,7 +91,7 @@ fn a_task_begins_with_a_baseline_and_leaves_the_owner_alone() {
 #[test]
 fn from_a_failing_case_to_a_commit() {
     let project = Project::new();
-    let task = project.start("fix", Some("files.persistence"));
+    let task = project.start("fix", Some("explorer.persistence"));
     let schema = task.worktree.join("crates/schema/src/lib.rs");
 
     // A first try that doesn't help. The case fails as it did before.
@@ -125,7 +128,7 @@ fn from_a_failing_case_to_a_commit() {
         )
     );
     let why = result.why.join("\n");
-    assert!(why.contains("crates/schema/src/lib.rs changed: tests of schema and of files and greeter, which use it"), "{why}");
+    assert!(why.contains("crates/schema/src/lib.rs changed: tests of schema and of explorer and greeter, which use it"), "{why}");
 
     let result = project.check(&task, &["crates/schema/tests/new.rs"], &[]);
     assert!(result.passed && !result.reused);
@@ -175,7 +178,7 @@ fn from_a_failing_case_to_a_commit() {
     assert_eq!(
         result.why,
         [
-            "This task is about files.persistence",
+            "This task is about explorer.persistence",
             "Nothing has changed since the last commit that passed"
         ]
     );
@@ -275,7 +278,7 @@ fn a_color_runs_no_rust_and_a_schema_runs_every_app() {
     let result = project.check(&task, &[], &["crates/schema/src"]);
     assert_eq!(
         result.why,
-        ["crates/schema/look/colors.toml changed (colors): the cases files.persistence"]
+        ["crates/schema/look/colors.toml changed (colors): the cases explorer.persistence"]
     );
     assert_eq!((result.tests.passed, result.cases.len()), (0, 1));
 
@@ -522,7 +525,7 @@ fn one_case_is_enough_to_see_that_nothing_builds() {
     let task = project.start("broken", None);
     write(&task.worktree.join("tests/run-case.sh"), "exit 1\n");
     write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
-    let second = "tests/cases/files/second.toml";
+    let second = "tests/cases/explorer/second.toml";
     write(&task.worktree.join(second), "schema = 1\n");
     let result = project.check(&task, &[second], &[]);
     assert_eq!(result.cases.len(), 2, "{result:?}");
@@ -543,7 +546,7 @@ fn a_line_too_many_in_the_lock_file_does_no_harm() {
     write(&lock, &text);
     write(
         &task.worktree.join("tests/run-case.sh"),
-        "cargo build --quiet --package files && echo '{\"passed\":true}'\n",
+        "cargo build --quiet --package explorer && echo '{\"passed\":true}'\n",
     );
     write(&task.worktree.join("crates/schema/src/lib.rs"), FIXED);
     let result = project.check(&task, &[], &[]);
@@ -556,10 +559,10 @@ fn a_line_too_many_in_the_lock_file_does_no_harm() {
 #[test]
 fn finished_dependencies_are_shared() {
     let project = Project::new();
-    project.start("first", Some("files"));
+    project.start("first", Some("explorer"));
     let options = StartOptions {
         name: "second".into(),
-        case: Some("files".into()),
+        case: Some("explorer".into()),
         ..StartOptions::default()
     };
     let mut said = Vec::new();
@@ -577,7 +580,7 @@ fn finished_dependencies_are_shared() {
             |p| matches!(p, Progress::Step { text } if text.contains("finished dependencies"))
         )
     );
-    assert_eq!(second.task.known_failures, ["files.persistence"]);
+    assert_eq!(second.task.known_failures, ["explorer.persistence"]);
 }
 
 #[test]
@@ -587,7 +590,7 @@ fn a_start_that_fails_leaves_nothing() {
     project.git(&["commit", "--quiet", "--all", "-m", "No command"]);
     let options = StartOptions {
         name: "none".into(),
-        case: Some("files".into()),
+        case: Some("explorer".into()),
         ..StartOptions::default()
     };
     for _ in 0..2 {
@@ -619,7 +622,7 @@ fn dependencies_from_a_branch_of_an_agent_stay_there() {
         .commit;
     let options = StartOptions {
         name: "on-top".into(),
-        case: Some("files".into()),
+        case: Some("explorer".into()),
         base: Some(commit),
         ..StartOptions::default()
     };

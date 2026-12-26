@@ -39,7 +39,7 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
 
 /// Doma's own apps that a shortcut can open, by the names that the profile has for them.
 const OWN_APPS: &[(&str, &str)] = &[
-    ("files", "Files"),
+    ("explorer", "Explorer"),
     ("settings", "Settings"),
     ("software", "Software"),
     ("updates", "Updates"),
@@ -525,7 +525,7 @@ mod tests {
         assert_eq!(
             rows(&bench),
             [
-                ("Super+E", "Opens Files"),
+                ("Super+E", "Opens Explorer"),
                 ("Super+Return", "Opens Software"),
                 ("Super", "Opens Search"),
                 ("Super+Q", "Close the window"),
@@ -568,8 +568,8 @@ mod tests {
         let mut bench = bench();
         act(&mut bench, |page, _, cx| page.add(cx));
         for (keys, says) in [
-            ("Super+E", Some("Now opens Files. Saving replaces that.")),
-            ("super+e", Some("Now opens Files. Saving replaces that.")),
+            ("Super+E", Some("Now opens Explorer. Saving replaces that.")),
+            ("super+e", Some("Now opens Explorer. Saving replaces that.")),
             (
                 "Super+Q",
                 Some("Now closes the window. Saving replaces that."),
@@ -708,7 +708,7 @@ mod tests {
             page.scope.same_as_others(desk, cx)
         });
         bench.settle();
-        assert!(rows(&bench).contains(&("Super+E".into(), "Opens Files".into())));
+        assert!(rows(&bench).contains(&("Super+E".into(), "Opens Explorer".into())));
         assert!(!is_different(&bench));
         assert_eq!(
             bench.page::<Shortcuts>().scope.reach(bench.frame.desk()),
@@ -734,7 +734,7 @@ mod tests {
             page.scope.same_as_others(desk, cx)
         });
         bench.settle();
-        assert!(rows(&bench).contains(&("Super+E".into(), "Opens Files".into())));
+        assert!(rows(&bench).contains(&("Super+E".into(), "Opens Explorer".into())));
         assert!(bench.fake.file("doma.toml").contains("Super+E"));
         assert!(
             !bench
@@ -771,7 +771,7 @@ mod tests {
             texts[..5],
             [
                 "Go to workspace 8",
-                "Opens Files",
+                "Opens Explorer",
                 "Lock the screen",
                 "Opens Software",
                 "Runs echo hello"
@@ -784,7 +784,7 @@ mod tests {
         let bench = bench();
         let choices = bench.page::<Shortcuts>().choices(bench.frame.desk());
         let names: Vec<String> = choices.iter().map(Does::name).collect();
-        assert_eq!(names[..3], ["Firefox", "Files", "Settings"]);
+        assert_eq!(names[..3], ["Firefox", "Explorer", "Settings"]);
         assert!(names.contains(&"Lock the screen".to_string()));
         for does in choices {
             assert_eq!(Does::from_id(&does.id()), does);

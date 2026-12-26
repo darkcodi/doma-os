@@ -96,11 +96,11 @@ until = { value = "assets/harbor.jpg" }
 
 [[step]]
 do = "click"
-target = { id = "deskbar.menu" }
+target = { id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { id = "deskbar.menu.gimp" }
+target = { id = "menu.gimp" }
 until = { gone = true }
 timeout-ms = 30000
 
@@ -153,11 +153,11 @@ timeout-ms = 60000
 
 [[step]]
 do = "click"
-target = { id = "deskbar.menu" }
+target = { id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { id = "deskbar.menu.gimp" }
+target = { id = "menu.gimp" }
 timeout-ms = 30000
 
 [[step]]
@@ -222,6 +222,6 @@ timeout-ms = 20000
 # Only the change that isn't committed is left to commit.
 [[expect]]
 do = "wait"
-target = { id = "deskbar.changes" }
+target = { id = "taskbar.changes" }
 until = { name = "1 change" }
 timeout-ms = 20000

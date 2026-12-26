@@ -1,0 +1,51 @@
+# docs/DESIGN.md, "Explorer": with several computers, Explorer asks on which ones.
+schema = 1
+title = "A file goes into the repository, encrypted"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "shopping.txt" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "explorer.encrypted" }
+
+[[step]]
+do = "wait"
+target = { id = "include.computer.thinkpad" }
+until = { checked = true }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { id = "include.encrypted" }
+until = { checked = true }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "include.confirm" }
+
+[[expect]]
+do = "wait"
+target = { id = "explorer.persistence" }
+until = { value = "persistent" }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { id = "explorer.repository" }
+until = { name = "Encrypted" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+changed = ['files."~/shopping.txt".encrypted', 'files."~/shopping.txt".include']
+timeout-ms = 10000

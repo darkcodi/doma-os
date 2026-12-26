@@ -10,25 +10,25 @@ command = ["bash", "-c", "notify-send -t 1500 Attic \"$(printf 'The backup of Ho
 
 [[step]]
 do = "wait"
-target = { window = "deskbar", id = "deskbar.missed" }
+target = { window = "taskbar", id = "taskbar.missed" }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { window = "deskbar", id = "deskbar.missed" }
+target = { window = "taskbar", id = "taskbar.missed" }
 
 [[step]]
 do = "wait"
-target = { window = "deskbar", id = "deskbar.missed.1" }
+target = { window = "taskbar", id = "taskbar.missed.1" }
 timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { window = "deskbar", id = "deskbar.missed.1" }
+target = { window = "taskbar", id = "taskbar.missed.1" }
 
 [[step]]
 do = "wait"
-target = { window = "deskbar", id = "deskbar.missed.1" }
+target = { window = "taskbar", id = "taskbar.missed.1" }
 until = { value = "open" }
 timeout-ms = 10000
 
@@ -38,7 +38,7 @@ keys = "Delete"
 
 [[expect]]
 do = "wait"
-target = { window = "deskbar", id = "deskbar.missed" }
+target = { window = "taskbar", id = "taskbar.missed" }
 until = { gone = true }
 timeout-ms = 10000
 

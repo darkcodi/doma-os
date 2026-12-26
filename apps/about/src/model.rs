@@ -943,9 +943,9 @@ impl About {
                     self.desk.ask_anew(Why::Use(key), ask);
                 }
             }
-            Act::ShowChanges(_) => self.show("tray", None),
+            Act::ShowChanges(_) => self.show("changes", None),
             Act::CloseUse(key) => {
-                // The service goes on by itself, and the tray shows how far it is.
+                // The service goes on by itself, and Your changes shows how far it is.
                 if let Some(desktop) = self.desktop_mut(key) {
                     desktop.using = None;
                 }
@@ -1399,7 +1399,7 @@ impl About {
                 {
                     let folder = format!("{folder}/{name}");
                     self.question = None;
-                    self.show("files", Some(folder));
+                    self.show("explorer", Some(folder));
                     self.tidy();
                 }
             }

@@ -264,20 +264,20 @@ mod tests {
             "Home",
             vec![
                 node("", "folder", "Sample", vec![]),
-                node("files.persistence", "status", "", vec![]),
+                node("explorer.persistence", "status", "", vec![]),
             ],
         );
         let mut after = before.clone();
         after.children[1].value = Some("persistent".into());
         let changed = changed_controls(&before, &after);
         assert_eq!(changed.len(), 1);
-        assert_eq!(changed[0].id, "files.persistence");
+        assert_eq!(changed[0].id, "explorer.persistence");
         assert_eq!(changed_controls(&before, &before), []);
     }
 
     #[test]
     fn a_control_that_moves_in_the_tree_is_still_the_same() {
-        let a = node("files.list", "list", "", vec![]);
+        let a = node("explorer.list", "list", "", vec![]);
         let before = node("w", "window", "", vec![a.clone()]);
         let after = node("w", "window", "", vec![node("", "menu", "", vec![]), a]);
         let changed = changed_controls(&before, &after);

@@ -246,7 +246,7 @@ async fn another_release_brings_its_own_code() {
         let doma = &now["nodes"]["doma"];
         assert_eq!(doma["locked"]["rev"], REVISIONS[1], "{before} {original}");
         assert_eq!(doma["original"]["ref"], "1.1");
-        // The tray knows that it is ready.
+        // Your changes knows that it is ready.
         let pending = computer.status().await.pending;
         assert!(pending.iter().all(|p| p.snapshot.is_some()), "{pending:?}");
 

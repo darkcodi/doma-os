@@ -101,7 +101,7 @@ async fn play(open: Vec<RawFd>) -> i32 {
         .filter(|a| !a.is_empty())
         .map(str::to_owned)
         .collect();
-    // The icons on the desktop are drawn by the same program as Files.
+    // The icons on the desktop are drawn by the same program as Explorer.
     if args.iter().any(|a| a == "--desktop") {
         name = "desktop".into();
     }
@@ -249,7 +249,7 @@ async fn play(open: Vec<RawFd>) -> i32 {
             Err(_) => return 1,
         }
     }
-    if ["files", "search", "deskbar"].contains(&&*name) && does != "deaf" {
+    if ["explorer", "search", "taskbar"].contains(&&*name) && does != "deaf" {
         let app = Application {
             report: report.clone(),
         };
@@ -394,6 +394,6 @@ impl Application {
         let token = about.contains_key("activation-token");
         let _ = self
             .report
-            .send(json!({"what": "open", "files": files, "token": token}));
+            .send(json!({"what": "open", "explorer": files, "token": token}));
     }
 }

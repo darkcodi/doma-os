@@ -1,0 +1,42 @@
+# The menu of a sign in the tray changes the same setting as Settings does, so it is part of the profile.
+schema = 1
+title = "The tray makes the light warmer"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.night-light" }
+until = { value = "Off" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.night-light" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.night-light.warmer" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.night-light.warmer" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.night-light" }
+until = { value = "Warmer" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "night-light.warmth"
+is = 2700
+timeout-ms = 20000
+
+# The light and how warm it is. The taskbar counts both.
+[[expect]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.changes" }
+until = { value = "2" }
+timeout-ms = 20000

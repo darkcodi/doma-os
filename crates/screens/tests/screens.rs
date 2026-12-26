@@ -63,7 +63,7 @@ fn a_screen_from_its_fixture_to_its_end() {
     }
 
     let mut client = screen.client().unwrap();
-    client.step(run(&["files"], true)).unwrap();
+    client.step(run(&["explorer"], true)).unwrap();
     let keep = |button| Action::Click {
         target: match button {
             doma_screens::protocol::Button::Right => Target {
@@ -72,7 +72,7 @@ fn a_screen_from_its_fixture_to_its_end() {
                 ..Target::default()
             },
             _ => Target {
-                id: Some("files.keep-after-reboot".into()),
+                id: Some("explorer.keep-after-reboot".into()),
                 ..Target::default()
             },
         },
@@ -85,7 +85,7 @@ fn a_screen_from_its_fixture_to_its_end() {
         .run(vec![
             keep(Right),
             keep(Left),
-            wait("files.persistence", "persistent"),
+            wait("explorer.persistence", "persistent"),
         ])
         .unwrap();
     assert!(reply.ok, "{:?}", reply.failure);
@@ -104,7 +104,7 @@ fn a_screen_from_its_fixture_to_its_end() {
     let out = place.folder.path().join("result.png");
     let outcome = client
         .step(Action::Capture {
-            window: Some("files".into()),
+            window: Some("explorer".into()),
             region: None,
             out: Some(out.to_str().unwrap().into()),
         })
@@ -252,7 +252,7 @@ fn two_screens_know_nothing_of_each_other() {
         screen
             .client()
             .unwrap()
-            .step(run(&["files"], true))
+            .step(run(&["explorer"], true))
             .unwrap();
     }
     // Input on one of them reaches only that one.
@@ -278,7 +278,9 @@ fn two_screens_know_nothing_of_each_other() {
         .node
         .unwrap();
     assert!(!node.selected);
-    other.step(wait("files.persistence", "temporary")).unwrap();
+    other
+        .step(wait("explorer.persistence", "temporary"))
+        .unwrap();
     let answer = ask(
         &one,
         &format!("ls {} && echo REACHED", two.info.home.display()),
@@ -523,8 +525,8 @@ fn a_whole_session_has_its_folder_and_its_bus_to_itself() {
     assert_eq!(info.wayland_display, state.join("run/wayland-doma-0"));
     assert!(!info.socket.starts_with(state));
     let mut client = screen.client().unwrap();
-    client.step(run(&["files"], true)).unwrap();
-    client.step(wait("files.persistence", "temporary")).ok();
+    client.step(run(&["explorer"], true)).unwrap();
+    client.step(wait("explorer.persistence", "temporary")).ok();
 
     let runtime = ask(&screen, "echo $XDG_RUNTIME_DIR");
     assert_eq!(runtime.trim(), state.join("run").to_str().unwrap());

@@ -1,11 +1,11 @@
 //! Reads folders and the profile's rules, beside the window.
 //!
-//! The work itself is in the library of Files, so a folder looks the same here and there.
+//! The work itself is in the library of Explorer, so a folder looks the same here and there.
 
-use doma_files::disk::read::Entry;
-use doma_files::disk::{self, Stop, read};
-use doma_files::home::Home;
-use doma_files::rules::Rules;
+use doma_explorer::disk::read::Entry;
+use doma_explorer::disk::{self, Stop, read};
+use doma_explorer::home::Home;
+use doma_explorer::rules::Rules;
 use std::ffi::{OsStr, OsString};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -204,7 +204,7 @@ impl Disk for RealDisk {
             let mut number = 2;
             while paths.contains(&path) {
                 let text = name.to_string_lossy();
-                let (stem, ending) = doma_files::kinds::stem(&text);
+                let (stem, ending) = doma_explorer::kinds::stem(&text);
                 let other = format!("{stem} {number}{ending}");
                 path = folder.join(disk::free_name(folder, OsStr::new(&other)));
                 number += 1;
@@ -224,7 +224,7 @@ fn drives(mounts: &[u8]) -> Vec<Place> {
         .map(|path| PathBuf::from(path.replace("\\040", " ")))
         .filter_map(|path| {
             Some(Place {
-                title: doma_files::home::shown(path.file_name()?),
+                title: doma_explorer::home::shown(path.file_name()?),
                 icon: "usb",
                 path,
             })

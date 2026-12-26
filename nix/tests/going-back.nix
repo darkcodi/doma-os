@@ -28,9 +28,9 @@
           machine.wait_until_succeeds(
               f"systemctl show -P ActiveState sshd.service | grep -x {'active' if service else 'inactive'}", timeout=PATIENCE
           )
-          shows("deskbar", {"value": "Warm" if warm else "Off"}, id="tray.night-light")
-          click("deskbar", id="deskbar.menu")
-          shows("deskbar", {"gone": not app}, id="deskbar.menu.foot")
+          shows("taskbar", {"value": "Warm" if warm else "Off"}, id="tray.night-light")
+          click("taskbar", id="taskbar.start")
+          shows("taskbar", {"gone": not app}, id="menu.foot")
           press("esc")
 
 
@@ -69,9 +69,9 @@
           close("settings", id="settings.service.ssh")
           activate()
           fill("/home/amber/Sample", "Sample")
-          click("files", which="right", role="folder", name="Sample")
-          click("files", id="files.keep-after-reboot")
-          shows("files", {"value": "persistent"}, id="files.persistence")
+          click("explorer", which="right", role="folder", name="Sample")
+          click("explorer", id="explorer.keep-after-reboot")
+          shows("explorer", {"value": "persistent"}, id="explorer.persistence")
           commit("Remote sign-in")
           three = running()
           assert three not in (one, two)

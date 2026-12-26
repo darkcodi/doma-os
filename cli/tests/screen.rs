@@ -74,7 +74,7 @@ fn a_failure_says_what_was_there_and_leaves_the_screen_open() {
         .in_source("doma screen create one --fixture temporary-home")
         .ok();
     computer
-        .doma(&["screen", "run", "one", "--wait-ready", "--", "files"])
+        .doma(&["screen", "run", "one", "--wait-ready", "--", "explorer"])
         .ok();
     let missing = computer.doma(&[
         "screen", "click", "one", "--role", "folder", "--name", "Sampel",
@@ -86,7 +86,7 @@ fn a_failure_says_what_was_there_and_leaves_the_screen_open() {
         "check",
         "one",
         "--id",
-        "files.persistence",
+        "explorer.persistence",
         "--value",
         "persistent",
     ]);
@@ -96,7 +96,7 @@ fn a_failure_says_what_was_there_and_leaves_the_screen_open() {
         "wait",
         "one",
         "--id",
-        "files.persistence",
+        "explorer.persistence",
         "--value",
         "persistent",
         "--timeout",
@@ -116,11 +116,11 @@ fn several_steps_in_one_request() {
         .in_source("doma screen create one --fixture temporary-home")
         .ok();
     let steps = json!([
-        {"do": "run", "command": ["files"], "wait-ready": true},
+        {"do": "run", "command": ["explorer"], "wait-ready": true},
         {"do": "click", "target": {"role": "folder", "name": "Sample"}, "button": "right"},
-        {"do": "click", "target": {"id": "files.keep-after-reboot"}},
-        {"do": "wait", "target": {"id": "files.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000},
-        {"do": "check", "target": {"id": "files.persistence"}, "until": {"value": "temporary"}},
+        {"do": "click", "target": {"id": "explorer.keep-after-reboot"}},
+        {"do": "wait", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000},
+        {"do": "check", "target": {"id": "explorer.persistence"}, "until": {"value": "temporary"}},
         {"do": "windows"},
     ]);
     let reply = computer.doma_reading(&steps.to_string(), &["screen", "do", "one", "-"]);
@@ -200,7 +200,7 @@ fn pictures_are_compared_to_the_last_pixel() {
         .in_source("doma screen create one --fixture temporary-home")
         .ok();
     computer
-        .doma(&["screen", "run", "one", "--wait-ready", "--", "files"])
+        .doma(&["screen", "run", "one", "--wait-ready", "--", "explorer"])
         .ok();
     computer
         .doma(&["screen", "capture", "one", "--out", "before.png"])
@@ -296,9 +296,9 @@ fn agents_get_the_same_over_mcp() {
         ask(2, "tools/list", json!({})),
         call(3, "screen_create", json!({"name": "one", "fixture": "temporary-home"})),
         call(4, "screen_do", json!({"name": "one", "steps": [
-            {"do": "run", "command": ["files"], "wait-ready": true},
-            {"do": "capture", "window": "files"},
-            {"do": "check", "target": {"id": "files.persistence"}, "until": {"value": "persistent"}},
+            {"do": "run", "command": ["explorer"], "wait-ready": true},
+            {"do": "capture", "window": "explorer"},
+            {"do": "check", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}},
         ]})),
         call(5, "screen_diff", json!({"name": "one"})),
         call(6, "screen_do", json!({"name": "one", "steps": [{"do": "clik"}]})),

@@ -122,7 +122,7 @@ fn the_keyboard_does_everything() {
     app.press("Return");
     assert!(app.windows().is_empty());
     let robot = "~/Projects/film/robot.blend";
-    assert_eq!(around.opened(), opened("files", &[robot]));
+    assert_eq!(around.opened(), opened("explorer", &[robot]));
 
     app.from_desktop(&ToProgram::Super);
     app.press("Escape");
@@ -213,7 +213,7 @@ fn windows_and_commands_go_through_the_compositor() {
     });
     let list = Commands {
         list: vec![doma_desktop::Command {
-            id: "files.new-folder".into(),
+            id: "explorer.new-folder".into(),
             name: "New folder".into(),
             menu: "File".into(),
             keys: Some("Alt+N".into()),
@@ -227,7 +227,7 @@ fn windows_and_commands_go_through_the_compositor() {
     app.press("Return");
     let run = ToCompositor::RunCommand {
         id: 2,
-        command: "files.new-folder".into(),
+        command: "explorer.new-folder".into(),
     };
     assert!(told(&mut app).contains(&run));
 }

@@ -352,7 +352,7 @@ mod tests {
         let record = Record {
             format: 1,
             run: "run-1".into(),
-            case: "files.persistence".into(),
+            case: "explorer.persistence".into(),
             file: "case.toml".into(),
             created: "2026-12-24T14:05:00Z".into(),
             arch: std::env::consts::ARCH.into(),
@@ -413,7 +413,7 @@ mod tests {
     #[test]
     fn a_bundle_comes_back_as_it_was() {
         let replay = open(|_, _| {}).unwrap();
-        assert_eq!(replay.case.name, "files.persistence");
+        assert_eq!(replay.case.name, "explorer.persistence");
         assert_eq!((replay.snapshot, replay.source), (None, None));
     }
 

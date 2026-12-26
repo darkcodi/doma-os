@@ -1,4 +1,4 @@
-//! What isn't committed, pushed or active yet: the four questions of the tray, commits and pushes.
+//! What isn't committed, pushed or active yet: the four questions of Your changes, commits and pushes.
 
 use crate::arrivals;
 use crate::builds;
@@ -67,7 +67,7 @@ impl Keeper {
     }
 }
 
-/// What the tray shows. Answers from memory, and looks beside that whether an included file has changed in the
+/// What Your changes shows. Answers from memory, and looks beside that whether an included file has changed in the
 /// meantime. If so, everybody hears that there is something new to show.
 pub async fn status(service: &Arc<Service>) -> Result<Status> {
     let keeper = &service.keeper;
@@ -494,7 +494,7 @@ pub fn undo(service: &Service, change: &str) -> Result<()> {
             && found.difference.key.starts_with("files.")
         {
             return Err(Failure::refused(format!(
-                "{}. To get the file back as it was, choose Earlier versions in Files.",
+                "{}. To get the file back as it was, choose Earlier versions in Explorer.",
                 found.difference.text
             )));
         }

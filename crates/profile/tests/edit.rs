@@ -489,7 +489,7 @@ mod several_computers {
             format!("[files]\n{file_entry}\n{shortcut}")
         );
         // For all of them, it goes back with what it says about it.
-        two.click(opens("Super+B", "files", only(&["desktop", "thinkpad"])));
+        two.click(opens("Super+B", "explorer", only(&["desktop", "thinkpad"])));
         assert_eq!(two.shared(), format!("\n[files]\n\n{shortcut}"));
     }
 

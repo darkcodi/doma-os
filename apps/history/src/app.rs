@@ -1,10 +1,10 @@
 //! The window of History.
 
 use crate::timeline::{Action, Row, Saved, Shown, Timeline, Window};
+use doma_changes::desk::{self, Msg};
+use doma_changes::link::Link;
+use doma_changes::parts;
 use doma_toolkit::*;
-use doma_tray::desk::{self, Msg};
-use doma_tray::link::Link;
-use doma_tray::parts;
 
 pub const APP: AppInfo = AppInfo {
     id: "history",

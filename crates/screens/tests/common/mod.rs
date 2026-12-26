@@ -42,7 +42,7 @@ impl Place {
         let programs = folder.path().join("bin");
         fs::create_dir(&programs).unwrap();
         // The fake screen draws the windows of this one. What counts is that there is a process.
-        write_program(&programs.join("doma-files"), "exec sleep 1000000");
+        write_program(&programs.join("doma-explorer"), "exec sleep 1000000");
         Place {
             screens: Screens::at(folder.path().join("r"), folder.path().join("s")),
             programs,

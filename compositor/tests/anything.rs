@@ -135,7 +135,7 @@ impl Chaos {
         self.dice.pick(&all)
     }
 
-    /// One that the compositor shows, as the Deskbar would name it.
+    /// One that the compositor shows, as the taskbar would name it.
     fn some_id(&mut self) -> Option<WindowId> {
         let all = self.session.call(|state| {
             state
@@ -394,7 +394,7 @@ impl Chaos {
         self.session.input(Input::FingerFrame);
     }
 
-    /// What the Deskbar and Search do.
+    /// What the taskbar and Search do.
     fn arrange(&mut self) {
         let (Some(id), Some(onto)) = (self.some_id(), self.some_id()) else {
             return;

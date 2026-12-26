@@ -92,7 +92,7 @@ fn did_not_pass(result: &RunResult) -> String {
     )
 }
 
-/// ` Did you mean "files.persistence"?`, or nothing if no name is close.
+/// ` Did you mean "explorer.persistence"?`, or nothing if no name is close.
 pub(crate) fn did_you_mean<'a>(given: &str, known: impl IntoIterator<Item = &'a str>) -> String {
     let given = given.to_lowercase();
     known

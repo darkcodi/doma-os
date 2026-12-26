@@ -98,7 +98,7 @@ fn lists_everything_that_goes_along_as_in_the_mock() {
             "Firefox | App",
             "Blender | App",
             "Super + Return | Opens Terminal",
-            "Super + E | Opens Files",
+            "Super + E | Opens Explorer",
             "Super + B | Opens Blender",
             "Printing | Service",
             "harbor.jpg | Wallpaper, 3.4 MB",
@@ -336,7 +336,7 @@ fn saves_a_bundle_under_a_name_that_is_free() {
     );
     desktop.act(Act::ShowResult);
     assert!(desktop.fake.done.contains(&Ask::Show {
-        app: "files".into(),
+        app: "explorer".into(),
         what: vec![path.into()]
     }));
     // The next one gets a review without that target, and works again.

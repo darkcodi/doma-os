@@ -351,7 +351,7 @@ pub fn offers() -> Vec<Offer> {
 pub fn windows() -> Vec<Window> {
     [
         (1, "firefox", "The Harbor Museum"),
-        (2, "files", "Home"),
+        (2, "explorer", "Home"),
         (3, "viewer", "harbor.jpg"),
         (4, "editor", "script.txt"),
         (5, "terminal", "Terminal"),
@@ -370,9 +370,9 @@ pub fn windows() -> Vec<Window> {
 
 pub fn files_commands() -> Vec<Command> {
     [
-        ("files.new-folder", "New folder", "File"),
-        ("files.get-info", "Properties…", "File"),
-        ("files.show-hidden", "Show hidden files", "Window"),
+        ("explorer.new-folder", "New folder", "File"),
+        ("explorer.get-info", "Properties…", "File"),
+        ("explorer.show-hidden", "Show hidden files", "Window"),
     ]
     .map(|(id, name, menu)| Command {
         id: id.into(),

@@ -93,7 +93,7 @@ impl App for Desk {
                 let second = self.shows == Shows::Second;
                 let bar = Bar {
                     display: second.then(|| "HEADLESS-2".into()),
-                    name: "deskbar".into(),
+                    name: "taskbar".into(),
                     layer: match self.shows == Shows::Rises && self.rows > 2 {
                         true => Layer::Overlay,
                         false => Layer::Top,
@@ -107,7 +107,7 @@ impl App for Desk {
             }
             Shows::Low => {
                 let bar = Bar {
-                    name: "deskbar".into(),
+                    name: "taskbar".into(),
                     sides: [false, true, true, false],
                     margins: [Len::Auto, Len::Px(6.0), Len::Px(4.0), Len::Auto],
                     ..Bar::default()

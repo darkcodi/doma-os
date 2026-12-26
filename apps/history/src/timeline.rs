@@ -5,11 +5,13 @@
 
 use crate::going::{going, older};
 use doma_bus::types::{PendingState, Reach, Status, Version, Visit};
+use doma_changes::alert::{self, Alert, Choice, Next};
+use doma_changes::diff;
+use doma_changes::service::{
+    Ask, Call, Code, Failure, Heard, Reply, Service, Signal, needs_restart,
+};
+use doma_changes::words::{count, day, day_and_time, plain, title};
 use doma_profile::{Difference, Setup};
-use doma_tray::alert::{self, Alert, Choice, Next};
-use doma_tray::diff;
-use doma_tray::service::{Ask, Call, Code, Failure, Heard, Reply, Service, Signal, needs_restart};
-use doma_tray::words::{count, day, day_and_time, plain, title};
 use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -507,7 +509,7 @@ impl Timeline {
             Choice::RestartKnowing => self.restart(asks),
             Choice::RestartAnyway => asks.push(self.service.call(Call::Restart { anyway: true })),
             Choice::ShowInFiles => {
-                asks.push(self.service.call(Call::OpenApp("files", Vec::new())));
+                asks.push(self.service.call(Call::OpenApp("explorer", Vec::new())));
                 self.stay(asks);
             }
             Choice::Nothing => self.stay(asks),
@@ -602,7 +604,7 @@ impl Timeline {
                 Err(failure) => self.failed("Keep this version", &failure, asks),
             },
             (Call::Restart { .. }, Ok(_)) => self.before = None,
-            (Call::OpenApp(..), Err(failure)) => self.failed("Files", &failure, asks),
+            (Call::OpenApp(..), Err(failure)) => self.failed("Explorer", &failure, asks),
             _ => {}
         }
     }

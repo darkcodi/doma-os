@@ -1,10 +1,10 @@
 //! The windows of the notifications without a compositor: real clicks, and pictures.
 
-use doma_deskbar::model::apps::Icon;
-use doma_deskbar::model::tray::Picture as Drawing;
 use doma_notifications::app::{APP, Msg, Notifications};
 use doma_notifications::desk::{Act, Picture as Desk};
 use doma_notifications::model::{Asked, Notices, Urgency};
+use doma_taskbar::model::apps::Icon;
+use doma_taskbar::model::tray::Picture as Drawing;
 use doma_toolkit::{Harness, Kind, Len, Sender};
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -5,7 +5,7 @@ fixture = "ana"
 
 [[step]]
 do = "run"
-command = ["files"]
+command = ["explorer"]
 wait-ready = true
 
 [[step]]
@@ -55,5 +55,5 @@ timeout-ms = 10000
 # The window was there the whole time.
 [[expect]]
 do = "check"
-target = { window = "files", id = "files.list" }
+target = { window = "explorer", id = "explorer.list" }
 until = {}

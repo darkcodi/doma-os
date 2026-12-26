@@ -1,6 +1,6 @@
 //! Differences between setups, in plain words.
 //!
-//! The tray, History and every review show these sentences. A review can be about a stranger's profile, so whatever
+//! Your changes, History and every review show these sentences. A review can be about a stranger's profile, so whatever
 //! comes out of one is made visible first: a name or command can't hide a part of itself or pretend to be another line.
 
 use crate::{
@@ -276,7 +276,8 @@ const APPS: &[(&str, &str)] = &[
 /// Doma's own programs, which a shortcut names without them being in `software.apps`.
 const OWN: &[(&str, &str)] = &[
     ("about", "About Doma"),
-    ("files", "Files"),
+    ("changes", "Your changes"),
+    ("explorer", "Explorer"),
     ("history", "History"),
     ("search", "Search"),
     ("settings", "Settings"),
@@ -789,7 +790,7 @@ fn place(path: &str) -> String {
     }
 }
 
-/// The folder that something is kept or included with. Files calls it by its name: "Kept with Projects".
+/// The folder that something is kept or included with. Explorer calls it by its name: "Kept with Projects".
 fn above(path: &str) -> String {
     if path == "~/" {
         "your home folder".into()
