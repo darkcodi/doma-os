@@ -4,16 +4,60 @@ use super::Here;
 use super::place::{Content, Home, Placed};
 use super::secrets;
 use crate::{Failure, Result};
-use doma_bus::types::Version;
+use doma_bus::types::FileVersion;
 use doma_history::Repository;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 /// The versions in which a file was another one, the newest first.
-pub fn list(repository: &Repository, path: &str) -> Result<Vec<Version>> {
+pub fn list(repository: &Repository, path: &str) -> Result<Vec<FileVersion>> {
     let path = doma_profile::check_folder(path)?;
     let found = repository.file_versions(&path)?;
-    Ok(found.into_iter().map(|found| found.version).collect())
+    let found = found.into_iter().map(|found| FileVersion {
+        version: found.version,
+        size: found.size,
+    });
+    Ok(found.collect())
+}
+
+/// The most that goes over the bus at once.
+const LARGEST: usize = 100_000_000;
+
+/// What was in a file then. For a link, it is where it led.
+pub fn read(here: Here, repository: &Repository, path: &str, version: &str) -> Result<Vec<u8>> {
+    let (_, content) = opened(
+        here,
+        repository,
+        &doma_profile::check_folder(path)?,
+        version,
+    )?;
+    if content.len() > LARGEST {
+        return Err(Failure::refused(format!(
+            "{path} was too large then to show it. Restore still works."
+        )));
+    }
+    Ok(content.to_vec())
+}
+
+/// Finds a version of a file, and makes it readable.
+fn opened(
+    here: Here,
+    repository: &Repository,
+    path: &str,
+    version: &str,
+) -> Result<(doma_history::FileVersion, zeroize::Zeroizing<Vec<u8>>)> {
+    let gone = || Failure::not_found(format!("There is no version {version} of {path}."));
+    let found = repository.file_versions(path)?;
+    let found = found.into_iter().find(|found| found.version.id == version);
+    let found = found.ok_or_else(gone)?;
+    let stored = repository.read(version, &found.stored)?.ok_or_else(gone)?;
+    let content = match found.encrypted {
+        true => secrets::open(here)?
+            .decrypt(&found.stored, &stored)
+            .map_err(secrets::failure)?,
+        false => zeroize::Zeroizing::new(stored),
+    };
+    Ok((found, content))
 }
 
 /// Puts an earlier version next to the present file, or in its place if there is none. Returns the path it got.
@@ -24,17 +68,7 @@ pub fn bring_back(
     version: &str,
 ) -> Result<String> {
     let path = doma_profile::check_folder(path)?;
-    let gone = || Failure::not_found(format!("There is no version {version} of {path}."));
-    let found = repository.file_versions(&path)?;
-    let found = found.into_iter().find(|found| found.version.id == version);
-    let found = found.ok_or_else(gone)?;
-    let stored = repository.read(version, &found.stored)?.ok_or_else(gone)?;
-    let content = match found.encrypted {
-        true => secrets::open(here)?
-            .decrypt(&found.stored, &stored)
-            .map_err(secrets::failure)?,
-        false => zeroize::Zeroizing::new(stored),
-    };
+    let (found, content) = opened(here, repository, &path, version)?;
     let time = found.version.time.parse::<jiff::Timestamp>();
     let label = match time {
         Ok(time) => {

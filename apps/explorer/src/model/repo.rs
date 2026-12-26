@@ -1,9 +1,8 @@
-//! **Include in repository**, **Encrypted** and **Earlier versions**.
+//! **Include in repository** and **Encrypted**.
 
 use super::*;
 use crate::disk::inspect::Found;
 use crate::words;
-use doma_bus::types::Version;
 use doma_profile::{Change, Computers, looks_secret};
 
 /// One of the owner's computers in a question.
@@ -92,22 +91,6 @@ impl Include {
     pub fn is_ready(&self) -> bool {
         self.computers.is_empty() || self.computers.iter().any(|computer| computer.ticked)
     }
-}
-
-/// Earlier versions of one file.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Earlier {
-    pub path: PathBuf,
-    pub short: String,
-    /// `None` while Git is still looking.
-    pub versions: Option<Result<Vec<Version>, String>>,
-    pub selected: usize,
-    /// Whether the file has changes that aren't committed. An older version then gets a name of its own. `None` as long as
-    /// nobody has looked.
-    pub unsaved: Option<bool>,
-    /// The older one is on its way.
-    pub busy: bool,
-    turn: u64,
 }
 
 impl Explorer {
@@ -509,160 +492,6 @@ impl Explorer {
         self.apply(&[path.to_owned()], changes);
         for folder in kept {
             self.ask(Ask::StopKeeping(folder));
-        }
-    }
-
-    // Earlier versions.
-
-    pub(super) fn show_earlier(&mut self, key: &str) {
-        let Some(path) = self.chosen(key).into_iter().next() else {
-            return;
-        };
-        let Some(short) = self.home.short(&path) else {
-            return;
-        };
-        let turn = self.turn();
-        self.ask(Ask::Status);
-        self.ask(Ask::Versions {
-            path: short.clone(),
-            turn,
-        });
-        self.windows
-            .retain(|window| !matches!(window.what, Show::Earlier(_)));
-        self.windows.push(Window {
-            key: "earlier".into(),
-            parent: Some(key.to_owned()),
-            what: Show::Earlier(Earlier {
-                unsaved: None,
-                path,
-                short,
-                versions: None,
-                selected: 0,
-                busy: false,
-                turn,
-            }),
-        });
-    }
-
-    /// Whether a file has changes that nobody has committed. The status names the copies in the repository.
-    fn has_changes(&self, short: &str) -> bool {
-        let rest = short.strip_prefix("~/").unwrap_or(short);
-        let (plain, encrypted) = (format!("home/{rest}"), format!("home/{rest}.age"));
-        self.uncommitted
-            .iter()
-            .any(|file| file == short || file.ends_with(&plain) || file.ends_with(&encrypted))
-    }
-
-    /// The changes that aren't committed are known, or known again. An open window says what they mean for its file.
-    pub(super) fn changes_known(&mut self) {
-        let Some(short) = self.earlier_of().map(String::from) else {
-            return;
-        };
-        let has = self.has_changes(&short);
-        for window in &mut self.windows {
-            if let Show::Earlier(earlier) = &mut window.what {
-                earlier.unsaved = Some(has);
-            }
-        }
-    }
-
-    /// Something was edited or committed while the window is open.
-    pub(super) fn look_for_changes(&mut self) {
-        if self.earlier_of().is_some() {
-            self.ask(Ask::Status);
-        }
-    }
-
-    fn earlier_of(&self) -> Option<&str> {
-        self.windows.iter().find_map(|window| match &window.what {
-            Show::Earlier(earlier) => Some(earlier.short.as_str()),
-            _ => None,
-        })
-    }
-
-    pub(super) fn has_versions(&mut self, turn: u64, result: Result<Vec<Version>, String>) {
-        for window in &mut self.windows {
-            if let Show::Earlier(earlier) = &mut window.what
-                && earlier.turn == turn
-            {
-                earlier.versions = Some(result.clone().map_err(|why| sentence(&why)));
-            }
-        }
-    }
-
-    pub(super) fn click_earlier(&mut self, key: &str, id: &str) {
-        let Some(Show::Earlier(earlier)) = self.window_mut(key).map(|window| &mut window.what)
-        else {
-            return;
-        };
-        match id {
-            "earlier.restore" => {
-                let Some(Ok(versions)) = &earlier.versions else {
-                    return;
-                };
-                if let Some(version) = versions.get(earlier.selected).filter(|_| !earlier.busy) {
-                    let ask = Ask::BringBack {
-                        path: earlier.short.clone(),
-                        version: version.id.clone(),
-                    };
-                    earlier.busy = true;
-                    self.ask(ask);
-                }
-            }
-            "earlier.cancel" => self.close(key),
-            id => {
-                if let Some(at) = id
-                    .strip_prefix("earlier.version.")
-                    .and_then(|at| at.parse().ok())
-                {
-                    earlier.selected = at;
-                }
-            }
-        }
-    }
-
-    /// A double-click on a row of a list that has no folder behind it.
-    pub fn open_row(&mut self, key: &str, row: usize) {
-        self.select(key, [OsString::from(row.to_string())]);
-        if matches!(
-            self.window(key).map(|window| &window.what),
-            Some(Show::Earlier(_))
-        ) {
-            self.click(key, "earlier.restore");
-        }
-    }
-
-    pub(super) fn has_brought_back(&mut self, path: &str, result: Result<String, String>) {
-        let keys: Vec<String> = self
-            .windows
-            .iter()
-            .filter(
-                |window| matches!(&window.what, Show::Earlier(earlier) if earlier.short == path),
-            )
-            .map(|window| window.key.clone())
-            .collect();
-        match result {
-            Ok(new) => {
-                for key in keys {
-                    self.close(&key);
-                }
-                if let Some(new) = self.home.long(&new) {
-                    self.appears(&new);
-                }
-            }
-            Err(why) => {
-                for window in &mut self.windows {
-                    if let Show::Earlier(earlier) = &mut window.what {
-                        earlier.busy = false;
-                    }
-                }
-                let name = keep::short_name(path);
-                self.sorry(
-                    &format!("Earlier versions of {name}"),
-                    format!("{name} is as it was."),
-                    &sentence(&why),
-                );
-            }
         }
     }
 }

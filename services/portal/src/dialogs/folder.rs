@@ -5,7 +5,6 @@
 use doma_explorer::disk::read::Entry;
 use doma_explorer::disk::{self, Stop, read};
 use doma_explorer::home::Home;
-use doma_explorer::kinds::folder_icon;
 use doma_explorer::rules::Rules;
 use std::ffi::{OsStr, OsString};
 use std::io::ErrorKind;
@@ -141,7 +140,7 @@ impl Disk for RealDisk {
             .filter(|path| path.is_dir());
         places.extend(kept.map(|path| Place {
             title: self.home.title(&path),
-            icon: folder_icon(&self.home, &path),
+            icon: self.home.icon(&path),
             path,
         }));
         places.extend(drives(
@@ -150,9 +149,9 @@ impl Disk for RealDisk {
                 .as_slice(),
         ));
         places.push(Place {
-            title: "Doma".into(),
+            title: self.home.title("/".as_ref()),
             path: "/".into(),
-            icon: "computer",
+            icon: "storage",
         });
         places
     }

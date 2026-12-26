@@ -147,6 +147,7 @@ impl Explorer {
             ("unlock.password", Some(Show::Unlock(unlock))) => {
                 unlock.password = Password::new(text());
             }
+            ("properties.name", Some(Show::Properties(sheet))) => sheet.name = text(),
             ("explorer.rename.name", _) => {
                 if let Some(rename) = &mut self.frame_mut(key).renaming {
                     rename.name = text();

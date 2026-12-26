@@ -436,8 +436,8 @@ impl Explorer {
             .chain([Place::Folder(self.home.path().to_owned())])
             .find(|place| self.name_of_place(place).eq_ignore_ascii_case(typed));
         let path = typed
-            .strip_prefix("file://")
-            .map(unescape_address)
+            .starts_with("file://")
+            .then(|| from_address(typed))
             .or_else(|| self.home.long(typed))
             .or_else(|| {
                 // A name without a slash is something in the folder that shows.

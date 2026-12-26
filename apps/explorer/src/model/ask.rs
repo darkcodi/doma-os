@@ -7,7 +7,7 @@ use crate::disk::transfer::{Answer, Order, Progress, Question, Sum};
 use crate::disk::trash::Trashed;
 use crate::disk::watch::{Changes, Closeness};
 use crate::kinds::Kind;
-use doma_bus::types::{Cleared, Job, Status, Version};
+use doma_bus::types::{Cleared, FileVersion, Job, Status};
 use doma_profile::{Change, Setup};
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -87,6 +87,11 @@ pub enum Ask {
         paths: Vec<PathBuf>,
         turn: u64,
     },
+    /// How large the file system is where this folder is.
+    Space {
+        path: PathBuf,
+        turn: u64,
+    },
     /// How much there is in it, and what opens it.
     Measure {
         path: PathBuf,
@@ -131,6 +136,16 @@ pub enum Ask {
         turn: u64,
     },
     BringBack {
+        path: String,
+        version: String,
+    },
+    /// Puts an earlier version where it can be looked at, and nowhere else.
+    ViewVersion {
+        path: String,
+        version: String,
+    },
+    /// Asks where an earlier version should go, and puts it there.
+    CopyVersion {
         path: String,
         version: String,
     },
@@ -324,11 +339,22 @@ pub enum News {
     },
     Versions {
         turn: u64,
-        result: Result<Vec<Version>, Sentence>,
+        result: Result<Vec<FileVersion>, Sentence>,
     },
     BroughtBack {
         path: String,
         result: Result<String, Sentence>,
+    },
+    /// An earlier version is there. With a file, somebody wants to look at it.
+    VersionThere {
+        path: String,
+        result: Result<Option<PathBuf>, Sentence>,
+    },
+    /// How large the file system is, and how much of it is free.
+    Space {
+        turn: u64,
+        all: u64,
+        free: u64,
     },
     /// The profile service isn't on the bus any more, or is back.
     Service(bool),

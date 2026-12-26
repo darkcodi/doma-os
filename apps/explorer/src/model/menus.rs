@@ -413,6 +413,8 @@ impl Explorer {
                             .only_if(self.has_trash()),
                     );
                 }
+                items.push(Item::line());
+                items.push(Item::new("explorer.properties", "Properties", ""));
                 items
             }
             Some(Show::Trash(list)) => vec![
@@ -422,6 +424,8 @@ impl Explorer {
                 Item::line(),
                 Item::new("trash.empty-all", "Empty the Trash", "")
                     .only_if(list.count() > 0 && !list.busy),
+                Item::line(),
+                Item::new("explorer.properties", "Properties", ""),
             ],
             Some(Show::Cleared(list)) => {
                 let some = !list.selected.is_empty() && !list.busy;

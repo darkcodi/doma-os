@@ -7,7 +7,7 @@ use super::folder::{Found, Place, Why};
 use super::{Answer, Choices, FilesRequest, Filter, Purpose, text, uri};
 use doma_explorer::disk::read::Entry;
 use doma_explorer::home::{Home, shown};
-use doma_explorer::kinds::{Kind, folder_icon, stem};
+use doma_explorer::kinds::{Kind, stem};
 use doma_explorer::rules::{InFolder, Lasting, Repo, Rules};
 use doma_explorer::words::{self, Now};
 use serde::{Deserialize, Serialize};
@@ -458,7 +458,7 @@ impl Chooser {
                     "usb" => 4,
                     "projects" => 5,
                     "pictures" => 6,
-                    "computer" => 8,
+                    "storage" => 8,
                     _ => 7,
                 });
             }
@@ -1026,7 +1026,7 @@ impl Chooser {
             .filter(|(_, path)| !own || path.parent().is_none() || Some(&**path) != homes)
             .map(|(title, path)| Place {
                 title,
-                icon: folder_icon(&self.home, &path),
+                icon: self.home.icon(&path),
                 path,
             })
             .collect();
@@ -1075,7 +1075,7 @@ impl Chooser {
         Some(Row {
             id: super::ids::chooser::item(&name),
             icon: match kind {
-                Kind::Folder => folder_icon(&self.home, &self.folder.join(&entry.name)),
+                Kind::Folder => self.home.icon(&self.folder.join(&entry.name)),
                 kind => kind.icon(),
             },
             type_: entry.kind.words(),

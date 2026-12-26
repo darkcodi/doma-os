@@ -1052,6 +1052,7 @@ dependencies = [
 name = "doma-explorer"
 version = "0.1.0"
 dependencies = [
+ "doma-beside",
  "doma-bus",
  "doma-desktop",
  "doma-look",

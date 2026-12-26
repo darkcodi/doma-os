@@ -95,6 +95,20 @@ impl Now {
         format!("{day} {}", time.strftime("%H:%M"))
     }
 
+    /// `Today 09:12`, `Yesterday 16:30`, `19 December 16:30`, `19 December 2025`: where there is room for it.
+    pub fn whole(&self, time: Timestamp) -> String {
+        let time = self.local(time);
+        let day = match self.days_ago(time.date()) {
+            0 => "Today".into(),
+            1 => "Yesterday".into(),
+            _ => self.plain_day(time.date()),
+        };
+        match time.year() == self.0.year() {
+            true => format!("{day} {}", time.strftime("%H:%M")),
+            false => day,
+        }
+    }
+
     /// `Yesterday`, `Monday`, `12 December`: a day without its hour.
     pub fn just_day(&self, time: Timestamp) -> String {
         let time = self.local(time);

@@ -1,7 +1,7 @@
 //! A stage for Explorer: real files in a temporary home folder, and a profile service that does as it is told.
 #![allow(dead_code)]
 
-use doma_bus::types::{Cleared, Job, JobState, Reach, Status, Uncommitted, Version};
+use doma_bus::types::{Cleared, FileVersion, Job, JobState, Reach, Status, Uncommitted, Version};
 use doma_explorer::home::Home;
 use doma_explorer::model::{Ask, Explorer, Folder, Item, Moving, News, Saved, Show, Window};
 use doma_explorer::outside::{Hands, apps::Apps};
@@ -235,7 +235,16 @@ impl Service {
             Ask::Versions { turn, .. } => {
                 vec![News::Versions {
                     turn,
-                    result: refused.map_or(Ok(self.versions.clone()), Err),
+                    result: refused.map_or_else(
+                        || {
+                            let sized = |version| FileVersion {
+                                version,
+                                size: 3000,
+                            };
+                            Ok(self.versions.iter().cloned().map(sized).collect())
+                        },
+                        Err,
+                    ),
                 }]
             }
             Ask::Cleared => vec![News::Cleared(refused.map_or(Ok(self.cleared.clone()), Err))],

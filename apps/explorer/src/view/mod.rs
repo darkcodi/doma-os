@@ -6,6 +6,7 @@ mod field;
 mod folder;
 mod lists;
 mod places;
+mod properties;
 mod wallpaper;
 mod window;
 
@@ -611,31 +612,26 @@ impl<W: World> ExplorerApp<W> {
                     .icon(icon.unwrap_or("explorer"))
             }
             Show::Choose(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 330.0),
-            Show::Properties(_) => WindowSpec {
-                size: Extent::FitHeight(dialogs::PROPERTIES),
-                resizable: false,
-                ..WindowSpec::new(key, title, dialogs::PROPERTIES, 0.0)
-            },
-            Show::Earlier(_) => dialog(open.earlier),
+            Show::Properties(sheet) => {
+                let [width, height] = properties::size(sheet);
+                WindowSpec {
+                    size: Extent::Fixed(width, height),
+                    ..WindowSpec::dialog(key, title, String::new(), width)
+                }
+            }
             // Nothing to ask so far, so there is no window either.
             Show::Include(include) if include.silent => return None,
-            Show::Include(_) => fit(dialog(open.include)),
+            Show::Include(_) => high(dialog(open.include)),
             Show::Alert(alert) => {
                 // Three buttons with a few words each need more room than the usual two.
                 let letters: usize = alert.buttons.iter().map(|b| b.text.chars().count()).sum();
-                let more = if letters > 34 { 72.0 } else { 0.0 };
-                fit(dialog([
-                    look.size.alert.width + more,
-                    look.size.alert.height,
-                ]))
+                let more = if letters > 34 { 60.0 } else { 0.0 };
+                high(dialog([look.size.message.width + more, 0.0]))
             }
-            Show::Unlock(_) => fit(dialog([look.size.alert.width, look.size.alert.height])),
+            Show::Unlock(_) => high(dialog([look.size.message.width, 0.0])),
             // Four buttons.
-            Show::Question(_) => fit(dialog([
-                look.size.alert.width + 72.0,
-                look.size.alert.height,
-            ])),
-            Show::Progress(_) => fit(dialog([dialogs::PROGRESS, 0.0])),
+            Show::Question(_) => high(dialog([look.size.message.width, 0.0])),
+            Show::Progress(_) => high(dialog([dialogs::PROGRESS, 0.0])),
         })
     }
 
@@ -845,7 +841,11 @@ impl<W: World> App for ExplorerApp<W> {
                         self.select(window, &Selection::one(row));
                         self.files.click(window, "explorer.open");
                     }
-                    None => self.files.open_row(window, row),
+                    None if id == properties::VERSIONS => {
+                        self.files.select(window, [OsString::from(row.to_string())]);
+                        self.files.click(window, "properties.view");
+                    }
+                    None => {}
                 }
             }
             What::PickUp => {
@@ -859,6 +859,9 @@ impl<W: World> App for ExplorerApp<W> {
                 if let Ok(said) = serde_json::from_value::<Said>(said) {
                     self.said(window, said, cx);
                 }
+            }
+            What::Change(Value::Choice(tab)) if id == properties::SHEET => {
+                self.files.turn_to(window, tab);
             }
             What::Change(Value::Text(text)) => self.files.typed(window, id, &text),
             What::Change(Value::Bool(_)) | What::Activate => {
@@ -967,16 +970,10 @@ fn main_list(window: &Window) -> &'static str {
 }
 
 /// As wide as this, and as high as its content.
-fn fit(spec: WindowSpec) -> WindowSpec {
-    let width = match spec.size {
-        Extent::Framed(width, _) | Extent::Fixed(width, _) | Extent::FitHeight(width) => width,
-        _ => 0.0,
+fn high(spec: WindowSpec) -> WindowSpec {
+    let size = match spec.size {
+        Extent::Framed(width, _) | Extent::Fixed(width, _) => Extent::FitHeight(width),
+        size => size,
     };
-    // The frame and the well on both sides.
-    let window = &Look::built_in().size.window;
-    let around = 2.0 * (window.border + window.frame + window.well);
-    WindowSpec {
-        size: Extent::FitHeight(width - around),
-        ..spec
-    }
+    WindowSpec { size, ..spec }
 }

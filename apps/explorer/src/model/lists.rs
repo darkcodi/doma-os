@@ -124,6 +124,10 @@ impl Explorer {
         self.trash.as_ref().is_some_and(|trash| !trash.is_empty())
     }
 
+    pub fn trash_count(&self) -> usize {
+        self.trash.as_ref().map_or(0, Vec::len)
+    }
+
     pub(super) fn click_trash(&mut self, key: &str, id: &str) {
         if self.click_frame(key, id) {
             return;
@@ -139,6 +143,7 @@ impl Explorer {
                     self.ask(Ask::PutBack(chosen));
                 }
             }
+            "explorer.properties" => self.show_properties_of_trash(),
             "trash.empty" | "trash.empty-all" => {
                 let Some(Ok(items)) = list.items.clone().filter(|_| list.count() > 0) else {
                     return;

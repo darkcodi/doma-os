@@ -1304,69 +1304,6 @@ fn no_app_for_a_file_leads_to_software() {
 // Earlier versions and Cleared away.
 
 #[test]
-fn an_earlier_version_comes_back() {
-    let mut s = home();
-    s.service.versions = vec![
-        version("c1", "Warmer evenings", "2026-12-24T11:06:00+01:00"),
-        version("c0", "Firefox and printing", "2026-12-21T18:40:00+01:00"),
-    ];
-    s.service.uncommitted = vec!["home/studio-notes.txt".into()];
-    s.open("~");
-    s.hold(|ask| matches!(ask, Ask::Versions { .. }));
-    s.choose("~", "studio-notes.txt", "explorer.earlier-versions");
-    let earlier = |s: &Stage| match &s.files.window("earlier").unwrap().what {
-        Show::Earlier(earlier) => earlier.clone(),
-        _ => panic!(),
-    };
-    assert_eq!(earlier(&s).versions, None);
-    s.click("earlier", "earlier.restore");
-    assert!(s.sent.is_empty(), "there is nothing to bring back yet");
-    s.release();
-    assert_eq!(earlier(&s).versions.unwrap().unwrap().len(), 2);
-    assert_eq!(earlier(&s).unsaved, Some(true));
-    s.select("earlier", &["1"]);
-    s.click("earlier", "earlier.restore");
-    let ask = Ask::BringBack {
-        path: "~/studio-notes.txt".into(),
-        version: "c0".into(),
-    };
-    assert_eq!(s.sent, [ask]);
-    s.write("~/studio-notes 2.txt", "older");
-    s.hears(News::BroughtBack {
-        path: "~/studio-notes.txt".into(),
-        result: Ok("~/studio-notes 2.txt".into()),
-    });
-    assert!(!s.is_open("earlier"));
-    assert_eq!(s.folder("~").chosen()[0].name, "studio-notes 2.txt");
-}
-
-#[test]
-fn earlier_versions_say_what_happens_to_the_file_of_today() {
-    let mut s = home();
-    s.service.versions = vec![version(
-        "c1",
-        "Warmer evenings",
-        "2026-12-24T11:06:00+01:00",
-    )];
-    s.open("~");
-    // It was edited a moment ago, and the versions are faster than the news about that.
-    s.service.uncommitted = vec!["home/studio-notes.txt".into()];
-    s.hold(|ask| matches!(ask, Ask::Status));
-    s.choose("~", "studio-notes.txt", "explorer.earlier-versions");
-    let unsaved = |s: &Stage| match &s.files.window("earlier").unwrap().what {
-        Show::Earlier(earlier) => (earlier.versions.is_some(), earlier.unsaved),
-        _ => panic!(),
-    };
-    assert_eq!(unsaved(&s), (true, None), "nobody knows yet");
-    s.release();
-    assert_eq!(unsaved(&s), (true, Some(true)));
-    // Committed while the window is open.
-    s.service.uncommitted.clear();
-    s.hears(News::StatusChanged);
-    assert_eq!(unsaved(&s), (true, Some(false)));
-}
-
-#[test]
 fn cleared_files_can_come_back_or_go_for_good() {
     let mut s = home();
     s.service.cleared = vec![

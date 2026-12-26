@@ -104,10 +104,12 @@ pub trait Profile {
     fn stop_keeping(&self, path: &str) -> zbus::Result<()>;
     /// Temporary folders with new files in them, to show before a restart. Paths that start with `~/`.
     fn at_risk(&self) -> zbus::Result<Vec<String>>;
-    /// **Earlier versions** of an included file. Returns a list of [`types::Version`].
+    /// **Earlier versions** of an included file. Returns a list of [`types::FileVersion`].
     fn file_versions(&self, path: &str) -> zbus::Result<String>;
     /// Brings one back beside the present file, never in place of unsaved changes. Returns the path it got.
     fn bring_back(&self, path: &str, version: &str) -> zbus::Result<String>;
+    /// What was in a file then, to look at it or to put it somewhere else.
+    fn file_version(&self, path: &str, version: &str) -> zbus::Result<Vec<u8>>;
 
     /// The profile as a unified diff of its TOML, for the changes with these IDs, or all of them.
     fn diff(&self, changes: &[&str]) -> zbus::Result<String>;

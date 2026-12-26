@@ -1241,7 +1241,10 @@ fn an_earlier_version_comes_back_beside_the_present_one() {
     write(me.home("notes.txt"), "third, not committed");
     let versions = file_versions::list(&repository, "~/notes.txt").unwrap();
     assert_eq!(versions.len(), 2, "{versions:#?}");
-    let first = &versions[1].id;
+    assert_eq!(versions[1].size, 5);
+    let first = &versions[1].version.id;
+    let content = file_versions::read(me.here(), &repository, "~/notes.txt", first).unwrap();
+    assert_eq!(content, b"first");
     let path = file_versions::bring_back(me.here(), &repository, "~/notes.txt", first).unwrap();
     assert!(
         path.starts_with("~/notes (") && path.ends_with(".txt"),

@@ -20,6 +20,8 @@ use crate::{
 pub struct CheckBox {
     pub kind: CheckKind,
     pub on: bool,
+    /// It stands for several things, and is on for some of them. Drawn with a grey tick.
+    pub partly: bool,
     /// The radio buttons before and after this one, which the arrow keys go to. Set by [`radios`].
     pub neighbors: Option<(String, String)>,
 }
@@ -60,6 +62,7 @@ pub fn tick(id: impl Into<String>, name: impl Into<String>, on: bool) -> View {
     let control = CheckBox {
         kind: CheckKind::Tick,
         on,
+        partly: false,
         neighbors: None,
     };
     View::of(id, Kit::CheckBox, control).name(name).checked(on)
@@ -119,12 +122,28 @@ fn boxed(
     let control = CheckBox {
         kind,
         on,
+        partly: false,
         neighbors: None,
     };
     View::of(id, role, control)
         .name(name)
         .checked(on)
         .child(beside)
+}
+
+impl View {
+    /// A [`check_box`] that stands for several things, and only some of them have it. A click then turns it on for all.
+    pub fn partly(mut self, partly: bool) -> View {
+        if let Some(own) = own(&self).filter(|_| partly) {
+            let control = CheckBox {
+                partly,
+                on: false,
+                ..own.clone()
+            };
+            self.control = Some(Rc::new(control));
+        }
+        self
+    }
 }
 
 /// Radio buttons that belong together, below each other. They can be inside of other boxes, such as with an
@@ -278,8 +297,9 @@ impl Control for CheckBox {
                 _ => cx.px(sizes.top),
             };
             let place = Rect::new(rect.x, rect.y + top, size, size);
+            let state = if self.partly { State::Disabled } else { state };
             cx.surface_as(Part::Check, state, place);
-            if self.on {
+            if self.on || self.partly {
                 let ink = cx.look.surface(Part::Check, state).ink;
                 let at = place.origin().offset(cx.px(3.0), cx.px(3.0));
                 cx.pixels(signs::TICK, at, ink);

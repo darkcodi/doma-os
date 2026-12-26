@@ -4,6 +4,7 @@
 //! can be. If it ends, its requests fail and [`News::Service`] says so.
 
 use super::apps::Apps;
+use super::versions;
 use crate::disk::drives::Drive;
 use crate::home::{Home, name_of};
 use crate::model::{Ask, Moving, News, NotOpened};
@@ -185,7 +186,7 @@ impl Services {
                     .await;
                 News::Versions {
                     turn,
-                    result: result.and_then(|text| read::<Vec<types::Version>>(&text)),
+                    result: result.and_then(|text| read::<Vec<types::FileVersion>>(&text)),
                 }
             }
             Ask::BringBack { path, version } => {
@@ -194,6 +195,27 @@ impl Services {
                     .ask_profile(LATER, |p| async move { p.bring_back(&of, &version).await })
                     .await;
                 News::BroughtBack { path, result }
+            }
+            Ask::ViewVersion { path, version } => {
+                let result = match self.version(&path, &version).await {
+                    Ok(bytes) => versions::to_look_at(&path, &version, &bytes).map(Some),
+                    Err(why) => Err(why),
+                };
+                News::VersionThere { path, result }
+            }
+            Ask::CopyVersion { path, version } => {
+                let result = match versions::ask_where(&path).await {
+                    Ok(Some(to)) => match self.version(&path, &version).await {
+                        Ok(bytes) => versions::put(&to, &bytes),
+                        Err(why) => Err(why),
+                    },
+                    Ok(None) => Ok(()),
+                    Err(why) => Err(why),
+                };
+                News::VersionThere {
+                    path,
+                    result: result.map(|()| None),
+                }
             }
             Ask::Cleared => {
                 let result = self
@@ -269,6 +291,16 @@ impl Services {
             )?,
             _ => return None,
         })
+    }
+
+    /// What was in a file then.
+    async fn version(&self, path: &str, version: &str) -> Said<Vec<u8>> {
+        let (path, version) = (path.to_owned(), version.to_owned());
+        self.ask_profile(
+            LATER,
+            |p| async move { p.file_version(&path, &version).await },
+        )
+        .await
     }
 
     async fn ask_profile<T, F>(

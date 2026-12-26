@@ -298,6 +298,15 @@ impl Hands {
                 tell(News::Inspected { turn, found });
             }),
             Ask::Measure { path, turn } => Box::new(move |tell| hands.measure(&path, turn, tell)),
+            Ask::Space { path, turn } => Box::new(move |tell| {
+                if let Ok(space) = rustix::fs::statvfs(&path) {
+                    tell(News::Space {
+                        turn,
+                        all: space.f_blocks * space.f_frsize,
+                        free: space.f_bavail * space.f_frsize,
+                    });
+                }
+            }),
             Ask::Rights { path, change, run } => Box::new(move |tell| {
                 tell(News::RightsSet(
                     set_rights(&path, change, run).map_err(|e| e.0),

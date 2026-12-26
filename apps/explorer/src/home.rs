@@ -1,7 +1,7 @@
 //! The home folder, and what paths are called.
 
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
 
 /// Knows the short form of paths, which the profile, the bus and the owner use: `~/Projects`.
@@ -138,6 +138,32 @@ pub fn follow(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     } else {
         to.join(rest)
     })
+}
+
+/// The path in the address of a file, such as `file:///home/ana/my%20notes.txt`.
+pub fn from_address(address: &str) -> PathBuf {
+    let text = address.strip_prefix("file://").unwrap_or(address);
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let code = after
+            .get(..2)
+            .and_then(|code| std::str::from_utf8(code).ok());
+        match code
+            .and_then(|code| u8::from_str_radix(code, 16).ok())
+            .filter(|_| first == b'%')
+        {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = &after[2..];
+            }
+            None => {
+                bytes.push(first);
+                rest = after;
+            }
+        }
+    }
+    PathBuf::from(OsString::from_vec(bytes))
 }
 
 #[cfg(test)]

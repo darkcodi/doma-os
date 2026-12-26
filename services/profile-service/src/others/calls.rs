@@ -15,8 +15,8 @@ use crate::places::{self, set_local};
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result};
 use doma_bus::types::{
-    Access, Asking, BuildsAt, Drive, GitState, Opened, Repository, ShareRequest, ShareReview,
-    SharedFile, Sources, Version,
+    Access, Asking, BuildsAt, Drive, FileVersion, GitState, Opened, Repository, ShareRequest,
+    ShareReview, SharedFile, Sources,
 };
 use doma_history::{Cancel, KeyHolder, NoKey};
 use doma_profile::{Change, Hardware, Profile, Setup, is_official_build};
@@ -743,7 +743,7 @@ pub async fn choose_git_key(service: &Arc<Service>, path: &str) -> Result<()> {
 
 // Earlier versions of a file.
 
-pub async fn file_versions(service: &Arc<Service>, path: &str) -> Result<Vec<Version>> {
+pub async fn file_versions(service: &Arc<Service>, path: &str) -> Result<Vec<FileVersion>> {
     let path = path.to_owned();
     service
         .apart(move |service| versions_of_files::list(&*service.repository()?, &path))
@@ -754,6 +754,14 @@ pub async fn bring_back(service: &Arc<Service>, path: &str, version: &str) -> Re
     let (path, version) = (path.to_owned(), version.to_owned());
     with_own(service, move |service, here| {
         versions_of_files::bring_back(here, &*service.repository()?, &path, &version)
+    })
+    .await
+}
+
+pub async fn file_version(service: &Arc<Service>, path: &str, version: &str) -> Result<Vec<u8>> {
+    let (path, version) = (path.to_owned(), version.to_owned());
+    with_own(service, move |service, here| {
+        versions_of_files::read(here, &*service.repository()?, &path, &version)
     })
     .await
 }

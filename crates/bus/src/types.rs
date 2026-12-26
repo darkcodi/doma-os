@@ -123,6 +123,17 @@ pub struct Version {
     pub local: bool,
 }
 
+/// A version in which a file was another one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct FileVersion {
+    #[serde(flatten)]
+    pub version: Version,
+    /// Of the file, in bytes. 0 if an older Doma has answered, which doesn't say.
+    #[serde(default)]
+    pub size: u64,
+}
+
 /// How a version can be reached from here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

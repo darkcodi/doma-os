@@ -1,4 +1,4 @@
-//! Messages, the question for a new name, and Properties.
+//! Messages, and the question for a new name or a password.
 
 use super::*;
 use crate::kinds::Kind;
@@ -95,24 +95,6 @@ pub struct Unlock {
     /// Why the last one didn't work.
     pub problem: Option<String>,
     pub busy: bool,
-}
-
-/// Everything there is to know about a file.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Properties {
-    pub path: PathBuf,
-    pub kind: Kind,
-    pub folder: bool,
-    pub link: Option<PathBuf>,
-    pub changed: i64,
-    pub facts: Option<Facts>,
-    turn: u64,
-}
-
-impl Properties {
-    pub fn name(&self) -> String {
-        name_of(&self.path)
-    }
 }
 
 impl Explorer {
@@ -283,104 +265,5 @@ impl Explorer {
                 }
             }
         }
-    }
-
-    // Properties.
-
-    pub(super) fn show_properties(&mut self, key: &str) {
-        let Some(folder) = self.folder(key) else {
-            return;
-        };
-        let mut new = Vec::new();
-        for entry in folder.chosen() {
-            new.push(Properties {
-                path: folder.path.join(&entry.name),
-                kind: entry.kind,
-                folder: entry.folder,
-                link: entry.link.clone(),
-                changed: entry.changed,
-                facts: None,
-                turn: 0,
-            });
-        }
-        if new.is_empty() {
-            new.push(Properties {
-                path: folder.path.clone(),
-                kind: Kind::Folder,
-                folder: true,
-                link: None,
-                changed: 0,
-                facts: None,
-                turn: 0,
-            });
-        }
-        // Ten windows at once is a slip and not a wish.
-        for mut properties in new.into_iter().take(10) {
-            let key = format!("properties:{}", self.home.key(&properties.path));
-            if self.window(&key).is_some() {
-                self.raise = Some(key);
-                continue;
-            }
-            properties.turn = self.turn();
-            self.ask(Ask::Measure {
-                path: properties.path.clone(),
-                turn: properties.turn,
-            });
-            self.windows.push(Window {
-                key,
-                parent: None,
-                what: Show::Properties(Box::new(properties)),
-            });
-        }
-    }
-
-    pub(super) fn measured(&mut self, turn: u64, facts: Facts) {
-        for window in &mut self.windows {
-            if let Show::Properties(properties) = &mut window.what
-                && properties.turn == turn
-            {
-                properties.facts = Some(facts.clone());
-            }
-        }
-    }
-
-    pub(super) fn measure_again(&mut self) {
-        let open: Vec<(PathBuf, u64)> = self
-            .windows
-            .iter()
-            .filter_map(|window| match &window.what {
-                Show::Properties(properties) => Some((properties.path.clone(), properties.turn)),
-                _ => None,
-            })
-            .collect();
-        for (path, turn) in open {
-            self.ask(Ask::Measure { path, turn });
-        }
-    }
-
-    pub(super) fn click_properties(&mut self, key: &str, id: &str) {
-        if id == "properties.close" {
-            self.close(key);
-            return;
-        }
-        let Some(Show::Properties(properties)) =
-            self.window_mut(key).map(|window| &mut window.what)
-        else {
-            return;
-        };
-        let Some(facts) = properties.facts.as_mut().filter(|facts| facts.own) else {
-            return;
-        };
-        match id {
-            "properties.change" => facts.change = !facts.change,
-            "properties.run" => facts.run = !facts.run,
-            _ => return,
-        }
-        let ask = Ask::Rights {
-            path: properties.path.clone(),
-            change: facts.change,
-            run: facts.run,
-        };
-        self.ask(ask);
     }
 }

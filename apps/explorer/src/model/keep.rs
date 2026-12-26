@@ -86,20 +86,18 @@ impl Explorer {
         let Some(folder) = self.folder(key) else {
             return;
         };
-        let mut files = Vec::new();
-        let mut folders = Vec::new();
-        for entry in folder.chosen() {
-            let path = folder.path.join(&entry.name);
-            if folder.state_of(&entry.name).0.is_temporary() {
-                if entry.folder {
-                    &mut folders
-                } else {
-                    &mut files
-                }
-                .push(path);
-            }
-        }
-        for path in folders {
+        let chosen = folder.chosen().into_iter();
+        let temporary = chosen.filter(|entry| folder.state_of(&entry.name).0.is_temporary());
+        let these = temporary
+            .map(|entry| (folder.path.join(&entry.name), entry.folder))
+            .collect();
+        self.keep_these(Some(key), these);
+    }
+
+    /// Paths, and whether they are folders.
+    pub(super) fn keep_these(&mut self, key: Option<&str>, these: Vec<(PathBuf, bool)>) {
+        let (folders, files): (Vec<_>, Vec<_>) = these.into_iter().partition(|(_, folder)| *folder);
+        for (path, _) in folders {
             match self.home.short(&path) {
                 Some(short) => self.start_keeping(short),
                 None => self.sorry(
@@ -110,12 +108,12 @@ impl Explorer {
             }
         }
         if !files.is_empty() {
-            self.offer_for_files(key, files);
+            self.offer_for_files(key, files.into_iter().map(|(path, _)| path).collect());
         }
     }
 
     /// Only folders can be kept. For a file there are two other ways.
-    fn offer_for_files(&mut self, key: &str, files: Vec<PathBuf>) {
+    fn offer_for_files(&mut self, key: Option<&str>, files: Vec<PathBuf>) {
         let names: Vec<String> = files.iter().map(|file| name_of(file)).collect();
         let those = words::those(&names);
         let kept = self.a_kept_folder();
@@ -142,7 +140,7 @@ impl Explorer {
             ));
         }
         self.alert(
-            Some(key),
+            key,
             Alert {
                 title: format!("Keep {those}"),
                 icon: "folder",
@@ -369,12 +367,13 @@ impl Explorer {
     }
 
     pub(super) fn stop_keeping(&mut self, key: &str) {
+        self.stop_keeping_these(self.chosen_short(key));
+    }
+
+    pub(super) fn stop_keeping_these(&mut self, folders: Vec<String>) {
         let Some(rules) = &self.rules else { return };
-        let own: Vec<String> = self
-            .chosen_short(key)
-            .into_iter()
-            .filter(|short| rules.has_rule(short))
-            .collect();
+        let own = folders.into_iter().filter(|short| rules.has_rule(short));
+        let own: Vec<String> = own.collect();
         for short in own {
             self.ask(Ask::StopKeeping(short));
         }

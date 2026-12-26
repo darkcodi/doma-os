@@ -1,8 +1,6 @@
 //! What a file is, going by its name. Decides the icon, and which app opens it.
 
-use crate::home::Home;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
 /// The kinds that have an icon of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -51,7 +49,7 @@ impl Kind {
         }
     }
 
-    /// The name of its icon. A folder that everybody has gets the one of [`folder_icon`].
+    /// The name of its icon. Folders have those of [`Home::icon`](crate::home::Home::icon).
     pub fn icon(self) -> &'static str {
         match self {
             Kind::Folder => "folder",
@@ -72,30 +70,6 @@ impl Kind {
             Kind::Disk => "disk-image",
             Kind::Other => "file",
         }
-    }
-}
-
-/// The name of the icon of a folder: `home` for the home folder, a picture of its own for Documents and the others that
-/// everybody has, and the plain one for the rest.
-pub fn folder_icon(home: &Home, path: &Path) -> &'static str {
-    if path.as_os_str() == "/" {
-        return "computer";
-    }
-    if home.is_home(path) {
-        return "home";
-    }
-    if path.parent() != Some(home.path()) {
-        return "folder";
-    }
-    match path.file_name().and_then(|name| name.to_str()) {
-        Some("Desktop") => "desktop",
-        Some("Documents") => "documents",
-        Some("Downloads") => "downloads",
-        Some("Music") => "music",
-        Some("Pictures") => "pictures",
-        Some("Projects") => "projects",
-        Some("Videos") => "videos",
-        _ => "folder",
     }
 }
 

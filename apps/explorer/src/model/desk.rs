@@ -11,7 +11,7 @@ pub const DESK: &str = "desktop";
 /// Something on the desktop that isn't in `~/Desktop`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Thing {
-    /// Where kept and temporary files are. Opens the page in Settings about it.
+    /// The computer itself, with everything that is in it.
     Doma,
     Home,
     /// `~/Projects`, if there is one.
@@ -84,14 +84,14 @@ impl Explorer {
             thing,
         };
         let mut all = vec![
-            one("Doma", "disk", Thing::Doma),
+            one("Doma", "computer", Thing::Doma),
             one("Home", "home", Thing::Home),
         ];
         if self.desk.installer {
             all.push(one("Install Doma", "installer", Thing::Installer));
         }
         if self.desk.projects {
-            all.push(one("Projects", "folder", Thing::Projects));
+            all.push(one("Projects", "projects", Thing::Projects));
         }
         for drive in &self.drives {
             all.push(Fixed {
@@ -146,7 +146,7 @@ impl Explorer {
 
     fn open_thing(&mut self, thing: &Thing) {
         match thing {
-            Thing::Doma => self.ask(Ask::Settings("storage".into())),
+            Thing::Doma => self.open_place(Place::Computer),
             Thing::Installer => self.ask(Ask::Installer),
             Thing::Trash => self.show_trash(),
             Thing::Drive(id) => self.open_drive(id),
@@ -178,11 +178,45 @@ impl Explorer {
             "desktop.empty-trash" => self.empty_trash(),
             "desktop.wallpaper" => self.ask(Ask::Settings("appearance".into())),
             "desktop.displays" => self.ask(Ask::Settings("displays".into())),
+            "explorer.properties" if !self.desk.chosen.is_empty() => {
+                for fixed in self.fixed_chosen() {
+                    self.show_properties_of_fixed(&fixed.thing);
+                }
+            }
             // It has no frame to close, and nothing is above it.
             "explorer.close" | "explorer.up" | "explorer.view.list" => {}
-            _ => return false,
+            id => {
+                let Some(by) = id.strip_prefix("desktop.arrange.") else {
+                    return false;
+                };
+                let sort = match by {
+                    "size" => Sort::Size,
+                    "type" => Sort::Type,
+                    "changed" => Sort::Changed,
+                    _ => Sort::Name,
+                };
+                self.relook(DESK, |look| {
+                    look.places.clear();
+                    look.sort = sort;
+                    // The newest and the largest are what one looks for.
+                    look.backwards = matches!(sort, Sort::Size | Sort::Changed);
+                });
+            }
         }
         true
+    }
+
+    fn show_properties_of_fixed(&mut self, thing: &Thing) {
+        match thing {
+            Thing::Doma | Thing::Installer => self.ask(Ask::Settings("storage".into())),
+            Thing::Trash => self.show_properties_of_trash(),
+            Thing::Drive(id) => self.show_properties_of_drive(id),
+            Thing::Home | Thing::Projects => {
+                if let Some(path) = self.folder_of(thing) {
+                    self.show_properties_of(vec![One::folder(path)]);
+                }
+            }
+        }
     }
 
     /// The menu on what is selected on the desktop, or on the wallpaper if nothing is.
@@ -192,7 +226,7 @@ impl Explorer {
         };
         let fixed = self.fixed_chosen();
         if !fixed.is_empty() {
-            let mut items = vec![Item::new("explorer.open", "Open", "Alt+O")];
+            let mut items = vec![Item::new("explorer.open", "Open", "").bold()];
             if let [one] = fixed.as_slice() {
                 match &one.thing {
                     Thing::Drive(_) if self.folder_of(&one.thing).is_some() => {
@@ -204,23 +238,42 @@ impl Explorer {
                     ),
                     _ => {}
                 }
+                if one.thing != Thing::Installer {
+                    items.push(Item::line());
+                    items.push(Item::new("explorer.properties", "Properties", ""));
+                }
             }
             return items;
         }
         if !folder.chosen().is_empty() {
             return self.context_menu(folder);
         }
-        let mut items = vec![Item::new("explorer.new-folder", "New folder", "Alt+N")];
-        if self.can_paste() {
-            items.push(Item::new("explorer.paste", "Paste", "Alt+V"));
-        }
-        items.extend([
-            Item::new("explorer.clean-up", "Clean up", ""),
+        let by = |id: &str, text| Item::new(format!("desktop.arrange.{id}"), text, "");
+        vec![
+            Item {
+                inside: vec![
+                    by("name", "By name"),
+                    by("size", "By size"),
+                    by("type", "By type"),
+                    by("changed", "By date"),
+                ],
+                ..Item::new("desktop.arrange", "Arrange icons", "")
+            },
+            Item::line(),
+            Item::new("explorer.paste", "Paste", "").only_if(self.can_paste()),
+            Item::new(
+                "explorer.undo-last",
+                self.undo_words().unwrap_or("Undo"),
+                "",
+            )
+            .only_if(self.undo_words().is_some()),
+            Item::line(),
+            Item::new("explorer.new-folder", "New folder", ""),
+            Item::new("explorer.open-in-terminal", "Open in Terminal", ""),
             Item::line(),
             Item::new("desktop.wallpaper", "Change the wallpaper…", ""),
             Item::new("desktop.displays", "Displays…", ""),
-        ]);
-        items
+        ]
     }
 
     pub(super) fn has_seen_desk(&mut self, desktop: bool, projects: bool, installer: bool) {

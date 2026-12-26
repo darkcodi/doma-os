@@ -105,6 +105,10 @@ impl Interface {
         Ok(others::bring_back(&self.service, &path, &version).await?)
     }
 
+    async fn file_version(&self, path: String, version: String) -> Result<Vec<u8>, Error> {
+        Ok(others::file_version(&self.service, &path, &version).await?)
+    }
+
     async fn diff(&self, changes: Vec<String>) -> Result<String, Error> {
         self.apart(move |service| changes::diff(service, &changes))
             .await

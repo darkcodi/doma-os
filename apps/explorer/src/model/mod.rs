@@ -13,6 +13,7 @@ mod frame;
 mod keep;
 mod lists;
 mod menus;
+mod properties;
 mod repo;
 mod saved;
 mod undo;
@@ -21,27 +22,27 @@ mod work;
 pub use ask::*;
 pub use choose::Choose;
 pub use desk::{DESK, Fixed, Thing};
-pub use dialogs::{Alert, AlertButton, Properties, Rename, Unlock};
+pub use dialogs::{Alert, AlertButton, Rename, Unlock};
 pub use folder::{Around, Folder, Look, Persistence, Reading, Row, Sort, View, natural};
 pub use frame::{Frame, Habits, Node, Place, Search, Step};
 pub use keep::{Keeping, Phase};
 pub use lists::{ClearedList, TrashList};
 pub use menus::{Item, Menu};
-pub use repo::{Computer, Earlier, Include};
+pub use properties::{Earlier, Of, One, Properties, Tick, Ticks};
+pub use repo::{Computer, Include};
 pub use saved::{Saved, SavedWork};
 pub use work::{Job as Work, WorkKind};
 
 use crate::disk::drives::Drive;
 use crate::disk::trash::Trashed;
 use crate::disk::watch::Closeness;
-use crate::home::{Home, follow, is_in, name_of};
+use crate::home::{Home, follow, from_address, is_in, name_of};
 use crate::rules::{Lasting, Repo, Rules};
 use crate::words::Now;
 use dialogs::Then;
 use keep::Relocation;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 /// After how long a folder that is still being read says so.
@@ -71,7 +72,6 @@ pub enum Show {
     /// Where to copy or move something.
     Choose(Choose),
     Include(Box<Include>),
-    Earlier(Earlier),
     Alert(Alert),
     Unlock(Unlock),
     /// How far a transfer has got.
@@ -260,10 +260,9 @@ impl Explorer {
                 .place()
                 .map(|place| self.name_of_place(&place))
                 .unwrap_or_default(),
-            Show::Properties(properties) => format!("Properties of {}", properties.name()),
+            Show::Properties(properties) => self.title_of_properties(properties),
             Show::Choose(choose) => choose.title().into(),
             Show::Include(include) => format!("Include {}", include.name()),
-            Show::Earlier(earlier) => format!("Earlier versions of {}", name_of(&earlier.path)),
             Show::Alert(alert) => alert.title.clone(),
             Show::Unlock(unlock) => format!("Open {}", unlock.title),
             Show::Progress(work) | Show::Question(work) => {
@@ -293,7 +292,7 @@ impl Explorer {
             None => {}
         }
         let path = match name.strip_prefix("file://") {
-            Some(address) => Some(unescape_address(address)).filter(|path| path.is_absolute()),
+            Some(_) => Some(from_address(name)).filter(|path| path.is_absolute()),
             None => self.home.long(name),
         };
         match path {
@@ -310,7 +309,7 @@ impl Explorer {
     /// Shows where a file is: its folder opens, with the file selected. Browsers ask for this after a download.
     pub fn show_named(&mut self, name: &str) {
         let path = match name.strip_prefix("file://") {
-            Some(address) => unescape_address(address),
+            Some(_) => from_address(name),
             None => self.home.long(name).unwrap_or_default(),
         };
         let (Some(folder), Some(name)) = (path.parent().map(Path::to_owned), path.file_name())
@@ -478,9 +477,9 @@ impl Explorer {
             Some(Show::Computer(selected)) => *selected = places(names),
             Some(Show::Trash(list)) => list.selected = places(names),
             Some(Show::Cleared(list)) => list.selected = places(names),
-            Some(Show::Earlier(earlier)) => {
+            Some(Show::Properties(_)) => {
                 if let Some(first) = places(names).first() {
-                    earlier.selected = *first;
+                    self.select_version(key, *first);
                 }
             }
             _ => {}
@@ -594,7 +593,6 @@ impl Explorer {
             Show::Choose(_) => self.click_choose(key, id),
             Show::Properties(_) => self.click_properties(key, id),
             Show::Include(_) => self.click_include(key, id),
-            Show::Earlier(_) => self.click_earlier(key, id),
             Show::Alert(_) => self.click_alert(key, id),
             Show::Unlock(_) => self.click_unlock(key, id),
             Show::Progress(work) => {
@@ -662,6 +660,10 @@ impl Explorer {
         match (id, chosen) {
             ("explorer.open", Some(node)) => self.go_to_node(key, &node),
             ("trash.empty-all", _) => self.empty_trash(),
+            ("explorer.properties", chosen) => {
+                let node = chosen.unwrap_or(Node::Place(Place::Computer));
+                self.show_properties_of_node(&node);
+            }
             _ => {
                 self.click_frame(key, id);
             }
@@ -976,7 +978,7 @@ impl Explorer {
                         "That can't be changed.".into(),
                         &sentence(&why),
                     );
-                    self.measure_again();
+                    self.sheets_as_they_are();
                 }
             }
             News::Opened { path, result } => {
@@ -1045,6 +1047,9 @@ impl Explorer {
             News::StoppedKeeping { folder, result } => self.has_stopped_keeping(&folder, result),
             News::Applied { about, result } => {
                 self.ask(Ask::Setup);
+                if result.is_err() {
+                    self.sheets_as_they_are();
+                }
                 let copies = self.take_closing(&about);
                 if let (Err(why), Some(copies)) = (&result, copies) {
                     self.copies_stayed_open(copies, why);
@@ -1058,6 +1063,8 @@ impl Explorer {
             }
             News::Versions { turn, result } => self.has_versions(turn, result),
             News::BroughtBack { path, result } => self.has_brought_back(&path, result),
+            News::VersionThere { path, result } => self.has_version(&path, result),
+            News::Space { turn, all, free } => self.has_space(turn, all, free),
             News::Service(there) => self.service(there),
             News::Cleared(result) => self.has_cleared(result),
             News::BroughtBackCleared(results) => self.has_brought_back_cleared(results),
@@ -1256,6 +1263,7 @@ impl Explorer {
                 folder.path = new;
             }
         }
+        self.sheets_follow(from, to);
         if let Some(clip) = &mut self.clip {
             for path in &mut clip.paths {
                 if let Some(new) = follow(path, from, to) {
@@ -1412,29 +1420,4 @@ fn sentence(why: &str) -> String {
         text.push('.');
     }
     text
-}
-
-/// `%20` and its like in an address of a file.
-fn unescape_address(text: &str) -> PathBuf {
-    let mut bytes = Vec::with_capacity(text.len());
-    let mut rest = text.as_bytes();
-    while let Some((&first, after)) = rest.split_first() {
-        let code = after
-            .get(..2)
-            .and_then(|code| std::str::from_utf8(code).ok());
-        match code
-            .and_then(|code| u8::from_str_radix(code, 16).ok())
-            .filter(|_| first == b'%')
-        {
-            Some(byte) => {
-                bytes.push(byte);
-                rest = &after[2..];
-            }
-            None => {
-                bytes.push(first);
-                rest = after;
-            }
-        }
-    }
-    PathBuf::from(OsString::from_vec(bytes))
 }

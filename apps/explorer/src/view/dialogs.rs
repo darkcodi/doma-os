@@ -1,23 +1,19 @@
-//! Questions, messages, progress and Properties. All with the strip on the left that BeOS had.
+//! Questions, messages, and how far a copy is.
 
-use super::folder::icon_of;
 use crate::disk::transfer::Question;
 use crate::home::name_of;
-use crate::model::{
-    Alert, Earlier, Explorer, Include, Properties, Show, Unlock, Window, Work, WorkKind,
-};
-use crate::rules::{Lasting, Repo};
+use crate::model::{Alert, Explorer, Include, Show, Unlock, Window, Work, WorkKind};
 use crate::words::{self, Now};
 use doma_toolkit::*;
 
-/// How wide Properties and progress are.
-pub const PROPERTIES: f32 = 360.0;
-pub const PROGRESS: f32 = 380.0;
+/// How wide progress is.
+pub const PROGRESS: f32 = 360.0;
 
 /// The button that `Return` uses while a field has the keyboard.
 pub fn main_button(field: &str) -> &'static str {
     match field {
         "unlock.password" => "unlock.open",
+        "properties.name" => "properties.ok",
         _ => "",
     }
 }
@@ -26,9 +22,8 @@ pub fn window(files: &Explorer, window: &Window, cx: &ViewCx) -> View {
     match &window.what {
         Show::Alert(alert) => message(alert, cx),
         Show::Include(include) => include_view(include, cx),
-        Show::Earlier(earlier) => earlier_view(earlier, cx),
         Show::Unlock(unlock) => unlock_view(unlock, cx),
-        Show::Properties(properties) => properties_view(files, properties, cx),
+        Show::Properties(properties) => super::properties::sheet(files, properties, cx),
         Show::Progress(work) => files
             .works()
             .get(work)
@@ -43,86 +38,61 @@ pub fn window(files: &Explorer, window: &Window, cx: &ViewCx) -> View {
     }
 }
 
-/// The strip on the left with an icon on its edge, and the rest beside it.
-fn with_strip(icon_name: &str, temporary: bool, body: View, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size.alert;
-    let [top, right, bottom, left] = sizes.body;
-    row([
-        View::new()
-            .surface(Part::AlertStrip)
-            .width(sizes.strip)
-            .rigid(),
-        body.paddings(top, right, bottom, left).grow(),
-        icon_as(Icon {
-            name: icon_name.into(),
-            size: cx.look().size.icon,
-            temporary,
-            dims: false,
-        })
-        .at(sizes.icon_left, sizes.icon_top),
-    ])
-    .align(Align::Stretch)
-}
-
-/// Buttons at the lower right.
-fn foot(buttons: impl IntoIterator<Item = View>, cx: &ViewCx) -> View {
-    row([spacer()].into_iter().chain(buttons))
-        .gap(cx.look().size.button.between)
-        .rigid()
-}
-
-/// What is left of a height in the design without the frame around the window.
-fn least(height: f32, cx: &ViewCx) -> f32 {
-    let window = &cx.look().size.window;
-    height - 2.0 * (window.border + window.frame + window.well)
-}
-
-fn sentence_view(id: &str, bold: &str) -> View {
-    label(id, bold).strong().wrapped()
-}
-
+/// A message box. The words are one sentence and, below it, what else there is to know.
 fn message(alert: &Alert, cx: &ViewCx) -> View {
-    let mut words = vec![sentence_view("alert.text", &alert.text)];
-    for (at, line) in alert.more.lines().enumerate() {
-        words.push(
-            label(
-                format!(
-                    "alert.more{}",
-                    if at == 0 {
-                        String::new()
-                    } else {
-                        format!(".{at}")
-                    }
-                ),
-                line,
-            )
-            .soft()
-            .wrapped()
-            .margins(if at == 0 { 7.0 } else { 3.0 }, 0.0, 0.0, 0.0),
-        );
-    }
     let buttons = alert.buttons.iter().map(|one| {
         button(one.id.as_str(), one.text.as_str())
             .when(one.main, View::on_return)
             .when(one.main, View::first_focus)
     });
-    let body = column([
-        column(words).grow(),
-        foot(buttons, cx).margins(14.0, 0.0, 0.0, 0.0),
-    ])
-    .min_height(least(cx.look().size.alert.height, cx));
-    with_strip(alert.icon, false, body, cx)
+    boxed(alert.icon, "alert", &alert.text, &alert.more, buttons, cx)
 }
 
-/// Only what comes before the ending is selected, so that typing keeps `.txt`.
-fn stem_end(path: &std::path::Path) -> usize {
-    crate::kinds::stem(&name_of(path)).0.len()
+/// `<id>.text`, `<id>.more` and buttons in the middle. Each line of `more` is a paragraph of its own: `<id>.more.1` …
+fn boxed(
+    icon: &str,
+    id: &str,
+    text: &str,
+    more: &str,
+    buttons: impl IntoIterator<Item = View>,
+    cx: &ViewCx,
+) -> View {
+    let mut words = vec![paragraph(text).id(format!("{id}.text"))];
+    for (at, line) in more.lines().enumerate() {
+        let id = match at {
+            0 => format!("{id}.more"),
+            at => format!("{id}.more.{at}"),
+        };
+        let above = if at == 0 {
+            cx.look().size.message.second
+        } else {
+            2.0
+        };
+        words.push(paragraph(line).id(id).margins(above, 0.0, 0.0, 0.0));
+    }
+    with_buttons(icon, words, buttons, cx)
 }
 
-fn include_view(include: &Include, cx: &ViewCx) -> View {
+/// An icon, anything beside it, and buttons in the middle below.
+fn with_buttons(
+    icon: &str,
+    content: impl IntoIterator<Item = View>,
+    buttons: impl IntoIterator<Item = View>,
+    cx: &ViewCx,
+) -> View {
+    let least = cx.look().size.message.buttons;
+    let buttons = buttons.into_iter().map(|one| one.min_width(least));
+    let mut view = dialog(icon, content, buttons);
+    if let Some(foot) = view.children.last_mut() {
+        foot.lay.justify = Some(Justify::Center);
+    }
+    view
+}
+
+fn include_view(include: &Include, _: &ViewCx) -> View {
     let mut parts = Vec::new();
     if !include.computers.is_empty() {
-        parts.push(text("On which computers?").strong());
+        parts.push(text("On which computers?"));
         let computers = include.computers.iter().map(|computer| {
             let name = RichText::new().plain(computer.name.as_str());
             let words = match computer.this {
@@ -132,17 +102,16 @@ fn include_view(include: &Include, cx: &ViewCx) -> View {
             let id = format!("include.computer.{}", computer.name);
             check_box(id, words, computer.ticked).name(computer.name.as_str())
         });
-        parts.push(column(computers).paddings(1.0, 0.0, 2.0, 0.0));
+        parts.push(column(computers).gap(1.0));
         parts.push(separator());
     }
     for (at, hint) in include.hints().iter().enumerate() {
-        parts.push(label(format!("include.hint.{at}"), hint.as_str()).wrapped());
+        parts.push(paragraph(hint.as_str()).id(format!("include.hint.{at}")));
     }
-    parts.push(check_box(
-        "include.encrypted",
-        "Encrypted: only your own computers can read it",
-        include.encrypted,
-    ));
+    parts.push(column([
+        check_box("include.encrypted", "Encrypt contents", include.encrypted),
+        note("Only your own computers can read it.").margins(0.0, 0.0, 0.0, 19.0),
+    ]));
     let inside = include.found_inside().len();
     if inside > 0 && !include.encrypted {
         let words = match inside {
@@ -155,148 +124,81 @@ fn include_view(include: &Include, cx: &ViewCx) -> View {
             include.encrypt_found,
         ));
     }
-    parts.push(spacer());
-    parts.push(foot(
+    dialog(
+        "git",
+        [column(parts).gap(8.0)],
         [
-            button("include.cancel", "Cancel").on_escape(),
             button("include.confirm", "Include")
                 .on_return()
                 .first_focus()
                 .enabled(include.is_ready()),
+            button("include.cancel", "Cancel").on_escape(),
         ],
-        cx,
-    ));
-    let height = cx.look().size.open.include[1];
-    let body = column(parts).gap(7.0).min_height(least(height, cx));
-    with_strip("git", false, body, cx)
+    )
 }
 
-fn earlier_view(earlier: &Earlier, cx: &ViewCx) -> View {
-    let now = Now(cx.now().clone());
-    let versions = match &earlier.versions {
-        Some(Ok(versions)) => versions.as_slice(),
-        _ => &[],
-    };
-    let list = List::new("earlier.list", versions.len())
-        .name("Earlier versions")
-        .selection(&Selection::maybe(
-            (!versions.is_empty()).then_some(earlier.selected),
-        ))
-        .show(cx, |at| {
-            let version = &versions[at];
-            let time = version
-                .time
-                .parse()
-                .map(|time| now.moment(time))
-                .unwrap_or_default();
-            let sizes = &cx.look().size.list;
-            row([
-                text(time).text(Type::Number).width(96.0).rigid(),
-                text(version.message.as_str()).grow(),
-                text(version.computer.as_str()).soft().rigid(),
-            ])
-            .gap(sizes.gap)
-            .paddings(0.0, sizes.item_padding, 0.0, sizes.item_padding)
-            .id(format!("earlier.version.{at}"))
-            .name(version.message.as_str())
-        })
-        .surface(Part::Sunk)
-        .first_focus();
-    let words = match &earlier.versions {
-        None => "Looking for earlier versions",
-        Some(Err(why)) => why.as_str(),
-        Some(Ok(versions)) if versions.is_empty() => {
-            "There is no earlier version yet. The first one comes with your next commit."
-        }
-        Some(Ok(_)) => "",
-    };
-    let list = if words.is_empty() {
-        list
-    } else {
-        stack([
-            list,
-            row([label("earlier.note", words).soft().wrapped().grow()]).padding(8.0),
-        ])
-        .grow()
-    };
-    let about = match earlier.unsaved {
-        Some(true) => {
-            "The file you have now has changes that aren't committed, so the older one gets a name of its own beside it."
-        }
-        Some(false) => {
-            "Bringing one back replaces the file you have now. The one you have now stays in History."
-        }
-        None => {
-            "If the file you have now has changes that aren't committed, the older one gets a name of its own beside it."
-        }
-    };
-    column([
-        list,
-        label("earlier.about", about).soft().wrapped().rigid(),
-        foot(
-            [
-                button("earlier.cancel", "Cancel").on_escape(),
-                button("earlier.restore", "Bring this one back")
-                    .on_return()
-                    .disabled(versions.is_empty() || earlier.busy),
-            ],
-            cx,
-        ),
-    ])
-    .gap(10.0)
-    .paddings(12.0, 14.0, 12.0, 14.0)
+fn unlock_view(unlock: &Unlock, _: &ViewCx) -> View {
+    let problem = unlock.problem.clone().unwrap_or_default();
+    dialog(
+        "key",
+        [
+            paragraph(format!(
+                "{} is encrypted. Type its password to open it.",
+                unlock.title
+            ))
+            .id("unlock.text"),
+            password_field("unlock.password", unlock.password.reveal())
+                .name("Password")
+                .first_focus()
+                .margins(8.0, 0.0, 0.0, 0.0),
+            field_note("unlock.problem", problem),
+        ],
+        [
+            button("unlock.open", "OK")
+                .on_return()
+                .disabled(unlock.password.is_empty() || unlock.busy),
+            button("unlock.cancel", "Cancel").on_escape(),
+        ],
+    )
 }
 
-fn unlock_view(unlock: &Unlock, cx: &ViewCx) -> View {
-    let body = column([
-        sentence_view("unlock.text", &format!("{} is encrypted.", unlock.title)),
-        password_field("unlock.password", unlock.password.reveal())
-            .hint("Password")
-            .first_focus()
-            .margins(7.0, 0.0, 0.0, 0.0),
-        label("unlock.problem", unlock.problem.clone().unwrap_or_default())
-            .ink(Paint::Warn)
-            .text(Type::Small)
-            .wrapped()
-            .margins(4.0, 0.0, 0.0, 0.0),
-        spacer(),
-        foot(
-            [
-                button("unlock.cancel", "Cancel").on_escape(),
-                button("unlock.open", "Open")
-                    .on_return()
-                    .disabled(unlock.password.is_empty() || unlock.busy),
-            ],
-            cx,
-        ),
-    ])
-    .min_height(least(cx.look().size.alert.height, cx));
-    with_strip("drive", false, body, cx)
-}
-
-fn progress(work: &Work, cx: &ViewCx) -> View {
-    let body = column([
-        label("work.doing", work.doing()).cut_middle(),
-        doma_toolkit::progress(
-            "work.progress",
-            "Copying",
-            f64::from(work.percent()) / 100.0,
-        )
-        .margins(7.0, 1.0, 7.0, 1.0),
-        label("work.amount", work.amount()).soft().text(Type::Small),
-        foot(
-            [button("work.stop", "Stop")
-                .on_escape()
-                .disabled(work.stopping)],
-            cx,
-        )
-        .margins(12.0, 0.0, 0.0, 0.0),
-    ]);
-    let icon = match work.kind {
+/// The sheet of paper on its way. It moves with the work and never by itself.
+fn on_its_way(work: &Work) -> View {
+    let to = match work.kind {
         WorkKind::Trash => "trash",
         WorkKind::Copy | WorkKind::Move => "folder",
     };
-    with_strip(icon, false, body, cx)
+    const WAY: f32 = 236.0;
+    let at = 34.0 + (WAY - 100.0) * f32::from(work.percent().min(100)) / 100.0;
+    stack([
+        icon("folder-open", 32.0).at(0.0, 4.0),
+        icon(to, 32.0).at(WAY - 32.0, 4.0),
+        icon("file", 32.0).at(at.round(), 0.0),
+    ])
+    .size(WAY, 38.0)
+}
+
+fn progress(work: &Work, _: &ViewCx) -> View {
+    let name = match work.kind {
+        WorkKind::Trash => "Moving to the Trash",
+        WorkKind::Copy => "Copying",
+        WorkKind::Move => "Moving",
+    };
+    column([
+        row([on_its_way(work)]).margins(0.0, 0.0, 6.0, 0.0),
+        label("work.doing", work.doing()).cut_middle(),
+        label("work.amount", work.amount()).soft(),
+        row([
+            doma_toolkit::progress("work.progress", name, f64::from(work.percent()) / 100.0).grow(),
+            button("work.stop", "Cancel")
+                .on_escape()
+                .disabled(work.stopping),
+        ])
+        .gap(8.0)
+        .margins(4.0, 0.0, 0.0, 0.0),
+    ])
+    .gap(2.0)
+    .paddings(11.0, 12.0, 12.0, 12.0)
 }
 
 fn question(work: &Work, cx: &ViewCx) -> View {
@@ -340,37 +242,37 @@ fn question(work: &Work, cx: &ViewCx) -> View {
                 }
                 false => "If you replace it, the one there goes to the Trash.".to_string(),
             });
-            let mut buttons = vec![
-                button("question.skip", "Skip"),
-                button("question.keep-both", "Keep both"),
-            ];
-            buttons.push(match both {
+            let first = match both {
                 true => button("question.merge", "Merge").on_return().first_focus(),
                 false => button("question.replace", "Replace")
                     .on_return()
                     .first_focus(),
-            });
+            };
+            let buttons = vec![
+                first,
+                button("question.keep-both", "Keep both"),
+                button("question.skip", "Skip"),
+            ];
             (bold, more, buttons)
         }
         Some(Question::Stuck { path, why }) => (
             format!("{} can't be {doing}.", name_of(path)),
             vec![capital(why)],
             vec![
-                button("question.skip", "Skip"),
                 button("question.try-again", "Try again")
                     .on_return()
                     .first_focus(),
+                button("question.skip", "Skip"),
             ],
         ),
         None => (String::new(), Vec::new(), Vec::new()),
     };
-    let mut parts = vec![sentence_view("question.text", &bold)];
+    let mut parts = vec![paragraph(bold).id("question.text")];
     for (at, line) in more.iter().enumerate() {
         parts.push(
-            label(format!("question.more.{at}"), line.as_str())
-                .soft()
-                .wrapped()
-                .margins(if at == 0 { 7.0 } else { 2.0 }, 0.0, 0.0, 0.0),
+            paragraph(line.as_str())
+                .id(format!("question.more.{at}"))
+                .margins(if at == 0 { 8.0 } else { 2.0 }, 0.0, 0.0, 0.0),
         );
     }
     if work.several {
@@ -380,19 +282,22 @@ fn question(work: &Work, cx: &ViewCx) -> View {
                 "Do the same for all others",
                 work.for_all,
             )
-            .margins(7.0, 0.0, 0.0, 0.0),
+            .margins(8.0, 0.0, 0.0, 0.0),
         );
     }
-    parts.push(spacer());
-    parts.push(
-        foot(
-            [button("question.stop", "Stop")].into_iter().chain(buttons),
-            cx,
-        )
-        .margins(12.0, 0.0, 0.0, 0.0),
+    let stop = button("question.stop", "Cancel").on_escape();
+    let mut view = dialog(
+        "question",
+        parts,
+        buttons
+            .into_iter()
+            .map(|one| one.min_width(75.0))
+            .chain([stop]),
     );
-    let body = column(parts).min_height(least(cx.look().size.alert.height, cx));
-    with_strip("question", false, body, cx)
+    if let Some(foot) = view.children.last_mut() {
+        foot.lay.justify = Some(Justify::Center);
+    }
+    view
 }
 
 fn capital(why: &str) -> String {
@@ -404,103 +309,5 @@ fn capital(why: &str) -> String {
         "{}{}.",
         first.unwrap_or_default(),
         letters.as_str().trim_end_matches('.')
-    )
-}
-
-fn properties_view(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
-    let now = Now(cx.now().clone());
-    let (lasting, repo) = files.state(&properties.path);
-    let mut lines: Vec<(&str, &str, View)> = Vec::new();
-    let plain = |words: String| text(words).wrapped();
-    lines.push(("kind", "Kind", plain(properties.kind.words().into())));
-    let folder = properties
-        .path
-        .parent()
-        .map(|folder| files.home().whereabouts(folder));
-    lines.push(("where", "Where", plain(folder.unwrap_or_default())));
-    if let Some(link) = &properties.link {
-        lines.push(("link", "Leads to", plain(link.display().to_string())));
-    }
-    let size = match &properties.facts {
-        None => "…".to_string(),
-        Some(facts) => {
-            let mut words = words::size(facts.sum.bytes);
-            if properties.folder {
-                words = format!(
-                    "{words}, {}",
-                    words::counted(facts.sum.files, "file", "files")
-                );
-            }
-            if facts.more {
-                format!("{words} so far")
-            } else {
-                words
-            }
-        }
-    };
-    lines.push(("size", "Size", plain(size)));
-    if properties.changed != 0 {
-        lines.push(("changed", "Changed", plain(now.day(properties.changed))));
-    }
-    if let Some(app) = properties
-        .facts
-        .as_ref()
-        .and_then(|facts| facts.opens_with.clone())
-    {
-        lines.push(("opens-with", "Opens with", plain(app)));
-    }
-    if !matches!(lasting, Lasting::Unknown | Lasting::Elsewhere) {
-        let words = match &lasting {
-            Lasting::Temporary => "Temporary, gone after the next restart".into(),
-            lasting => lasting.words(),
-        };
-        let cell = text(words);
-        lines.push(("after-restart", "After restart", cell));
-        let repo = match repo {
-            Repo::No | Repo::LeftOut => "Not in your repo",
-            repo => repo.words(),
-        };
-        lines.push(("repository", "Repository", plain(repo.into())));
-    }
-    let table = lines.into_iter().map(|(id, name, value)| {
-        row([
-            text(name).soft().width(88.0).rigid(),
-            value.id(format!("properties.{id}")).grow(),
-        ])
-        .align(Align::Start)
-        .rigid()
-    });
-    let mut parts = vec![
-        sentence_view("properties.name", &properties.name()),
-        column(table).gap(4.0).margins(8.0, 0.0, 0.0, 0.0),
-    ];
-    if let Some(facts) = properties
-        .facts
-        .as_ref()
-        .filter(|facts| facts.own && !properties.folder)
-    {
-        parts.push(
-            column([
-                separator().margins(8.0, 0.0, 6.0, 0.0),
-                check_box("properties.change", "Can be changed", facts.change),
-                check_box("properties.run", "Can run as a program", facts.run),
-            ])
-            .rigid(),
-        );
-    }
-    parts.push(
-        foot(
-            [button("properties.close", "Close")
-                .on_return()
-                .first_focus()],
-            cx,
-        )
-        .margins(12.0, 0.0, 0.0, 0.0),
-    );
-    with_strip(
-        icon_of(properties.kind),
-        lasting.is_temporary(),
-        column(parts),
-        cx,
     )
 }
