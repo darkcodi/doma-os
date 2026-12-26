@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="godot-32-10" x2="1" y2="1"><stop stop-color="#7FB0EC"/><stop offset="0.5" stop-color="#2F62B8"/><stop offset="1" stop-color="#17397E"/></linearGradient><linearGradient id="godot-32-11" x2="1" y2="1"><stop offset="0.46" stop-color="#1B3F86"/><stop offset="0.54" stop-color="#050F2E"/></linearGradient></defs>
+<path d="M13 3.5h6l.5 3.5 3 1 2.5-2.5 3.5 3-1.5 3.5 1.5 2.5v9c0 4-5 6-12 6s-12-2-12-6v-9l1.5-2.5-1.5-3.5 3.5-3 2.5 2.5 3-1Z" fill="url(#godot-32-10)" stroke="url(#godot-32-11)" stroke-linejoin="round"/>
+<path d="M5 14.5l1-2.5-1-3 2-1.5 2.5 2.5 4-1.5.5-4h4" fill="none" stroke="#C6E0FA"/>
+<path d="M6.7 16.5a3.3 3.3 0 1 1 6.6 0a3.3 3.3 0 1 1 -6.6 0Z" fill="#FFFFFF"/>
+<path d="M18.7 16.5a3.3 3.3 0 1 1 6.6 0a3.3 3.3 0 1 1 -6.6 0Z" fill="#FFFFFF"/>
+<path d="M8.7 17a1.8 1.8 0 1 1 3.6 0a1.8 1.8 0 1 1 -3.6 0Z" fill="#2E3A4A"/>
+<path d="M19.7 17a1.8 1.8 0 1 1 3.6 0a1.8 1.8 0 1 1 -3.6 0Z" fill="#2E3A4A"/>
+<path d="M15 16h2v5h-2Z" fill="#FFFFFF"/>
+<path d="M4.5 21.5h4v3h4.5v-2h6v2h4.5v-3h4" fill="none" stroke="#FFFFFF" stroke-width="1.3"/>
+</svg>

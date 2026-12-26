@@ -37,15 +37,24 @@ pub enum Light {
 /// Other names for icons. Programs ask for what they mean, and here it says which drawing that is.
 const SAME: &[(&str, &str)] = &[
     ("about", "doma"),
-    ("app", "apps"),
+    ("camera", "obs"),
     ("cleared", "trash"),
     ("disk", "storage"),
-    ("display", "displays"),
+    ("drive", "storage"),
     ("files", "explorer"),
     ("firefox", "browser"),
-    ("sound", "tray-volume"),
+    ("gamepad", "steam"),
+    ("keyboard", "shortcuts"),
+    ("mail", "thunderbird"),
+    ("network", "computers"),
+    ("package", "archive"),
+    ("preview", "display"),
+    ("printer", "print"),
+    ("program", "app"),
+    ("sound", "speaker"),
     ("table", "sheet"),
     ("warn", "warning"),
+    ("window", "app"),
 ];
 
 /// The names of all icons, with the other names some of them have.

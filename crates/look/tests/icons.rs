@@ -43,13 +43,22 @@ fn covered(picture: &Picture) -> f32 {
 #[test]
 fn there_is_an_icon_for_everything_the_apps_show() {
     let there: BTreeSet<&str> = icon_names().collect();
-    let wanted = "folder folder-open projects downloads documents music pictures videos desktop file text note key-file image \
-        audio video archive pdf sheet table home computer trash trash-full doma browser firefox terminal editor viewer \
-        settings software history updates share explorer files search apps app recent lock shutdown restart wifi \
-        bluetooth displays appearance shortcuts services storage disk computers git changes info question warning warn \
-        blender gimp libreoffice vlc obs thunderbird inkscape audacity signal steam back forward up folders copy move \
-        delete undo views cut paste new-folder save bold italic underline print refresh show-desktop get push diff go \
-        tray-wifi tray-wifi-off tray-bluetooth tray-volume tray-muted tray-moon tray-sun tray-battery tray-changes";
+    let wanted = "folder folder-open projects downloads documents music pictures videos desktop home computer trash \
+        trash-full explorer files \
+        file text note toml image video audio sheet table pdf document slides model archive key-file key font program \
+        disk-image code web bundle book calendar mail \
+        usb sd-card disc drive disk storage laptop display displays phone tablet headphones speaker sound microphone \
+        keyboard mouse gamepad printer print camera battery network computers \
+        doma about app apps recent window preview software settings history updates share changes search installer \
+        wifi bluetooth appearance shortcuts services git person lock shutdown restart sleep sign-out cleared package \
+        info question warning warn error notifications sum \
+        browser firefox terminal editor viewer blender gimp libreoffice vlc obs thunderbird inkscape audacity signal \
+        steam chromium krita kdenlive vscodium godot freecad keepassxc telegram mpv calibre \
+        back forward up folders copy move delete undo redo views cut paste new-folder save bold italic underline \
+        refresh show-desktop get push diff commit go zoom-in zoom-out eject \
+        tray-wifi tray-wifi-weak tray-wifi-off tray-wired tray-wired-off tray-bluetooth tray-volume tray-volume-low \
+        tray-muted tray-moon tray-sun tray-battery tray-battery-high tray-battery-half tray-battery-low \
+        tray-battery-empty tray-battery-charging tray-changes tray-microphone tray-microphone-off tray-screen";
     let missing: Vec<_> = wanted
         .split_whitespace()
         .filter(|name| !there.contains(name))

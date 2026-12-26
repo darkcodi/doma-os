@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="disk-image-32-1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#FFFFFF"/><stop offset="0.7" stop-color="#EAF0F9"/><stop offset="1" stop-color="#C8D6EB"/></linearGradient><linearGradient id="disk-image-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#7F93B5"/><stop offset="0.54" stop-color="#1C2740"/></linearGradient><linearGradient id="disk-image-32-3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#D5E0F0"/><stop offset="1" stop-color="#9DB0CE"/></linearGradient><linearGradient id="disk-image-32-10" x2="1" y2="1"><stop stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#D5DFE8"/><stop offset="1" stop-color="#8FA3B8"/></linearGradient><linearGradient id="disk-image-32-11" x2="1" y2="1"><stop offset="0.46" stop-color="#5A6E86"/><stop offset="0.54" stop-color="#141C28"/></linearGradient><linearGradient id="disk-image-32-12" x2="1" y2="1"><stop stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#D5E0F0"/></linearGradient><linearGradient id="disk-image-32-13" x2="1" y2="1"><stop offset="0.46" stop-color="#7F93B5"/><stop offset="0.54" stop-color="#1C2740"/></linearGradient></defs>
+<path d="M5.5 2.5h14l7 7v20h-21Z" fill="url(#disk-image-32-1)" stroke="url(#disk-image-32-2)"/>
+<path d="M20.5 10.5h5" fill="none" stroke="#A9BAD6" opacity="0.8"/>
+<path d="M7 28.5h18.5v-17.5" fill="none" stroke="#A3B5D2" opacity="0.7"/>
+<path d="M19.5 2.5v7h7Z" fill="url(#disk-image-32-3)" stroke="url(#disk-image-32-2)" stroke-linejoin="round"/>
+<path d="M9 6.5h8" fill="none" stroke="#A9B7CF"/>
+<path d="M8.5 18.5a7 7 0 1 1 14 0a7 7 0 1 1 -14 0Z" fill="url(#disk-image-32-10)" stroke="url(#disk-image-32-11)" stroke-linejoin="round"/>
+<path d="M15.5 18.5l-5.5-4a7 7 0 0 1 3-2.300Z" fill="#FFFFFF"/>
+<path d="M15.5 18.5l5.800 3.300a7 7 0 0 1-2.5 2.600Z" fill="#D9B4E8" opacity=".9"/>
+<path d="M15.5 18.5l6.5.8a7 7 0 0 1-.7 2.5Z" fill="#9BE09A" opacity=".9"/>
+<path d="M13.5 18.5a2 2 0 1 1 4 0a2 2 0 1 1 -4 0Z" fill="url(#disk-image-32-12)" stroke="url(#disk-image-32-13)" stroke-linejoin="round"/>
+</svg>
