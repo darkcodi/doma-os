@@ -59,9 +59,10 @@ check() {
   wrong() { echo "programs: $*" >&2; good=''; }
   if ! listed=$(git -C "$source" show "$commit:$file" 2> /dev/null); then
     wrong "commit ${commit:0:7} has no $file, so no computer could tell a wrong program from the right one."
-    listed='{}'
+    listed='{}' needed=''
+  else
+    needed=$(nix eval --raw "git+file://$source?rev=$commit#packages.$system.finished.text" < /dev/null)
   fi
-  needed=$(nix eval --raw "git+file://$source?rev=$commit#packages.$system.finished.text" < /dev/null)
   for path in $needed; do
     jq --exit-status --arg system "$system" --arg path "$path" '.[$system][$path]' <<< "$listed" > /dev/null ||
       wrong "$file of commit ${commit:0:7} doesn't name $path, so every computer would compile it."
