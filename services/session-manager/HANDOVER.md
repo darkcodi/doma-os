@@ -154,6 +154,10 @@ The session manager is replaced together with the desktop, in the moment in whic
 
 **If it can't, is too old to know the options, or crashes, the old one stays.** The desktop is replaced all the same. The tray then says that the rest of the update starts when you sign in again.
 
+**If it fails in step 3 before it has taken everything over, it becomes the old one again**, and that one starts the new desktop. For this, the notes name the old program and all descriptors, and the new one keeps a copy of each until then. It works for errors and panics. If the new one is killed, the session ends.
+
+Nothing that happens between the two is lost. `SIGTERM`, `SIGINT` and `SIGHUP` wait for the new one, and it asks logind whether the computer is about to sleep or to go down.
+
 History also goes back, so an older session manager may read the notes of a newer one:
 
 - Fields may be added. Both sides ignore what they don't know.

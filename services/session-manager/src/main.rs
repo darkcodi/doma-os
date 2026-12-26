@@ -68,7 +68,13 @@ struct Arguments {
 fn main() -> ExitCode {
     keep_descriptors();
     let arguments = Arguments::parse();
-    let notes = arguments.take_over.map(Notes::read);
+    let notes = arguments.take_over.map(|number| {
+        if arguments.answer_fd.is_some() {
+            Notes::read(number)
+        } else {
+            Notes::take_over(number)
+        }
+    });
     let was_in_journal = notes
         .as_ref()
         .is_some_and(|n| n.as_ref().is_ok_and(|n| n.journal));
@@ -90,6 +96,9 @@ fn main() -> ExitCode {
             .and_then(|notes| in_one_thread(session::go_on(notes, std::env::vars_os().collect()))),
         (None, _) => run(arguments),
     };
+    if let Err(e) = &result {
+        successor::go_back(&format!("{e:#}"));
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -170,6 +179,8 @@ fn run(arguments: Arguments) -> Result<()> {
 fn in_one_thread(session: impl Future<Output = Result<()>>) -> Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
+        // Only this thread takes them: see `process::hold_signals`.
+        .on_thread_start(process::hold_signals)
         .build()
         .context("The session can't start.")?
         .block_on(session)

@@ -24,7 +24,7 @@ use crate::successor::{self, Luggage, Notes, PrivateBus, Waits};
 use crate::surroundings::{self, LoginNews, Logind, PATIENCE, Shared, within};
 use crate::windows;
 use anyhow::{Context, Result, bail};
-use futures_util::StreamExt;
+use futures_util::{FutureExt, StreamExt};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
@@ -291,7 +291,8 @@ async fn to_its_end(
     before: Option<Notes>,
 ) -> Result<()> {
     let result = session(options, base, machine, private_bus.clone(), before).await;
-    if let Some(bus) = private_bus {
+    let goes_back = result.is_err() && successor::can_go_back();
+    if let Some(bus) = private_bus.filter(|_| !goes_back) {
         process::signal(bus.pid, Signal::Terminate);
     }
     result
@@ -340,7 +341,7 @@ async fn session(
     } else {
         Keyboard::of_system(&system)
     };
-    let sockets = if goes_on {
+    let mut sockets = if goes_on {
         Sockets::carried(before.sockets)?
     } else {
         Sockets::open(Path::new(&runtime), which)?
@@ -389,6 +390,12 @@ async fn session(
         if shutdown.is_none() {
             shutdown = logind.delay("shutdown", "Apps have to save").await;
         }
+        if goes_on {
+            // Said between the two session managers, when nobody was listening.
+            for what in logind.announced().await {
+                let _ = news.send(News::Login(what));
+            }
+        }
     }
 
     let mut variables: BTreeMap<String, String> = [
@@ -434,6 +441,10 @@ async fn session(
         move |warmth| drop(news.send(News::Warmth(warmth)))
     }));
 
+    let mut endings = Endings::new()?;
+    // Everything that can go wrong on the way here has gone well.
+    successor::has_arrived();
+    sockets.have_arrived();
     let mut session = Session {
         machine,
         mode: options.mode,
@@ -479,16 +490,13 @@ async fn session(
     };
     session.take_in(before.launched, before.waiting);
 
-    let mut terminate = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    let mut hang_up = signal(SignalKind::hangup())?;
     loop {
         session.work_off();
         if let Some((how, error)) = session.finished.take() {
-            return session.end(how, error, &mut heard, &mut terminate).await;
+            return session.end(how, error, &mut heard, &mut endings).await;
         }
         if session.may_change(&heard, &asked) {
-            session.become_next(&heard, &asked).await;
+            session.become_next(&heard, &asked, &mut endings).await;
             continue;
         }
         let deadline = session.machine.next_deadline();
@@ -503,10 +511,33 @@ async fn session(
             Some(Asked { request, caller, answer }) = asked.recv() => {
                 session.ask(request, Waiting::Caller(caller, answer));
             }
-            _ = terminate.recv() => session.queue.push_back(Event::EndNow),
-            _ = interrupt.recv() => session.queue.push_back(Event::EndNow),
-            _ = hang_up.recv() => session.queue.push_back(Event::EndNow),
+            () = endings.next() => session.queue.push_back(Event::EndNow),
             () = alarm => session.queue.push_back(Event::Tick),
+        }
+    }
+}
+
+/// The signals that ask this process to end.
+struct Endings([SignalStream; 3]);
+
+impl Endings {
+    fn new() -> Result<Endings> {
+        let all = Endings([
+            signal(SignalKind::terminate())?,
+            signal(SignalKind::interrupt())?,
+            signal(SignalKind::hangup())?,
+        ]);
+        // The session manager before may have held some back.
+        process::take_signals();
+        Ok(all)
+    }
+
+    async fn next(&mut self) {
+        let [terminate, interrupt, hang_up] = &mut self.0;
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+            _ = hang_up.recv() => {}
         }
     }
 }
@@ -834,6 +865,19 @@ impl Session {
         &mut self,
         heard: &mpsc::UnboundedReceiver<News>,
         asked: &mpsc::UnboundedReceiver<Asked>,
+        endings: &mut Endings,
+    ) {
+        // The next one gets them.
+        process::hold_signals();
+        self.try_to_become_next(heard, asked, endings).await;
+        process::take_signals();
+    }
+
+    async fn try_to_become_next(
+        &mut self,
+        heard: &mpsc::UnboundedReceiver<News>,
+        asked: &mpsc::UnboundedReceiver<Asked>,
+        endings: &mut Endings,
     ) {
         let mut systemd_before = BTreeMap::new();
         if self.tell.is_some() {
@@ -849,6 +893,10 @@ impl Session {
             .bus_socket
             .as_ref()
             .is_none_or(|bus| !process::is_readable(bus));
+        if endings.next().now_or_never().is_some() {
+            self.queue.push_back(Event::EndNow);
+            return;
+        }
         if !quiet || !heard.is_empty() || !asked.is_empty() {
             // Not forever.
             self.queue.push_back(Event::Tick);
@@ -925,6 +973,8 @@ impl Session {
             setup: self.setup.clone(),
             keyboard: self.keyboard.clone(),
             player: self.player.lock().ok().and_then(|player| player.clone()),
+            program: std::env::current_exe().ok(),
+            luggage: luggage.numbers(),
         })
     }
 
@@ -2035,7 +2085,7 @@ impl Session {
         how: How,
         error: Option<String>,
         heard: &mut mpsc::UnboundedReceiver<News>,
-        terminate: &mut SignalStream,
+        endings: &mut Endings,
     ) -> Result<()> {
         // All of them have been asked. Whoever is still busy after this isn't saving any more.
         let patience = tokio::time::sleep(APPS_END_WITHIN);
@@ -2073,7 +2123,7 @@ impl Session {
                 bail!(refusal.text);
             }
             // Ending now would show the greeter for a moment.
-            let _ = tokio::time::timeout(DOWN_WITHIN, terminate.recv()).await;
+            let _ = tokio::time::timeout(DOWN_WITHIN, endings.next()).await;
         }
         Ok(())
     }

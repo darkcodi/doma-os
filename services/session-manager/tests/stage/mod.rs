@@ -76,6 +76,8 @@ pub struct World {
     pub systemd: Arc<Mutex<Vec<String>>>,
     /// The other ends of the inhibitors that the session holds, by what they delay.
     pub delays: Arc<Mutex<HashMap<String, OwnedFd>>>,
+    /// The computer is about to sleep, and logind has said so.
+    pub sleeps: Arc<Mutex<bool>>,
 }
 
 pub const PARTS: &[&str] = &[
@@ -210,6 +212,51 @@ impl Stage {
         std::fs::write(&new, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::rename(new, program).unwrap();
+    }
+
+    /// Lets the session manager of a build wait when it takes over: see [`Stage::between`].
+    pub fn manager_waits(&self, build: &str) {
+        let real = self.managers.path().join(build);
+        let (is, go) = (self.path("between"), self.path("go-on"));
+        for pipe in [&is, &go] {
+            let made = std::process::Command::new("mkfifo").arg(pipe).status();
+            assert!(made.unwrap().success());
+        }
+        let script = format!(
+            "[ $# -gt 2 ] || {{ echo > {}; read -r _ < {}; }}\nexec {}/doma-session-manager \"$@\"",
+            is.display(),
+            go.display(),
+            real.display()
+        );
+        self.manager_of(build, &script);
+    }
+
+    /// Waits for the moment in which the old session manager is gone and the new one hasn't begun. Call the result to go on.
+    pub async fn between(&self) -> impl FnOnce() + use<> {
+        let (is, go) = (self.path("between"), self.path("go-on"));
+        let reached = tokio::task::spawn_blocking(move || std::fs::read(is).unwrap());
+        if tokio::time::timeout(DEADLINE, reached).await.is_err() {
+            self.fail("no session manager has taken over");
+        }
+        move || std::fs::write(go, "\n").unwrap()
+    }
+
+    /// The programs that the session manager has started, by process ID, with the state of each.
+    pub fn children(&self) -> Vec<(u32, char)> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir("/proc").unwrap().flatten() {
+            let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+                continue;
+            };
+            // `12 (name) S 11 …`, and a name can have anything in it.
+            let mut rest = stat.rsplit(") ").next().unwrap().split(' ');
+            let state = rest.next().unwrap().chars().next().unwrap();
+            if rest.next().and_then(|parent| parent.parse().ok()) == Some(self.pid()) {
+                let pid = entry.file_name().to_str().unwrap().parse().unwrap();
+                found.push((pid, state));
+            }
+        }
+        found
     }
 
     /// The build whose session manager is running.
@@ -650,6 +697,16 @@ struct Login {
 
 #[zbus::interface(name = "org.freedesktop.login1.Manager")]
 impl Login {
+    #[zbus(property)]
+    fn preparing_for_sleep(&self) -> bool {
+        *self.world.sleeps.lock().unwrap()
+    }
+
+    #[zbus(property)]
+    fn preparing_for_shutdown(&self) -> bool {
+        false
+    }
+
     fn can_reboot(&self) -> String {
         "yes".into()
     }

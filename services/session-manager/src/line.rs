@@ -5,6 +5,7 @@ use crate::bus;
 use crate::surroundings::{PATIENCE, within};
 use anyhow::{Context, Result, bail};
 use std::io;
+use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
@@ -56,9 +57,14 @@ pub async fn go_on(
     service: bus::Session,
 ) -> Result<Line> {
     if let Some(socket) = socket {
+        let old = socket.try_clone().map(UnixStream::from);
         match same(socket, guid, service.clone()).await {
             Ok(line) => return Ok(line),
             Err(e) => tracing::warn!("the connection to the message bus is a new one: {e:#}"),
+        }
+        // It has the name for as long as it is open, and there is another copy of it for the way back.
+        if let Ok(old) = old {
+            let _ = old.shutdown(Shutdown::Both);
         }
     }
     // The bus may need a moment to notice that the old one is gone.
@@ -115,7 +121,7 @@ impl Socket for Carried {
 
     fn split(self) -> Split<Reads, Writes> {
         let (read, write) = self.0.into_split();
-        Split::new(Reads(read), Writes(write))
+        Split::new(Reads(read), Writes(Some(write)))
     }
 }
 
@@ -130,7 +136,16 @@ impl ReadHalf for Reads {
 }
 
 #[derive(Debug)]
-struct Writes(OwnedWriteHalf);
+struct Writes(Option<OwnedWriteHalf>);
+
+impl Drop for Writes {
+    /// Without a word to the bus, because the session manager before may still go on here.
+    fn drop(&mut self) {
+        if let Some(half) = self.0.take() {
+            half.forget();
+        }
+    }
+}
 
 #[async_trait]
 impl WriteHalf for Writes {
@@ -139,10 +154,16 @@ impl WriteHalf for Writes {
         buffer: &[u8],
         _descriptors: &[std::os::fd::BorrowedFd<'_>],
     ) -> io::Result<usize> {
-        self.0.write(buffer).await
+        match &mut self.0 {
+            Some(half) => half.write(buffer).await,
+            None => Err(io::ErrorKind::NotConnected.into()),
+        }
     }
 
     async fn close(&mut self) -> io::Result<()> {
-        self.0.shutdown().await
+        match &mut self.0 {
+            Some(half) => half.shutdown().await,
+            None => Ok(()),
+        }
     }
 }

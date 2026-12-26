@@ -40,6 +40,10 @@ trait Login {
     fn get_session(&self, id: &str) -> zbus::Result<OwnedObjectPath>;
     #[zbus(name = "GetSessionByPID")]
     fn get_session_by_pid(&self, pid: u32) -> zbus::Result<OwnedObjectPath>;
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn preparing_for_sleep(&self) -> zbus::Result<bool>;
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn preparing_for_shutdown(&self) -> zbus::Result<bool>;
     #[zbus(signal)]
     fn prepare_for_sleep(&self, start: bool) -> zbus::Result<()>;
     #[zbus(signal)]
@@ -173,6 +177,20 @@ impl Logind {
             });
         }
         Ok(())
+    }
+
+    /// What logind has announced already and still waits for.
+    pub async fn announced(&self) -> Vec<LoginNews> {
+        let sleep = within(PATIENCE, self.manager.preparing_for_sleep()).await;
+        let shutdown = within(PATIENCE, self.manager.preparing_for_shutdown()).await;
+        let news = [
+            (sleep, LoginNews::SleepComing),
+            (shutdown, LoginNews::ShuttingDown),
+        ];
+        news.into_iter()
+            .filter(|(now, _)| matches!(now, Ok(true)))
+            .map(|(_, news)| news)
+            .collect()
     }
 
     /// The computer waits with this until the returned descriptor is closed, for a few seconds at most.

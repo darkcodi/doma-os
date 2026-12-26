@@ -707,6 +707,140 @@ async fn a_session_manager_that_cant_go_on_leaves_the_old_one() {
 }
 
 #[tokio::test]
+async fn a_session_manager_that_breaks_after_all_gives_the_session_back() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let mut app = stage.app().await;
+    let session = stage.session().await;
+    session.lock().await.unwrap();
+    let pid = stage.pid();
+    for does in ["give-up", "panic"] {
+        let next = stage.build(does, LATE);
+        let program = next.join("bin/doma-session-manager");
+        stage.program(&program, "session-manager", does, does);
+        let replaced = session.replace(next.to_str().unwrap()).await;
+        assert!(replaced.is_ok(), "{replaced:?}\n{}", stage.log());
+        let says = format!("{does}/bin/doma-session-manager takes over");
+        assert!(stage.log().contains(&says), "{}", stage.log());
+        assert_eq!((stage.pid(), stage.manager_from().as_str()), (pid, "a"));
+        assert_eq!(session.build().await.unwrap(), next.to_string_lossy());
+        assert!(session.locked().await.unwrap());
+        assert_eq!(app.talk().await, "a/app-proxy");
+        let new = stage.app().await.talk().await;
+        assert_eq!(new, format!("{does}/app-proxy"));
+        assert!(stage.delays("sleep") && stage.delays("shutdown"));
+    }
+    session.leave("sign-out").await.unwrap();
+    assert!(stage.ended().await);
+    assert!(!stage.path("run/wayland-doma-0").exists());
+}
+
+#[tokio::test]
+async fn what_happens_between_two_session_managers_isnt_lost() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let b = stage.build("b", LATE);
+    stage.manager_waits("b");
+    stage.setup(json!({}));
+    *stage.world.systemd.lock().unwrap() = vec!["LANG=C".into()];
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let session = stage.session().await;
+    let replace = |to: &std::path::Path| {
+        let (session, to) = (session.clone(), to.to_owned());
+        tokio::spawn(async move { session.replace(to.to_str().unwrap()).await })
+    };
+
+    // The lid closes. The computer waits until nobody can see the session.
+    let replaced = replace(&b);
+    let go_on = stage.between().await;
+    *stage.world.sleeps.lock().unwrap() = true;
+    go_on();
+    stage.let_go("sleep").await;
+    assert!(session.locked().await.unwrap());
+    replaced.await.unwrap().unwrap();
+    *stage.world.sleeps.lock().unwrap() = false;
+
+    // The computer goes down. Everything is cleared away as always.
+    session
+        .replace(stage.path("store/a").to_str().unwrap())
+        .await
+        .unwrap();
+    let _replaced = replace(&b);
+    let go_on = stage.between().await;
+    kill(stage.pid(), rustix::process::Signal::TERM);
+    go_on();
+    assert!(stage.ended().await, "{}", stage.log());
+    assert_eq!(*stage.world.systemd.lock().unwrap(), ["LANG=C"]);
+    assert!(!stage.path("run/wayland-doma-0").exists());
+}
+
+#[tokio::test]
+async fn many_replacements_in_a_row_leave_nothing_behind() {
+    let mut stage = Stage::new().await;
+    let builds = ["a", "b", "c"].map(|name| stage.build(name, LATE));
+    install(&stage);
+    stage.setup(json!({"startup": [{"open": "blender"}]}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let blender = stage.started("blender").await;
+    let mut app = stage.app().await;
+    assert_eq!(app.talk().await, "a/app-proxy");
+    let session = stage.session().await;
+    session.open("files", &[], "").await.unwrap();
+    let open = |stage: &Stage| {
+        let open = std::fs::read_dir(format!("/proc/{}/fd", stage.pid()));
+        open.unwrap().count()
+    };
+    let mut before = None;
+    for round in 0..12 {
+        if round == 6 {
+            session.lock().await.unwrap();
+        }
+        let next = &builds[(round + 1) % 3];
+        session.replace(next.to_str().unwrap()).await.unwrap();
+        assert_eq!(session.locked().await.unwrap(), round >= 6);
+        assert_eq!(app.talk().await, "a/app-proxy");
+        if round == 2 {
+            before = Some(open(&stage));
+        }
+    }
+    let parts = stage.running("deskbar").await;
+    assert_eq!(stage.manager_from(), "a", "{}", stage.log());
+    let deskbar = stage
+        .find("the last Deskbar", |h| Some(h.pid) == parts.pid)
+        .await;
+    assert_eq!(deskbar.data["fds"], json!([]), "nothing leaks into a part");
+    let children = stage.children();
+    assert!(
+        children.iter().all(|(_, state)| *state != 'Z'),
+        "{children:?}"
+    );
+    assert!(children.iter().any(|(pid, _)| *pid == blender.pid));
+    // One for the app from the beginning, and one for new ones.
+    let proxies = stage.rest();
+    let proxies = |what: &str| {
+        let of = proxies.iter().filter(|h| h.who == "app-proxy");
+        of.filter(|h| h.what == what).count()
+    };
+    assert_eq!(proxies("started") - proxies("gone"), 2);
+    assert!(
+        open(&stage) <= before.unwrap() + 3,
+        "{} {before:?}",
+        open(&stage)
+    );
+
+    // If it dies, all of them still go with it.
+    kill(stage.pid(), rustix::process::Signal::KILL);
+    for _ in 0..2 {
+        stage.wait("app-proxy", "gone").await;
+    }
+}
+
+#[tokio::test]
 async fn builds_that_cant_take_over_are_refused_before_anything_stops() {
     let mut stage = Stage::new().await;
     stage.build("a", EARLY);

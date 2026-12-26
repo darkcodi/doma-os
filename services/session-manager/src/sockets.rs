@@ -129,6 +129,8 @@ pub struct Sockets {
     lock_path: PathBuf,
     /// Held for as long as the session runs.
     _lock: File,
+    /// Nothing is left of them when the session ends.
+    clears_away: bool,
 }
 
 /// The sockets of a session as they go to another session manager.
@@ -203,6 +205,7 @@ impl Sockets {
                 .transpose()?,
             lock_path,
             _lock: lock,
+            clears_away: true,
         })
     }
 
@@ -220,7 +223,13 @@ impl Sockets {
                 .context("The lock beside the sockets is gone.")?
                 .into(),
             lock_path: notes.lock_path,
+            clears_away: false,
         })
+    }
+
+    /// The session has arrived here, and ends here. Until then, the session manager before could still need them.
+    pub fn have_arrived(&mut self) {
+        self.clears_away = true;
     }
 
     pub fn notes<'a>(&'a self, luggage: &mut Luggage<'a>) -> Notes {
@@ -260,6 +269,9 @@ impl Sockets {
 
 impl Drop for Sockets {
     fn drop(&mut self) {
+        if !self.clears_away {
+            return;
+        }
         for socket in [
             self.app.as_ref(),
             self.direct.as_ref(),

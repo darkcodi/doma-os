@@ -8,6 +8,7 @@ use rustix::process::{Pid, PidfdFlags, WaitOptions, pidfd_open};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io;
+use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -114,6 +115,28 @@ pub fn take(number: RawFd) -> io::Result<OwnedFd> {
 /// For [`end_of`] a program that was started before. `None` if it has ended and was collected.
 pub fn watch(pid: u32) -> Option<OwnedFd> {
     pidfd_open(to_pid(pid)?, PidfdFlags::NONBLOCK).ok()
+}
+
+/// Whoever asks this process to end has to wait from now on, even while it becomes another program. Only for this thread.
+pub fn hold_signals() {
+    mask_signals(libc::SIG_BLOCK);
+}
+
+/// The opposite of [`hold_signals`]. What has waited comes now.
+pub fn take_signals() {
+    mask_signals(libc::SIG_UNBLOCK);
+}
+
+fn mask_signals(how: libc::c_int) {
+    let mut signals = MaybeUninit::uninit();
+    // SAFETY: the first call fills the set, and the others only change or read it.
+    unsafe {
+        libc::sigemptyset(signals.as_mut_ptr());
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            libc::sigaddset(signals.as_mut_ptr(), signal);
+        }
+        libc::pthread_sigmask(how, signals.as_ptr(), std::ptr::null_mut());
+    }
 }
 
 /// Whether there is something to read right now.

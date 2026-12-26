@@ -10,8 +10,12 @@
 //! | `old` | An app proxy that can't make room for another one |
 //! | `no-x11` | A compositor without a display for older apps |
 //! | `die-covering` | A compositor that dies right after it wrote that it covers |
+//! | `give-up`, `panic` | A session manager that says it can take over, and then can't |
 //! | `break-socket` | A compositor that shuts down and removes the socket it was lent |
 
+use doma_session_manager::process::Environment;
+use doma_session_manager::session;
+use doma_session_manager::successor::{self, Notes};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Write;
@@ -49,6 +53,44 @@ pub fn run() {
         .unwrap()
         .block_on(play(open));
     std::process::exit(code);
+}
+
+/// Before `main`, because a test runs beside the main thread, and only that one can become the real session manager.
+#[used]
+// SAFETY: the linker puts functions of exactly this kind there.
+#[unsafe(link_section = ".init_array")]
+static BEFORE_MAIN: extern "C" fn() = {
+    extern "C" fn play() {
+        if env("FAKE_NAME") == "session-manager" {
+            take_over();
+            std::process::exit(1);
+        }
+    }
+    play
+};
+
+/// Another session manager that breaks at the last moment, and lets the real one go on.
+fn take_over() {
+    let args: Vec<String> = env("FAKE_ARGS").lines().map(str::to_owned).collect();
+    if let Some(at) = args.iter().position(|a| a == successor::ANSWER) {
+        take_file(args[at + 1].clone())
+            .write_all(b"{\"can\": true}")
+            .unwrap();
+        return;
+    }
+    let notes = Notes::take_over(args[1].parse().unwrap()).unwrap();
+    if env("FAKE_DOES") == "panic" {
+        panic!("I can't.");
+    }
+    // As the real one does it, but its state can't be there.
+    let mut environment: Environment = std::env::vars_os().collect();
+    environment.insert("DOMA_STATE".into(), "/dev/null/state".into());
+    let result = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(session::go_on(notes, environment));
+    successor::go_back(&format!("{:#}", result.unwrap_err()));
 }
 
 async fn play(open: Vec<RawFd>) -> i32 {
