@@ -410,7 +410,9 @@ fn sized(column: &Column, cell: View, pad: f32) -> View {
     if column.grows {
         cell.min_width(column.least).grow()
     } else {
-        cell.width(column.width).rigid()
+        // What is longer than the column doesn't make the list wider.
+        let named = cell.has_name();
+        cell.width(column.width).rigid().when(!named, View::clip)
     }
 }
 
