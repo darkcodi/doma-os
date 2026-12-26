@@ -100,6 +100,8 @@ pub struct Explorer {
     /// Which window goes to a link or a drive that is being opened.
     wanted_in: HashMap<PathBuf, String>,
     undo: undo::Undo,
+    /// The window that asked for a new folder, and the folder once it is there. Its name can be typed at once.
+    new_folder: Option<(String, PathBuf)>,
     /// `None` until the profile has been read, or if it can't be.
     rules: Option<Rules>,
     /// Why nobody knows what is kept.
@@ -159,6 +161,7 @@ impl Explorer {
             branches: BTreeMap::new(),
             wanted_in: HashMap::new(),
             undo: undo::Undo::default(),
+            new_folder: None,
             rules: None,
             unknown: None,
             computers: Vec::new(),
@@ -623,7 +626,7 @@ impl Explorer {
                 let tree = !self.frame(key).tree || self.frame(key).search.is_some();
                 self.show_tree(key, tree);
             }
-            "explorer.folders.close" => self.show_tree(key, false),
+            "explorer.tree-pane.close" => self.show_tree(key, false),
             "explorer.search" | "explorer.go.search" => self.open_search(key),
             "explorer.search.close" => self.close_search(key),
             "explorer.search.start" | "explorer.search.words" => self.start_search(key),
@@ -676,8 +679,9 @@ impl Explorer {
         }
         match id {
             "explorer.new-folder" => {
-                if let Some(folder) = self.folder(key) {
-                    self.ask(Ask::NewFolder(folder.path.clone()));
+                if let Some(folder) = self.folder(key).map(|folder| folder.path.clone()) {
+                    self.new_folder = Some((key.to_owned(), PathBuf::new()));
+                    self.ask(Ask::NewFolder(folder));
                 }
             }
             "explorer.open" => self.open_chosen(key),
@@ -939,6 +943,9 @@ impl Explorer {
             News::NewFolder(result) => match result {
                 Ok(path) => {
                     self.did(undo::Done::NewFolder(path.clone()));
+                    if let Some((_, new)) = &mut self.new_folder {
+                        new.clone_from(&path);
+                    }
                     self.appears(&path);
                 }
                 Err(why) => self.sorry(
@@ -1201,9 +1208,22 @@ impl Explorer {
         if read {
             self.count(path);
             self.look_for_lapsing(path);
+            self.name_new_folder();
         }
         if again {
             self.read_again(path);
+        }
+    }
+
+    /// A new folder shows, so its name turns into a field.
+    fn name_new_folder(&mut self) {
+        let Some((key, new)) = &self.new_folder else {
+            return;
+        };
+        if self.chosen(key).as_slice() == std::slice::from_ref(new) {
+            let key = key.clone();
+            self.new_folder = None;
+            self.start_rename(&key);
         }
     }
 

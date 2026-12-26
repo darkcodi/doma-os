@@ -433,6 +433,12 @@ fn everything_works_by_keyboard() {
     assert!(s.home.join("Projects/speech.flac").exists());
     s.press("Alt+N");
     assert!(s.home.join("Projects/New folder").exists());
+    // Its name can be typed at once.
+    s.app
+        .wait_until("the field shows", |app| app.has("explorer.rename.name"));
+    s.app.type_text("Plans");
+    s.press("Return");
+    assert!(s.home.join("Projects/Plans").exists());
     s.press("Backspace");
     assert_eq!(s.app.windows()[0].title, "Home");
     s.press("Alt+Left");

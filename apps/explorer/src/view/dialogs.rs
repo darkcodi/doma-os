@@ -224,8 +224,12 @@ fn question(work: &Work, cx: &ViewCx) -> View {
                 if both { "folder " } else { "" }
             );
             let side = |side: &crate::disk::transfer::Side| match side.folder {
-                true => format!("a folder, {}", now.day(side.changed)),
-                false => format!("{}, {}", words::size(side.size), now.day(side.changed)),
+                true => format!("a folder, {}", now.day_in_sentence(side.changed)),
+                false => format!(
+                    "{}, {}",
+                    words::size(side.size),
+                    now.day_in_sentence(side.changed)
+                ),
             };
             let newer = if !both && old.changed > new.changed {
                 " It is the newer one."

@@ -144,8 +144,10 @@ fn general(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
     let sum = facts.map(|facts| facts.sum).unwrap_or_default();
     // The folder itself isn't in it.
     let inside = sum.folders.saturating_sub(folders);
+    // Of several items, the line at the top says what they are.
     let contains = match folders {
         0 => String::new(),
+        _ if one.is_none() => String::new(),
         _ => format!(
             "{}, {}{more}",
             words::counted(sum.files, "file", "files"),
@@ -218,8 +220,7 @@ fn general(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
     }
     if properties.has_rights() {
         let (change, run) = properties.rights();
-        parts.push(spacer());
-        parts.push(separator().rigid());
+        parts.push(separator().margins(9.0, 0.0, 0.0, 0.0).rigid());
         parts.push(beside(
             "Rights:",
             [

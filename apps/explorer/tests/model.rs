@@ -1029,6 +1029,8 @@ fn new_folder_is_selected_where_it_appears() {
         "Temporary. It will be erased at the next restart."
     );
     assert_eq!(s.folder("~").chosen()[0].name, "New folder 2");
+    // Its name can be typed at once.
+    assert_eq!(s.files.renaming("~").unwrap().name, "New folder 2");
 }
 
 #[test]

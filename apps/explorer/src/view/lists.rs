@@ -71,7 +71,7 @@ pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> Parts {
         Column::new("name", "Name", 176.0),
         Column::new("from", "From", 120.0),
         Column::new("size", "Size", 64.0).right(),
-        Column::new("type", "Type", 66.0),
+        Column::new("type", "Type", 72.0),
         Column::new("deleted", "Deleted", 100.0),
     ];
     let columns = Columns::new(columns.map(Column::unsorted)).fit(cx, "trash.list");

@@ -144,7 +144,9 @@ pub fn free(folder: &Path) -> Option<u64> {
 
 fn entry_of(name: &OsStr, stat: &Stat, link: Option<PathBuf>) -> Entry {
     let folder = super::is_folder(stat);
-    let runs = stat.st_mode & 0o111 != 0;
+    // Everybody may run a link that leads nowhere, but it is no program.
+    let link_itself = FileType::from_raw_mode(stat.st_mode) == FileType::Symlink;
+    let runs = !link_itself && stat.st_mode & 0o111 != 0;
     Entry {
         name: name.to_owned(),
         kind: if folder {

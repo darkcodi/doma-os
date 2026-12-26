@@ -28,15 +28,7 @@ do = "wait"
 target = { window = "explorer", role = "folder", name = "New folder" }
 timeout-ms = 10000
 
-# It is selected already.
-[[step]]
-do = "click"
-target = { window = "explorer", id = "explorer.menu.file" }
-
-[[step]]
-do = "click"
-target = { window = "explorer", id = "explorer.rename" }
-
+# Its name can be typed at once.
 [[step]]
 do = "wait"
 target = { id = "explorer.rename.name" }

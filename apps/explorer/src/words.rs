@@ -95,6 +95,15 @@ impl Now {
         format!("{day} {}", time.strftime("%H:%M"))
     }
 
+    /// The same after other words of a sentence: `today 13:20`.
+    pub fn day_in_sentence(&self, at: i64) -> String {
+        let day = self.day(at);
+        match day.as_bytes().first() {
+            Some(b'T' | b'Y') => day[..1].to_lowercase() + &day[1..],
+            _ => day,
+        }
+    }
+
     /// `Today 09:12`, `Yesterday 16:30`, `19 December 16:30`, `19 December 2025`: where there is room for it.
     pub fn whole(&self, time: Timestamp) -> String {
         let time = self.local(time);

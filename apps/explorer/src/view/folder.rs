@@ -3,7 +3,7 @@
 use crate::disk::read::Entry;
 use crate::home::Home;
 use crate::kinds::Kind;
-use crate::model::{Explorer, Folder, Reading, Rename, Row, Sort, View as Shape};
+use crate::model::{Explorer, Folder, Place, Reading, Rename, Row, Sort, View as Shape};
 use crate::words::Now;
 use doma_toolkit::*;
 use std::time::{Duration, SystemTime};
@@ -69,15 +69,20 @@ impl Drawing<'_> {
             .grow()
         };
         match &folder.reading {
-            Reading::Failed(why) => column([
-                label("explorer.problem", why.as_str()).wrapped(),
-                button("explorer.try-again", "Try again"),
-            ])
-            .align(Align::Center)
-            .justify(Justify::Center)
-            .gap(12.0)
-            .padding(24.0)
-            .grow(),
+            Reading::Failed(why) => {
+                let name = self
+                    .files
+                    .name_of_place(&Place::Folder(folder.path.clone()));
+                column([
+                    paragraph(format!("{name} can't be opened.")),
+                    label("explorer.problem", why.as_str()).soft().wrapped(),
+                    button("explorer.try-again", "Try again").margins(12.0, 0.0, 0.0, 0.0),
+                ])
+                .align(Align::Center)
+                // As far down as the words of an empty folder.
+                .paddings(48.0, 24.0, 24.0, 24.0)
+                .grow()
+            }
             Reading::Slow if folder.entries.is_empty() => match folder.finding {
                 Some(_) => say("explorer.reading", "Searching"),
                 None => say("explorer.reading", "Still reading this folder"),
@@ -223,7 +228,7 @@ impl Drawing<'_> {
                 }
                 cells.extend([
                     text(row.size.as_str()),
-                    text(row.kind.words()),
+                    text(entry.kind.words()),
                     text(row.changed.as_str()),
                     after,
                     text(row.repo),
@@ -252,7 +257,7 @@ fn columns(files: &Explorer, folder: &Folder) -> Columns {
     }
     all.extend([
         Column::new("size", "Size", 64.0).right(),
-        Column::new("type", "Type", 66.0),
+        Column::new("type", "Type", 72.0),
         Column::new("changed", "Changed", 100.0),
         Column::new("after-restart", "After restart", 88.0),
         Column::new("repository", "Repository", 80.0),
@@ -299,6 +304,7 @@ pub fn about(files: &Explorer, folder: &Folder, cx: &ViewCx) -> Vec<View> {
     // It says the same as the row, so it is no second thing by that name.
     let heading = |words: String| paragraph(words).text(Type::Strong).role(Role::None);
     match chosen.as_slice() {
+        [] if matches!(folder.reading, Reading::Failed(_)) => return lines,
         [] if folder.count() == 0 => {}
         [] => {
             lines.push(paragraph("Select an item to see more about it."));
@@ -307,7 +313,8 @@ pub fn about(files: &Explorer, folder: &Folder, cx: &ViewCx) -> Vec<View> {
         [one] => {
             let row = files.row(folder, one, &Now(cx.now().clone()));
             lines.push(heading(row.name));
-            let kind = row.kind.words();
+            // An encrypted text has the icon of a key, but it is a text as before.
+            let kind = one.kind.words();
             let much = if row.folder { row.items } else { row.size };
             lines.push(paragraph(match (row.broken, much.is_empty()) {
                 (true, _) => "Link to something that isn't there".into(),

@@ -75,7 +75,7 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
     } else if frame.tree {
         let width = extra.split.unwrap_or(cx.look().size.pane.folders);
         vec![
-            folder_pane("explorer.folders", "Folders", tree(files, key, TREE, cx)).width(width),
+            folder_pane("explorer.tree-pane", "Folders", tree(files, key, TREE, cx)).width(width),
             splitter(SPLIT, width, 100.0..=400.0),
         ]
     } else {
