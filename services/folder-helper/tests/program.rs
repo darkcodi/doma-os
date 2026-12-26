@@ -181,7 +181,8 @@ fn keeps_a_folder_from_boot_to_boot() {
         let cleared = bus.ask("Cleared", &["s", "~/"]).output().unwrap();
         let cleared = String::from_utf8_lossy(&cleared.stdout).into_owned();
         assert!(cleared.contains("~/Scratch"), "{cleared}");
-        run(&mut bus.ask("Tidy", &["u", "1"]));
+        // The program looks at the real clock, and this computer may have been running for weeks.
+        run(&mut bus.ask("Tidy", &["u", "3650"]));
         assert_eq!(fs::read_dir(w.base.join("old-roots")).unwrap().count(), 2);
         run(&mut bus.ask("Tidy", &["u", "0"]));
         assert_eq!(fs::read_dir(w.base.join("old-roots")).unwrap().count(), 0);

@@ -1041,7 +1041,9 @@ async fn if_the_session_manager_dies_nothing_is_left_behind() {
     stage.build("a", LATE);
     stage.setup(json!({}));
     stage.sign_in("a").await;
-    stage.started("taskbar").await;
+    for part in ["taskbar", "profile-service"] {
+        stage.started(part).await;
+    }
     kill(stage.pid(), rustix::process::Signal::KILL);
     for part in ["compositor", "taskbar", "app-proxy", "profile-service"] {
         stage.wait(part, "asked to stop").await;
