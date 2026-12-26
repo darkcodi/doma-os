@@ -80,7 +80,7 @@ fn part_of(name: &str, asks: bool) -> Option<Part> {
         return None;
     }
     // The last two are the keyboard that the passphrase is typed on.
-    let screen = ["plymouth", "doma-splash", "IBMPlexSans", "vconsole", "xkb"];
+    let screen = ["plymouth", "doma-splash", "tahoma", "vconsole", "xkb"];
     Some(if name.starts_with("kernel/x86/microcode/") {
         Part::Microcode
     } else if screen.iter().any(|part| name.contains(part)) {
