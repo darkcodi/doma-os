@@ -382,6 +382,31 @@ fn a_menu_takes_the_keyboard_and_closes_with_a_click_elsewhere() {
 }
 
 #[test]
+fn a_menu_beside_another_one_gives_the_keyboard_back_to_that() {
+    let session = Session::start("800x600");
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    session.tap(keys::A);
+    app.until("the key arrives", |app| app.saw(&Seen::Key(keys::A, true)));
+    let serial = Some(app.notes.key);
+    let (first, beside) = (
+        menu((20, 10, 60, 20), (90, 120)),
+        menu((80, 0, 10, 20), (90, 60)),
+    );
+    app.popup("Menu", "One", first, WHITE, serial);
+    app.popup("Beside", "Menu", beside, WHITE, serial);
+    app.until("the second menu has the keyboard", |app| {
+        app.saw(&Seen::KeyboardEnter("Beside".into()))
+    });
+    app.take();
+    app.close("Beside");
+    app.until("the first one has it again", |app| {
+        app.saw(&Seen::KeyboardEnter("Menu".into()))
+    });
+    assert!(!app.saw(&Seen::PopupDone("Menu".into())), "it stays");
+}
+
+#[test]
 fn a_menu_that_closes_itself_gives_the_keyboard_back() {
     let session = Session::start("800x600");
     let mut app = session.app();

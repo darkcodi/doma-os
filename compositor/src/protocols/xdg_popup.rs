@@ -176,7 +176,16 @@ impl State {
 
     /// Gives pointer and keyboard back once a menu is closed. Part of [`State::settle`].
     pub(crate) fn end_popup_grab(&mut self) {
-        if !self.popup_grab.as_ref().is_some_and(PopupGrab::has_ended) {
+        let Some(grab) = &self.popup_grab else {
+            return;
+        };
+        if !grab.has_ended() {
+            // One that hung on another menu gives the keyboard back to it at once. An app that hears that the keyboard is gone,
+            // and nothing about where it is now, closes that one as well.
+            let (menu, keyboard) = (grab.current_grab(), self.seat.keyboard().clone());
+            if menu.is_some() && keyboard.current_focus() != menu {
+                keyboard.set_focus(self, menu, SERIAL_COUNTER.next_serial());
+            }
             return;
         }
         self.popup_grab = None;
