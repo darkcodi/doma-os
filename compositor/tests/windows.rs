@@ -102,7 +102,7 @@ fn a_window_that_hides_and_shows_itself_is_a_new_one() {
 }
 
 #[test]
-fn zooming_and_filling_the_screen_change_the_size() {
+fn maximizing_and_filling_the_screen_change_the_size() {
     let session = Session::start("800x600");
     let mut app = session.app();
     app.window("Film", (300, 200), RED);

@@ -288,7 +288,7 @@ impl Chaos {
         }
     }
 
-    /// Takes a window by its tab, moves it about, and perhaps lets it go on the tab of another one.
+    /// Takes a window by its title bar or its corner, and moves it to another one.
     fn drag(&mut self) {
         let (Some(id), Some(onto)) = (self.some_id(), self.some_id()) else {
             return;
@@ -301,8 +301,8 @@ impl Chaos {
         ));
         let tab = move |state: &mut doma_compositor::state::State, id| {
             let info = state.windows.wm.info(id)?;
-            let tab = info.tab;
-            Some(((tab.x, tab.y, tab.width, tab.height), info.content))
+            let title = info.title_bar;
+            Some(((title.x, title.y, title.width, title.height), info.content))
         };
         let Some((from, content)) = self.session.call(move |state| tab(state, id)) else {
             return;
@@ -400,23 +400,17 @@ impl Chaos {
             return;
         };
         let what = self.dice.between(0, 7);
-        let workspace = self.dice.between(0, 4) as u32;
-        self.note(format_args!("arranges {what}: {id}, {onto}, {workspace}"));
+        self.note(format_args!("arranges {what}: {id}, {onto}"));
         self.session.call(move |state| {
             let wm = &mut state.windows.wm;
-            // Refused for dialogs and for windows that are in one stack already.
-            let _ = match what {
-                0 => wm.stack(id, onto, None),
-                1 => wm.send_to_workspace(id, workspace),
-                2 => wm.switch_workspace(workspace),
-                _ => Ok(()),
-            };
             match what {
-                3 => wm.unstack(id),
-                4 => wm.send_to_back(id),
+                0 => wm.set_parent(id, Some(onto)),
+                1 => wm.toggle_maximized(id),
+                2 => wm.toggle_desktop(),
+                3 => wm.restore_window(id),
+                4 => wm.set_parent(id, None),
                 5 => wm.minimize(id),
-                6 => wm.activate(id),
-                _ => {}
+                _ => wm.activate(id),
             }
             state.windows_changed();
         });
@@ -808,7 +802,7 @@ fn what_everyday_things_cost() {
             app.roundtrip();
         });
         let tab = session.window("Five");
-        let tab = session.call(move |state| state.windows.wm.info(tab).unwrap().tab);
+        let tab = session.call(move |state| state.windows.wm.info(tab).unwrap().title_bar);
         let (x, y) = (f64::from(tab.x + tab.width / 2), f64::from(tab.y + 8));
         session.inputs([motion(x, y), press(LEFT)]);
         measure("a window is moved", &mut app, &mut |_, at| {

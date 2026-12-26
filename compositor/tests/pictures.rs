@@ -237,7 +237,7 @@ fn displays_turn_clockwise() {
     }
 }
 
-/// A made-up frame: a title, and a border around everything.
+/// A made-up frame: a title bar and a border.
 struct Painted {
     title: Fill,
     border: Fill,
@@ -298,7 +298,8 @@ fn a_frame_from_another_module_is_drawn_around_the_window() {
     // 128 × 108 logical pixels at 1.5.
     assert_eq!((picture.width, picture.height), (192, 162));
     let green = Some([0, 255, 0, 255]);
-    assert_eq!(picture.pixel(10, 10), green, "the title");
+    assert_eq!(picture.pixel(10, 10), green, "the title bar");
+    assert_eq!(picture.pixel(150, 2), Some(WHITE), "above it");
     assert_eq!(picture.pixel(2, 100), Some(WHITE), "the border");
     assert_eq!(picture.pixel(6, 36), Some(RED), "the content meets it");
     assert_eq!(picture.pixel(5, 36), Some(WHITE));

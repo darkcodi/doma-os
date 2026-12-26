@@ -325,8 +325,7 @@ fn long_names_are_shortened_where_it_hurts_least() {
 }
 
 mod window_menu {
-    use doma_desktop::{ToCompositor, ToProgram, Topic};
-    use doma_screens::protocol::Window;
+    use doma_desktop::ToCompositor;
 
     use super::*;
 
@@ -354,23 +353,6 @@ mod window_menu {
         }
     }
 
-    fn window(id: u64, app: &str, title: &str, stack: Option<u64>) -> Window {
-        Window {
-            id,
-            app: app.into(),
-            title: title.into(),
-            workspace: 1,
-            visible: true,
-            stack,
-            ..serde_json::from_str(
-                r#"{"id":0,"app":"","title":"","bounds":{"x":0,"y":0,"width":0,"height":0},
-                    "tab":{"x":0,"y":0,"width":0,"height":0},"active":false,"visible":true,"workspace":1,
-                    "stack":null,"pid":null,"has-tree":true}"#,
-            )
-            .expect("a window")
-        }
-    }
-
     fn names(app: &Harness<Plain>) -> Vec<String> {
         app.open_menu().into_iter().map(|item| item.text).collect()
     }
@@ -385,45 +367,12 @@ mod window_menu {
             |_, _| Plain,
         );
         app.click("plain.menu.window");
-        assert_eq!(names(&app), ["Zoom", "Hide in Deskbar"]);
-        let watch = ToCompositor::Watch {
-            what: vec![Topic::Windows],
-        };
-        assert_eq!(std::mem::take(&mut app.told_desktop), [watch]);
-
-        // The answer comes while the menu is open.
-        let list = vec![
-            window(1, "plain", "Plain", None),
-            window(2, "files", "Documents", Some(7)),
-            window(3, "files", "Pictures", Some(7)),
-        ];
-        app.from_desktop(&ToProgram::Windows { list });
-        assert_eq!(
-            names(&app),
-            ["Zoom", "Hide in Deskbar", "", "Stack with", "Documents"]
-        );
-        app.click("plain.window.stack-with.2");
-        let stack = ToCompositor::OwnWindow {
-            window: "main".into(),
-            action: WindowAction::StackOnto { onto: 2 },
-        };
-        assert_eq!(std::mem::take(&mut app.told_desktop), [stack]);
-
-        let own = window(1, "plain", "Plain", Some(7));
-        let views = app.counts().views;
-        app.from_desktop(&ToProgram::WindowChanged { window: own });
-        assert_eq!(app.counts().views, views, "the app never asked for windows");
-        app.click("plain.menu.window");
-        assert_eq!(
-            names(&app),
-            ["Zoom", "Hide in Deskbar", "", "Take out of the stack"]
-        );
+        assert_eq!(names(&app), ["Maximize", "Minimize"]);
         app.press("Esc");
-
         app.press("Alt+M");
         let hide = ToCompositor::OwnWindow {
             window: "main".into(),
-            action: WindowAction::Hide,
+            action: WindowAction::Minimize,
         };
         assert_eq!(std::mem::take(&mut app.told_desktop), [hide]);
         app.activate_window("main");

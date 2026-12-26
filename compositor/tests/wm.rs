@@ -1,15 +1,15 @@
-//! Windows, stacks, workspaces and displays, without a compositor around them.
+//! Windows and displays, without a compositor around them.
 //!
-//! The first part goes through the promises one by one, with frames of made-up sizes: a border of 4 and tabs of 20 by 100. The
+//! The first part goes through the promises one by one, with frames of made-up sizes: 4 on all sides and a title bar of 20. The
 //! second part does thousands of things at random and checks after each one that the rules in `src/wm/mod.rs` hold.
 
 use doma_compositor::wm::{
-    Ask, Changes, Direction, Display, Drawn, Edges, Frame, Hints, Hit, Info, Insets, NewWindow,
-    Part, Point, Rect, Refusal, SavedPlaces, SavedWindows, Size, Take, WindowId, Wm,
+    Ask, Changes, Display, Drawn, Edges, Frame, Frames, Hints, Hit, Info, Insets, NewWindow, Part,
+    Point, Rect, Refusal, SavedPlaces, SavedWindows, Size, WindowId, Wm,
 };
 
 const BORDER: i32 = 4;
-const TAB: Size = Size::new(100, 20);
+const TITLE: i32 = 20;
 
 const LEFT: Edges = edges(true, false, false, false);
 const TOP_LEFT: Edges = edges(true, true, false, false);
@@ -25,7 +25,7 @@ const fn edges(left: bool, top: bool, right: bool, bottom: bool) -> Edges {
     }
 }
 
-/// The compositor around the window logic, as far as it matters here: it lays out frames and answers for well-behaved apps.
+/// The compositor around the window logic, as far as it matters here: it answers for well-behaved apps.
 struct Desk {
     wm: Wm,
     /// How many apps at the end of a size draw something else than they were asked for.
@@ -39,7 +39,7 @@ impl Desk {
 
     fn with(displays: Vec<Display>) -> Self {
         let mut wm = Wm::new();
-        wm.set_usual_frame(frame(&[]), tab_at(0));
+        wm.set_frames(frames());
         wm.set_displays(displays);
         wm.take_changes();
         Desk {
@@ -67,9 +67,9 @@ impl Desk {
         })
     }
 
-    /// One turn of the loop: frames are laid out, and every app draws what it was asked for.
+    /// One turn of the loop: every app draws what it was asked for.
     fn turn(&mut self) -> Changes {
-        let mut all = self.frames();
+        let mut all = self.wm.take_changes();
         for _ in 0..4 {
             let asks: Vec<_> = all.asks.clone();
             let mut asked = false;
@@ -85,23 +85,10 @@ impl Desk {
             if !asked {
                 break;
             }
-            let more = self.frames();
+            let more = self.wm.take_changes();
             all = join(all, more);
         }
         self.seen.push(all.clone());
-        all
-    }
-
-    fn frames(&mut self) -> Changes {
-        let mut all = self.wm.take_changes();
-        for stack in all.frames.clone() {
-            if let Some(info) = self.wm.stack_info(stack) {
-                let tabs: Vec<WindowId> = info.tabs.iter().map(|tab| tab.window).collect();
-                self.wm.set_frame(stack, frame(&tabs));
-            }
-        }
-        let more = self.wm.take_changes();
-        all = join(all, more);
         all
     }
 
@@ -113,28 +100,17 @@ impl Desk {
         self.info(id).content
     }
 
-    /// The middle of a window's tab.
-    fn tab(&self, id: WindowId) -> Point {
-        let tab = self.info(id).tab;
-        Point::new(tab.x + tab.width / 2, tab.y + tab.height / 2)
+    /// The middle of a window's title bar.
+    fn title(&self, id: WindowId) -> Point {
+        let title = self.info(id).title_bar;
+        Point::new(title.x + title.width / 2, title.y + title.height / 2)
     }
 
     fn drag(&mut self, id: WindowId, from: Point, to: Point) {
-        assert!(self.wm.begin_move(id, from, Take::Stack));
+        assert!(self.wm.begin_move(id, from));
         self.wm.drag_to(to);
         self.wm.end_drag();
         self.turn();
-    }
-
-    /// Puts `id` onto the tab of `onto`, with the mouse.
-    fn stack(&mut self, id: WindowId, onto: WindowId) {
-        let onto = self.info(onto).tab;
-        self.drag(id, self.tab(id), Point::new(onto.right() - 2, onto.y + 5));
-    }
-
-    fn tabs(&self, id: WindowId) -> Vec<WindowId> {
-        let stack = self.wm.stack_info(self.info(id).stack).unwrap();
-        stack.tabs.iter().map(|tab| tab.window).collect()
     }
 
     fn visible(&self) -> Vec<WindowId> {
@@ -149,11 +125,9 @@ fn join(mut first: Changes, next: Changes) -> Changes {
     first.hidden.extend(next.hidden);
     first.moved.extend(next.moved);
     first.changed.extend(next.changed);
-    first.frames.extend(next.frames);
     first.damage.extend(next.damage);
     first.asks.extend(next.asks);
     first.active = next.active.or(first.active);
-    first.workspace = next.workspace.or(first.workspace);
     first.places |= next.places;
     first
 }
@@ -170,30 +144,24 @@ fn new(app: &str) -> NewWindow {
 fn folder(path: &str) -> NewWindow {
     NewWindow {
         key: Some(path.into()),
-        ..new("files")
+        ..new("explorer")
     }
 }
 
-fn tab_at(index: i32) -> Rect {
-    Rect::new(
-        -BORDER + index * TAB.width,
-        -BORDER - TAB.height,
-        TAB.width,
-        TAB.height,
-    )
-}
-
-fn frame(windows: &[WindowId]) -> Frame {
-    Frame {
-        border: Insets::new(BORDER, BORDER, BORDER, BORDER),
-        tabs: (0..)
-            .zip(windows)
-            .map(|(at, id)| (*id, tab_at(at)))
-            .collect(),
+fn frames() -> Frames {
+    let normal = Frame {
+        border: Insets::new(BORDER, BORDER + TITLE, BORDER, BORDER),
+        title: TITLE,
         margin: 3,
         corner: 16,
         smallest: Size::new(80, 40),
-        ..Frame::default()
+    };
+    Frames {
+        normal,
+        maximized: Frame {
+            border: Insets::new(0, TITLE, 0, 0),
+            ..normal
+        },
     }
 }
 
@@ -209,21 +177,21 @@ fn second(name: &str, x: i32) -> Display {
 #[test]
 fn a_new_window_opens_in_front_and_is_active() {
     let mut desk = Desk::new();
-    let a = desk.open("files");
+    let a = desk.open("explorer");
     let b = desk.open("editor");
     assert_eq!(desk.wm.active(), Some(b));
     assert_eq!(desk.visible(), [a, b]);
     assert!(desk.info(b).active && !desk.info(a).active);
     let area = desk.wm.displays()[0].area();
     for drawn in desk.wm.drawn() {
-        assert!(drawn.pieces().all(|piece| area.covers(piece)));
+        assert!(area.covers(drawn.whole()));
     }
 }
 
 #[test]
 fn a_window_nobody_asked_for_opens_behind_and_is_marked() {
     let mut desk = Desk::new();
-    let a = desk.open("files");
+    let a = desk.open("explorer");
     let b = desk.open_as(NewWindow {
         quiet: true,
         ..new("chat")
@@ -238,7 +206,7 @@ fn a_window_nobody_asked_for_opens_behind_and_is_marked() {
 #[test]
 fn clicking_a_window_raises_it_and_the_desktop_takes_the_focus_away() {
     let mut desk = Desk::new();
-    let a = desk.open("files");
+    let a = desk.open("explorer");
     let b = desk.open("editor");
     desk.wm.activate(a);
     assert_eq!(desk.visible(), [b, a]);
@@ -272,23 +240,12 @@ fn after_closing_the_window_in_front_takes_over() {
     assert_eq!(desk.wm.info(c), None, "closing twice is harmless");
 }
 
-#[test]
-fn a_window_in_the_back_goes_behind_all_others() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    let b = desk.open("b");
-    let c = desk.open("c");
-    desk.wm.send_to_back(c);
-    assert_eq!(desk.visible(), [c, a, b]);
-    assert_eq!(desk.wm.active(), Some(b));
-}
-
 // Dialogs
 
 #[test]
 fn a_dialog_opens_over_the_middle_of_its_window_and_stays_in_front_of_it() {
     let mut desk = Desk::new();
-    let a = desk.open("files");
+    let a = desk.open("explorer");
     let b = desk.open("editor");
     desk.wm.activate(a);
     let dialog = desk.dialog(a, false);
@@ -303,7 +260,7 @@ fn a_dialog_opens_over_the_middle_of_its_window_and_stays_in_front_of_it() {
 #[test]
 fn a_modal_dialog_comes_first() {
     let mut desk = Desk::new();
-    let a = desk.open("files");
+    let a = desk.open("explorer");
     let b = desk.open("editor");
     let first = desk.dialog(a, true);
     let second = desk.dialog(first, true);
@@ -324,7 +281,7 @@ fn a_modal_dialog_comes_first() {
 #[test]
 fn a_window_that_becomes_modal_later_takes_the_focus() {
     let mut desk = Desk::new();
-    let a = desk.open("files");
+    let a = desk.open("explorer");
     let dialog = desk.dialog(a, false);
     desk.wm.activate(a);
     desk.wm.set_modal(dialog, true);
@@ -339,14 +296,10 @@ fn a_window_that_becomes_modal_later_takes_the_focus() {
 #[test]
 fn a_dialog_goes_where_its_window_goes() {
     let mut desk = Desk::new();
-    let a = desk.open("files");
+    let a = desk.open("explorer");
     let dialog = desk.dialog(a, false);
-    desk.wm.send_to_workspace(dialog, 2).unwrap();
-    assert_eq!(desk.info(a).workspace, 2);
-    assert!(desk.visible().is_empty());
-    desk.wm.switch_workspace(2).unwrap();
-    assert_eq!(desk.visible(), [a, dialog]);
     desk.wm.minimize(dialog);
+    assert!(desk.visible().is_empty());
     assert!(desk.info(a).minimized && desk.info(dialog).minimized);
     desk.wm.activate(a);
     assert_eq!(desk.visible(), [a, dialog]);
@@ -356,29 +309,27 @@ fn a_dialog_goes_where_its_window_goes() {
 fn a_dialog_of_a_hidden_window_never_pulls_it_into_view() {
     let mut desk = Desk::new();
     let a = desk.open("mail");
-    desk.wm.send_to_workspace(a, 1).unwrap();
+    desk.wm.minimize(a);
     let b = desk.open("editor");
     let dialog = desk.dialog(a, true);
-    assert_eq!(desk.wm.workspace(), 0);
     assert_eq!(desk.wm.active(), Some(b));
     assert!(desk.info(dialog).attention);
     desk.wm.activate(dialog);
-    assert_eq!(desk.wm.workspace(), 1);
-    assert_eq!(desk.visible(), [a, dialog]);
+    assert_eq!(desk.visible(), [b, a, dialog]);
 }
 
 #[test]
 fn dialogs_go_on_without_their_window() {
     let mut desk = Desk::new();
-    let a = desk.open("files");
+    let a = desk.open("explorer");
     let middle = desk.dialog(a, false);
     let last = desk.dialog(middle, false);
     desk.wm.close(middle);
     assert_eq!(desk.info(last).parent, Some(a), "its parent's parent");
-    desk.wm.send_to_workspace(a, 3).unwrap();
+    desk.wm.minimize(a);
     desk.wm.close(a);
     assert_eq!(desk.info(last).parent, None);
-    assert_eq!(desk.info(last).workspace, 3, "it stays where it was");
+    assert!(desk.info(last).minimized, "it stays as it was");
 }
 
 #[test]
@@ -397,228 +348,19 @@ fn an_app_cannot_make_circles_or_endless_chains_of_dialogs() {
     assert_eq!(desk.wm.active(), Some(last));
 }
 
-// Stacks
-
 #[test]
-fn dropping_a_tab_on_a_tab_makes_a_stack() {
+fn a_dialog_can_neither_be_maximized_nor_minimized_alone() {
     let mut desk = Desk::new();
-    let a = desk.open("a");
-    let b = desk.open_as(NewWindow {
-        size: Size::new(500, 200),
-        ..new("b")
-    });
-    let onto = desk.info(a).tab;
-    assert!(desk.wm.begin_move(b, desk.tab(b), Take::Stack));
-    desk.wm.drag_to(Point::new(onto.x + 90, onto.y + 5));
-    let drop = desk
-        .wm
-        .drop_target()
-        .expect("the target shows it beforehand");
-    assert_eq!((drop.onto, drop.index), (desk.info(a).stack, 1));
-    assert!(!desk.info(b).stacked, "not before the button is released");
-    desk.wm.end_drag();
-    desk.turn();
-
-    assert_eq!(desk.tabs(a), [a, b]);
-    assert!(desk.info(a).stacked && desk.info(b).stacked);
-    assert_eq!(desk.visible(), [b], "only the one in front is seen");
-    assert_eq!(desk.wm.active(), Some(b));
-    assert_eq!(desk.content(a), desk.content(b), "one place, one size");
-    assert_eq!(desk.content(b).size(), Size::new(400, 300));
-
-    let hit = desk.wm.hit(desk.tab(a)).unwrap();
-    assert_eq!((hit.window, hit.part), (a, Part::Tab));
-    desk.wm.activate(a);
-    assert_eq!(desk.visible(), [a]);
-    assert!(desk.wm.drop_target().is_none());
-}
-
-#[test]
-fn a_tab_dropped_on_the_left_half_goes_first() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    let b = desk.open("b");
-    let onto = desk.info(a).tab;
-    desk.drag(b, desk.tab(b), Point::new(onto.x + 10, onto.y + 5));
-    assert_eq!(desk.tabs(a), [b, a]);
-}
-
-#[test]
-fn a_whole_stack_can_be_dropped_on_another() {
-    let mut desk = Desk::new();
-    let [a, b, c, d] = ["a", "b", "c", "d"].map(|app| desk.open(app));
-    desk.stack(b, a);
-    desk.wm.move_to(c, Point::new(1000, 500));
-    desk.turn();
-    desk.stack(d, c);
-    desk.stack(d, a);
-    assert_eq!(
-        desk.tabs(a),
-        [a, c, d, b],
-        "side by side, after the tab it was dropped on"
-    );
-    assert_eq!(desk.wm.active(), Some(d));
-}
-
-#[test]
-fn only_a_tab_that_can_be_seen_takes_a_drop() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    let cover = desk.open("cover");
-    let c = desk.open("c");
-    let tab = desk.tab(a);
-    desk.wm.move_to(cover, Point::new(tab.x - 50, tab.y - 50));
-    desk.turn();
-    desk.drag(c, desk.tab(c), tab);
-    assert!(!desk.info(c).stacked);
-}
-
-#[test]
-fn moving_and_resizing_a_stack_concerns_all_of_it() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    let b = desk.open("b");
-    desk.stack(b, a);
-    let before = desk.content(a);
-    let tab = desk.tab(a);
-    desk.drag(a, tab, tab.plus(Point::new(30, 40)));
-    assert_eq!(desk.content(a), before.moved(Point::new(30, 40)));
-    desk.wm.resize_to(b, Size::new(600, 350));
-    desk.turn();
-    assert_eq!(desk.content(a).size(), Size::new(600, 350));
-    assert_eq!(desk.content(b), desk.content(a));
-    assert_eq!(desk.wm.ask(a).unwrap().size, Some(Size::new(600, 350)));
-}
-
-#[test]
-fn closing_a_tab_shows_the_one_that_was_used_before() {
-    let mut desk = Desk::new();
-    let [a, b, c] = ["a", "b", "c"].map(|app| desk.open(app));
-    let other = desk.open("other");
-    desk.stack(b, a);
-    desk.stack(c, a);
-    desk.wm.activate(a);
-    desk.wm.activate(c);
-    desk.wm.close(c);
-    assert_eq!(desk.wm.active(), Some(a), "not its neighbor");
-    desk.wm.activate(other);
-    desk.wm.close(a);
-    assert_eq!(desk.wm.active(), Some(other));
-    assert!(desk.visible().contains(&b));
-    assert!(!desk.info(b).stacked);
-}
-
-#[test]
-fn a_tab_changes_places_in_its_row_and_leaves_it_outside() {
-    let mut desk = Desk::new();
-    let [a, b, c] = ["a", "b", "c"].map(|app| desk.open(app));
-    desk.stack(b, a);
-    desk.stack(c, a);
-    desk.wm.move_tab(c, 2);
-    desk.turn();
-    assert_eq!(desk.tabs(a), [a, b, c]);
-    let place = desk.content(a);
-
-    let grip = desk.tab(a);
-    assert!(desk.wm.begin_move(a, grip, Take::Tab));
-    desk.wm.drag_to(grip.plus(Point::new(160, 3)));
-    desk.turn();
-    assert_eq!(desk.tabs(a), [b, a, c]);
-    assert_eq!(desk.content(a), place, "the windows stay where they are");
-
-    let out = grip.plus(Point::new(300, 200));
-    desk.wm.drag_to(out);
-    desk.turn();
-    assert_eq!(desk.tabs(a), [a]);
-    assert_eq!(desk.tabs(b), [b, c]);
-    assert_eq!(desk.wm.active(), Some(a));
-    assert!(desk.info(a).tab.contains(out), "the pointer still holds it");
-    assert_eq!(desk.content(a).size(), place.size());
-    desk.wm.drag_to(out.plus(Point::new(5, 5)));
-    assert!(desk.info(a).tab.contains(out.plus(Point::new(5, 5))));
-
-    desk.wm.cancel_drag();
-    desk.turn();
-    assert_eq!(desk.tabs(a), [a, b, c], "Esc puts it back where it was");
-    assert_eq!(desk.content(a), place);
-}
-
-#[test]
-fn dialogs_are_never_stacked() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    let b = desk.open("b");
+    let a = desk.open("explorer");
     let dialog = desk.dialog(a, false);
-    assert_eq!(desk.wm.stack(dialog, b, None), Err(Refusal::Dialog));
-    assert_eq!(desk.wm.stack(b, dialog, None), Err(Refusal::Dialog));
-    desk.drag(dialog, desk.tab(dialog), desk.tab(b));
-    assert!(!desk.info(b).stacked);
-    desk.wm.stack(b, a, None).unwrap();
-    assert_eq!(desk.wm.stack(b, a, None), Err(Refusal::Same));
-    desk.turn();
-    assert_eq!(desk.visible(), [b], "a dialog is seen with its window");
-    desk.wm.activate(a);
-    assert_eq!(desk.visible(), [a, dialog]);
-    desk.wm.set_parent(a, Some(b));
-    assert!(
-        !desk.info(a).stacked,
-        "a window that becomes a dialog leaves its stack"
-    );
-}
-
-#[test]
-fn a_window_that_becomes_a_dialog_while_it_is_dragged_stays_out_of_stacks() {
-    // Pulled out of its stack, and Esc would put it back.
-    let mut desk = Desk::new();
-    let [a, b, c] = ["a", "b", "c"].map(|app| desk.open(app));
-    desk.stack(b, a);
-    let grip = desk.tab(b);
-    desk.wm.begin_move(b, grip, Take::Tab);
-    desk.wm.drag_to(grip.plus(Point::new(0, 300)));
-    desk.wm.set_parent(b, Some(c));
-    desk.wm.cancel_drag();
-    assert!(!desk.info(a).stacked && !desk.info(b).stacked);
-
-    // Held over another tab.
-    let mut desk = Desk::new();
-    let [a, b, c] = ["a", "b", "c"].map(|app| desk.open(app));
-    desk.wm.begin_move(c, desk.tab(c), Take::Stack);
-    desk.wm.drag_to(desk.tab(a));
-    assert!(desk.wm.drop_target().is_some());
-    desk.wm.set_parent(c, Some(b));
-    desk.wm.end_drag();
-    assert!(!desk.info(a).stacked && !desk.info(c).stacked);
-}
-
-#[test]
-fn a_window_taken_out_of_a_stack_opens_next_to_it() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    let b = desk.open("b");
-    desk.stack(b, a);
-    desk.wm.unstack(b);
-    desk.turn();
-    assert_eq!(desk.visible(), [a, b]);
-    assert_eq!(desk.content(a).size(), desk.content(b).size());
-    assert_ne!(desk.content(a).origin(), desk.content(b).origin());
-}
-
-#[test]
-fn a_stack_respects_the_limits_of_all_its_windows() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    let b = desk.open("b");
-    desk.wm
-        .set_hints(a, limits(Size::new(300, 200), Size::default()));
-    desk.wm
-        .set_hints(b, limits(Size::default(), Size::new(700, 500)));
-    desk.stack(b, a);
-    desk.wm.resize_to(a, Size::new(10, 10));
-    desk.turn();
-    assert_eq!(desk.content(b).size(), Size::new(300, 200));
-    desk.wm.resize_to(a, Size::new(5000, 5000));
-    desk.turn();
-    assert_eq!(desk.content(a).size(), Size::new(700, 500));
+    let info = desk.info(dialog);
+    assert!(!info.can_minimize && !info.can_maximize && info.can_resize);
+    desk.wm.set_maximized(dialog, true);
+    assert!(!desk.info(dialog).maximized);
+    desk.wm.set_maximized(a, true);
+    let late = desk.open("late");
+    desk.wm.set_parent(a, Some(late));
+    assert!(!desk.info(a).maximized, "it has become a dialog");
 }
 
 fn limits(min: Size, max: Size) -> Hints {
@@ -674,7 +416,7 @@ fn the_right_edge_stays_put_while_a_slow_app_is_resized_from_the_left() {
     let from = desk.content(a).origin();
     desk.wm.begin_resize(a, from, LEFT);
     desk.wm.drag_to(from.plus(Point::new(-100, 0)));
-    let changes = desk.frames();
+    let changes = desk.wm.take_changes();
     let (_, ask) = changes.asks[0];
     assert_eq!(ask.size, Some(Size::new(500, 300)));
     assert!(ask.resizing);
@@ -687,40 +429,10 @@ fn the_right_edge_stays_put_while_a_slow_app_is_resized_from_the_left() {
     desk.wm.end_drag();
     desk.wm.committed(a, Size::new(496, 300), true);
     assert_eq!(desk.content(a).right(), right, "it chose a little less");
-    desk.frames();
+    desk.wm.take_changes();
     let corner = desk.content(a).origin();
     desk.wm.committed(a, Size::new(600, 400), true);
     assert_eq!(desk.content(a).origin(), corner, "now it grows by itself");
-}
-
-#[test]
-fn resizing_works_at_any_window_of_a_stack() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    let b = desk.open("b");
-    desk.stack(b, a);
-    let before = desk.content(b);
-    desk.wm.begin_resize(a, before.origin(), TOP_LEFT);
-    desk.wm.drag_to(before.origin().plus(Point::new(-90, -70)));
-    let asks = desk.frames().asks;
-    assert!(
-        asks.iter().all(|(id, _)| *id == b),
-        "the one behind waits: {asks:?}"
-    );
-    // The one in front follows late, and in steps.
-    desk.wm.committed(b, Size::new(430, 330), true);
-    assert_eq!(desk.content(b).right(), before.right());
-    assert_eq!(desk.content(b).bottom(), before.bottom());
-    desk.wm.committed(b, Size::new(490, 370), true);
-    desk.wm.end_drag();
-    let asks = desk.turn().asks;
-    let size = Size::new(490, 370);
-    assert!(
-        asks.iter()
-            .any(|(id, ask)| *id == a && ask.size == Some(size))
-    );
-    assert_eq!(desk.content(b).right(), before.right());
-    assert_eq!(desk.content(a), desk.content(b));
 }
 
 #[test]
@@ -770,14 +482,14 @@ fn an_app_that_rounds_its_size_does_not_shrink_when_it_is_moved() {
     let mut desk = Desk::new();
     let a = desk.open("terminal");
     desk.wm.resize_to(a, Size::new(505, 305));
-    desk.frames();
+    desk.wm.take_changes();
     desk.wm.committed(a, Size::new(500, 300), true);
     for _ in 0..5 {
-        let tab = desk.tab(a);
-        desk.wm.begin_move(a, tab, Take::Stack);
-        desk.wm.drag_to(tab.plus(Point::new(3, 3)));
+        let title = desk.title(a);
+        desk.wm.begin_move(a, title);
+        desk.wm.drag_to(title.plus(Point::new(3, 3)));
         desk.wm.end_drag();
-        desk.frames();
+        desk.wm.take_changes();
     }
     assert_eq!(desk.wm.ask(a).unwrap().size, Some(Size::new(505, 305)));
     assert_eq!(desk.content(a).size(), Size::new(500, 300));
@@ -789,7 +501,7 @@ fn an_app_that_resizes_itself_is_not_told_its_own_size() {
     let a = desk.open("a");
     let corner = desk.content(a).origin();
     desk.wm.committed(a, Size::new(450, 320), true);
-    let changes = desk.frames();
+    let changes = desk.wm.take_changes();
     assert_eq!(desk.content(a), Rect::at(corner, Size::new(450, 320)));
     assert!(changes.asks.is_empty(), "{:?}", changes.asks);
     let dialog = desk.dialog(a, false);
@@ -799,7 +511,7 @@ fn an_app_that_resizes_itself_is_not_told_its_own_size() {
 }
 
 #[test]
-fn part_of_the_tab_always_stays_within_reach() {
+fn part_of_the_title_always_stays_within_reach() {
     let mut desk = Desk::new();
     let a = desk.open("a");
     let area = desk.wm.displays()[0].area();
@@ -813,126 +525,130 @@ fn part_of_the_tab_always_stays_within_reach() {
     ] {
         desk.wm.move_to(a, Point::new(x, y));
         desk.turn();
-        let seen = desk.info(a).tab.common(area).expect("some of it is seen");
+        let seen = desk
+            .info(a)
+            .title_bar
+            .common(area)
+            .expect("some of it is seen");
         assert!(seen.width >= 32 && seen.height >= 12, "{seen:?}");
-        desk.drag(a, desk.tab(a), Point::new(x, y));
-        assert!(desk.info(a).tab.common(area).is_some());
+        desk.drag(a, desk.title(a), Point::new(x, y));
+        assert!(desk.info(a).title_bar.common(area).is_some());
     }
 }
 
-// Zoom, minimize, fill the display
+// Maximize, minimize, fill the display
 
 #[test]
-fn zooming_fills_the_display_and_goes_back() {
+fn a_maximized_window_takes_all_the_room_above_the_taskbar_and_goes_back() {
     let mut desk = Desk::new();
-    desk.wm.reserve("main", Insets::new(0, 0, 100, 0));
+    desk.wm.reserve("main", Insets::new(0, 0, 0, 30));
     let a = desk.open("a");
     let before = desk.content(a);
-    desk.wm.zoom(a);
+    desk.wm.toggle_maximized(a);
     let changes = desk.turn();
-    let (_, ask) = changes.asks[0];
-    assert!(ask.zoomed);
-    assert_eq!(
-        desk.content(a),
-        Rect::new(
-            BORDER,
-            BORDER + TAB.height,
-            1500 - 2 * BORDER,
-            1000 - 2 * BORDER - TAB.height
-        ),
-        "with its tab, and beside what is reserved"
-    );
-    desk.wm.zoom(a);
+    assert!(changes.asks[0].1.maximized);
+    assert_eq!(desk.content(a), Rect::new(0, TITLE, 1600, 970 - TITLE));
+    assert_eq!(desk.info(a).title_bar, Rect::new(0, 0, 1600, TITLE));
+    assert!(changes.places, "it opens like this the next time");
+
+    let at = desk.title(a);
+    assert!(!desk.wm.begin_move(a, at), "it can't be dragged away");
+    assert!(!desk.wm.begin_resize(a, at, BOTTOM_RIGHT));
+    desk.wm.move_to(a, Point::new(5, 5));
+    desk.wm.resize_to(a, Size::new(500, 500));
+    assert_eq!(desk.content(a).size(), Size::new(1600, 950));
+
+    desk.wm.restore_window(a);
     desk.turn();
     assert_eq!(desk.content(a), before);
 }
 
 #[test]
-fn zooming_goes_to_the_size_that_shows_everything() {
+fn a_maximized_window_can_be_minimized_and_comes_back_maximized() {
     let mut desk = Desk::new();
+    let a = desk.open("a");
+    let before = desk.content(a);
+    desk.wm.set_maximized(a, true);
+    desk.turn();
+    desk.wm.minimize(a);
+    let info = desk.info(a);
+    assert!(info.minimized && info.maximized && !info.visible);
+    desk.wm.restore_window(a);
+    desk.turn();
+    assert!(desk.info(a).maximized && desk.info(a).active);
+    desk.wm.restore_window(a);
+    desk.turn();
+    assert_eq!(desk.content(a), before);
+}
+
+#[test]
+fn a_window_of_a_fixed_size_can_not_be_maximized() {
+    let mut desk = Desk::new();
+    let size = Size::new(400, 300);
     let a = desk.open_as(NewWindow {
-        hints: Hints {
-            fit: Some(Size::new(640, 200)),
-            ..Hints::default()
-        },
-        ..folder("~")
+        hints: limits(size, size),
+        maximized: true,
+        ..new("calculator")
     });
-    let before = desk.content(a);
-    desk.wm.zoom(a);
-    let changes = desk.turn();
-    assert_eq!(
-        desk.content(a),
-        Rect::at(before.origin(), Size::new(640, 200))
-    );
-    assert!(!changes.asks[0].1.zoomed, "it doesn't fill anything");
-    desk.wm.set_hints(
-        a,
-        Hints {
-            fit: Some(Size::new(9000, 200)),
-            ..Hints::default()
-        },
-    );
-    desk.wm.zoom(a);
-    desk.wm.zoom(a);
-    desk.turn();
-    let content = desk.content(a);
-    assert_eq!(content.x, BORDER, "it moves over to make room");
-    assert_eq!(content.right(), 1600 - BORDER);
+    let info = desk.info(a);
+    assert!(info.can_minimize && !info.can_maximize && !info.can_resize);
+    assert!(!info.maximized);
+    desk.wm.toggle_maximized(a);
+    assert_eq!(desk.content(a), info.content);
+    let edge = Point::new(info.content.right() + 1, info.content.y + 50);
+    let part = desk.wm.hit(edge).map(|hit| hit.part);
+    assert_eq!(part, Some(Part::Border(Edges::default())));
 }
 
 #[test]
-fn a_zoomed_window_that_was_moved_still_goes_back() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    let before = desk.content(a);
-    desk.wm.zoom(a);
-    desk.turn();
-    let zoomed = desk.content(a);
-    let tab = desk.tab(a);
-    desk.drag(a, tab, tab.plus(Point::new(50, 60)));
-    assert_eq!(desk.content(a), zoomed.moved(Point::new(50, 60)));
-    desk.wm.zoom(a);
-    desk.turn();
-    assert_eq!(desk.content(a), before);
-
-    desk.wm.zoom(a);
-    desk.turn();
-    let corner = Point::new(desk.content(a).right(), desk.content(a).bottom());
-    desk.wm.begin_resize(a, corner, BOTTOM_RIGHT);
-    desk.wm.drag_to(corner);
-    assert!(
-        desk.info(a).zoomed,
-        "a click on the corner isn't a resize yet"
-    );
-    desk.wm.drag_to(corner.plus(Point::new(-100, -100)));
-    desk.wm.end_drag();
-    assert!(!desk.info(a).zoomed);
-}
-
-#[test]
-fn a_window_that_opens_zoomed_can_choose_its_size_later() {
+fn a_window_that_opens_maximized_can_choose_its_size_later() {
     let mut desk = Desk::new();
     let wish = NewWindow {
-        zoomed: true,
+        maximized: true,
         size: Size::default(),
         ..new("browser")
     };
     let ask = desk.wm.first_ask(&wish);
-    assert!(ask.zoomed);
+    assert!(ask.maximized);
     let size = ask.size.unwrap();
     let a = desk.open_as(NewWindow { size, ..wish });
-    desk.wm.zoom(a);
-    let changes = desk.frames();
+    desk.wm.toggle_maximized(a);
+    let changes = desk.wm.take_changes();
     assert_eq!(changes.asks[0].1.size, None, "it may choose");
     desk.wm.committed(a, Size::new(900, 600), true);
     desk.turn();
-    let content = desk.content(a);
-    assert_eq!(content.size(), Size::new(900, 600));
-    assert!(
-        desk.wm.displays()[0]
-            .area()
-            .covers(content.grown(Insets::new(4, 24, 4, 4)))
+    assert_eq!(desk.content(a).size(), Size::new(900, 600));
+    let area = desk.wm.displays()[0].area();
+    assert!(area.covers(desk.wm.drawn()[0].outer));
+}
+
+#[test]
+fn the_desktop_is_shown_and_all_windows_come_back() {
+    let mut desk = Desk::new();
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|app| desk.open(app));
+    let dialog = desk.dialog(c, true);
+    desk.wm.minimize(a);
+    desk.wm.activate(b);
+    let order = desk.visible();
+    desk.wm.toggle_desktop();
+    assert!(desk.visible().is_empty());
+    assert_eq!(desk.wm.active(), None);
+    desk.wm.toggle_desktop();
+    assert_eq!(
+        desk.visible(),
+        order,
+        "as before, and without the other one"
     );
+    assert_eq!(desk.wm.active(), Some(b));
+
+    desk.wm.toggle_desktop();
+    desk.wm.activate(d);
+    desk.wm.toggle_desktop();
+    assert!(desk.visible().is_empty(), "the new one goes as well");
+    desk.wm.toggle_desktop();
+    assert_eq!(desk.wm.active(), Some(d));
+    assert_eq!(desk.visible().len(), 4);
+    assert!(desk.info(dialog).visible && desk.info(a).minimized);
 }
 
 #[test]
@@ -955,40 +671,37 @@ fn a_player_that_opens_on_the_whole_display_goes_back_to_its_old_size() {
 }
 
 #[test]
-fn a_minimized_stack_is_only_in_the_taskbar() {
+fn a_minimized_window_is_only_in_the_taskbar() {
     let mut desk = Desk::new();
     let [a, b, c] = ["a", "b", "c"].map(|app| desk.open(app));
-    desk.stack(b, a);
-    let place = desk.content(b);
-    desk.wm.minimize(b);
+    let place = desk.content(c);
+    desk.wm.minimize(c);
     let changes = desk.turn();
-    assert_eq!(desk.visible(), [c]);
-    assert_eq!(desk.wm.active(), Some(c), "the next one takes over");
-    assert_eq!(changes.hidden, [b]);
-    assert!(
-        desk.info(a).minimized && desk.info(b).minimized,
-        "all of it"
-    );
-    assert!(desk.wm.ask(b).unwrap().hidden, "it can stop drawing");
-    desk.wm.activate(a);
-    assert_eq!(desk.visible(), [c, a]);
-    assert_eq!(desk.content(a), place);
+    assert_eq!(desk.visible(), [a, b]);
+    assert_eq!(desk.wm.active(), Some(b), "the next one takes over");
+    assert_eq!(changes.hidden, [c]);
+    assert!(desk.wm.ask(c).unwrap().hidden, "it can stop drawing");
+    desk.wm.activate(c);
+    assert_eq!(desk.visible(), [a, b, c]);
+    assert_eq!(desk.content(c), place);
 }
 
 #[test]
-fn the_taskbar_hides_and_shows_all_windows_of_an_app() {
+fn windows_are_known_in_the_order_of_their_use() {
     let mut desk = Desk::new();
-    let a = desk.open("files");
+    let a = desk.open("explorer");
     let b = desk.open_as(folder("~/Music"));
     let c = desk.open("editor");
-    desk.wm.minimize_app("files");
-    assert_eq!(desk.visible(), [c]);
-    desk.wm.restore_app("files");
-    assert_eq!(desk.visible(), [a, c, b], "the one used last is in front");
-    assert_eq!(desk.wm.active(), Some(b));
-    assert_eq!(desk.wm.windows_of("files"), [b, a]);
-    desk.wm.restore_app("nobody");
-    assert_eq!(desk.wm.active(), Some(b));
+    let dialog = desk.dialog(a, false);
+    assert_eq!(desk.wm.windows_of("explorer"), [b, a]);
+    assert_eq!(
+        desk.wm.by_use(),
+        [a, c, b],
+        "a dialog counts for its window"
+    );
+    desk.wm.activate(b);
+    assert_eq!(desk.wm.by_use(), [b, a, c]);
+    assert!(desk.info(dialog).visible);
 }
 
 #[test]
@@ -1004,10 +717,10 @@ fn a_window_that_fills_the_display_has_no_frame() {
     assert_eq!(desk.wm.covering("tv"), Some(a));
     assert_eq!(desk.wm.covering("main"), None);
     let drawn = &desk.wm.drawn()[0];
-    assert!(drawn.tabs.is_empty() && drawn.frame().next().is_none());
+    assert!(drawn.title.is_empty() && drawn.frame().next().is_none());
     let corner = desk.wm.hit(Point::new(1600, 0)).unwrap();
     assert_eq!(corner.part, Part::Content);
-    assert!(!desk.wm.begin_move(a, Point::new(1700, 5), Take::Stack));
+    assert!(!desk.wm.begin_move(a, Point::new(1700, 5)));
 
     let dialog = desk.dialog(a, false);
     assert_eq!(
@@ -1026,69 +739,6 @@ fn a_window_that_fills_the_display_has_no_frame() {
     desk.wm.set_fullscreen(a, false, None);
     desk.turn();
     assert_eq!(desk.content(a), before);
-}
-
-// Workspaces
-
-#[test]
-fn every_workspace_has_its_own_windows_and_focus() {
-    let mut desk = Desk::new();
-    let [a, b] = ["a", "b"].map(|app| desk.open(app));
-    desk.wm.switch_workspace(1).unwrap();
-    let changes = desk.turn();
-    assert_eq!(changes.workspace, Some((0, 1)));
-    assert_eq!(changes.hidden, [a, b]);
-    assert_eq!(desk.wm.active(), None);
-    let c = desk.open("c");
-    desk.wm.switch_workspace(0).unwrap();
-    assert_eq!(desk.wm.active(), Some(b));
-    assert_eq!(desk.visible(), [a, b]);
-    desk.wm.activate(c);
-    assert_eq!(desk.wm.workspace(), 1, "a choice in the taskbar goes there");
-    assert_eq!(desk.wm.switch_workspace(9), Err(Refusal::NoWorkspace));
-    assert_eq!(desk.wm.send_to_workspace(a, 4), Err(Refusal::NoWorkspace));
-}
-
-#[test]
-fn a_window_that_is_being_moved_comes_along() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    let b = desk.open("b");
-    desk.wm.begin_move(b, desk.tab(b), Take::Stack);
-    desk.wm.switch_workspace(2).unwrap();
-    assert_eq!(desk.visible(), [b]);
-    assert_eq!(desk.wm.active(), Some(b));
-    desk.wm.end_drag();
-    desk.wm.switch_workspace(0).unwrap();
-    assert_eq!(desk.visible(), [a]);
-}
-
-#[test]
-fn workspaces_are_laid_out_in_rows() {
-    let mut wm = Wm::new();
-    wm.set_workspaces(5, 3);
-    let from = |wm: &mut Wm, at| {
-        wm.switch_workspace(at).unwrap();
-        [
-            Direction::Left,
-            Direction::Right,
-            Direction::Up,
-            Direction::Down,
-        ]
-        .map(|way| wm.neighbor(way))
-    };
-    assert_eq!(from(&mut wm, 0), [None, Some(1), None, Some(3)]);
-    assert_eq!(from(&mut wm, 2), [Some(1), None, None, None]);
-    assert_eq!(from(&mut wm, 4), [Some(3), None, Some(1), None]);
-}
-
-#[test]
-fn windows_of_a_workspace_that_goes_away_stay() {
-    let mut desk = Desk::new();
-    let a = desk.open("a");
-    desk.wm.send_to_workspace(a, 3).unwrap();
-    desk.wm.set_workspaces(2, 2);
-    assert_eq!(desk.info(a).workspace, 1);
 }
 
 // Displays
@@ -1147,7 +797,7 @@ fn a_layout_that_is_taken_back_leaves_no_trace() {
     let mut desk = Desk::new();
     let ids = ["a", "b", "c"].map(|app| desk.open(app));
     desk.wm.move_to(ids[2], Point::new(1100, 700));
-    desk.wm.zoom(ids[1]);
+    desk.wm.toggle_maximized(ids[1]);
     desk.turn();
     let before = ids.map(|id| desk.content(id));
     let mut turned = Display::new("main", 1600, 1000);
@@ -1174,7 +824,7 @@ fn a_window_can_be_sent_to_another_display() {
     desk.turn();
     assert_eq!(desk.wm.display_of(a).unwrap().name, "tv");
     assert_eq!(desk.content(a).origin(), at.plus(Point::new(1600, 0)));
-    desk.wm.zoom(a);
+    desk.wm.toggle_maximized(a);
     desk.wm.send_to_display(a, "main").unwrap();
     desk.turn();
     assert!(desk.content(a).width > 1500, "it fills the other one now");
@@ -1216,7 +866,7 @@ fn a_folder_opens_where_it_was_at_its_size() {
     });
     assert_eq!(desk.content(again), place);
 
-    desk.wm.rename_key("files", "~/Music", "~/Sound");
+    desk.wm.rename_key("explorer", "~/Music", "~/Sound");
     assert_eq!(desk.info(again).key.as_deref(), Some("~/Sound"));
     desk.wm.close(again);
     let renamed = desk.open_as(NewWindow {
@@ -1259,18 +909,22 @@ fn the_place_on_a_display_that_is_gone_is_not_forgotten() {
 // Hits
 
 #[test]
-fn next_to_the_tab_there_is_nothing() {
+fn every_part_of_a_window_can_be_hit() {
     let mut desk = Desk::new();
     let a = desk.open("a");
     let content = desk.content(a);
     let hit = |x, y| desk.wm.hit(Point::new(x, y));
     let at = |hit: Option<Hit>| hit.map(|hit| hit.part);
     assert_eq!(at(hit(content.x + 5, content.y + 5)), Some(Part::Content));
-    assert_eq!(at(hit(content.x + 5, content.y - 10)), Some(Part::Tab));
+    assert_eq!(at(hit(content.x + 5, content.y - 10)), Some(Part::Title));
     assert_eq!(
-        hit(content.x + 150, content.y - 15),
-        None,
-        "clicks go through"
+        at(hit(content.x + 150, content.y - TITLE - 1)),
+        Some(Part::Border(edges(false, true, false, false)))
+    );
+    assert_eq!(
+        at(hit(content.x - 1, content.y - TITLE)),
+        Some(Part::Border(TOP_LEFT)),
+        "beside the title bar, near the corner"
     );
     assert_eq!(
         at(hit(content.right() + BORDER + 2, content.y + 150)),
@@ -1330,7 +984,7 @@ fn only_what_changed_is_drawn_again() {
     let changes = desk.turn();
     assert_eq!(changes.changed, [a]);
     let content = desk.content(a);
-    let near = content.grown(Insets::new(BORDER, BORDER + TAB.height, BORDER, BORDER));
+    let near = content.grown(frames().normal.border);
     for piece in &changes.damage {
         assert!(
             near.covers(*piece) && piece.common(content).is_none(),
@@ -1380,12 +1034,11 @@ fn a_new_compositor_puts_every_window_back() {
     let music = desk.open_as(folder("~/Music"));
     let editor = desk.open("editor");
     let dialog = desk.dialog(editor, true);
-    let zoomed = desk.open("browser");
-    let away = desk.open("mail");
+    let large = desk.open("browser");
     let hidden = desk.open("chat");
-    desk.stack(music, docs);
-    desk.wm.zoom(zoomed);
-    desk.wm.send_to_workspace(away, 2).unwrap();
+    desk.wm
+        .move_to(music, desk.content(docs).origin().plus(Point::new(30, 0)));
+    desk.wm.toggle_maximized(large);
     desk.wm.minimize(hidden);
     desk.wm.activate(editor);
     desk.turn();
@@ -1394,14 +1047,14 @@ fn a_new_compositor_puts_every_window_back() {
 
     let text = serde_json::to_string(&desk.wm.save()).unwrap();
     let mut wm = Wm::restore(serde_json::from_str(&text).unwrap());
-    wm.set_usual_frame(frame(&[]), tab_at(0));
+    wm.set_frames(frames());
     wm.set_displays(vec![Display::new("main", 1600, 1000)]);
     let mut desk = Desk {
         wm,
         seen: Vec::new(),
     };
     desk.turn();
-    assert_eq!(desk.wm.missing().count(), 7);
+    assert_eq!(desk.wm.missing().count(), 6);
     assert_eq!(desk.wm.windows().count(), 0, "nobody is there yet");
     assert_eq!(desk.wm.active(), None);
     let half: SavedWindows = desk.wm.save();
@@ -1429,11 +1082,9 @@ fn a_new_compositor_puts_every_window_back() {
     for old in before {
         let new = desk.info(old.id);
         assert_eq!(new.content, old.content, "{}", old.title);
-        assert_eq!(new.workspace, old.workspace);
         assert_eq!(new.minimized, old.minimized);
         assert_eq!(new.parent, old.parent);
-        assert_eq!(new.zoomed, old.zoomed);
-        assert_eq!(new.stacked, old.stacked);
+        assert_eq!(new.maximized, old.maximized);
     }
     let next = desk.open("one more");
     assert!(next > hidden, "no ID is used twice");
@@ -1474,7 +1125,6 @@ fn a_window_with_a_number_never_takes_the_place_of_another() {
     let mut desk = Desk::new();
     let one = desk.open_as(numbered(1, "~"));
     let two = desk.open_as(numbered(2, "~"));
-    desk.wm.send_to_workspace(two, 1).unwrap();
     let saved = serde_json::to_string(&desk.wm.save()).unwrap();
     let mut wm = Wm::restore(serde_json::from_str(&saved).unwrap());
     // In the other order, and with titles that say nothing or the wrong thing.
@@ -1508,16 +1158,16 @@ fn windows_that_do_not_come_back_are_forgotten() {
 #[test]
 fn files_of_other_versions_are_read_as_far_as_possible() {
     let saved: SavedWindows = serde_json::from_str(
-        r#"{"version": 9, "workspaces": 6, "tiles": [], "stacks": [
-            {"windows": [{"id": 3, "app": "files", "key": "~", "color": "blue"}], "spot": {
+        r#"{"version": 9, "tiles": [], "windows": [
+            {"id": 3, "app": "explorer", "key": "~", "color": "blue", "spot": {
                 "display": "main", "x": 100, "y": 80, "width": 300.4, "height": 200,
                 "display-width": 1600, "display-height": 1000, "depth": 1}},
-            {"windows": [{"id": 4, "app": "chat"}], "spot": "somewhere"}]}"#,
+            {"id": 4, "app": "chat", "spot": "somewhere"}]}"#,
     )
     .unwrap();
     let mut desk = Desk::new();
     desk.wm = Wm::restore(saved);
-    desk.wm.set_usual_frame(frame(&[]), tab_at(0));
+    desk.wm.set_frames(frames());
     desk.wm.set_displays(vec![Display::new("main", 1600, 1000)]);
     let files = desk.open_as(folder("~"));
     assert_eq!(files, WindowId(3));
@@ -1526,7 +1176,6 @@ fn files_of_other_versions_are_read_as_far_as_possible() {
     assert_eq!(chat, WindowId(4), "it only forgot where it was");
     assert_eq!(desk.content(chat).size(), Size::new(400, 300));
     assert!(desk.wm.displays()[0].area().covers(desk.content(chat)));
-    assert_eq!(desk.wm.workspaces(), 6);
 
     let places: SavedPlaces = serde_json::from_str(r#"{"places": [{"app": 5}, {}]}"#).unwrap();
     assert!(places.places.is_empty());
@@ -1546,10 +1195,9 @@ mod random {
         Activate(usize),
         Click(i32, i32),
         Desktop,
-        Back(usize),
         Minimize(usize),
-        MinimizeApp(u8),
-        RestoreApp(u8),
+        Restore(usize),
+        ShowDesktop,
         Parent(usize, Option<usize>),
         Modal(usize, bool),
         Hints(usize, (i32, i32), (i32, i32), (i32, i32)),
@@ -1558,24 +1206,17 @@ mod random {
         Rename(u8, u8),
         Attention(usize),
         Committed(usize, (i32, i32), bool),
-        Stack(usize, usize, Option<usize>),
-        Unstack(usize),
-        MoveTab(usize, usize),
-        Frame(usize, i32, i32),
-        Zoom(usize),
+        Frame(i32, i32),
+        Maximize(usize, bool),
         Fullscreen(usize, bool, Option<u8>),
         MoveTo(usize, (i32, i32)),
         ResizeTo(usize, (i32, i32)),
         SendToDisplay(usize, u8),
-        SendToWorkspace(usize, u32),
-        Workspace(u32),
-        Workspaces(u32, u32),
         Displays(Vec<(u8, i32, i32, u32, u32, u8, u8)>),
         Reserve(u8, i32, i32),
-        BeginMove(usize, bool),
+        BeginMove(usize),
         BeginResize(usize, u8),
         DragTo(i32, i32),
-        DragOnto(usize),
         EndDrag,
         CancelDrag,
         Replace,
@@ -1646,10 +1287,9 @@ mod random {
             6 => id().prop_map(Op::Activate),
             6 => spot().prop_map(|(x, y)| Op::Click(x, y)),
             1 => Just(Op::Desktop),
-            2 => id().prop_map(Op::Back),
             2 => id().prop_map(Op::Minimize),
-            1 => (0..5u8).prop_map(Op::MinimizeApp),
-            1 => (0..5u8).prop_map(Op::RestoreApp),
+            2 => id().prop_map(Op::Restore),
+            3 => Just(Op::ShowDesktop),
             3 => (id(), proptest::option::weighted(0.8, id())).prop_map(|(a, b)| Op::Parent(a, b)),
             2 => (id(), any::<bool>()).prop_map(|(id, modal)| Op::Modal(id, modal)),
             2 => (id(), pair(), pair(), pair()).prop_map(|(id, a, b, c)| Op::Hints(id, a, b, c)),
@@ -1658,24 +1298,17 @@ mod random {
             1 => (0..4u8, 0..4u8).prop_map(|(from, to)| Op::Rename(from, to)),
             1 => id().prop_map(Op::Attention),
             6 => (id(), pair(), any::<bool>()).prop_map(|(id, size, up)| Op::Committed(id, size, up)),
-            6 => (id(), id(), proptest::option::of(0..6usize)).prop_map(|(a, b, at)| Op::Stack(a, b, at)),
-            3 => id().prop_map(Op::Unstack),
-            2 => (id(), 0..6usize).prop_map(|(id, at)| Op::MoveTab(id, at)),
-            2 => (id(), 0..60i32, 0..400i32).prop_map(|(id, border, tab)| Op::Frame(id, border, tab)),
-            4 => id().prop_map(Op::Zoom),
+            1 => (0..60i32, 0..60i32).prop_map(|(border, title)| Op::Frame(border, title)),
+            4 => (id(), any::<bool>()).prop_map(|(id, on)| Op::Maximize(id, on)),
             2 => (id(), any::<bool>(), proptest::option::of(0..4u8)).prop_map(|(id, on, d)| Op::Fullscreen(id, on, d)),
             4 => (id(), spot()).prop_map(|(id, to)| Op::MoveTo(id, to)),
             4 => (id(), pair()).prop_map(|(id, to)| Op::ResizeTo(id, to)),
             2 => (id(), 0..4u8).prop_map(|(id, to)| Op::SendToDisplay(id, to)),
-            3 => (id(), 0..6u32).prop_map(|(id, to)| Op::SendToWorkspace(id, to)),
-            3 => (0..6u32).prop_map(Op::Workspace),
-            1 => (0..8u32, 0..8u32).prop_map(|(count, columns)| Op::Workspaces(count, columns)),
             3 => proptest::collection::vec(display, 0..4).prop_map(Op::Displays),
             1 => (0..4u8, 0..300i32, 0..300i32).prop_map(|(d, a, b)| Op::Reserve(d, a, b)),
-            5 => (id(), any::<bool>()).prop_map(|(id, tab)| Op::BeginMove(id, tab)),
+            5 => id().prop_map(Op::BeginMove),
             5 => (id(), 0..16u8).prop_map(|(id, edges)| Op::BeginResize(id, edges)),
             10 => spot().prop_map(|(x, y)| Op::DragTo(x, y)),
-            6 => id().prop_map(Op::DragOnto),
             6 => Just(Op::EndDrag),
             2 => Just(Op::CancelDrag),
             1 => Just(Op::Replace),
@@ -1697,7 +1330,6 @@ mod random {
         windows: std::collections::BTreeSet<WindowId>,
         visible: std::collections::BTreeSet<WindowId>,
         active: Option<WindowId>,
-        workspace: u32,
         told: std::collections::BTreeMap<WindowId, Ask>,
         drawn: Vec<Drawn>,
         displays: Vec<Display>,
@@ -1706,7 +1338,7 @@ mod random {
     impl Trial {
         fn new() -> Self {
             let mut wm = Wm::new();
-            wm.set_usual_frame(frame(&[]), tab_at(0));
+            wm.set_frames(frames());
             wm.set_displays(vec![Display::new("0", 1600, 1000)]);
             Trial {
                 wm,
@@ -1753,10 +1385,9 @@ mod random {
                     wm.activate_desktop();
                     assert_eq!(wm.active(), None);
                 }
-                Op::Back(id) => self.wm.send_to_back(self.pick(id)),
                 Op::Minimize(id) => self.wm.minimize(self.pick(id)),
-                Op::MinimizeApp(app) => wm.minimize_app(&name(app)),
-                Op::RestoreApp(app) => wm.restore_app(&name(app)),
+                Op::Restore(id) => self.wm.restore_window(self.pick(id)),
+                Op::ShowDesktop => wm.toggle_desktop(),
                 Op::Parent(id, parent) => {
                     let parent = parent.map(|parent| self.pick(parent));
                     self.wm.set_parent(self.pick(id), parent);
@@ -1767,7 +1398,6 @@ mod random {
                         min: size(min),
                         max: size(max),
                         step: size(step),
-                        fit: (min.0 % 2 == 0).then_some(size(max)),
                         ..Hints::default()
                     };
                     self.wm.set_hints(self.pick(id), hints);
@@ -1777,27 +1407,19 @@ mod random {
                 Op::Rename(from, to) => wm.rename_key("1", key(from), key(to)),
                 Op::Attention(id) => self.wm.want_attention(self.pick(id)),
                 Op::Committed(id, to, up) => self.wm.committed(self.pick(id), size(to), up),
-                Op::Stack(id, onto, index) => {
-                    let _ = self.wm.stack(self.pick(id), self.pick(onto), index);
-                }
-                Op::Unstack(id) => self.wm.unstack(self.pick(id)),
-                Op::MoveTab(id, index) => self.wm.move_tab(self.pick(id), index),
-                Op::Frame(id, border, tab) => {
-                    let Some(info) = self.wm.info(self.pick(id)) else {
-                        return;
+                Op::Frame(border, title) => {
+                    let side = |frame: Frame, border: i32| Frame {
+                        border: Insets::new(border, border + title, border, border),
+                        title,
+                        ..frame
                     };
-                    let tabs = self.wm.stack_info(info.stack).unwrap().tabs;
-                    let tabs = (0..).zip(tabs).map(|(at, other)| {
-                        (other.window, Rect::new(at * tab, -border - 20, tab, 20))
+                    let all = frames();
+                    wm.set_frames(Frames {
+                        normal: side(all.normal, border),
+                        maximized: side(all.maximized, 0),
                     });
-                    let sizes = Frame {
-                        border: Insets::new(border, border, border, border),
-                        tabs: tabs.collect(),
-                        ..frame(&[])
-                    };
-                    self.wm.set_frame(info.stack, sizes);
                 }
-                Op::Zoom(id) => self.wm.zoom(self.pick(id)),
+                Op::Maximize(id, on) => self.wm.set_maximized(self.pick(id), on),
                 Op::Fullscreen(id, on, display) => {
                     let display = display.map(name);
                     self.wm
@@ -1808,13 +1430,6 @@ mod random {
                 Op::SendToDisplay(id, to) => {
                     let _ = self.wm.send_to_display(self.pick(id), &name(to));
                 }
-                Op::SendToWorkspace(id, to) => {
-                    let _ = self.wm.send_to_workspace(self.pick(id), to);
-                }
-                Op::Workspace(to) => {
-                    let _ = wm.switch_workspace(to);
-                }
-                Op::Workspaces(count, columns) => wm.set_workspaces(count, columns),
                 Op::Displays(displays) => {
                     let displays = displays
                         .into_iter()
@@ -1831,12 +1446,11 @@ mod random {
                 Op::Reserve(display, side, top) => {
                     wm.reserve(&name(display), Insets::new(side, top, 0, 0));
                 }
-                Op::BeginMove(id, tab) => {
+                Op::BeginMove(id) => {
                     let id = self.pick(id);
-                    let take = if tab { Take::Tab } else { Take::Stack };
                     if let Some(info) = self.wm.info(id) {
-                        let at = info.tab.origin().plus(Point::new(5, 5));
-                        self.wm.begin_move(id, at, take);
+                        let at = info.title_bar.origin().plus(Point::new(5, 5));
+                        self.wm.begin_move(id, at);
                     }
                 }
                 Op::BeginResize(id, bits) => {
@@ -1847,11 +1461,6 @@ mod random {
                     }
                 }
                 Op::DragTo(x, y) => wm.drag_to(Point::new(x, y)),
-                Op::DragOnto(id) => {
-                    if let Some(info) = self.wm.info(self.pick(id)) {
-                        self.wm.drag_to(info.tab.origin().plus(Point::new(5, 5)));
-                    }
-                }
                 Op::EndDrag => wm.end_drag(),
                 Op::CancelDrag => wm.cancel_drag(),
                 Op::Replace => return self.replace(),
@@ -1871,7 +1480,7 @@ mod random {
                 display: opening.display.map(|display| display.to_string()),
                 modal: flag(0),
                 quiet: flag(1) && flag(2),
-                zoomed: flag(3) && flag(4),
+                maximized: flag(3) && flag(4),
                 fullscreen: flag(5) && flag(6) && flag(7),
                 ..NewWindow::default()
             };
@@ -1898,7 +1507,7 @@ mod random {
                 serde_json::to_string(&self.wm.save_places()).unwrap(),
                 places
             );
-            self.wm.set_usual_frame(frame(&[]), tab_at(0));
+            self.wm.set_frames(frames());
             self.wm.set_displays(displays);
             self.mirror = Mirror::default();
             self.open.clear();
@@ -1935,10 +1544,6 @@ mod random {
                 assert_eq!(mirror.active, from);
                 mirror.active = to;
             }
-            if let Some((from, to)) = changes.workspace {
-                assert_eq!(mirror.workspace, from);
-                mirror.workspace = to;
-            }
             for (id, ask) in &changes.asks {
                 mirror.told.insert(*id, *ask);
             }
@@ -1952,7 +1557,6 @@ mod random {
                     .eq(visible.map(|info| info.id))
             );
             assert_eq!(mirror.active, self.wm.active());
-            assert_eq!(mirror.workspace, self.wm.workspace());
             let drawn = self.wm.drawn();
             let displays = match self.wm.windows().any(|info| info.visible) {
                 true => self.wm.displays().to_vec(),
@@ -1974,12 +1578,6 @@ mod random {
                 }
             }
 
-            for stack in changes.frames {
-                let info = self.wm.stack_info(stack).expect("the stack is there");
-                assert!(self.wm.drawn().iter().any(|drawn| drawn.stack == stack));
-                let tabs: Vec<WindowId> = info.tabs.iter().map(|tab| tab.window).collect();
-                self.wm.set_frame(stack, frame(&tabs));
-            }
             for (id, ask) in changes.asks {
                 if let Some(size) = ask.size.filter(|_| id.0 % 3 != 0) {
                     self.wm.committed(id, size, true);
@@ -2007,10 +1605,10 @@ mod random {
                 let info = wm.info(*id).unwrap();
                 assert!(info.visible, "{info:?}");
                 let area = Rect::new(0, 0, 1024, 768);
-                let seen = if info.fullscreen || info.tab.is_empty() {
+                let seen = if info.title_bar.is_empty() {
                     info.content.common(area)
                 } else {
-                    info.tab.common(area)
+                    info.title_bar.common(area)
                 };
                 assert!(seen.is_some(), "{info:?} can't be grabbed");
             }
@@ -2039,18 +1637,16 @@ mod random {
             let top = drawn
                 .iter()
                 .rev()
-                .find(|drawn| drawn.pieces().any(|piece| piece.contains(at)))?;
-            let on_content =
-                top.content.contains(at) && !top.tabs.iter().any(|(_, tab)| tab.contains(at));
+                .find(|drawn| drawn.whole().contains(at))?;
+            let on_content = top.content.contains(at);
             let inside = at.minus(top.content.origin());
             // Around a window that fills the display it is black, active or not.
             let plain = on_content || top.fullscreen.is_some();
             Some((top.window, on_content, inside, plain || top.active))
         };
         let corners = |drawn: &Drawn| {
-            drawn
-                .pieces()
-                .chain([drawn.content])
+            [drawn.whole(), drawn.content, drawn.title]
+                .into_iter()
                 .flat_map(|piece| {
                     [
                         piece.origin(),
@@ -2109,7 +1705,7 @@ mod random {
             let mut wm = Wm::restore(saved.clone());
             wm.check().unwrap();
             wm.set_displays(vec![Display::new("0", 1600, 1000)]);
-            for window in saved.stacks.into_iter().flat_map(|stack| stack.windows) {
+            for window in saved.windows {
                 let id = wm.open(NewWindow {
                     app: window.app,
                     key: window.key,
@@ -2191,7 +1787,7 @@ mod random {
             trial.apply(Op::Close(0));
         }
         trial.turn();
-        assert_eq!(trial.wm.save().stacks.len(), 0);
+        assert_eq!(trial.wm.save().windows.len(), 0);
         assert_eq!(trial.wm.active(), None);
         assert!(trial.wm.drawn().is_empty());
     }

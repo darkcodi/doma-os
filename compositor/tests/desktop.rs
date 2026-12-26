@@ -24,7 +24,7 @@ use doma_compositor::{
     decor::{Bare, Decor, Dress, Paint},
     options::{Listen, Options},
     seat::LEFT,
-    wm::{Frame, StackId},
+    wm::{Frames, WindowId},
 };
 use doma_desktop::{
     Client, ClientEvent, Command as MenuLine, Commands, LockState, Refusal, Shortcut, ToCompositor,
@@ -327,12 +327,12 @@ mod places {
     }
 
     #[test]
-    fn a_zoomed_window_leaves_the_room_that_a_bar_keeps_free() {
+    fn a_maximized_window_leaves_the_room_that_a_bar_keeps_free() {
         let session = start(&["800x600"]);
         let mut app = session.app();
         app.window("One", (300, 200), RED);
         let id = session.window("One");
-        session.call(move |state| state.zoom_window(id));
+        session.call(move |state| state.toggle_maximized(id));
         app.until("it fills the display", |app| app.size("One") == (800, 600));
 
         let mut bar = Part::connect(&session.shell_socket());
@@ -1266,11 +1266,7 @@ mod lines {
         app.window("Two", (100, 100), GREEN);
         session.put("One", 20, 30);
         let mut bar = Desk::of(&session, "taskbar");
-        bar.watch(&[Topic::Windows, Topic::Workspaces]);
-        assert!(bar.lines.contains(&ToProgram::Workspaces {
-            current: 1,
-            count: 4
-        }));
+        bar.watch(&[Topic::Windows]);
         let titles: Vec<_> = bar.windows().into_iter().map(|it| it.title).collect();
         assert_eq!(titles, ["One", "Two"], "the oldest first");
         let one = bar.window("One");
@@ -1278,10 +1274,12 @@ mod lines {
             (one.bounds.x, one.bounds.y, one.bounds.width),
             (20.0, 30.0, 300.0)
         );
-        assert_eq!((one.workspace, one.active, one.visible), (1, false, true));
+        assert_eq!(
+            (one.minimized, one.active, one.visible),
+            (false, false, true)
+        );
         assert_eq!(one.pid, Some(std::process::id()));
         assert!(bar.window("Two").active);
-        assert_eq!(one.stack, None);
 
         app.window("Three", (100, 100), BLUE);
         app.toplevel("Three").set_title("Drei".into());
@@ -1364,64 +1362,48 @@ mod lines {
     }
 
     #[test]
-    fn the_taskbar_shows_hides_stacks_and_closes_windows() {
+    fn the_taskbar_minimizes_maximizes_and_closes_windows() {
         let session = start(&["800x600"]);
         let mut app = session.app();
         app.window("One", (300, 200), RED);
         app.window("Two", (100, 100), GREEN);
         let mut bar = Desk::of(&session, "taskbar");
-        bar.watch(&[Topic::Windows, Topic::Workspaces]);
+        bar.watch(&[Topic::Windows]);
         let (one, two) = (bar.window("One").id, bar.window("Two").id);
         let send = |bar: &mut Desk, id: u64, action: WindowAction| {
             bar.client.send(&ToCompositor::Window { id, action });
         };
         send(&mut bar, one, WindowAction::Activate);
         bar.until_window("One", |it| it.active);
-        send(&mut bar, one, WindowAction::Hide);
+        send(&mut bar, one, WindowAction::Minimize);
         bar.until_window("One", |it| it.minimized && !it.visible);
-        send(&mut bar, one, WindowAction::ToWorkspace { workspace: 3 });
-        bar.until_window("One", |it| it.workspace == 3);
-        bar.client
-            .send(&ToCompositor::ShowWorkspace { workspace: 3 });
-        let shows = |workspace: u32| {
-            move |line: &ToProgram| {
-                (*line
-                    == ToProgram::Workspaces {
-                        current: workspace,
-                        count: 4,
-                    })
-                .then_some(())
-            }
-        };
-        bar.until("the third one shows", shows(3));
-        // Another window comes to the front, and its workspace with it.
-        bar.take();
-        bar.watch(&[Topic::Windows]);
-        send(&mut bar, two, WindowAction::Activate);
-        bar.until("the first one shows again", shows(1));
-        send(&mut bar, one, WindowAction::StackOnto { onto: two });
-        bar.until_window("One", |it| it.stack.is_some());
-        let stack = bar.window("One").stack;
-        bar.until_window("Two", |it| it.stack == stack);
-        send(&mut bar, one, WindowAction::Unstack);
-        bar.until_window("One", |it| it.stack.is_none());
-        bar.until_window("Two", |it| it.stack.is_none());
+        send(&mut bar, one, WindowAction::Maximize);
+        bar.until_window("One", |it| it.maximized && it.active && !it.minimized);
+        app.until("it is large", |app| app.size("One") == (800, 600));
+        send(&mut bar, one, WindowAction::Minimize);
+        bar.until_window("One", |it| it.minimized);
+        send(&mut bar, one, WindowAction::Restore);
+        bar.until_window("One", |it| it.maximized && it.active);
+        send(&mut bar, one, WindowAction::Restore);
+        bar.until_window("One", |it| !it.maximized);
+
+        bar.client.send(&ToCompositor::ToggleDesktop);
+        bar.until_window("One", |it| it.minimized);
+        bar.until_window("Two", |it| it.minimized);
+        bar.client.send(&ToCompositor::ToggleDesktop);
+        bar.until_window("Two", |it| it.visible);
+        bar.until_window("One", |it| it.active);
+
         send(&mut bar, two, WindowAction::Close);
         app.until("the app is asked to close it", |app| {
             app.saw(&Seen::CloseWindow("Two".into()))
         });
         // None of this breaks anything.
-        for action in [
-            WindowAction::Activate,
-            WindowAction::Zoom,
-            WindowAction::StackOnto { onto: 77 },
-        ] {
+        for action in [WindowAction::Activate, WindowAction::Maximize] {
             send(&mut bar, 9999, action);
         }
-        send(&mut bar, one, WindowAction::ToWorkspace { workspace: 0 });
-        send(&mut bar, one, WindowAction::ToWorkspace { workspace: 99 });
         bar.sync();
-        assert_eq!(bar.window("One").workspace, 1);
+        assert!(bar.window("One").active);
     }
 
     #[test]
@@ -1552,7 +1534,7 @@ mod lines {
         let (app, mut files) = files(&session);
         files.client.send(&ToCompositor::OwnWindow {
             window: "~".into(),
-            action: WindowAction::Hide,
+            action: WindowAction::Minimize,
         });
         files.client.send(&ToCompositor::OwnWindow {
             window: "~/x".into(),
@@ -1565,44 +1547,16 @@ mod lines {
     }
 
     #[test]
-    fn a_window_opens_beside_another_one_of_its_app() {
-        let session = start(&["800x600"]);
-        let (mut app, mut files) = files(&session);
-        session.put("Home", 450, 100);
-        for title in ["Diff", "Diff again"] {
-            files.client.send(&ToCompositor::OpenBeside {
-                window: "diff".into(),
-                other: "~".into(),
-            });
-            files.sync();
-            app.prepare_window(title, (300, 200), GREEN);
-            name_window(&mut app, title, "explorer", "diff");
-            app.show_window(title);
-            let (home, diff) = (session.place("Home"), session.place(title));
-            assert_eq!(home.1, diff.1, "the same top");
-            assert!(
-                diff.0 + diff.2 < home.0,
-                "{diff:?} is to the left of {home:?}"
-            );
-            // Next time it is there again, wherever it was put.
-            session.put(title, 200, 300);
-            app.close(title);
-            app.roundtrip();
-        }
-    }
-
-    #[test]
     fn a_frame_can_be_wished_for_before_or_after_the_window_opens() {
         let session = start(&["800x600"]);
         let worn = |session: &Session, title: &str| {
             let id = session.window(title);
             session.call(move |state| {
-                let stack = state.windows.wm.info(id).unwrap().stack;
-                let dress = state.dress(stack).unwrap();
-                (dress.style, dress.label)
+                let dress = state.dress(id).unwrap();
+                (dress.preview, dress.label)
             })
         };
-        let words = |style: &str, label: &str| (style.to_owned(), label.to_owned());
+        let words = |preview: bool, label: &str| (preview, label.to_owned());
         let frame = |window: Option<&str>, style: &str, label: Option<&str>| ToCompositor::Frame {
             window: window.map(Into::into),
             pid: window.is_none().then(std::process::id),
@@ -1610,19 +1564,19 @@ mod lines {
             label: label.map(Into::into),
         };
         let mut desk = Desk::of(&session, "explorer");
-        desk.client.send(&frame(Some("~"), "temporary", None));
+        desk.client.send(&frame(Some("~"), "preview", None));
         desk.sync();
         let (mut app, _files) = files(&session);
-        assert_eq!(worn(&session, "Home"), words("temporary", ""));
+        assert_eq!(worn(&session, "Home"), words(true, ""));
         desk.client.send(&frame(Some("~"), "window", None));
         desk.sync();
-        assert_eq!(worn(&session, "Home"), words("", ""));
+        assert_eq!(worn(&session, "Home"), words(false, ""));
         // All windows of a process, also later ones.
         desk.client.send(&frame(None, "preview", Some("Preview")));
         desk.sync();
         app.window("QEMU", (100, 100), BLUE);
-        assert_eq!(worn(&session, "Home"), words("preview", "Preview"));
-        assert_eq!(worn(&session, "QEMU"), words("preview", "Preview"));
+        assert_eq!(worn(&session, "Home"), words(true, "Preview"));
+        assert_eq!(worn(&session, "QEMU"), words(true, "Preview"));
     }
 
     #[test]
@@ -1844,13 +1798,7 @@ mod lines {
             GREEN,
         );
         let mut bar = Desk::of(&session, "taskbar");
-        bar.watch(&[
-            Topic::Windows,
-            Topic::Workspaces,
-            Topic::Super,
-            Topic::Lock,
-            Topic::Displays,
-        ]);
+        bar.watch(&[Topic::Windows, Topic::Super, Topic::Lock, Topic::Displays]);
         app.paint("Home", BLUE);
         files.sync();
         bar.sync();
@@ -1873,15 +1821,12 @@ mod lines {
 mod handover {
     use super::*;
 
-    /// Tabs above, so that a restored window has a frame like any other one.
-    struct Tabs;
+    /// So that a restored window has a frame like any other one.
+    struct Framed;
 
-    impl Decor for Tabs {
-        fn usual(&self) -> (Frame, doma_compositor::wm::Rect) {
-            Bare.usual()
-        }
-        fn layout(&mut self, dress: &Dress) -> Frame {
-            Bare.layout(dress)
+    impl Decor for Framed {
+        fn frames(&self) -> Frames {
+            Bare.frames()
         }
         fn paint(&mut self, _: &Dress, _: f64) -> Vec<Paint> {
             Vec::new()
@@ -1889,7 +1834,7 @@ mod handover {
         fn controls(&self, _: &Dress) -> Vec<doma_screens::protocol::Node> {
             Vec::new()
         }
-        fn forget(&mut self, _: StackId) {}
+        fn forget(&mut self, _: WindowId) {}
     }
 
     /// The session manager, played by this test, and a real compositor.
@@ -1990,7 +1935,7 @@ mod handover {
 
     fn know(desk: &mut Desk) -> Vec<Window> {
         desk.take();
-        desk.watch(&[Topic::Windows, Topic::Workspaces]);
+        desk.watch(&[Topic::Windows]);
         desk.windows()
     }
 
@@ -2011,15 +1956,16 @@ mod handover {
         }
         let before = know(&mut desk);
         let id = |title: &str| before.iter().find(|it| it.title == title).unwrap().id;
-        let (home, projects, music) = (id("Home"), id("Projects"), id("Music"));
+        let (home, music) = (id("Home"), id("Music"));
         for (id, action) in [
-            (home, WindowAction::StackOnto { onto: projects }),
-            (music, WindowAction::ToWorkspace { workspace: 2 }),
-            (projects, WindowAction::Activate),
+            (home, WindowAction::Maximize),
+            (music, WindowAction::Minimize),
         ] {
             desk.client.send(&ToCompositor::Window { id, action });
         }
         desk.sync();
+        let large = |app: &mut App| app.until("it is large", |app| app.size("Home").0 == 800);
+        large(&mut app);
         let before = know(&mut desk);
         // As the session manager does it: first the apps end, so that they can save, and then the compositor.
         drop(app);
@@ -2038,16 +1984,10 @@ mod handover {
         ] {
             open(&mut app, title, key);
         }
+        large(&mut app);
         let after = know(&mut desk);
         let same = |window: &Window| Window {
             has_tree: false,
-            stack: window.stack.map(|_| 0),
-            // Only a frame that can be seen is laid out.
-            tab: if window.visible {
-                window.tab
-            } else {
-                Default::default()
-            },
             ..window.clone()
         };
         let sorted = |windows: &[Window]| {
@@ -2065,8 +2005,8 @@ mod handover {
         open(&mut app, "Home", "~");
         open(&mut app, "Projects", "~/Projects");
         let after = know(&mut desk);
-        let stacks: Vec<_> = after.iter().map(|it| it.stack).collect();
-        assert!(stacks[0].is_some() && stacks[0] == stacks[1], "{after:#?}");
+        let home = after.iter().find(|it| it.title == "Home").unwrap();
+        assert!(home.maximized, "{after:#?}");
         session.stop();
     }
 
@@ -2144,7 +2084,7 @@ mod handover {
         let with = |folder: &Path| {
             let folder = folder.to_owned();
             let session = start_with(&["800x600"], |options| options.state = Some(folder));
-            session.call(|state| state.set_decor(Box::new(Tabs)));
+            session.call(|state| state.set_decor(Box::new(Framed)));
             session
         };
         let session = with(&folder);
@@ -2153,8 +2093,7 @@ mod handover {
         open(&mut app, "Music", "~/Music");
         let music = session.window("Music");
         session.call(move |state| {
-            state.windows.wm.send_to_workspace(music, 2).unwrap();
-            state.windows.wm.switch_workspace(2).unwrap();
+            state.windows.wm.minimize(music);
             state.windows_changed();
         });
         session.put("Projects", 222, 111);
@@ -2172,7 +2111,6 @@ mod handover {
         windows["session"] = "1-1".into();
         std::fs::write(&saved, windows.to_string()).unwrap();
         let session = with(&folder);
-        assert_eq!(session.call(|state| state.windows.wm.workspace()), 0);
         assert_eq!(session.call(|state| state.windows.wm.missing().count()), 0);
         let mut app = session.app();
         open(&mut app, "Projects", "~/Projects");
@@ -2180,7 +2118,7 @@ mod handover {
         session.stop();
 
         // Damaged files cost nothing but the memory.
-        std::fs::write(&saved, "{\"stacks\":[{").unwrap();
+        std::fs::write(&saved, "{\"windows\":[{").unwrap();
         std::fs::write(folder.join("places.json"), [0xff; 100]).unwrap();
         let session = with(&folder);
         let mut app = session.app();

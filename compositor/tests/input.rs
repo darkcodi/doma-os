@@ -16,7 +16,7 @@ use doma_compositor::{
     notice::Notice,
     options::Keyboard,
     seat::{Input, LEFT, MIDDLE, RIGHT},
-    wm::{Frame, Insets, Rect, Size, StackId},
+    wm::{Frame, Frames, Insets, Size, WindowId},
 };
 use smithay::{
     backend::input::{Axis, AxisSource},
@@ -419,35 +419,6 @@ fn super_tab_goes_through_the_windows() {
 }
 
 #[test]
-fn workspaces_are_next_to_each_other() {
-    let session = Session::start("800x600");
-    let mut app = session.app();
-    app.window("One", (100, 100), RED);
-    let press = |key| {
-        session.inputs([key_down(keys::CTRL), key_down(keys::ALT)]);
-        session.tap(key);
-        session.inputs([key_up(keys::ALT), key_up(keys::CTRL)]);
-        session.call(|state| state.windows.wm.workspace())
-    };
-    assert_eq!(press(keys::LEFT_ARROW), 0, "there is none");
-    assert_eq!(press(keys::RIGHT_ARROW), 1);
-    session.rest();
-    let picture = session.picture("HEADLESS-1");
-    assert!(
-        picture
-            .pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|p| *p == BLACK)
-    );
-    app.until("the window has left the screen", |app| {
-        app.saw(&Seen::Leave("One".into(), "HEADLESS-1".into()))
-    });
-    assert_eq!(press(keys::LEFT_ARROW), 0);
-}
-
-#[test]
 fn super_and_a_drag_move_and_resize_a_window() {
     let session = Session::start("800x600");
     let mut app = two_windows(&session);
@@ -523,25 +494,22 @@ fn escape_puts_a_dragged_window_back() {
     drop(app);
 }
 
-/// Tabs of 80 × 20 side by side above a border of 5, without any pictures.
-struct Tabs;
+/// A title bar of 20 inside a border of 5, without any pictures.
+struct Bars;
 
-impl Decor for Tabs {
-    fn usual(&self) -> (Frame, Rect) {
-        (Frame::default(), Rect::new(-5, -25, 80, 20))
-    }
-
-    fn layout(&mut self, dress: &Dress) -> Frame {
-        let tabs = dress.stack.tabs.iter().zip(0..);
-        Frame {
-            border: Insets::new(5, 5, 5, 5),
-            tabs: tabs
-                .map(|(tab, at)| (tab.window, Rect::new(80 * at - 5, -25, 80, 20)))
-                .collect(),
+impl Decor for Bars {
+    fn frames(&self) -> Frames {
+        let normal = Frame {
+            border: Insets::new(5, 25, 5, 5),
+            title: 20,
             margin: 2,
             corner: 20,
             smallest: Size::new(50, 20),
-            ..Frame::default()
+        };
+        let border = Insets::new(0, 20, 0, 0);
+        Frames {
+            normal,
+            maximized: Frame { border, ..normal },
         }
     }
 
@@ -553,74 +521,51 @@ impl Decor for Tabs {
         Vec::new()
     }
 
-    fn forget(&mut self, _: StackId) {}
+    fn forget(&mut self, _: WindowId) {}
 }
 
-fn with_tabs(session: &Session) -> App {
-    session.call(|state| state.set_decor(Box::new(Tabs)));
+fn with_titles(session: &Session) -> App {
+    session.call(|state| state.set_decor(Box::new(Bars)));
     two_windows(session)
 }
 
 #[test]
-fn a_tab_activates_moves_and_stacks_windows() {
+fn a_title_bar_activates_and_moves_its_window() {
     let session = Session::start("800x600");
-    let mut app = with_tabs(&session);
+    let app = with_titles(&session);
     session.click(60.0, 35.0);
-    let (left, right) = (session.window("Left"), session.window("Right"));
+    let left = session.window("Left");
     assert_eq!(session.call(|state| state.windows.wm.active()), Some(left));
     assert_eq!(buttons_seen(&app), []);
-
-    session.inputs([motion(60.0, 35.0), press(LEFT), motion(70.0, 75.0)]);
+    session.inputs([motion(200.0, 35.0), press(LEFT), motion(210.0, 75.0)]);
     session.input(release(LEFT));
     assert_eq!(session.place("Left"), (60, 90, 200, 200));
-
-    // Let go on the tab of the other window, it becomes a tab there.
-    session.inputs([motion(70.0, 75.0), press(LEFT), motion(410.0, 35.0)]);
-    let over = session.call(move |state| {
-        let stack = state.windows.wm.info(right).unwrap().stack;
-        state.dress(stack).unwrap().drop
-    });
-    assert!(over.is_some(), "the frame shows it beforehand");
-    session.input(release(LEFT));
-    let stacks =
-        session.call(move |state| [left, right].map(|id| state.windows.wm.info(id).unwrap().stack));
-    assert_eq!(stacks[0], stacks[1]);
-    app.until("the one behind may rest", |app| {
-        app.saw(&Seen::Leave("Right".into(), "HEADLESS-1".into()))
-    });
-
-    // The tab of the window behind comes out again.
-    let tab = session.call(move |state| state.windows.wm.info(right).unwrap().tab);
-    session.inputs([
-        motion(f64::from(tab.x + 10), f64::from(tab.y + 10)),
-        press(LEFT),
-        motion(300.0, 400.0),
-        release(LEFT),
-    ]);
-    let stacks =
-        session.call(move |state| [left, right].map(|id| state.windows.wm.info(id).unwrap().stack));
-    assert_ne!(stacks[0], stacks[1]);
 }
 
 #[test]
-fn an_edge_resizes_and_next_to_a_tab_there_is_nothing() {
+fn an_edge_resizes_and_a_maximized_window_stays_where_it_is() {
     let session = Session::start("800x600");
-    let mut app = with_tabs(&session);
+    let mut app = with_titles(&session);
     session.inputs([motion(253.0, 150.0), press(LEFT), motion(283.0, 180.0)]);
     app.until("the app follows", |app| app.size("Left") == (230, 200));
     session.input(release(LEFT));
     app.roundtrip();
     assert_eq!(session.place("Left"), (50, 50, 230, 200));
 
-    // To the right of the tab the click goes to the desktop.
-    session.click(200.0, 35.0);
-    assert_eq!(session.call(|state| state.windows.wm.active()), None);
+    app.toplevel("Left").set_maximized();
+    app.until("it takes all the room", |app| {
+        app.size("Left") == (800, 580)
+    });
+    app.roundtrip();
+    session.inputs([motion(300.0, 10.0), press(LEFT), motion(400.0, 100.0)]);
+    session.input(release(LEFT));
+    assert_eq!(session.place("Left"), (0, 20, 800, 580));
 }
 
 #[test]
 fn a_finger_taps_scrolls_and_moves_windows() {
     let session = Session::start("800x600");
-    let mut app = with_tabs(&session);
+    let mut app = with_titles(&session);
     session.inputs([
         finger_down(0, 60.0, 70.0),
         finger_down(1, 90.0, 70.0),

@@ -101,7 +101,7 @@ fn a_program_answers_the_desktop() {
                     ClientEvent::Gone => {
                         assert!(!client.is_connected());
                         // It can go on as if nothing had happened, and never wakes up again.
-                        client.send(&ToCompositor::ShowWorkspace { workspace: 2 });
+                        client.send(&ToCompositor::ToggleDesktop);
                         assert!(client.dispatch().is_empty());
                         assert!(!is_readable(&client, Duration::ZERO));
                         return described;
@@ -144,30 +144,24 @@ fn a_watcher_sees_the_present_and_then_every_change() {
     let desktop = Fake::start(folder.path()).unwrap();
     let mut bar = Client::connect_to(desktop.path(), "taskbar", "3f2a").unwrap();
     bar.send(&ToCompositor::Watch {
-        what: vec![Topic::Windows, Topic::Workspaces, Topic::Super],
+        what: vec![Topic::Windows, Topic::Super],
     });
-    let lines = until(&mut bar, |line| {
-        matches!(line, ToProgram::Workspaces { .. })
-    });
+    let lines = until(&mut bar, |line| matches!(line, ToProgram::Windows { .. }));
     let windows = lines.iter().find_map(|line| match line {
         ToProgram::Windows { list } => Some(list.clone()),
         _ => None,
     });
     assert_eq!(windows.unwrap().len(), 3);
 
-    // Blender is on the second workspace.
+    // Blender is minimized.
     bar.send(&ToCompositor::Window {
         id: 3,
         action: WindowAction::Activate,
     });
-    let lines = until(
-        &mut bar,
-        |line| matches!(line, ToProgram::WindowChanged { window } if window.id == 3 && window.active),
-    );
-    assert!(lines.contains(&ToProgram::Workspaces {
-        current: 2,
-        count: 4
-    }));
+    until(&mut bar, |line| {
+        matches!(line, ToProgram::WindowChanged { window }
+            if window.id == 3 && window.active && !window.minimized)
+    });
     bar.send(&ToCompositor::Window {
         id: 1,
         action: WindowAction::Close,
@@ -272,13 +266,13 @@ fn a_loop_that_only_hears_of_changes_misses_nothing() {
     let outer = epoll::create(CreateFlags::CLOEXEC).unwrap();
     let changes = EventFlags::IN | EventFlags::ET;
     epoll::add(&outer, &client, EventData::new_u64(1), changes).unwrap();
-    for workspace in 1..=20 {
-        let line = ToProgram::Workspaces {
-            current: workspace,
-            count: 20,
-        };
+    for id_of_window in 1..=20 {
+        let line = ToProgram::WindowClosed { id: id_of_window };
         server.send(id, &line);
-        assert!(is_readable(&outer, PATIENCE), "line {workspace} was missed");
+        assert!(
+            is_readable(&outer, PATIENCE),
+            "line {id_of_window} was missed"
+        );
         let mut events = Vec::with_capacity(1);
         let buffer = rustix::buffer::spare_capacity(&mut events);
         epoll::wait(&outer, buffer, Some(&PATIENCE.try_into().unwrap())).unwrap();
@@ -321,8 +315,8 @@ fn more_than_a_socket_holds_arrives_whole_and_in_order() {
 #[test]
 fn what_a_program_left_behind_is_read_before_its_end() {
     let (mut client, mut server, id) = both();
-    for workspace in 1..=3 {
-        client.send(&ToCompositor::ShowWorkspace { workspace });
+    for layout in 1..=3 {
+        client.send(&ToCompositor::SetLayout { layout });
     }
     drop(client);
     let mut events = Vec::new();
@@ -350,14 +344,14 @@ fn strange_lines_do_no_harm() {
         .unwrap();
     raw.write_all(b"{\"type\":\"dance\",\"request\":9}\n{\"type\":\"token\",\"request\":10}\n")
         .unwrap();
-    raw.write_all(b"{\"type\":\"show-workspace\",\"workspace\":2}\nunfinished")
+    raw.write_all(b"{\"type\":\"set-layout\",\"layout\":2}\nunfinished")
         .unwrap();
     let mut events = Vec::new();
     while events.is_empty() {
         assert!(is_readable(&server, PATIENCE));
         events = server.dispatch();
     }
-    let known = ToCompositor::ShowWorkspace { workspace: 2 };
+    let known = ToCompositor::SetLayout { layout: 2 };
     assert_eq!(events, [ServerEvent::Line(id, known)]);
 
     raw.set_read_timeout(Some(PATIENCE)).unwrap();
@@ -382,7 +376,7 @@ fn a_line_without_an_end_is_skipped() {
         for _ in 0..=LONGEST_LINE / part.len() {
             raw.write_all(&part).unwrap();
         }
-        raw.write_all(b"\n{\"type\":\"show-workspace\",\"workspace\":2}\n")
+        raw.write_all(b"\n{\"type\":\"set-layout\",\"layout\":2}\n")
             .unwrap();
         raw
     });
@@ -391,7 +385,7 @@ fn a_line_without_an_end_is_skipped() {
         assert!(is_readable(&server, PATIENCE));
         events = server.dispatch();
     }
-    let known = ToCompositor::ShowWorkspace { workspace: 2 };
+    let known = ToCompositor::SetLayout { layout: 2 };
     assert_eq!(events, [ServerEvent::Line(id, known)]);
     drop(writer.join().unwrap());
 }

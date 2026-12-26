@@ -794,7 +794,7 @@ fn the_example_in_the_documentation() {
     let result = picture(&reply.results[1]);
     // With its tab, and without anything around it.
     let window = windows(&mut agent).remove(0);
-    let whole = window.bounds.union(&window.tab);
+    let whole = window.bounds.union(&window.title_bar);
     assert!(f64::from(result.width) >= whole.width && f64::from(result.width) < whole.width + 20.0);
     assert!(f64::from(result.height) >= whole.height);
     let (x, y) = (result.width / 2, result.height / 2);
@@ -811,7 +811,10 @@ fn the_example_in_the_documentation() {
         ["Sample", "Home"]
     );
     assert!(open[0].active && open[0].has_tree && open[0].visible);
-    assert_eq!((open[0].app.as_str(), open[0].workspace), ("explorer", 1));
+    assert_eq!(
+        (open[0].app.as_str(), open[0].minimized),
+        ("explorer", false)
+    );
 }
 
 #[test]
@@ -1131,7 +1134,7 @@ fn a_new_look_shows_and_a_mistake_in_it_is_told() {
         let new = LOOK.replace(yellow, &format!("\ntab = \"{color}\""));
         std::fs::write(&file, new).unwrap();
     };
-    let tab = windows(&mut agent).remove(0).tab;
+    let tab = windows(&mut agent).remove(0).title_bar;
     let seen = json!({"do": "capture", "region": tab});
     let look = json!({"do": "reload-look"});
     let yellow = picture(&agent.ok(seen.clone()));
@@ -1254,7 +1257,7 @@ fn tabs_are_controls_too() {
     assert_eq!(clicked.node.unwrap().id, "window.explorer.title");
     let before = windows(&mut agent).remove(0);
     assert_eq!((before.app.as_str(), before.active), ("explorer", true));
-    let (x, y) = before.tab.center();
+    let (x, y) = before.title_bar.center();
     let to = json!({"at": [x + 100.0, y + 60.0]});
     agent.ok(json!({"do": "drag", "from": {"at": [x, y]}, "to": to}));
     let after = windows(&mut agent).remove(0);

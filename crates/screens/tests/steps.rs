@@ -404,7 +404,7 @@ fn a_control_under_a_menu_is_not_clicked() {
 }
 
 #[test]
-fn a_window_on_another_workspace_cant_be_clicked() {
+fn a_minimized_window_cant_be_clicked() {
     let mut screen = FakeScreen::default();
     let id = screen.open(
         "explorer",
@@ -814,35 +814,6 @@ fn a_mistake_in_the_look_file_is_reported() {
         "{}",
         failure.message
     );
-}
-
-#[test]
-fn a_window_behind_others_in_its_stack_shows_its_tab() {
-    let mut screen = FakeScreen::default();
-    let back = screen.open(
-        "explorer",
-        "Home",
-        (0.0, 50.0, 300.0, 300.0),
-        Some(vec![folder("Sample", 0)]),
-    );
-    screen.open(
-        "settings",
-        "Settings",
-        (400.0, 50.0, 300.0, 300.0),
-        Some(vec![]),
-    );
-    screen.change_window(back, |w| w.visible = false);
-    let mut bench = Bench::new(screen);
-    // What is in it can't be clicked.
-    bench.fails(json!([{"do": "click", "target": {"window": format!("#{back}"), "role": "folder", "name": "Sample"}}]), "covered");
-    let reply = {
-        bench.send(json!([{"do": "click", "target": {"window": format!("#{back}"), "id": "window.explorer.title"}}]));
-        bench.reply()
-    };
-    let hidden = reply
-        .failure
-        .is_some_and(|failure| failure.message.contains("hidden"));
-    assert!(!hidden);
 }
 
 #[test]

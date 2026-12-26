@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::fmt::Debug;
 
 const TREE: &str = r#"{"id":"explorer.item.Sample","role":"folder","name":"Sample","bounds":{"x":8.0,"y":52.0,"width":120.0,"height":20.0},"focused":true,"disabled":false,"selected":true,"actions":["open","focus","show-context-menu"]}"#;
-const WINDOW: &str = r#"{"id":7,"app":"explorer","title":"Home","bounds":{"x":0.0,"y":24.0,"width":640.0,"height":420.0},"tab":{"x":0.0,"y":0.0,"width":90.0,"height":24.0},"active":true,"visible":true,"workspace":1,"stack":null,"pid":4711,"has-tree":true}"#;
+const WINDOW: &str = r#"{"id":7,"app":"explorer","title":"Home","bounds":{"x":0.0,"y":24.0,"width":640.0,"height":420.0},"title-bar":{"x":0.0,"y":5.0,"width":640.0,"height":19.0},"active":true,"visible":true,"pid":4711,"has-tree":true}"#;
 const DISPLAY: &str = r#"{"name":"Dell U2723QE 7J2K","on":true,"x":0,"y":0,"width":3840,"height":2160,"refresh":60000,"scale":1.5,"rotation":0}"#;
 
 fn to_compositor() -> Vec<String> {
@@ -16,15 +16,13 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"done","request":4,"ok":true}"#,
         r#"{"type":"done","request":7,"ok":true,"result":{"differing-pixels":0,"largest-difference":0}}"#,
         r#"{"type":"done","request":5,"ok":false,"code":"disabled","message":"This can't be used right now."}"#,
-        r#"{"type":"watch","what":["windows","workspaces","super","shortcuts","lock","displays"]}"#,
+        r#"{"type":"watch","what":["windows","super","shortcuts","lock","displays"]}"#,
         r#"{"type":"window","id":7,"do":"activate"}"#,
         r#"{"type":"window","id":7,"do":"close"}"#,
-        r#"{"type":"window","id":7,"do":"hide"}"#,
-        r#"{"type":"window","id":7,"do":"zoom"}"#,
-        r#"{"type":"window","id":7,"do":"to-workspace","workspace":2}"#,
-        r#"{"type":"window","id":7,"do":"stack-onto","onto":3}"#,
-        r#"{"type":"own-window","window":"~","do":"unstack"}"#,
-        r#"{"type":"show-workspace","workspace":2}"#,
+        r#"{"type":"window","id":7,"do":"maximize"}"#,
+        r#"{"type":"window","id":7,"do":"restore"}"#,
+        r#"{"type":"own-window","window":"~","do":"minimize"}"#,
+        r#"{"type":"toggle-desktop"}"#,
         r#"{"type":"set-layout","layout":1}"#,
         r#"{"type":"commands","request":5,"id":7}"#,
         r#"{"type":"run-command","id":7,"command":"explorer.new-folder"}"#,
@@ -69,7 +67,6 @@ fn to_program() -> Vec<String> {
         r#"{"type":"reload-look","request":11}"#,
         r#"{"type":"done","request":5,"ok":true,"result":{"token":"abc"}}"#,
         r#"{"type":"window-closed","id":7}"#,
-        r#"{"type":"workspaces","current":1,"count":4}"#,
         r#"{"type":"super"}"#,
         r#"{"type":"shortcut","id":"Super+B"}"#,
         r#"{"type":"lock","state":"open"}"#,

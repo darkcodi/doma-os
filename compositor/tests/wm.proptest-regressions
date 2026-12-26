@@ -1,3 +1,0 @@
-# Seeds of sequences that failed once. proptest runs them first.
-# A window far away was sent to another display, and came back elsewhere after the desktop was replaced.
-cc ddb42ccbc18978e71126213d55af22e88e77f9f525d8bb056ecd6cba3c043bbf
