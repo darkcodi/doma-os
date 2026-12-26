@@ -119,11 +119,11 @@ fn box_of(details: Details) -> View {
     }
     let resolution = row([
         menu(details.resolution, FIRST),
-        text("at").width(12.0),
+        text("at").width(11.0),
         menu(details.rate, SECOND),
     ]);
     // It stands below the refresh rate.
-    let rotation = menu(details.rotation, SECOND + 8.0).margins(0.0, 0.0, 0.0, 20.0);
+    let rotation = menu(details.rotation, SECOND + 8.0).margins(0.0, 0.0, 0.0, 19.0);
     let scale = row([menu(details.scale, FIRST), rotation]);
     let lines = form([
         line("Resolution", resolution.gap(8.0)),
