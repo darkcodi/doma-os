@@ -518,7 +518,7 @@ fn for_a_file_there_are_two_other_ways() {
     s.until("it shows", |s| s.names("~").contains(&"list.txt".into()));
     s.choose("~", "list.txt", "explorer.keep-after-restart");
     let key = s.last().key.clone();
-    s.click(&key, "alert.include-in-repo");
+    s.click(&key, "alert.include-in-repository");
     assert!(matches!(s.last().what, Show::Include(_)));
 }
 

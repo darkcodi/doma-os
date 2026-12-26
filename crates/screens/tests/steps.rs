@@ -372,7 +372,7 @@ fn a_control_under_another_window_is_not_clicked() {
     // Part of it sticks out: a person would click there, and so do we.
     bench.screen.change_window(files, |w| {
         w.bounds.x = 500.0;
-        w.tab.x = 500.0;
+        w.title_bar.x = 500.0;
     });
     bench.ok(json!([{"do": "click", "target": target}]));
     assert!(matches!(&heard.borrow()[..], [.., Event::Click { name, .. }] if name == "Sample"));
