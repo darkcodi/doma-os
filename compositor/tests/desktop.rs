@@ -1457,10 +1457,11 @@ mod lines {
     }
 
     #[test]
-    fn the_taskbar_gives_the_keyboard_to_the_window_it_shows() {
+    fn the_taskbar_gives_the_keyboard_back_after_everything_about_windows() {
         let session = start(&["800x600"]);
         let mut app = session.app();
         app.window("One", (300, 200), RED);
+        app.window("Two", (300, 200), BLUE);
         let mut bar = Part::connect(&session.shell_socket());
         let corner = Anchor::Top | Anchor::Right;
         bar.layer(
@@ -1468,20 +1469,25 @@ mod lines {
             Spot::new(Layer::Top, (100, 50)).at(corner).with_keys(),
             GREEN,
         );
-        session.click(750.0, 10.0);
-        app.until("the bar has the keyboard", |app| {
-            app.saw(&Seen::KeyboardLeave("One".into()))
-        });
-        app.take();
         let mut desk = Desk::of(&session, "taskbar");
-        let id = session.window("One").0;
-        desk.client.send(&ToCompositor::Window {
-            id,
-            action: WindowAction::Activate,
-        });
-        app.until("the window has it", |app| {
-            app.saw(&Seen::KeyboardEnter("One".into()))
-        });
+        let [one, two] = ["One", "Two"].map(|title| session.window(title).0);
+        let act = |id, action| ToCompositor::Window { id, action };
+        for (front, line, next) in [
+            ("Two", act(one, WindowAction::Activate), "One"),
+            ("One", ToCompositor::WindowMenu { id: two }, "One"),
+            ("One", act(one, WindowAction::Minimize), "Two"),
+        ] {
+            app.take();
+            session.click(750.0, 10.0);
+            app.until("the bar has the keyboard", |app| {
+                app.saw(&Seen::KeyboardLeave(front.into()))
+            });
+            app.take();
+            desk.client.send(&line);
+            app.until("the window in front has it", |app| {
+                app.saw(&Seen::KeyboardEnter(next.into()))
+            });
+        }
     }
 
     /// An app of Doma with a window called Home, and its connection.
