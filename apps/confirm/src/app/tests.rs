@@ -199,11 +199,15 @@ fn a_command_is_never_cut_off() {
     shows(&mut app);
     app.pass(LOOK_FIRST);
     picture(&mut app, "confirm-command-long");
-    let start = app.node("confirm.changes").children[0].bounds.y;
+    // Below the last line there is a little room, which only shows at the end.
+    let room = |app: &Harness<Confirm>| {
+        let list = app.node("confirm.changes");
+        let item = list.children[0].bounds;
+        (list.bounds.y + list.bounds.height) - (item.y + item.height)
+    };
+    assert_eq!(room(&app), 0.0);
     app.press("End");
-    let list = app.node("confirm.changes");
-    let end = list.children[0].bounds;
-    assert!(end.y < start && end.y + end.height <= list.bounds.y + list.bounds.height);
+    assert!(room(&app) > 0.0);
 }
 
 #[test]

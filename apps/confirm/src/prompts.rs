@@ -35,8 +35,9 @@ pub struct Shown {
     pub text: String,
     /// What would change, with sensitive settings first.
     pub changes: Vec<Change>,
-    /// Where the program is: `/home/ana/bin/backup-tool, process 4711`
+    /// Where the program is: `/home/ana/bin/backup-tool`
     pub program: String,
+    pub process: u32,
     pub more: &'static str,
     /// **Allow** can be clicked.
     pub can_allow: bool,
@@ -131,7 +132,8 @@ impl Prompts {
                 short(wants.trim_end_matches('.'), LONGEST)
             ),
             changes,
-            program: format!("{path}, process {}", ask.pid),
+            program: path,
+            process: ask.pid,
             more: "This program isn't part of Doma. If you don't know why it asks, don't allow it.",
             can_allow: question.seen,
             behind: self.waiting.len() - 1,
@@ -169,7 +171,10 @@ mod tests {
         assert!(prompts.ask(1, ask("/home/ana/bin/backup-tool")));
         let shown = prompts.shown().unwrap();
         assert_eq!(shown.text, "backup-tool wants to activate a new version.");
-        assert_eq!(shown.program, "/home/ana/bin/backup-tool, process 4711");
+        assert_eq!(
+            (&*shown.program, shown.process),
+            ("/home/ana/bin/backup-tool", 4711)
+        );
         let texts: Vec<&str> = shown
             .changes
             .iter()
