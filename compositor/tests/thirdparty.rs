@@ -1459,6 +1459,8 @@ mod real {
         let session = Session::start("1000x700");
         let profile = session.folder().join("profile");
         std::fs::create_dir_all(&profile).unwrap();
+        // Firefox throws away all input in the first 100 ms of a page, against pages that catch a click meant for the one
+        // before. The last two lines turn that off, so a letter that is missing here was lost by the compositor.
         std::fs::write(
             profile.join("user.js"),
             "user_pref(\"browser.shell.checkDefaultBrowser\", false);\n\
@@ -1470,14 +1472,16 @@ mod real {
              user_pref(\"network.proxy.http\", \"127.0.0.1\");\n\
              user_pref(\"network.proxy.http_port\", 9);\n\
              user_pref(\"network.proxy.ssl\", \"127.0.0.1\");\n\
-             user_pref(\"network.proxy.ssl_port\", 9);\n",
+             user_pref(\"network.proxy.ssl_port\", 9);\n\
+             user_pref(\"dom.input_events.security.minTimeElapsedInMS\", 0);\n\
+             user_pref(\"dom.input_events.security.minNumTicks\", 0);\n",
         )
         .unwrap();
         let page = session.folder().join("page.html");
         std::fs::write(
             &page,
-            "<title>Empty</title><body style='margin:0;background:#1ea03c'>\
-             <input autofocus oninput='document.title=\"Wrote \"+this.value'>",
+            "<title>Loading</title><body style='margin:0;background:#1ea03c'>\
+             <input autofocus onfocus='document.title=\"Empty\"' oninput='document.title=\"Wrote \"+this.value'>",
         )
         .unwrap();
         let _firefox = Ends(
@@ -1504,6 +1508,7 @@ mod real {
                 session.quiet(Duration::from_millis(20));
             }
         };
+        // The field has the focus.
         titled("Empty");
         let green = |session: &Session| {
             let picture = session.picture_of(id);
