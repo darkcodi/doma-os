@@ -3,9 +3,11 @@
 //! `DOMA_PICTURES=folder cargo test -p doma-about --test look` writes a picture of every state.
 
 use doma_about::app::{APP, AboutApp, Msg};
+use doma_about::offers::{Offers, Place, fake as offers};
 use doma_about::screen::fake::FakeMachine;
-use doma_bus::types::{Opened, Pending, PendingState};
+use doma_bus::types::{BuildsAt, Opened, Pending, PendingState};
 use doma_desktop::ToCompositor;
+use doma_profile::{Change, Computers};
 use doma_share::ask::{Ask, Code, Failure, News};
 use doma_share::fake::{Fake, MIRA, StandIn, difference, file, mira};
 use doma_share::link::Link;
@@ -16,12 +18,17 @@ use std::os::unix::net::UnixListener;
 type App = Harness<AboutApp>;
 
 fn start(fake: Fake, args: &[&str]) -> (App, StandIn) {
+    start_with(fake, offers::StandIn::default(), args)
+}
+
+fn start_with(fake: Fake, offers: offers::StandIn, args: &[&str]) -> (App, StandIn) {
     let service = StandIn::new(fake);
     let theirs = service.clone();
     let args = args.iter().map(|a| a.to_string()).collect();
     let mut app = Harness::with(APP, 1.0, Value::Null, args, move |start, cx| {
         let link = Link::to_a_stand_in(theirs.clone(), cx, Msg::Back);
-        let mut app = AboutApp::with(link, start, cx);
+        let offers = Offers::Fake(offers.clone());
+        let mut app = AboutApp::with(link, offers, start, cx);
         app.decoder = env!("CARGO_BIN_EXE_doma-about").into();
         app
     });
@@ -72,13 +79,117 @@ fn opened(fake: Fake) -> (App, StandIn) {
     (app, service)
 }
 
+/// What the design shows: a newer release, and a repository with a few branches.
+fn offered() -> offers::StandIn {
+    let time = "2026-12-24T10:00:00+01:00";
+    let builds = |repository: &str, branches: [&str; 3]| BuildsAt {
+        repository: repository.into(),
+        releases: vec![
+            offers::build("1.0.1", "1.0.1", "b", time),
+            offers::build("1.0", "1.0", "a", time),
+        ],
+        branches: branches.map(String::from).into(),
+        commits: Vec::new(),
+    };
+    let place = |repository: &str| Place {
+        repository: repository.into(),
+        branch: String::new(),
+    };
+    let fork = "https://github.com/mira/doma";
+    offers::StandIn::new(offers::Fake {
+        updates: Some(offers::newer()),
+        at: [
+            (place(""), builds("", ["main", "touchpad", "browser"])),
+            (place(fork), builds(fork, ["main", "next", "big-icons"])),
+        ]
+        .into(),
+        ..offers::Fake::default()
+    })
+}
+
 #[test]
 fn it_looks_like_the_design() {
-    let (mut app, _) = open(Fake::default());
+    let (mut app, _) = start_with(Fake::default(), offered(), &[]);
     picture(&mut app, "about");
     assert_eq!(app.node("about.version").name, "1.0");
-    assert_eq!(app.node("about.build").name, "Official release 1.0");
+    assert_eq!(app.node("about.build").name, "Official releases");
+    assert_eq!(app.node("about.build-from").name, "darkcodi/doma-os");
+    assert_eq!(app.node("about.newer").name, "Doma 1.0.1 is available");
     assert_eq!(app.node("about.profile-revision").name, "176c0b7");
+}
+
+#[test]
+fn where_doma_comes_from() {
+    let offers = offered();
+    let asked = |offers: &offers::StandIn| {
+        let is_place = |ask: &&offers::Ask| matches!(ask, offers::Ask::At(_));
+        offers.with(|f| f.asked.iter().filter(is_place).count())
+    };
+    let (mut app, service) = start_with(Fake::default(), offers.clone(), &[]);
+    click(&mut app, "about.change-build");
+    picture(&mut app, "origin");
+    assert_eq!(app.node("origin.official").checked, Some(true));
+    click(&mut app, "origin.main");
+    picture(&mut app, "origin-main");
+    click(&mut app, "origin.folder");
+    picture(&mut app, "origin-folder");
+    click(&mut app, "origin.fork");
+    click(&mut app, "origin.repo");
+    app.type_text("mira/doma");
+    picture(&mut app, "origin-fork");
+    // Return only says that the address is complete.
+    assert_eq!(asked(&offers), 1, "the official one");
+    app.press("Return");
+    app.wait();
+    assert_eq!(asked(&offers), 2);
+    assert!(app.has("origin.use") && service.with(|f| f.done.is_empty()));
+    click(&mut app, "origin.forkMain");
+    click(&mut app, "origin.their-branch");
+    click(&mut app, "origin.their-branch.1");
+    assert_eq!(app.node("origin.forkMain").name, "Fork, next branch");
+    picture(&mut app, "origin-fork-main");
+    click(&mut app, "origin.use");
+    let set = Change::Set {
+        key: "build".into(),
+        value: "https://github.com/mira/doma#next".into(),
+        computers: Computers::All,
+    };
+    assert_eq!(
+        service.with(|f| f.done.clone()),
+        [Ask::Apply(vec![set]), Ask::Build]
+    );
+    assert!(!app.has("origin.use"));
+}
+
+#[test]
+fn opening_the_menu_of_branches_asks_for_them() {
+    let (mut app, _) = start_with(Fake::default(), offered(), &[]);
+    click(&mut app, "about.change-build");
+    click(&mut app, "origin.forkMain");
+    click(&mut app, "origin.repo");
+    app.type_text("mira/nothing");
+    assert!(!app.has("origin.status"));
+    click(&mut app, "origin.their-branch");
+    app.press("Escape");
+    let status = app.node("origin.status").name;
+    assert_eq!(status, "There is no repository.");
+    picture(&mut app, "origin-nothing-there");
+    assert!(!app.node("origin.use").disabled);
+}
+
+#[test]
+fn a_menu_has_the_other_versions() {
+    let (mut app, service) = start_with(Fake::default(), offered(), &[]);
+    click(&mut app, "about.versions");
+    let lines: Vec<String> = app.open_menu().into_iter().map(|item| item.text).collect();
+    assert_eq!(
+        lines,
+        ["1.0.1  24 December", "1.0  24 December  (you have it)"]
+    );
+    picture(&mut app, "about-versions");
+    click(&mut app, "about.versions.0");
+    let done = service.with(|f| f.done.clone());
+    assert!(matches!(&done[..], [Ask::Apply(_), Ask::Build]), "{done:?}");
 }
 
 #[test]
@@ -121,11 +232,6 @@ fn the_question_for_an_address() {
     };
     fake.opened.insert(MIRA.into(), several);
     let (mut app, _) = open(fake);
-    click(&mut app, "about.change-build");
-    picture(&mut app, "source-build");
-    click(&mut app, "source.try");
-    picture(&mut app, "source-same-build");
-    click(&mut app, "source.cancel");
     click(&mut app, "about.open-someones");
     picture(&mut app, "source-profile");
     assert!(app.node("source.try").disabled, "there is no address yet");

@@ -1,0 +1,55 @@
+# docs/SHARING.md, "Two choices": where Doma comes from is a choice in About Doma. The main branch can be chosen even if
+# GitHub doesn't answer, as here, where there is no network.
+schema = 1
+title = "The main branch of the official repository becomes a change in the profile"
+fixture = "friend"
+
+[[step]]
+do = "run"
+command = ["about"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "about.build" }
+until = { name = "Official releases" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "about.change-build" }
+
+[[step]]
+do = "wait"
+target = { id = "origin.official" }
+until = { checked = true }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "origin.main" }
+
+[[step]]
+do = "wait"
+target = { id = "origin.branch" }
+until = { value = "main" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "origin.use" }
+
+[[expect]]
+do = "wait"
+target = { id = "origin.use" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { id = "about.next-build" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+changed = ["build"]

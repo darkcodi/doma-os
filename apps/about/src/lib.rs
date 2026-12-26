@@ -2,12 +2,13 @@
 //! it, make it your own (docs/SHARING.md).
 //!
 //! [`model`] holds all the logic and draws nothing. What it asks and how the answers travel is shared with Share, in
-//! `doma_share`.
+//! `doma_share`. Only the questions about versions of Doma itself are here, in [`offers`].
 
 pub mod app;
 pub mod keys;
 pub mod machine;
 pub mod model;
+pub mod offers;
 pub mod picture;
 pub mod screen;
 pub mod view;

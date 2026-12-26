@@ -842,6 +842,7 @@ dependencies = [
  "doma-toolkit",
  "futures-util",
  "image",
+ "jiff",
  "libc",
  "rustix 1.1.7",
  "seccompiler",

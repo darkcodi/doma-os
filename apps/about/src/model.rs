@@ -15,27 +15,34 @@
 //! an author who changes the profile meanwhile changes nothing.
 
 mod names;
+mod origin;
 mod review;
 
 pub use names::*;
+pub use origin::*;
 pub use review::*;
 
+use crate::offers::{self, Place};
 use doma_bus::types::{
-    Job, JobState, Opened, Pending, PendingState, PreviewRunning, SharedFile, Sources, Status,
-    Unchecked,
+    BuildsAt, Job, JobState, Opened, Pending, PendingState, PreviewRunning, SharedFile, Sources,
+    Status, Unchecked, Updates,
 };
 use doma_profile::{Change, Computers, FileRule, Setup, is_official_build};
 use doma_share::ask::{Answer, Ask, Asked, Code, Desk, Failure, Load, News, Reply, Ticket};
 use doma_share::chooser::{self, Chooser, Step};
 use doma_share::words::{self, and_more, last, place, plain};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One of the desktops that are open. Stays the same for as long as it is.
 pub type Key = usize;
 
+/// The locked versions, as the list of differences calls them.
+const LOCK: &str = "lock";
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
+    /// **Change…** at the Doma build.
     ChangeBuild,
     /// **Change…** at the profile, and **Open someone’s desktop…**
     ChangeProfile,
@@ -51,6 +58,26 @@ pub enum Act {
     /// Which of the computers in a profile.
     Computer(String),
     CloseSource,
+
+    /// Where Doma comes from.
+    Source(Source),
+    /// A line in the menu of branches.
+    Branch(usize),
+    Repository(String),
+    /// The address of the repository is complete.
+    RepositoryDone,
+    Folder(String),
+    UseSource,
+    CloseOrigin,
+
+    /// Looks for a newer version.
+    Check,
+    Update,
+    /// The menu of **Other versions…** opens.
+    Versions,
+    /// The build of one of them.
+    Version(String),
+
     /// A file, a folder or a link was dropped on a window.
     Drop(String),
 
@@ -92,25 +119,18 @@ pub enum Build {
     Mine,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Kind {
-    Build,
-    #[default]
-    Profile,
-}
-
 /// What has to happen outside of the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     /// Decode this picture in a process that can't reach anything, and answer with [`Act::Pictured`].
     Picture(Key, String),
+    /// Ask what there is of Doma, and answer with [`About::offered`].
+    Ask(Ticket, offers::Ask),
 }
 
-/// The window **Doma build** or **Open a profile**.
+/// The window **Open a profile**.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourceDialog {
-    pub kind: Kind,
     pub address: String,
     pub step: SourceStep,
 }
@@ -134,17 +154,6 @@ impl SourceDialog {
             SourceStep::Reading => false,
             SourceStep::Which { chosen, .. } => chosen.is_some(),
             _ => !self.address.trim().is_empty(),
-        }
-    }
-    /// The line below the address.
-    pub fn hint(&self) -> &'static str {
-        match self.kind {
-            Kind::Profile => "Trying it means trusting its author.",
-            Kind::Build => match build_choice(&self.address) {
-                Ok(BuildChoice::Release(_)) => "",
-                _ if self.address.trim().is_empty() => "",
-                _ => "It isn’t an official release. Its code runs with full rights.",
-            },
         }
     }
 }
@@ -308,9 +317,20 @@ pub struct About {
     effects: Vec<Effect>,
     about_open: bool,
     sources: Load<Sources>,
+    updates: Load<Updates>,
+    /// What repositories offer, as far as somebody wanted to know.
+    offers: BTreeMap<Place, Load<BuildsAt>>,
+    offers_open: BTreeMap<Ticket, offers::Ask>,
+    next_offer: Ticket,
+    /// Doma looks for a newer version.
+    checking: bool,
+    /// The newer version is being written into the profile.
+    taking: bool,
     status: Status,
     setup: Option<Box<Setup>>,
     dialog: Option<SourceDialog>,
+    /// Never at the same time as `dialog`.
+    origin: Option<OriginDialog>,
     desktops: Vec<Desktop>,
     next: Key,
     question: Option<Question>,
@@ -327,7 +347,8 @@ pub struct About {
 pub struct Saved {
     about_closed: bool,
     /// The address in the open dialog.
-    dialog: Option<(Kind, String)>,
+    address: Option<String>,
+    origin: Option<OriginDialog>,
     desktops: Vec<SavedDesktop>,
 }
 
@@ -366,9 +387,16 @@ impl About {
             effects: Vec::new(),
             about_open: !saved.about_closed && address.is_none(),
             sources: Load::Loading,
+            updates: Load::Loading,
+            offers: BTreeMap::new(),
+            offers_open: BTreeMap::new(),
+            next_offer: 1,
+            checking: false,
+            taking: false,
             status: Status::default(),
             setup: None,
             dialog: None,
+            origin: None,
             desktops: Vec::new(),
             next: 1,
             question: None,
@@ -398,9 +426,12 @@ impl About {
                 }
             }
         }
-        match (address, saved.dialog) {
-            (Some(address), _) => about.show_dialog(Kind::Profile, address),
-            (None, Some((kind, address))) => about.show_dialog(kind, address),
+        match (address.or(saved.address), saved.origin) {
+            (Some(address), _) => about.show_dialog(address),
+            (None, Some(origin)) => {
+                about.origin = Some(origin);
+                about.ask_there();
+            }
             // Whoever closed the last window and opens the app again wants to see it.
             (None, None) => about.about_open |= about.desktops.is_empty(),
         }
@@ -410,7 +441,8 @@ impl About {
     pub fn save(&self) -> Saved {
         Saved {
             about_closed: !self.about_open,
-            dialog: self.dialog.as_ref().map(|d| (d.kind, d.address.clone())),
+            address: self.dialog.as_ref().map(|d| d.address.clone()),
+            origin: self.origin.clone(),
             desktops: self
                 .desktops
                 .iter()
@@ -435,7 +467,7 @@ impl About {
 
     /// Another program asks to open something while this one runs.
     pub fn open_address(&mut self, address: String) {
-        self.show_dialog(Kind::Profile, address);
+        self.show_dialog(address);
     }
     pub fn open_about(&mut self) {
         self.about_open = true;
@@ -445,6 +477,7 @@ impl About {
         self.desk.ask_anew(Why::Sources, Ask::Sources);
         self.desk.ask_anew(Why::Status, Ask::Status);
         self.desk.ask_anew(Why::Setup, Ask::Setup);
+        self.ask_offers(offers::Ask::Updates);
     }
 
     // What the view shows
@@ -456,6 +489,7 @@ impl About {
     pub fn is_over(&self) -> bool {
         !self.about_open
             && self.dialog.is_none()
+            && self.origin.is_none()
             && self.desktops.is_empty()
             && self.question.is_none()
             // The last words to the service still have to go out.
@@ -492,22 +526,6 @@ impl About {
         }
     }
 
-    /// The running Doma build: what it is, and its commit.
-    pub fn build(&self) -> (String, String) {
-        match self.sources.ready() {
-            Some(s) => {
-                let revision = s.build_revision.as_deref().map(words::short_revision);
-                // The name alone proves nothing: a fork can call itself 1.0.
-                let name = match !s.official_build && is_official_build(&s.build) {
-                    true => format!("Doma {}, not an official release", s.build),
-                    false => build_words(&s.build),
-                };
-                (name, plain(revision.unwrap_or_default()))
-            }
-            None => (String::new(), String::new()),
-        }
-    }
-
     /// The running version of the profile: its message, and its commit.
     pub fn profile(&self) -> (String, String) {
         match self.sources.ready() {
@@ -523,18 +541,23 @@ impl About {
         }
     }
 
+    /// Another Doma. What was added to a branch only changes the locked versions.
     fn pending_build(&self) -> Option<&Pending> {
-        self.status
-            .pending
-            .iter()
-            .find(|p| p.difference.key == "build")
+        let find = |key: &str| {
+            let mut pending = self.status.pending.iter();
+            pending.find(|p| p.difference.key == key)
+        };
+        find("build").or_else(|| find(LOCK))
     }
 
     /// The build that waits to be the running one.
     pub fn next_build(&self) -> Option<NextBuild> {
         let pending = self.pending_build()?;
         let wanted = self.setup.as_ref().map(|s| build_words(&s.build));
-        let wanted = wanted.unwrap_or_else(|| plain(&pending.difference.text));
+        let wanted = match pending.difference.key.as_str() {
+            LOCK => "the update".into(),
+            _ => wanted.unwrap_or_else(|| plain(&pending.difference.text)),
+        };
         let activating = matches!(&self.working, Some(job) if job.kind == "activate");
         let (text, can_activate) = match pending.state {
             PendingState::Failed => {
@@ -549,7 +572,11 @@ impl About {
             PendingState::NeedsSignIn => (format!("{wanted} starts when you sign in again"), false),
         };
         Some(NextBuild {
-            text,
+            // An address stays as it is.
+            text: match text.strip_prefix("the ") {
+                Some(rest) => format!("The {rest}"),
+                None => text,
+            },
             percent: self
                 .working
                 .as_ref()
@@ -716,11 +743,17 @@ impl About {
         std::mem::take(&mut self.effects)
     }
 
-    fn show_dialog(&mut self, kind: Kind, address: String) {
+    /// There is one at a time, and whatever the one before was waiting for doesn't matter any more.
+    fn close_dialogs(&mut self) {
+        self.dialog = None;
+        self.origin = None;
         self.desk
             .forget(|why| matches!(why, Why::Open | Why::Apply));
+    }
+
+    fn show_dialog(&mut self, address: String) {
+        self.close_dialogs();
         self.dialog = Some(SourceDialog {
-            kind,
             address,
             step: SourceStep::Typing,
         });
@@ -786,11 +819,8 @@ impl About {
 
     pub fn act(&mut self, act: Act) {
         match act {
-            Act::ChangeBuild => {
-                let build = self.sources.ready().map(|s| build_words(&s.build));
-                self.show_dialog(Kind::Build, build.unwrap_or_default());
-            }
-            Act::ChangeProfile => self.show_dialog(Kind::Profile, String::new()),
+            Act::ChangeBuild => self.show_origin(),
+            Act::ChangeProfile => self.show_dialog(String::new()),
             Act::Share => self.show("share", None),
             Act::Activate => {
                 let snapshot = self.pending_build().and_then(|p| p.snapshot.clone());
@@ -814,23 +844,21 @@ impl About {
                 {
                     dialog.address = address;
                     dialog.step = SourceStep::Typing;
-                    self.desk
-                        .forget(|why| matches!(why, Why::Open | Why::Apply));
+                    self.desk.forget(|why| *why == Why::Open);
                 }
             }
             Act::Browse => {
-                if let Some(dialog) = &self.dialog {
-                    let what = chooser::What::There {
-                        files: dialog.kind == Kind::Profile,
-                        folders: true,
-                        many: false,
-                    };
-                    let title = match dialog.kind {
-                        Kind::Profile => "Open a profile",
-                        Kind::Build => "The source of a Doma build",
-                    };
-                    self.browse(0, Chooser::new(title, "Open", what, "~"), None);
-                }
+                let title = match (&self.dialog, &self.origin) {
+                    (Some(_), _) => "Open a profile",
+                    (_, Some(_)) => "The source of a Doma build",
+                    _ => return,
+                };
+                let what = chooser::What::There {
+                    files: self.dialog.is_some(),
+                    folders: true,
+                    many: false,
+                };
+                self.browse(0, Chooser::new(title, "Open", what, "~"), None);
             }
             Act::Go => self.go(),
             Act::Computer(name) => {
@@ -843,13 +871,19 @@ impl About {
                     *chosen = Some(name);
                 }
             }
-            Act::CloseSource => {
-                self.dialog = None;
-                self.desk
-                    .forget(|why| matches!(why, Why::Open | Why::Apply));
-            }
+            Act::CloseSource | Act::CloseOrigin => self.close_dialogs(),
+            Act::Source(source) => self.choose_source(source),
+            Act::Branch(at) => self.choose_branch(at),
+            Act::Repository(text) => self.type_repository(text),
+            Act::RepositoryDone => self.ask_there(),
+            Act::Folder(text) => self.type_folder(text),
+            Act::UseSource => self.use_source(),
+            Act::Check => self.check(),
+            Act::Update => self.update(),
+            Act::Versions => self.look_for_versions(),
+            Act::Version(build) => self.use_version(build),
             Act::Drop(address) => {
-                self.show_dialog(Kind::Profile, address);
+                self.show_dialog(address);
                 self.go();
             }
 
@@ -968,49 +1002,21 @@ impl About {
     }
 
     fn go(&mut self) {
-        let running = self.my_build().map(String::from);
         let Some(dialog) = &mut self.dialog else {
             return;
         };
         if !dialog.can_go() {
             return;
         }
-        let address = dialog.address.trim().to_string();
-        let (source, computer, build) = match (&dialog.kind, &dialog.step) {
-            (_, SourceStep::Which { chosen, .. }) => {
-                (address, chosen.clone().unwrap_or_default(), None)
-            }
-            (Kind::Profile, _) => (address, String::new(), None),
-            (Kind::Build, _) => match build_choice(&address) {
-                Ok(BuildChoice::Folder(folder)) => (String::new(), String::new(), Some(folder)),
-                Ok(choice) if Some(choice.value()) == running.as_deref() => {
-                    dialog.step = SourceStep::Failed(Failure::new(
-                        Code::Refused,
-                        "This is the build that is running.",
-                    ));
-                    return;
-                }
-                Ok(choice) => {
-                    dialog.step = SourceStep::Reading;
-                    let change = Change::Set {
-                        key: "build".into(),
-                        value: choice.value().into(),
-                        computers: Computers::All,
-                    };
-                    self.desk.ask_anew(Why::Apply, Ask::Apply(vec![change]));
-                    return;
-                }
-                Err(text) => {
-                    dialog.step = SourceStep::Failed(Failure::new(Code::Refused, text));
-                    return;
-                }
-            },
+        let computer = match &dialog.step {
+            SourceStep::Which { chosen, .. } => chosen.clone().unwrap_or_default(),
+            _ => String::new(),
         };
         dialog.step = SourceStep::Reading;
         let ask = Ask::Open {
-            source,
+            source: dialog.address.trim().to_string(),
             computer,
-            build,
+            build: None,
         };
         self.desk.ask_anew(Why::Open, ask);
     }
@@ -1168,6 +1174,7 @@ impl About {
             return;
         };
         match &mut self.question {
+            None if self.origin.is_some() => self.type_folder(path),
             None => self.act(Act::Address(path)),
             Some(Question {
                 topic: Topic::Save { folder, name, .. },
@@ -1313,16 +1320,15 @@ impl About {
             (Why::OtherBuild(key, _), reply) => self.changed_build(key, reply),
             (Why::Check(key), reply) => self.checked_build(key, reply),
             (Why::Apply, Ok(_)) => {
-                self.dialog = None;
+                self.origin = None;
                 self.desk.ask_anew(Why::Status, Ask::Status);
                 self.desk.ask_anew(Why::Setup, Ask::Setup);
                 self.desk.ask_anew(Why::Build, Ask::Build);
             }
-            (Why::Apply, Err(failure)) => {
-                if let Some(dialog) = &mut self.dialog {
-                    dialog.step = SourceStep::Failed(failure);
-                }
-            }
+            (Why::Apply, Err(failure)) => match &mut self.origin {
+                Some(dialog) => dialog.step = OriginStep::Failed(failure),
+                None => self.note = Some(failure),
+            },
             (Why::Build | Why::Activate, Ok(Answer::Name(job))) => {
                 self.desk.ask(Why::Job(job.clone()), Ask::Job(job));
             }
@@ -1449,6 +1455,17 @@ impl About {
     }
 
     fn opened(&mut self, reply: Reply) {
+        if let Some(dialog) = &mut self.origin {
+            match reply {
+                Ok(Answer::Opened(opened)) if !opened.snapshot.is_empty() => {
+                    self.origin = None;
+                    let made_with = opened.build.clone();
+                    self.add(*opened, made_with);
+                }
+                reply => dialog.step = OriginStep::Failed(failure(reply)),
+            }
+            return;
+        }
         let Some(dialog) = &mut self.dialog else {
             return;
         };
@@ -1637,7 +1654,9 @@ impl About {
             self.set_use(key, state);
             return;
         }
-        if job.kind == "build" || job.kind == "activate" {
+        if job.kind == "look-for-updates" || job.kind == "update" {
+            self.versions_moved(job);
+        } else if job.kind == "build" || job.kind == "activate" {
             if job.state == JobState::Failed {
                 // A failed build is in the status, with its reason. Nobody else says why a switch failed.
                 if job.kind == "activate" {
@@ -1716,6 +1735,7 @@ impl About {
             News::StatusChanged => {
                 self.desk.ask_anew(Why::Status, Ask::Status);
                 self.desk.ask_anew(Why::Sources, Ask::Sources);
+                self.ask_offers(offers::Ask::Updates);
             }
             News::Gone => self.service_gone(),
             News::Back => {
@@ -1746,11 +1766,18 @@ impl About {
 
     fn service_gone(&mut self) {
         self.gone = true;
+        // Its jobs ended with it.
+        self.checking = false;
+        self.taking = false;
         for why in self.desk.give_up() {
             match why {
                 Why::Open | Why::Apply => {
                     if let Some(dialog) = &mut self.dialog {
                         dialog.step = SourceStep::Failed(Failure::gone());
+                    } else if let Some(dialog) = &mut self.origin {
+                        dialog.step = OriginStep::Failed(Failure::gone());
+                    } else {
+                        self.note = Some(Failure::gone());
                     }
                 }
                 Why::OtherBuild(key, _) => self.changed_build(key, Err(Failure::gone())),
@@ -1853,59 +1880,6 @@ pub fn build_words(build: &str) -> String {
     } else {
         words::address(build)
     }
-}
-
-/// What somebody typed into **Doma build**.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BuildChoice {
-    Release(String),
-    Address(String),
-    /// With whatever is in it now.
-    Folder(String),
-}
-
-impl BuildChoice {
-    fn value(&self) -> &str {
-        match self {
-            BuildChoice::Release(v) | BuildChoice::Address(v) | BuildChoice::Folder(v) => v,
-        }
-    }
-}
-
-/// `Official release 1.0`, `1.0`, `codeberg.org/mira/doma`, `https://…#branch` or `~/src/doma`.
-pub fn build_choice(text: &str) -> Result<BuildChoice, &'static str> {
-    let text = text.trim();
-    let number = ["official release", "release", "doma", "v"]
-        .iter()
-        .find_map(|start| {
-            let head = text.get(..start.len())?;
-            head.eq_ignore_ascii_case(start)
-                .then(|| text[start.len()..].trim_start())
-        })
-        .unwrap_or(text);
-    if is_official_build(number) {
-        return Ok(BuildChoice::Release(number.into()));
-    }
-    if text.starts_with(['/', '~', '.']) {
-        return Ok(BuildChoice::Folder(text.into()));
-    }
-    if text.starts_with("https://") || text.starts_with("ssh://") {
-        return Ok(BuildChoice::Address(text.into()));
-    }
-    // The way Git hosts write it. A profile has one form for it.
-    if let Some((user, rest)) = text.split_once('@')
-        && !user.contains('/')
-        && let Some((host, path)) = rest.split_once(':')
-        && host.contains('.')
-    {
-        return Ok(BuildChoice::Address(format!("ssh://{user}@{host}/{path}")));
-    }
-    // The way browsers show it.
-    let host = text.split('/').next().unwrap_or_default();
-    if text.contains('/') && host.contains('.') && !text.contains([' ', ':']) {
-        return Ok(BuildChoice::Address(format!("https://{text}")));
-    }
-    Err("Type a release such as 1.0, the address of a fork, or a folder with its source.")
 }
 
 #[cfg(test)]

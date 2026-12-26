@@ -1,6 +1,7 @@
 //! The promises of docs/SHARING.md, "From someone else's setup to your own", and docs/SECURITY.md, "Rules".
 
 use super::*;
+use crate::offers::fake::{Fake as Offers, build, newer};
 use doma_bus::types::{Pending, PendingState};
 use doma_share::fake::{Fake, MIRA, difference, file, mira};
 
@@ -8,6 +9,8 @@ struct Desk {
     about: About,
     fake: Fake,
     waiting: Vec<Asked>,
+    offers: Offers,
+    pictures: Vec<Effect>,
 }
 
 impl Desk {
@@ -21,6 +24,8 @@ impl Desk {
             about: About::new(saved, None),
             fake,
             waiting: Vec::new(),
+            offers: Offers::default(),
+            pictures: Vec::new(),
         }
     }
     fn act(&mut self, act: Act) {
@@ -32,6 +37,14 @@ impl Desk {
     }
     fn settle(&mut self) {
         loop {
+            for effect in self.about.take_effects() {
+                match effect {
+                    Effect::Ask(ticket, ask) => {
+                        self.about.offered(ticket, self.offers.answer(&ask));
+                    }
+                    picture => self.pictures.push(picture),
+                }
+            }
             self.collect();
             if self.waiting.is_empty() {
                 return;
@@ -88,10 +101,8 @@ fn shows_what_is_running() {
     let desk = Desk::new();
     let about = &desk.about;
     assert_eq!(about.version(), "1.0");
-    assert_eq!(
-        about.build(),
-        ("Official release 1.0".into(), "4f1c9e2".into())
-    );
+    let build = ("Official releases".into(), "darkcodi/doma-os".into());
+    assert_eq!((about.build(), about.revision()), (build, String::new()));
     let profile = ("Set up my animation studio".into(), "176c0b7".into());
     assert_eq!(about.profile(), profile);
     assert_eq!(about.computer(), Some("desktop"));
@@ -108,8 +119,8 @@ fn a_fork_that_is_called_like_a_release_isnt_one() {
         build_revision: Some("2".repeat(40)),
         profile: None,
     });
-    let build = ("Doma 1.0, not an official release".into(), "2222222".into());
-    assert_eq!(desk.about.build(), build);
+    assert_eq!(desk.about.build().0, "Doma 1.0, not an official release");
+    assert_eq!(desk.about.revision(), "2222222");
     assert_eq!(desk.about.version(), "Not an official release");
 }
 
@@ -125,30 +136,348 @@ fn an_older_service_still_says_which_build_runs() {
             desk.waiting.reverse();
         }
         desk.settle();
-        assert_eq!(desk.about.build().0, "Official release 1.0");
+        assert_eq!(desk.about.build().0, "Official releases");
         assert!(desk.about.trouble().is_none());
     }
 }
 
+/// A repository with these releases and branches.
+fn offer(repository: &str, releases: &[&str], branches: &[&str]) -> (Place, BuildsAt) {
+    let address = match repository {
+        "" => doma_profile::OFFICIAL_REPOSITORY,
+        address => address,
+    };
+    let release = |name: &&str| {
+        let whole = match repository {
+            "" => name.to_string(),
+            address => format!("{address}#{name}"),
+        };
+        build(&whole, name, "a", "2026-12-25T10:00:00+01:00")
+    };
+    let builds = BuildsAt {
+        repository: address.into(),
+        releases: releases.iter().map(release).collect(),
+        branches: branches.iter().map(|b| b.to_string()).collect(),
+        commits: Vec::new(),
+    };
+    let place = Place {
+        repository: repository.into(),
+        branch: String::new(),
+    };
+    (place, builds)
+}
+
+const FORK: &str = "https://github.com/mira/doma";
+
+impl Desk {
+    fn with(offers: impl IntoIterator<Item = (Place, BuildsAt)>) -> Desk {
+        let mut desk = Desk::new();
+        desk.offers.at = offers.into_iter().collect();
+        desk
+    }
+    fn asked_there(&self) -> Vec<&str> {
+        let places = self.offers.asked.iter().filter_map(|ask| match ask {
+            offers::Ask::At(place) => Some(place.repository.as_str()),
+            _ => None,
+        });
+        places.collect()
+    }
+    fn remark(&self) -> String {
+        self.about.remark().map_or_else(String::new, |r| r.text)
+    }
+    fn set_build(&self) -> Option<&str> {
+        self.fake.done.iter().rev().find_map(|ask| match ask {
+            Ask::Apply(changes) => match changes.as_slice() {
+                [
+                    Change::Set {
+                        key,
+                        value,
+                        computers: Computers::All,
+                    },
+                ] if key == "build" => value.as_str(),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+}
+
 #[test]
-fn a_fork_becomes_a_change_that_is_built_and_waits_for_a_click() {
+fn the_question_opens_on_the_present_source() {
+    let official = doma_profile::OFFICIAL_REPOSITORY;
+    for (build, source, name) in [
+        ("1.0", Source::Releases, "Official releases"),
+        (
+            &format!("{official}#touchpad"),
+            Source::Branch,
+            "Official, touchpad branch",
+        ),
+        (
+            &format!("{FORK}#v1.0"),
+            Source::ForkReleases,
+            "Fork releases",
+        ),
+        (
+            &format!("{FORK}#next"),
+            Source::ForkBranch,
+            "Fork, next branch",
+        ),
+        ("A folder on this computer", Source::Folder, "Folder"),
+    ] {
+        let mut desk = Desk::new();
+        desk.fake.setup.build = build.into();
+        desk.news(News::Changed);
+        assert_eq!(desk.about.build().0, name);
+        desk.act(Act::ChangeBuild);
+        let dialog = desk.about.origin().unwrap();
+        assert_eq!(dialog.source, source, "{build}");
+        if source.is_fork() {
+            assert_eq!(dialog.repository, "mira/doma");
+        }
+        if matches!(source, Source::Branch | Source::ForkBranch) {
+            assert_eq!(desk.about.branch_words(source), name);
+        }
+    }
+}
+
+#[test]
+fn the_main_branch_can_be_used_before_anybody_answers_and_without_an_answer() {
+    let old = Failure::new(Code::Unknown, "Too old.");
+    for refuse in [None, Some(old)] {
+        let mut desk = Desk::new();
+        desk.act(Act::ChangeBuild);
+        assert!(desk.asked_there().is_empty(), "nobody wanted to know yet");
+        desk.about.act(Act::Source(Source::Branch));
+        assert_eq!(desk.remark(), "Asking GitHub for its branches.");
+        if refuse.is_some() {
+            desk.offers.refuse = refuse;
+            desk.settle();
+            assert_eq!(desk.remark(), "Too old. You can still use main.");
+        }
+        assert!(desk.about.can_use_source());
+        desk.act(Act::UseSource);
+        assert_eq!(
+            desk.set_build(),
+            Some("https://github.com/darkcodi/doma-os#main")
+        );
+        assert_eq!(desk.fake.done.last(), Some(&Ask::Build));
+        assert_eq!(desk.about.origin(), None);
+    }
+}
+
+#[test]
+fn a_branch_is_chosen_from_what_the_repository_has() {
+    let hidden = "main\u{202e}";
+    let branches = ["trunk", "-x", hidden, "a b", "next"];
+    let mut desk = Desk::with([offer(FORK, &[], &branches)]);
+    desk.act(Act::ChangeBuild);
+    desk.act(Act::Source(Source::ForkBranch));
+    for typed in ["m", "mira", "mira/", "mira/d", "mira/doma"] {
+        desk.act(Act::Repository(typed.into()));
+    }
+    assert!(desk.asked_there().is_empty(), "never on each letter");
+    desk.act(Act::RepositoryDone);
+    desk.act(Act::RepositoryDone);
+    assert_eq!(desk.asked_there(), [FORK]);
+    // Names that could pretend to be something else are left out.
+    let known = vec!["trunk".to_string(), "next".into()];
+    assert_eq!(desk.about.branches(Source::ForkBranch), (known, 0));
+    desk.act(Act::Branch(1));
+    assert_eq!(
+        desk.about.branch_words(Source::ForkBranch),
+        "Fork, next branch"
+    );
+    desk.act(Act::UseSource);
+    assert_eq!(desk.set_build(), Some("https://github.com/mira/doma#next"));
+}
+
+#[test]
+fn a_fork_can_be_anywhere_and_its_newest_release_is_taken() {
+    let elsewhere = "https://codeberg.org/mira/doma";
+    let mut desk = Desk::with([offer(elsewhere, &["1.2", "1.1"], &["main"])]);
+    desk.act(Act::ChangeBuild);
+    desk.act(Act::Source(Source::ForkReleases));
+    assert!(!desk.about.can_use_source());
+    desk.act(Act::Repository("mira".into()));
+    assert!(!desk.about.can_use_source());
+    assert!(desk.remark().contains("owner/name"));
+    desk.act(Act::Repository("codeberg.org/mira/doma".into()));
+    // A click before anybody has asked goes on once the answer is there.
+    desk.about.act(Act::UseSource);
+    assert_eq!(desk.about.origin().unwrap().step, OriginStep::Waiting);
+    assert_eq!(desk.remark(), "Asking codeberg.org for its releases.");
+    desk.settle();
+    assert_eq!(desk.set_build(), Some("https://codeberg.org/mira/doma#1.2"));
+}
+
+#[test]
+fn without_a_release_there_is_nothing_to_use() {
+    let mut desk = Desk::with([offer(FORK, &[], &["main"])]);
+    desk.act(Act::ChangeBuild);
+    desk.act(Act::Source(Source::ForkReleases));
+    desk.act(Act::Repository("mira/doma".into()));
+    desk.act(Act::UseSource);
+    assert!(
+        desk.remark()
+            .starts_with("There is no release at mira/doma yet.")
+    );
+    assert!(!desk.about.can_use_source());
+    assert!(desk.fake.done.is_empty());
+}
+
+#[test]
+fn a_late_answer_changes_nothing_once_something_else_is_chosen() {
+    let mut desk = Desk::with([offer("", &["1.0"], &["main"]), offer(FORK, &["1.2"], &[])]);
+    desk.act(Act::ChangeBuild);
+    desk.act(Act::Source(Source::ForkReleases));
+    desk.act(Act::Repository("mira/doma".into()));
+    desk.about.act(Act::UseSource);
+    desk.about.act(Act::Source(Source::Releases));
+    desk.settle();
+    assert!(desk.fake.done.is_empty());
+    assert!(desk.about.origin().is_some());
+}
+
+#[test]
+fn the_present_source_is_no_change() {
     let mut desk = Desk::new();
     desk.act(Act::ChangeBuild);
-    let dialog = desk.about.dialog().unwrap();
-    assert_eq!(
-        (dialog.address.as_str(), dialog.hint()),
-        ("Official release 1.0", "")
+    desk.act(Act::UseSource);
+    assert_eq!(desk.about.origin(), None);
+    assert!(desk.fake.done.is_empty());
+    assert!(
+        desk.offers.asked.contains(&offers::Ask::Look),
+        "it looks for a newer one"
     );
-    desk.act(Act::Address("codeberg.org/mira/doma".into()));
-    assert!(desk.about.dialog().unwrap().hint().contains("full rights"));
-    desk.act(Act::Go);
-    assert_eq!(desk.about.dialog(), None);
-    let change = Change::Set {
-        key: "build".into(),
-        value: "https://codeberg.org/mira/doma".into(),
-        computers: Computers::All,
+}
+
+fn at(text: &str) -> jiff::ZonedDateTime {
+    text.parse().unwrap()
+}
+
+fn job(id: &str, kind: &str, state: JobState) -> Job {
+    Job {
+        kind: kind.into(),
+        state,
+        ..started(id.into())
+    }
+}
+
+#[test]
+fn a_newer_version_is_taken_and_then_built() {
+    let now = at("2026-12-24T14:05:00+01:00[Europe/Vienna]");
+    let mut desk = Desk::new();
+    assert_eq!(
+        desk.about.newer(&now).unwrap().title,
+        "Doma can’t say what is new"
+    );
+    desk.offers.updates = Some(Updates::default());
+    desk.news(News::StatusChanged);
+    assert_eq!(desk.about.newer(&now).unwrap().title, "Not checked yet");
+
+    desk.act(Act::Check);
+    let newer_one = desk.about.newer(&now).unwrap();
+    assert_eq!(
+        (newer_one.text.as_str(), newer_one.check),
+        ("Asking GitHub.", false)
+    );
+    desk.offers.updates = Some(newer());
+    desk.news(News::Job(job("look-1", "look-for-updates", JobState::Done)));
+    let newer_one = desk.about.newer(&now).unwrap();
+    assert_eq!(newer_one.title, "Doma 1.0.1 is available");
+    let text = "Fixes the slider for the volume. Checked today 14:03.";
+    assert_eq!((newer_one.text.as_str(), newer_one.update), (text, true));
+
+    desk.act(Act::Update);
+    assert!(desk.about.newer(&now).unwrap().busy);
+    assert!(desk.fake.done.is_empty(), "nothing to build yet");
+    let done = job("update-1", "update", JobState::Done);
+    desk.news(News::Job(done.clone()));
+    desk.news(News::Job(done));
+    assert_eq!(desk.fake.done, [Ask::Build], "once");
+    // What was added to a branch is another version of the same build.
+    desk.fake.status.pending = vec![Pending {
+        difference: difference(LOCK, "System update", false),
+        state: PendingState::Built,
+        snapshot: Some("sha256-78".into()),
+        error: None,
+        log: None,
+    }];
+    desk.news(News::StatusChanged);
+    assert_eq!(desk.about.next_build().unwrap().text, "The update is ready");
+    assert_eq!(desk.about.newer(&now), None);
+
+    desk.fake.status.pending.clear();
+    desk.offers.updates = Some(Updates {
+        list: Vec::new(),
+        ..newer()
+    });
+    desk.news(News::StatusChanged);
+    let newer_one = desk.about.newer(&now).unwrap();
+    assert_eq!(newer_one.title, "Doma is up to date");
+    assert!(!newer_one.update);
+}
+
+#[test]
+fn other_versions_are_releases_or_the_commits_of_a_branch() {
+    let now = at("2026-12-26T14:05:00+01:00[Europe/Vienna]");
+    let texts = |desk: &Desk| -> Vec<String> {
+        let versions = desk.about.versions(&now).into_iter();
+        versions.map(|version| version.text).collect()
     };
-    assert_eq!(desk.fake.done, [Ask::Apply(vec![change]), Ask::Build]);
+    let mut desk = Desk::with([offer("", &["1.0.1", "1.0"], &["main"])]);
+    desk.about.act(Act::Versions);
+    assert_eq!(texts(&desk), ["Asking GitHub"]);
+    desk.settle();
+    assert_eq!(
+        texts(&desk),
+        ["1.0.1  25 December", "1.0  25 December  (you have it)"]
+    );
+    desk.act(Act::Version("1.0".into()));
+    assert!(desk.fake.done.is_empty(), "it is that one already");
+    desk.act(Act::Version("1.0.1".into()));
+    assert_eq!(desk.set_build(), Some("1.0.1"));
+
+    let commit = |c: &str, time| build(&format!("{FORK}#{}", c.repeat(40)), "Hello", c, time);
+    let (_, mut builds) = offer(FORK, &[], &["next"]);
+    builds.commits = vec![
+        commit("b", "2026-12-26T02:09:00+01:00"),
+        commit("a", "2026-12-12T02:09:00+01:00"),
+    ];
+    let next = Place {
+        repository: FORK.into(),
+        branch: "next".into(),
+    };
+    let mut desk = Desk::with([(next, builds)]);
+    desk.about.sources = Load::Ready(Sources {
+        build: format!("{FORK}#next"),
+        official_build: false,
+        build_revision: Some("a".repeat(40)),
+        profile: None,
+    });
+    desk.act(Act::Versions);
+    assert_eq!(
+        texts(&desk),
+        [
+            "bbbbbbb  Today 02:09",
+            "aaaaaaa  12 December  (you have it)"
+        ]
+    );
+    let first = desk.about.versions(&now)[0].build.clone().unwrap();
+    desk.act(Act::Version(first));
+    assert_eq!(
+        desk.set_build(),
+        Some(format!("{FORK}#{}", "b".repeat(40)).as_str())
+    );
+}
+
+#[test]
+fn another_build_waits_for_a_click() {
+    let mut desk = Desk::new();
+    desk.act(Act::ChangeBuild);
+    desk.act(Act::Source(Source::ForkBranch));
+    desk.act(Act::Repository("codeberg.org/mira/doma".into()));
+    desk.act(Act::UseSource);
 
     let pending = |state, snapshot: Option<&str>| Pending {
         difference: difference("build", "Doma from codeberg.org/mira/doma", true),
@@ -157,13 +486,13 @@ fn a_fork_becomes_a_change_that_is_built_and_waits_for_a_click() {
         error: None,
         log: None,
     };
-    desk.fake.setup.build = "https://codeberg.org/mira/doma".into();
+    desk.fake.setup.build = "https://codeberg.org/mira/doma#main".into();
     desk.fake.status.pending = vec![pending(PendingState::Building, None)];
     desk.news(News::Changed);
     let job = desk.fake.move_on(|job| job.percent = Some(40));
     desk.news(News::Job(job));
     let next = desk.about.next_build().unwrap();
-    assert_eq!(next.text, "Building codeberg.org/mira/doma");
+    assert_eq!(next.text, "Building codeberg.org/mira/doma#main");
     assert_eq!((next.percent, next.can_activate), (Some(40), false));
     desk.act(Act::Activate);
     assert_eq!(desk.did(|a| matches!(a, Ask::Activate(_))), 0);
@@ -179,40 +508,19 @@ fn a_fork_becomes_a_change_that_is_built_and_waits_for_a_click() {
 }
 
 #[test]
-fn a_build_can_be_written_in_many_ways() {
-    use BuildChoice::*;
-    for (text, choice) in [
-        ("Official release 1.1", Release("1.1".into())),
-        (" 1.0.2 ", Release("1.0.2".into())),
-        ("v1.2", Release("1.2".into())),
-        ("~/src/doma", Folder("~/src/doma".into())),
-        (
-            "https://example.org/doma#main",
-            Address("https://example.org/doma#main".into()),
-        ),
-        (
-            "codeberg.org/mira/doma",
-            Address("https://codeberg.org/mira/doma".into()),
-        ),
-        (
-            "git@codeberg.org:mira/doma.git",
-            Address("ssh://git@codeberg.org/mira/doma.git".into()),
-        ),
-    ] {
-        assert_eq!(build_choice(text), Ok(choice), "{text}");
-    }
-    for text in ["", "newest", "ext::sh -c id", "Doma"] {
-        assert!(build_choice(text).is_err(), "{text}");
-    }
-}
-
-#[test]
 fn a_folder_with_edits_goes_through_all_three_steps() {
     let mut desk = Desk::new();
     desk.fake.opened.insert(String::new(), mira());
     desk.act(Act::ChangeBuild);
-    desk.act(Act::Address("~/src/doma".into()));
-    desk.about.act(Act::Go);
+    desk.act(Act::Source(Source::Folder));
+    desk.act(Act::Folder("src/doma".into()));
+    desk.act(Act::UseSource);
+    assert!(matches!(
+        desk.about.origin().unwrap().step,
+        OriginStep::Failed(_)
+    ));
+    desk.act(Act::Folder("~/src/doma".into()));
+    desk.about.act(Act::UseSource);
     let asked = desk.about.take_asks();
     assert_eq!(
         asked[0].ask,
@@ -224,13 +532,23 @@ fn a_folder_with_edits_goes_through_all_three_steps() {
     );
 }
 
+/// The profile doesn't name the folder, so only a review takes something else in its place.
 #[test]
-fn the_build_that_runs_already_is_no_change() {
-    let mut desk = Desk::new();
+fn the_way_from_a_folder_back_to_a_release_leads_through_the_review() {
+    let mut desk = Desk::with([offer("", &["1.0"], &["main"])]);
+    desk.fake.opened.insert(String::new(), mira());
+    desk.about.sources = Load::Ready(Sources {
+        build: "A folder on this computer".into(),
+        official_build: false,
+        build_revision: None,
+        profile: None,
+    });
     desk.act(Act::ChangeBuild);
-    desk.act(Act::Go);
-    assert!(matches!(desk.step(), SourceStep::Failed(f) if f.text.contains("is running")));
-    assert!(desk.fake.done.is_empty());
+    desk.act(Act::Source(Source::Releases));
+    desk.act(Act::UseSource);
+    assert_eq!(desk.set_build(), None);
+    assert_eq!(desk.about.origin(), None);
+    assert!(desk.desktop().review);
 }
 
 // Open
@@ -244,10 +562,7 @@ fn opening_shows_the_differences_and_does_nothing_else() {
     assert!(desk.desktop().review);
     assert!(desk.fake.done.is_empty(), "nothing was started or changed");
     let picture = "/snapshots/sha256-9d1c/assets/meadow.jpg";
-    assert_eq!(
-        desk.about.take_effects(),
-        [Effect::Picture(1, picture.into())]
-    );
+    assert_eq!(desk.pictures, [Effect::Picture(1, picture.into())]);
     assert!(desk.desktop().picture.is_loading());
     desk.act(Act::Pictured(1, false));
     assert!(desk.desktop().picture.failure().is_some());
@@ -329,7 +644,7 @@ fn a_file_is_chosen_or_dropped() {
 fn another_program_can_ask_for_the_window_to_open_a_profile() {
     let about = About::new(None, Some(String::new()));
     assert!(!about.is_about_open());
-    assert_eq!(about.dialog().unwrap().kind, Kind::Profile);
+    assert!(about.dialog().is_some());
     let mut about = about;
     about.take_asks();
     about.act(Act::CloseSource);
@@ -750,7 +1065,8 @@ fn everything_is_there_again_after_a_restart() {
     let mut desk = reviewing();
     desk.act(Act::UseNow(1));
     desk.act(Act::ChangeBuild);
-    desk.act(Act::Address("~/src".into()));
+    desk.act(Act::Source(Source::ForkBranch));
+    desk.act(Act::Repository("mira/doma".into()));
     let saved = serde_json::to_string(&desk.about.save()).unwrap();
     let job = desk
         .fake
@@ -768,7 +1084,9 @@ fn everything_is_there_again_after_a_restart() {
             needs_restart: false
         }
     );
-    assert_eq!(again.about.dialog().unwrap().address, "~/src");
+    let origin = again.about.origin().unwrap();
+    assert_eq!(origin.source, Source::ForkBranch);
+    assert_eq!(origin.repository, "mira/doma");
 }
 
 #[test]

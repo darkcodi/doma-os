@@ -1,12 +1,14 @@
 //! About Doma as an app: windows, and what a click means to the model.
 
 use crate::machine::Machine;
-use crate::model::{About, Act, Build, Effect, Key as Which, PreviewState, Saved, Topic};
+use crate::model::{About, Act, Build, Effect, Key as Which, PreviewState, Saved, Source, Topic};
+use crate::offers::{self, Offers};
 use crate::picture::{self, Pixels};
 use crate::screen::Told;
 use crate::view::{self, Beside, ids, windows};
 use crate::viewer::Viewer;
 use doma_desktop::ToCompositor;
+use doma_share::ask::Ticket;
 use doma_share::link::{Back, Link};
 use doma_share::single::Call;
 use doma_share::ui;
@@ -19,6 +21,9 @@ pub const APP: AppInfo = AppInfo {
     name: "About Doma",
 };
 
+/// In front of the number of a line in the menu of versions.
+const VERSION: &str = "about.versions.";
+
 /// The address other programs open this app with: `doma:sources?open=https://…`.
 const ADDRESS: &str = "doma:sources";
 
@@ -28,17 +33,21 @@ pub enum Msg {
     Back(Back),
     Machine(Machine),
     Picture(Which, Option<Pixels>),
+    Offered(Ticket, offers::Reply),
     Screen(Which, Told),
 }
 
 pub struct AboutApp {
     about: About,
     link: Link<Msg>,
+    offers: Offers,
     beside: Beside,
     /// Previews whose frame the compositor knows about.
     framed: Vec<Which>,
     /// The question for an address is open.
     asking: bool,
+    /// When somebody last did something, for the menu of versions.
+    now: jiff::ZonedDateTime,
     /// Decodes pictures of other people, in a process of its own. It is this program.
     pub decoder: PathBuf,
 }
@@ -76,18 +85,20 @@ impl AboutApp {
     /// Opens the window at once. Everything it shows comes later.
     pub fn start(start: Start, cx: &mut Cx<Msg>) -> AboutApp {
         let link = Link::to_the_bus(APP.id, cx, Msg::Back);
-        AboutApp::with(link, start, cx)
+        AboutApp::with(link, Offers::on_the_bus(), start, cx)
     }
 
-    pub fn with(link: Link<Msg>, start: Start, cx: &mut Cx<Msg>) -> AboutApp {
+    pub fn with(link: Link<Msg>, offers: Offers, start: Start, cx: &mut Cx<Msg>) -> AboutApp {
         let saved: Option<Saved> = start.saved.is_some().then(|| start.saved_as());
         cx.work(|| Msg::Machine(Machine::look()));
         let mut app = AboutApp {
             about: About::new(saved, asked_for(&start.args)),
             link,
+            offers,
             beside: Beside::default(),
             framed: Vec::new(),
             asking: false,
+            now: cx.now().clone(),
             decoder: std::env::current_exe().unwrap_or_default(),
         };
         app.carry(cx);
@@ -112,13 +123,20 @@ impl AboutApp {
                         Msg::Picture(key, picture.ok())
                     })
                 }
+                Effect::Ask(ticket, ask) => {
+                    let offers = self.offers.clone();
+                    cx.spawn(async move { Msg::Offered(ticket, offers.answer(ask).await) });
+                }
             }
         }
         self.look_after_previews(cx);
         // The keyboard would otherwise be where it was the last time, on a button.
-        let asking = self.about.dialog().is_some();
+        let asking = self.about.dialog().is_some() || self.about.origin().is_some();
         if asking && !self.asking {
-            cx.focus(windows::SOURCE, ids::ADDRESS);
+            match self.about.origin() {
+                Some(dialog) => cx.focus(windows::ORIGIN, view::radio_of(dialog.source)),
+                None => cx.focus(windows::SOURCE, ids::ADDRESS),
+            }
         }
         self.asking = asking;
         if self.about.is_over() {
@@ -203,6 +221,19 @@ impl AboutApp {
                 return Some(Act::Address(text.clone()));
             }
             What::Submit if id == ids::ADDRESS => return Some(Act::Go),
+            What::Change(Value::Text(text)) if id == ids::REPOSITORY => {
+                return Some(Act::Repository(text.clone()));
+            }
+            What::Submit | What::Leave if id == ids::REPOSITORY => {
+                return Some(Act::RepositoryDone);
+            }
+            What::Change(Value::Text(text)) if id == ids::FOLDER_PATH => {
+                return Some(Act::Folder(text.clone()));
+            }
+            What::Submit if id == ids::FOLDER_PATH => return Some(Act::UseSource),
+            What::Change(Value::Choice(at)) if matches!(id, ids::BRANCH | ids::THEIR_BRANCH) => {
+                return Some(Act::Branch(*at));
+            }
             // One window is about one profile, so the first one counts.
             What::Drop(dropped) if matches!(id, ids::ABOUT_WINDOW | ids::SOURCE_WINDOW) => {
                 let path = dropped.files().into_iter().next()?;
@@ -212,6 +243,8 @@ impl AboutApp {
             What::Close => {
                 return Some(if window == windows::SOURCE {
                     Act::CloseSource
+                } else if window == windows::ORIGIN {
+                    Act::CloseOrigin
                 } else if window.starts_with(windows::REVIEW) {
                     Act::CloseReview(key)
                 } else if window.starts_with(windows::PREVIEW) {
@@ -227,6 +260,14 @@ impl AboutApp {
         if let Some(name) = id.strip_prefix(ids::COMPUTER) {
             return Some(Act::Computer(name.into()));
         }
+        if let Some(at) = id.strip_prefix(VERSION) {
+            let version = self
+                .about
+                .versions(&self.now)
+                .into_iter()
+                .nth(at.parse().ok()?);
+            return Some(Act::Version(version?.build?));
+        }
         if let Some(name) = id.strip_prefix(ids::USE_COMPUTER) {
             let using = self.about.desktop(key)?.using.as_ref()?;
             return Some(Act::UseOn(key, name.into(), !using.chosen.contains(name)));
@@ -237,9 +278,19 @@ impl AboutApp {
             ids::SHARE => Act::Share,
             ids::ACTIVATE => Act::Activate,
             ids::TRY_AGAIN => Act::TryAgain,
-            ids::BROWSE => Act::Browse,
+            ids::BROWSE | ids::FOLDER_BROWSE => Act::Browse,
             ids::CANCEL => Act::CloseSource,
             ids::GO => Act::Go,
+            ids::OFFICIAL => Act::Source(Source::Releases),
+            ids::MAIN => Act::Source(Source::Branch),
+            ids::FORK => Act::Source(Source::ForkReleases),
+            ids::FORK_MAIN => Act::Source(Source::ForkBranch),
+            ids::FOLDER => Act::Source(Source::Folder),
+            ids::ORIGIN_CANCEL => Act::CloseOrigin,
+            ids::USE_ORIGIN => Act::UseSource,
+            ids::VERSIONS => Act::Versions,
+            ids::CHECK => Act::Check,
+            ids::UPDATE => Act::Update,
             ids::THEIRS => Act::RunOn(key, Build::Theirs),
             ids::MINE => Act::RunOn(key, Build::Mine),
             ids::SAVE_AS | ids::PREVIEW_SAVE_AS => Act::SaveAs(key),
@@ -272,6 +323,11 @@ impl App for AboutApp {
                 .dialog()
                 .map_or_else(nothing, |d| view::source_view(d, cx));
         }
+        if window == windows::ORIGIN {
+            return about
+                .origin()
+                .map_or_else(nothing, |d| view::origin_view(about, d, cx));
+        }
         if window == windows::QUESTION {
             return about
                 .question()
@@ -291,7 +347,21 @@ impl App for AboutApp {
         }
     }
 
+    fn menu(&self, _window: &str, id: &str) -> Vec<MenuItem> {
+        if id != ids::VERSIONS {
+            return Vec::new();
+        }
+        let versions = self.about.versions(&self.now).into_iter().enumerate();
+        versions
+            .map(|(at, version)| {
+                MenuItem::new(format!("{VERSION}{at}"), version.text)
+                    .enabled(version.build.is_some())
+            })
+            .collect()
+    }
+
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        self.now = cx.now().clone();
         let key = AboutApp::key_of(&event.window).unwrap_or_default();
         match (&event.what, event.id.as_str()) {
             (What::Select(selection), list @ (ids::LINES | ids::USE_LINES)) => {
@@ -326,6 +396,9 @@ impl App for AboutApp {
             _ => {}
         }
         if let Some(act) = self.act_for(&event) {
+            if act == Act::Versions {
+                cx.open_menu(windows::ABOUT, ids::VERSIONS);
+            }
             let question = |about: &About| {
                 let question = about.question()?;
                 Some((question.key, std::mem::discriminant(&question.topic)))
@@ -369,6 +442,7 @@ impl App for AboutApp {
                     self.beside.pictures.insert(key, view::to_picture(&pixels));
                 }
             }
+            Msg::Offered(ticket, reply) => self.about.offered(ticket, reply),
             Msg::Screen(key, told) => {
                 if let Some(viewer) = self.beside.viewers.get_mut(&key)
                     && let Some(text) = viewer.told(told)

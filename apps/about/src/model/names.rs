@@ -18,7 +18,7 @@ pub enum Whose {
 /// Names of others are cut, or they could push everything else out of a sentence.
 const LONGEST: usize = 40;
 
-fn short(name: &str) -> String {
+pub(super) fn short(name: &str) -> String {
     let name = plain(name.trim());
     if name.chars().count() <= LONGEST {
         return name;

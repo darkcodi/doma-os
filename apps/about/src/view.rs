@@ -2,9 +2,9 @@
 
 use crate::machine::Machine;
 use crate::model::{
-    About, Build, Desktop, For, Icon as LineIcon, Key as Which, Kind as Asked, Line, Preview,
-    PreviewState, Question, SourceDialog, SourceStep, Topic, UseState, Using, Whose, build_words,
-    lines,
+    About, Build, Desktop, For, Icon as LineIcon, Key as Which, Line, Newer, OriginDialog,
+    OriginStep, Preview, PreviewState, Question, Source, SourceDialog, SourceStep, Topic, UseState,
+    Using, Whose, build_words, lines,
 };
 use crate::picture::Pixels;
 use crate::viewer::Viewer;
@@ -26,6 +26,22 @@ pub mod ids {
     pub const SHARE: &str = "about.share";
     pub const ACTIVATE: &str = "about.activate";
     pub const TRY_AGAIN: &str = "about.try-again";
+    pub const VERSIONS: &str = "about.versions";
+    pub const CHECK: &str = "about.check";
+    pub const UPDATE: &str = "about.update";
+
+    pub const OFFICIAL: &str = "origin.official";
+    pub const MAIN: &str = "origin.main";
+    pub const FORK: &str = "origin.fork";
+    pub const FORK_MAIN: &str = "origin.forkMain";
+    pub const FOLDER: &str = "origin.folder";
+    pub const BRANCH: &str = "origin.branch";
+    pub const REPOSITORY: &str = "origin.repo";
+    pub const THEIR_BRANCH: &str = "origin.their-branch";
+    pub const FOLDER_PATH: &str = "origin.dir";
+    pub const FOLDER_BROWSE: &str = "origin.browse";
+    pub const ORIGIN_CANCEL: &str = "origin.cancel";
+    pub const USE_ORIGIN: &str = "origin.use";
 
     pub const ADDRESS: &str = "source.address";
     pub const BROWSE: &str = "source.browse";
@@ -62,6 +78,7 @@ pub mod ids {
 pub mod windows {
     pub const ABOUT: &str = "about";
     pub const SOURCE: &str = "source";
+    pub const ORIGIN: &str = "origin";
     pub const QUESTION: &str = "question";
     pub const REVIEW: &str = "review-";
     pub const USE: &str = "use-";
@@ -142,13 +159,17 @@ fn framed(look: &Look) -> f32 {
     2.0 * (window.border + window.frame + window.well)
 }
 
+/// With their frames, as in the design.
+const ABOUT_SIZE: [f32; 2] = [500.0, 476.0];
+const ORIGIN_SIZE: [f32; 2] = [486.0, 454.0];
+
 pub fn all_windows(about: &About) -> Vec<WindowSpec> {
     let look = Look::built_in();
     let open = &look.size.open;
     let mut list = Vec::new();
     if about.is_about_open() {
         list.push(
-            WindowSpec::framed(windows::ABOUT, "About Doma", open.about).min_size(430.0, 370.0),
+            WindowSpec::framed(windows::ABOUT, "About Doma", ABOUT_SIZE).min_size(430.0, 440.0),
         );
     }
     for desktop in about.desktops() {
@@ -178,16 +199,22 @@ pub fn all_windows(about: &About) -> Vec<WindowSpec> {
             list.push(spec.min_size(460.0, 320.0));
         }
     }
-    if let Some(dialog) = about.dialog() {
-        let title = match dialog.kind {
-            Asked::Build => "Doma build",
-            Asked::Profile => "Open a profile",
-        };
+    let parent = about.is_about_open().then_some(windows::ABOUT);
+    if about.dialog().is_some() {
         let width = open.source[0] - framed(look);
         list.push(question_window(
             windows::SOURCE,
-            title,
-            about.is_about_open().then_some(windows::ABOUT),
+            "Open a profile",
+            parent,
+            width,
+        ));
+    }
+    if about.origin().is_some() {
+        let width = ORIGIN_SIZE[0] - framed(look);
+        list.push(question_window(
+            windows::ORIGIN,
+            "Doma build",
+            parent,
             width,
         ));
     }
@@ -232,7 +259,8 @@ fn question_window(key: &str, title: &str, parent: Option<&str>, width: f32) -> 
 
 fn parent_of(about: &About, question: &Question) -> Option<String> {
     let Some(desktop) = about.desktop(question.key) else {
-        return about.dialog().map(|_| windows::SOURCE.into());
+        let origin = about.origin().map(|_| windows::ORIGIN.into());
+        return origin.or_else(|| about.dialog().map(|_| windows::SOURCE.into()));
     };
     let start = if desktop.preview.is_some() {
         windows::PREVIEW
@@ -252,8 +280,12 @@ pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
     let look = cx.look();
     let soft = |words: &str| text(words).soft();
     let machine = beside.machine.clone().unwrap_or_default();
+    let mono = |id: &str, words: String| label(id, words).soft().text(Type::Mono).rigid();
+    let version = row([
+        label("about.version", about.version()).text(Type::Number),
+        mono("about.build-revision", about.revision()),
+    ]);
     let facts = [
-        ("Version", "about.version", about.version()),
         (
             "Computer",
             "about.computer",
@@ -272,21 +304,13 @@ pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
     let facts = facts.into_iter().flat_map(|(name, id, value)| {
         [soft(name).text_right(), label(id, value).text(Type::Number)]
     });
+    let facts = [soft("Version").text_right(), version.gap(10.0)]
+        .into_iter()
+        .chain(facts);
 
-    let source = |id: &str, name: &str, (words, revision): (String, String), change: &str| {
+    let source = |name: &str, words: [View; 2], change: &str| {
         row([
-            column([
-                text(name).strong(),
-                row([
-                    label(format!("about.{id}"), words).soft(),
-                    label(format!("about.{id}-revision"), revision)
-                        .soft()
-                        .text(Type::Mono)
-                        .rigid(),
-                ])
-                .gap(10.0),
-            ])
-            .grow(),
+            column([text(name).strong(), row(words).gap(10.0)]).grow(),
             button(change, "Change…"),
         ])
         .gap(10.0)
@@ -303,12 +327,20 @@ pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
             .paddings(0.0, 0.0, 8.0, 0.0),
         );
     }
+    let (build, from) = about.build();
     sources.push(source(
-        "build",
         "Doma build",
-        about.build(),
+        [
+            label("about.build", build).soft().rigid(),
+            label("about.build-from", from.as_str())
+                .soft()
+                .text(Type::Mono)
+                .tooltip(from)
+                .grow(),
+        ],
         ids::CHANGE_BUILD,
     ));
+    sources.extend(about.newer(cx.now()).map(newer_view));
     if let Some(next) = about.next_build() {
         let words = label("about.next-build", next.text.as_str()).tooltip(next.text.as_str());
         let words = match (next.failed, next.can_activate) {
@@ -326,10 +358,13 @@ pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
         sources.push(row(parts).gap(10.0).min_height(26.0));
     }
     sources.push(separator().margins(8.0, 0.0, 8.0, 0.0));
+    let (message, revision) = about.profile();
     sources.push(source(
-        "profile",
         "System profile",
-        about.profile(),
+        [
+            label("about.profile", message).soft(),
+            mono("about.profile-revision", revision),
+        ],
         ids::CHANGE_PROFILE,
     ));
 
@@ -369,30 +404,176 @@ pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
     .accepts(&[FILES])
 }
 
-// Doma build, Open a profile
+/// What is new, and what can be done about it.
+fn newer_view(newer: Newer) -> View {
+    let mut buttons = Vec::new();
+    if newer.others {
+        buttons.push(button(ids::VERSIONS, "Other versions…").with_menu());
+    }
+    buttons.push(spacer());
+    if newer.check {
+        buttons.push(button(ids::CHECK, "Check now"));
+    }
+    if newer.update {
+        buttons.push(button(ids::UPDATE, "Update").on_return());
+    }
+    let mut parts = vec![
+        label("about.newer", newer.title).strong(),
+        label("about.newer-text", newer.text)
+            .soft()
+            .wrapped()
+            .busy(newer.busy),
+    ];
+    if buttons.len() > 1 {
+        parts.push(row(buttons).gap(8.0).margins(9.0, 0.0, 0.0, 0.0));
+    }
+    column(parts).paddings(9.0, 0.0, 1.0, 0.0)
+}
+
+// Doma build
+
+pub fn radio_of(source: Source) -> &'static str {
+    match source {
+        Source::Releases => ids::OFFICIAL,
+        Source::Branch => ids::MAIN,
+        Source::ForkReleases => ids::FORK,
+        Source::ForkBranch => ids::FORK_MAIN,
+        Source::Folder => ids::FOLDER,
+    }
+}
+
+pub fn origin_view(about: &About, dialog: &OriginDialog, cx: &ViewCx) -> View {
+    let look = cx.look();
+    let inside = |view: View, top: f32, bottom: f32| view.paddings(top, 0.0, bottom, 21.0);
+    let field = |id: &str, name: &str, value: &str| {
+        text_field(id, value).name(name).text(Type::Mono).grow()
+    };
+    let named = |name: &str, view: View| [text(name).soft(), view];
+    let branch = |id: &str| {
+        let (branches, chosen) = about.branches(dialog.source);
+        named(
+            "Branch",
+            drop_down(id, Some(chosen), branches).name("Branch"),
+        )
+    };
+    let repository = || {
+        let field = field(ids::REPOSITORY, "Repository", &dialog.repository);
+        named("Repository", field.hint("owner/name").tells_leave())
+    };
+    let lines = |lines: Vec<View>| {
+        let lines = grid(
+            [Track::Is(78.0.into()), Track::Share(1.0, 0.0.into())],
+            lines,
+        );
+        inside(lines.gap(8.0).line_gap(7.0).align(Align::Center), 8.0, 3.0)
+    };
+    let one = |source, name: String, note: &str| {
+        let chosen = dialog.source == source;
+        let mut parts = vec![
+            radio(radio_of(source), RichText::new().strong(&name), chosen),
+            inside(paragraph(note).soft(), 1.0, 0.0),
+        ];
+        if chosen {
+            parts.extend(match source {
+                Source::Releases => None,
+                Source::Branch => Some(lines(branch(ids::BRANCH).into())),
+                Source::ForkReleases => Some(lines(repository().into())),
+                Source::ForkBranch => {
+                    let both = repository().into_iter().chain(branch(ids::THEIR_BRANCH));
+                    Some(lines(both.collect()))
+                }
+                Source::Folder => {
+                    let field = field(ids::FOLDER_PATH, "Folder", &dialog.folder);
+                    let browse = button(ids::FOLDER_BROWSE, "Browse…");
+                    Some(inside(row([field, browse]).gap(8.0), 8.0, 3.0))
+                }
+            });
+            if let Some(remark) = about.remark() {
+                let words = match remark.trouble {
+                    true => ui::trouble("origin.status", &remark.text),
+                    false => label("origin.status", remark.text).soft().wrapped(),
+                };
+                parts.push(inside(words.busy(remark.busy), 4.0, 0.0));
+            }
+            if source.is_fork() {
+                let trust = "Only choose somebody you trust. They decide what runs here.";
+                parts.push(inside(paragraph(trust), 4.0, 0.0));
+            }
+        }
+        column(parts).paddings(0.0, 0.0, 9.0, 0.0)
+    };
+    let own = doma_profile::repository_name(doma_profile::OFFICIAL_REPOSITORY);
+    let sources = [
+        one(
+            Source::Releases,
+            "Official releases".into(),
+            &format!("Finished versions from {own}."),
+        ),
+        one(
+            Source::Branch,
+            about.branch_words(Source::Branch),
+            "The newest changes, before they are released. Less tested.",
+        ),
+        one(
+            Source::ForkReleases,
+            "Fork releases".into(),
+            "Finished versions from somebody else’s repository.",
+        ),
+        one(
+            Source::ForkBranch,
+            about.branch_words(Source::ForkBranch),
+            "The newest changes from somebody else’s repository.",
+        ),
+        one(
+            Source::Folder,
+            "Folder".into(),
+            "Source on this computer. It is compiled here.",
+        ),
+    ];
+    let title = "Where does Doma come from?";
+    let mut parts = vec![
+        text(title).text(Type::Lead),
+        radios("origin.sources", title, sources).margins(9.0, 0.0, 0.0, 0.0),
+    ];
+    let state = match &dialog.step {
+        OriginStep::Choosing => "Nothing is installed yet.",
+        OriginStep::Waiting => "Looking for the newest one",
+        OriginStep::Working if dialog.source == Source::Folder => "Reading it",
+        OriginStep::Working => "Changing your profile",
+        OriginStep::Failed(failure) => {
+            parts.push(ui::trouble("origin.trouble", &plain(&failure.text)));
+            "Nothing is installed yet."
+        }
+    };
+    let busy = matches!(dialog.step, OriginStep::Waiting | OriginStep::Working);
+    dialog_in(
+        ORIGIN_SIZE[1],
+        "doma",
+        [column(parts)],
+        [
+            label("origin.state", state).soft().busy(busy).grow(),
+            button(ids::ORIGIN_CANCEL, "Cancel").on_escape(),
+            button(ids::USE_ORIGIN, "Use this source")
+                .enabled(about.can_use_source())
+                .when(!about.is_typing(), View::on_return),
+        ],
+        look,
+    )
+    .name(title)
+}
+
+// Open a profile
 
 pub fn source_view(dialog: &SourceDialog, cx: &ViewCx) -> View {
     let look = cx.look();
-    let build = dialog.kind == Asked::Build;
-    let (title, words, hint) = match dialog.kind {
-        Asked::Build => (
-            "Run which Doma?",
-            "An official release, the address of a fork, or a folder with its source.",
-            "Official release 1.0",
-        ),
-        Asked::Profile => (
-            "Where is it?",
-            "A link, a repository, a folder, a bundle or a single file. Opening one never runs anything.",
-            "",
-        ),
-    };
+    let title = "Where is it?";
+    let words = "A link, a repository, a folder, a bundle or a single file. Opening one never runs anything.";
     let mut parts = vec![
         text(title).strong(),
         paragraph(words).soft().margins(5.0, 0.0, 9.0, 0.0),
         row([
             text_field(ids::ADDRESS, dialog.address.as_str())
                 .name("Address")
-                .hint(hint)
                 .text(Type::Mono)
                 .first_focus()
                 .grow(),
@@ -401,17 +582,8 @@ pub fn source_view(dialog: &SourceDialog, cx: &ViewCx) -> View {
         .gap(8.0),
     ];
     let below = match &dialog.step {
-        SourceStep::Typing => paragraph(dialog.hint()).soft(),
-        SourceStep::Reading => label(
-            "source.status",
-            if build {
-                "Changing your profile"
-            } else {
-                "Reading it"
-            },
-        )
-        .soft()
-        .busy(true),
+        SourceStep::Typing => paragraph("Trying it means trusting its author.").soft(),
+        SourceStep::Reading => label("source.status", "Reading it").soft().busy(true),
         SourceStep::Failed(failure) => ui::trouble("source.trouble", &plain(&failure.text)),
         SourceStep::Which { computers, chosen } => {
             let which = computers.iter().map(|name| {
@@ -431,20 +603,18 @@ pub fn source_view(dialog: &SourceDialog, cx: &ViewCx) -> View {
     parts.push(below.margins(9.0, 0.0, 0.0, 0.0));
     dialog_in(
         look.size.open.source[1],
-        if build { "doma" } else { "toml" },
+        "toml",
         [column(parts)],
         [
             button(ids::CANCEL, "Cancel").on_escape(),
             // The review comes next, and nothing starts before that.
-            button(ids::GO, if build { "Build it" } else { "Try" })
-                .on_return()
-                .enabled(dialog.can_go()),
+            button(ids::GO, "Try").on_return().enabled(dialog.can_go()),
         ],
         look,
     )
     .id(ids::SOURCE_WINDOW)
     .name(title)
-    .when(!build, |view| view.accepts(&[FILES]))
+    .accepts(&[FILES])
 }
 
 /// A question in a window that is at least this high, with its frame.

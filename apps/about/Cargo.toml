@@ -26,6 +26,7 @@ doma-share = { path = "../share" }
 doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 image.workspace = true
+jiff.workspace = true
 libc.workspace = true
 rustix.workspace = true
 seccompiler = "0.5"
