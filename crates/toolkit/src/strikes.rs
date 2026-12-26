@@ -110,7 +110,10 @@ mod tests {
         };
         let once = letter(&strike, glyph('e').to_u32(), 1).unwrap();
         assert_eq!((once.left, once.top), (0, -7));
-        println!("{}", rows(&once).join("\n"));
+        let drawn = [
+            ".####.", "#....#", "#....#", "######", "#.....", "#....#", ".####.",
+        ];
+        assert_eq!(rows(&once), drawn);
         let twice = letter(&strike, glyph('e').to_u32(), 2).unwrap();
         assert_eq!((twice.left, twice.top), (0, -14));
         let doubled = rows(&once).into_iter().flat_map(|row| {

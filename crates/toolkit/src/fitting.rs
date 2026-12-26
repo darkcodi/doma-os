@@ -171,20 +171,46 @@ fn pairs(font: &[u8], part: usize, places: &mut Vec<usize>) -> Option<()> {
 #[cfg(test)]
 mod tests {
     use doma_look::{FontFile, Look, LookPlace};
+    use skrifa::{
+        MetadataProvider,
+        instance::{LocationRef, Size},
+    };
 
     use super::*;
 
+    fn file(name: &str) -> Vec<u8> {
+        let mut look = Look::built_in().clone();
+        look.font.files = vec![name.into()];
+        match LookPlace::find().fonts(&look).swap_remove(0) {
+            FontFile::Path(path) => std::fs::read(path).unwrap(),
+            FontFile::Bytes(bytes) => bytes.to_vec(),
+        }
+    }
+
     fn regular() -> Vec<u8> {
-        let place = LookPlace::find();
-        place
-            .fonts(Look::built_in())
-            .into_iter()
-            .map(|font| match font {
-                FontFile::Path(path) => std::fs::read(path).unwrap(),
-                FontFile::Bytes(bytes) => bytes.to_vec(),
-            })
-            .next()
-            .unwrap()
+        file("IBMPlexSansThai-Regular.ttf")
+    }
+
+    #[test]
+    fn letters_are_as_wide_as_their_pixels() {
+        let font = pixel_letters(file("tahoma.ttf"), 12.0).unwrap();
+        let read = FontRef::new(&font).unwrap();
+        let widths = |size: f32| {
+            let metrics = read.glyph_metrics(Size::new(size), LocationRef::default());
+            let letters = "Click, 1".chars().map(|letter| read.charmap().map(letter));
+            letters
+                .map(|glyph| (metrics.advance_width(glyph.unwrap()).unwrap() * 1000.0).round())
+                .collect::<Vec<_>>()
+        };
+        // In parts of a pixel. The font has no pixels for the space.
+        let wide = [7, 2, 2, 6, 6, 4, 4, 7].map(|width| width as f32 * 1000.0);
+        assert_eq!(widths(12.0), wide);
+        assert_eq!(widths(24.0), wide.map(|width| width * 2.0));
+        let start = table(&font, b"GPOS").unwrap();
+        let mut closer = pair_distances(&font, start).unwrap().into_iter();
+        assert!(closer.all(|at| u16_at(&font, at) == Some(0)));
+        assert_eq!(pixel_letters(file("tahoma.ttf"), 14.0), None);
+        assert_eq!(pixel_letters(regular(), 12.0), None);
     }
 
     #[test]
