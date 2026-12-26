@@ -5,17 +5,21 @@ mod parts;
 
 use crate::engine::{Engine, Secret, Trouble, TroubleKind};
 use crate::ids;
-use crate::model::{Act, Answer, Load, Mark, Model, News, Outline, Page, Question, Saved, Source};
+use crate::model::{Act, Answer, Load, Model, News, Page, Question, Saved, Source};
 use crate::networks::Networks;
 use crate::run::{ForWindow, Runner};
 use crate::words;
 use doma_toolkit::*;
+use parts::Tables;
 use std::sync::Arc;
 
 pub const APP: AppInfo = AppInfo {
     id: "installer",
     name: "Installer",
 };
+
+/// Every page of the wizard, without the frame.
+const SIZE: [f32; 2] = [560.0, 450.0];
 
 /// The one window, and the question over it.
 const MAIN: &str = "main";
@@ -27,6 +31,7 @@ pub struct Installer {
     network: Networks,
     /// Where the keyboard is in the list of apps.
     app: Selection,
+    tables: Tables,
     closed: bool,
 }
 
@@ -60,6 +65,7 @@ impl Installer {
             runner,
             network,
             app: Selection::none(),
+            tables: Tables::default(),
             closed: false,
         };
         // Not where it was the last time. That may have been Cancel, and `Return` would close the window again.
@@ -123,115 +129,7 @@ impl Installer {
             }
         }
     }
-
-    fn outline(&self, look: &Look) -> View {
-        let lines = self.model.outline();
-        let before: Vec<View> = lines
-            .iter()
-            .filter(|line| !line.writes)
-            .map(|line| self.step(line, look))
-            .collect();
-        let writing: Vec<View> = lines
-            .iter()
-            .filter(|line| line.writes)
-            .map(|line| self.step(line, look))
-            .collect();
-        let files = &look.size.files;
-        // The same edge as in Explorer: solid ground above, and below it nothing stays as it was.
-        let ledge = column([
-            parts::fill(Paint::Kept).height(files.kept_line),
-            row([text("Erases the disk")
-                .small()
-                .surface(Part::LedgeLabel)
-                .paddings(0.0, 4.0, 0.0, 4.0)])
-            .paddings(0.0, 4.0, 0.0, files.icon_gap)
-            .height(files.ledge)
-            .surface(Part::Ledge),
-        ])
-        .rigid();
-        column([
-            column(before)
-                .paddings(4.0, 0.0, 6.0, 0.0)
-                .surface(Part::Kept),
-            ledge,
-            column(writing)
-                .paddings(4.0, 0.0, 6.0, 0.0)
-                .surface(Part::Temporary)
-                .grow(),
-        ])
-        .id(ids::STEPS)
-        .role(Kit::List)
-        .name("Steps")
-        .surface(Part::Sunk)
-        .width(OUTLINE)
-    }
-
-    fn step(&self, line: &Outline, look: &Look) -> View {
-        let mark = match line.mark {
-            Mark::Done => glyph("check").ink(Paint::Yes),
-            Mark::Trouble => glyph("close").ink(Paint::No),
-            Mark::Busy(Some(percent)) => text(format!("{percent}%")).small().soft(),
-            Mark::Busy(None) => glyph("clock").soft(),
-            Mark::Ahead => View::new(),
-        };
-        let number = line
-            .number
-            .map(|number| number.to_string())
-            .unwrap_or_default();
-        let step = row([
-            text(number).soft().text_right().width(10.0).rigid(),
-            text(line.title).when(line.current, View::strong).grow(),
-            mark.rigid(),
-        ])
-        .gap(7.0)
-        .paddings(
-            0.0,
-            look.size.list.item_padding,
-            0.0,
-            look.size.list.item_padding,
-        )
-        .height(look.size.settings.page_row)
-        .surface(Part::Row)
-        .id(ids::step(line.key))
-        .role(Kit::ListItem)
-        .name(line.title)
-        .value(line.mark.value())
-        .selected(line.current);
-        // The one that is open needs no click, and one that can't be reached yet takes none.
-        match line.page {
-            Some(_) if !line.current => step.clickable(),
-            _ if line.current => step,
-            _ => step.soft(),
-        }
-    }
-
-    fn foot(&self) -> View {
-        let model = &self.model;
-        let peg = if model.has_written() {
-            Part::PegTemporary
-        } else {
-            Part::PegKept
-        };
-        let mut parts = vec![
-            View::new().surface(peg).size(9.0, 9.0).rigid(),
-            label(ids::STATUS, model.status())
-                .value(if model.has_written() {
-                    "changed"
-                } else {
-                    "untouched"
-                })
-                .grow(),
-        ];
-        parts.extend(pages::buttons(model));
-        row(parts)
-            .gap(9.0)
-            .paddings(10.0, 12.0, 12.0, 12.0)
-            .surface(Part::Section)
-    }
 }
-
-/// Wide enough for the longest step.
-const OUTLINE: f32 = 188.0;
 
 impl App for Installer {
     type Msg = News;
@@ -240,8 +138,10 @@ impl App for Installer {
         if self.closed {
             return Vec::new();
         }
-        let mut windows =
-            vec![WindowSpec::framed(MAIN, words::TITLE, [700.0, 500.0]).min_size(620.0, 460.0)];
+        let mut windows = vec![WindowSpec {
+            resizable: false,
+            ..WindowSpec::new(MAIN, words::TITLE, SIZE[0], SIZE[1])
+        }];
         if let Some(question) = self.model.question() {
             let title = match question {
                 Question::Erase(_) => "Erase this disk?",
@@ -253,36 +153,20 @@ impl App for Installer {
     }
 
     fn view(&self, window: &str, cx: &ViewCx) -> View {
-        let look = cx.look();
         if window == ASK {
             return self
                 .model
                 .question()
                 .map_or_else(View::new, |question| pages::question(&self.model, question));
         }
-        let margin = look.size.settings.pages_margin;
-        let [above, side] = look.size.settings.padding;
-        let page = column([
-            pages::notice(&self.model).unwrap_or_default(),
-            pages::page(&self.model, &self.app, cx),
-        ])
-        .gap(look.size.settings.gap)
-        .paddings(above, side, above, side)
-        .grow();
-        column([
-            row([
-                column([self.outline(look).grow()])
-                    .paddings(margin, 0.0, margin, margin)
-                    .rigid(),
-                page,
-            ])
-            .align(Align::Stretch)
-            .grow(),
-            self.foot(),
-        ])
+        pages::wizard_page(&self.model, &self.app, &self.tables, cx)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<News>) {
+        if let What::Columns(columns) = event.what {
+            self.tables.set(&event.id, columns);
+            return;
+        }
         if self.in_the_apps(&event, cx) {
             return;
         }
@@ -457,20 +341,12 @@ fn act_of(model: &Model, event: &Event) -> Option<Act> {
             _ => {
                 if let Some(name) = id.strip_prefix(&ids::computer("")) {
                     Act::PickComputer(Some(name.into()))
-                } else if let Some(name) = id.strip_prefix(&ids::app("")) {
+                } else {
+                    let name = id.strip_prefix(&ids::app(""))?;
                     Act::App {
                         name: name.into(),
                         wanted: !model.has_app(name),
                     }
-                } else {
-                    let key = id.strip_prefix(&ids::step(""))?;
-                    Act::Go(
-                        model
-                            .outline()
-                            .into_iter()
-                            .find(|line| line.key == key)?
-                            .page?,
-                    )
                 }
             }
         }),

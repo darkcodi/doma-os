@@ -149,20 +149,23 @@ do = "check"
 target = { id = "installer.repository.push" }
 until = { checked = true }
 
-# Back to see whether there is something newer. Everything is verified again, and the way to the end stays open.
+# Back to see whether there is something newer: past the hardware, the account and the computer. Everything is verified
+# again, and the way to the end stays open.
 [[step]]
 do = "click"
-target = { id = "installer.step.desktop" }
-
-[[step]]
-do = "wait"
-target = { id = "installer.next" }
-until = { disabled = false }
-timeout-ms = 20000
+target = { id = "installer.back" }
 
 [[step]]
 do = "click"
-target = { id = "installer.next" }
+target = { id = "installer.back" }
+
+[[step]]
+do = "click"
+target = { id = "installer.back" }
+
+[[step]]
+do = "click"
+target = { id = "installer.back" }
 
 [[step]]
 do = "wait"

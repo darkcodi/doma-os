@@ -415,10 +415,9 @@ fn while_it_works_there_is_something_to_see() {
 }
 
 #[test]
-fn long_names_and_small_windows() {
+fn long_names_fit() {
     let (mut app, _) = open(quick("long"));
     app.wait();
-    app.resize("main", 620.0, 460.0);
     look(&mut app, "70-long-desktop");
     app.click(ids::NEXT);
     look(&mut app, "71-long-apps");
@@ -434,7 +433,7 @@ fn long_names_and_small_windows() {
     app.wait();
     look(&mut app, "73-long-disks");
     app.click(ids::NEXT);
-    look(&mut app, "74-small-confirm");
+    look(&mut app, "74-long-confirm");
 }
 
 #[test]
@@ -575,7 +574,7 @@ fn apps_are_unticked_with_the_keyboard() {
         (Some(false), Some(false))
     );
     app.press("Tab");
-    assert!(app.node(ids::CANCEL).focused);
+    assert!(app.node(ids::BACK).focused);
     app.press("Shift+Tab");
     app.press("Return");
     assert!(app.has(ids::ACCOUNT_PASSWORD));

@@ -1,12 +1,12 @@
 //! What each page shows.
 
-use super::parts::{Tick, form, group, progress};
+use super::parts::{Tables, Tick, fill, form, group, progress, section, sign, tick};
 use super::state_of;
 use crate::engine::{
     App as Program, Disk, Installed, Part as Piece, Trouble, TroubleKind, Verdict,
 };
 use crate::ids;
-use crate::model::{Load, Model, Page, Question, Source, Work};
+use crate::model::{Load, Mark, Model, Outline, Page, Question, Source, Work};
 use crate::words::{self, contents, count, size, some_of};
 use doma_platform::network::{Link, Online, Security};
 use doma_toolkit::*;
@@ -42,38 +42,69 @@ pub fn refused(model: &Model) -> Option<&'static str> {
     }
 }
 
-/// `app` is where the keyboard is in the list of apps.
-pub fn page(model: &Model, app: &Selection, cx: &ViewCx) -> View {
-    let look = cx.look();
+/// The whole window. `app` is where the keyboard is in the list of apps.
+pub fn wizard_page(model: &Model, app: &Selection, tables: &Tables, cx: &ViewCx) -> View {
+    let foot = foot(model);
     if model.installed.is_some() {
-        return done(model, look);
+        return wizard_cover(done(model), foot);
     }
     if let Some(work) = &model.work {
-        return working(model, work, look);
+        let (above, parts) = match &work.failed {
+            None => working(model, work),
+            Some(why) => failed(model, work, why),
+        };
+        return wizard(above, page(parts), foot);
     }
-    let parts = match model.page() {
-        Page::Desktop => desktop(model),
-        Page::Network => network(model, cx),
-        Page::Repository => repository(model, cx),
+    let (above, parts) = match model.page() {
+        Page::Desktop => {
+            let title = text(words::TITLE).text(Type::Heading).role(Kit::Heading);
+            let parts = std::iter::once(title)
+                .chain(notice(model))
+                .chain(desktop(model));
+            return wizard_cover(page(parts), foot);
+        }
+        Page::Network => network(model, tables, cx),
+        Page::Repository => repository(model, tables, cx),
         Page::Computer => computer(model, app, cx),
         Page::Account => account(model),
         Page::Hardware => hardware(model),
         Page::Drive => drive(model),
-        Page::Disk => disk(model, cx),
+        Page::Disk => disk(model, tables, cx),
         Page::Confirm => confirm(model),
     };
-    column(parts).gap(look.size.settings.gap).grow()
+    wizard(above, page(notice(model).into_iter().chain(parts)), foot)
 }
 
-/// The lower right corner: what ends this page.
-pub fn buttons(model: &Model) -> Vec<View> {
+fn page(parts: impl IntoIterator<Item = View>) -> View {
+    column(parts).gap(12.0)
+}
+
+/// What a page is about, and what is on it.
+type Parts = (View, Vec<View>);
+
+/// At the left what is true about the disks, at the right what ends this page.
+fn foot(model: &Model) -> Vec<View> {
+    let status = label(ids::STATUS, model.status())
+        .value(if model.has_written() {
+            "changed"
+        } else {
+            "untouched"
+        })
+        .soft()
+        .grow();
+    let mut foot = vec![status];
+    foot.extend(buttons(model));
+    foot
+}
+
+fn buttons(model: &Model) -> Vec<View> {
     if model.installed.is_some() {
         let waiting = model.restarting.is_waiting();
         return vec![
-            button(ids::CANCEL, "Close").on_escape().disabled(waiting),
             button(ids::RESTART, "Restart")
                 .on_return()
                 .disabled(waiting),
+            button(ids::CANCEL, "Close").on_escape().disabled(waiting),
         ];
     }
     if let Some(work) = &model.work {
@@ -86,28 +117,27 @@ pub fn buttons(model: &Model) -> Vec<View> {
             return vec![button(ids::CANCEL, text).disabled(work.stopping)];
         }
         return vec![
-            button(ids::CANCEL, "Close").on_escape(),
             button(ids::OTHER_DISK, "Choose a disk…"),
             button(ids::RETRY, "Try again").on_return(),
+            button(ids::CANCEL, "Close").on_escape(),
         ];
     }
-    let own = own_button(model).is_some();
-    let last = model.page() == Page::Confirm;
-    let (next, why) = if last {
-        (button(ids::CONFIRM_INSTALL, "Install…"), model.obstacle())
+    let (words, why) = if model.page() == Page::Confirm {
+        ("Install…", model.obstacle())
     } else {
-        (button(ids::NEXT, "Next"), model.obstacle_on(model.page()))
+        ("Next >", model.obstacle_on(model.page()))
     };
-    let next = next.disabled(why.is_some());
-    let next = match why {
-        Some(why) => next.tooltip(why),
-        None => next,
-    };
-    vec![
-        button(ids::CANCEL, "Cancel").on_escape(),
-        button(ids::BACK, "Back").disabled(!model.has_back()),
-        next.when(!own, View::on_return),
-    ]
+    let [back, mut next, cancel] =
+        wizard_buttons(ids::WINDOW, model.has_back(), words, why.is_none());
+    if model.page() == Page::Confirm {
+        next = next.id(ids::CONFIRM_INSTALL);
+    }
+    if let Some(why) = why {
+        next = next.tooltip(why);
+    }
+    // A button of the page itself can have `Return`.
+    next.is_default = own_button(model).is_none();
+    vec![back, next, cancel]
 }
 
 /// The button inside of a page that comes before **Next**, once something is typed for it. `Return` uses it then.
@@ -140,27 +170,22 @@ fn inner(model: &Model, id: &'static str, text: &str) -> View {
     button(id, text).when(own_button(model) == Some(id), View::on_return)
 }
 
-pub fn notice(model: &Model) -> Option<View> {
+fn notice(model: &Model) -> Option<View> {
     let notice = model.notice()?;
     let mut parts = vec![
-        icon("warn", 16.0),
+        icon("warning", 16.0),
         paragraph(notice.text).id(ids::NOTICE).grow(),
     ];
     if notice.about.is_some() {
-        parts.push(button(ids::NOTICE_SHOW, "Show").compact());
+        parts.push(link(ids::NOTICE_SHOW, "Show"));
     }
     Some(
         row(parts)
-            .gap(9.0)
-            .paddings(7.0, 9.0, 7.0, 9.0)
-            .surface(Part::Warning)
+            .gap(8.0)
+            .paddings(6.0, 8.0, 6.0, 8.0)
+            .surface(Part::Tip)
             .rigid(),
     )
-}
-
-/// The question that a page answers.
-fn heading(words: impl Into<String>) -> View {
-    text(words).text(Type::Lead)
 }
 
 /// What went wrong with something, and what to do.
@@ -172,10 +197,13 @@ fn trouble<T>(id: &str, load: &Load<T>) -> Option<View> {
         .filter(|words| !words.is_empty())
         .collect();
     Some(
-        paragraph(words.join(" "))
-            .id(id)
-            .value("failed")
-            .ink(Paint::No),
+        row([
+            icon("error", 16.0).rigid(),
+            paragraph(words.join(" ")).id(id).value("failed").grow(),
+        ])
+        .align(Align::Start)
+        .gap(8.0)
+        .rigid(),
     )
 }
 
@@ -212,29 +240,29 @@ fn desktop(model: &Model) -> Vec<View> {
     let choice = |id: &str, picture: &str, name: String, about: String, on: bool| {
         let beside = row([
             icon(picture, 32.0),
-            column([text(name.as_str()).strong(), text(about).soft()]).grow(),
+            column([text(name.as_str()).strong(), paragraph(about).soft()]).grow(),
         ])
-        .gap(11.0)
+        .gap(8.0)
         // Around the words, not around the radio button, which keeps room for its circle.
-        .paddings(6.0, 0.0, 6.0, 0.0)
+        .align(Align::Start)
+        .paddings(0.0, 0.0, 6.0, 0.0)
         .grow();
         radio_with(id, &name, beside, on)
     };
     let mut parts = vec![
-        heading("Which desktop goes onto this computer?"),
+        text("Which desktop goes onto this computer?"),
         radios(
             "installer.source",
             "Desktop",
             [
                 choice(
                     ids::SOURCE_DRIVE,
-                    "drive",
+                    "usb",
                     name,
                     about,
                     model.source == Source::Drive,
                 )
                 .value(state_of(&model.drive)),
-                separator(),
                 choice(
                     ids::SOURCE_REPOSITORY,
                     "git",
@@ -265,7 +293,10 @@ fn desktop(model: &Model) -> Vec<View> {
     }
     parts.extend(files(model));
     parts.push(spacer());
-    parts.push(paragraph("Canceling before step 5 leaves the computer as it was.").soft());
+    parts.push(
+        paragraph("You can cancel until the last question, and this computer stays as it was.")
+            .soft(),
+    );
     parts
 }
 
@@ -280,13 +311,7 @@ fn files(model: &Model) -> Option<View> {
             count(opened.count as usize, "file", "files"),
             size(opened.bytes)
         );
-        inside.push(
-            row([
-                glyph("check").ink(Paint::Yes),
-                label(ids::FILES_STATE, words).value("ready").grow(),
-            ])
-            .gap(8.0),
-        );
+        inside.push(row([tick(), label(ids::FILES_STATE, words).value("ready").grow()]).gap(8.0));
     } else {
         let closed = model.files_left_out || waiting;
         let about = if files.encrypted {
@@ -332,11 +357,18 @@ fn files(model: &Model) -> Option<View> {
             model.files_left_out,
         ));
     }
-    Some(group("installer.files", "Your files", inside))
+    Some(section("installer.files", "Your files", inside))
 }
 
-fn network(model: &Model, cx: &ViewCx) -> Vec<View> {
-    let look = cx.look();
+fn network(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
+    let above = banner(
+        "wifi",
+        "Connect to a network",
+        match model.source {
+            Source::Drive => "A part of this desktop has to be downloaded first.",
+            Source::Repository => "Your desktop comes from your repository.",
+        },
+    );
     let networks = model.wifi_networks();
     let picked = networks
         .iter()
@@ -366,7 +398,6 @@ fn network(model: &Model, cx: &ViewCx) -> Vec<View> {
         },
     };
     let mut parts = vec![
-        heading("Connect to a network"),
         paragraph(state)
             .id(ids::NETWORK_STATE)
             .value(if model.is_online() {
@@ -379,6 +410,7 @@ fn network(model: &Model, cx: &ViewCx) -> Vec<View> {
         parts.push(
             List::new(ids::NETWORK_LIST, networks.len())
                 .name("Wi-Fi networks")
+                .columns(tables.get(ids::NETWORK_LIST))
                 .selection(&Selection::maybe(picked))
                 .show(cx, |at| {
                     let wifi = &networks[at];
@@ -390,27 +422,24 @@ fn network(model: &Model, cx: &ViewCx) -> Vec<View> {
                         (_, Security::Password) => "Needs a password",
                         (_, Security::Login) => "Needs a name and a password",
                     };
-                    row([
-                        glyph(format!("signal-{}", wifi.bars.unwrap_or(0).min(4))),
-                        text(wifi.name.as_str()).grow(),
-                        text(state).soft(),
-                    ])
-                    .gap(look.size.list.gap)
-                    .paddings(
-                        0.0,
-                        look.size.list.item_padding,
-                        0.0,
-                        look.size.list.item_padding,
-                    )
-                    .id(ids::network(&wifi.id))
-                    .name(wifi.name.as_str())
-                    .value(if wifi.link == Link::On {
-                        "connected"
-                    } else {
-                        ""
-                    })
+                    let bars = glyph(format!("signal-{}", wifi.bars.unwrap_or(0).min(4)));
+                    let cells = [
+                        named_with(sign(Some(bars)), wifi.name.as_str()),
+                        text(state),
+                    ];
+                    tables
+                        .get(ids::NETWORK_LIST)
+                        .row(cx, cells)
+                        .id(ids::network(&wifi.id))
+                        .name(wifi.name.as_str())
+                        .value(if wifi.link == Link::On {
+                            "connected"
+                        } else {
+                            ""
+                        })
                 })
                 .surface(Part::Sunk)
+                .bar_when_needed()
                 .grow(),
         );
     }
@@ -419,7 +448,7 @@ fn network(model: &Model, cx: &ViewCx) -> Vec<View> {
         if has_wifi {
             parts.push(row([spacer(), look_again]));
         }
-        return parts;
+        return (above, parts);
     };
     let waiting = model.joining.is_waiting();
     let connect = inner(
@@ -452,11 +481,10 @@ fn network(model: &Model, cx: &ViewCx) -> Vec<View> {
         wifi.name.as_str(),
         inside,
     ));
-    parts
+    (above, parts)
 }
 
-fn repository(model: &Model, cx: &ViewCx) -> Vec<View> {
-    let look = cx.look();
+fn repository(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
     let key = match &model.key {
         Load::Ready(key) => key.clone(),
         Load::Failed(trouble) => trouble.message.clone(),
@@ -464,7 +492,6 @@ fn repository(model: &Model, cx: &ViewCx) -> Vec<View> {
     };
     let waiting = model.versions.is_waiting();
     let mut parts = vec![
-        heading("Where is your profile?"),
         group(
             "installer.key",
             "Key of this computer",
@@ -491,12 +518,10 @@ fn repository(model: &Model, cx: &ViewCx) -> Vec<View> {
             ],
         ),
         row([
-            text("Address").width(52.0).text_right().rigid(),
+            text("Address:").rigid(),
             text_field(ids::REPOSITORY_ADDRESS, model.address.as_str())
                 .name("Address")
                 .hint("git@codeberg.org:you/doma-profile.git")
-                .grow()
-                .text(Type::Mono)
                 .grow(),
             inner(
                 model,
@@ -522,41 +547,53 @@ fn repository(model: &Model, cx: &ViewCx) -> Vec<View> {
     parts.push(
         List::new(ids::REPOSITORY_VERSIONS, versions.len())
             .name("Versions")
+            .columns(tables.get(ids::REPOSITORY_VERSIONS))
             .selection(&Selection::maybe(picked))
             .show(cx, |at| {
                 let version = &versions[at];
-                row([
-                    text(version.when.as_str()).soft().width(96.0).rigid(),
-                    text(version.message.as_str()).grow(),
-                    text(version.computer.as_str()).soft(),
-                ])
-                .gap(look.size.list.gap)
-                .paddings(
-                    0.0,
-                    look.size.list.item_padding,
-                    0.0,
-                    look.size.list.item_padding,
-                )
-                .id(ids::version(&version.id))
-                .name(version.message.as_str())
+                let cells = [
+                    item_name(version.message.as_str()),
+                    text(version.when.as_str()),
+                    text(version.computer.as_str()),
+                ];
+                tables
+                    .get(ids::REPOSITORY_VERSIONS)
+                    .row(cx, cells)
+                    .id(ids::version(&version.id))
+                    .name(version.message.as_str())
             })
             .surface(Part::Sunk)
+            .bar_when_needed()
             .min_height(64.0)
             .grow(),
     );
-    parts
+    let above = banner(
+        "git",
+        "Where is your profile?",
+        "Doma brings your desktop back from your Git host.",
+    );
+    (above, parts)
 }
 
-fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Vec<View> {
+fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
+    const WHICH: &str = "Which computer is this?";
     let Some(offer) = model.offer() else {
-        return vec![
-            heading("Which computer is this?"),
-            text("Reading the profile…").soft(),
-        ];
+        let above = banner("computer", WHICH, "");
+        return (above, vec![text("Reading the profile…").soft()]);
+    };
+    let known = offer.own && !offer.computers.is_empty();
+    let above = if known {
+        banner("computer", WHICH, "Your profile knows these computers.")
+    } else {
+        banner(
+            "computer",
+            "What is this computer called?",
+            "Other computers in your network see this name.",
+        )
     };
     let mut parts = Vec::new();
     let name = row([
-        text("Name").rigid(),
+        text("Name:").rigid(),
         text_field(ids::COMPUTER_NAME, model.computer_name())
             .name("Name")
             .grow()
@@ -565,11 +602,10 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Vec<View> {
         problem(ids::COMPUTER_NAME_PROBLEM, model.computer_name_problem()).grow(),
     ])
     .gap(10.0);
-    if offer.own && !offer.computers.is_empty() {
-        parts.push(heading("Which computer is this?"));
+    if known {
         let beside = |name: &str, about: String| {
             column([text(name).strong(), text(about).soft()])
-                .paddings(4.0, 0.0, 4.0, 0.0)
+                .paddings(0.0, 0.0, 6.0, 0.0)
                 .grow()
         };
         let mut choices = vec![radio_with(
@@ -593,16 +629,14 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Vec<View> {
         }
         // A few fit. With more, only this part scrolls.
         let list =
-            radios("installer.computer.which", "Computer", choices).paddings(2.0, 8.0, 2.0, 8.0);
+            radios("installer.computer.which", "Computer", choices).paddings(6.0, 8.0, 0.0, 8.0);
         parts.push(
             scroll("installer.computers", list)
                 .surface(Part::Sunk)
+                .bar_when_needed()
                 .max_height(154.0)
                 .rigid(),
         );
-    } else {
-        parts.push(heading("What is this computer called?"));
-        parts.push(paragraph("Other computers in your network see this name.").soft());
     }
     if model.known.is_none() {
         parts.push(name);
@@ -613,7 +647,6 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Vec<View> {
     } else {
         "Apps it should have"
     };
-    parts.push(text(title).strong());
     let line = |at: usize| {
         let app = &apps[at];
         if model.known.is_some() {
@@ -631,19 +664,19 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Vec<View> {
     };
     let nobody = Selection::none();
     let app = if model.known.is_some() { &nobody } else { app };
-    parts.push(
-        List::new(ids::COMPUTER_APPS, apps.len())
-            .name(title)
-            .selection(app)
-            .show(cx, line)
-            .surface(Part::Sunk)
-            .min_height(64.0)
-            .grow(),
-    );
-    parts
+    let list = List::new(ids::COMPUTER_APPS, apps.len())
+        .name(title)
+        .selection(app)
+        .show(cx, line)
+        .surface(Part::Sunk)
+        .bar_when_needed()
+        .min_height(64.0)
+        .grow();
+    parts.push(column([text(format!("{title}:")), list]).gap(4.0).grow());
+    (above, parts)
 }
 
-fn account(model: &Model) -> Vec<View> {
+fn account(model: &Model) -> Parts {
     let mut pairs = Vec::new();
     if model.account_is_known() {
         let name = model.full_name();
@@ -652,17 +685,17 @@ fn account(model: &Model) -> Vec<View> {
         } else {
             format!("{name} ({})", model.login())
         };
-        pairs.push(("Name", label(ids::ACCOUNT_LOGIN, who).value(model.login())));
+        pairs.push(("Name:", label(ids::ACCOUNT_LOGIN, who).value(model.login())));
     } else {
         pairs.push((
-            "Name",
+            "Name:",
             text_field(ids::ACCOUNT_FULL_NAME, model.full_name())
                 .name("Name")
                 .hint("Your name")
                 .grow(),
         ));
         pairs.push((
-            "Short name",
+            "Short name:",
             text_field(ids::ACCOUNT_LOGIN, model.login())
                 .name("Short name")
                 .grow(),
@@ -677,13 +710,13 @@ fn account(model: &Model) -> Vec<View> {
         .filter(|_| !model.password_again.is_empty());
     pairs.extend([
         (
-            "Password",
+            "Password:",
             password_field(ids::ACCOUNT_PASSWORD, model.password.expose())
                 .name("Password")
                 .grow(),
         ),
         (
-            "Again",
+            "Again:",
             password_field(ids::ACCOUNT_REPEAT, model.password_again.expose())
                 .name("Password again")
                 .grow(),
@@ -693,46 +726,63 @@ fn account(model: &Model) -> Vec<View> {
             problem(ids::ACCOUNT_PASSWORD_PROBLEM, password.map(String::from)),
         ),
     ]);
-    vec![
-        heading("Who uses this computer?"),
+    let above = banner(
+        "person",
+        "Who uses this computer?",
+        "Doma makes an account with this name and password.",
+    );
+    let parts = vec![
         form(pairs).max_width(400.0),
-        paragraph(
+        note(
             "You type the password to sign in and to unlock the screen. After that, Doma doesn't ask for it again.",
-        )
-        .soft(),
-    ]
+        ),
+    ];
+    (above, parts)
 }
 
-fn hardware(model: &Model) -> Vec<View> {
-    let mut parts = vec![heading("Does Doma run on this computer?")];
+fn hardware(model: &Model) -> Parts {
+    let found = model
+        .hardware
+        .ready()
+        .map(|hardware| hardware.model.as_str());
+    let above = banner(
+        "laptop",
+        "Does Doma run on this computer?",
+        found.unwrap_or("Doma looks at what is in it."),
+    );
+    let mut parts = Vec::new();
     match &model.hardware {
         Load::Ready(hardware) => {
-            parts.push(text(hardware.model.as_str()));
             let lines = hardware.checks.iter().map(|check| {
-                let (sign, ink, value) = match check.verdict {
-                    Verdict::Fine => ("check", Paint::Yes, "fine"),
-                    Verdict::Careful => ("dash", Paint::Warn, "careful"),
-                    Verdict::Stops => ("close", Paint::No, "stops"),
+                let (mark, value) = match check.verdict {
+                    Verdict::Fine => (tick(), "fine"),
+                    Verdict::Careful => (icon("warning", 16.0), "careful"),
+                    Verdict::Stops => (icon("error", 16.0), "stops"),
                 };
                 let mut words = vec![text(check.found.as_str())];
                 if !check.fix.is_empty() {
-                    words.push(paragraph(check.fix.as_str()).ink(ink));
+                    words.push(paragraph(check.fix.as_str()).soft());
                 }
                 row([
-                    glyph(sign).ink(ink).margins(3.0, 0.0, 0.0, 0.0).rigid(),
+                    mark.rigid(),
                     text(check.name.as_str()).width(136.0).rigid(),
                     column(words).grow(),
                 ])
                 .align(Align::Start)
-                .gap(8.0)
-                .paddings(4.0, 8.0, 4.0, 8.0)
+                .gap(6.0)
+                .paddings(2.0, 6.0, 2.0, 4.0)
                 .id(ids::hardware(&check.key))
                 .role(Kit::ListItem)
                 .name(format!("{}: {}", check.name, check.found))
                 .value(value)
             });
-            let list = column(lines.collect::<Vec<_>>());
-            parts.push(scroll(ids::HARDWARE_LIST, list).surface(Part::Sunk).grow());
+            let list = column(lines.collect::<Vec<_>>()).paddings(2.0, 0.0, 2.0, 0.0);
+            parts.push(
+                scroll(ids::HARDWARE_LIST, list)
+                    .surface(Part::Sunk)
+                    .bar_when_needed()
+                    .grow(),
+            );
         }
         Load::Failed(_) => {
             parts.extend(trouble(ids::HARDWARE_LIST, &model.hardware));
@@ -757,20 +807,29 @@ fn hardware(model: &Model) -> Vec<View> {
         spacer(),
         button(ids::HARDWARE_AGAIN, "Check again").disabled(model.hardware.is_waiting()),
     ]));
-    parts
+    (above, parts)
 }
 
-fn drive(model: &Model) -> Vec<View> {
+fn drive(model: &Model) -> Parts {
     let far = model.needs_network();
-    let mut parts = vec![heading(if far {
-        "Download and check everything"
+    let above = if far {
+        banner(
+            "downloads",
+            "Download and check everything",
+            "Nothing is written to a disk of this computer.",
+        )
     } else {
-        "Is everything on the drive in order?"
-    })];
+        banner(
+            "usb",
+            "Is everything on the drive in order?",
+            "Doma checks every file before it installs one.",
+        )
+    };
+    let mut parts = Vec::new();
     match &model.verified {
         Load::Ready(()) => parts.push(
             row([
-                glyph("check").ink(Paint::Yes),
+                tick(),
                 label(ids::DRIVE_STATE, "Everything is there and in order.")
                     .value("ready")
                     .grow(),
@@ -792,8 +851,13 @@ fn drive(model: &Model) -> Vec<View> {
             } else {
                 progress_now.text
             };
-            parts.push(progress(ids::DRIVE_PROGRESS, "Check", progress_now.percent));
-            parts.push(label(ids::DRIVE_STATE, words).value("waiting"));
+            parts.push(
+                column([
+                    label(ids::DRIVE_STATE, words).value("waiting"),
+                    progress(ids::DRIVE_PROGRESS, "Check", progress_now.percent),
+                ])
+                .gap(6.0),
+            );
         }
     }
     if far {
@@ -805,7 +869,7 @@ fn drive(model: &Model) -> Vec<View> {
             }
             Source::Repository => place.into(),
         };
-        parts.push(paragraph(words).soft());
+        parts.push(note(words));
     }
     if model.offer().is_some_and(|offer| offer.locked_secrets) {
         let waiting = model.secrets.is_waiting();
@@ -813,7 +877,7 @@ fn drive(model: &Model) -> Vec<View> {
         if model.secrets.ready().is_some() {
             inside.push(
                 row([
-                    glyph("check").ink(Paint::Yes),
+                    tick(),
                     label(ids::SECRETS_STATE, "Open. This computer can read them.")
                         .value("ready")
                         .grow(),
@@ -853,15 +917,16 @@ fn drive(model: &Model) -> Vec<View> {
         );
         parts.push(group("installer.push", "Your repository", [push]));
     }
-    parts
+    (above, parts)
 }
 
-fn disk(model: &Model, cx: &ViewCx) -> Vec<View> {
-    let look = cx.look();
-    let mut parts = vec![heading("Where should Doma go?")];
-    parts.push(
-        paragraph("Doma takes the whole disk. It can't share one with another system.").soft(),
+fn disk(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
+    let above = banner(
+        "disk",
+        "Where should Doma go?",
+        "Doma takes the whole disk. It can't share one with another system.",
     );
+    let mut parts = Vec::new();
     let disks = model.disks.ready().map_or(&[][..], Vec::as_slice);
     let picked = disks.iter().position(|disk| Some(disk) == model.disk());
     match &model.disks {
@@ -872,15 +937,16 @@ fn disk(model: &Model, cx: &ViewCx) -> Vec<View> {
         _ => {}
     }
     if !disks.is_empty() || model.disks.is_waiting() {
+        let columns = tables.get(ids::DISK_LIST);
         parts.push(
             List::new(ids::DISK_LIST, disks.len())
                 .name("Disks")
-                .row_height(look.size.software.row)
-                .rows_like(Part::RowTall)
+                .columns(columns)
                 .selection(&Selection::maybe(picked))
-                .show(cx, |at| disk_row(&disks[at], at, look))
+                .show(cx, |at| disk_row(&disks[at], at, columns, cx))
                 .surface(Part::Sunk)
-                .min_height(88.0)
+                .bar_when_needed()
+                .min_height(80.0)
                 .grow(),
         );
     }
@@ -906,65 +972,39 @@ fn disk(model: &Model, cx: &ViewCx) -> Vec<View> {
             button(ids::DISK_AGAIN, "Look again").disabled(model.disks.is_waiting()),
         ]));
     }
-    parts
+    (above, parts)
 }
 
-fn disk_row(disk: &Disk, at: usize, look: &Look) -> View {
+fn disk_row(disk: &Disk, at: usize, columns: &Columns, cx: &ViewCx) -> View {
     let fine = disk.refused.is_none();
-    let name = format!("{}, {}", disk.model, size(disk.bytes));
-    row([
-        icon(if disk.removable { "usb" } else { "disk" }, 32.0),
-        column([
-            text(disk.model.as_str()).when(fine, View::strong),
-            text(disk.refused.clone().unwrap_or_else(|| contents(disk))).soft(),
-        ])
-        .grow(),
-        text(size(disk.bytes)).rigid(),
-    ])
-    .gap(look.size.software.row_gap)
-    .paddings(
-        0.0,
-        look.size.software.row_padding,
-        0.0,
-        look.size.software.row_padding,
-    )
-    .id(ids::disk(at))
-    .name(name)
-    .value(if fine { "" } else { "refused" })
-    .when(!fine, |row| row.soft())
+    let now = disk.refused.clone().unwrap_or_else(|| contents(disk));
+    let picture = if disk.removable { "usb" } else { "disk" };
+    let cells = [
+        named(picture, disk.model.as_str(), false),
+        text(size(disk.bytes)),
+        text(now),
+    ];
+    columns
+        .row(
+            cx,
+            cells.map(|cell| cell.when(!fine, |cell| cell.ink(Paint::InkOff))),
+        )
+        .id(ids::disk(at))
+        .name(format!("{}, {}", disk.model, size(disk.bytes)))
+        .value(if fine { "" } else { "refused" })
 }
 
-/// A disk as a bar of its parts, with their names below.
+/// A disk from its first part to its last, each with its name and its size, and as wide as its share.
 fn pieces(id: &str, title: &str, parts: &[Piece], all: u64) -> View {
-    let share = |piece: &Piece| {
-        // Small parts still have to show.
-        let part = piece.bytes as f32 / all.max(1) as f32;
-        (part * 100.0).max(2.5)
-    };
-    let bar = row(parts.iter().map(|piece| {
-        let look = match (piece.free, piece.name.as_str()) {
-            (true, _) => Part::Sunk,
-            (_, "Doma") => Part::PegKept,
-            _ => Part::PegKeptWith,
-        };
-        View::new()
-            .height(14.0)
-            .surface(look)
-            .share(share(piece))
-            .min_width(6.0)
-    }))
-    .gap(1.0)
-    .height(14.0)
-    .rigid();
+    // Beside the largest there is room to say what is in it.
+    let most = parts.iter().map(|piece| piece.bytes).max();
+    let of_all = |piece: &Piece| piece.bytes as f32 / all.max(1) as f32 * 100.0;
+    // Even the smallest has room for its name, as long as there are few.
+    let least = (310.0 / parts.len().max(1) as f32).clamp(24.0, 120.0);
     let words: Vec<String> = parts
         .iter()
         .map(|piece| {
-            // A number stays beside its unit.
-            let what = format!(
-                "{}, {}",
-                piece.name,
-                size(piece.bytes).replace(' ', "\u{a0}")
-            );
+            let what = format!("{}, {}", piece.name, size(piece.bytes));
             if piece.detail.is_empty() {
                 what
             } else {
@@ -972,22 +1012,66 @@ fn pieces(id: &str, title: &str, parts: &[Piece], all: u64) -> View {
             }
         })
         .collect();
+    let boxes = parts
+        .iter()
+        .zip(&words)
+        .enumerate()
+        .map(|(at, (piece, words))| {
+            let strip = if piece.free {
+                Paint::Shadow
+            } else {
+                Paint::Select
+            };
+            let mut about = size(piece.bytes);
+            if Some(piece.bytes) == most && !piece.detail.is_empty() {
+                about = format!("{about}. {}", piece.detail);
+            }
+            let inside = column([
+                fill(strip).height(6.0),
+                column([
+                    text(piece.name.as_str()).when(!piece.free, View::strong),
+                    text(about),
+                ])
+                .paddings(3.0, 5.0, 4.0, 5.0),
+            ])
+            .grow();
+            let line = (at > 0).then(|| fill(Paint::Shadow).width(1.0));
+            row(line.into_iter().chain([inside]))
+                .align(Align::Stretch)
+                .share(of_all(piece))
+                .min_width(least)
+                .clip()
+                .tooltip(words.as_str())
+        });
+    let boxes: Vec<View> = if parts.is_empty() {
+        vec![text("Nothing is on it.").paddings(0.0, 6.0, 0.0, 6.0)]
+    } else {
+        boxes.collect()
+    };
     let words = if words.is_empty() {
         "Nothing is on it.".into()
     } else {
         words.join(" · ")
     };
     row([
-        text(title).width(78.0).rigid(),
-        column([bar, paragraph(words.as_str()).id(id).small().soft()])
-            .gap(3.0)
-            .grow(),
+        column([text(title), text(size(all))])
+            .justify(Justify::Center)
+            .paddings(0.0, 6.0, 0.0, 6.0)
+            .width(84.0)
+            .rigid()
+            .surface(Part::HeaderCell),
+        row(boxes).align(Align::Stretch).grow(),
     ])
-    .align(Align::Start)
+    .align(Align::Stretch)
+    .height(50.0)
     .rigid()
+    .surface(Part::Sunk)
+    .id(id)
+    .role(Kit::Label)
+    .name(words)
 }
 
-fn confirm(model: &Model) -> Vec<View> {
+fn confirm(model: &Model) -> Parts {
     let offer = model.offer();
     let name = offer.map(|offer| offer.name.as_str()).unwrap_or_default();
     let from = match model.source {
@@ -1002,23 +1086,23 @@ fn confirm(model: &Model) -> Vec<View> {
     let gone = disk.map(contents).unwrap_or_default();
     let line = |words: String| text(words).grow();
     let mut pairs = vec![
-        ("Desktop", line(format!("{name}, {from}"))),
-        ("Computer", line(computer)),
-        ("Signs in", line(model.login().to_string())),
+        ("Desktop:", line(format!("{name}, {from}"))),
+        ("Computer:", line(computer)),
+        ("Signs in:", line(model.login().to_string())),
         (
-            "Disk",
+            "Disk:",
             line(
                 disk.map(|disk| format!("{}, {}", size(disk.bytes), disk.model))
                     .unwrap_or_default(),
             )
             .strong(),
         ),
-        ("Erases", line(gone).ink(Paint::No)),
+        ("Erases:", line(gone).ink(Paint::No)),
     ];
     if let Some(version) = model.pushed_version() {
         let words = format!("“{version}” to your repository");
         pairs.push((
-            "Pushes",
+            "Pushes:",
             label(ids::CONFIRM_PUSH, words).value("pushes").grow(),
         ));
     }
@@ -1039,13 +1123,13 @@ fn confirm(model: &Model) -> Vec<View> {
             shown.or_else(|| words::weak_passphrase(model.passphrase.expose()).map(String::from));
         inside.push(form([
             (
-                "Passphrase",
+                "Passphrase:",
                 password_field(ids::CONFIRM_PASSPHRASE, model.passphrase.expose())
                     .name("Passphrase")
                     .grow(),
             ),
             (
-                "Again",
+                "Again:",
                 password_field(ids::CONFIRM_REPEAT, model.passphrase_again.expose())
                     .name("Passphrase again")
                     .grow(),
@@ -1059,85 +1143,109 @@ fn confirm(model: &Model) -> Vec<View> {
                 "You type it whenever the computer starts, with the keyboard layout {keyboard}. Nobody can recover it."
             )
         };
-        inside.push(paragraph(typed).soft());
+        inside.push(note(typed));
     } else {
         inside.push(
-            paragraph("Whoever has the disk can then read everything on it.").ink(Paint::Warn),
+            row([
+                icon("warning", 16.0),
+                text("Whoever has the disk can then read everything on it."),
+            ])
+            .gap(8.0),
         );
     }
-    vec![
-        heading("Ready to install"),
-        form(pairs)
-            .id(ids::CONFIRM_SUMMARY)
-            .role(Kit::Group)
-            .name("Summary"),
+    let above = banner(
+        "installer",
+        "Ready to install",
+        "Look at it once more. The disk is erased after this page.",
+    );
+    let summary = form(pairs)
+        .line_gap(2.0)
+        .id(ids::CONFIRM_SUMMARY)
+        .role(Kit::Group)
+        .name("Summary");
+    let parts = vec![
+        column([summary])
+            .paddings(6.0, 8.0, 6.0, 8.0)
+            .surface(Part::Sunk)
+            .rigid(),
         group("installer.encryption", "Encryption", inside),
-    ]
+    ];
+    (above, parts)
 }
 
-fn working(model: &Model, work: &Work, look: &Look) -> View {
-    let title = words::step(work.step);
-    let Some(why) = &work.failed else {
-        let now = if work.progress.text.is_empty() {
-            "Beginning…"
-        } else {
-            work.progress.text.as_str()
-        };
-        return column([
-            heading(format!("{}…", words::doing(work.step))),
-            progress(ids::PROGRESS_BAR, title, work.progress.percent),
-            label(ids::PROGRESS, now).value(work_value(work)),
-            gap(6.0),
-            row([
-                icon("disk", 32.0),
-                column([
-                    text(work.disk().model.as_str()).strong(),
-                    text(if model.has_written() {
-                        "What was on it is gone."
-                    } else {
-                        "Nothing has been written yet."
-                    })
-                    .soft(),
-                ])
-                .grow(),
-            ])
-            .gap(11.0),
-            spacer(),
-            paragraph("Leave the drive in and the computer switched on. This takes a few minutes.")
-                .soft(),
-        ])
-        .gap(look.size.settings.gap)
-        .grow();
-    };
-    let mut said = vec![
-        paragraph(why.message.as_str())
-            .id(ids::PROGRESS)
-            .value("failed")
-            .strong(),
-    ];
-    if !why.fix.is_empty() {
-        said.push(paragraph(why.fix.as_str()));
-    }
-    said.push(
-        paragraph(if model.has_written() {
-            format!(
-                "{} has been erased, and there is no complete system on it.",
-                work.disk().model
-            )
-        } else {
-            words::UNTOUCHED.to_string()
-        })
-        .soft(),
+fn working(model: &Model, work: &Work) -> Parts {
+    let above = banner(
+        "installer",
+        "Installing Doma",
+        "Leave the drive in and the computer switched on. This takes a few minutes.",
     );
-    let mut parts = vec![
-        heading("Doma isn't installed"),
-        row([icon("warn", 32.0), column(said).gap(4.0).grow()])
-            .align(Align::Start)
-            .gap(11.0),
-    ];
-    if why.details.is_empty() {
-        parts.push(spacer());
+    let now = if work.progress.text.is_empty() {
+        "Beginning…"
     } else {
+        work.progress.text.as_str()
+    };
+    let bar = column([
+        label(ids::PROGRESS, now).value(work_value(work)),
+        progress(
+            ids::PROGRESS_BAR,
+            words::step(work.step),
+            work.progress.percent,
+        ),
+    ])
+    .gap(6.0);
+    (above, vec![steps(model), gap(4.0), bar])
+}
+
+/// What the installation does, with a tick beside what is done and an arrow beside what it is at.
+fn steps(model: &Model) -> View {
+    let lines = model.outline().into_iter().filter(|line| line.writes);
+    column(lines.map(|line| step(&line)))
+        .id(ids::STEPS)
+        .role(Kit::List)
+        .name("Steps")
+        .rigid()
+}
+
+fn step(line: &Outline) -> View {
+    let mark = match line.mark {
+        Mark::Done => tick(),
+        Mark::Trouble => icon("error", 16.0),
+        Mark::Busy(_) => sign(Some(glyph("right"))),
+        Mark::Ahead => sign(None),
+    };
+    row([
+        mark,
+        text(line.title).when(line.current, View::strong).grow(),
+    ])
+    .gap(6.0)
+    .height(20.0)
+    .id(ids::step(line.key))
+    .role(Kit::ListItem)
+    .name(line.title)
+    .value(line.mark.value())
+    .selected(line.current)
+}
+
+fn failed(model: &Model, work: &Work, why: &Trouble) -> Parts {
+    let about = if model.has_written() {
+        format!(
+            "{} has been erased, and there is no complete system on it.",
+            work.disk().model
+        )
+    } else {
+        "This computer is as it was.".into()
+    };
+    let above = banner("error", "Doma isn't installed", about);
+    let mut parts = vec![
+        steps(model),
+        column([paragraph(why.message.as_str())
+            .id(ids::PROGRESS)
+            .value("failed")])
+        .children((!why.fix.is_empty()).then(|| paragraph(why.fix.as_str())))
+        .gap(4.0)
+        .rigid(),
+    ];
+    if !why.details.is_empty() {
         let show = if model.details {
             "Hide details"
         } else {
@@ -1148,7 +1256,7 @@ fn working(model: &Model, work: &Work, look: &Look) -> View {
                 button(ids::DETAILS_SHOW, show),
                 button(ids::DETAILS_COPY, "Copy"),
             ])
-            .gap(9.0),
+            .gap(6.0),
         );
         if model.details {
             parts.push(
@@ -1157,11 +1265,9 @@ fn working(model: &Model, work: &Work, look: &Look) -> View {
                     .text(Type::Mono)
                     .grow(),
             );
-        } else {
-            parts.push(spacer());
         }
     }
-    column(parts).gap(look.size.settings.gap).grow()
+    (above, parts)
 }
 
 fn work_value(work: &Work) -> &'static str {
@@ -1173,23 +1279,16 @@ fn work_value(work: &Work) -> &'static str {
     }
 }
 
-fn done(model: &Model, look: &Look) -> View {
+fn done(model: &Model) -> View {
     let mut parts = vec![
-        row([
-            icon("doma", 56.0),
-            column([
-                label("installer.done", "Doma is installed")
-                    .text(Type::Title)
-                    .value("done"),
-                paragraph(format!(
-                    "{} is ready. Take the drive out when the screen goes dark.",
-                    model.computer_name()
-                )),
-            ])
-            .gap(3.0)
-            .grow(),
-        ])
-        .gap(14.0),
+        label("installer.done", "Doma is installed")
+            .text(Type::Heading)
+            .role(Kit::Heading)
+            .value("done"),
+        paragraph(format!(
+            "{} is ready. Take the drive out when the screen goes dark.",
+            model.computer_name()
+        )),
     ];
     if model.encrypted() {
         parts.push(paragraph(
@@ -1201,11 +1300,11 @@ fn done(model: &Model, look: &Look) -> View {
         .as_ref()
         .and_then(|installed| installed.code.as_deref())
     {
-        parts.push(group("installer.locked", "Your secrets are still locked", [
+        parts.push(section("installer.locked", "Your secrets are still locked", [
             paragraph(
                 "To open them, go to one of your other computers and choose Allow. Both screens have to show this code:",
             ),
-            label(ids::CODE, code).text(Type::Welcome).value(code),
+            label(ids::CODE, code).text(Type::Heading).value(code),
             paragraph("You can do that later, too. Until then, Doma works without them.").soft(),
         ]));
     }
@@ -1216,7 +1315,7 @@ fn done(model: &Model, look: &Look) -> View {
         .filter(|notes| !notes.is_empty())
     {
         let lines: Vec<View> = notes.into_iter().map(paragraph).collect();
-        parts.push(group(
+        parts.push(section(
             "installer.good-to-know",
             "Good to know",
             [column(lines)
@@ -1229,8 +1328,7 @@ fn done(model: &Model, look: &Look) -> View {
     if let Some(trouble) = trouble("installer.restart.problem", &model.restarting) {
         parts.push(trouble);
     }
-    parts.push(spacer());
-    column(parts).gap(look.size.settings.gap + 4.0).grow()
+    page(parts)
 }
 
 fn notes(installed: &Installed) -> Vec<String> {
@@ -1261,11 +1359,11 @@ fn notes(installed: &Installed) -> Vec<String> {
     notes
 }
 
-/// The questions, as every question in Doma: an icon on a strip, words, and the careful answer as the default.
+/// The questions, as every question in Doma: a message box, and the careful answer is the default.
 pub fn question(model: &Model, question: &Question) -> View {
     let (picture, title, more, yes, no) = match question {
         Question::Erase(disk) => (
-            "disk",
+            "warning",
             format!("Erase {}, {}?", disk.model, size(disk.bytes)),
             match contents(disk).as_str() {
                 "Empty" => "Nothing is on it now.".to_string(),
@@ -1275,14 +1373,14 @@ pub fn question(model: &Model, question: &Question) -> View {
             "Cancel",
         ),
         Question::Stop if model.has_written() => (
-            "warn",
+            "warning",
             "Stop in the middle?".into(),
             "The disk isn't complete then, and this computer can't start from it until you install something.".into(),
             "Stop",
             "Go on",
         ),
         Question::Stop => (
-            "warn",
+            "warning",
             "Stop here?".into(),
             "Nothing has been written yet, so the computer stays as it was.".into(),
             "Stop",

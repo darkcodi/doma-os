@@ -26,7 +26,7 @@ pub enum Page {
     Confirm,
 }
 
-/// One line of the outline at the left of the window.
+/// One step of the installation, and how far it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outline {
     pub key: &'static str,
@@ -35,7 +35,7 @@ pub struct Outline {
     pub title: &'static str,
     pub mark: Mark,
     pub current: bool,
-    /// Where a click leads, if it leads anywhere now.
+    /// Its page, if the owner can go there now.
     pub page: Option<Page>,
     /// It writes to the disk.
     pub writes: bool,
@@ -456,7 +456,8 @@ impl Model {
         self.page != Page::Desktop
     }
 
-    /// The lines at the left. The first three have no number, because docs/INSTALLER.md starts counting after them.
+    /// How far each step is. The first three have no number, because docs/INSTALLER.md starts counting after them. The page
+    /// that shows the work lists the last three.
     pub fn outline(&self) -> Vec<Outline> {
         let checking = match self.source {
             Source::Drive if !self.needs_network() => "Check the drive",
