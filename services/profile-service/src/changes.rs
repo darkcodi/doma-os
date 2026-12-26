@@ -72,13 +72,15 @@ impl Keeper {
         for change in changes {
             let text = &change.difference.text;
             let written = || {
+                if let Some(time) = doma_history::standing_clock() {
+                    return Some(time);
+                }
                 let files = change.files.iter().map(|file| places.profile.join(file));
                 let times = files.filter_map(|file| file.metadata().ok()?.modified().ok());
                 // What was removed has no time any more.
                 let latest = times.max().unwrap_or_else(std::time::SystemTime::now);
-                jiff::Timestamp::try_from(latest)
-                    .ok()
-                    .map(|time| time.to_string())
+                let time = jiff::Timestamp::try_from(latest).ok()?;
+                Some(time.to_string())
             };
             let known = before.get(&change.id).filter(|(then, _)| then == text);
             change.when = known.map(|(_, time)| time.clone()).or_else(written);

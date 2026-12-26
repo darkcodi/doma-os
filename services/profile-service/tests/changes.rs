@@ -7,6 +7,7 @@ use doma_bus::types::{JobState, PendingState, Status};
 use doma_profile::{Change, Computers, Shortcut};
 use serde_json::json;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Notify;
 
 fn add_app(app: &str) -> Change {
@@ -40,6 +41,31 @@ async fn committed(text: &str) -> Computer {
     computer.commit_by_hand();
     computer.start().await;
     computer
+}
+
+#[tokio::test]
+async fn a_change_keeps_the_time_it_was_made_when_the_file_changes_again() {
+    let computer = committed(PROFILE).await;
+    computer.status().await;
+    let file = computer.home(".config/doma/doma.toml");
+    let written = || {
+        let time = std::time::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let file = std::fs::File::options().append(true).open(&file).unwrap();
+        file.set_modified(time).unwrap();
+    };
+    let whens = |status: Status| -> Vec<String> {
+        let changes = status.uncommitted.into_iter();
+        changes.map(|change| change.when.unwrap()).collect()
+    };
+    computer.apply(&[add_app("blender")]).await.unwrap();
+    let before = whens(computer.status().await);
+    assert_eq!(before.len(), 1);
+    computer.apply(&[add_app("gimp")]).await.unwrap();
+    written();
+    let after = whens(computer.status().await);
+    assert_eq!(after.len(), 2);
+    assert_eq!(after[0], before[0]);
+    assert!(after[1] != before[0]);
 }
 
 #[tokio::test]
