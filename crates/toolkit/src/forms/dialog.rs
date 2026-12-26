@@ -46,7 +46,7 @@ pub fn dialog(
         .gap(sizes.icon_gap)
         .paddings(top, right, 0.0, left)
         .grow();
-    crate::column([above, buttons(foot).paddings(0.0, left, bottom, left)])
+    crate::column([above, buttons(foot).paddings(0.0, right, bottom, left)])
         .gap(look_gap())
         .min_height(sizes.height)
         .grow()
