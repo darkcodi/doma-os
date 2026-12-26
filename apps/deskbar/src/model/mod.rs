@@ -698,6 +698,16 @@ impl Deskbar {
         }
     }
 
+    /// The menu with the slider that this key moves, if there is one on this computer.
+    pub fn slider_of(&self, key: Key) -> Option<Menu> {
+        let system = self.system();
+        match key {
+            Key::Louder | Key::Quieter | Key::Mute => system.sound.map(|_| Menu::Volume),
+            Key::Brighter | Key::Darker => system.brightness.map(|_| Menu::Night),
+            Key::Microphone => None,
+        }
+    }
+
     /// Does what is on the key.
     fn key(&mut self, key: Key) -> Vec<Sent> {
         let system = self.system();

@@ -816,6 +816,46 @@ fn the_brightness_follows_the_hand_and_the_wheel() {
 }
 
 #[test]
+fn a_key_shows_the_slider_that_it_moves_for_a_moment() {
+    let mut desk = laptop();
+    desk.hear(News::Night(Night::Off));
+    desk.hear(News::Brightness(Some(80)));
+    let volume = "tray.volume.level";
+    desk.hear(News::Key(Key::Louder));
+    desk.save("key-volume");
+    assert_eq!(desk.app.windows().len(), 2);
+    assert_eq!(desk.app.node(volume).value.as_deref(), Some("67"));
+    assert!(!desk.app.has("tray.volume.output.Studio speaker"));
+
+    // Each press counts anew, and the other key takes its place.
+    desk.app.pass(Duration::from_millis(1000));
+    desk.hear(News::Key(Key::Louder));
+    desk.app.pass(Duration::from_millis(1000));
+    assert_eq!(desk.app.node(volume).value.as_deref(), Some("72"));
+    desk.hear(News::Key(Key::Darker));
+    desk.save("key-brightness");
+    assert!(!desk.app.has(volume));
+    let node = desk.app.node("tray.brightness.level");
+    assert_eq!(node.value.as_deref(), Some("70"));
+    desk.app.pass(Duration::from_millis(1600));
+    assert_eq!(desk.app.windows().len(), 1);
+
+    // The menu has the same slider, and stays the only one.
+    desk.on_the_bar();
+    desk.app.click("tray.volume");
+    desk.hear(News::Key(Key::Quieter));
+    assert_eq!(desk.app.windows().len(), 2);
+    assert_eq!(desk.app.node(volume).value.as_deref(), Some("67"));
+    desk.app.press("Escape");
+    assert_eq!(desk.app.windows().len(), 1);
+
+    // There is nothing to show on a computer without sound.
+    desk.hear(News::Sound(None));
+    desk.hear(News::Key(Key::Louder));
+    assert_eq!(desk.app.windows().len(), 1);
+}
+
+#[test]
 fn a_click_on_the_clock_opens_the_month_and_another_one_closes_it() {
     let mut desk = Desk::new();
     desk.app.click("deskbar.clock");

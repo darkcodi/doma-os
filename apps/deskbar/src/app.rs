@@ -8,7 +8,7 @@ use crate::model::tray::{DARKEST, Picture as ItemPicture, Wish};
 use crate::model::windows::Row;
 use crate::model::{Act, Deskbar, ItemUse, News, Reply, Sent};
 use crate::pictures::{self, Pictures};
-use crate::view::{Shown, place_of};
+use crate::view::{BELOW_TRAY, Shown, place_of};
 use doma_desktop::ToProgram;
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,8 @@ pub const APP: AppInfo = AppInfo {
 
 const BAR: &str = "deskbar";
 const QUESTION: &str = "question";
+/// The slider that shows while a key moves it.
+const LEVEL: &str = "deskbar.level";
 /// A popup closes by a press and would open again by the release that follows.
 const SAME_CLICK: Duration = Duration::from_millis(400);
 
@@ -31,6 +33,8 @@ pub enum Msg {
     News(News),
     /// Icon files that were read.
     Read(Vec<(PathBuf, Option<Picture>)>),
+    /// The slider has shown long enough since the key was pressed this many times.
+    Shown(u32),
 }
 
 /// What is there after a restart. Whatever is missing has a default, and what a newer version added is ignored.
@@ -65,10 +69,16 @@ impl Popup {
 /// What one notch of a wheel sends, in logical pixels.
 const NOTCH: f32 = 60.0;
 
+/// How long a slider shows after a key has moved it.
+const SHOWN: Duration = Duration::from_millis(1500);
+
 pub struct Bar {
     model: Deskbar,
     orders: Orders,
     popup: Option<Popup>,
+    /// The slider that a key has moved, and how many times one has.
+    level: Option<Which>,
+    moved: u32,
     /// Which popup closed last, and when.
     closed: Option<(String, jiff::ZonedDateTime)>,
     /// How far the wheel has turned over a sign since the last step.
@@ -91,6 +101,8 @@ impl Bar {
             model: Deskbar::new(cx.now().clone()),
             orders: begin(saved.items, cx),
             popup: None,
+            level: None,
+            moved: 0,
             closed: None,
             wheel: None,
             pictures: Pictures::default(),
@@ -105,7 +117,14 @@ impl Bar {
     fn hear(&mut self, news: News, cx: &mut Cx<Msg>) {
         let items = matches!(news, News::Items(_));
         let called = news == News::Called;
+        let key = match news {
+            News::Key(key) => Some(key),
+            _ => None,
+        };
         let sent = self.model.hear(news);
+        if let Some(menu) = key.and_then(|key| self.model.slider_of(key)) {
+            self.show_level(menu, cx);
+        }
         if called && self.model.is_by_key() {
             cx.focus(BAR, "deskbar.menu");
         }
@@ -122,6 +141,16 @@ impl Bar {
         {
             self.close_popup(cx);
         }
+    }
+
+    /// Shows a slider for a moment, without taking the keyboard from anybody. Not beside the menu that has the same one.
+    fn show_level(&mut self, menu: Which, cx: &mut Cx<Msg>) {
+        if self.popup.is_some() {
+            return;
+        }
+        self.level = Some(menu);
+        self.moved = self.moved.wrapping_add(1);
+        cx.after(SHOWN, Msg::Shown(self.moved));
     }
 
     fn act(&mut self, act: Act, cx: &mut Cx<Msg>) {
@@ -221,6 +250,7 @@ impl Bar {
         if was_open || just_closed {
             return;
         }
+        self.level = None;
         let sent = self.model.opened(&menu);
         self.send(sent, cx);
         self.popup = Some(Popup {
@@ -287,6 +317,15 @@ impl Bar {
         cx.focus(popup.key(), lines[next].as_str());
     }
 
+    fn slide(&mut self, id: &str, level: f64, cx: &mut Cx<Msg>) {
+        let level = level.round().clamp(0.0, 100.0) as u8;
+        let wish = match id {
+            "tray.brightness.level" => Wish::Brightness(level.max(DARKEST)),
+            _ => Wish::Volume(level),
+        };
+        self.act(Act::Wish(wish), cx);
+    }
+
     /// Something happened in the open popup.
     fn popup_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let Some(popup) = &mut self.popup else {
@@ -310,14 +349,7 @@ impl Bar {
                     self.focus_first(cx);
                 }
             }
-            What::Change(Value::Number(level)) => {
-                let level = level.round().clamp(0.0, 100.0) as u8;
-                let wish = match event.id.as_str() {
-                    "tray.brightness.level" => Wish::Brightness(level.max(DARKEST)),
-                    _ => Wish::Volume(level),
-                };
-                self.act(Act::Wish(wish), cx);
-            }
+            What::Change(Value::Number(level)) => self.slide(&event.id, level, cx),
             What::Activate => self.choose_in_popup(&event.id, cx),
             What::Custom(what) => match what.as_str() {
                 Some(MARKED) if popup.first.as_ref() != Some(&event.id) => {
@@ -501,6 +533,20 @@ impl App for Bar {
             };
             windows.push(WindowSpec::popup(popup.key(), BAR, anchor, Extent::Fit));
         }
+        if self.level.is_some() {
+            let sizes = &look.size.deskbar;
+            // Where the menu of the sign opens.
+            let top = sizes.menu + sizes.above_part + sizes.tray - 2.0 + BELOW_TRAY;
+            let bar = doma_toolkit::Bar {
+                name: LEVEL.into(),
+                // A film that fills the display is where the keys are used most.
+                layer: Layer::Overlay,
+                sides: [true, true, false, false],
+                margins: [top.into(), 0.0.into(), 0.0.into(), 0.0.into()],
+                ..doma_toolkit::Bar::default()
+            };
+            windows.push(WindowSpec::bar(LEVEL, bar, Extent::Fit));
+        }
         if let Some(question) = self.model.question() {
             windows.push(WindowSpec::alert(QUESTION, question.title, BAR));
         }
@@ -519,6 +565,11 @@ impl App for Bar {
         match (window, &self.popup, self.model.question()) {
             (BAR, ..) => shown.bar(cx),
             (QUESTION, _, Some(question)) => shown.question(&question, cx),
+            (LEVEL, ..) => {
+                let entries = self.level.iter().flat_map(|menu| self.model.menu(menu));
+                let slider = entries.filter(|entry| matches!(entry.kind, Sort::Slider(..)));
+                shown.popup(&slider.collect::<Vec<_>>(), cx)
+            }
             (_, Some(popup), _) => shown.popup(&self.model.menu(&popup.menu), cx),
             _ => View::new(),
         }
@@ -547,6 +598,14 @@ impl App for Bar {
                     self.act(act, cx);
                 }
             }
+            LEVEL => {
+                if let (What::Change(Value::Number(level)), Some(menu)) =
+                    (&event.what, self.level.clone())
+                {
+                    self.slide(&event.id, *level, cx);
+                    self.show_level(menu, cx);
+                }
+            }
             _ => self.popup_event(event, cx),
         }
     }
@@ -555,6 +614,8 @@ impl App for Bar {
         match message {
             Msg::News(news) => self.hear(news, cx),
             Msg::Read(read) => self.pictures.learn(read),
+            Msg::Shown(moved) if moved == self.moved => self.level = None,
+            Msg::Shown(_) => {}
         }
     }
 
