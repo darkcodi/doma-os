@@ -179,6 +179,7 @@ impl Service {
                         id: "1".into(),
                         difference,
                         files: self.uncommitted.clone(),
+                        when: None,
                     }],
                     ..Status::default()
                 })))]

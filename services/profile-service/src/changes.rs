@@ -11,10 +11,11 @@ use crate::{
     included::{self, Found},
     others::git_host,
 };
-use doma_bus::types::Status;
+use doma_bus::types::{Status, Uncommitted};
 use doma_history::{Cancel, Pushed};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -32,6 +33,8 @@ pub struct Keeper {
     next: AtomicBool,
     /// Another program was using Git at the last look, and there will be one more.
     again: AtomicBool,
+    /// Since when each change is there, by its ID, with the words it had then.
+    dates: Mutex<BTreeMap<String, (String, String)>>,
 }
 
 #[derive(Default)]
@@ -59,6 +62,29 @@ impl Keeper {
         let mut known = self.known();
         if known.changes == changes {
             known.last = Some(status.clone());
+        }
+    }
+
+    /// Says since when each change is there: when it was first seen, its file had just been written.
+    fn date(&self, places: &Places, changes: &mut [Uncommitted]) {
+        let mut dates = self.dates.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = std::mem::take(&mut *dates);
+        for change in changes {
+            let text = &change.difference.text;
+            let written = || {
+                let files = change.files.iter().map(|file| places.profile.join(file));
+                let times = files.filter_map(|file| file.metadata().ok()?.modified().ok());
+                // What was removed has no time any more.
+                let latest = times.max().unwrap_or_else(std::time::SystemTime::now);
+                jiff::Timestamp::try_from(latest)
+                    .ok()
+                    .map(|time| time.to_string())
+            };
+            let known = before.get(&change.id).filter(|(then, _)| then == text);
+            change.when = known.map(|(_, time)| time.clone()).or_else(written);
+            if let Some(time) = &change.when {
+                dates.insert(change.id.clone(), (text.clone(), time.clone()));
+            }
         }
     }
 
@@ -111,6 +137,7 @@ async fn look(service: &Arc<Service>) -> Result<Status> {
             return Err(failure);
         }
     };
+    keeper.date(&service.places, &mut status.uncommitted);
     if service.is_on_the_bus() {
         let session = crate::desktop::waits_for_sign_in(service).await;
         status.pending.extend(session);

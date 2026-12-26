@@ -472,6 +472,7 @@ impl<'t> Changes<'t> {
                 id: change.id.clone(),
                 difference: change.difference.clone(),
                 files: self.files_of(change),
+                when: None,
             })
             .collect()
     }

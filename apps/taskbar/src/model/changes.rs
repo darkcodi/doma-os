@@ -256,6 +256,7 @@ mod tests {
             id: id.into(),
             difference: difference(id, id),
             files: vec![],
+            when: None,
         };
         let from = |computer: &str, versions| IncomingFrom {
             computer: computer.into(),

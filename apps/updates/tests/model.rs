@@ -404,6 +404,7 @@ fn a_failed_update_can_be_tried_again_or_taken_back() {
         id: "update".into(),
         difference: world.doma.status.pending[0].difference.clone(),
         files: vec!["flake.lock".into()],
+        when: None,
     };
     world.doma.status.uncommitted.push(uncommitted);
     world.doma.news.push(Told::Changed);

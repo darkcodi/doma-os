@@ -83,6 +83,9 @@ pub struct Uncommitted {
     pub id: String,
     pub difference: Difference,
     pub files: Vec<String>,
+    /// RFC 3339: since when it is there, as far as the profile service knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

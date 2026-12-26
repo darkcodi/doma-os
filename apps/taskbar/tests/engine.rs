@@ -292,6 +292,7 @@ fn change(id: &str) -> Uncommitted {
             computers: vec![],
         },
         files: vec![],
+        when: None,
     }
 }
 

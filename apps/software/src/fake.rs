@@ -425,6 +425,7 @@ impl FakeDoma {
             id: format!("change-{}", self.asked.len()),
             difference: difference.clone(),
             files: vec!["doma.toml".into()],
+            when: None,
         });
         let here = self.status.computer.clone().unwrap_or_default();
         if computers.contains(&here) {

@@ -271,6 +271,7 @@ fn changes(count: usize) -> Status {
                 id: n.to_string(),
                 difference: difference("x", "x"),
                 files: vec![],
+                when: None,
             })
             .collect(),
         ..Status::default()
