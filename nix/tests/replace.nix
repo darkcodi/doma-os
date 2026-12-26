@@ -80,7 +80,7 @@ in
       def places() -> dict[str, tuple[Any, ...]]:
           """Where the windows of apps are, by app."""
           return {
-              window["app"]: (window["bounds"], window["workspace"], window["stack"] is None)
+              window["app"]: (window["bounds"], window["maximized"])
               for window in windows()
               if window["app"] in ("explorer", "foot")
           }
