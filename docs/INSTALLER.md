@@ -59,7 +59,7 @@ The drive offers two choices, and the second is also inside the live desktop:
 
 ## Without a USB drive
 
-A computer that already runs another Linux can start a **Fully Offline** image from memory. Copy `doma.iso` to that computer and type there:
+A computer that already runs another Linux can start a **Fully Offline** image from memory. An [app that does all of it](ROADMAP.md#m9-one-click-to-doma) comes later. Until then, copy `doma.iso` to that computer and type there:
 
 ```sh
 sudo mount -o ro,loop doma.iso /mnt

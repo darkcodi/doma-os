@@ -74,7 +74,8 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M6: A desktop from a link | Works. Test 18 is done for everything but images |
 | M7: Real hardware | Only what a VM can show. No real graphics card, sleep, dock, radio or battery was tried |
 | M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
-| M9: Loose ends | Not started. It gathers what is missing below |
+| M9: One click to Doma | Not started. The switch from another Linux works, with a script (`vm-from-linux`) |
+| M10: Loose ends | Not started. It gathers what is missing below |
 
 The first measurements, with a release build on a virtual screen of 5120 × 2160: all of Doma's programs together keep 11 MiB after sign-in and 24 MiB with four windows, and the compositor 4.5 MiB. The [budgets](PERFORMANCE.md#budgets) are 200 and 50.
 

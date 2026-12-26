@@ -9,7 +9,8 @@ What gets built, in what order, and how we know each step is done. The milestone
 3. **The way of working is next.** The test harness grows with the first window. Once two agents can work side by side without colliding, everything after that can be split up.
 4. **What runs in a VM comes before what needs real hardware.** Agents can build and test it without a person at the keyboard. Sharing belongs here: it runs in VMs from start to finish.
 5. **Installation comes after all of that.** It needs everything else: a reviewed export, hardware support and secrets.
-6. **Loose ends come last.** M9 gathers what the other milestones left open, so that nothing gets lost.
+6. **Then Doma has to reach people.** Whoever is curious today would need a USB drive and a program to write it. An app that you download and open takes that away, and it brings the first public release.
+7. **Loose ends come last.** M10 gathers what the other milestones left open, so that nothing gets lost.
 
 ```mermaid
 flowchart LR
@@ -22,7 +23,8 @@ flowchart LR
     M5 --> M7["M7<br/>Real hardware"]
     M6 --> M8["M8<br/>New laptop,<br/>same desktop"]
     M7 --> M8
-    M8 --> M9["M9<br/>Loose ends"]
+    M8 --> M9["M9<br/>One click<br/>to Doma"]
+    M9 --> M10["M10<br/>Loose ends"]
 ```
 
 M6 and M7 can be built in either order. Only previews on the graphics card and the repeat of test 18 need both. When there isn't time for both, M6 goes first, because opening a desktop from a link is the headline feature.
@@ -40,7 +42,8 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | [M6: A desktop from a link](#m6-a-desktop-from-a-link) | Opening, trying, saving, using and sharing profiles | Let other people try it in a VM |
 | [M7: Real hardware](#m7-real-hardware) | Support for the owner's PC and laptop, lock screen, updates and secrets | Use Doma every day |
 | [M8: New laptop, same desktop](#m8-new-laptop-same-desktop) | Installer, bootable images and a complete move | Give Doma to anyone, or move to a new computer |
-| [M9: Loose ends](#m9-loose-ends) | An official release, and everything the other milestones left open | Rely on Doma, without a list of exceptions |
+| [M9: One click to Doma](#m9-one-click-to-doma) | An app for other Linux systems that starts Doma, and the first public release | Try Doma without a USB drive or a terminal |
+| [M10: Loose ends](#m10-loose-ends) | Everything the other milestones left open | Rely on Doma, without a list of exceptions |
 
 ## What gets built after what
 
@@ -49,8 +52,8 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | 1 | Design, as clickable mocks | M0: approved by the owner | |
 | 2 | Profile library and service, `doma profile` | M1: read, check and edit one file | M2: inherited folders, several files, several computers, snapshots. M6: bundles and links |
 | 3 | Compositor | M1: headless, with window tabs and menus | M3: nested in a window. M4: on a display, in a VM. M7: real graphics cards, several displays, sleep, workspaces, stacked tabs |
-| 4 | Toolkit | M1: window, text, list and menu, with state that can be saved | M4: text fields. M5: forms and a diff view. M7: drag and drop. M9: middle-click paste, screen readers |
-| 5 | `doma screen` | M1 | M3: one sandbox per task. M9: one live window, and the controls of third-party apps |
+| 4 | Toolkit | M1: window, text, list and menu, with state that can be saved | M4: text fields. M5: forms and a diff view. M7: drag and drop. M10: middle-click paste, screen readers |
+| 5 | `doma screen` | M1 | M3: one sandbox per task. M10: one live window, and the controls of third-party apps |
 | 6 | Files | M1: one window with **Keep after reboot** | M2: inherited state. M4: moves real files, and lists what was cleared away. M6: **Include in repo**. M7: **Encrypted**, everyday file work |
 | 7 | `doma dev`, `doma test` and `doma replay` | M2: on a virtual screen | M3: a check of the combined tree. M4: in a VM. M6: from a link |
 | 8 | NixOS modules and VM image | M4 | M5: apps and services |
@@ -59,15 +62,16 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | 11 | Folder helper | M4 | |
 | 12 | Deskbar and tray | M5 | M7: network, sound, battery, **Get changes** |
 | 13 | Search | M5: apps, open windows and settings | M7: files, sums, and commands in menus |
-| 14 | Settings | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth, computers. M9: hours of the night light, locking after a while |
+| 14 | Settings | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth, computers. M10: hours of the night light, locking after a while |
 | 15 | Activation helper, confirmation prompt | M5 | M7: updates |
 | 16 | Software | M5: Try, Install, Remove | M7: asks which computers should have an app |
 | 17 | History | M5: settings, apps and services | M7: versions of the desktop itself |
-| 18 | Sources, preview VM, Share | M6 | M7: previews use the graphics card. M8: bootable images, and other files for a complete move. M9: installing apps in a preview |
-| 19 | Lock screen, notifications | M7 | M9: locks after a while |
+| 18 | Sources, preview VM, Share | M6 | M7: previews use the graphics card. M8: bootable images, and other files for a complete move. M10: installing apps in a preview |
+| 19 | Lock screen, notifications | M7 | M10: locks after a while |
 | 20 | App proxy | M7 | |
 | 21 | Updates, secrets | M7 | |
 | 22 | Installer and images | M8 | M9: images of an official release |
+| 23 | App that starts Doma from another Linux | M9 | Later: Windows |
 
 ## The milestones
 
@@ -198,7 +202,22 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 
 **Done when** tests 8, 9, 20 and 28 pass, and 18 passes for images too.
 
-### M9: Loose ends
+### M9: One click to Doma
+
+**Goal:** somebody who has never seen Doma gets from its page to a running desktop, without a USB drive, a program to write one, or a terminal.
+
+You download a small app for the system you have and open it. It has one button, **Try Doma**. It fetches the image, asks for your password once, closes your programs and starts Doma from memory. If you like it, you choose **Install Doma** there. If you don't, you restart, and your computer is as it was.
+
+1. A clickable mock of the app. The owner approves it before anyone writes code for it.
+2. The app for Linux, as a `.deb` and an `.rpm`. It stays small, because it downloads the image. Before that, it looks at memory, free space, UEFI and Secure Boot. What is wrong comes in plain words, with a button that restarts into the firmware settings.
+3. The download from GitHub, in parts, because a [file of a release has to be under 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases). It goes on after a break. A signature proves that the image is Doma's before any of it runs.
+4. The switch to Doma, [as the script on the image does it](INSTALLER.md#without-a-usb-drive).
+5. **Write to USB** in the same app, for computers with too little memory and as a way to repair one.
+6. The first official release, with a tag, so that a review can tell it from a fork. Its images have full compression. The ISO should stay under 2 GiB, so that it is one download for those who write their own drive. The owner makes the repository public and publishes the release.
+
+**Done when** a fresh Ubuntu and a fresh Fedora with 8 GB of memory get from a double-click to an installed Doma without a terminal, the app refuses an image that was changed, and the same works on the owner's ThinkPad.
+
+### M10: Loose ends
 
 **Goal:** nothing is missing that these docs promise, and Doma has shown that it works outside of virtual machines and stand-ins. What needs the owner's two computers belongs to [M7](#m7-real-hardware).
 
@@ -217,10 +236,9 @@ Smaller gaps:
 
 Proof outside of virtual machines and stand-ins:
 
-8. An official release with a tag, so that a review can tell it from a fork, and its images with full compression.
-9. Pushing, sharing and **Get changes** with a real Git host, and updates from the real internet.
-10. A build for ARM processors (`aarch64-linux`).
-11. The [acceptance tests](STATUS.md#the-acceptance-tests) that pass only in part.
+8. Pushing, sharing and **Get changes** with a real Git host, and updates from the real internet.
+9. A build for ARM processors (`aarch64-linux`).
+10. The [acceptance tests](STATUS.md#the-acceptance-tests) that pass only in part.
 
 **Done when** every acceptance test passes in full, an agent sees the one window it was given until the time is up and nothing else, and a second computer opens a profile from a real Git host and reviews its build as an official release.
 
@@ -231,7 +249,9 @@ Proof outside of virtual machines and stand-ins:
 - Installing over the network with [nixos-anywhere](https://github.com/nix-community/nixos-anywhere)
 - Knowing for each app which folders it needs, so that installing it can keep them
 - Tiling windows
-- More hardware, Secure Boot, several people on one computer
+- Starting Doma from Windows with an app like the one for Linux
+- Secure Boot: a key of its own for each computer, and a loader signed through Microsoft, so that nobody has to turn it off
+- More hardware, several people on one computer
 
 ## Where each promise is kept
 
