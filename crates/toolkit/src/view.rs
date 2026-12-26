@@ -52,8 +52,6 @@ impl Role {
 pub struct Scroll {
     pub across: bool,
     pub down: bool,
-    /// Old, and does nothing: the corner that resizes the window is in its status bar.
-    pub grip: bool,
     /// The bar is only there while something doesn't fit.
     pub when_needed: bool,
     /// Only a part of the content exists: see [`Virtual`].

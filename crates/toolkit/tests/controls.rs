@@ -353,7 +353,6 @@ mod own_window {
                             .keys("Alt+M")
                             .does(WindowAction::Minimize)],
                     ),
-                    Menu::window("plain"),
                     Menu::help("plain"),
                 ]),
                 button("plain.raise", "Raise"),

@@ -30,8 +30,7 @@ use crate::{
 /// ```
 #[track_caller]
 pub fn menu_bar(menus: impl IntoIterator<Item = Menu>) -> View {
-    let menus = menus.into_iter().filter(|menu| !menu.id.is_empty());
-    let menus: Vec<Menu> = menus.collect();
+    let menus: Vec<Menu> = menus.into_iter().collect();
     let order: Vec<String> = menus.iter().map(|menu| menu.id.clone()).collect();
     let titles = menus.into_iter().map(|menu| {
         let title = menu.title.clone();

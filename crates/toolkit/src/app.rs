@@ -536,11 +536,6 @@ impl Menu {
         let about = MenuItem::new(format!("{app}.about"), "About Doma");
         Menu::new(format!("{app}.menu.help"), "Help", [about])
     }
-
-    /// Old: there is no menu "Window" any more, and a menu bar leaves this one out.
-    pub fn window(_app: &str) -> Menu {
-        Menu::default()
-    }
 }
 
 /// What a view may depend on besides the app's state.
