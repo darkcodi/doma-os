@@ -134,7 +134,7 @@ impl Gallery {
             temporary: true,
             dims: false,
         }))
-        .children(["wifi", "bluetooth", "volume", "moon"].map(glyph));
+        .children(["signal-1", "signal-2", "signal-3", "signal-4"].map(glyph));
         let keys = row([
             key_caps("Super+B", "+"),
             key_caps("Alt+O", ""),
@@ -279,7 +279,7 @@ impl Gallery {
                 let last = VERSIONS.len() - 1;
                 let line = |top: f32, height: f32| {
                     View::new()
-                        .surface(Part::VersionLine)
+                        .surface(Part::Version)
                         .size(1.0, height)
                         .at(sizes.line_left, top)
                 };

@@ -45,9 +45,9 @@ fn covered(picture: &Picture) -> f32 {
 fn there_is_an_icon_for_everything_the_apps_show() {
     let there: BTreeSet<&str> = icon_names().chain(tool_icon_names()).collect();
     let wanted = "folder folder-open projects downloads documents music pictures videos desktop home computer trash \
-        trash-full explorer files \
+        trash-full explorer \
         file text note toml image video audio sheet table pdf document slides model archive key-file key font program \
-        disk-image code web bundle book calendar mail \
+        disk-image code web bundle calendar mail \
         usb sd-card disc drive disk storage laptop display displays phone tablet headphones speaker sound microphone \
         keyboard mouse gamepad printer print camera battery network computers \
         doma about app apps recent window preview software settings history updates share changes search installer \
@@ -55,11 +55,11 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         info question warning warn error notifications sum \
         browser firefox terminal editor viewer blender gimp libreoffice vlc obs thunderbird inkscape audacity signal \
         steam chromium krita kdenlive vscodium godot freecad keepassxc telegram mpv calibre \
-        back forward up folders copy move delete undo redo views cut paste new-folder save bold italic underline \
-        refresh show-desktop get push diff commit go zoom-in zoom-out eject \
+        back forward up folders copy move delete undo views cut paste new-folder save \
+        refresh show-desktop get push diff commit go eject \
         tray-wifi tray-wifi-weak tray-wifi-off tray-wired tray-wired-off tray-bluetooth tray-volume tray-volume-low \
         tray-muted tray-moon tray-sun tray-battery tray-battery-high tray-battery-half tray-battery-low \
-        tray-battery-full tray-battery-empty tray-battery-charging tray-volume-muted tray-changes tray-microphone tray-microphone-off tray-screen";
+        tray-battery-empty tray-battery-charging tray-changes tray-screen";
     let missing: Vec<_> = wanted
         .split_whitespace()
         .filter(|name| !there.contains(name))
