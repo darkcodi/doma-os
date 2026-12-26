@@ -153,6 +153,9 @@ in
           same_apps()
           assert of_session("Locked") == "b false"
           photo("04-open")
+          # On a busy computer, the terminal comes back after Files, and then Files is the active one.
+          if not next(window for window in windows() if window["app"] == "foot")["active"]:
+              press("meta_l-tab")
           machine.send_chars("\n")
           machine.wait_until_succeeds("grep -x unsaved /home/amber/typed", timeout=PATIENCE)
 
