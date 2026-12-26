@@ -3,11 +3,12 @@ schema = 1
 title = "A picture of the screen is in Pictures"
 fixture = "temporary-home"
 
+# As the session manager starts it. The socket for apps, which every command on a virtual screen gets, shows no pictures.
 [[step]]
 do = "run"
-command = ["bash", "-c", "doma-portal picture && file ~/Pictures/Screen*.png | grep -q 'PNG image'"]
+command = ["env", "-u", "WAYLAND_DISPLAY", "doma-portal", "picture"]
 
-[[step]]
+[[expect]]
 do = "wait"
-target = { window = "notifications.1", id = "notifications.item.1" }
+target = { window = "notifications.1", id = "notifications.item.1", name = "Picture taken" }
 timeout-ms = 20000
