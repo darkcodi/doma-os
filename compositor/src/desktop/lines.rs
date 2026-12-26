@@ -585,14 +585,7 @@ impl State {
             .any(|program| program.app == "taskbar" && program.watches.contains(&Topic::Super))
             .then(|| self.taskbar())
             .flatten();
-        let menu = self
-            .popup_grab
-            .as_ref()
-            .and_then(|grab| grab.current_grab());
-        let is_open = match (&menu, &taskbar) {
-            (Some(menu), Some(taskbar)) => menu.id().same_client_as(&taskbar.id()),
-            _ => false,
-        };
+        let is_open = taskbar.is_some() && self.is_taskbar_menu_open();
         self.dismiss_popups();
         if is_open {
             // The tap was for closing it.
@@ -603,6 +596,14 @@ impl State {
             self.update_keyboard_focus(SERIAL_COUNTER.next_serial());
         }
         self.desktop.lines.tell(Topic::Super, &ToProgram::Super);
+    }
+
+    /// Whether a menu of the taskbar has the keyboard.
+    pub(crate) fn is_taskbar_menu_open(&self) -> bool {
+        let grab = self.popup_grab.as_ref();
+        let menu = grab.and_then(|grab| grab.current_grab());
+        menu.zip(self.taskbar())
+            .is_some_and(|(menu, taskbar)| menu.id().same_client_as(&taskbar.id()))
     }
 
     /// Only the session manager can watch these.

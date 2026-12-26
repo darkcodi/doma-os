@@ -1238,6 +1238,28 @@ mod lines {
         parts.until("the taskbar has the keyboard", |parts| {
             parts.saw(&Seen::KeyboardEnter("taskbar".into()))
         });
+
+        // Two letters at once: the first is for the menu, which opens Search with it, and Search gets the second one.
+        let place = app::Place {
+            anchor: (0, 0, 60, 30),
+            size: (150, 200),
+            reactive: false,
+        };
+        let serial = parts.notes.press;
+        parts.menu("menu", "taskbar", place, serial, BLUE);
+        session.tap(keys::A);
+        session.tap(keys::B);
+        parts.until("the menu gets the first letter", |parts| {
+            parts.saw(&Seen::Key(keys::A, true))
+        });
+        parts.close("menu");
+        let mut search = Part::connect(&session.shell_socket());
+        search.layer("search", overlay().with_keys(), GREEN);
+        search.until("Search gets the second letter", |search| {
+            search.saw(&Seen::Key(keys::B, true))
+        });
+        parts.roundtrip();
+        assert!(!parts.saw(&Seen::Key(keys::B, true)), "it was for Search");
     }
 
     #[test]

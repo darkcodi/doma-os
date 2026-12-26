@@ -158,6 +158,8 @@ pub struct Seat {
     tap: Tap,
     /// A tap was just completed.
     tapped: bool,
+    /// A letter went to an app just now.
+    typed: bool,
     /// Keys whose press didn't go to an app. Their release doesn't either.
     swallowed: HashSet<Keycode>,
     /// The key whose shortcut goes on while it is held. The last one that was pressed.
@@ -205,6 +207,7 @@ impl Seat {
             shortcuts: Shortcuts::default(),
             tap: Tap::default(),
             tapped: false,
+            typed: false,
             swallowed: HashSet::new(),
             going_on: None,
             leds: None,

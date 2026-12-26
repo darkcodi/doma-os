@@ -1,5 +1,6 @@
-//! Letters that are typed right after a tap on `Super`. The main menu opens a moment later and passes them on to Search. Until
-//! then they would go to the window that is active, which may do something else with them. So they wait.
+//! Letters that are typed right after a tap on `Super`. The main menu opens a moment later, the first letter closes it again,
+//! and Search opens with that one. Until then the others would go to the taskbar or to the window that is active, which may do
+//! something else with them. So they wait, once for the menu and once for Search.
 
 use std::time::Duration;
 

@@ -92,6 +92,10 @@ impl State {
             self.tell(Notice::SuperTapped);
             self.expect_menu();
         }
+        // In the main menu, the first letter opens Search. The next one may come before the taskbar can say so.
+        if std::mem::take(&mut self.seat.typed) && self.is_taskbar_menu_open() {
+            self.expect_menu();
+        }
         let held = keyboard.modifier_state();
         if !pressed && !held.logo && !held.alt {
             self.end_window_switch();
@@ -150,6 +154,9 @@ impl State {
             return FilterResult::Intercept(None);
         }
         if found.is_none() {
+            let command = modifiers.ctrl || modifiers.alt || modifiers.logo;
+            let letter = symbol.key_char().filter(|c| !c.is_control() && *c != ' ');
+            self.seat.typed = !command && letter.is_some();
             return FilterResult::Forward;
         }
         self.seat.swallowed.insert(code);
