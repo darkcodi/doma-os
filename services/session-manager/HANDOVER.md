@@ -135,6 +135,7 @@ If a compositor stops at another time, the same build starts again: at once, the
 
 - Replace files in one step: write another one, `fsync`, rename.
 - Ignore what you can't read, and have a default for everything that is missing. History also goes back, so the file may come from a newer version.
+- An app can get another name (`src/names.rs`). Both sides know the earlier one, and what the app has saved is copied to the name that the next build uses. The compositor also writes its windows in the form of version 1, as long as somebody may go back to that.
 - Where a window was may be forgotten. Unsaved work may not. An app writes it in a form that older versions can read, and saves it while it runs, not just at the end.
 
 ## 8. Another session manager
@@ -163,6 +164,7 @@ History also goes back, so an older session manager may read the notes of a newe
 - Everything has a meaning if it is missing. Without a word about the lock, the session is locked.
 - `version` goes up only when an older one couldn't go on from the notes. An older one refuses them then.
 - `--take-over` and `--answer-fd` keep their names.
+- An app that is open and has another name in the next build is named there in `left-out`, under that name.
 
 ## The other parts
 

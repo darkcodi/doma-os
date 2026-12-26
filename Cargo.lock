@@ -974,6 +974,7 @@ dependencies = [
  "doma-look",
  "doma-profile",
  "doma-screens",
+ "doma-session-manager",
  "doma-toolkit",
  "drm-ffi",
  "image",

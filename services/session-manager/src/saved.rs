@@ -1,5 +1,6 @@
 //! Saved state between versions: copied away before another version touches it, and brought back if that version fails.
 
+use crate::names;
 use crate::sockets::make_private_folder;
 use anyhow::{Context, Result};
 use std::fs;
@@ -80,6 +81,24 @@ impl Saved {
         copy(&copied.join("windows"), &self.windows())
             .context("The saved places of windows can't be brought back.")?;
         self.make_windows()
+    }
+
+    /// What an app has saved is there under the name that `parts`, those of the next build, have for it. Of two files, the newer
+    /// one counts, because an older build may have run in between.
+    pub fn follow_names<'a>(&self, parts: impl IntoIterator<Item = &'a str>) {
+        let file = |app: &str| self.root.join("apps").join(format!("{app}.json"));
+        let written = |path: &Path| fs::metadata(path).and_then(|about| about.modified()).ok();
+        for app in parts {
+            let Some(other) = names::other(app) else {
+                continue;
+            };
+            let (from, to) = (file(other), file(app));
+            if written(&from) > written(&to)
+                && let Err(e) = fs::copy(&from, &to)
+            {
+                tracing::warn!("{app} starts without what {other} has saved: {e}");
+            }
+        }
     }
 
     /// The numbers of all copies, the oldest first.
@@ -181,6 +200,36 @@ mod tests {
         assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
         assert!(!root.join("before/12/windows/socket").exists());
         assert!(secret.join("key").exists());
+    }
+
+    #[test]
+    fn an_app_finds_what_it_saved_under_its_other_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("doma");
+        let saved = Saved::open(root.clone()).unwrap();
+        let read = |app: &str| fs::read_to_string(root.join(format!("apps/{app}.json"))).ok();
+        let written = |app: &str, text: &str, second: u64| {
+            let path = root.join(format!("apps/{app}.json"));
+            write(path.clone(), text);
+            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(second);
+            fs::File::options()
+                .append(true)
+                .open(path)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        written("files", "two windows", 1);
+        saved.follow_names(["taskbar", "explorer", "changes"]);
+        assert_eq!(read("explorer").as_deref(), Some("two windows"));
+        assert_eq!(read("changes"), None);
+        // The way back, and what is older never comes over what is newer.
+        written("explorer", "three windows", 3);
+        saved.follow_names(["files"]);
+        assert_eq!(read("files").as_deref(), Some("three windows"));
+        written("files", "old", 2);
+        saved.follow_names(["explorer"]);
+        assert_eq!(read("explorer").as_deref(), Some("three windows"));
     }
 
     #[test]

@@ -255,6 +255,10 @@ impl Plan {
         self.parts.iter().any(|part| part.role == role)
     }
 
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.parts.iter().map(|part| part.name.as_str())
+    }
+
     /// The last part of the build's path, such as `abc…-doma-1.0`.
     pub fn build_name(&self) -> String {
         self.build

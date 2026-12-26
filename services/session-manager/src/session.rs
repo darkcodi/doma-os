@@ -347,6 +347,7 @@ async fn session(
         Sockets::open(Path::new(&runtime), which)?
     };
     let saved = Saved::open(state)?;
+    saved.follow_names(machine.next_build().unwrap_or(machine.plan()).names());
 
     let (requests, mut asked) = mpsc::unbounded_channel::<Asked>();
     let (news, mut heard) = mpsc::unbounded_channel::<News>();
@@ -1143,13 +1144,16 @@ impl Session {
             Effect::KeepState { going_back } => {
                 let saved = self.saved.clone();
                 let asked = self.ask_next();
+                let next = self.machine.next_build().cloned();
                 self.beside(async move {
                     let work = move || {
-                        if going_back {
+                        let result = if going_back {
                             saved.bring_back()
                         } else {
                             saved.keep()
-                        }
+                        };
+                        saved.follow_names(next.iter().flat_map(|plan| plan.names()));
+                        result
                     };
                     match tokio::task::spawn_blocking(work).await {
                         Ok(Ok(())) => {}

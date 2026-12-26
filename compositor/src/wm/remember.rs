@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use doma_session_manager::names;
 use serde::{Deserialize, Serialize};
 
 use super::display::Spot;
@@ -104,7 +105,7 @@ impl Places {
         let mut places = Places::default();
         for place in saved.places {
             places.put(
-                &place.app.into(),
+                &names::present(&place.app).into(),
                 &place.key.map(Into::into),
                 place.spot.into(),
                 place.maximized,

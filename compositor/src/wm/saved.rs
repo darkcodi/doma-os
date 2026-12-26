@@ -8,6 +8,8 @@ use serde::de::{DeserializeOwned, Deserializer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use doma_session_manager::names;
+
 use super::display::Spot;
 use super::geometry::{Point, Size};
 
@@ -93,9 +95,12 @@ pub struct SavedWindows {
     /// From the back to the front.
     #[serde(deserialize_with = "each")]
     pub windows: Vec<SavedWindow>,
-    /// Version 1 had groups of windows that shared one place instead. They are read, and never written.
-    #[serde(skip_serializing, deserialize_with = "each")]
+    /// Version 1 has groups of windows that share one place instead. For the way back to it, each window is in one by itself.
+    #[serde(deserialize_with = "each")]
     stacks: Vec<Group>,
+    /// The one in sight in version 1.
+    #[serde(skip_serializing, deserialize_with = "or_default")]
+    workspace: u32,
     #[serde(deserialize_with = "or_default")]
     pub active: Option<u64>,
     /// The next window gets this ID or a higher one.
@@ -105,19 +110,44 @@ pub struct SavedWindows {
 
 impl SavedWindows {
     pub fn new(windows: Vec<SavedWindow>, active: Option<u64>, next: u64) -> Self {
-        SavedWindows {
+        let mut saved = SavedWindows {
             version: VERSION,
             windows,
             stacks: Vec::new(),
+            workspace: 0,
             active,
             next,
-        }
+        };
+        saved.group();
+        saved
     }
 
-    /// Every window by itself, also those from version 1.
+    /// Has to be called once `windows` is different.
+    pub fn group(&mut self) {
+        let alone = |window: &SavedWindow| Group {
+            windows: vec![SavedWindow {
+                app: names::earlier(&window.app).map_or_else(|| window.app.clone(), Into::into),
+                ..window.clone()
+            }],
+            front: window.id,
+            minimized: window.minimized,
+            spot: window.spot.clone(),
+            zoomed: window.maximized,
+            ..Group::default()
+        };
+        self.stacks = self.windows.iter().map(alone).collect();
+    }
+
+    /// Every window by itself under its present name, also those from version 1.
     pub(super) fn all(self) -> Vec<SavedWindow> {
         let mut windows = self.windows;
-        for mut group in self.stacks {
+        let mut groups = match windows.is_empty() {
+            true => self.stacks,
+            false => Vec::new(),
+        };
+        // What was on the workspace in sight stays in front of what was on the others.
+        groups.sort_by_key(|group| group.workspace == self.workspace);
+        for mut group in groups {
             // The one in front of its group comes last.
             group.windows.sort_by_key(|window| window.id == group.front);
             windows.extend(group.windows.into_iter().map(|window| SavedWindow {
@@ -127,17 +157,22 @@ impl SavedWindows {
                 ..window
             }));
         }
+        for window in &mut windows {
+            window.app = names::present(&window.app).to_owned();
+        }
         windows
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 struct Group {
     #[serde(deserialize_with = "each")]
     windows: Vec<SavedWindow>,
     #[serde(deserialize_with = "or_default")]
     front: u64,
+    #[serde(skip_serializing, deserialize_with = "or_default")]
+    workspace: u32,
     #[serde(deserialize_with = "or_default")]
     minimized: bool,
     #[serde(deserialize_with = "or_default")]
@@ -234,23 +269,47 @@ mod tests {
             r#"{{
                 "version": 1, "workspace": 2, "workspaces": 4, "columns": 2,
                 "stacks": [
-                    {{"windows": [{{"id": 1}}, {{"id": 2}}], "front": 1, "workspace": 3, "spot": {}, "slide": 9}},
-                    {{"windows": [{{"id": 3}}], "front": 3, "minimized": true, "zoomed": true, "spot": {}}}
+                    {{"windows": [{{"id": 3}}], "front": 3, "workspace": 2, "minimized": true, "zoomed": true, "spot": {}}},
+                    {{"windows": [{{"id": 1}}, {{"id": 2}}], "front": 1, "workspace": 3, "spot": {}, "slide": 9}}
                 ],
                 "active": 3, "next": 4
             }}"#,
-            spot(10),
             spot(50),
+            spot(10),
         ))
         .unwrap();
-        let written = serde_json::to_value(&saved).unwrap();
-        assert_eq!(written.get("stacks"), None);
         let windows = saved.all();
         let ids: Vec<u64> = windows.iter().map(|window| window.id).collect();
-        assert_eq!(ids, [2, 1, 3], "the one in front comes last");
+        assert_eq!(ids, [2, 1, 3], "what was in sight comes last");
         assert_eq!(windows[0].spot, windows[1].spot);
         assert_eq!(windows[0].spot.as_ref().map(|spot| spot.x), Some(10));
         assert!(windows[2].minimized && windows[2].maximized);
+    }
+
+    #[test]
+    fn version_1_finds_each_window_in_a_group_of_its_own() {
+        let window = |id, app: &str| SavedWindow {
+            id,
+            app: app.into(),
+            maximized: id == 2,
+            ..SavedWindow::default()
+        };
+        let windows = vec![window(1, "explorer"), window(2, "foot")];
+        let written = serde_json::to_value(SavedWindows::new(windows, Some(2), 3)).unwrap();
+        let groups = written["stacks"].as_array().unwrap();
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0]["windows"][0]["app"], "files");
+        assert_eq!(
+            (&groups[1]["zoomed"], &groups[1]["front"]),
+            (&true.into(), &2.into())
+        );
+        // Here, they don't count twice.
+        let again: SavedWindows = serde_json::from_value(written.clone()).unwrap();
+        assert_eq!(again.all().len(), 2);
+        let mut old = written;
+        old["windows"] = serde_json::Value::Null;
+        let old: SavedWindows = serde_json::from_value(old).unwrap();
+        assert_eq!(old.all()[0].app, "explorer");
     }
 
     #[test]

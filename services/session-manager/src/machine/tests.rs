@@ -611,7 +611,12 @@ fn a_new_desktop_takes_over_and_the_proxy_stays() {
     assert!(world.done(ticket));
     assert_eq!(
         world.started,
-        ["b/profile-service", "b/compositor", "b/taskbar", "b/explorer"]
+        [
+            "b/profile-service",
+            "b/compositor",
+            "b/taskbar",
+            "b/explorer"
+        ]
     );
     assert_eq!(world.instance("app-proxy"), proxy);
     assert!(
@@ -625,6 +630,34 @@ fn a_new_desktop_takes_over_and_the_proxy_stays() {
     world.ends("app-proxy", CRASH);
     world.pass(SECOND);
     assert_eq!(world.build_of("app-proxy"), "b");
+}
+
+/// The desktop of a version in which Explorer was called Files.
+fn earlier(build: &str) -> Plan {
+    let mut plan = desktop(build);
+    for part in &mut plan.parts {
+        if part.name == "explorer" {
+            Arc::make_mut(part).name = "files".into();
+        }
+    }
+    plan
+}
+
+#[test]
+fn an_open_app_stays_open_when_it_gets_another_name() {
+    let mut world = World::new(earlier("a"));
+    world.open("files");
+    world.replace(desktop("b"));
+    assert!(world.runs("explorer"));
+    world.replace(earlier("c"));
+    assert!(world.runs("files"));
+    // Programs that were started before the update still say the earlier name.
+    world.replace(desktop("d"));
+    world.open("files");
+    assert!(world.log.iter().any(|effect| matches!(
+        effect,
+        Effect::Show { app, .. } if app == "explorer"
+    )));
 }
 
 #[test]
@@ -1116,7 +1149,10 @@ fn leaving_stops_everything_once_and_ends() {
         anyway: false,
     });
     assert!(world.done(ticket));
-    assert!(world.runs("compositor"), "it stays until Explorer has saved");
+    assert!(
+        world.runs("compositor"),
+        "it stays until Explorer has saved"
+    );
     let late = world.open("settings");
     assert_eq!(world.refusal(late).code, Code::Busy);
     world.pass(Duration::from_secs(20));

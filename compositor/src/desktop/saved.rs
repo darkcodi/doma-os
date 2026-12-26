@@ -240,6 +240,7 @@ impl State {
                 put_back(&mut windows, closed.before);
             }
         }
+        windows.group();
         windows
     }
 

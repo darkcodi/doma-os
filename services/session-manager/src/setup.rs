@@ -3,6 +3,7 @@
 //! Only these are read, and anything else is ignored. So a session manager goes on working with the profile service of a
 //! version that knows more settings.
 
+use crate::names;
 use crate::night::NightLight;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -45,8 +46,7 @@ const EXPLORER: &str = "Super+E";
 /// the session manager before this one. `None` for what is gone.
 fn renamed(action: Action) -> Option<Action> {
     let new = match &action {
-        Action::Open(app) if app == "files" => Action::Open("explorer".into()),
-        Action::Open(app) if app == "tray" => Action::Open("changes".into()),
+        Action::Open(app) => Action::Open(names::present(app).into()),
         Action::Do(what) if what == "hide-window" => Action::Do("minimize-window".into()),
         Action::Do(what) if what == "zoom-window" => Action::Do("maximize-window".into()),
         Action::Do(what) if what.starts_with("workspace-") => return None,

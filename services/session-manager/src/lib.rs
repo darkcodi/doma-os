@@ -7,6 +7,7 @@
 //! | Module | Job |
 //! | --- | --- |
 //! | [`handover`] | What the session manager and a compositor say to each other |
+//! | [`names`] | Apps that earlier versions called something else |
 //! | [`machine`] | Every decision, without processes, clocks or a bus. Tested with made-up time |
 //! | [`plan`] | Which parts a build has, from its `session.toml` |
 //! | [`session`] | Carries out what the machine decides |
@@ -18,6 +19,7 @@
 //! | [`windows`] | Shortcuts that close or hide a window |
 
 pub mod handover;
+pub mod names;
 
 #[cfg(feature = "manager")]
 pub mod apps;

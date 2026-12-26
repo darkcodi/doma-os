@@ -8,6 +8,7 @@
 //! question. The order follows from which part comes after which.
 
 use crate::handover::LockState;
+use crate::names;
 use crate::plan::{Kind, Part, Plan, ReadyWhen, Role};
 use anyhow::{Result, bail};
 use doma_bus::types;
@@ -562,7 +563,16 @@ impl Machine {
             return None;
         };
         let mut parts = Vec::new();
+        let mut left_out = self.left_out.clone();
         for slot in &self.slots {
+            // A session manager from before an app got its present name looks for the earlier one among those left out.
+            let earlier = names::earlier(&slot.part.name).filter(|earlier| {
+                let there = |name: &str| change.to.parts.iter().any(|part| part.name == name);
+                there(earlier) && !there(&slot.part.name)
+            });
+            if let Some(earlier) = earlier.filter(|_| slot.open) {
+                left_out.push(earlier.into());
+            }
             let runs = match slot.state {
                 State::Off | State::Failed => None,
                 State::Up {
@@ -577,7 +587,7 @@ impl Machine {
             };
             parts.push(Kept {
                 name: slot.part.name.clone(),
-                open: slot.open,
+                open: slot.open && earlier.is_none(),
                 restarts: slot.restarts,
                 failures: slot.failures,
                 files: slot.files.clone(),
@@ -597,7 +607,7 @@ impl Machine {
             back: change.back.clone(),
             parts,
             retired: self.retired.clone(),
-            left_out: self.left_out.clone(),
+            left_out,
             locked: self.lock.locked,
             careful: self.careful,
             anyway: self.anyway,
@@ -952,7 +962,8 @@ impl Machine {
         let own = self
             .slots
             .iter_mut()
-            .find(|slot| slot.part.name == app && (slot.part.role == Role::App || slot.part.opens));
+            .filter(|slot| slot.part.role == Role::App || slot.part.opens)
+            .find(|slot| names::same(&slot.part.name, &app));
         let Some(slot) = own else {
             self.effects.push(Effect::Launch {
                 app,
@@ -968,7 +979,7 @@ impl Machine {
             && matches!(self.phase, Phase::Running | Phase::Up(_))
         {
             self.effects.push(Effect::Show {
-                app,
+                app: slot.part.name.clone(),
                 pid,
                 files,
                 token,
@@ -1693,13 +1704,13 @@ impl Machine {
         for slot in &mut self.slots {
             let same = |old: &Slot| match slot.part.role {
                 Role::Proxy => old.part.role == Role::Proxy,
-                role => old.part.role == role && old.part.name == slot.part.name,
+                role => old.part.role == role && names::same(&old.part.name, &slot.part.name),
             };
             if slot.part.role == Role::App
                 && let Some(at) = self
                     .left_out
                     .iter()
-                    .position(|name| *name == slot.part.name)
+                    .position(|name| names::same(name, &slot.part.name))
             {
                 self.left_out.swap_remove(at);
                 slot.open = true;
