@@ -74,7 +74,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M4: First boot | Done, in a VM |
 | M5: Clicks become a commit | Works in a VM. Tests 13, 25 and 26 are open in part |
 | M6: A desktop from a link | Works. Test 18 is done for everything but images |
-| M7: Real hardware | Only what a VM can show, and one installation on the ThinkPad, where closing the lid puts it to sleep and opening it leads to the lock screen. No dock, radio or battery was tried |
+| M7: Real hardware | Only what a VM can show, and one installation on the ThinkPad, where closing the lid puts it to sleep, opening it leads to the lock screen, and Wi-Fi works before and after. No dock, Bluetooth or battery was tried |
 | M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
 | M9: One click to Doma | The first release is out, and the switch from another Linux works, with a script (`vm-from-linux`). The rest isn't started |
 | M10: Loose ends | Not started. It gathers what is missing below |
@@ -103,8 +103,8 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 
 1. Write an image to a real USB drive, start from it and choose **Try Doma**. The disk isn't touched.
 2. Graphics: both displays at their full size and rate, scaling, unplugging and plugging in, and OpenGL apps.
-3. Docking and the battery. Sleep over hours, and whether Wi-Fi comes back after it.
-4. Wi-Fi, Bluetooth, sound, brightness and removable drives.
+3. Docking and the battery. Sleep over hours.
+4. Bluetooth, sound and removable drives.
 5. Install, restart without the drive, and use it for a day. In a VM, the boot menu took about 25 seconds to appear, and nobody knows why.
 6. Speed: frame times, input delay and power. A virtual screen can't show them.
 7. Test 1: work on the desktop while two agents run.
