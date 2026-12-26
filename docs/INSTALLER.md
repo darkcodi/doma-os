@@ -69,7 +69,7 @@ sudo bash /mnt/start-from-linux.sh install    # Install Doma
 
 The other Linux loads the whole image into memory, closes all programs and hands the computer over, which Linux calls [kexec](https://man7.org/linux/man-pages/man8/kexec.8.html). From then on, Doma reads nothing from a disk. **Try Doma** leaves the disks alone, and a restart brings the other Linux back. The installer can erase the disk that the other Linux was on, with everything on it.
 
-- **Memory:** 8 GB are enough for an image of 2.8 GB. The script works out what yours needs, and says so before it changes anything.
+- **Memory:** 8 GB were enough for an image of 2.8 GB. The script works out what yours needs, and says so before it changes anything.
 - **UEFI and Secure Boot:** the same as with a drive. The program `kexec` has to be there, from the package `kexec-tools`.
 - **Hardware:** some devices, mostly graphics, don't start properly after a handover. Try Doma first. If something is missing, a USB drive tells you whether the handover is to blame.
 - **A way back:** if the installed Doma doesn't start, you need a USB drive to repair the computer. Have one ready.
@@ -103,7 +103,7 @@ If your profile repository came along, or you installed from it, your secrets ar
 
 The [NixOS ISO builder](https://nix.dev/tutorials/nixos/building-bootable-iso-image.html) makes both images. [`isoImage.storeContents`](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/installer/cd-dvd/iso-image.nix) adds the target system, separate from the live environment.
 
-With a small desktop, a fully offline image has about 2.8 GB. A lightweight one has about 2.0 GB, and the destination downloads 1 GB more. Both were measured with fast compression.
+The fully offline image that the source makes, with Firefox, has 2.4 GB. More than a third of that is firmware, although what no PC needs is left out. A lightweight image has about 2.0 GB, and the destination downloads 1 GB more. That was measured with a small desktop and fast compression.
 
 Three things are harder than they look:
 
