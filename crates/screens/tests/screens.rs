@@ -189,7 +189,8 @@ fn nothing_of_the_owners_session_is_in_reach() {
     let real_home = std::env::var("HOME").unwrap();
     for unreachable in [
         format!("cat {}", secret.display()),
-        format!("ls {real_home}"),
+        // The build can be in the home folder, and then the way to it is there. Nothing else is.
+        format!("find {real_home} ! -type d 2> /dev/null | grep -v /target/"),
         format!(
             "cat {}/screen.json",
             screen.info.socket.ancestors().nth(3).unwrap().display()
