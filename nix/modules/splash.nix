@@ -48,13 +48,21 @@ in
         # Some firmware offers a serial console, and then Plymouth shows only text. Here is always somebody at a display.
         "plymouth.ignore-serial-consoles"
       ];
+      # Before Plymouth hears of a display, it is known how large the dialog has to be there.
+      initrd.services.udev.rules = ''
+        ACTION!="remove", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", RUN+="${pkgs.bash}/bin/bash /etc/plymouth/doma-size"
+      '';
       initrd.systemd = {
         contents = {
           "/etc/plymouth/doma".source = words;
+          "/etc/plymouth/doma-size".source = ../splash/size.sh;
           "/etc/vconsole.conf".source = lib.mkForce vconsole;
         };
-        # What the names of the layouts mean.
-        storePaths = [ "${pkgs.xkeyboard_config}/share/X11/xkb" ];
+        storePaths = [
+          "${pkgs.bash}/bin/bash"
+          # What the names of the layouts mean.
+          "${pkgs.xkeyboard_config}/share/X11/xkb"
+        ];
         services.plymouth-start.environment.XKB_CONFIG_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
       };
     };

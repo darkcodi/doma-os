@@ -11,11 +11,12 @@ Window.SetBackgroundBottomColor(@desk@);
 
 # --- The size of everything, in hundredths
 
-# Nothing says here how large the display is, so this is what the compositor takes for a laptop with so many pixels.
+# size.sh has left a picture with the right number. Without one, this is what most laptops with so many pixels get.
 size = 100;
 if (H > 1500) size = 150;
 if (H > 1700) size = 175;
 if (H > 2100) size = 200;
+for (i = 100; i <= 300; i += 25) if (Image("../../../../../../../../../../run/doma-splash/" + i + ".png")) size = i;
 
 fun px(length) { return Math.Int(length * size / 100 + 0.5); }
 fun load(name) { return Image(size + "/" + name + ".png"); }

@@ -19,7 +19,7 @@ FACE, LIGHT, SHADOW, DARK = color["face"], color["light"], color["shadow"], colo
 NAVY, INK = color["title-from"], color["ink"]
 
 # How large things are, in hundredths. doma.script takes the one that suits the display.
-SIZES = 100, 150, 175, 200
+SIZES = range(100, 301, 25)
 
 
 def everywhere(name: str, width: float, height: float, draw) -> None:

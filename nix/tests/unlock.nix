@@ -138,6 +138,7 @@ in
           failed = machine.succeed("systemctl list-units --failed --no-legend --plain")
           assert not failed.strip(), failed
           machine.succeed("test -e /dev/mapper/doma")
+          assert machine.succeed("ls /run/doma-splash").split() == ["100.png"], "the size is a guess"
           machine.fail("journalctl --boot | grep -E 'plymouthd.*(segfault|dumped core)'")
 
       with subtest("It is night again when the computer goes down"):
