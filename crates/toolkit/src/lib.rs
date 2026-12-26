@@ -112,7 +112,7 @@
 //! | Beside items | [`side_pane`], [`folder_pane`], [`splitter`] |
 //! | Forms | [`group`], [`form`], [`facts`], [`tabs`], [`pages`] |
 //! | Whole dialogs | [`sheet`], [`alert`], [`dialog`], [`wizard`], and [`framed`] where the compositor draws no frame |
-//! | Balloons | [`balloon`] |
+//! | Balloons | [`balloon`], [`balloon_with`] |
 //! | Windows, dialogs, popups, parts of the desktop | [`WindowSpec`] |
 //! | Work, D-Bus, time, the clipboard, the keyboard | [`Cx`] |
 //! | What can happen | [`What`] |

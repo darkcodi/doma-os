@@ -1,29 +1,22 @@
-//! How a notification looks: one of BeOS's alerts, small, without a tab, beside the taskbar.
+//! How a notification looks: a balloon above its sign in the taskbar.
 
 use crate::markup::Span;
 use crate::model::{Notice, Urgency};
+use doma_taskbar::app::BESIDE;
+use doma_taskbar::view::{SIGN, cross};
 use doma_toolkit::*;
 use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// In logical pixels. There is nothing like it in the design, so these follow the alert and the menus.
+/// The text is as wide as this at most. A short one makes a small balloon, but there is always room for the name of the app.
 const WIDTH: f32 = 300.0;
-const STRIP: f32 = 24.0;
-const ICON_LEFT: f32 = 8.0;
-const ICON_TOP: f32 = 10.0;
-const TEXT_LEFT: f32 = 26.0;
-/// Between two of them, and to the edge of the display.
-pub const GAP: f32 = 8.0;
+const LEAST: f32 = 190.0;
 /// Longer text has a button that shows all of it.
 const MOST_LINES: f32 = 5.0;
 /// All of it takes at most this part of the display, and scrolls beyond that.
 const MOST_OPEN: f32 = 0.6;
-
-pub fn width() -> Extent {
-    Extent::FitHeight(WIDTH)
-}
 
 /// How much of a text shows.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -46,7 +39,7 @@ fn most(look: &Look) -> f32 {
     look.text(Type::Body).line * MOST_LINES
 }
 
-/// Tells how high something became: a notification, because the next one goes below it, or its text.
+/// Tells how high the text became.
 #[derive(Clone)]
 pub struct Height(Rc<dyn Fn(f32)>, Rc<Cell<f32>>);
 
@@ -83,39 +76,33 @@ pub fn notice(
     notice: &Notice,
     picture: Option<Arc<Picture>>,
     look_icon: &str,
-    height: Height,
     text_height: Height,
     fold: Fold,
     cx: &ViewCx,
 ) -> View {
     let look = cx.look();
-    let size = look.size.icon;
+    let size = look.size.icon_small;
     let drawing = match picture {
         Some(picture) => image(picture, Fit::Whole).size(size, size),
         None => icon(look_icon, size),
     };
-    let strip = stack([drawing.at(ICON_LEFT, ICON_TOP)])
-        .surface(Part::AlertStrip)
-        .width(STRIP)
-        .rigid();
-
-    let close = row([View::new()
-        .surface(Part::TabBox)
-        .size(look.size.tab.close, look.size.tab.close)])
-    .justify(Justify::Center)
-    .size(19.0, 19.0)
-    .rigid()
-    .id(format!("notifications.close.{}", notice.id))
-    .role(Kit::Button)
-    .name("Close")
-    .clickable();
-    let first = row([text(notice.app.as_str()).small().soft().grow(), close]).height(16.0);
-    let title = text(notice.title.as_str()).wrapped().strong();
+    let title = text(notice.title.as_str())
+        .wrapped()
+        .strong()
+        .grow()
+        .min_width(0.0)
+        .clip();
     let title = match notice.urgency {
         Urgency::Critical => title.ink(Paint::No),
         _ => title,
     };
-    let mut lines = vec![first, title];
+    // Who says it, unless it is Doma or has the name in the title.
+    let is_said = notice.app == "Doma" || notice.title.contains(&notice.app);
+    let app = (!is_said).then(|| text(notice.app.as_str()).soft().rigid());
+    let close = cross(&format!("notifications.close.{}", notice.id), "Close");
+    let parts = std::iter::once(title).chain(app).chain([close]);
+    let first = row(parts).align(Align::Start).gap(8.0);
+    let mut lines = vec![first.min_width(LEAST)];
     if !notice.text.is_empty() {
         let measured = View::of("", Role::None, text_height).pinned(0.0, 0.0, 0.0, 0.0);
         let text = column([measured, words(&notice.text)]).rigid();
@@ -130,42 +117,36 @@ pub fn notice(
             Fold { open: true, .. } => text,
             _ => column([text]).max_height(most(look)).clip(),
         };
-        lines.push(text.margins(2.0, 0.0, 0.0, 0.0));
+        lines.push(text.margins(1.0, 0.0, 0.0, 0.0));
     }
     let more = (fold.is_long(look) && !fold.open)
-        .then(|| button(format!("notifications.more.{}", notice.id), "Show all").compact());
+        .then(|| button(format!("notifications.more.{}", notice.id), "Show all"));
     if more.is_some() || !notice.buttons.is_empty() {
         let own = notice.buttons.iter().map(|choice| {
             let id = format!("notifications.action.{}.{}", notice.id, choice.key);
-            button(id, choice.text.as_str()).compact()
+            button(id, choice.text.as_str())
         });
         let buttons = more.into_iter().chain(own);
         lines.push(
             row(buttons)
                 .wrap()
                 .gap(look.size.button.between)
-                .line_gap(6.0)
+                .line_gap(look.size.button.between)
                 .justify(Justify::End)
-                .margins(8.0, 0.0, 0.0, 0.0),
+                .margins(8.0, 0.0, 1.0, 0.0),
         );
     }
-    let body = column(lines).paddings(6.0, 10.0, 10.0, TEXT_LEFT).grow();
-    // Below everything else, so that it takes no clicks, and as large as the box with its border.
-    let border = -look.size.window.border;
-    let measured = View::of("", Role::None, height).pinned(border, border, border, border);
-    row([measured, strip, body])
-        .align(Align::Stretch)
-        .min_height(size + ICON_TOP * 2.0)
-        .surface(Part::FrameFront)
-        .id(format!("notifications.item.{}", notice.id))
-        .role(Kit::Alert)
-        .name(notice.title.as_str())
+    let lines = lines.into_iter().map(|line| line.max_width(WIDTH));
+    let id = format!("notifications.item.{}", notice.id);
+    let balloon = balloon_with(id, drawing, notice.title.as_str(), lines)
+        .tail_at(SIGN - BESIDE)
         .value(match notice.urgency {
             Urgency::Low => "low",
             Urgency::Normal => "normal",
             Urgency::Critical => "critical",
-        })
-        .clickable()
+        });
+    row([balloon])
+        .id(format!("notifications.around.{}", notice.id))
         .with_hover()
 }
 

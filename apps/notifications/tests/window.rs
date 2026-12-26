@@ -5,7 +5,7 @@ use doma_notifications::desk::{Act, Picture as Desk};
 use doma_notifications::model::{Asked, Notices, Urgency};
 use doma_taskbar::model::apps::Icon;
 use doma_taskbar::model::tray::Picture as Drawing;
-use doma_toolkit::{Harness, Kind, Len, Sender};
+use doma_toolkit::{Harness, Sender};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -63,8 +63,9 @@ impl Screen {
     }
 
     fn show(&mut self) {
+        self.notices.go_on(Instant::now());
         let desk = Desk {
-            shown: self.notices.shown().cloned().collect(),
+            shown: self.notices.shown().cloned(),
             saved: self.notices.save(),
         };
         let message = Msg::Desk(Box::new(desk));
@@ -72,24 +73,8 @@ impl Screen {
         self.app.settle();
     }
 
-    /// Where each one begins.
-    fn tops(&self) -> Vec<f32> {
-        let top = |kind: &Kind| match kind {
-            Kind::Bar(bar) => match bar.margins[0] {
-                Len::Px(top) => top,
-                other => panic!("{other:?}"),
-            },
-            other => panic!("{other:?}"),
-        };
-        self.app
-            .windows()
-            .iter()
-            .map(|window| top(&window.kind))
-            .collect()
-    }
-
     fn save(&mut self, name: &str) {
-        if let Some(folder) = std::env::var_os("DESKBAR_PICTURES") {
+        if let Some(folder) = std::env::var_os("TASKBAR_PICTURES") {
             let folder = std::path::PathBuf::from(folder);
             std::fs::create_dir_all(&folder).unwrap();
             for (number, window) in self
@@ -109,7 +94,7 @@ impl Screen {
 }
 
 #[test]
-fn they_stand_below_each_other_and_move_up() {
+fn one_shows_at_a_time_and_the_next_one_follows() {
     let mut screen = Screen::new();
     assert!(screen.app.windows().is_empty());
     let first = screen.notify(asked(
@@ -118,8 +103,8 @@ fn they_stand_below_each_other_and_move_up() {
         "thunderbird",
         &["Default", "Reply", "Later"],
     ));
-    screen.notify(asked("Download finished", "", "firefox", &[]));
-    screen.notify(Asked {
+    let second = screen.notify(asked("Download finished", "", "firefox", &[]));
+    let third = screen.notify(Asked {
         urgency: Urgency::Critical,
         app: "Doma".into(),
         ..asked(
@@ -129,17 +114,14 @@ fn they_stand_below_each_other_and_move_up() {
             &[],
         )
     });
-    screen.save("notice");
-    let tops = screen.tops();
-    let height = screen.app.size_of(&format!("notifications.{first}")).1;
-    assert_eq!(tops[0], 8.0);
-    assert_eq!(tops[1], 8.0 + height + 8.0);
-    assert!(tops[2] > tops[1] + 40.0);
-
-    screen.notices.dismiss(first);
-    screen.show();
-    assert_eq!(screen.tops()[0], 8.0);
-    assert_eq!(screen.app.windows().len(), 2);
+    for (number, id) in [first, second, third].into_iter().enumerate() {
+        screen.save(&format!("notice-{number}"));
+        let windows: Vec<_> = screen.app.windows().iter().map(|w| w.key.clone()).collect();
+        assert_eq!(windows, [format!("notifications.{id}")]);
+        screen.notices.dismiss(id);
+        screen.show();
+    }
+    assert!(screen.app.windows().is_empty());
     assert!(!screen.app.has_quit(), "it goes on without any window, too");
 }
 
@@ -184,7 +166,7 @@ fn long_words_stay_inside() {
     ));
     screen.save("long");
     let (width, height) = screen.app.size_of(&format!("notifications.{id}"));
-    assert_eq!(width, 300.0);
+    assert!((330.0..350.0).contains(&width), "{width}");
     assert!(height < 420.0, "{height}");
 }
 
@@ -193,46 +175,39 @@ fn a_long_text_can_be_read_to_its_end() {
     let mut screen = Screen::new();
     let long = "The backup of Home is done. ".repeat(16);
     let first = screen.notify(asked("Backup", &long, "app", &["Reply"]));
-    let second = screen.notify(asked("Ben", "Hello", "thunderbird", &[]));
     let height = |screen: &Screen, id: u32| {
         let (_, height) = screen.app.size_of(&format!("notifications.{id}"));
         height
     };
-    let on = |screen: &mut Screen, id: u32| {
-        screen.app.activate_window(&format!("notifications.{id}"));
-    };
     screen.save("cut");
-    let (cut, below) = (height(&screen, first), screen.tops()[1]);
-    assert!(!screen.app.has(&format!("notifications.more.{second}")));
-
-    on(&mut screen, first);
+    let cut = height(&screen, first);
     screen.app.click(&format!("notifications.more.{first}"));
     screen.save("whole");
     assert!(height(&screen, first) > cut + 40.0);
-    assert!(screen.tops()[1] > below + 40.0, "the next one makes room");
     assert!(!screen.app.has(&format!("notifications.more.{first}")));
     // Whoever reads it doesn't lose it to a click or to the clock.
     screen.app.click(&format!("notifications.item.{first}"));
     let acts: Vec<Act> = screen.acts.take().into_iter().map(|(act, _)| act).collect();
     assert_eq!(acts, [Act::Hover(true), Act::Read(first)]);
+    screen.notices.dismiss(first);
 
     // One that leads nowhere unfolds wherever it is clicked. A short one closes.
-    let third = screen.notify(asked(
+    let long = screen.notify(asked(
         "Log",
         &"One more line of it.<br>".repeat(300),
         "app",
         &[],
     ));
-    on(&mut screen, third);
-    screen.app.click(&format!("notifications.item.{third}"));
+    screen.app.click(&format!("notifications.item.{long}"));
     screen.save("very-long");
-    assert!(height(&screen, third) < 700.0, "it scrolls");
-    assert!(screen.app.has(&format!("notifications.text.{third}")));
-    on(&mut screen, second);
-    screen.app.click(&format!("notifications.item.{second}"));
+    assert!(height(&screen, long) < 700.0, "it scrolls");
+    assert!(screen.app.has(&format!("notifications.text.{long}")));
+    screen.notices.dismiss(long);
+    let short = screen.notify(asked("Ben", "Hello", "thunderbird", &[]));
+    screen.app.click(&format!("notifications.item.{short}"));
     let acts: Vec<Act> = screen.acts.take().into_iter().map(|(act, _)| act).collect();
-    assert!(acts.contains(&Act::Read(third)) && !acts.contains(&Act::Click(third)));
-    assert_eq!(acts.last(), Some(&Act::Click(second)));
+    assert!(acts.contains(&Act::Read(long)) && !acts.contains(&Act::Click(long)));
+    assert!(acts.contains(&Act::Click(short)));
 }
 
 #[test]

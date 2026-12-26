@@ -10,6 +10,7 @@ use doma_taskbar::app::{APP, Bar, Msg};
 use doma_taskbar::model::apps::{App as Installed, Catalog, Icon, Kind};
 use doma_taskbar::model::tray::*;
 use doma_taskbar::model::{How, ItemUse, News, Order, Recent, Refusal, Reply, Sent};
+use doma_taskbar::view::SIGN;
 use doma_toolkit::{Harness, Kind as Sort, Layer, MouseButton, Sender};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -494,7 +495,14 @@ fn a_laptop_shows_battery_icons_and_what_was_missed() {
         desk.app.node("tray.battery").value.as_deref(),
         Some("82%, 3:10 hours left")
     );
-    assert_eq!(desk.app.node("taskbar.missed").name, "2 missed");
+    let missed = desk.app.node("taskbar.missed");
+    assert_eq!(missed.name, "2 missed");
+    let middle = missed.bounds.x + missed.bounds.width / 2.0;
+    assert_eq!(
+        1440.0 - middle,
+        f64::from(SIGN),
+        "their balloons point here"
+    );
     desk.app.click("taskbar.missed");
     desk.save("missed");
     assert_eq!(desk.app.node("taskbar.missed.5").name, "Ben Okafor");

@@ -37,30 +37,14 @@ do = "wait"
 target = { window = "taskbar", id = "taskbar.missed" }
 timeout-ms = 10000
 
-# To the notifications, which are behind the clock.
+# To the notifications, which are beside the clock at the other end.
 [[step]]
 do = "press"
-keys = "Tab"
+keys = "Shift+Tab"
 
 [[step]]
 do = "press"
-keys = "Tab"
-
-[[step]]
-do = "press"
-keys = "Tab"
-
-[[step]]
-do = "press"
-keys = "Tab"
-
-[[step]]
-do = "press"
-keys = "Tab"
-
-[[step]]
-do = "press"
-keys = "Tab"
+keys = "Shift+Tab"
 
 [[step]]
 do = "wait"

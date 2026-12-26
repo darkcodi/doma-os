@@ -39,13 +39,19 @@ keys = "Super"
 
 [[step]]
 do = "wait"
-target = { window = "search", id = "search.input" }
-until = { focused = true }
+target = { window = "taskbar", id = "menu.search" }
 timeout-ms = 20000
 
+# The first letter turns the main menu into Search, and none is lost on the way.
 [[step]]
 do = "type"
 text = "he"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { value = "he" }
+timeout-ms = 20000
 
 [[step]]
 do = "press"

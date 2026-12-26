@@ -32,8 +32,9 @@ const LEAVING: &str = "leaving";
 const LEVEL: &str = "taskbar.level";
 /// What there is to say about changes.
 const BALLOON: &str = "taskbar.balloon";
-/// From a balloon to the right edge of the display.
+/// From a balloon to the right edge of the display, and from the end of its tail to the lower edge.
 pub const BESIDE: f32 = 6.0;
+pub const ABOVE: f32 = 28.0;
 /// A popup closes by a press and would open again by the release that follows.
 const SAME_CLICK: Duration = Duration::from_millis(400);
 
@@ -657,7 +658,7 @@ impl App for Bar {
             let bar = doma_toolkit::Bar {
                 name: BALLOON.into(),
                 sides: [false, true, true, false],
-                margins: [0.0, BESIDE, 28.0, 0.0].map(Into::into),
+                margins: [0.0, BESIDE, ABOVE, 0.0].map(Into::into),
                 // The tail reaches into the bar.
                 keeps_free: -1.0,
                 ..doma_toolkit::Bar::default()

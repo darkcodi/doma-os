@@ -30,7 +30,10 @@
           )
           shows("taskbar", {"value": "Warm" if warm else "Off"}, id="tray.night-light")
           click("taskbar", id="taskbar.start")
+          click("taskbar", id="menu.apps")
+          shows("taskbar", id="menu.changes")
           shows("taskbar", {"gone": not app}, id="menu.foot")
+          press("esc")
           press("esc")
 
 

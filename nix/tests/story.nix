@@ -103,8 +103,10 @@ in
           """Waits until the menu of the taskbar offers this app, or doesn't any more. The system switches a moment after the
           profile."""
           click("taskbar", id="taskbar.start")
-          shows("taskbar", id="menu.settings")
+          click("taskbar", id="menu.apps")
+          shows("taskbar", id="menu.changes")
           shows("taskbar", {"gone": not there}, patience=BUILD, id=f"menu.{app}")
+          press("esc")
           press("esc")
           shows("taskbar", {"gone": True}, id="menu.settings")
 

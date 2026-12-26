@@ -77,8 +77,10 @@ def start_fresh() -> None:
 
 
 def open_app(name: str) -> None:
-    """From the menu of the taskbar."""
+    """From the main menu, where Doma's larger apps have a line of their own."""
     click("taskbar", id="taskbar.start")
+    if name not in ("explorer", "software", "settings", "search", "history", "updates", "about"):
+        click("taskbar", id="menu.apps")
     click("taskbar", id=f"menu.{name}")
 
 

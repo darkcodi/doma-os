@@ -101,7 +101,7 @@ Doma asks apps that draw their own title bar to hide it. An app that doesn't lis
 | Sign | A click opens |
 | --- | --- |
 | A page with a pencil and a number | [Your changes](#your-changes). The number is how many aren't committed |
-| Network, Bluetooth | The page in Settings |
+| Network, Bluetooth | A menu with the networks or devices, to change over to another one |
 | Volume | A small panel with the slider |
 | Sun or moon | A small panel with the brightness and the night light. It is a moon while the night light is on |
 | Battery | How much is left |

@@ -13,7 +13,7 @@ mod scroll;
 pub mod signs;
 
 pub use area::Area;
-pub use balloon::balloon;
+pub use balloon::{balloon, balloon_with};
 pub use bars::{
     Tool, address_bar, field_box, menu_bar_with_logo, status_bar, tool, tool_bar, tool_line,
 };

@@ -4,10 +4,10 @@
 //! [`sni`] to the tray icons of third-party apps. [`app`] puts them together with the window, and [`view`] says how it looks.
 
 pub mod app;
-mod controls;
+pub mod controls;
 pub mod engine;
 pub mod installed;
 pub mod model;
 pub mod pictures;
 pub mod sni;
-mod view;
+pub mod view;

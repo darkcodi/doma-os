@@ -1,5 +1,8 @@
-//! Which notifications are on the screen, which ones were missed, and what a click on one leads to. Nothing here draws, waits or
-//! talks to anyone: time is passed in, and what has to happen elsewhere comes back as [`Effect`]s.
+//! Which notification is on the screen, which ones wait for that, which were missed, and what a click on one leads to. Nothing
+//! here draws, waits or talks to anyone: time is passed in, and what has to happen elsewhere comes back as [`Effect`]s.
+//!
+//! One shows at a time. Those that go by themselves come first, one after the other, and those that stay until somebody closes
+//! them have the place while no other one needs it.
 
 use crate::markup::{self, Span};
 use doma_bus::types::{Missed, MissedButton};
@@ -9,8 +12,8 @@ use doma_taskbar::model::tray::Picture;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
-/// More would cover the desktop. An older one goes to the missed ones to make room.
-const MOST_SHOWN: usize = 4;
+/// Nobody waits for more than this. An older one goes to the missed ones to make room.
+const MOST_SHOWN: usize = 5;
 const MOST_MISSED: usize = 100;
 const MOST_BUTTONS: usize = 4;
 const LONGEST: Duration = Duration::from_secs(3600);
@@ -114,11 +117,32 @@ impl Notice {
     }
 }
 
+/// One that is on the screen, or waits for that.
 #[derive(Debug, Clone, PartialEq)]
 struct Shown {
     notice: Notice,
-    /// `None`: until someone closes it.
+    /// How long it shows. `None`: until someone closes it.
+    time: Option<Duration>,
+    /// When that is over, once it is on the screen.
     until: Option<Instant>,
+    /// Somebody reads it, so nothing takes its place.
+    read: bool,
+}
+
+impl Shown {
+    fn new(notice: Notice) -> Shown {
+        let time = match u64::try_from(notice.timeout) {
+            Ok(0) => None,
+            Ok(ms) => Some(Duration::from_millis(ms).min(LONGEST)),
+            Err(_) => notice.urgency.time(),
+        };
+        Shown {
+            notice,
+            time,
+            until: None,
+            read: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -159,8 +183,10 @@ pub enum Effect {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Notices {
-    /// The oldest first.
+    /// The one on the screen and those that wait for it, the oldest first.
     shown: Vec<Shown>,
+    /// The one on the screen.
+    now: Option<u32>,
     /// The oldest first.
     missed: Vec<Kept>,
     last: u32,
@@ -170,12 +196,41 @@ pub struct Notices {
 }
 
 impl Notices {
-    /// What is on the screen, from the top down. New ones come at the bottom, so that nothing moves away under the pointer.
-    pub fn shown(&self) -> impl Iterator<Item = &Notice> {
-        self.shown.iter().map(|shown| &shown.notice)
+    /// What is on the screen. [`Notices::go_on`] decides that.
+    pub fn shown(&self) -> Option<&Notice> {
+        self.on_screen().map(|shown| &shown.notice)
     }
 
-    /// Nothing is on the screen.
+    fn on_screen(&self) -> Option<&Shown> {
+        let now = self.now?;
+        self.shown.iter().find(|shown| shown.notice.id == now)
+    }
+
+    /// Brings the next one to the screen if the last one is gone, and lets its time begin. To be called after everything that
+    /// has happened.
+    pub fn go_on(&mut self, now: Instant) {
+        let on_screen = self.on_screen();
+        if on_screen.is_some_and(|shown| shown.read || shown.until.is_some())
+            || (on_screen.is_some() && self.held.is_some())
+        {
+            return;
+        }
+        let next = self
+            .shown
+            .iter_mut()
+            .min_by_key(|shown| shown.time.is_none());
+        self.now = next.map(|next| {
+            next.until = next.time.map(|time| now + time);
+            next.notice.id
+        });
+    }
+
+    /// How many are on the screen or wait for that.
+    pub fn count(&self) -> usize {
+        self.shown.len()
+    }
+
+    /// Nothing is on the screen, and nothing waits for it.
     pub fn is_quiet(&self) -> bool {
         self.shown.is_empty()
     }
@@ -191,25 +246,27 @@ impl Notices {
         if self.take_missed(id).is_some() {
             effects.push(Effect::Missed);
         }
-        let until = self.until(&notice, now);
         if self.locked {
             self.shown.retain(|shown| shown.notice.id != id);
             effects.extend(self.leaves(notice));
         } else if let Some(shown) = self.shown.iter_mut().find(|s| s.notice.id == id) {
             // It stays where it is, and its time begins again.
-            *shown = Shown { notice, until };
+            *shown = Shown::new(notice);
         } else {
             if self.shown.len() >= MOST_SHOWN {
+                let waits = |s: &Shown| Some(s.notice.id) != self.now;
                 let at = self
                     .shown
                     .iter()
-                    .position(|s| s.notice.urgency != Urgency::Critical)
+                    .position(|s| waits(s) && s.notice.urgency != Urgency::Critical)
+                    .or_else(|| self.shown.iter().position(waits))
                     .unwrap_or(0);
                 let old = self.shown.remove(at);
                 effects.extend(self.leaves(old.notice));
             }
-            self.shown.push(Shown { notice, until });
+            self.shown.push(Shown::new(notice));
         }
+        self.go_on(now);
         (id, effects)
     }
 
@@ -224,15 +281,6 @@ impl Notices {
                 return id;
             }
         }
-    }
-
-    fn until(&self, notice: &Notice, now: Instant) -> Option<Instant> {
-        let time = match u64::try_from(notice.timeout) {
-            Ok(0) => None,
-            Ok(ms) => Some(Duration::from_millis(ms).min(LONGEST)),
-            Err(_) => notice.urgency.time(),
-        };
-        time.map(|time| now + time)
     }
 
     /// One goes from the screen without an answer.
@@ -260,7 +308,7 @@ impl Notices {
         if self.held.is_some() {
             return None;
         }
-        self.shown.iter().filter_map(|shown| shown.until).min()
+        self.on_screen()?.until
     }
 
     /// Takes away what has been shown for long enough.
@@ -270,12 +318,15 @@ impl Notices {
         }
         let over = |shown: &mut Shown| shown.until.is_some_and(|until| until <= now);
         let gone: Vec<Shown> = self.shown.extract_if(.., over).collect();
-        gone.into_iter()
+        let effects = gone
+            .into_iter()
             .flat_map(|shown| self.leaves(shown.notice))
-            .collect()
+            .collect();
+        self.go_on(now);
+        effects
     }
 
-    /// The pointer came or went. While it is there, everything stays.
+    /// The pointer came or went. While it is there, nothing goes away.
     pub fn hover(&mut self, on: bool, now: Instant) {
         match (self.held, on) {
             (None, true) => self.held = Some(now),
@@ -285,6 +336,7 @@ impl Notices {
                 for until in self.shown.iter_mut().filter_map(|s| s.until.as_mut()) {
                     *until = (*until + paused).max(now + AFTER_HOVER);
                 }
+                self.go_on(now);
             }
             _ => {}
         }
@@ -306,7 +358,7 @@ impl Notices {
     fn take_shown(&mut self, id: u32) -> Option<Notice> {
         let at = self.shown.iter().position(|s| s.notice.id == id)?;
         let notice = self.shown.remove(at).notice;
-        if self.shown.is_empty() {
+        if self.now == Some(id) {
             // Nothing says that the pointer has left a window that is gone.
             self.held = None;
         }
@@ -344,6 +396,7 @@ impl Notices {
     pub fn hold(&mut self, id: u32) {
         if let Some(shown) = self.shown.iter_mut().find(|s| s.notice.id == id) {
             shown.until = None;
+            shown.read = true;
         }
     }
 
@@ -366,7 +419,7 @@ impl Notices {
 
     /// The same from the list in the taskbar. A missed one leaves the list. `None` if it isn't there any more.
     pub fn answer(&mut self, id: u32, key: &str) -> Option<Vec<Effect>> {
-        if self.shown().any(|notice| notice.id == id) {
+        if self.shown.iter().any(|shown| shown.notice.id == id) {
             return Some(self.choose(id, key));
         }
         let notice = self.take_missed(id)?;
@@ -425,7 +478,9 @@ impl Notices {
     /// Everyone who may still get an answer.
     pub fn senders(&self) -> Vec<String> {
         let mut all: Vec<String> = self
-            .shown()
+            .shown
+            .iter()
+            .map(|shown| &shown.notice)
             .chain(self.missed.iter().map(|m| &m.notice))
             .map(|notice| notice.sender.clone())
             .filter(|sender| !sender.is_empty())
@@ -435,7 +490,7 @@ impl Notices {
         all
     }
 
-    /// All of them for the taskbar, the newest first. Those on the screen come before the missed ones.
+    /// All of them for the taskbar, the newest first. Those on the screen and on their way there come before the missed ones.
     pub fn missed(&self) -> Vec<Missed> {
         let one = |notice: &Notice, new: bool, shown: bool| Missed {
             id: notice.id,
@@ -487,7 +542,7 @@ impl Notices {
         Saved {
             last: self.last,
             notices: (self.missed.iter().map(|m| one(&m.notice, false, m.new)))
-                .chain(self.shown().map(|notice| one(notice, true, true)))
+                .chain(self.shown.iter().map(|s| one(&s.notice, true, true)))
                 .collect(),
         }
     }
@@ -523,8 +578,7 @@ impl Notices {
                 time: saved.time,
             };
             if saved.shown && notices.shown.len() < MOST_SHOWN {
-                let until = notices.until(&notice, now);
-                notices.shown.push(Shown { notice, until });
+                notices.shown.push(Shown::new(notice));
             } else if notices.missed.len() < MOST_MISSED {
                 notices.missed.push(Kept {
                     notice,
@@ -532,6 +586,7 @@ impl Notices {
                 });
             }
         }
+        notices.go_on(now);
         notices
     }
 }
@@ -694,8 +749,11 @@ mod tests {
             self.notices.tick(self.now)
         }
 
-        fn titles(&self) -> Vec<&str> {
-            self.notices.shown().map(|n| n.title.as_str()).collect()
+        /// The one on the screen.
+        fn title(&mut self) -> String {
+            self.notices.go_on(self.now);
+            let shown = self.notices.shown();
+            shown.map(|n| n.title.clone()).unwrap_or_default()
         }
 
         fn missed(&self) -> Vec<String> {
@@ -747,20 +805,31 @@ mod tests {
     }
 
     #[test]
-    fn urgency_decides_how_long() {
+    fn they_come_one_after_the_other() {
         let mut desk = Desk::new();
-        for (title, urgency) in [("low", 0), ("normal", 1), ("critical", 2), ("odd", 77)] {
+        for (title, urgency) in [("critical", 2), ("low", 0), ("normal", 1), ("odd", 77)] {
             desk.notify(Asked {
                 urgency: Urgency::from_byte(urgency),
                 ..asked(title)
             });
         }
+        assert_eq!(
+            desk.title(),
+            "low",
+            "one that waits for the owner makes room"
+        );
+        assert!(desk.notices.missed().iter().all(|missed| missed.shown));
         desk.after(4);
-        assert_eq!(desk.titles(), ["normal", "critical", "odd"]);
-        desk.after(3);
-        assert_eq!(desk.titles(), ["critical"]);
+        assert_eq!(desk.title(), "normal");
+        assert!(desk.after(6).is_empty(), "each has its whole time");
+        desk.after(1);
+        assert_eq!(desk.title(), "odd");
+        desk.after(7);
+        assert_eq!(desk.title(), "critical", "and then it comes back");
+        assert_eq!(desk.notices.due(), None);
         desk.after(100_000);
-        assert_eq!(desk.titles(), ["critical"], "it waits for the owner");
+        assert_eq!(desk.title(), "critical", "for as long as it takes");
+        assert_eq!(desk.missed(), ["odd", "normal", "low"]);
     }
 
     #[test]
@@ -775,9 +844,9 @@ mod tests {
             ..asked("For ever")
         });
         assert_eq!(desk.after(2), [over(id, Reason::Expired), Effect::Missed]);
-        assert_eq!(desk.titles(), ["For ever"]);
+        assert_eq!(desk.title(), "For ever");
         assert!(
-            !desk.notices.missed()[0].opens,
+            !desk.notices.missed()[1].opens,
             "its app has been told that it is over"
         );
         assert_eq!(desk.notices.answer(id, "").unwrap(), [Effect::Missed]);
@@ -805,15 +874,13 @@ mod tests {
             ..asked("Copying, 90%")
         });
         assert_eq!(again, first);
-        assert_eq!(
-            desk.titles(),
-            ["Copying, 90%", "Other"],
-            "it stays where it was"
-        );
-        desk.after(3);
-        assert_eq!(desk.titles(), ["Copying, 90%"], "its time began again");
+        assert_eq!(desk.title(), "Copying, 90%");
+        desk.after(6);
+        assert_eq!(desk.title(), "Copying, 90%", "its time began again");
+        desk.after(1);
+        assert_eq!(desk.title(), "Other");
         desk.after(10);
-        assert_eq!(desk.missed(), ["Copying, 90%", "Other"]);
+        assert_eq!(desk.missed(), ["Other", "Copying, 90%"]);
 
         // Once more, from the list back to the screen.
         let (_, effects) = desk.notices.notify(
@@ -825,7 +892,7 @@ mod tests {
             TIME.into(),
         );
         assert_eq!(effects, [Effect::Missed]);
-        assert_eq!(desk.titles(), ["Copied"]);
+        assert_eq!(desk.title(), "Copied");
         assert_eq!(desk.missed(), ["Other"]);
     }
 
@@ -848,7 +915,7 @@ mod tests {
     }
 
     #[test]
-    fn many_at_once_do_not_cover_the_desktop() {
+    fn many_at_once_do_not_take_forever() {
         let mut desk = Desk::new();
         desk.notify(Asked {
             urgency: Urgency::Critical,
@@ -857,9 +924,16 @@ mod tests {
         for number in 0..200 {
             desk.notify(asked(&format!("{number}")));
         }
-        assert_eq!(desk.titles(), ["critical", "197", "198", "199"]);
+        assert_eq!(desk.title(), "0", "it isn't taken from anybody's eyes");
+        let waits = |m: &&Missed| m.shown;
+        assert_eq!(
+            desk.notices.missed().iter().filter(waits).count(),
+            MOST_SHOWN
+        );
         assert_eq!(desk.missed().len(), MOST_MISSED);
         assert_eq!(desk.missed()[0], "196", "the newest first");
+        desk.after(7);
+        assert_eq!(desk.title(), "197");
     }
 
     #[test]
@@ -871,20 +945,21 @@ mod tests {
         assert_eq!(desk.notices.due(), None);
         desk.after(60);
         desk.notify(asked("b"));
-        assert_eq!(desk.titles(), ["a", "b"]);
+        assert_eq!(desk.title(), "a");
         desk.notices.hover(false, desk.now);
         assert_eq!(desk.notices.due(), Some(desk.now + Duration::from_secs(2)));
         desk.after(2);
-        assert_eq!(desk.titles(), ["b"]);
+        assert_eq!(desk.title(), "b");
     }
 
     #[test]
     fn one_that_was_closed_under_the_pointer_does_not_hold_the_next() {
         let mut desk = Desk::new();
         let id = desk.notify(asked("a"));
+        desk.notify(asked("b"));
         desk.notices.hover(true, desk.now);
         assert_eq!(desk.notices.dismiss(id), [over(id, Reason::Dismissed)]);
-        desk.notify(asked("b"));
+        assert_eq!(desk.title(), "b");
         assert!(desk.notices.due().is_some());
     }
 
@@ -928,7 +1003,7 @@ mod tests {
             ..with_actions("Player")
         });
         assert_eq!(desk.notices.choose(id, "reply"), [chosen(id, "reply")]);
-        assert_eq!(desk.titles(), ["Player"]);
+        assert_eq!(desk.title(), "Player");
         assert_eq!(desk.notices.dismiss(id), [over(id, Reason::Dismissed)]);
     }
 
@@ -942,11 +1017,11 @@ mod tests {
             transient: true,
             ..asked("song")
         });
-        assert!(desk.titles().is_empty());
+        assert_eq!(desk.title(), "");
         assert_eq!(desk.missed(), ["meanwhile", "before"]);
         assert!(desk.notices.lock(false).is_empty());
         desk.notify(asked("after"));
-        assert_eq!(desk.titles(), ["after"]);
+        assert_eq!(desk.title(), "after");
     }
 
     #[test]
@@ -975,7 +1050,7 @@ mod tests {
         assert!(desk.notices.left(":1.9").is_empty());
         desk.notices.left(":1.5");
         assert!(desk.notices.senders().is_empty());
-        assert!(desk.notices.shown().next().unwrap().buttons.is_empty());
+        assert!(desk.notices.shown().unwrap().buttons.is_empty());
         assert_eq!(desk.notices.choose(id, ""), [Effect::Open("chat".into())]);
     }
 
@@ -985,7 +1060,9 @@ mod tests {
         for title in ["a", "b", "c"] {
             desk.notify(asked(title));
         }
-        desk.after(10);
+        for _ in 0..3 {
+            desk.after(10);
+        }
         assert!(desk.notices.missed().iter().all(|m| m.new));
         assert_eq!(desk.notices.seen(), [Effect::Missed]);
         assert!(desk.notices.seen().is_empty());
@@ -1012,7 +1089,7 @@ mod tests {
         let text = serde_json::to_string(&desk.notices.save()).unwrap();
         let mut again = Notices::restore(serde_json::from_str(&text).unwrap(), desk.now, any);
         assert_eq!(again.missed(), desk.notices.missed());
-        assert_eq!(again.shown().count(), 1);
+        assert_eq!(again.shown().unwrap().title, "shown");
         assert!(again.due().is_some());
         assert_eq!(again.notify(asked("next"), desk.now, TIME.into()).0, 3);
         assert_eq!(again.answer(1, "reply").unwrap()[0], chosen(1, "reply"));
@@ -1037,7 +1114,7 @@ mod tests {
             timeout: i32::MAX,
             ..Asked::default()
         });
-        let notice = desk.notices.shown().next().unwrap();
+        let notice = desk.notices.shown().unwrap();
         assert_eq!(notice.app, "App");
         assert!(notice.title.chars().count() <= 201);
         assert_eq!(notice.text.len(), 1);

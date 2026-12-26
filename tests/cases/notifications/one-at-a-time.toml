@@ -1,0 +1,60 @@
+# There is one balloon at a time. When it goes, the next one follows, and all of them are on the list behind the bell.
+schema = 1
+title = "Notifications come one after the other"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "for title in First Second Third; do notify-send -t 0 $title; done"]
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", id = "notifications.item.1" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.missed" }
+until = { name = "3 notifications" }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { window = "notifications.2", id = "notifications.item.2" }
+until = { gone = true }
+
+[[step]]
+do = "click"
+target = { window = "notifications.1", id = "notifications.close.1" }
+
+[[step]]
+do = "wait"
+target = { window = "notifications.2", id = "notifications.item.2" }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", id = "notifications.item.1" }
+until = { gone = true }
+timeout-ms = 10000
+
+# From the list, one that hasn't shown yet can go as well.
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.missed" }
+
+[[step]]
+do = "click"
+target = { id = "taskbar.missed.clear" }
+
+[[expect]]
+do = "wait"
+target = { window = "notifications.2", id = "notifications.item.2" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.missed" }
+until = { gone = true }
+timeout-ms = 10000

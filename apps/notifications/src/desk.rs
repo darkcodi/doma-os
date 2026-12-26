@@ -30,8 +30,8 @@ pub enum Act {
 /// Everything the window needs.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Picture {
-    /// From the top down.
-    pub shown: Vec<Notice>,
+    /// The one on the screen.
+    pub shown: Option<Notice>,
     /// To keep for the next start.
     pub saved: Saved,
 }
@@ -53,17 +53,20 @@ pub async fn run(
     service.watch(notices.senders()).await;
     let mut last = Picture::default();
     let mut quiet_since = Instant::now();
+    let mut count = 0;
     loop {
+        notices.go_on(now());
         let picture = Picture {
-            shown: notices.shown().cloned().collect(),
+            shown: notices.shown().cloned(),
             saved: notices.save(),
         };
         if picture != last {
-            let same = picture.shown == last.shown;
+            let same = picture.shown == last.shown && notices.count() == count;
+            count = notices.count();
             tell(picture.clone());
             last = picture;
             if !same {
-                // The taskbar has those on the screen as well.
+                // The taskbar has those on its list as well.
                 service.perform(vec![Effect::Missed], "").await;
             }
         }

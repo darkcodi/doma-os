@@ -29,6 +29,15 @@ target = { id = "menu.software" }
 timeout-ms = 10000
 
 [[step]]
+do = "click"
+target = { id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { id = "menu.changes" }
+timeout-ms = 10000
+
+[[step]]
 do = "check"
 target = { id = "menu.blender" }
 until = { gone = true }
@@ -114,6 +123,15 @@ timeout-ms = 30000
 [[step]]
 do = "click"
 target = { id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "menu.apps" }
 
 [[step]]
 do = "wait"
@@ -373,10 +391,24 @@ target = { id = "taskbar.start" }
 
 [[step]]
 do = "wait"
+target = { id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "menu.apps" }
+
+[[step]]
+do = "wait"
 target = { id = "menu.blender" }
 until = { gone = true }
 timeout-ms = 10000
 
+[[step]]
+do = "press"
+keys = "Escape"
+
+# And return.
 [[step]]
 do = "press"
 keys = "Escape"
@@ -411,8 +443,21 @@ target = { id = "taskbar.start" }
 
 [[step]]
 do = "wait"
+target = { id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "menu.apps" }
+
+[[step]]
+do = "wait"
 target = { id = "menu.blender" }
 timeout-ms = 60000
+
+[[step]]
+do = "press"
+keys = "Escape"
 
 [[step]]
 do = "press"

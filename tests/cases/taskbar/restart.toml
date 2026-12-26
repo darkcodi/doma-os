@@ -1,4 +1,4 @@
-# docs/DESIGN.md: before a restart, the owner hears which new files will be gone. Return and Esc do nothing.
+# docs/DESIGN.md: before a restart, the owner hears which new files will be gone. Return and Esc do nothing then.
 schema = 1
 title = "Before a restart, the taskbar says what will be gone"
 fixture = "studio"
@@ -14,18 +14,23 @@ target = { window = "taskbar", id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "menu.restart" }
+target = { window = "taskbar", id = "menu.shut-down" }
 timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { window = "taskbar", id = "menu.restart" }
+target = { window = "taskbar", id = "menu.shut-down" }
+
+[[step]]
+do = "wait"
+target = { id = "alert.show-in-explorer" }
+timeout-ms = 20000
 
 [[step]]
 do = "wait"
 target = { id = "alert.cancel" }
 until = { focused = true }
-timeout-ms = 20000
+timeout-ms = 10000
 
 [[step]]
 do = "press"

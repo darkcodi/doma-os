@@ -1,6 +1,6 @@
-# docs/DESIGN.md: the taskbar lists what is open. A click shows a window, and another one hides it.
+# docs/DESIGN.md: every window has a button. A click shows the window, and another one minimizes it.
 schema = 1
-title = "A click on its line hides a window and brings it back"
+title = "A click on its button minimizes a window and brings it back"
 fixture = "studio"
 
 [[step]]

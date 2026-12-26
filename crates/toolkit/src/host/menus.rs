@@ -154,7 +154,7 @@ impl Host {
         }
     }
 
-    /// Asks the app again what is in an open menu.
+    /// Asks the app again what is in an open menu, and in those that hang on it.
     pub(super) fn refresh_menus(&mut self) {
         let Some(menu) = self.menus.first().filter(|menu| menu.from_app) else {
             return;
@@ -162,15 +162,24 @@ impl Host {
         let Some(owner) = self.win(menu.owner) else {
             return;
         };
-        let items = self.app.menu(&owner.spec.key, &menu.owner_id);
-        if items.is_empty() {
-            self.close_menus();
-        } else if items != self.menus[0].items {
-            self.close_menus_from(1);
-            let hot = self.menus[0].hot.filter(|hot| *hot < items.len());
-            self.menus[0].items = items;
-            self.menus[0].hot = hot;
-            let win = self.menus[0].win;
+        let mut items = self.app.menu(&owner.spec.key, &menu.owner_id);
+        for depth in 0.. {
+            // The line that this menu hangs on is gone, or has nothing behind it any more.
+            if items.is_empty() {
+                return self.close_menus_from(depth);
+            }
+            let Some(menu) = self.menus.get_mut(depth) else {
+                return;
+            };
+            if items == menu.items {
+                return;
+            }
+            let marked = menu.hot.and_then(|hot| menu.items.get(hot));
+            menu.hot = marked.and_then(|marked| items.iter().position(|item| item.id == marked.id));
+            let below = menu.hot.map(|hot| items[hot].children.clone());
+            menu.items = items;
+            items = below.unwrap_or_default();
+            let win = menu.win;
             if let Some(at) = self.at(win) {
                 self.wins[at].needs(Mark::State);
             }

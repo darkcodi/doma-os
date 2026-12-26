@@ -1,8 +1,9 @@
-//! The windows of the notifications: one for each, below each other, beside the taskbar.
+//! The window of the notifications: a balloon above the taskbar, one at a time.
 
 use crate::desk::{Act, Picture as Desk};
 use crate::model::{Notice, Saved};
-use crate::view::{self, Fold, GAP, Height};
+use crate::view::{self, Fold, Height};
+use doma_taskbar::app::{ABOVE, BESIDE};
 use doma_taskbar::model::apps::Icon;
 use doma_taskbar::model::tray::Picture as Drawing;
 use doma_taskbar::pictures::{self, Pictures};
@@ -20,8 +21,6 @@ pub enum Msg {
     Desk(Box<Desk>),
     /// Icon files that were read.
     Read(Vec<(std::path::PathBuf, Option<Picture>)>),
-    /// This one is so high.
-    Height(u32, f32),
     /// Its whole text is so high, whether it shows or not.
     TextHeight(u32, f32),
     /// The owner did something, and here is the token for the program that it leads to.
@@ -39,9 +38,8 @@ pub struct Notifications {
     pictures: Pictures,
     /// Pictures that apps sent, ready to be drawn, by the number of the notification.
     sent: HashMap<u32, (Drawing, Arc<Picture>)>,
-    /// How high each one is, as soon as it has been drawn, and who hears of it.
-    heights: HashMap<u32, f32>,
-    measured: HashMap<u32, [Height; 2]>,
+    /// Hears how high the text is.
+    measured: HashMap<u32, Height>,
     /// How much of each text shows.
     folds: HashMap<u32, Fold>,
     sender: Sender<Msg>,
@@ -59,13 +57,12 @@ impl Notifications {
         let saved: Saved = start.saved_as();
         Notifications {
             desk: Desk {
-                shown: Vec::new(),
+                shown: None,
                 saved: saved.clone(),
             },
             acts: begin(saved, cx),
             pictures: Pictures::default(),
             sent: HashMap::new(),
-            heights: HashMap::new(),
             measured: HashMap::new(),
             folds: HashMap::new(),
             sender: cx.sender(),
@@ -76,18 +73,12 @@ impl Notifications {
     fn show(&mut self, desk: Desk, cx: &mut Cx<Msg>) {
         self.desk = desk;
         let there = |id: &u32| self.desk.shown.iter().any(|notice| notice.id == *id);
-        self.heights.retain(|id, _| there(id));
         self.measured.retain(|id, _| there(id));
         self.folds.retain(|id, _| there(id));
-        for notice in &self.desk.shown {
-            let (id, box_sender, text_sender) =
-                (notice.id, self.sender.clone(), self.sender.clone());
-            self.measured.entry(id).or_insert_with(|| {
-                [
-                    Height::new(move |height| box_sender.send(Msg::Height(id, height))),
-                    Height::new(move |height| text_sender.send(Msg::TextHeight(id, height))),
-                ]
-            });
+        if let Some(notice) = &self.desk.shown {
+            let (id, sender) = (notice.id, self.sender.clone());
+            let tell = move |height| sender.send(Msg::TextHeight(id, height));
+            self.measured.entry(id).or_insert_with(|| Height::new(tell));
         }
         // Nothing says that the pointer has left a window that is gone.
         if self.under.is_some_and(|id| !there(&id)) {
@@ -96,7 +87,7 @@ impl Notifications {
         }
         let mut before = std::mem::take(&mut self.sent);
         let mut files = Vec::new();
-        for notice in &self.desk.shown {
+        if let Some(notice) = &self.desk.shown {
             match &notice.picture {
                 Drawing::Icon(Icon::File(path)) => files.push(path.clone()),
                 Drawing::Icon(Icon::Look(_)) => {}
@@ -147,28 +138,20 @@ impl App for Notifications {
     type Msg = Msg;
 
     fn windows(&self) -> Vec<WindowSpec> {
-        let mut top = GAP;
-        // The next one comes as soon as it is known where it goes, which takes a frame.
-        let known = |notice: &&Notice| self.heights.contains_key(&notice.id);
-        let count = self.desk.shown.iter().take_while(known).count() + 1;
-        self.desk
-            .shown
-            .iter()
-            .take(count)
-            .map(|notice| {
-                let key = format!("{KEY}{}", notice.id);
-                let taskbar = Look::built_in().size.deskbar.width;
-                let bar = Bar {
-                    name: key.clone(),
-                    layer: Layer::Overlay,
-                    sides: [true, true, false, false],
-                    margins: [top.into(), (taskbar + GAP).into(), 0.0.into(), 0.0.into()],
-                    ..Bar::default()
-                };
-                top += self.heights.get(&notice.id).copied().unwrap_or(0.0) + GAP;
-                WindowSpec::bar(key, bar, view::width())
-            })
-            .collect()
+        let shown = self.desk.shown.iter().map(|notice| {
+            let key = format!("{KEY}{}", notice.id);
+            let bar = Bar {
+                name: key.clone(),
+                layer: Layer::Overlay,
+                sides: [false, true, true, false],
+                margins: [0.0, BESIDE, ABOVE, 0.0].map(Into::into),
+                // Its tail reaches into the taskbar.
+                keeps_free: -1.0,
+                ..Bar::default()
+            };
+            WindowSpec::bar(key, bar, Extent::Fit)
+        });
+        shown.collect()
     }
 
     fn stays_without_windows(&self) -> bool {
@@ -187,11 +170,11 @@ impl App for Notifications {
                 "app",
             ),
         };
-        let Some([height, text_height]) = self.measured.get(&notice.id).cloned() else {
+        let Some(text_height) = self.measured.get(&notice.id).cloned() else {
             return View::new();
         };
         let fold = self.folds.get(&notice.id).copied().unwrap_or_default();
-        view::notice(notice, picture, name, height, text_height, fold, cx)
+        view::notice(notice, picture, name, text_height, fold, cx)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
@@ -200,7 +183,7 @@ impl App for Notifications {
         };
         let (id, opens) = (notice.id, notice.opens());
         match event.what {
-            What::Hover(true) if event.id.starts_with("notifications.item.") => {
+            What::Hover(true) if event.id.starts_with("notifications.around.") => {
                 self.under = Some(id);
                 (self.acts)(Act::Hover(true), String::new());
             }
@@ -230,11 +213,6 @@ impl App for Notifications {
         match message {
             Msg::Desk(desk) => self.show(*desk, cx),
             Msg::Read(read) => self.pictures.learn(read),
-            Msg::Height(id, height) => {
-                if self.desk.shown.iter().any(|notice| notice.id == id) {
-                    self.heights.insert(id, height);
-                }
-            }
             Msg::TextHeight(id, height) => {
                 if self.desk.shown.iter().any(|notice| notice.id == id) {
                     self.folds.entry(id).or_default().height = Some(height);

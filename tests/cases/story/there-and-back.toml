@@ -100,9 +100,22 @@ target = { id = "taskbar.start" }
 
 [[step]]
 do = "wait"
+target = { id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "menu.apps" }
+
+[[step]]
+do = "wait"
 target = { id = "menu.gimp" }
 until = { gone = true }
 timeout-ms = 30000
+
+[[step]]
+do = "press"
+keys = "Escape"
 
 [[step]]
 do = "press"
@@ -157,8 +170,21 @@ target = { id = "taskbar.start" }
 
 [[step]]
 do = "wait"
+target = { id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "menu.apps" }
+
+[[step]]
+do = "wait"
 target = { id = "menu.gimp" }
 timeout-ms = 30000
+
+[[step]]
+do = "press"
+keys = "Escape"
 
 [[step]]
 do = "press"

@@ -168,8 +168,8 @@ async fn an_app_hears_what_the_owner_does() {
             -1,
         )
         .await;
-    let picture = desk.until(|p| !p.shown.is_empty()).await;
-    let notice = &picture.shown[0];
+    let picture = desk.until(|p| p.shown.is_some()).await;
+    let notice = picture.shown.as_ref().unwrap();
     assert_eq!(
         (notice.id, notice.title.as_str(), notice.app.as_str()),
         (id, "Hello", "Example")
@@ -194,11 +194,11 @@ async fn an_app_hears_what_the_owner_does() {
         app.hears().await,
         heard("NotificationClosed", &format!("{id} 2"))
     );
-    desk.until(|p| p.shown.is_empty()).await;
+    desk.until(|p| p.shown.is_none()).await;
 
     // The other app hears only about its own.
     let id = other.notify("Mine", &[], &[], -1).await;
-    desk.until(|p| !p.shown.is_empty()).await;
+    desk.until(|p| p.shown.is_some()).await;
     desk.act(Act::Close(id), "");
     assert_eq!(
         other.hears().await,
@@ -243,7 +243,7 @@ async fn what_was_missed_can_still_be_answered() {
     assert!(list(&taskbar).await.is_empty());
     assert!(taskbar.answer(short, "").await.is_err());
     assert!(!desk.task.is_finished());
-    desk.until(|p| p.shown.is_empty()).await;
+    desk.until(|p| p.shown.is_none()).await;
 }
 
 #[tokio::test]
@@ -252,10 +252,10 @@ async fn a_button_of_an_app_that_quit_is_gone() {
     let mut desk = Desk::start(&bus, desk::IDLE, Saved::default()).await;
     let app = App::start(&bus).await;
     app.notify("Bye", &["again", "Again"], &[], -1).await;
-    desk.until(|p| p.shown.first().is_some_and(|n| !n.buttons.is_empty()))
+    desk.until(|p| p.shown.as_ref().is_some_and(|n| !n.buttons.is_empty()))
         .await;
     drop(app);
-    desk.until(|p| p.shown.first().is_some_and(|n| n.buttons.is_empty()))
+    desk.until(|p| p.shown.as_ref().is_some_and(|n| n.buttons.is_empty()))
         .await;
 }
 
@@ -265,7 +265,7 @@ async fn it_ends_when_nobody_needs_it_and_goes_on_later() {
     let mut desk = Desk::start(&bus, Duration::from_millis(300), Saved::default()).await;
     let app = App::start(&bus).await;
     app.notify("Kept", &["default", "Open"], &[], 10).await;
-    let picture = desk.until(|p| p.shown.is_empty()).await;
+    let picture = desk.until(|p| p.shown.is_none()).await;
     soon(&mut desk.task).await.unwrap().unwrap();
 
     let _desk = Desk::start(&bus, desk::IDLE, picture.saved).await;
@@ -280,9 +280,9 @@ async fn while_something_shows_it_does_not_end() {
     let mut desk = Desk::start(&bus, Duration::from_millis(50), Saved::default()).await;
     let app = App::start(&bus).await;
     let id = app.notify("Stay", &[], &[], 400).await;
-    desk.until(|p| !p.shown.is_empty()).await;
+    desk.until(|p| p.shown.is_some()).await;
     // Longer than it takes to be idle, and still there.
-    let gone = desk.until(|p| p.shown.is_empty());
+    let gone = desk.until(|p| p.shown.is_none());
     let begin = tokio::time::Instant::now();
     gone.await;
     assert!(begin.elapsed() >= Duration::from_millis(300));
@@ -313,7 +313,7 @@ async fn while_the_session_is_locked_nothing_shows() {
     let app = App::start(&bus).await;
     app.notify("Secret", &[], &[], -1).await;
     let picture = desk.until(|_| true).await;
-    assert!(picture.shown.is_empty(), "locked from the beginning");
+    assert!(picture.shown.is_none(), "locked from the beginning");
 
     lock.send(false).unwrap();
     let interface = session
@@ -327,7 +327,7 @@ async fn while_the_session_is_locked_nothing_shows() {
     soon(async {
         loop {
             app.notify("Open", &[], &[], -1).await;
-            if !desk.until(|_| true).await.shown.is_empty() {
+            if !desk.until(|_| true).await.shown.is_none() {
                 break;
             }
         }
