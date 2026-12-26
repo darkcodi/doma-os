@@ -1359,7 +1359,7 @@ mod real {
 
     #[test]
     fn the_app_proxy_says_who_is_behind_a_window() {
-        if !is_there("wl-copy") || !is_there("wl-paste") {
+        if !is_there("wl-copy") || !is_there("wl-paste") || !is_there("zenity") {
             return;
         }
         let stays = Stays::new();
@@ -1377,6 +1377,21 @@ mod real {
             String::from_utf8(said.unwrap().stdout).unwrap()
         };
         let (session, _) = stays.desktop();
+        let dialog = Ends(
+            app(&session, "zenity")
+                .args(["--info", "--text", "Still here"])
+                .env("GSK_RENDERER", "cairo")
+                .spawn()
+                .unwrap(),
+        );
+        let window = opened(&session);
+        let pid = session.call(move |state| state.windows.info(window).unwrap().pid);
+        assert_eq!(pid, Some(dialog.0.id()), "not the proxy");
+        drop(dialog);
+        session.until("its window closes", |notice| {
+            *notice == Notice::WindowClosed(window)
+        });
+        // Its window is only there for a moment.
         let mut copied = Ends(
             app(&session, "wl-copy")
                 .args(["--foreground", "from before"])
@@ -1384,8 +1399,6 @@ mod real {
                 .unwrap(),
         );
         let window = opened(&session);
-        let pid = session.call(move |state| state.windows.info(window).unwrap().pid);
-        assert_eq!(pid, Some(copied.0.id()), "not the proxy");
         session.until("it has copied", |notice| {
             *notice == Notice::WindowClosed(window)
         });

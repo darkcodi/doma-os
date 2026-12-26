@@ -2014,7 +2014,11 @@ mod handover {
             desk.client.send(&ToCompositor::Window { id, action });
         }
         desk.sync();
-        let large = |app: &mut App| app.until("it is large", |app| app.size("Home").0 == 800);
+        let large = |app: &mut App| {
+            app.until("it is large", |app| app.size("Home").0 == 800);
+            // And the compositor has got that picture.
+            app.roundtrip();
+        };
         large(&mut app);
         let before = know(&mut desk);
         // As the session manager does it: first the apps end, so that they can save, and then the compositor.
