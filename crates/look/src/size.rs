@@ -48,7 +48,7 @@ sizes! {
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, settings: SettingsSize,
         sign_in: SignInSize, editor: EditorSize, terminal: TerminalSize, viewer: ViewerSize, open: OpenSize,
-        preview: PreviewSize, tab: TabSize, key: KeySize, drop_down: DropDownSize, alert: AlertSize, files: FilesSize,
+        preview: PreviewSize, tab: TabSize, drop_down: DropDownSize, alert: AlertSize, files: FilesSize,
         deskbar: DeskbarSize, cover: CoverSize,
     }
     /// Everything around what an app shows.
@@ -210,10 +210,6 @@ sizes! {
     TabSize {
         height: f32, behind: f32, overlap: f32, padding: f32, padding_bottom: f32, gap: f32, title_max: f32,
         close: f32, zoom_width: f32, zoom_height: f32, zoom_back: [f32; 2], zoom_front: [f32; 2], box_behind: f32,
-    }
-    /// Old: pictures of keys.
-    KeySize {
-        height: f32, min_width: f32, padding: f32, gap: f32,
     }
     /// Old: buttons that open a choice.
     DropDownSize {

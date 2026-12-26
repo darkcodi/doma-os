@@ -65,17 +65,9 @@ term-green = "#7fc97f"
 term-blue = "#8fb4e8"
 term-yellow = "#f0c453"
 # old: use the ones above
-shade = "#808080"         # shadow
-shade-deep = "#808080"    # shadow
 edge = "#404040"          # dark
-face-up = "#d4d0c8"       # face
-face-down = "#d4d0c8"     # face
 arrow = "#000000"         # mark
-ink-strip = "#000000"     # ink
-ink-idle = "#d4d0c8"      # title-idle-ink
 search-ink-soft = "#d5dcea" # select-ink-soft
-tab = "#f0b429"           # version
-tab-idle = "#d4d0c8"      # face
 kept = "#f0b429"          # storage-kept
 
 # ---------------------------------------------------------------- type
@@ -133,12 +125,7 @@ diff-strong = { family = "mono", size = 12, line = 16, weight = 600 }
 small = { size = 12, line = 16, weight = 400 }                      # body
 small-strong = { size = 12, line = 16, weight = 700 }               # strong
 lead = { size = 12, line = 16, weight = 700 }                       # strong
-header = { size = 12, line = 17, weight = 400 }                     # control
-key = { size = 12, line = 17, weight = 400 }                        # control
 desk = { size = 12, line = 14, weight = 400 }                       # label
-tab = { size = 12, line = 17, weight = 700 }                        # control-strong
-badge = { size = 12, line = 14, weight = 700 }
-deskbar-menu = { size = 12, line = 17, weight = 700 }               # control-strong
 welcome = { size = 18, line = 22, weight = 700 }                    # heading
 about = { size = 18, line = 22, weight = 700 }                      # heading
 cover-clock = { size = 34, line = 38, weight = 700, digits = "even" }
@@ -846,31 +833,15 @@ rename = [364, 128]
 like = "window"
 [surface.frame-preview]
 like = "window"
-[surface.well]
 [surface.well-front]
 [surface.well-preview]
-[surface.tab]
-like = "title"
 [surface.tab-front]
 like = "title"
 fill = { right = [["@title-from", 0.0], ["@title-to", 1.0]] }
 ink = "@title-ink"
 text = "control-strong"
-[surface.tab-behind]
-like = "title"
-[surface.tab-behind-front]
-like = "title"
-[surface.tab-target]
-like = "title"
-[surface.tab-temporary]
 [surface.tab-box]
 like = "button"
-[surface.tab-box-front]
-like = "button"
-[surface.key]
-ink = "@ink"
-text = "control"
-selected = { ink = "@select-ink" }
 [surface.icon-label-temporary]
 like = "icon-label"
 [surface.kept]
@@ -899,11 +870,7 @@ like = "quick"
 border = "@ink"
 fill = "@tip"
 ink = "@ink"
-text = "badge"
-[surface.workspace]
-like = "panel"
-[surface.workspace-window]
-like = "button"
+text = "strong"
 [surface.deskbar-apps]
 [surface.deskbar-app]
 like = "task"
@@ -934,11 +901,6 @@ zoom-height = 14
 zoom-back = [11, 10]
 zoom-front = [9, 8]
 box-behind = 1
-[size.key]
-height = 17
-min-width = 0
-padding = 0
-gap = 0
 [size.drop-down]
 left = 5
 right = 18

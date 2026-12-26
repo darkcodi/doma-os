@@ -420,10 +420,10 @@ impl Host {
                         *id,
                     ),
                 );
-                if let (Some(scrolled), Some(scroll)) = (&element.scroll, element.view.scroll)
+                if let Some(scrolled) = &element.scroll
                     && let Some(bar) = scrolled.bar
                 {
-                    draw_bar(bar, scrolled, scroll.grip, &mut cx);
+                    draw_bar(bar, scrolled, &mut cx);
                     // On its own, because a control may cut off what it draws next.
                     list.push(Drawn {
                         key: key_of((element.key, "bar")),

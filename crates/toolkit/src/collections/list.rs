@@ -64,7 +64,6 @@ pub(super) struct Base {
     pub typing: bool,
     pub carries: bool,
     pub drops: Vec<String>,
-    pub grip: bool,
     pub groups: Vec<Group>,
     /// Items can be put anywhere, and these were: where they are in their group, in logical pixels.
     pub free: Option<Vec<(usize, (f32, f32))>>,
@@ -110,12 +109,6 @@ macro_rules! shared {
             /// with [`View::takes_drops`].
             pub fn accepts(mut self, kinds: &[&str]) -> $name {
                 self.base.drops = kinds.iter().map(|kind| kind.to_string()).collect();
-                self
-            }
-
-            /// Leaves room below the scroll bar for the corner that resizes the window, if it reaches into it.
-            pub fn grip(mut self) -> $name {
-                self.base.grip = true;
                 self
             }
 
@@ -363,7 +356,6 @@ impl Base {
         view.scroll = Some(Scroll {
             across,
             down: true,
-            grip: self.grip,
             part: (plain && rows).then_some(Virtual { start, total }),
             ..Scroll::default()
         });

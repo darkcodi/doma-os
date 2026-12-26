@@ -52,7 +52,7 @@ impl Role {
 pub struct Scroll {
     pub across: bool,
     pub down: bool,
-    /// Room below the scroll bar in logical pixels, where the corner that resizes the window is.
+    /// Old, and does nothing: the corner that resizes the window is in its status bar.
     pub grip: bool,
     /// The bar is only there while something doesn't fit.
     pub when_needed: bool,

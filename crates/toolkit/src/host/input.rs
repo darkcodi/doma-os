@@ -375,11 +375,10 @@ impl Host {
 
     fn bar_of(&self, win: usize, element: usize) -> Option<crate::controls::BarParts> {
         let own = &self.wins[win].elements[element];
-        let (scrolled, scroll) = (own.scroll.as_ref()?, own.view.scroll?);
+        let scrolled = own.scroll.as_ref()?;
         Some(bar_parts(
             scrolled.bar?,
             scrolled,
-            scroll.grip,
             &self.look,
             self.wins[win].scale,
         ))

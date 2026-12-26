@@ -71,18 +71,10 @@ pub(crate) struct BarParts {
     pub thumb: Option<Rect>,
 }
 
-pub(crate) fn bar_parts(
-    bar: Rect,
-    scrolled: &Scrolled,
-    grip: bool,
-    look: &Look,
-    scale: f32,
-) -> BarParts {
+pub(crate) fn bar_parts(bar: Rect, scrolled: &Scrolled, look: &Look, scale: f32) -> BarParts {
     let px = |logical| crate::control::px(logical, scale);
     let sizes = &look.size.scroll;
-    // The corner that resizes the window is in the status bar. Without one, the bar leaves it free.
-    let below = if grip { px(look.size.window.corner) } else { 0 };
-    let inside = Rect::from_edges(bar.x, bar.y, bar.right(), bar.bottom() - below);
+    let inside = Rect::from_edges(bar.x, bar.y, bar.right(), bar.bottom());
     let arrow = px(sizes.arrow).min(inside.height / 2);
     let up = Rect::new(inside.x, inside.y, inside.width, arrow);
     let down = Rect::new(inside.x, inside.bottom() - arrow, inside.width, arrow);
@@ -138,8 +130,8 @@ pub(crate) fn bar_hit(parts: &BarParts, at: Point) -> Option<BarHit> {
     })
 }
 
-pub(crate) fn draw_bar(bar: Rect, scrolled: &Scrolled, grip: bool, cx: &mut DrawCx) {
-    let parts = bar_parts(bar, scrolled, grip, cx.look, cx.scale());
+pub(crate) fn draw_bar(bar: Rect, scrolled: &Scrolled, cx: &mut DrawCx) {
+    let parts = bar_parts(bar, scrolled, cx.look, cx.scale());
     let state = if scrolled.most().y > 0 {
         State::Rest
     } else {
