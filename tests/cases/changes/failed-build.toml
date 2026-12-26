@@ -12,7 +12,7 @@ wait-ready = true
 [[step]]
 do = "wait"
 target = { id = "changes.waiting" }
-until = { name = "Everything is active" }
+until = { name = "Everything is active." }
 timeout-ms = 20000
 
 # On a virtual screen, what is in the profile at the first look counts as the running system. So the change comes after it.
@@ -55,7 +55,7 @@ target = { id = "changes.activate" }
 [[step]]
 do = "wait"
 target = { id = "changes.waiting" }
-until = { name = "Everything is active" }
+until = { name = "Everything is active." }
 timeout-ms = 20000
 
 [[expect]]

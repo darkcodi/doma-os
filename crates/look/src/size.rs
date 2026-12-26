@@ -108,7 +108,7 @@ sizes! {
     /// Lists, their headers, trees and the status bar below.
     ListSize {
         header: f32, padding: f32, gap: f32, name_padding: f32, name: f32, item_left: f32, top: f32, status: f32,
-        status_top: f32, status_gap: f32, status_padding: f32, status_min: f32, twig: f32, twig_box: f32,
+        status_top: f32, status_gap: f32, status_padding: f32, status_corner: f32, status_min: f32, twig: f32, twig_box: f32,
         item_padding: f32, status_left: f32, status_right: f32,
     }
     /// Large and small icons.
@@ -159,12 +159,15 @@ sizes! {
     }
     /// Your changes.
     ChangesSize {
-        section: [f32; 4], heading_below: f32, line: f32, line_gap: f32,
+        padding: f32, heading_left: f32, heading_below: f32, change: f32, place: f32, time: f32, list_min: f32,
+        message_above: f32, gap: f32, button: f32, box_above: f32, box_padding: [f32; 4], line: f32, line_gap: f32,
+        progress: f32,
     }
     /// History.
     HistorySize {
-        row: f32, line_left: f32, line_width: f32, version: f32, version_here: f32, day: f32, message_min: f32,
-        computer: f32, effect: f32,
+        row: f32, line_left: f32, line_width: f32, version: f32, day: f32, message: f32, computer: f32, effect: f32,
+        list_margin: [f32; 4], list_min: f32, about: f32, about_margin: [f32; 4], about_padding: [f32; 4],
+        between: f32, foot: [f32; 4], button: f32, progress: f32,
     }
     /// Differences between two files.
     DiffSize {

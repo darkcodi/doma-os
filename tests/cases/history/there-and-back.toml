@@ -44,7 +44,7 @@ timeout-ms = 20000
 [[step]]
 do = "check"
 target = { id = "history.version.1" }
-until = { value = "right away" }
+until = { value = "Right away" }
 
 [[step]]
 do = "click"

@@ -284,11 +284,7 @@ impl Gallery {
                         .at(sizes.line_left, top)
                 };
                 let middle = (sizes.row / 2.0).floor();
-                let (part, size) = if at == 0 {
-                    (Part::VersionHere, sizes.version_here)
-                } else {
-                    (Part::VersionPushed, sizes.version)
-                };
+                let (part, size) = (Part::Version, sizes.version);
                 let corner = ((sizes.row - size) / 2.0).floor();
                 let rail = View::new()
                     .size(sizes.line_width, sizes.row)

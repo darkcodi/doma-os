@@ -396,10 +396,13 @@ impl World {
     }
 
     pub fn status(&self) -> Status {
-        let changes = self.changes().into_iter().map(|difference| Uncommitted {
+        let times = ["13:31", "13:33", "13:34"].into_iter().cycle();
+        let changes = self.changes().into_iter().zip(times);
+        let changes = changes.map(|(difference, time)| Uncommitted {
             id: format!("id-{}", crate::words::slug(&difference.key)),
             difference,
             files: vec!["doma.toml".into()],
+            when: Some(before(&self.now, 0, time)),
         });
         let unpushed = &self.versions[..self.versions.len() - self.pushed];
         let unpushed = unpushed.iter().filter(|made| !made.version.local);

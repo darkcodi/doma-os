@@ -59,12 +59,22 @@ fn it_shows_the_design() {
     assert_eq!(
         said,
         [
-            ("Today", "Warmer evenings", "desktop", "current"),
-            ("Monday", "Firefox and printing", "desktop", "right away"),
-            ("Monday", "System update", "thinkpad", "restart"),
-            ("12 Dec", "Plain blue wallpaper", "desktop", "restart"),
-            ("30 Nov", "Terminal shortcut", "desktop", "restart"),
-            ("30 Nov", "Start fresh", "desktop", "restart"),
+            ("Today", "Warmer evenings", "desktop", "You are here"),
+            ("Monday", "Firefox and printing", "desktop", "Right away"),
+            ("Monday", "System update", "thinkpad", "Needs a restart"),
+            (
+                "12 December",
+                "Plain blue wallpaper",
+                "desktop",
+                "Needs a restart"
+            ),
+            (
+                "30 November",
+                "Terminal shortcut",
+                "desktop",
+                "Needs a restart"
+            ),
+            ("30 November", "Start fresh", "desktop", "Needs a restart"),
         ]
     );
     assert_eq!(
@@ -80,7 +90,7 @@ fn it_shows_the_design() {
     assert_eq!(shown.status, "Earlier versions stay on the disk for 7 days");
     assert_eq!(
         (shown.title.as_str(), shown.when.as_str()),
-        ("Firefox and printing", "Monday 18:40, from desktop")
+        ("Firefox and printing", "Monday 18:40, made on desktop")
     );
     assert_eq!(shown.changed, ["Firefox installed", "Printing on"]);
     assert_eq!(
@@ -88,6 +98,47 @@ fn it_shows_the_design() {
         "Going there removes Blender and its shortcut, changes the wallpaper to default.jpg and turns night light off."
     );
     assert!(shown.can_go_back && !shown.can_go_forward && shown.can_go && shown.can_show_diff);
+}
+
+#[test]
+fn what_isnt_committed_stands_on_top() {
+    let (mut bench, mut app) = open(World::studio());
+    let now = app.0.now_row().expect("a row");
+    assert_eq!(
+        (now.day.as_str(), now.title.as_str(), now.reach),
+        ("Now", "3 changes are not committed", "")
+    );
+    assert_eq!((app.0.above(), app.0.picked_row()), (1, Some(1)));
+    act(&mut bench, &mut app, Action::SelectNow);
+    assert_eq!((app.0.picked_at(), app.0.picked_row()), (None, Some(0)));
+    let shown_now = shown(&app);
+    assert_eq!(shown_now.title, "Not committed");
+    assert_eq!(shown_now.changed.len(), 3);
+    assert!(shown_now.can_show_diff && !shown_now.can_go);
+    act(&mut bench, &mut app, Action::ShowDiff);
+    let diff = app.0.diff_shown(&noon()).expect("open");
+    assert_eq!(diff.footer, "Not committed");
+    assert!(!diff.diff.is_empty());
+
+    let (_, app) = open(World::new());
+    assert_eq!((app.0.now_row(), app.0.above()), (None, 0));
+}
+
+#[test]
+fn versions_have_the_icon_of_what_they_are_about() {
+    let (_, app) = open(World::studio());
+    let icons: Vec<&str> = rows(&app).iter().map(|row| row.icon).collect();
+    assert_eq!(
+        icons,
+        [
+            "settings",
+            "software",
+            "text",
+            "appearance",
+            "shortcuts",
+            "doma"
+        ]
+    );
 }
 
 #[test]
@@ -121,7 +172,7 @@ fn there_and_back() {
     );
     assert_eq!(
         (list[2].reach, list[2].here, list[2].picked),
-        ("you are here", true, true)
+        ("You are here", true, true)
     );
     let now = shown(&app);
     assert_eq!(now.visit, Some(("Firefox and printing".into(), true)));
@@ -134,7 +185,7 @@ fn there_and_back() {
     assert!(
         shown(&app)
             .when
-            .ends_with(", from desktop, only on this computer")
+            .ends_with(", made on desktop, only on this computer")
     );
 
     act(&mut bench, &mut app, Action::Return);
@@ -247,7 +298,7 @@ fn a_restart_is_asked_for_before_anything_changes() {
     act(&mut bench, &mut app, Action::Go);
     let question = (
         "“Plain blue wallpaper” starts after a restart.".to_owned(),
-        "Nothing changes until then.".to_owned(),
+        "Scratch is temporary and will be erased.".to_owned(),
     );
     assert_eq!(asked(&app), question);
     // Later, and whatever else closes the window, leaves everything as it was.
@@ -260,11 +311,6 @@ fn a_restart_is_asked_for_before_anything_changes() {
         act(&mut bench, &mut app, Action::Go);
         assert_eq!(asked(&app), question);
     }
-    act(&mut bench, &mut app, Action::Choose(Choice::Restart));
-    assert!(
-        asked(&app).1.contains("Scratch"),
-        "files that would be gone are named"
-    );
     act(&mut bench, &mut app, Action::Choose(Choice::Nothing));
     assert_eq!(count_of(&bench, is_visit), 0);
     assert!(bench.world.session.is_empty() && bench.world.work == before);
@@ -272,7 +318,6 @@ fn a_restart_is_asked_for_before_anything_changes() {
     // With a restart, the version is in place first.
     act(&mut bench, &mut app, Action::Go);
     act(&mut bench, &mut app, Action::Choose(Choice::Restart));
-    act(&mut bench, &mut app, Action::Choose(Choice::RestartKnowing));
     assert_eq!(count_of(&bench, is_visit), 1);
     assert_eq!(bench.world.session, [Call::Restart { anyway: false }]);
     assert_eq!(app.0.alert(), None);
@@ -282,6 +327,7 @@ fn a_restart_is_asked_for_before_anything_changes() {
     );
 
     // The way back asks in the same way.
+    bench.world.at_risk.clear();
     act(&mut bench, &mut app, Action::Return);
     assert_eq!(
         asked(&app),
@@ -291,7 +337,6 @@ fn a_restart_is_asked_for_before_anything_changes() {
         )
     );
     assert!(bench.world.visiting.is_some());
-    bench.world.at_risk.clear();
     act(&mut bench, &mut app, Action::Choose(Choice::Restart));
     assert_eq!(bench.world.session.len(), 2);
     assert_eq!(
@@ -384,7 +429,7 @@ fn a_version_that_is_gone_takes_longer_and_can_be_stopped() {
     world.versions[4].gone = true;
     let (mut bench, mut app) = open(world);
     act(&mut bench, &mut app, Action::Select(4));
-    assert_eq!(rows(&app)[4].reach, "takes longer");
+    assert_eq!(rows(&app)[4].reach, "Takes longer");
     assert!(
         shown(&app)
             .sentence
@@ -408,7 +453,7 @@ fn keeping_a_version_puts_it_on_top() {
     let list = rows(&app);
     assert_eq!(
         (list[0].title.as_str(), list[0].reach),
-        ("Back to \"Firefox and printing\"", "current")
+        ("Back to \"Firefox and printing\"", "You are here")
     );
     assert!(list[0].picked && !list[0].pushed);
     assert_eq!(shown(&app).visit, None);

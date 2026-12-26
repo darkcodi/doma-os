@@ -73,7 +73,7 @@ fn commit_and_push_by_clicking() {
     assert!(app.node("changes.commit").disabled);
     app.click("changes.push");
     app.wait_until("the push", |app| {
-        app.node("changes.not-pushed").name == "Nothing. Pushed just now"
+        app.node("changes.not-pushed").name == "Pushed just now."
     });
     picture(&mut app, "changes-pushed");
     assert_eq!(stage.world.with(|world| world.pushed), 7);
@@ -102,7 +102,7 @@ fn it_looks_like_the_design() {
     app.click("merge.confirm");
     app.wait_until("the changes", |app| windows(app) == ["main"]);
     app.wait();
-    assert_eq!(app.node("changes.new").name, "Nothing. Checked just now");
+    assert_eq!(app.node("changes.new").name, "Checked just now");
     assert_eq!(
         stage
             .world
@@ -117,9 +117,12 @@ fn everything_works_by_keyboard() {
     world.remote.clear();
     let stage = Stage::new(world);
     let mut app = open(&stage);
-    tab_to(&mut app, "changes.change.wallpaper");
+    // In the list, the arrow keys go through the changes, and Space ticks.
+    tab_to(&mut app, "changes.changes");
+    app.press("End");
     app.press("Space");
     assert_eq!(app.node("changes.change.wallpaper").checked, Some(false));
+    assert_eq!(focus(&app), "changes.changes");
     tab_to(&mut app, "changes.message");
     app.type_text("Studio");
     // `Return` in the message commits.
@@ -131,7 +134,7 @@ fn everything_works_by_keyboard() {
     tab_to(&mut app, "changes.push");
     app.press("Space");
     app.wait_until("the push", |app| {
-        app.node("changes.not-pushed").name.starts_with("Nothing.")
+        app.node("changes.not-pushed").name == "Pushed just now."
     });
     tab_to(&mut app, "changes.show-diff");
     app.press("Return");
@@ -167,8 +170,9 @@ fn a_build_fails_and_works_the_second_time() {
     app.click("changes.retry");
     app.wait_until("the build", |app| app.has("changes.activate"));
     app.click("changes.activate");
-    app.wait_until("the switch", |app| app.has("changes.waiting"));
-    assert_eq!(app.node("changes.waiting").name, "Everything is active");
+    app.wait_until("the switch", |app| {
+        app.node("changes.waiting").name == "Everything is active."
+    });
 }
 
 #[test]
@@ -274,7 +278,7 @@ fn empty_and_loading_look_right() {
     let stage = Stage::new(World::new());
     let mut app = open(&stage);
     picture(&mut app, "changes-empty");
-    assert_eq!(app.node("changes.waiting").name, "Everything is active");
+    assert_eq!(app.node("changes.waiting").name, "Everything is active.");
     app.click("changes.show-diff");
     app.wait();
     picture(&mut app, "diff-empty");
@@ -394,13 +398,6 @@ fn a_small_window_and_long_words_leave_everything_in_reach() {
     let (_, usual) = app.size_of("main");
     picture(&mut app, "changes-failed");
     inside(&app, usual, "at first");
-    // The second border of the next step is inside of what scrolls.
-    let (list, retry) = (
-        app.node("changes.waiting").bounds,
-        app.node("changes.retry").bounds,
-    );
-    assert!(list.y + 3.0 <= retry.y, "{list:?} {retry:?}");
-
     let spec = app.windows()[0].min_size;
     app.resize("main", spec.0, spec.1);
     app.settle();

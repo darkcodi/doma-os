@@ -1,6 +1,6 @@
 //! The windows of Your changes.
 
-use crate::changes::{Action, Changes, Line, MergeShown, Saved, Shown, Tone, Waiting, Window};
+use crate::changes::{Action, Changes, Line, MergeShown, Row, Saved, Shown, Tone, Waiting, Window};
 use crate::desk::{self, Msg};
 use crate::link::Link;
 use crate::parts;
@@ -11,16 +11,8 @@ pub const APP: AppInfo = AppInfo {
     name: "Your changes",
 };
 
-/// So many changes that aren't active yet show at once, if the window is high enough. More of them scroll.
+/// So many lines of what isn't active yet show at once, if the window is high enough. More of them scroll.
 const WAITING: usize = 4;
-
-/// The height that the rest of the window needs, besides the lines of what isn't active yet.
-const REST: f32 = 306.0;
-/// What a strip above everything adds to that.
-const STRIP: f32 = 46.0;
-
-/// How wide the bar beside a build is.
-const BAR: f32 = 120.0;
 
 /// Below this width, a name doesn't fit beside three buttons.
 const NARROW: f32 = 420.0;
@@ -28,6 +20,9 @@ const NARROW: f32 = 420.0;
 pub struct YourChanges {
     changes: Changes,
     link: Link,
+    columns: Columns,
+    /// The rows that are selected in the list, for `Space`.
+    selection: Selection,
 }
 
 impl YourChanges {
@@ -40,7 +35,18 @@ impl YourChanges {
         let link = desk::connect(bus, cx);
         let (changes, asks) = Changes::start(start.saved_as::<Saved>());
         desk::carry_out(asks, &link, cx);
-        YourChanges { changes, link }
+        let sizes = &Look::built_in().size.changes;
+        let columns = Columns::new([
+            Column::new("change", "Change", sizes.change).unsorted(),
+            Column::new("where", "Where", sizes.place).unsorted(),
+            Column::new("when", "When", sizes.time).unsorted(),
+        ]);
+        YourChanges {
+            changes,
+            link,
+            columns,
+            selection: Selection::none(),
+        }
     }
 
     fn act(&mut self, action: Action, cx: &mut Cx<Msg>) {
@@ -51,43 +57,151 @@ impl YourChanges {
 
     fn main_view(&self, cx: &ViewCx) -> View {
         let shown = self.changes.shown(cx.now());
-        let mut parts = Vec::new();
+        let sizes = &cx.look().size.changes;
+        let mut parts = vec![tool_bar([
+            tool("changes.get-changes", "get")
+                .words("Get changes")
+                .enabled(shown.new.enabled),
+            tool("changes.push", "push")
+                .words("Push")
+                .enabled(shown.not_pushed.enabled),
+            tool_line(),
+            tool("changes.show-diff", "diff")
+                .words("Show diff")
+                .enabled(shown.can_show_diff),
+        ])];
         if let Some((text, again)) = &shown.notice {
             parts.push(parts::notice("changes", text, *again));
         }
         if let Some(visit) = &shown.visit {
             parts.push(parts::visit_bar("changes", &visit.title, visit.enabled, cx));
         }
-        parts.push(section(
-            true,
-            "changes.new",
-            &shown.new,
-            "changes.get-changes",
-            cx,
-        ));
-        parts.push(not_active(&shown, cx));
-        parts.push(not_committed(&shown, cx));
-        parts.push(section(
-            false,
-            "changes.not-pushed",
-            &shown.not_pushed,
-            "changes.push",
-            cx,
-        ));
+        // What isn't committed comes first. What waits elsewhere has a box only while there is something in it.
+        let heading = text("Not committed").strong().margins(
+            0.0,
+            0.0,
+            sizes.heading_below,
+            sizes.heading_left,
+        );
+        let mut page = vec![heading.rigid(), self.list(&shown, cx), message(&shown, cx)];
+        if !shown.waiting.is_empty() {
+            page.push(not_active(
+                &shown,
+                self.waiting_lines(cx.window_size().1),
+                cx,
+            ));
+        }
+        if shown.not_pushed.boxed {
+            page.push(boxed_line("changes.not-pushed", &shown.not_pushed, cx));
+        }
+        if shown.new.boxed {
+            page.push(boxed_line("changes.new", &shown.new, cx));
+        }
+        parts.push(column(page).padding(sizes.padding).grow());
+        parts.push(status(&shown));
         column(parts).id("changes.window")
+    }
+
+    fn list(&self, shown: &Shown, cx: &ViewCx) -> View {
+        let sizes = &cx.look().size.changes;
+        let count = shown.changes.len();
+        let list = List::new("changes.changes", count.max(1))
+            .name("Not committed")
+            .columns(&self.columns)
+            .selection(&self.selection)
+            .many();
+        let list = list.show(cx, |at| match shown.changes.get(at) {
+            Some(change) => self.change(change, cx),
+            None => row([label("changes.nothing", shown.changes_empty.as_str())]).paddings(
+                0.0,
+                0.0,
+                0.0,
+                cx.look().size.list.padding,
+            ),
+        });
+        list.surface(Part::Sunk)
+            .min_height(sizes.list_min)
+            .bar_when_needed()
+    }
+
+    fn change(&self, change: &Row, cx: &ViewCx) -> View {
+        let icon = icon_as(Icon {
+            name: parts::change_icon(&change.key).into(),
+            size: 16.0,
+            temporary: false,
+            dims: true,
+        });
+        let tick = tick(change.control.as_str(), change.text.as_str(), change.ticked)
+            .profile_key(change.key.as_str());
+        let before = row([tick, icon]).gap(5.0).margins(0.0, 0.0, 0.0, 2.0);
+        self.columns
+            .row(
+                cx,
+                [
+                    named_with(before, change.text.as_str()),
+                    text(change.place.as_str()),
+                    text(change.time.as_str()),
+                ],
+            )
+            .name(change.text.as_str())
+    }
+
+    /// The room that the boxes and strips take, besides the lines of what isn't active yet.
+    fn beside_the_list(&self) -> f32 {
+        let look = Look::built_in();
+        let sizes = &look.size.changes;
+        let [top, _, bottom, _] = sizes.box_padding;
+        let there = self.changes.there();
+        let boxes =
+            usize::from(there.waiting > 0) + usize::from(there.not_pushed) + usize::from(there.new);
+        let lines = usize::from(there.not_pushed) + usize::from(there.new);
+        boxes as f32 * (sizes.box_above + top + bottom)
+            + (lines + there.strips) as f32 * sizes.line
+            + there.strips as f32 * 9.0
+    }
+
+    /// How many lines of what isn't active yet fit into a window of this height.
+    fn waiting_lines(&self, height: f32) -> usize {
+        let look = Look::built_in();
+        let least = least_height(look) + self.beside_the_list();
+        let room = (height - least) / look.size.changes.line;
+        (room.max(0.0) as usize).clamp(1, WAITING)
+    }
+
+    /// The window is as high as what is in it needs, until somebody makes it larger or smaller.
+    fn height(&self) -> f32 {
+        let look = Look::built_in();
+        let usual = look.size.open.changes[1];
+        let lines = self.changes.there().waiting.min(WAITING);
+        let more = self.beside_the_list() + lines as f32 * look.size.changes.line;
+        // The list leaves room for one box.
+        let sizes = &look.size.changes;
+        let one = sizes.box_above + sizes.box_padding[0] + sizes.line + sizes.box_padding[2];
+        usual + (more - one).max(0.0)
+    }
+
+    fn least(&self) -> f32 {
+        let look = Look::built_in();
+        let line = if self.changes.there().waiting > 0 {
+            look.size.changes.line
+        } else {
+            0.0
+        };
+        least_height(look) + self.beside_the_list() + line
     }
 }
 
-fn boxed(first: bool, heading: &str, content: Vec<View>, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size.changes;
-    let [top, right, bottom, left] = sizes.section;
-    let heading = text(heading)
-        .strong()
-        .margins(0.0, 0.0, sizes.heading_below, 0.0)
-        .rigid();
-    column(std::iter::once(heading).chain(content))
-        .paddings(top, right, bottom, left)
-        .when(!first, |view| view.surface(Part::Section))
+/// The least height of the window with nothing in it but the list and the message.
+fn least_height(look: &Look) -> f32 {
+    let sizes = &look.size.changes;
+    look.size.tool.bar
+        + look.size.list.status
+        + 2.0 * sizes.padding
+        + 16.0
+        + sizes.heading_below
+        + sizes.list_min
+        + sizes.message_above
+        + sizes.line
 }
 
 fn ink(tone: Tone, view: View) -> View {
@@ -99,8 +213,38 @@ fn ink(tone: Tone, view: View) -> View {
     }
 }
 
-/// A heading, and a line of text with a button at its end.
-fn section(first: bool, id: &str, line: &Line, button_id: &str, cx: &ViewCx) -> View {
+fn message(shown: &Shown, cx: &ViewCx) -> View {
+    let sizes = &cx.look().size.changes;
+    row([
+        text("Message")
+            .margins(0.0, 0.0, 0.0, sizes.heading_left)
+            .rigid(),
+        text_field("changes.message", shown.message.as_str())
+            .name("Message")
+            .hint(shown.hint)
+            .first_focus()
+            .grow(),
+        button("changes.commit", "Commit")
+            .enabled(shown.can_commit)
+            .on_return()
+            .width(sizes.button),
+    ])
+    .gap(sizes.gap)
+    .margins(sizes.message_above, 0.0, 0.0, 0.0)
+    .rigid()
+}
+
+/// A box for what waits elsewhere.
+fn boxed(id: &str, title: &str, content: Vec<View>, cx: &ViewCx) -> View {
+    let sizes = &cx.look().size.changes;
+    let [top, right, bottom, left] = sizes.box_padding;
+    group(id, title, content)
+        .paddings(top, right, bottom, left)
+        .margins(sizes.box_above, 0.0, 0.0, 0.0)
+}
+
+/// A box with a line of text and a button at its end.
+fn boxed_line(id: &str, line: &Line, cx: &ViewCx) -> View {
     let sizes = &cx.look().size.changes;
     let words = label(id, line.text.as_str());
     // Bad news can be longer than one line.
@@ -111,84 +255,73 @@ fn section(first: bool, id: &str, line: &Line, button_id: &str, cx: &ViewCx) -> 
     };
     let content = row([
         ink(line.tone, words.grow()),
-        button(button_id, line.button.as_str()).enabled(line.enabled),
+        button(format!("{id}.button"), line.button.as_str())
+            .enabled(line.enabled)
+            .min_width(sizes.button),
     ])
-    .gap(sizes.line_gap)
+    .gap(sizes.gap)
     .min_height(sizes.line);
-    boxed(first, &line.title, vec![content], cx).rigid()
+    boxed(&format!("{id}.box"), &line.title, vec![content], cx)
 }
 
-fn not_active(shown: &Shown, cx: &ViewCx) -> View {
+fn not_active(shown: &Shown, most: usize, cx: &ViewCx) -> View {
     let sizes = &cx.look().size.changes;
-    let content = if shown.waiting.is_empty() {
-        row([label("changes.waiting", shown.waiting_empty.as_str()).soft()]).min_height(sizes.line)
-    } else {
-        let rows = column(shown.waiting.iter().map(|waiting| waits(waiting, cx)));
-        let tall = |waiting: &Waiting| {
-            1 + 2 * usize::from(waiting.error.is_some()) + usize::from(waiting.note.is_some())
-        };
-        // The changes below need room, too, and so does the button that pushes.
-        let strips = usize::from(shown.visit.is_some()) + usize::from(shown.notice.is_some());
-        let room = cx.window_size().1 - REST - STRIP * strips as f32;
-        let most = ((room / sizes.line) as usize).clamp(2, WAITING);
-        if shown.waiting.iter().map(tall).sum::<usize>() > most {
-            // The next step has a second border around it, which is cut off at the edge of what scrolls.
-            let around = cx.look().size.button.default_side;
-            scroll("changes.waiting", rows.paddings(around, around, 0.0, 0.0))
-                .height(most as f32 * sizes.line + around)
-                .margins(-around, 0.0, 0.0, 0.0)
-                .bar_when_needed()
-                .rigid()
-        } else {
-            rows
-        }
+    let rows = column(shown.waiting.iter().map(|waiting| waits(waiting, cx))).gap(sizes.line_gap);
+    let tall = |waiting: &Waiting| {
+        1 + 2 * usize::from(waiting.error.is_some()) + usize::from(waiting.note.is_some())
     };
-    boxed(false, "Not active yet", vec![content], cx).rigid()
+    let lines = shown.waiting.iter().map(tall).sum::<usize>();
+    let content = if lines > most {
+        scroll("changes.waiting", rows)
+            .height(most as f32 * sizes.line)
+            .bar_when_needed()
+            .rigid()
+    } else {
+        rows.id("changes.waiting")
+    };
+    boxed("changes.waiting.box", "Not active yet", vec![content], cx)
 }
 
+/// One change that isn't active yet: its name, where it stands, and what can be done now.
 fn waits(waiting: &Waiting, cx: &ViewCx) -> View {
     let look = cx.look();
     let sizes = &look.size.changes;
-    let picture = waiting.app.as_deref().map_or("updates", parts::app_icon);
-    let what = row([
-        icon(picture, look.size.icon_small),
-        text(waiting.name.as_str()).grow(),
-    ])
-    .gap(sizes.line_gap);
+    let picture = match &waiting.app {
+        Some(app) => parts::app_icon(app),
+        None => parts::change_icon(&waiting.key),
+    };
+    let what = row([icon(picture, 16.0), text(waiting.name.as_str()).grow()]).gap(sizes.line_gap);
+    let slug = crate::words::slug(&waiting.key);
     let mut line = Vec::new();
     if !waiting.state.is_empty() {
-        let id = format!("changes.state.{}", crate::words::slug(&waiting.key));
-        line.push(ink(waiting.tone, label(id, waiting.state.as_str()).rigid()));
+        let state = label(format!("changes.state.{slug}"), waiting.state.as_str()).rigid();
+        line.push(ink(waiting.tone, state));
     }
     if let Some(percent) = waiting.percent {
-        let id = format!("changes.progress.{}", crate::words::slug(&waiting.key));
-        line.push(parts::how_far(id, &waiting.name, percent, BAR));
+        let id = format!("changes.progress.{slug}");
+        line.push(parts::how_far(id, &waiting.name, percent, sizes.progress));
     }
-    let side = look.size.button.default_side;
-    line.extend(waiting.buttons.iter().map(|b| {
-        // It looks like the next step, but `Return` in the message commits and never activates anything.
-        let next = |view: View| {
-            view.surface(Part::ButtonDefault)
-                .margins(0.0, side, 0.0, side)
-        };
-        button(b.id.as_str(), b.label).when(b.main, next)
-    }));
-    let line = row(line).gap(sizes.line_gap).min_height(sizes.line).rigid();
+    line.extend(
+        waiting
+            .buttons
+            .iter()
+            .map(|b| button(b.id.as_str(), b.label)),
+    );
+    let line = row(line).gap(6.0).min_height(sizes.line).rigid();
     // Three buttons and a name are too much for one line in a narrow window. Then the buttons get one of their own.
     let mut lines = if waiting.buttons.len() > 2 && cx.window_size().0 < NARROW {
         vec![what.min_height(sizes.line), line.justify(Justify::End)]
     } else {
         vec![
             row([what.grow(), line])
-                .gap(sizes.line_gap)
+                .gap(sizes.gap)
                 .min_height(sizes.line),
         ]
     };
     let left = look.size.icon_small + sizes.line_gap;
     if let Some(error) = &waiting.error {
-        let id = format!("changes.error.{}", crate::words::slug(&waiting.key));
         let error = paragraph(error.as_str())
-            .id(id)
+            .id(format!("changes.error.{slug}"))
             .ink(Paint::Warn)
             .margins(1.0, 0.0, 4.0, left);
         // It belongs to the name, and the buttons to both.
@@ -205,52 +338,32 @@ fn waits(waiting: &Waiting, cx: &ViewCx) -> View {
     column(lines)
 }
 
-fn not_committed(shown: &Shown, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size;
-    let list = if shown.changes.is_empty() {
-        let nothing = column([paragraph(shown.changes_empty.as_str())
-            .id("changes.nothing")
-            .soft()]);
-        scroll(
-            "changes.changes",
-            nothing.paddings(5.0, sizes.list.padding, 5.0, sizes.list.padding),
-        )
+fn status(shown: &Shown) -> View {
+    let id = if shown.waiting.is_empty() {
+        "changes.waiting"
     } else {
-        let rows = shown.changes.iter().map(|change| {
-            check_box(change.control.as_str(), change.text.as_str(), change.ticked)
-                .profile_key(change.key.as_str())
-        });
-        scroll(
-            "changes.changes",
-            column(rows).paddings(4.0, sizes.list.padding, 4.0, sizes.list.padding),
-        )
+        "changes.status"
     };
-    let message = row([
-        text("Message").rigid(),
-        text_field("changes.message", shown.message.as_str())
-            .name("Message")
-            .hint(shown.hint)
-            .grow(),
-    ])
-    .gap(8.0)
-    .margins(9.0, 0.0, 8.0, 0.0)
-    .rigid();
-    let foot = buttons([
-        button("changes.show-diff", "Show diff").enabled(shown.can_show_diff),
-        button("changes.commit", "Commit").enabled(shown.can_commit),
-    ]);
-    let content = vec![
-        list.surface(Part::Sunk).min_height(sizes.row * 2.0),
-        message,
-        foot,
-    ];
-    boxed(false, "Not committed", content, cx).grow()
+    let mut words = vec![label(id, shown.active.as_str()).rigid()];
+    if !shown.not_pushed.boxed {
+        words.push(label("changes.not-pushed", shown.not_pushed.text.as_str()).grow());
+    }
+    let mut parts = vec![row(words).gap(4.0)];
+    if !shown.new.boxed && !shown.new.text.is_empty() {
+        parts.push(label("changes.new", shown.new.text.as_str()));
+    }
+    status_bar(parts)
+}
+
+fn log_window(key: &str, title: &str, look: &Look) -> WindowSpec {
+    let [width, height] = look.size.open.diff;
+    WindowSpec::new(key, title, width, height)
 }
 
 /// **Get changes**: what would change, and one choice for each question.
 fn merge_view(merge: &MergeShown, cx: &ViewCx) -> View {
     let look = cx.look();
-    let mut words = vec![paragraph(merge.text.as_str()).id("merge.text").strong()];
+    let mut words = vec![paragraph(merge.text.as_str()).id("merge.text")];
     if !merge.changes.is_empty() {
         let item = |text: &String| parts::Item {
             text: text.clone(),
@@ -298,19 +411,17 @@ fn merge_view(merge: &MergeShown, cx: &ViewCx) -> View {
             "merge.progress",
             "Getting the changes",
             percent,
-            BAR,
+            look.size.changes.progress,
         ));
     }
     let buttons = vec![
-        button("merge.cancel", "Cancel").on_escape(),
         button("merge.confirm", "Get changes")
             .enabled(merge.can_take)
             .on_return()
             .first_focus(),
+        button("merge.cancel", "Cancel").on_escape(),
     ];
-    let height = look.size.open.get_changes[1] - parts::frame(look);
     dialog("laptop", [column(words)], buttons)
-        .when(!merge.questions.is_empty(), |view| view.min_height(height))
 }
 
 impl App for YourChanges {
@@ -320,18 +431,18 @@ impl App for YourChanges {
         let look = Look::built_in();
         let window = |window: Window| match window {
             Window::Main => Some(
-                WindowSpec::framed("main", "Your changes", look.size.open.changes)
-                    .min_size(360.0, 420.0),
+                WindowSpec::new(
+                    "main",
+                    "Your changes",
+                    look.size.open.changes[0],
+                    self.height(),
+                )
+                .min_size(360.0, self.least()),
             ),
-            Window::Diff => {
-                Some(WindowSpec::framed("diff", "Diff", look.size.open.diff))
-            }
-            Window::Details => Some(
-                WindowSpec::framed("details", "Details", look.size.open.diff)
-                    .min_size(300.0, 160.0),
-            ),
+            Window::Diff => Some(log_window("diff", "Diff", look)),
+            Window::Details => Some(log_window("details", "Details", look).min_size(300.0, 160.0)),
             Window::Merge => {
-                let width = look.size.open.get_changes[0] - parts::frame(look);
+                let width = look.size.open.get_changes[0];
                 Some(WindowSpec::dialog("merge", "Get changes", "main", width))
             }
             Window::Alert => self
@@ -357,7 +468,7 @@ impl App for YourChanges {
                     long_text("details.log", log)
                         .name("Details")
                         .surface(Part::Diff),
-                    status_bar([label("details.footer", name).grow()]),
+                    status_bar([label("details.footer", name)]),
                 ])
             }),
             "merge" => self
@@ -398,13 +509,31 @@ impl App for YourChanges {
             ("main", "", What::Active(true)) => Action::Seen,
             (_, "changes.message", What::Change(Value::Text(text))) => Action::Message(text),
             (_, "changes.message", What::Submit) => Action::Commit,
+            (_, "changes.changes", What::Select(selection)) => {
+                self.selection = selection;
+                return;
+            }
+            (_, "changes.changes", What::Columns(columns)) => {
+                self.columns = columns;
+                return;
+            }
+            (_, "changes.changes", What::Open(_)) => Action::ShowDiff,
+            ("main", "", What::Key(press)) if press.is(Key::Char(' ')) => {
+                let rows = self.changes.shown(cx.now()).changes;
+                let picked = self.selection.rows().filter_map(|at| rows.get(at));
+                let ids: Vec<String> = picked.map(|row| row.id.clone()).collect();
+                for id in ids {
+                    self.act(Action::Tick(id), cx);
+                }
+                return;
+            }
             (_, id, What::Change(Value::Bool(_))) => match self.change_of(id, cx) {
                 Some(tick) => tick,
                 None => return,
             },
             (_, id, What::Activate) => match id {
-                "changes.get-changes" => Action::GetChanges,
-                "changes.push" => Action::Push,
+                "changes.get-changes" | "changes.new.button" => Action::GetChanges,
+                "changes.push" | "changes.not-pushed.button" => Action::Push,
                 "changes.show-diff" => Action::ShowDiff,
                 "changes.commit" => Action::Commit,
                 "changes.return" => Action::Return,

@@ -12,7 +12,7 @@ wait-ready = true
 [[step]]
 do = "wait"
 target = { id = "changes.waiting" }
-until = { name = "Everything is active" }
+until = { name = "Everything is active." }
 timeout-ms = 20000
 
 [[step]]

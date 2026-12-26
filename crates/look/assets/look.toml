@@ -455,6 +455,10 @@ fill = "@desk"
 inner = { start = "#7fa6cc", end = "#2c5b8c" }
 ink = "@ink-desk"
 selected = { border = "@light", inner = "@light" }
+[surface.strip]                                        # what must be known before the rest of a window, below its tools
+border = { bottom = "@shadow" }
+fill = "@tip"
+text = "body"
 [surface.warning]                                      # a row that needs a decision
 fill = "@tip"
 selected = { fill = "@doc" }                           # decided
@@ -630,6 +634,7 @@ status = 20
 status-top = 2
 status-gap = 2            # between two panels
 status-padding = 5
+status-corner = 18        # right of the words in the last one
 status-min = 92           # the least width of a panel after the first
 twig = 19                 # one step of a tree
 twig-box = 9              # the box with the plus or minus
@@ -736,21 +741,40 @@ detail-icon = 32
 picture = 154
 
 [size.changes]
-section = [8, 8, 8, 8]    # top, right, bottom, left
+padding = 8               # around everything below the tools
+heading-left = 2
 heading-below = 4
-line = 18
-line-gap = 8
+change = 222              # the columns
+place = 104
+time = 86
+list-min = 59             # the header and two rows
+message-above = 8
+gap = 8                   # between two things in a line
+button = 80
+box-above = 14            # a box for what waits elsewhere
+box-padding = [12, 10, 8, 12]
+line = 23                 # one line in it
+line-gap = 4
+progress = 110
 
 [size.history]
 row = 18
-line-left = 12
+line-left = 12            # the dotted line through all versions
 line-width = 24
-version = 7               # with its edge
-version-here = 7
-day = 92
-message-min = 120
+version = 5               # a version on it, with its edge
+day = 92                  # the columns
+message = 236
 computer = 72
 effect = 104
+list-margin = [4, 8, 0, 8]
+list-min = 79             # the header and three rows
+about = 148               # with its margin
+about-margin = [6, 8, 0, 8]
+about-padding = [7, 10, 7, 10]
+between = 6               # two paragraphs
+foot = [7, 8, 8, 9]
+button = 122
+progress = 110
 
 [size.diff]
 left = 8
@@ -852,8 +876,6 @@ fill = "@face"
 [surface.peg-kept]
 [surface.peg-kept-with]
 [surface.peg-temporary]
-[surface.visiting]
-[surface.visiting-label]
 [surface.deskbar]
 like = "taskbar"
 [surface.deskbar-menu]
@@ -876,10 +898,6 @@ like = "task"
 [surface.section]
 border = { top = "@shadow" }
 inner = { top = "@light" }
-[surface.version-pushed]
-like = "version"
-[surface.version-here]
-like = "version"
 
 [size.preview]
 bar = 30

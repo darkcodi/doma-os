@@ -2,7 +2,7 @@
 
 use super::{Action, Changes, Merge};
 use crate::service::Call;
-use crate::words::{and, count, inside, on_day, plain, since, slug, title};
+use crate::words::{and, count, day_and_time, inside, on_day, plain, since, slug, title};
 use doma_bus::types::{Incoming, JobState, Pending, PendingState, Question, Uncommitted};
 use doma_profile::Activation;
 use jiff::ZonedDateTime;
@@ -19,9 +19,12 @@ pub enum Tone {
     Bad,
 }
 
-/// A line of text with a button at its end.
+/// What another place has or doesn't have yet. It gets a box of its own with a button, or else only a few words in the
+/// status bar.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Line {
+    /// There is something in it, so it has a box.
+    pub boxed: bool,
     pub title: String,
     pub text: String,
     pub tone: Tone,
@@ -52,8 +55,6 @@ pub struct WaitingButton {
     pub id: String,
     pub label: &'static str,
     pub action: Action,
-    /// The next step, with a double border.
-    pub main: bool,
 }
 
 /// Something that isn't committed.
@@ -65,6 +66,10 @@ pub struct Row {
     pub control: String,
     pub key: String,
     pub text: String,
+    /// `desktop`, or `every computer`
+    pub place: String,
+    /// `Today 13:31`
+    pub time: String,
     pub ticked: bool,
 }
 
@@ -83,8 +88,8 @@ pub struct Shown {
     pub notice: Option<(String, bool)>,
     pub new: Line,
     pub waiting: Vec<Waiting>,
-    /// In place of an empty list.
-    pub waiting_empty: String,
+    /// How much of the setup is active, in a few words.
+    pub active: String,
     pub changes: Vec<Row>,
     pub changes_empty: String,
     pub message: String,
@@ -136,7 +141,33 @@ pub struct DiffShown {
     pub footer: String,
 }
 
+/// How much there is besides the list, for the height of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct There {
+    /// Lines of what isn't active yet.
+    pub waiting: usize,
+    pub not_pushed: bool,
+    pub new: bool,
+    /// Strips above everything.
+    pub strips: usize,
+}
+
 impl Changes {
+    pub fn there(&self) -> There {
+        let status = self.status.as_ref();
+        let tall = |pending: &Pending| match pending.state {
+            PendingState::Failed => 3,
+            PendingState::Built if status.is_some_and(|status| status.restart.is_some()) => 2,
+            _ => 1,
+        };
+        There {
+            waiting: self.pending().iter().map(tall).sum(),
+            not_pushed: status.is_some_and(|status| !status.unpushed.is_empty()),
+            new: self.incoming() > 0 || (self.look_trouble.is_some() && !self.looking()),
+            strips: usize::from(self.visiting().is_some()) + usize::from(self.notice().is_some()),
+        }
+    }
+
     pub fn shown(&self, now: &ZonedDateTime) -> Shown {
         let ready = self.reachable();
         let visiting = self.visiting();
@@ -148,12 +179,13 @@ impl Changes {
             notice: self.notice(),
             new: self.new_from(now),
             waiting: self.waiting(),
-            waiting_empty: if self.status.is_some() {
-                "Everything is active".into()
-            } else {
-                String::new()
+            active: match self.pending().len() {
+                _ if self.status.is_none() => String::new(),
+                0 => "Everything is active.".into(),
+                1 => "1 change is not active yet.".into(),
+                more => format!("{more} changes are not active yet."),
             },
-            changes: self.rows(),
+            changes: self.rows(now),
             changes_empty: match &self.status {
                 Some(_) => "Nothing. Your profile is as you last committed it".into(),
                 None if self.trouble.is_some() => String::new(),
@@ -171,7 +203,7 @@ impl Changes {
         }
     }
 
-    fn rows(&self) -> Vec<Row> {
+    fn rows(&self, now: &ZonedDateTime) -> Vec<Row> {
         let mut names: BTreeMap<String, usize> = BTreeMap::new();
         let row = |change: &Uncommitted| {
             let name = control_name(&change.difference.key);
@@ -188,6 +220,14 @@ impl Changes {
                 },
                 key: change.difference.key.clone(),
                 text: change.difference.text.clone(),
+                place: match &change.difference.computers[..] {
+                    [] => "every computer".into(),
+                    names => and(&names.iter().map(|name| plain(name)).collect::<Vec<_>>()),
+                },
+                time: change
+                    .when
+                    .as_deref()
+                    .map_or_else(String::new, |time| day_and_time(time, now)),
                 ticked: !self.left_out.contains(&change.id),
             }
         };
@@ -204,6 +244,7 @@ impl Changes {
 
     fn new_from(&self, now: &ZonedDateTime) -> Line {
         let versions = self.incoming();
+        let mut boxed = versions > 0;
         let (text, tone) = if versions > 0 {
             let newest = self
                 .status
@@ -223,23 +264,30 @@ impl Changes {
         } else if self.looking() {
             ("Looking".into(), Tone::Soft)
         } else if let Some(trouble) = &self.look_trouble {
+            boxed = true;
             (trouble.clone(), Tone::Bad)
         } else if self.address == Some(None) {
-            ("Nothing. There is no repository yet".into(), Tone::Soft)
+            ("There is no repository yet".into(), Tone::Soft)
         } else if let Some(looked) = self.looked() {
             (
-                format!("Nothing. Checked {}", since(&looked, now, self.rest)),
+                format!("Checked {}", since(&looked, now, self.rest)),
                 Tone::Soft,
             )
         } else {
-            ("Nothing".into(), Tone::Soft)
+            (String::new(), Tone::Soft)
         };
         let busy = self.show_when_found || self.merge.is_some() || self.travelling();
         Line {
+            boxed,
             title: format!("New from {}", self.others()),
             text,
             tone,
-            button: "Get changes".into(),
+            button: if tone == Tone::Bad {
+                "Try again"
+            } else {
+                "Get changes"
+            }
+            .into(),
             enabled: self.reachable() && !busy,
         }
     }
@@ -252,15 +300,16 @@ impl Changes {
         let (text, tone) = match (unpushed, &self.pushed) {
             _ if self.status.is_none() => (String::new(), Tone::Soft),
             ([], Some(pushed)) => (
-                format!("Nothing. Pushed {}", since(pushed, now, self.rest)),
+                format!("Pushed {}.", since(pushed, now, self.rest)),
                 Tone::Soft,
             ),
-            ([], None) => ("Nothing".into(), Tone::Soft),
+            ([], None) => ("Nothing to push.".into(), Tone::Soft),
             ([one], _) => (title(one), Tone::Plain),
             (more, _) => (count(more.len(), "version"), Tone::Plain),
         };
         let pushing = self.pushing();
         Line {
+            boxed: !unpushed.is_empty(),
             title: "Not pushed".into(),
             text,
             tone,
@@ -293,11 +342,10 @@ impl Changes {
                 ..Waiting::default()
             };
             let here = |state: PendingState| ready && first(state) == Some(at);
-            let button = |id: &str, label, action, main| WaitingButton {
+            let button = |id: &str, label, action| WaitingButton {
                 id: id.into(),
                 label,
                 action,
-                main,
             };
             match pending.state {
                 PendingState::Failed if building => row.state = "Waiting".into(),
@@ -313,7 +361,7 @@ impl Changes {
                     row.state = "Not built yet".into();
                     if here(PendingState::Waiting) {
                         row.buttons
-                            .push(button("changes.build", "Build", Action::Build, true));
+                            .push(button("changes.build", "Build", Action::Build));
                     }
                 }
                 PendingState::Built if activating => {
@@ -324,16 +372,12 @@ impl Changes {
                     row.percent = job.and_then(|job| job.percent).filter(|_| waits.is_none());
                 }
                 PendingState::Built => {
-                    row.state = "Built.".into();
+                    row.state = "Built".into();
                     row.tone = Tone::Good;
                     if here(PendingState::Built) {
                         row.note = self.status.as_ref().and_then(|s| s.restart.clone());
-                        row.buttons.push(button(
-                            "changes.activate",
-                            "Activate",
-                            Action::Activate,
-                            true,
-                        ));
+                        row.buttons
+                            .push(button("changes.activate", "Activate", Action::Activate));
                     }
                 }
                 PendingState::Failed => {
@@ -352,28 +396,23 @@ impl Changes {
                     if log.is_some() {
                         let id = format!("changes.details.{}", slug(&row.key));
                         let details = Action::Details(row.key.clone());
-                        row.buttons
-                            .push(button(&id, "Show details", details, false));
+                        row.buttons.push(button(&id, "Show details", details));
                     }
                     if ready && !self.old {
                         let id = format!("changes.undo.{}", slug(&row.key));
                         row.buttons
-                            .push(button(&id, "Undo", Action::Undo(row.key.clone()), false));
+                            .push(button(&id, "Undo", Action::Undo(row.key.clone())));
                     }
                     if here(PendingState::Failed) {
                         row.buttons
-                            .push(button("changes.retry", "Retry", Action::Build, true));
+                            .push(button("changes.retry", "Retry", Action::Build));
                     }
                 }
                 PendingState::NeedsRestart => {
                     row.state = "Starts after a restart".into();
                     if here(PendingState::NeedsRestart) {
-                        row.buttons.push(button(
-                            "changes.restart",
-                            "Restart…",
-                            Action::Restart,
-                            false,
-                        ));
+                        row.buttons
+                            .push(button("changes.restart", "Restart…", Action::Restart));
                     }
                 }
                 PendingState::NeedsSignIn => row.state = "Starts when you sign in again".into(),

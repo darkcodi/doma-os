@@ -205,6 +205,7 @@ names! {
         DeskPlan = "desk-plan",
         Screen = "screen",
         Warning = "warning",
+        Strip = "strip",
         Viewer = "viewer",
         ViewerPicture = "viewer-picture",
         Terminal = "terminal",
@@ -223,8 +224,6 @@ names! {
         PegKept = "peg-kept",
         PegKeptWith = "peg-kept-with",
         PegTemporary = "peg-temporary",
-        Visiting = "visiting",
-        VisitingLabel = "visiting-label",
         Deskbar = "deskbar",
         DeskbarMenu = "deskbar-menu",
         DeskbarTray = "deskbar-tray",
@@ -235,8 +234,6 @@ names! {
         DeskbarApp = "deskbar-app",
         AlertStrip = "alert-strip",
         Section = "section",
-        VersionPushed = "version-pushed",
-        VersionHere = "version-here",
     }
 }
 

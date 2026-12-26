@@ -44,7 +44,7 @@ fn it_shows_the_design() {
     let blender = &shown.waiting[0];
     assert_eq!(
         (blender.name.as_str(), blender.state.as_str(), blender.tone),
-        ("Blender", "Built.", Tone::Good)
+        ("Blender", "Built", Tone::Good)
     );
     assert_eq!(blender.app.as_deref(), Some("blender"));
     assert_eq!(blender.buttons.len(), 1);
@@ -60,11 +60,17 @@ fn it_shows_the_design() {
             "Wallpaper: harbor.jpg"
         ]
     );
+    let blender = &shown.changes[0];
+    assert_eq!(
+        (blender.place.as_str(), blender.time.as_str()),
+        ("desktop", "Today 13:31")
+    );
+    assert_eq!(shown.changes[1].place, "every computer");
     assert!(shown.changes.iter().all(|row| row.ticked));
     assert!(shown.can_commit && shown.can_show_diff);
     assert_eq!(
         (shown.not_pushed.text.as_str(), shown.not_pushed.enabled),
-        ("Nothing", false)
+        ("Nothing to push.", false)
     );
     assert_eq!(shown.visit, None);
     assert_eq!(shown.notice, None);
@@ -77,7 +83,7 @@ fn it_opens_before_anything_is_known() {
     let shown = changes.shown(&crate::fake::noon());
     assert_eq!(shown.changes_empty, "Reading your profile");
     // Nothing is claimed that isn't known, and nothing can be clicked that has no meaning yet.
-    assert_eq!(shown.waiting_empty, "");
+    assert_eq!(shown.active, "");
     assert_eq!(
         (shown.new.text.as_str(), shown.not_pushed.text.as_str()),
         ("", "")
@@ -95,13 +101,13 @@ fn with_nothing_to_do_it_says_so() {
     let (bench, changes) = open(World::new());
     let shown = shown(&bench, &changes);
     assert_eq!(shown.new.title, "New from your other computers");
-    assert_eq!(shown.new.text, "Nothing. Checked just now");
-    assert_eq!(shown.waiting_empty, "Everything is active");
+    assert_eq!(shown.new.text, "Checked just now");
+    assert_eq!(shown.active, "Everything is active.");
     assert_eq!(
         shown.changes_empty,
         "Nothing. Your profile is as you last committed it"
     );
-    assert_eq!(shown.not_pushed.text, "Nothing");
+    assert_eq!(shown.not_pushed.text, "Nothing to push.");
     assert_eq!(shown.hint, "");
     assert!(!shown.can_commit);
 }
@@ -131,17 +137,11 @@ fn times_are_true_at_rest_and_nothing_keeps_waking_up() {
     let (bench, mut changes) = open(World::new());
     assert_eq!(bench.ticks, [REST_AFTER], "one tick, not one a minute");
     changes.tick();
-    assert_eq!(
-        shown(&bench, &changes).new.text,
-        "Nothing. Checked at 14:05"
-    );
+    assert_eq!(shown(&bench, &changes).new.text, "Checked at 14:05");
     // Somebody is there again.
     let asks = changes.act(Action::Seen, &bench.world.now);
     assert_eq!(asks, [Ask::Tick(REST_AFTER)]);
-    assert_eq!(
-        shown(&bench, &changes).new.text,
-        "Nothing. Checked just now"
-    );
+    assert_eq!(shown(&bench, &changes).new.text, "Checked just now");
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn a_build_goes_from_waiting_to_active() {
     assert!(building.buttons.is_empty());
 
     bench.finish(&mut changes);
-    assert_eq!(row(&bench, &changes).state, "Built.");
+    assert_eq!(row(&bench, &changes).state, "Built");
     act(&mut bench, &mut changes, Action::Activate);
     assert!(shown(&bench, &changes).waiting.is_empty());
     assert!(
@@ -397,7 +397,7 @@ fn a_failed_build_says_why_and_offers_retry_and_undo() {
     assert_eq!(changes.windows(), [Window::Main, Window::Details]);
 
     act(&mut bench, &mut changes, Action::Build);
-    assert_eq!(shown(&bench, &changes).waiting[0].state, "Built.");
+    assert_eq!(shown(&bench, &changes).waiting[0].state, "Built");
     assert_eq!(
         changes.windows(),
         [Window::Main],
@@ -444,21 +444,16 @@ fn a_kernel_waits_for_a_restart_and_nothing_is_lost_on_the_way() {
         ("Starts after a restart", "changes.restart")
     );
 
-    act(&mut bench, &mut changes, Action::Choose(Choice::Restart));
-    assert!(
-        changes
-            .alert()
-            .is_some_and(|alert| alert.more.starts_with("Scratch"))
+    // What would be erased stands in the same question.
+    assert_eq!(
+        changes.alert().map(|alert| alert.more.as_str()),
+        Some("Scratch is temporary and will be erased.")
     );
     assert!(
         bench.world.session.is_empty(),
         "not before the owner has seen the list"
     );
-    act(
-        &mut bench,
-        &mut changes,
-        Action::Choose(Choice::RestartKnowing),
-    );
+    act(&mut bench, &mut changes, Action::Choose(Choice::Restart));
     assert_eq!(bench.world.session, [Call::Restart { anyway: false }]);
 }
 
@@ -490,10 +485,7 @@ fn a_push_says_how_it_goes() {
     let line = shown(&bench, &changes).not_pushed;
     assert_eq!((line.button.as_str(), line.enabled), ("Pushing", false));
     bench.finish(&mut changes);
-    assert_eq!(
-        shown(&bench, &changes).not_pushed.text,
-        "Nothing. Pushed just now"
-    );
+    assert_eq!(shown(&bench, &changes).not_pushed.text, "Pushed just now.");
 }
 
 #[test]
@@ -539,10 +531,7 @@ fn strangers_are_mentioned_before_the_first_push() {
     );
     assert_eq!(count_of(&bench, |call| *call == Call::Push), 0);
     act(&mut bench, &mut changes, Action::Choose(Choice::PushAnyway));
-    assert_eq!(
-        shown(&bench, &changes).not_pushed.text,
-        "Nothing. Pushed just now"
-    );
+    assert_eq!(shown(&bench, &changes).not_pushed.text, "Pushed just now.");
     // The owner has the last word, and is asked once.
     assert_eq!(
         changes.saved().checked.as_deref(),
@@ -559,7 +548,7 @@ fn without_a_repository_settings_is_one_click_away() {
     assert_eq!(count_of(&bench, |call| *call == Call::Look), 0);
     assert_eq!(
         shown(&bench, &changes).new.text,
-        "Nothing. There is no repository yet"
+        "There is no repository yet"
     );
     act(&mut bench, &mut changes, Action::GetChanges);
     assert_eq!(
@@ -630,7 +619,7 @@ fn getting_changes_asks_and_takes_the_answers() {
     assert_eq!(changes.windows(), [Window::Main]);
     assert_eq!(bench.world.work.common.night_light.warmth, 2700);
     let shown = shown(&bench, &changes);
-    assert_eq!(shown.new.text, "Nothing. Checked just now");
+    assert_eq!(shown.new.text, "Checked just now");
     assert!(shown.waiting.iter().any(|row| row.name == "Thunderbird"));
     assert_eq!(
         shown.changes.len(),

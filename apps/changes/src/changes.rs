@@ -16,7 +16,8 @@ use std::time::Duration;
 mod shown;
 
 pub use shown::{
-    Asked, DiffShown, Line, MergeShown, Row, Shown, Side, Tone, VisitBar, Waiting, WaitingButton,
+    Asked, DiffShown, Line, MergeShown, Row, Shown, Side, There, Tone, VisitBar, Waiting,
+    WaitingButton,
 };
 
 /// What the owner does.
@@ -125,6 +126,8 @@ pub struct Changes {
     diff: Option<Diff>,
     merge: Option<Merge>,
     alert: Option<Alert>,
+    /// Asked as soon as it is known what a restart would erase.
+    question: Option<Alert>,
 }
 
 const REST_AFTER: Duration = Duration::from_secs(60);
@@ -210,7 +213,10 @@ impl Changes {
                 }
             }
             Action::Details(key) => self.details = Some(key),
-            Action::Restart => alert::begin_restart(&mut self.service, &mut asks),
+            Action::Restart => {
+                self.question = None;
+                alert::begin_restart(&mut self.service, &mut asks);
+            }
             Action::Tick(id) => {
                 if !self.left_out.remove(&id) {
                     self.left_out.insert(id);
@@ -477,13 +483,13 @@ impl Changes {
 
     fn no_repository() -> Alert {
         Alert::new(
-            "git",
+            "info",
             "Git",
             "There is no repository yet.",
             "Doma keeps your versions in a private Git repository of yours. Settings connects it.",
         )
-        .button("Cancel", Choice::Nothing)
         .main("Open Settings", Choice::GitSettings)
+        .button("Cancel", Choice::Nothing)
     }
 
     fn get_changes(&mut self, asks: &mut Vec<Ask>) {
@@ -506,13 +512,13 @@ impl Changes {
             );
             self.alert = Some(
                 Alert::new(
-                    "history",
+                    "question",
                     "Get changes",
                     text,
                     "Return to where you were first, then get the changes.",
                 )
-                .button("Cancel", Choice::Nothing)
-                .main("Return", Choice::Return),
+                .main("Return", Choice::Return)
+                .button("Cancel", Choice::Nothing),
             );
             return;
         }
@@ -580,20 +586,20 @@ impl Changes {
             }
             _ => text,
         };
-        Alert::new(
-            "computers",
-            "Push",
-            text,
-            "Get them, then push yours on top.",
-        )
-        .button("Cancel", Choice::Nothing)
-        .main("Get changes", Choice::GetChanges)
+        Alert::new("info", "Push", text, "Get them, then push yours on top.")
+            .main("Get changes", Choice::GetChanges)
+            .button("Cancel", Choice::Nothing)
     }
 
     fn end_visit(&mut self, asks: &mut Vec<Ask>) {
         if self.visiting().is_some() && !self.travelling() {
             asks.push(self.service.call(Call::EndVisit));
         }
+    }
+
+    fn ask_restart(&mut self, question: Alert, asks: &mut Vec<Ask>) {
+        self.question = Some(question);
+        alert::begin_restart(&mut self.service, asks);
     }
 
     fn choose(&mut self, choice: Choice, asks: &mut Vec<Ask>) {
@@ -611,8 +617,7 @@ impl Changes {
                 self.get_after_visit = true;
                 self.end_visit(asks);
             }
-            Choice::Restart => alert::begin_restart(&mut self.service, asks),
-            Choice::RestartKnowing => asks.push(self.service.call(Call::Restart { anyway: false })),
+            Choice::Restart => asks.push(self.service.call(Call::Restart { anyway: false })),
             Choice::RestartAnyway => asks.push(self.service.call(Call::Restart { anyway: true })),
             Choice::ShowInFiles => {
                 asks.push(self.service.call(Call::OpenApp("explorer", Vec::new())))
@@ -659,7 +664,7 @@ impl Changes {
         {
             self.trouble = Some(failure.clone());
         }
-        match alert::go_on_restarting(&call, &result) {
+        match alert::go_on_restarting(&call, &result, &mut self.question) {
             Some(Next::Ask(alert)) => {
                 self.alert = Some(alert);
                 return;
@@ -731,7 +736,7 @@ impl Changes {
             (Call::Activate(_), result) => match result {
                 Ok(Reply::Finished(result)) => {
                     if needs_restart(result.as_ref()) {
-                        self.alert = Some(Alert::restart("This starts after a restart."));
+                        self.ask_restart(Alert::restart("This starts after a restart."), asks);
                     }
                     self.changed_here(asks);
                 }
@@ -756,7 +761,7 @@ impl Changes {
                     Ok(reply) => {
                         if matches!(&reply, Reply::Finished(result) if needs_restart(result.as_ref()))
                         {
-                            self.alert = Some(Alert::back_after_restart());
+                            self.ask_restart(Alert::back_after_restart(), asks);
                         } else if get {
                             self.merge = Some(Merge::default());
                             self.load_merge(asks);
@@ -911,7 +916,7 @@ impl Changes {
             Ok(reply) => {
                 self.merge = None;
                 self.alert = notes(&reply).map(|notes| {
-                    Alert::new("computers", "Get changes", "You have the changes.", notes)
+                    Alert::new("info", "Get changes", "You have the changes.", notes)
                         .main("OK", Choice::Nothing)
                 });
                 self.changed_here(asks);
@@ -944,7 +949,7 @@ impl Changes {
             Ok(Reply::Repository(repository)) if repository.open_to_strangers => {
                 self.alert = Some(
                     Alert::new(
-                        "git",
+                        "warning",
                         "Push",
                         "Strangers can read this repository.",
                         "Your whole setup, its history and the files you included would be public. What you encrypted \

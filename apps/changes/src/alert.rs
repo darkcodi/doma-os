@@ -7,9 +7,8 @@ use crate::words::{and, plain, slug};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Alert {
     pub icon: &'static str,
-    /// On the window's tab.
     pub title: String,
-    /// What it is about, in bold.
+    /// What it is about.
     pub text: String,
     /// What it means and what to do about it.
     pub more: String,
@@ -33,10 +32,8 @@ pub enum Choice {
     GetChanges,
     PushAnyway,
     Return,
-    /// Restarts, once it is clear which files would be gone.
+    /// The owner knows which files would be gone.
     Restart,
-    /// The owner has seen the list.
-    RestartKnowing,
     /// Whichever program wants to wait.
     RestartAnyway,
     ShowInFiles,
@@ -87,12 +84,13 @@ impl Alert {
             .filter(|line| !line.is_empty());
         let text = lines.next().unwrap_or_else(|| "That didn't work.".into());
         let more: Vec<String> = lines.collect();
-        Alert::new("warn", title, text, more.join("\n")).main("OK", Choice::Nothing)
+        Alert::new("warning", title, text, more.join("\n")).main("OK", Choice::Nothing)
     }
 
-    /// Something waits for a restart, and nothing of it is there yet.
+    /// Something waits for a restart, and nothing of it is there yet. Ask with [`begin_restart`], which adds what is
+    /// temporary and will be erased.
     pub fn restart(text: impl Into<String>) -> Alert {
-        Alert::restart_with(text, "Nothing changes until then.")
+        Alert::restart_with(text, NOTHING_YET)
     }
 
     /// The end of a visit has put the profile back, but the system follows only with a restart.
@@ -105,9 +103,9 @@ impl Alert {
 
     /// Waits for a restart, with something else to know than that nothing changes until then.
     pub fn restart_with(text: impl Into<String>, more: impl Into<String>) -> Alert {
-        Alert::new("restart", "Restart", text, more)
-            .button("Later", Choice::Nothing)
-            .main("Restart now", Choice::Restart)
+        Alert::new("warning", "Restart", text, more)
+            .button("Restart now", Choice::Restart)
+            .main("Later", Choice::Nothing)
     }
 
     /// The control ID of a button: `alert.restart-now`.
@@ -121,6 +119,8 @@ impl Alert {
     }
 }
 
+const NOTHING_YET: &str = "Nothing changes until then.";
+
 /// What a restart needs next.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Next {
@@ -133,8 +133,8 @@ pub enum Next {
 /// How the folder helper names the files that lie right in the home folder.
 const LOOSE: &str = "~/";
 
-/// The question before files are gone. `paths` are the temporary folders with new files in them.
-fn at_risk(paths: &[String]) -> Alert {
+/// `Builds, Scratch and shopping.txt are temporary and will be erased.`
+fn erased(paths: &[String]) -> String {
     const LISTED: usize = 12;
     let loose = paths.iter().any(|path| path == LOOSE);
     let mut names: Vec<String> = Vec::new();
@@ -145,15 +145,23 @@ fn at_risk(paths: &[String]) -> Alert {
             .filter(|path| *path != LOOSE)
             .map(|path| plain(path.strip_prefix("~/").unwrap_or(path))),
     );
-    let folders = names.len() - usize::from(loose);
-    let names = if names.len() > LISTED {
+    if names.len() > LISTED {
         let more = format!("{} more", names.len() - LISTED);
         names.truncate(LISTED);
         names.push(more);
-        and(&names)
+    }
+    let are = if names.len() == 1 && !loose {
+        "is"
     } else {
-        names.join(", ")
+        "are"
     };
+    format!("{} {are} temporary and will be erased.", and(&names))
+}
+
+/// The question before files are gone. `paths` are the temporary folders with new files in them.
+fn at_risk(paths: &[String]) -> Alert {
+    let loose = paths.iter().any(|path| path == LOOSE);
+    let folders = paths.iter().filter(|path| *path != LOOSE).count();
     let keep = match (loose, folders) {
         (true, 0) => "To keep them, move them into a folder that is kept.",
         (true, _) => {
@@ -162,11 +170,32 @@ fn at_risk(paths: &[String]) -> Alert {
         }
         (false, _) => "To keep one, right-click it in Explorer and choose Keep after restart.",
     };
-    let text = "These have new files and will be gone:";
-    Alert::new("warn", "Restart", text, format!("{names}\n\n{keep}"))
+    Alert::new("warning", "Restart", erased(paths), keep)
+        .button("Restart", Choice::Restart)
         .button("Show in Explorer", Choice::ShowInFiles)
-        .button("Restart", Choice::RestartKnowing)
         .main("Cancel", Choice::Nothing)
+}
+
+/// Adds to a question about a restart what would be lost. Without one, the owner has asked for the restart, and only has
+/// to answer if something would be.
+fn with_losses(question: Option<Alert>, paths: &[String]) -> Option<Alert> {
+    let Some(mut question) = question else {
+        return (!paths.is_empty()).then(|| at_risk(paths));
+    };
+    if !paths.is_empty() {
+        if question.more == NOTHING_YET {
+            question.more = erased(paths);
+        } else {
+            question.more = format!("{}\n\n{}", question.more, erased(paths));
+        }
+        let show = Button {
+            label: "Show in Explorer".into(),
+            choice: Choice::ShowInFiles,
+            main: false,
+        };
+        question.buttons.insert(1, show);
+    }
+    Some(question)
 }
 
 /// Begins a restart: first find out what would be lost.
@@ -176,26 +205,35 @@ pub fn begin_restart(service: &mut Service, asks: &mut Vec<Ask>) {
     }
 }
 
-/// Takes the next step of a restart, if this was one.
-pub fn go_on_restarting(call: &Call, result: &Result<Reply, Failure>) -> Option<Next> {
+/// Takes the next step of a restart, if this was one. `question` is asked before it, if the owner didn't ask for it.
+pub fn go_on_restarting(
+    call: &Call,
+    result: &Result<Reply, Failure>,
+    question: &mut Option<Alert>,
+) -> Option<Next> {
     let ask = match (call, result) {
-        (Call::AtRisk, Ok(Reply::Paths(paths))) if paths.is_empty() => return Some(Next::Restart),
-        (Call::AtRisk, Ok(Reply::Paths(paths))) => at_risk(paths),
-        (Call::AtRisk, Err(_)) => Alert::new(
-            "warn",
-            "Restart",
-            "Doma can't tell which temporary folders have new files in them.",
-            "They will be gone after the restart.",
-        )
-        .button("Show in Explorer", Choice::ShowInFiles)
-        .button("Restart", Choice::RestartKnowing)
-        .main("Cancel", Choice::Nothing),
+        (Call::AtRisk, Ok(Reply::Paths(paths))) => match with_losses(question.take(), paths) {
+            Some(alert) => alert,
+            None => return Some(Next::Restart),
+        },
+        (Call::AtRisk, Err(_)) => {
+            *question = None;
+            Alert::new(
+                "warning",
+                "Restart",
+                "Doma can't tell which temporary folders have new files in them.",
+                "They will be erased by the restart.",
+            )
+            .button("Restart", Choice::Restart)
+            .button("Show in Explorer", Choice::ShowInFiles)
+            .main("Cancel", Choice::Nothing)
+        }
         // Somebody asked it to wait, such as a program that is writing a disc.
         (Call::Restart { anyway: false }, Err(failure))
             if matches!(failure.code, Code::Busy | Code::Refused | Code::Denied) =>
         {
             Alert::new(
-                "warn",
+                "warning",
                 "Restart",
                 plain(&failure.text),
                 "What it is doing may be lost.",
@@ -214,21 +252,25 @@ mod tests {
     use super::*;
 
     fn asked(call: Call, result: Result<Reply, Failure>) -> Alert {
-        match go_on_restarting(&call, &result) {
+        match go_on_restarting(&call, &result, &mut None) {
             Some(Next::Ask(alert)) => alert,
             other => panic!("{other:?} instead of a question"),
         }
     }
 
-    fn at_risk(paths: &[&str]) -> Alert {
-        let paths = paths.iter().map(|path| path.to_string()).collect();
-        asked(Call::AtRisk, Ok(Reply::Paths(paths)))
+    fn paths(paths: &[&str]) -> Result<Reply, Failure> {
+        Ok(Reply::Paths(
+            paths.iter().map(|path| path.to_string()).collect(),
+        ))
     }
 
     #[test]
     fn return_never_loses_files() {
-        let alert = at_risk(&["~/Scratch", "~/Builds"]);
-        assert!(alert.more.starts_with("Scratch, Builds\n"));
+        let alert = asked(Call::AtRisk, paths(&["~/Scratch", "~/Builds"]));
+        assert_eq!(
+            alert.text,
+            "Scratch and Builds are temporary and will be erased."
+        );
         let main: Vec<&Button> = alert.buttons.iter().filter(|b| b.main).collect();
         assert_eq!(main.len(), 1);
         assert_eq!(main[0].choice, Choice::Nothing);
@@ -236,38 +278,75 @@ mod tests {
             alert.choice("alert.show-in-explorer"),
             Some(Choice::ShowInFiles)
         );
-        assert_eq!(alert.choice("alert.restart"), Some(Choice::RestartKnowing));
+        assert_eq!(alert.choice("alert.restart"), Some(Choice::Restart));
         assert_eq!(alert.choice("alert.nothing-like-this"), None);
+    }
+
+    #[test]
+    fn one_question_is_enough() {
+        let question = |found: &[&str]| {
+            let mut question = Some(Alert::restart("The new kernel starts after a restart."));
+            let next = go_on_restarting(&Call::AtRisk, &paths(found), &mut question);
+            assert_eq!(question, None, "it was asked");
+            match next {
+                Some(Next::Ask(alert)) => alert,
+                other => panic!("{other:?} instead of a question"),
+            }
+        };
+        let labels = |alert: &Alert| {
+            let labels = alert.buttons.iter().map(|button| button.label.clone());
+            labels.collect::<Vec<_>>()
+        };
+        let alert = question(&["~/Builds", "~/Renders", "~/Scratch"]);
+        assert_eq!(alert.text, "The new kernel starts after a restart.");
+        assert_eq!(
+            alert.more,
+            "Builds, Renders and Scratch are temporary and will be erased."
+        );
+        assert_eq!(labels(&alert), ["Restart now", "Show in Explorer", "Later"]);
+        assert!(alert.buttons[2].main);
+        let alert = question(&[]);
+        assert_eq!(alert.more, "Nothing changes until then.");
+        assert_eq!(labels(&alert), ["Restart now", "Later"]);
     }
 
     #[test]
     fn files_right_in_home_have_a_name_and_a_way_to_keep_them() {
         // What the folder helper answers for ~/thesis.txt.
-        let alert = at_risk(&["~/", "~/.config", "~/Scratch"]);
+        let alert = asked(Call::AtRisk, paths(&["~/", "~/.config", "~/Scratch"]));
+        assert_eq!(
+            alert.text,
+            "Files right in Home, .config and Scratch are temporary and will be erased."
+        );
         assert_eq!(
             alert.more,
-            "Files right in Home, .config, Scratch\n\n\
-             To keep a folder, right-click it in Explorer and choose Keep after restart. \
+            "To keep a folder, right-click it in Explorer and choose Keep after restart. \
              To keep a file that lies right in Home, move it into a folder that is kept."
         );
-        let alert = at_risk(&["~/"]);
+        let alert = asked(Call::AtRisk, paths(&["~/"]));
         assert_eq!(
-            alert.more,
-            "Files right in Home\n\nTo keep them, move them into a folder that is kept."
+            (alert.text.as_str(), alert.more.as_str()),
+            (
+                "Files right in Home are temporary and will be erased.",
+                "To keep them, move them into a folder that is kept."
+            )
         );
         // They are named even when there is no room for everything.
         let many: Vec<String> = (0..30).map(|at| format!("~/f{at:02}")).collect();
         let mut many: Vec<&str> = many.iter().map(String::as_str).collect();
         many.push("~/");
-        let alert = at_risk(&many);
-        assert!(alert.more.starts_with("Files right in Home, f00, "));
-        assert!(alert.more.contains("f10 and 19 more\n"), "{}", alert.more);
+        let text = asked(Call::AtRisk, paths(&many)).text;
+        assert!(text.starts_with("Files right in Home, f00, "));
+        assert!(text.contains("f10 and 19 more are temporary"), "{text}");
     }
 
     #[test]
     fn with_nothing_to_lose_it_just_restarts() {
         let none = Ok(Reply::Paths(Vec::new()));
-        assert_eq!(go_on_restarting(&Call::AtRisk, &none), Some(Next::Restart));
+        assert_eq!(
+            go_on_restarting(&Call::AtRisk, &none, &mut None),
+            Some(Next::Restart)
+        );
     }
 
     #[test]

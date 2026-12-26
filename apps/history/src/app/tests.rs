@@ -45,14 +45,17 @@ fn a_visit_by_clicking() {
     app.click("history.version.1");
     app.wait();
     assert_eq!(app.node("history.title").name, "Firefox and printing");
-    assert_eq!(app.node("history.when").name, "Monday 18:40, from desktop");
+    assert_eq!(
+        app.node("history.when").name,
+        "Monday 18:40, made on desktop"
+    );
     picture(&mut app, "history");
     app.click("history.go");
     app.wait_until("the visit", |app| app.has("history.return"));
     app.wait();
     assert_eq!(
         app.node("history.version.2").value.as_deref(),
-        Some("you are here")
+        Some("You are here")
     );
     assert_eq!(
         app.node("history.effect").name,
@@ -65,7 +68,7 @@ fn a_visit_by_clicking() {
     app.wait();
     assert_eq!(
         app.node("history.version.0").value.as_deref(),
-        Some("current")
+        Some("You are here")
     );
 }
 
@@ -115,9 +118,11 @@ fn a_restart_asks_first() {
     app.wait_until("the question", |app| app.has("alert.restart-now"));
     app.wait();
     picture(&mut app, "alert-restart");
-    app.click("alert.restart-now");
-    app.wait_until("the list", |app| app.has("alert.show-in-explorer"));
-    picture(&mut app, "alert-at-risk");
+    assert_eq!(
+        app.node("alert.more").name,
+        "Scratch and Builds are temporary and will be erased."
+    );
+    assert!(app.has("alert.show-in-explorer"));
     // `Return` is the safe way out.
     app.press("Return");
     app.wait();
@@ -238,7 +243,8 @@ fn what_a_version_does_is_never_cut_off() {
     app.wait();
     let effect = app.node("history.effect").name;
     assert!(effect.contains("brings back"), "{effect}");
-    for (width, height) in [app.size_of("main"), (408.0, 296.0)] {
+    let least = app.windows()[0].min_size;
+    for (width, height) in [app.size_of("main"), least] {
         app.resize("main", width, height);
         app.settle();
         picture(&mut app, &format!("history-{height}"));

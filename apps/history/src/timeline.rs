@@ -7,6 +7,7 @@ use crate::going::{going, older};
 use doma_bus::types::{PendingState, Reach, Status, Version, Visit};
 use doma_changes::alert::{self, Alert, Choice, Next};
 use doma_changes::diff;
+use doma_changes::parts;
 use doma_changes::service::{
     Ask, Call, Code, Failure, Heard, Reply, Service, Signal, needs_restart,
 };
@@ -19,8 +20,10 @@ use std::collections::BTreeMap;
 /// What the owner does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
-    /// Picks the version at this place in the list. 0 is the newest.
+    /// Picks this version. 0 is the newest.
     Select(usize),
+    /// Picks what isn't committed yet, which stands above the versions.
+    SelectNow,
     /// One version back in time.
     Back,
     Forward,
@@ -47,17 +50,21 @@ pub enum Window {
 /// One version in the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
-    /// `history.version.0` is the newest.
+    /// `history.version.0` is the newest, and `history.now` what isn't committed yet.
     pub control: String,
     pub id: String,
-    /// `Today`, `Monday`, `12 Dec`
+    /// `Now`, `Today`, `Monday`, `12 December`
     pub day: String,
+    /// What it is about, as far as that is known.
+    pub icon: &'static str,
     pub title: String,
     pub computer: String,
-    /// `current`, `you are here`, `right away`, `restart` or `takes longer`
+    /// `You are here`, `Right away`, `Needs a restart` or `Takes longer`
     pub reach: &'static str,
     /// The desktop is this version now.
     pub here: bool,
+    /// It isn't a version yet.
+    pub now: bool,
     /// Your repository has it.
     pub pushed: bool,
     pub picked: bool,
@@ -80,7 +87,7 @@ pub struct Shown {
     pub empty: String,
     /// The version that is picked.
     pub title: String,
-    /// `Monday 18:40, from desktop, not pushed`
+    /// `Monday 18:40, made on desktop, not pushed`
     pub when: String,
     /// What it changed, in plain words.
     pub changed: Vec<String>,
@@ -164,10 +171,21 @@ pub struct Timeline {
     before: Option<Way>,
     diff: Option<Diff>,
     alert: Option<Alert>,
+    /// Asked as soon as it is known what a restart would erase.
+    question: Option<Alert>,
 }
 
+/// In place of the ID of a version: what isn't committed yet.
+const NOW: &str = "now";
+
+/// So many versions around the one that is picked get an icon that says what they are about. The rest of a long list has
+/// to do without, because finding it out takes a look at every one of them.
+const PICTURED: usize = 40;
+
 /// How many things a version changed are named.
-const NAMED: usize = 4;
+const NAMED: usize = 3;
+/// So many changes that aren't committed are named. The rest is in Your changes.
+const LISTED: usize = 30;
 
 impl Timeline {
     pub fn start(saved: Saved) -> (Timeline, Vec<Ask>) {
@@ -212,6 +230,7 @@ impl Timeline {
                     self.load_facts(&mut asks);
                 }
             }
+            Action::SelectNow => self.picked = Some(NOW.into()),
             Action::Back => {
                 if let Some(at) = self.here() {
                     self.go(at + 1, &mut asks);
@@ -241,6 +260,7 @@ impl Timeline {
                     asks.push(self.service.call(Call::KeepVersion));
                 }
             }
+            Action::ShowDiff if self.now_picked() => self.open_diff(NOW.into(), &mut asks),
             Action::ShowDiff => {
                 if let Some(at) = self.picked_at().filter(|at| self.can_show_diff(*at)) {
                     let version = self.versions()[at].id.clone();
@@ -320,8 +340,35 @@ impl Timeline {
         self.versions().iter().position(|version| version.current)
     }
 
+    /// How many changes aren't committed.
+    fn uncommitted(&self) -> usize {
+        self.status
+            .as_ref()
+            .map_or(0, |status| status.uncommitted.len())
+    }
+
+    fn now_picked(&self) -> bool {
+        self.picked.as_deref() == Some(NOW) && self.uncommitted() > 0
+    }
+
+    /// How many rows stand above the versions in the list: one if something isn't committed.
+    pub fn above(&self) -> usize {
+        usize::from(self.uncommitted() > 0)
+    }
+
+    /// The row that is picked, counted with what isn't committed.
+    pub fn picked_row(&self) -> Option<usize> {
+        if self.now_picked() {
+            return Some(0);
+        }
+        self.picked_at().map(|at| at + self.above())
+    }
+
     /// The version that is picked, or else the current one.
     pub fn picked_at(&self) -> Option<usize> {
+        if self.now_picked() {
+            return None;
+        }
         let picked = self.picked.as_deref().and_then(|id| self.place(id));
         picked
             .or_else(|| self.here())
@@ -330,6 +377,11 @@ impl Timeline {
 
     fn visiting(&self) -> Option<&Version> {
         self.status.as_ref()?.visiting.as_ref()
+    }
+
+    /// How many strips stand above the list.
+    pub fn strips(&self) -> usize {
+        usize::from(self.visiting().is_some()) + usize::from(self.trouble.is_some())
     }
 
     fn reachable(&self) -> bool {
@@ -398,6 +450,30 @@ impl Timeline {
     /// Finds out about the version that is picked. One question at a time: whoever holds an arrow key down passes
     /// hundreds of versions, and only wants to know about the last one.
     fn load_facts(&mut self, asks: &mut Vec<Ask>) {
+        self.load_picked(asks);
+        // What the others are about is only worth a look while nothing else is asked.
+        let at = self.picked_at().unwrap_or(0);
+        let from = at.saturating_sub(PICTURED / 2);
+        let unknown = self
+            .versions()
+            .iter()
+            .skip(from)
+            .take(PICTURED)
+            .find(|version| {
+                let facts = self.facts.get(&version.id);
+                facts.is_none_or(|facts| facts.changed.is_none())
+            });
+        let unknown = unknown.map(|version| version.id.clone());
+        if let Some(id) = unknown
+            && !self
+                .service
+                .busy(|call| matches!(call, Call::ChangesIn(_) | Call::Compare(_)))
+        {
+            asks.push(self.service.call(Call::ChangesIn(id)));
+        }
+    }
+
+    fn load_picked(&mut self, asks: &mut Vec<Ask>) {
         let Some(at) = self.picked_at() else {
             return;
         };
@@ -423,7 +499,7 @@ impl Timeline {
         };
         let way = Way::To(version.id.clone());
         match self.reach_of(version) {
-            Reach::Restart => self.plan(way),
+            Reach::Restart => self.plan(way, asks),
             _ => self.leave(way, asks),
         }
     }
@@ -434,19 +510,24 @@ impl Timeline {
         }
         // A visit begins at the newest version. What wasn't committed is one, too.
         match self.versions().first().map(|newest| self.reach_of(newest)) {
-            Some(Reach::Restart) => self.plan(Way::Back),
+            Some(Reach::Restart) => self.plan(Way::Back, asks),
             _ => self.leave(Way::Back, asks),
         }
     }
 
     /// Asks before anything changes, because no version is ever half there.
-    fn plan(&mut self, way: Way) {
+    fn plan(&mut self, way: Way, asks: &mut Vec<Ask>) {
         let text = match &way {
             Way::To(id) => format!("“{}” starts after a restart.", self.title_of(id)),
             Way::Back => "You are back after a restart.".into(),
         };
-        self.alert = Some(Alert::restart(text));
         self.planned = Some(way);
+        self.ask_restart(Alert::restart(text), asks);
+    }
+
+    fn ask_restart(&mut self, question: Alert, asks: &mut Vec<Ask>) {
+        self.question = Some(question);
+        alert::begin_restart(&mut self.service, asks);
     }
 
     fn leave(&mut self, way: Way, asks: &mut Vec<Ask>) {
@@ -499,14 +580,16 @@ impl Timeline {
             version: version.clone(),
             text: None,
         });
-        asks.push(self.service.call(Call::DiffOf(version)));
+        asks.push(self.service.call(match version.as_str() {
+            NOW => Call::Diff(Vec::new()),
+            _ => Call::DiffOf(version),
+        }));
     }
 
     fn choose(&mut self, choice: Choice, asks: &mut Vec<Ask>) {
         self.alert = None;
         match choice {
-            Choice::Restart => alert::begin_restart(&mut self.service, asks),
-            Choice::RestartKnowing => self.restart(asks),
+            Choice::Restart => self.restart(asks),
             Choice::RestartAnyway => asks.push(self.service.call(Call::Restart { anyway: true })),
             Choice::ShowInFiles => {
                 asks.push(self.service.call(Call::OpenApp("explorer", Vec::new())));
@@ -525,7 +608,7 @@ impl Timeline {
         {
             self.trouble = Some(failure.clone());
         }
-        match alert::go_on_restarting(&call, &result) {
+        match alert::go_on_restarting(&call, &result, &mut self.question) {
             Some(Next::Ask(alert)) => {
                 self.alert = Some(alert);
                 return;
@@ -580,7 +663,11 @@ impl Timeline {
                 (facts.visit, facts.old) = (Some(visit), false);
                 self.load_facts(asks);
             }
-            (Call::DiffOf(id), result) => {
+            (call @ (Call::DiffOf(_) | Call::Diff(_)), result) => {
+                let id = match call {
+                    Call::DiffOf(id) => id,
+                    _ => NOW.into(),
+                };
                 if let Some(diff) = self.diff.as_mut().filter(|diff| diff.version == id) {
                     diff.text = match result {
                         Ok(Reply::Text(text)) => Some(Ok(diff::readable(&text))),
@@ -639,13 +726,14 @@ impl Timeline {
                     asks.push(self.service.call(Call::Restart { anyway: false }));
                 } else if needs {
                     // Only the build could tell. By now, the profile has moved.
-                    self.alert = Some(match &id {
+                    let question = match &id {
                         Some(id) => Alert::restart_with(
                             format!("“{}” starts after a restart.", self.title_of(id)),
                             "Only its settings are here already. If you don't restart now, you go back to where you were.",
                         ),
                         None => Alert::back_after_restart(),
-                    });
+                    };
+                    self.ask_restart(question, asks);
                 }
                 self.moved(asks);
             }
@@ -707,19 +795,63 @@ impl Timeline {
             control: format!("history.version.{at}"),
             id: version.id.clone(),
             day: day(&version.time, now),
+            icon: self.icon(at),
             title: title(&version.message),
             computer: plain(&version.computer),
             reach: match version.reach {
-                _ if version.current && self.visiting().is_some() => "you are here",
-                _ if version.current => "current",
-                Reach::RightAway => "right away",
-                Reach::Restart => "restart",
-                Reach::Build => "takes longer",
+                _ if version.current => "You are here",
+                Reach::RightAway => "Right away",
+                Reach::Restart => "Needs a restart",
+                Reach::Build => "Takes longer",
             },
             here: version.current,
+            now: false,
             pushed: self.pushed.get(at).copied().unwrap_or(true),
             picked: self.picked_at() == Some(at),
         })
+    }
+
+    /// What isn't committed yet, as the first row of the list.
+    pub fn now_row(&self) -> Option<Row> {
+        let status = self.status.as_ref()?;
+        Some(Row {
+            control: "history.now".into(),
+            id: NOW.into(),
+            day: "Now".into(),
+            icon: "changes",
+            title: match self.uncommitted() {
+                0 => return None,
+                1 => "1 change is not committed".into(),
+                more => format!("{more} changes are not committed"),
+            },
+            computer: status.computer.as_deref().map_or_else(String::new, plain),
+            reach: "",
+            here: false,
+            now: true,
+            pushed: false,
+            picked: self.now_picked(),
+        })
+    }
+
+    /// What a version is about: the most important of what it changed.
+    fn icon(&self, at: usize) -> &'static str {
+        const FIRST: [&str; 4] = ["updates", "software", "appearance", "shortcuts"];
+        if at + 1 == self.len() {
+            return "doma";
+        }
+        let facts = self.facts.get(&self.versions()[at].id);
+        let Some(changed) = facts.and_then(|facts| facts.changed.as_ref()) else {
+            return "text";
+        };
+        let icons = changed.iter().map(|change| parts::change_icon(&change.key));
+        let place = |icon: &&str| match *icon {
+            "text" => FIRST.len() + 1,
+            icon => {
+                let first = FIRST.iter().position(|first| *first == icon);
+                first.unwrap_or(FIRST.len())
+            }
+        };
+        icons.min_by_key(place).unwrap_or("text")
     }
 
     pub fn shown(&self, now: &ZonedDateTime) -> Shown {
@@ -758,17 +890,30 @@ impl Timeline {
             let days = count(setup.storage.versions_days as usize, "day");
             shown.status = format!("Earlier versions stay on the disk for {days}");
         }
-        if let Some(at) = self.picked_at() {
+        if self.now_picked() {
+            self.show_uncommitted(&mut shown);
+        } else if let Some(at) = self.picked_at() {
             self.show_version(at, now, &mut shown);
         }
         shown
+    }
+
+    fn show_uncommitted(&self, shown: &mut Shown) {
+        let changes = self.status.iter().flat_map(|status| &status.uncommitted);
+        shown.title = "Not committed".into();
+        shown.changed = changes
+            .map(|change| change.difference.text.clone())
+            .collect();
+        shown.changed.truncate(LISTED);
+        shown.more = self.uncommitted() - shown.changed.len();
+        shown.can_show_diff = self.reachable();
     }
 
     fn show_version(&self, at: usize, now: &ZonedDateTime, shown: &mut Shown) {
         let version = &self.versions()[at];
         shown.title = title(&version.message);
         shown.when = format!(
-            "{}, from {}",
+            "{}, made on {}",
             day_and_time(&version.time, now),
             plain(&version.computer)
         );
@@ -857,14 +1002,20 @@ impl Timeline {
             None => (String::new(), String::new()),
             Some(Ok(text)) => (
                 text.clone(),
-                "This version changed nothing in your profile.".into(),
+                match diff.version.as_str() {
+                    NOW => "Nothing to show. Everything is committed.".into(),
+                    _ => "This version changed nothing in your profile.".into(),
+                },
             ),
             Some(Err(trouble)) => (String::new(), trouble.clone()),
         };
         Some(DiffShown {
             diff: text,
             empty,
-            footer: footer.unwrap_or_default(),
+            footer: match diff.version.as_str() {
+                NOW => "Not committed".into(),
+                _ => footer.unwrap_or_default(),
+            },
         })
     }
 }

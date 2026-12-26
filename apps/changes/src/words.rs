@@ -114,7 +114,7 @@ fn days_ago(day: Date, now: &ZonedDateTime) -> i32 {
         .max(0)
 }
 
-/// `Today`, `Yesterday`, `Monday`, `12 Dec`, `12 Dec 2025`
+/// `Today`, `Yesterday`, `Monday`, `12 December`, `12 Dec 2025`
 pub fn day(time: &str, now: &ZonedDateTime) -> String {
     let Some(time) = local(time, now) else {
         return String::new();
@@ -123,7 +123,7 @@ pub fn day(time: &str, now: &ZonedDateTime) -> String {
         0 => "Today".into(),
         1 => "Yesterday".into(),
         2..=6 => time.strftime("%A").to_string(),
-        _ if time.year() == now.year() => time.strftime("%-d %b").to_string(),
+        _ if time.year() == now.year() => time.strftime("%-d %B").to_string(),
         _ => time.strftime("%-d %b %Y").to_string(),
     }
 }
@@ -198,7 +198,7 @@ mod tests {
             ("2026-12-23T22:30:00+01:00", "Yesterday 22:30"),
             ("2026-12-21T18:40:00+01:00", "Monday 18:40"),
             ("2026-12-18T18:40:00+01:00", "Friday 18:40"),
-            ("2026-12-17T18:40:00+01:00", "17 Dec 18:40"),
+            ("2026-12-17T18:40:00+01:00", "17 December 18:40"),
             ("2025-11-30T14:02:00+01:00", "30 Nov 2025 14:02"),
             // Another computer's clock runs ahead.
             ("2026-12-25T01:00:00+01:00", "Today 01:00"),
@@ -223,7 +223,10 @@ mod tests {
         );
         assert_eq!(since("2026-12-21T22:30:00+01:00", false), "on Monday");
         assert_eq!(on_day("2026-12-23T22:30:00+01:00", &now()), "yesterday");
-        assert_eq!(on_day("2026-12-12T22:30:00+01:00", &now()), "on 12 Dec");
+        assert_eq!(
+            on_day("2026-12-12T22:30:00+01:00", &now()),
+            "on 12 December"
+        );
     }
 
     #[test]

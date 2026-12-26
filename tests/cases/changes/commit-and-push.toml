@@ -81,7 +81,7 @@ target = { id = "changes.push" }
 [[step]]
 do = "wait"
 target = { id = "changes.not-pushed" }
-until = { name = "Nothing. Pushed just now" }
+until = { name = "Pushed just now." }
 timeout-ms = 20000
 
 [[step]]

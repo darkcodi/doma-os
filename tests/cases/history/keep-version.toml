@@ -44,7 +44,7 @@ target = { id = "history.keep" }
 [[expect]]
 do = "wait"
 target = { id = "history.version.0" }
-until = { name = "Back to \"Warm\"", value = "current" }
+until = { name = "Back to \"Warm\"", value = "You are here" }
 timeout-ms = 20000
 
 [[expect]]

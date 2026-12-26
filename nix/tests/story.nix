@@ -163,7 +163,7 @@ in
 
       with subtest("Activate, and it is in the menu"):
           click("changes", id="changes.activate")
-          shows("changes", {"name": "Everything is active"}, patience=BUILD, id="changes.waiting")
+          shows("changes", {"name": "Everything is active."}, patience=BUILD, id="changes.waiting")
           photo("05-active")
           close("changes", id="changes.message")
           close("software", id="software.search")
@@ -211,7 +211,7 @@ in
           shows("changes", {"name": "3 versions"}, id="changes.not-pushed")
           photo("10-committed")
           click("changes", id="changes.push")
-          shows("changes", {"name": "Nothing. Pushed just now"}, id="changes.not-pushed")
+          shows("changes", {"name": "Pushed just now."}, id="changes.not-pushed")
           photo("11-pushed")
           close("changes", id="changes.message")
 
@@ -279,7 +279,7 @@ in
           photo("16-in-use-on-the-laptop")
           assert running() != before
           click("about", id="use.show-changes")
-          shows("changes", {"name": "Everything is active"}, id="changes.waiting")
+          shows("changes", {"name": "Everything is active."}, id="changes.waiting")
           close("changes", id="changes.message")
           where("about", id="use.cancel")
           press("meta_l-q")

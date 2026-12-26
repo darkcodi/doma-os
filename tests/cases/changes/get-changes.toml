@@ -54,7 +54,7 @@ target = { window = "changes", id = "merge.confirm" }
 [[step]]
 do = "wait"
 target = { window = "changes", id = "changes.new" }
-until = { name = "Nothing. Checked just now" }
+until = { name = "Checked just now" }
 timeout-ms = 20000
 
 [[expect]]

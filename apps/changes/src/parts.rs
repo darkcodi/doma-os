@@ -18,35 +18,31 @@ pub fn visit_bar(app: &str, title: &str, enabled: bool, cx: &ViewCx) -> View {
     let shown = short(title, letters.saturating_sub(BEFORE.len()).max(12));
     let words = RichText::new().plain(BEFORE).strong(&shown);
     let cut = shown != title;
-    row([
-        row([rich(format!("{app}.visiting"), words)
+    strip([
+        icon("history", 16.0),
+        rich(format!("{app}.visiting"), words)
             .wrapped()
             .value(title)
             .when(cut, |view| view.tooltip(title))
-            .surface(Part::VisitingLabel)])
-        .grow(),
+            .grow(),
         button(format!("{app}.return"), "Return").enabled(enabled),
         button(format!("{app}.keep"), "Keep this version").enabled(enabled),
     ])
-    .gap(8.0)
-    .paddings(7.0, 10.0, 7.0, 10.0)
-    .surface(Part::Visiting)
-    .rigid()
 }
 
 /// Something the owner should know before anything else in the window.
 pub fn notice(app: &str, text: &str, again: bool) -> View {
-    let mut strip = row([
-        icon("warn", 16.0),
-        paragraph(text).id(format!("{app}.notice")).grow(),
-    ]);
-    if again {
-        strip = strip.child(button(format!("{app}.again"), "Try again"));
-    }
-    strip
-        .gap(8.0)
-        .paddings(7.0, 10.0, 7.0, 10.0)
-        .surface(Part::Warning)
+    let words = paragraph(text).id(format!("{app}.notice")).grow();
+    let again = again.then(|| button(format!("{app}.again"), "Try again"));
+    strip([icon("warning", 16.0), words].into_iter().chain(again))
+}
+
+/// A line below the tools, before the rest of the window.
+fn strip(parts: impl IntoIterator<Item = View>) -> View {
+    row(parts)
+        .gap(6.0)
+        .paddings(4.0, 8.0, 5.0, 8.0)
+        .surface(Part::Strip)
         .rigid()
 }
 
@@ -118,22 +114,41 @@ pub fn frame(look: &Look) -> f32 {
     2.0 * (look.size.window.border + look.size.window.frame + look.size.window.well)
 }
 
-pub fn alert_view(alert: &Alert) -> View {
-    let mut words = vec![paragraph(alert.text.as_str()).id("alert.question").strong()];
-    for (at, part) in alert
-        .more
-        .split("\n\n")
-        .filter(|part| !part.is_empty())
-        .enumerate()
-    {
-        let id = if at == 0 { "alert.more" } else { "" };
-        words.push(paragraph(part).id(id).soft().margins(7.0, 0.0, 0.0, 0.0));
+/// What a change is about, by its key in the profile: `shortcut.Super+B`.
+pub fn change_icon(key: &str) -> &'static str {
+    let table = key.split('.').next().unwrap_or(key);
+    match table {
+        "software" => "software",
+        "shortcut" => "shortcuts",
+        "appearance" => "appearance",
+        "display" | "displays" => "displays",
+        "wifi" | "network" => "wifi",
+        "bluetooth" => "bluetooth",
+        "services" => "services",
+        "storage" => "storage",
+        "keep" => "folder",
+        "files" => "text",
+        "file" => "toml",
+        "secrets" => "key",
+        "git" => "git",
+        "computer" | "computers" => "computers",
+        "account" => "person",
+        "system" => "computer",
+        "sound" => "speaker",
+        "lock" | "doma" | "nix" | "next-start" => "updates",
+        _ => "settings",
     }
+}
+
+pub fn alert_view(alert: &Alert) -> View {
     let buttons = alert.buttons.iter().map(|b| alert_button(alert, b));
-    dialog(alert.icon, words, buttons)
-        .id("alert")
-        .name(alert.text.as_str())
-        .role(Kit::AlertDialog)
+    doma_toolkit::alert(
+        "alert",
+        alert.icon,
+        alert.text.as_str(),
+        alert.more.as_str(),
+        buttons,
+    )
 }
 
 fn alert_button(alert: &Alert, own: &Button) -> View {
@@ -153,7 +168,7 @@ pub fn diff_window(diff: &str, empty: &str, footer: &str) -> View {
     } else {
         diff_view("diff.lines", diff)
     };
-    column([lines, status_bar([label("diff.footer", footer).grow()])])
+    column([lines, status_bar([label("diff.footer", footer)])])
 }
 
 #[cfg(test)]

@@ -50,13 +50,13 @@ target = { window = "history", id = "alert.later" }
 [[step]]
 do = "wait"
 target = { id = "history.version.0" }
-until = { value = "current" }
+until = { value = "You are here" }
 timeout-ms = 20000
 
 [[step]]
 do = "check"
 target = { id = "history.version.1" }
-until = { value = "restart" }
+until = { value = "Needs a restart" }
 
 [[step]]
 do = "click"
@@ -90,7 +90,7 @@ keys = "Escape"
 [[expect]]
 do = "wait"
 target = { id = "history.version.0" }
-until = { value = "current" }
+until = { value = "You are here" }
 timeout-ms = 20000
 
 [[expect]]

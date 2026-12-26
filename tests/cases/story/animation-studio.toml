@@ -107,7 +107,7 @@ target = { id = "changes.activate" }
 [[step]]
 do = "wait"
 target = { id = "changes.waiting" }
-until = { name = "Everything is active" }
+until = { name = "Everything is active." }
 timeout-ms = 30000
 
 # Now Blender is in the menu, and Settings is there for a shortcut.
@@ -323,7 +323,7 @@ target = { id = "changes.push" }
 [[step]]
 do = "wait"
 target = { id = "changes.not-pushed" }
-until = { name = "Nothing. Pushed just now" }
+until = { name = "Pushed just now." }
 timeout-ms = 20000
 
 # History: go to the version before, and see it.
