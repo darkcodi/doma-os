@@ -31,6 +31,8 @@ pub enum Choice {
     Nothing,
     GetChanges,
     PushAnyway,
+    /// Takes the changes with these IDs out of the profile.
+    Discard(Vec<String>),
     Return,
     /// The owner knows which files would be gone.
     Restart,

@@ -112,7 +112,8 @@ impl YourChanges {
             .name("Not committed")
             .columns(&columns)
             .selection(&self.selection)
-            .many();
+            .many()
+            .menu_on_rows();
         let list = list.show(cx, |at| match shown.changes.get(at) {
             Some(change) => row_of(change, &columns, cx),
             None => row([label("changes.nothing", shown.changes_empty.as_str())]).paddings(
@@ -125,6 +126,7 @@ impl YourChanges {
         list.surface(Part::Sunk)
             .min_height(sizes.list_min)
             .bar_when_needed()
+            .with_menu()
     }
 
     /// The room that the boxes and strips take, besides the lines of what isn't active yet.
@@ -486,6 +488,28 @@ impl App for YourChanges {
         shown.unwrap_or_else(View::new)
     }
 
+    /// The menu of the list: of what is selected in it, or else of all of it.
+    fn menu(&self, _window: &str, id: &str) -> Vec<MenuItem> {
+        if id != "changes.changes" {
+            return Vec::new();
+        }
+        let blocked = !self.changes.can_discard();
+        let selected = self.selected();
+        if selected.is_empty() {
+            return vec![MenuItem::new("changes.discard-all", "Discard all…").disabled(blocked)];
+        }
+        let ticked = selected.iter().all(|(_, ticked)| *ticked);
+        vec![
+            MenuItem::new("changes.include", "Include in commit")
+                .keys("Space")
+                .checked(ticked),
+            MenuItem::line(),
+            MenuItem::new("changes.discard", "Discard…")
+                .keys("Delete")
+                .disabled(blocked),
+        ]
+    }
+
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let action = match (event.window.as_str(), event.id.as_str(), event.what) {
             ("alert", _, What::Close | What::Cancel) => Action::Close(Window::Alert),
@@ -524,10 +548,17 @@ impl App for YourChanges {
             }
             (_, "changes.changes", What::Open(_)) => Action::ShowDiff,
             ("main", "", What::Key(press)) if press.is(Key::Char(' ')) => {
-                let rows = self.changes.shown(cx.now()).changes;
-                let picked = self.selection.rows().filter_map(|at| rows.get(at));
-                let ids: Vec<String> = picked.map(|row| row.id.clone()).collect();
-                for id in ids {
+                for (id, _) in self.selected() {
+                    self.act(Action::Tick(id), cx);
+                }
+                return;
+            }
+            ("main", "", What::Key(press)) if press.is(Key::Delete) => self.discard_selected(),
+            // All of them get the same tick, whatever each one had.
+            (_, "changes.include", What::Activate) => {
+                let selected = self.selected();
+                let all = selected.iter().all(|(_, ticked)| *ticked);
+                for (id, _) in selected.into_iter().filter(|(_, ticked)| *ticked == all) {
                     self.act(Action::Tick(id), cx);
                 }
                 return;
@@ -541,6 +572,8 @@ impl App for YourChanges {
                 "changes.push" | "changes.not-pushed.button" => Action::Push,
                 "changes.show-diff" => Action::ShowDiff,
                 "changes.commit" => Action::Commit,
+                "changes.discard" => self.discard_selected(),
+                "changes.discard-all" => Action::Discard(self.all()),
                 "changes.return" => Action::Return,
                 "changes.keep" => Action::KeepVersion,
                 "changes.again" => Action::Again,
@@ -571,6 +604,22 @@ impl App for YourChanges {
 }
 
 impl YourChanges {
+    /// The changes that are selected in the list: the ID, and whether it goes into the next version.
+    fn selected(&self) -> Vec<(String, bool)> {
+        let all = self.changes.picks();
+        let rows = self.selection.rows().filter_map(|at| all.get(at));
+        rows.map(|(id, ticked)| ((*id).into(), *ticked)).collect()
+    }
+
+    fn all(&self) -> Vec<String> {
+        let all = self.changes.picks().into_iter();
+        all.map(|(id, _)| id.into()).collect()
+    }
+
+    fn discard_selected(&self) -> Action {
+        Action::Discard(self.selected().into_iter().map(|(id, _)| id).collect())
+    }
+
     fn side(&self, control: &str) -> Option<Action> {
         let questions = self.changes.merge_shown()?.questions;
         questions.into_iter().find_map(|question| {

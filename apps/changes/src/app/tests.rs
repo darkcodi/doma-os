@@ -422,3 +422,43 @@ fn a_small_window_and_long_words_leave_everything_in_reach() {
     picture(&mut app, "changes-visit-long");
     inside(&app, usual, "on a visit");
 }
+
+#[test]
+fn a_right_click_discards_what_is_selected_after_a_question() {
+    let stage = Stage::new(World::studio());
+    let mut app = open(&stage);
+    app.right_click("changes.change.app-blender");
+    picture(&mut app, "discard-menu");
+    assert!(app.has("changes.include") && !app.has("changes.discard-all"));
+    app.click("changes.discard");
+    picture(&mut app, "discard-question");
+    assert_eq!(windows(&app), ["main", "alert"]);
+    // Nothing has happened yet.
+    app.press("Escape");
+    assert!(app.has("changes.change.app-blender"));
+    app.press("Delete");
+    app.click("alert.discard");
+    app.wait_until("the end of the change", |app| {
+        !app.has("changes.change.app-blender")
+    });
+    assert!(app.has("changes.change.wallpaper"));
+}
+
+#[test]
+fn all_changes_go_with_one_question() {
+    let stage = Stage::new(World::studio());
+    let mut app = open(&stage);
+    // Beside the name it is still about this one change, and not about all of them.
+    app.point_at("changes.changes", 0.9, 0.33);
+    app.press_button(MouseButton::Right);
+    app.release_button(MouseButton::Right);
+    assert!(app.has("changes.discard") && !app.has("changes.discard-all"));
+    app.press("Escape");
+    // On the ground below the rows.
+    app.point_at("changes.changes", 0.5, 0.9);
+    app.press_button(MouseButton::Right);
+    app.release_button(MouseButton::Right);
+    app.click("changes.discard-all");
+    app.click("alert.discard");
+    app.wait_until("the end of all changes", |app| app.has("changes.nothing"));
+}

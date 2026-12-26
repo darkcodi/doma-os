@@ -29,6 +29,8 @@ pub enum Action {
     Activate,
     /// Takes the change with this key out of the profile.
     Undo(String),
+    /// Asks whether to take the changes with these IDs out of the profile.
+    Discard(Vec<String>),
     /// Shows what a failed build said, for the change with this key.
     Details(String),
     Restart,
@@ -123,6 +125,10 @@ pub struct Changes {
     checked: Option<String>,
     /// Go on with **Get changes** once the visit is over.
     get_after_visit: bool,
+    /// What else to discard after the one that is under way. The service takes them one by one.
+    discarding: Vec<String>,
+    /// What was discarded may need a build, such as an app that goes again.
+    build_next: bool,
     diff: Option<Diff>,
     merge: Option<Merge>,
     alert: Option<Alert>,
@@ -134,6 +140,18 @@ const REST_AFTER: Duration = Duration::from_secs(60);
 
 /// Minutes after which it is worth looking for new versions again.
 const LOOK_AGAIN: i64 = 10;
+
+/// The path of a file, if a change is about its content and not about the profile.
+fn edited_file(change: &Uncommitted) -> Option<&str> {
+    let path = change.difference.key.strip_prefix("files.")?;
+    let content = change.files.iter().all(|file| !file.ends_with(".toml"));
+    (content && !change.files.is_empty()).then_some(path)
+}
+
+fn is_new_file(change: &Uncommitted) -> bool {
+    let how = edited_file(change).and_then(|path| change.difference.text.strip_prefix(path));
+    how.is_some_and(|how| how.starts_with(" added"))
+}
 
 impl Changes {
     /// Opens the window. Nothing has to be there yet.
@@ -212,6 +230,7 @@ impl Changes {
                     asks.push(self.service.call(Call::Undo(id)));
                 }
             }
+            Action::Discard(ids) => self.ask_to_discard(ids, &mut asks),
             Action::Details(key) => self.details = Some(key),
             Action::Restart => {
                 self.question = None;
@@ -613,6 +632,7 @@ impl Changes {
                     asks.push(self.service.call(Call::Push));
                 }
             }
+            Choice::Discard(ids) => self.discard(ids, asks),
             Choice::Return => {
                 self.get_after_visit = true;
                 self.end_visit(asks);
@@ -628,6 +648,71 @@ impl Changes {
                         .call(Call::OpenApp("settings", vec!["doma:settings/git".into()])),
                 );
             }
+        }
+    }
+
+    /// Whether something can be discarded now.
+    pub fn can_discard(&self) -> bool {
+        self.reachable()
+            && !self.old
+            && self.visiting().is_none()
+            && !self.uncommitted().is_empty()
+            && !self
+                .service
+                .busy(|call| matches!(call, Call::Commit { .. } | Call::Undo(_)))
+    }
+
+    /// What isn't committed, in the order of the list: the ID, and whether it goes into the next version.
+    pub fn picks(&self) -> Vec<(&str, bool)> {
+        let all = self.uncommitted().iter().map(|change| change.id.as_str());
+        all.map(|id| (id, !self.left_out.contains(id))).collect()
+    }
+
+    fn ask_to_discard(&mut self, ids: Vec<String>, asks: &mut Vec<Ask>) {
+        let all = self.uncommitted().iter();
+        let chosen: Vec<&Uncommitted> = all.filter(|change| ids.contains(&change.id)).collect();
+        if !self.can_discard() || chosen.is_empty() {
+            return;
+        }
+        let ids: Vec<String> = chosen.iter().map(|change| change.id.clone()).collect();
+        // There is nothing to ask about a new file: the service only says how to leave it out.
+        if chosen.iter().all(|change| is_new_file(change)) {
+            return self.discard(ids, asks);
+        }
+        let (text, more) = match chosen[..] {
+            [change] => match edited_file(change) {
+                Some(path) => (
+                    format!("Discard what you changed in {path}?"),
+                    "The file goes back to how it was in your last version.",
+                ),
+                None => (
+                    format!("Discard “{}”?", change.difference.text),
+                    "Your profile goes back to how it was before this change.",
+                ),
+            },
+            _ => (
+                format!("Discard {}?", count(chosen.len(), "change")),
+                "All of it goes back to how it was in your last version.",
+            ),
+        };
+        let more = format!("{more} History keeps how it is now, so nothing is lost.");
+        self.alert = Some(
+            Alert::new("warning", "Discard changes", text, more)
+                .main("Discard", Choice::Discard(ids))
+                .button("Cancel", Choice::Nothing),
+        );
+    }
+
+    fn discard(&mut self, mut ids: Vec<String>, asks: &mut Vec<Ask>) {
+        if !self.can_discard() {
+            return;
+        }
+        // From the first to the last.
+        ids.reverse();
+        if let Some(first) = ids.pop() {
+            self.discarding = ids;
+            self.build_next = true;
+            asks.push(self.service.call(Call::Undo(first)));
         }
     }
 
@@ -723,8 +808,19 @@ impl Changes {
                 Err(failure) => self.failed("Commit", &failure, asks),
             },
             (Call::Undo(_), result) => match result {
-                Ok(_) => self.changed_here(asks),
-                Err(failure) => self.failed("Undo", &failure, asks),
+                Ok(_) => match self.discarding.pop() {
+                    Some(next) => asks.push(self.service.call(Call::Undo(next))),
+                    None => self.changed_here(asks),
+                },
+                Err(failure) => {
+                    self.discarding.clear();
+                    let title = if std::mem::take(&mut self.build_next) {
+                        "Discard changes"
+                    } else {
+                        "Undo"
+                    };
+                    self.failed(title, &failure, asks);
+                }
             },
             (Call::Build, Err(failure)) => {
                 // What went wrong with a build stands next to it.
@@ -825,7 +921,12 @@ impl Changes {
                 if !status.incoming.is_empty() {
                     self.look_trouble = None;
                 }
+                let waits = |p: &Pending| p.state == PendingState::Waiting;
+                let build = status.pending.iter().any(waits);
                 self.status = Some(*status);
+                if !self.old && std::mem::take(&mut self.build_next) && build {
+                    asks.push(self.service.call(Call::Build));
+                }
             }
             Ok(_) => {}
             Err(failure) => self.trouble = Some(failure),

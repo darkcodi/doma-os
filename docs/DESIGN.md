@@ -284,7 +284,7 @@ The sign in the tray opens this window. It answers four questions, and keeps the
 - **What isn't committed?** Edits to the profile, and to the files you included, since the last commit.
 - **What isn't pushed?** Commits your repository doesn't have yet.
 
-From here you review the diff, commit the changes you pick and push. **Show diff** shows the TOML itself. For plain words, there is [History](#history). A question without an answer takes no room: the status bar says that everything is active, or that there is nothing to push.
+From here you review the diff, commit the changes you pick and push. A right-click on a change offers **Discard…**, and so does `Delete`. It works for several selected changes, and for all of them with a right-click below the list. Doma asks first. Then a setting goes back to how it was, and a file you included goes back to how it was in the last version. The state before stays in History, so nothing is lost. A file that is new has nothing to go back to: Doma says so, and never deletes it. **Show diff** shows the TOML itself. For plain words, there is [History](#history). A question without an answer takes no room: the status bar says that everything is active, or that there is nothing to push.
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
@@ -330,6 +330,7 @@ If the computer has no profile yet, a small window, **Getting started**, offers 
 | --- | --- | --- |
 | Move a display | The new layout, with a countdown | The previous layout returns |
 | Install or remove an app | What will change, once it is built | It waits in Your changes |
+| Discard a change | Which one, and what it goes back to | It stays in Your changes |
 | Restart | What is temporary and will be erased | Nothing restarts |
 | Try someone's desktop | How it differs from yours, and a reminder that trying it means trusting its author | Nothing starts |
 | Go to another version | What would change, and whether it needs a restart | You stay where you are |
