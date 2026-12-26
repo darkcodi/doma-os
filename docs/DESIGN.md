@@ -79,6 +79,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | --- | --- |
 | `Alt+Tab`, `Alt+Shift+Tab` | Go through the open windows, forward or back |
 | `Alt+F4`, `Super+Q` | Close the window |
+| `Alt+Space` | Open the window menu |
 | `Super+Up`, `Super+Down` | Maximize, and restore or minimize |
 | `Super+D` | Show the desktop, and bring the windows back |
 | `Super` | Open the main menu |
