@@ -207,11 +207,15 @@ impl State {
                     self.cancel_drag();
                 }
             }
-            Match::BuiltIn(BuiltIn::ShowDesktop) => self.toggle_desktop(),
+            Match::BuiltIn(BuiltIn::ShowDesktop) => {
+                self.leave_taskbar();
+                self.toggle_desktop();
+            }
             Match::BuiltIn(BuiltIn::NextWindow) => self.switch_window(false),
             Match::BuiltIn(BuiltIn::PreviousWindow) => self.switch_window(true),
             Match::BuiltIn(for_the_window) => {
                 if let Some(active) = self.windows.wm.active() {
+                    self.leave_taskbar();
                     self.key_for_window(for_the_window, active);
                 }
             }

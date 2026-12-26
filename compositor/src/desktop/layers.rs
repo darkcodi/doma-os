@@ -96,6 +96,16 @@ impl State {
         place.is_some_and(|(_, layer)| layer.layer() == Layer::Overlay && !is_taskbar(&layer))
     }
 
+    /// A click on the taskbar gave it the keyboard, and what was clicked is about windows. The next key is for the active one.
+    pub(crate) fn leave_taskbar(&mut self) {
+        let layer = self.focused_layer.as_ref();
+        let place = layer.and_then(|surface| self.layer_of(surface));
+        if place.is_some_and(|(_, layer)| is_taskbar(&layer)) {
+            self.focused_layer = None;
+            self.layout_changed();
+        }
+    }
+
     /// A window has opened and should have the keyboard, unless a part has it that lies over everything. Then the window gets it
     /// after that one.
     pub(crate) fn leave_layer_for_new_window(&mut self) {

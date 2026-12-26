@@ -1,4 +1,4 @@
-//! `xdg-decoration` and KDE's older protocol: every window gets Doma's tab, so an app is always told to draw none.
+//! `xdg-decoration` and KDE's older protocol: every window gets Doma's title bar, so an app is always told to draw none.
 //!
 //! An app that ignores both shows two title bars. That is known and accepted.
 

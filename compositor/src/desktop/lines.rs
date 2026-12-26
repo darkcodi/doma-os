@@ -351,6 +351,7 @@ impl State {
                 }
             }
             ToCompositor::WindowMenu { id } => {
+                self.leave_taskbar();
                 let at = self.seat.pointer_location();
                 self.open_window_menu(WindowId(id), at);
             }
@@ -668,10 +669,13 @@ impl State {
     }
 
     fn act_on(&mut self, id: WindowId, action: WindowAction) {
-        if let WindowAction::Activate | WindowAction::Maximize | WindowAction::Restore = action {
-            // Usually the taskbar or Search has the keyboard right now, because it was clicked.
-            self.focused_layer = None;
-            self.layout_changed();
+        // Usually the taskbar or Search has the keyboard right now, because it was clicked.
+        match action {
+            WindowAction::Activate | WindowAction::Maximize | WindowAction::Restore => {
+                self.focused_layer = None;
+                self.layout_changed();
+            }
+            _ => self.leave_taskbar(),
         }
         match action {
             WindowAction::Activate => self.activate_window(id),

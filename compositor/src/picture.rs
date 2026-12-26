@@ -145,7 +145,7 @@ impl State {
         }
     }
 
-    /// One window with its tab, frame and popups, also where others cover it. Everything else is transparent.
+    /// One window with its title bar, frame and popups, also where others cover it. Everything else is transparent.
     pub fn view_of_window(&self, id: WindowId) -> Result<View, PictureError> {
         if self.is_covered() {
             return Err(PictureError::Covered);
