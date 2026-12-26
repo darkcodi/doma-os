@@ -9,7 +9,7 @@ What works on 26 December 2026, what doesn't, and what only the owner can try. T
 - **The README's example.** Install an app, give it a shortcut, change the wallpaper, activate, commit and push. A second computer builds the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
 - **A clean start at every boot,** with kept folders that survive restarts and power cuts.
 - **Telling an official release from a fork.** The programs of 0.1.0 asked GitHub about it and called it official. They didn't fall for a profile with the same number and another commit.
-- **Choosing where Doma comes from** in About Doma: official releases, the main branch, a fork or a folder. Only stand-ins for GitHub and Nix have played the whole way through.
+- **Choosing where Doma comes from** in About Doma: official releases, the main branch, a fork or a folder. On 26 December the ThinkPad went from 0.1.0 to the main branch that way, with finished programs from GitHub.
 - **History,** there and back while the desktop runs. A version that doesn't start gives way to the one before.
 - **Opening, trying, saving, using and sharing a profile,** as a file, folder, bundle, Git repository or link. **Try** boots a real second system.
 - **Two computers with one profile,** encrypted files, letting in a third computer, and the recovery key.
@@ -74,7 +74,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M4: First boot | Done, in a VM |
 | M5: Clicks become a commit | Works in a VM. Tests 13, 25 and 26 are open in part |
 | M6: A desktop from a link | Works. Test 18 is done for everything but images |
-| M7: Real hardware | Only what a VM can show, and one installation on the ThinkPad. No sleep, dock, radio or battery was tried |
+| M7: Real hardware | Only what a VM can show, and one installation on the ThinkPad, where closing the lid puts it to sleep and opening it leads to the lock screen. No dock, radio or battery was tried |
 | M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
 | M9: One click to Doma | The first release is out, and the switch from another Linux works, with a script (`vm-from-linux`). The rest isn't started |
 | M10: Loose ends | Not started. It gathers what is missing below |
@@ -103,7 +103,7 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 
 1. Write an image to a real USB drive, start from it and choose **Try Doma**. The disk isn't touched.
 2. Graphics: both displays at their full size and rate, scaling, unplugging and plugging in, and OpenGL apps.
-3. Sleep and waking up, the lid, docking and the battery.
+3. Docking and the battery. Sleep over hours, and whether Wi-Fi comes back after it.
 4. Wi-Fi, Bluetooth, sound, brightness and removable drives.
 5. Install, restart without the drive, and use it for a day. In a VM, the boot menu took about 25 seconds to appear, and nobody knows why.
 6. Speed: frame times, input delay and power. A virtual screen can't show them.
