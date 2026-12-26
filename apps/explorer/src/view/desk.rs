@@ -1,9 +1,10 @@
 //! The desktop: the wallpaper, and the icons on it.
 
 use super::field::{Field, own_form};
+use super::folder::NAME;
 use super::places::{Grid, Places};
 use crate::kinds::Kind as FileKind;
-use crate::model::{Explorer, Folder, Thing};
+use crate::model::{DESK, Explorer, Folder, Thing};
 use doma_toolkit::*;
 use std::sync::Arc;
 
@@ -20,6 +21,8 @@ pub struct Thing_ {
     icon: String,
     temporary: bool,
     folder: bool,
+    /// It lies in `~/Desktop`, and isn't always there.
+    file: bool,
 }
 
 /// Everything on the desktop, in the order of the keyboard: what is always there first, then the files.
@@ -27,6 +30,7 @@ fn all(files: &Explorer, folder: &Folder) -> Vec<Thing_> {
     let fixed = files.fixed().into_iter().map(|fixed| Thing_ {
         key: fixed.key(),
         temporary: false,
+        file: false,
         folder: fixed.thing == Thing::Trash || files.folder_of(&fixed.thing).is_some(),
         name: fixed.name,
         icon: fixed.icon,
@@ -40,6 +44,7 @@ fn all(files: &Explorer, folder: &Folder) -> Vec<Thing_> {
         },
         temporary: folder.state_of(&entry.name).0.is_temporary(),
         folder: entry.folder,
+        file: true,
     });
     fixed.chain(entries).collect()
 }
@@ -87,6 +92,8 @@ impl Control for Ground_ {
 struct Name {
     text: String,
     whole: bool,
+    /// On a picture, white letters need a ground of their own.
+    ground: bool,
 }
 
 /// How many lines a name takes while it isn't selected.
@@ -139,6 +146,10 @@ impl Control for Name {
 
     fn draw(&self, cx: &mut DrawCx) {
         let (place, ink) = (cx.inner(), cx.ink());
+        if self.ground && !cx.view().selected {
+            let (around, desk) = (cx.rect(), cx.look.color(Paint::Desk));
+            cx.fill(around, desk);
+        }
         // As wide as it was measured, or the lines would be others.
         let width = Name::width(cx.look, cx.scale());
         let line = Name::line(cx.look, cx.scale());
@@ -167,7 +178,11 @@ pub fn window(
             let place = places.of(at)?;
             let left = place.x as f32 / cx.scale();
             let top = place.y as f32 / cx.scale();
-            Some(icon_view(one, at, selection, cx).at(left, top))
+            let naming = files
+                .renaming(DESK)
+                .filter(|rename| one.file && folder.path.join(&one.key) == rename.path);
+            let naming = naming.map(|rename| rename_field(NAME, rename.name.as_str(), cx));
+            Some(icon_view(one, at, selection, naming, wallpaper.0.is_some(), cx).at(left, top))
         })
         .collect();
     let field = Field {
@@ -194,7 +209,14 @@ pub fn behind((wallpaper, file): (Option<Arc<Picture>>, Option<String>)) -> View
     stack([ground]).grow()
 }
 
-fn icon_view(one: &Thing_, at: usize, selection: &Selection, cx: &ViewCx) -> View {
+fn icon_view(
+    one: &Thing_,
+    at: usize,
+    selection: &Selection,
+    naming: Option<View>,
+    ground: bool,
+    cx: &ViewCx,
+) -> View {
     let sizes = &cx.look().size.desk;
     let selected = selection.contains(at);
     let picture = icon_as(Icon {
@@ -210,6 +232,7 @@ fn icon_view(one: &Thing_, at: usize, selection: &Selection, cx: &ViewCx) -> Vie
         text: one.name.clone(),
         // Of several, each has its two lines.
         whole: selected && selection.len() == 1,
+        ground,
     };
     let beside = sizes.label_padding;
     let name = View::of("", Role::None, name)
@@ -217,6 +240,10 @@ fn icon_view(one: &Thing_, at: usize, selection: &Selection, cx: &ViewCx) -> Vie
         .paddings(0.0, beside, 1.0, beside)
         .margins(0.0, 0.0, 0.0, 1.0)
         .selected(selected);
+    let name = match naming {
+        Some(field) => field.max_width(sizes.cell[0]),
+        None => name,
+    };
     column([picture, name])
         .align(Align::Center)
         .gap(sizes.label_gap)

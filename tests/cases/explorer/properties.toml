@@ -1,0 +1,41 @@
+# docs/DESIGN.md, "Explorer": the attributes in Properties count when they are applied.
+schema = 1
+title = "A tick in Properties keeps a folder, and only once it is applied"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["explorer", "~"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "explorer", role = "folder", name = "Sample" }
+
+[[step]]
+do = "press"
+keys = "Alt+Return"
+
+[[step]]
+do = "wait"
+target = { id = "properties.keep" }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { id = "properties.apply" }
+until = { disabled = true }
+
+[[step]]
+do = "click"
+target = { id = "properties.keep" }
+
+[[step]]
+do = "click"
+target = { id = "properties.ok" }
+
+[[expect]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "Sample" }
+until = { value = "persistent" }
+timeout-ms = 30000

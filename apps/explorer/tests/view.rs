@@ -894,8 +894,16 @@ fn the_desktop_looks_like_the_mock() {
 
 #[test]
 fn the_desktop_is_a_folder_too() {
-    let mut s = desk("desk-files", &[("Desktop/idea.txt", 20, "24 10:00")]);
+    let mut s = desk("desk-files", &[("Desktop/thought.txt", 20, "24 10:00")]);
     assert!(!s.app.has("desktop.item.Projects"));
+    s.click("desktop.item.thought.txt");
+    s.app.press("F2");
+    s.app.type_text("idea");
+    s.look("naming");
+    s.app.press("Return");
+    s.app.wait_until("it has the new name", |app| {
+        app.has("desktop.item.idea.txt")
+    });
     s.click("desktop.item.idea.txt");
     s.app.point_at("desktop.item.idea.txt", 0.5, 0.3);
     s.app.press_button(MouseButton::Left);
