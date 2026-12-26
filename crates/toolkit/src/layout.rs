@@ -362,6 +362,8 @@ fn attempt(
 
 fn to_room(known: Option<f32>, available: AvailableSpace) -> Room {
     match (known, available) {
+        // What is known is the size of the box with its padding, and what is available is without.
+        (Some(_), AvailableSpace::Definite(px)) => Room::Exactly(px.round() as i32),
         (Some(px), _) => Room::Exactly(px.round() as i32),
         (None, AvailableSpace::Definite(px)) => Room::AtMost(px.floor() as i32),
         (None, AvailableSpace::MinContent) => Room::Least,
@@ -578,8 +580,14 @@ fn style_of(elements: &[Element], at: usize, cx: &LayoutCx) -> Style {
             style.grid_row = line(1);
             style.grid_column = line(1);
         }
-        // What scrolls keeps its size instead of being squeezed into the window.
-        if parent.view.scroll.is_some() && lay.shrink.is_none() {
+        // What scrolls keeps its size instead of being squeezed into the window, also a paragraph, which gives way elsewhere.
+        let below = parent.lay.flow.unwrap_or_default() == Flow::Column;
+        let shrinks = if below {
+            element.view.lay.shrink
+        } else {
+            lay.shrink
+        };
+        if parent.view.scroll.is_some() && shrinks.is_none() {
             style.flex_shrink = 0.0;
         }
     }
