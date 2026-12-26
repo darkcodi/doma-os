@@ -6,6 +6,20 @@ What works on 26 December 2026, what doesn't, and what only the owner can try. T
 
 **The look is new since 26 December 2026.** Every window was drawn again after [the approved design](../design/README.md), and the desktop handles in a new way. What the apps do is the same. The results on this page are from before that, unless they say otherwise, and the release 0.1.0 has the earlier look.
 
+## What is new, and what has to be checked again
+
+New are the taskbar with its main menu and its tray, Explorer in one window with an address, a side pane and a tree, windows that each stand alone, property sheets, balloons, small pixel letters, all icons, and the screens for unlocking the disk, signing in and locking. The picture in the [README](../README.md) is from a virtual screen with these programs: Explorer, **Your changes** with three changes, and the taskbar.
+
+Profiles from before go on working. Old names in shortcuts, such as `open = "files"`, [mean the new apps](PROFILES.md#shortcuts).
+
+| Check again | Why |
+| --- | --- |
+| Everything in `nix run .#check`, and the 115 cases on virtual screens | Their last complete run was before the new look |
+| Tests 2, 3, 4, 7, 14, 21, 22 and 23 [below](#the-acceptance-tests) | They click in windows that are new, or replace the desktop while it runs |
+| Tests 24, 25 and 26, and the memory | Every window is drawn in another way, so the numbers can be different |
+| The ThinkPad: letters, icons and edges at its scale, the unlock screen, the keys for volume and brightness | Letters are made of whole pixels only at a whole-numbered scale, and a virtual screen shows no real display |
+| An update from 0.1.0 to this version while windows are open | The compositor and the bar have other names for some parts |
+
 ## What works
 
 - **The README's example.** Install an app, give it a shortcut, change the wallpaper, activate, commit and push. A second computer builds the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
@@ -22,7 +36,7 @@ To see it, run `nix run .#vm`, or [a session without a monitor](../AGENTS.md#see
 
 ## The checks
 
-`nix run .#check` runs them all: format, clippy, more than 4,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. The 111 cases on virtual screens are extra, with `doma test`.
+`nix run .#check` runs them all: format, clippy, more than 4,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. The 115 cases on virtual screens are extra, with `doma test`.
 
 On 25 December, commit 94da51f passed all of it, in 87 minutes on the owner's PC. A fresh clone of e4e4efa had passed before. Of the cases, 110 passed on that day's build, and `lock.keyboard-layout` failed once and then passed 22 times. Most likely, a shortcut that is pressed in the moment when the keyboard layout loads gets lost.
 
