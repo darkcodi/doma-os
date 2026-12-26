@@ -12,7 +12,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 
 | Decision | More |
 | --- | --- |
-| **The owner approved the design Workshop on 24 December 2026.** It was one of five clickable mocks, and code for Doma follows it from here on | [The approved design](../design/README.md), [Design](DESIGN.md#first-the-design-gets-chosen) |
+| **The owner approved the look of an office PC of 2000 on 26 December 2026.** It replaces an earlier design. What Doma does stays the same, and how it looks and handles is new. Code follows the clickable picture | [The approved design](../design/README.md), [Design](DESIGN.md#the-approved-design) |
 | The logo is a street of three houses, blue, yellow and red. The owner chose it on 25 December 2026. Read in Russian, *Doma* means "houses" | [Design](DESIGN.md#the-look) |
 | **The owner has the last word.** Doma starts with safe settings, and then does what its owner decides | [Vision](VISION.md#what-we-hold-to) |
 | Doma OS is one system with a desktop environment of its own, on NixOS. Other desktops, apps tied to them and other distributions aren't supported or tested, and Doma can't be added to an existing NixOS installation | [Vision](VISION.md#what-doma-leaves-out) |
@@ -26,14 +26,20 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 
 | Decision | More |
 | --- | --- |
-| The spirit of BeOS and Haiku, with modern touches. One look, no dark mode, and no custom themes, docks or panels | [Design](DESIGN.md#the-look) |
-| Doma has its own compositor, session manager, greeter, lock screen, Deskbar, tray, notifications and core apps, in Rust | [Architecture](ARCHITECTURE.md#the-pieces) |
+| One look, no dark mode, and no custom themes, docks or panels | [Design](DESIGN.md#the-look) |
+| **Every window stands alone.** No stacked or grouped windows, and no workspaces. The owner decided it on 26 December 2026 | [Design](DESIGN.md#windows) |
+| **One bar at the bottom,** the taskbar, with the main menu, a button for every window, and the tray. No bar at a side. The owner decided it on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
+| **The app for files is Explorer.** It works in one window, with Back, Forward, Up and an address. What Doma adds, such as **Keep after restart**, sits where an office PC of 2000 had something of the same kind. The owner decided it on 26 December 2026 | [Design](DESIGN.md#explorer) |
+| **Only temporary items have a mark,** a small clock on the icon. What is kept looks normal, and both stand in one list without zones or shading. The owner decided it on 26 December 2026 | [Design](DESIGN.md#explorer) |
+| The unlock screen is night and day: dark houses, a light for each letter, and day breaks when the disk opens. The owner chose it on 26 December 2026 | [Design](DESIGN.md#unlocking-the-disk) |
+| The keys for the volume and the brightness show their slider at the bottom of the display, above the taskbar. The owner chose the place on 26 December 2026 | [Design](DESIGN.md#how-it-should-feel) |
+| Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, in Rust | [Architecture](ARCHITECTURE.md#the-pieces) |
 | The desktop is written on Smithay, with a toolkit of its own. That gives full control over the design, and makes the road to the first window longer | [Architecture](ARCHITECTURE.md#the-toolkit) |
 | The toolkit stands on existing Rust libraries, if the trial in M0 confirms them | [Below](#what-the-toolkit-is-built-from) |
-| Tapping `Super` opens Search | [Design](DESIGN.md#search) |
-| Workspaces and stacked tabs, as in Haiku. Every window gets Doma's tab | [Design](DESIGN.md#windows) |
+| Tapping `Super` opens the main menu, and the first letter you type there opens Search | [Design](DESIGN.md#search) |
+| Every window gets Doma's frame and title bar, those of third-party apps too | [Design](DESIGN.md#windows) |
 | Third-party apps run through Wayland and XWayland, with [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) for X11 apps | [Architecture](ARCHITECTURE.md#third-party-apps) |
-| The desktop is replaced in place while windows stay open, the way Olo does it | [Architecture](ARCHITECTURE.md#replacing-the-desktop-in-place) |
+| The desktop is replaced in place while windows stay open | [Architecture](ARCHITECTURE.md#replacing-the-desktop-in-place) |
 | When nobody is there, displays switch off after 10 minutes and the session locks after 15. Settings changes both. Not while a video plays | [Design](DESIGN.md#settings), [Roadmap](ROADMAP.md#m10-loose-ends) |
 
 ### The system
@@ -80,7 +86,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | Decision | More |
 | --- | --- |
 | The owner's desktop PC comes first, then a Lenovo ThinkPad T460s | [Below](#the-first-computers) |
-| The brightness of a built-in screen shares one sign in the tray with the night light: a sun, or a moon while the night light is on | The scene `laptop` of the [design](../design/README.md) |
+| The brightness of a built-in screen shares one sign in the tray with the night light: a sun, or a moon while the night light is on | [Design](DESIGN.md#the-taskbar) |
 | Disks are encrypted by default. Secure Boot has to be off, and dual boot isn't supported | [Installer](INSTALLER.md#installing) |
 | disko lays out disks | [Installer](INSTALLER.md#installing) |
 | The offline image carries the tools to build the last parts | [Below](#building-on-the-spot-offline) |
@@ -91,7 +97,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | Whoever has another Linux gets Doma with a small app that they download and open: no USB drive, no terminal. First as `.deb` and `.rpm`, and later maybe for Windows | [Roadmap](ROADMAP.md#m9-one-click-to-doma) |
 | A shared image may contain unfree software, after a warning that passing it on means redistributing it | [Installer](INSTALLER.md#making-an-image) |
 | Any Linux with Nix can be used to develop Doma. It is a workbench, not a supported platform | [Development](DEVELOPMENT.md#what-you-need) |
-| The first thing built is a Files window on a virtual screen, together with its tests | [Roadmap](ROADMAP.md#m1-one-window) |
+| The first thing built is a window with folders on a virtual screen, together with its tests | [Roadmap](ROADMAP.md#m1-one-window) |
 | No CI on GitHub. `nix run .#check` on your own computer checks everything | [Roadmap](ROADMAP.md#the-milestones) |
 
 ## Reasons and details
@@ -137,7 +143,7 @@ The previous roots stay for a while, 7 days unless you change it, so a folder yo
 
 **The catch:** temporary files stay on the disk for those days. Doma has to say so, and offer to erase them now.
 
-**Get this right:** count the days from the boot that replaced a root. The script in Impermanence's documentation counts from when the root was created. After a week without a reboot, it would erase the previous root at once.
+**Get this right:** count the days from the boot that replaced a root. The script in Impermanence's documentation counts from when the root was created. After a week without a restart, it would erase the previous root at once.
 
 ### No code in a profile
 
@@ -175,16 +181,16 @@ These details needed a first value before anyone could write code. Nobody has re
 | Detail | Where |
 | --- | --- |
 | Who Doma is for, what it holds to and what it leaves out | [Vision](VISION.md#who-it-is-for) |
-| The scenes every mock shows | [Design](DESIGN.md#first-the-design-gets-chosen) |
 | The warning when strangers can read your private repository | [Design](DESIGN.md#settings) |
-| The words on screen, **Stop keeping**, what an app can see during **Try**, and how a visit in **History** works | [Design](DESIGN.md#words-on-screen) |
-| **Cleared away**, where Files lists temporary files from earlier boots | [Design](DESIGN.md#files) |
+| The words on screen, taking the tick from **Keep after restart**, what an app can see during **Try**, and how a visit in **History** works | [Design](DESIGN.md#words-on-screen) |
+| **Cleared away**, where Explorer lists temporary files from earlier starts | [Design](DESIGN.md#explorer) |
+| The keys for windows, and what a click on each sign in the tray opens | [Design](DESIGN.md#windows) |
 | That the version before the current one always stays on the disk | [Design](DESIGN.md#history) |
 | The key names in `doma.toml`, and the place and files of a profile repository | [Profiles](PROFILES.md#an-example) |
-| The values for scope, storage and activation | [Profiles](PROFILES.md#three-questions-about-every-setting) |
+| The values for scope, storage and activation, and what a shortcut can do | [Profiles](PROFILES.md#three-questions-about-every-setting), [shortcuts](PROFILES.md#shortcuts) |
 | Which folders can be kept, which ones a new profile keeps, and the rules for folders inside them | [Profiles](PROFILES.md#folders-to-keep) |
 | The rules for included files, where they are stored, and which names a share contains | [Profiles](PROFILES.md#files-in-your-repository) |
-| **Earlier versions** in Files, and that History leaves files alone | [Design](DESIGN.md#files) |
+| **Earlier versions** in Explorer, and that History leaves files alone | [Design](DESIGN.md#explorer) |
 | The short code for letting in a computer, and that Doma decrypts files itself | [Security](SECURITY.md#secrets) |
 | Signing in once per computer to services such as Tailscale | [Security](SECURITY.md#secrets) |
 | How a profile is split into several files | [Profiles](PROFILES.md#imports-and-assets) |
@@ -201,7 +207,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | How a preview is built, that it gets a copy of your files, and that a file of yours is never replaced | [Architecture](ARCHITECTURE.md#trying-another-desktop) |
 | How History moves the profile and the system, and what stays as it is | [Architecture](ARCHITECTURE.md#going-back-and-forth) |
 | The app proxy, and the rules for replacing the desktop in place | [Architecture](ARCHITECTURE.md#replacing-the-desktop-in-place) |
-| How a folder moves into persistent storage without losing a file, and what happens when a rule goes away | [Architecture](ARCHITECTURE.md#what-survives-a-reboot) |
+| How a folder moves into persistent storage without losing a file, and what happens when a rule goes away | [Architecture](ARCHITECTURE.md#what-survives-a-restart) |
 | That Nix gets the checked profile as JSON | [Architecture](ARCHITECTURE.md#what-nixos-does) |
 | What must hold when something fails | [Architecture](ARCHITECTURE.md#when-something-fails) |
 | The layout of the code | [Architecture](ARCHITECTURE.md#where-the-code-goes) |

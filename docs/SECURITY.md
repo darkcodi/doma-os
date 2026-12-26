@@ -103,7 +103,7 @@ When you remove a computer from your profile, Doma encrypts the secrets again wi
 
 **Some things are better left out of the repository:**
 
-- **Sign-ins**, such as those of a browser. They change all the time and belong to one computer. They survive reboots there, and leave it only if you [take everything along](SHARING.md#moving-to-a-new-computer).
+- **Sign-ins**, such as those of a browser. They change all the time and belong to one computer. They survive restarts there, and leave it only if you [take everything along](SHARING.md#moving-to-a-new-computer).
 - **SSH keys**, if you can use a separate one on each computer. When a laptop is stolen, you then block only that one. Doma does this for your Git host. You can still include one key, encrypted, and use it everywhere.
 - **Services you sign in to**, such as Tailscale. The profile installs and sets it up, and you sign in once on each computer. Tailscale has keys that could do this for you, but they [expire after 90 days at most](https://tailscale.com/kb/1085/auth-keys). One from your repository would usually be too old when you need it.
 
@@ -135,7 +135,7 @@ By default an agent has no access to your live desktop. You can share a single w
 - A separate broker shares one window that you pick, read-only, through [ScreenCast and PipeWire](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).
 - The names and values of its controls need separate consent, and are filtered.
 - The lock screen and anything that asks you to authenticate can't be shared.
-- An indicator is visible the whole time. The Deskbar has it, and stays in front of a window that fills the screen for as long as something is shared.
+- An indicator is visible the whole time. The tray has it, and the taskbar stays in front of a window that fills the screen for as long as something is shared.
 - Sharing ends when you revoke it, on a timeout, and when the window closes or the screen locks.
 - Nothing from a live window is saved in test results.
 

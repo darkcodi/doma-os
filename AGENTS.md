@@ -35,7 +35,7 @@ For everything that does need Nix, `tests/nix.sh` takes its place: the same comm
 The owner works on this computer while you build. Put `tests/queue.sh` in front of every heavy command: `cargo` with `check`, `test`, `clippy`, `build` or `run`, `tests/stage.sh`, and `nix build`. `tests/head.sh` does that by itself.
 
 ```sh
-tests/queue.sh cargo test -p doma-files
+tests/queue.sh cargo test -p doma-explorer
 ```
 
 - **All agents share one line.** Whoever comes first goes first. It fits the number of places to the computer, and all builds together get at most 90% of the processors and 60% of the memory. What the Nix daemon builds is outside of that limit.
@@ -48,11 +48,11 @@ tests/queue.sh cargo test -p doma-files
 Take the package from the tables below. Avoid `--workspace` while you work, because it compiles everything.
 
 ```sh
-cargo check -p doma-files                             # Does it compile?
-cargo test -p doma-files                              # All of its tests
-cargo test -p doma-files --test model                 # One file in its tests/ folder
-cargo clippy -p doma-files --all-targets              # No warnings
-cargo fmt -p doma-files
+cargo check -p doma-explorer                          # Does it compile?
+cargo test -p doma-explorer                           # All of its tests
+cargo test -p doma-explorer --test model              # One file in its tests/ folder
+cargo clippy -p doma-explorer --all-targets           # No warnings
+cargo fmt -p doma-explorer
 ```
 
 ## Libraries
@@ -83,7 +83,7 @@ cargo fmt -p doma-files
 | `services/profile-service` | `doma-profile-service` | The only program that writes a profile | The real program on a bus of its own |
 | `services/session-manager` | `doma-session-manager` | Starts the parts of a session and keeps them running. [HANDOVER.md](services/session-manager/HANDOVER.md) is its contract with the compositor | The real program with made-up parts |
 | `services/activation-helper` | `doma-activation-helper` | Root. Prepares and switches systems | Stand-ins for Nix, systemd and NixOS |
-| `services/folder-helper` | `doma-folder-helper` | Root. Keeps folders across reboots | Real mounts in a user namespace, and a stop at every step. Takes about three minutes |
+| `services/folder-helper` | `doma-folder-helper` | Root. Keeps folders across restarts | Real mounts in a user namespace, and a stop at every step. Takes about three minutes |
 | `services/app-proxy` | `doma-app-proxy` | Keeps third-party apps connected while the compositor is replaced | A scripted compositor and app |
 | `services/portal` | `doma-portal` | What third-party apps ask of a desktop: file dialogs, settings, sharing a window | The real portal on a bus of its own, with the compositor in memory |
 | `services/login-service` | | Empty, because greetd does its job. Not in the package | |
@@ -103,13 +103,13 @@ What an app decides is in its library and is tested without a window. How it loo
 
 | Folder | Package | What it is |
 | --- | --- | --- |
-| `apps/files` | `doma-files` | Folders and **Keep after reboot**. With `--desktop`, the wallpaper and the icons on it |
+| `apps/explorer` | `doma-explorer` | Explorer: folders and **Keep after restart**. With `--desktop`, the wallpaper and the icons on it |
 | `apps/settings` | `doma-settings` | Settings. A page about devices uses `crates/platform` |
 | `apps/software`, `apps/updates` | `doma-software`, `doma-updates-app` | Apps to install, and newer versions |
-| `apps/tray` | `doma-tray` | Your changes: activate, commit, push, get |
+| `apps/changes` | `doma-changes` | Your changes: activate, commit, push, get |
 | `apps/history` | `doma-history-app` | Going back and forth between versions |
 | `apps/share`, `apps/about` | `doma-share`, `doma-about` | Handing over a setup; the Doma build and profile that are running |
-| `apps/deskbar`, `apps/search`, `apps/notifications` | `doma-deskbar`, `doma-search`, `doma-notifications` | Parts of the desktop that are always there |
+| `apps/taskbar`, `apps/search`, `apps/notifications` | `doma-taskbar`, `doma-search`, `doma-notifications` | Parts of the desktop that are always there: the bar with the main menu and the tray, Search, and the balloons |
 | `apps/confirm` | `doma-confirm` | Asks when a program from outside Doma wants a change |
 | `apps/greeter`, `apps/lock` | `doma-greeter`, `doma-lock` | Signing in and unlocking. They share the card with the password |
 | `apps/welcome` | `doma-welcome` | The first sign-in |
@@ -123,7 +123,7 @@ Two scripts put a whole desktop together and start it, without a monitor and wit
 
 ```sh
 tests/stage.sh target /tmp/doma-build                 # Compiles, and makes a folder like the real package
-tests/stage.sh target /tmp/doma-build doma-fake doma-session-manager doma-compositor doma-profile-service doma-files
+tests/stage.sh target /tmp/doma-build doma-fake doma-session-manager doma-compositor doma-profile-service doma-explorer
 tests/run-screen.sh /tmp/doma-build -- busctl --user list      # One command in a session of its own
 tests/run-screen.sh /tmp/doma-build                   # Until Ctrl+C. Prints its bus, sockets, home folder and log
 ```
@@ -137,7 +137,7 @@ With `doma screen` you also see what is on the screen and act on it, and `doma t
 ```sh
 /tmp/doma-build/bin/doma screen create look --build /tmp/doma-build --fixture temporary-home
 /tmp/doma-build/bin/doma screen destroy look
-cargo run -p doma-cli -- test --source . --screen --case files.persistence
+cargo run -p doma-cli -- test --source . --screen --case explorer.persistence
 ```
 
 ## Which tests a change needs

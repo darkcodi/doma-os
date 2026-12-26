@@ -1,6 +1,6 @@
 # The design
 
-This is how Doma looks: a picture of the desktop that clicks, in the spirit of an office PC of the year 2000. The owner [approved it](../docs/DECISIONS.md#the-product) on 26 December 2026. It replaced the first design, "Workshop".
+This is how Doma looks: a picture of the desktop that clicks, in the spirit of an office PC of the year 2000. The owner [approved it](../docs/DECISIONS.md#the-product) on 26 December 2026.
 
 Open `index.html` in any browser. It needs no network and contains none of Doma's own code, only data made up for it. The letters are only as crisp as in Doma with `FONTCONFIG_FILE=design/fonts.conf`.
 
@@ -37,8 +37,8 @@ Frame 4, title bar 19, title buttons 16 x 14 (minimize and maximize touch, close
 - **Windows**: icon, bold title, three title buttons. Every window stands alone. There are no stacks, groups or shared title bars.
 - **Third-party apps** keep their inside. The browser looks like today's real Firefox in its light look (rounded active tab on a light grey strip, address field in the middle), in our frame.
 
-## Explorer (Doma's app for files; call it Explorer wherever today's design says Files)
-It works in one window: , Back, Forward, Up, menu bar File, Edit, View, Tools, Help, tool bar, address row with Go, side pane or folder tree, large icons, small icons, list, details, status bar, double-click opens, F2 renames in place, the title is the name of the folder. **Doma's additions sit where that system had something of the same kind, so that they feel as if they had always been there:**
+## Explorer, Doma's app for files
+It works in one window: Back, Forward, Up, menu bar File, Edit, View, Tools, Help, tool bar, address row with Go, side pane or folder tree, large icons, small icons, list, details, status bar, double-click opens, F2 renames in place, the title is the name of the folder. **Doma's additions sit where that system had something of the same kind, so that they feel as if they had always been there:**
 - **Keep after restart** is what "Make available offline" was: an entry with a tick in the right-click menu and in File, a small badge on the icon for the exception, a line in the side pane. A tick means it is kept. No zones, no shading, no ghost icons, no sign on ordinary items.
 - **Encrypted** is what the encryption attribute was: a check box in Properties under Attributes, and in the right-click menu an entry with a tick. In details, the name of an encrypted item is green (#0B7A0B), as compressed ones were blue there.
 - **Include in repository** is what Sharing was: an entry with a tick, a check box in Properties, "Included" in the column.

@@ -9,7 +9,7 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | You want to | Read |
 | --- | --- |
 | Know why Doma exists and who it is for | [Vision](VISION.md) |
-| See what its apps do, and how the look was chosen | [Design](DESIGN.md) |
+| See how it looks and what its apps do | [Design](DESIGN.md) |
 | Know what works today, and what is missing | [Status](STATUS.md) |
 | Know what gets built, and in what order | [Roadmap](ROADMAP.md) |
 | See what has been decided, and why | [Decisions](DECISIONS.md) |

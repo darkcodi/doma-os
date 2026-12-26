@@ -24,12 +24,12 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 Run everything after `start` inside the task shell it opens.
 
 ```sh
-doma dev start files-inheritance --case files.persistence
-doma dev inspect --id files.persistence --json
+doma dev start explorer-inheritance --case explorer.persistence
+doma dev inspect --id explorer.persistence --json
 doma dev watch --background
-# Edit the Files persistence logic and its regression test in the task worktree.
+# Edit the persistence logic of Explorer and its regression test in the task worktree.
 RUN_ID=$(doma dev check --explain --print-run-id) &&
-    doma dev commit --run "$RUN_ID" -m "Show inherited persistence in Files"
+    doma dev commit --run "$RUN_ID" -m "Show inherited persistence in Explorer"
 ```
 
 **`start`** opens the task in a [pinned development environment](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-develop.html), checks the prerequisites and runs the case once as a baseline. It records the base commit, task scope, diff, known failures and next command, so another agent can pick up where this one stopped.
@@ -69,7 +69,7 @@ Tasks share nothing that one could break for another:
 | Home folder, browser profile and clipboard | Tests start clean and leave nothing behind |
 | Wayland socket, D-Bus session and virtual input | Clicks land in the right place |
 
-The agent and its test processes share one sandbox, with [no way to reach the host's session](SECURITY.md#agents-and-tests). The compositor is the same program that runs on real hardware, or nested inside a desktop such as Olo.
+The agent and its test processes share one sandbox, with [no way to reach the host's session](SECURITY.md#agents-and-tests). The compositor is the same program that runs on real hardware, or in a window of another desktop.
 
 **Sharing the machine.** One limit covers all compilers, linkers and VMs across every task. Interactive reruns go before background checks. Finished dependencies are shared between trusted tasks, writable caches never are.
 
@@ -111,13 +111,13 @@ git config core.hooksPath tests/hooks
 
 ## Keeping the code testable
 
-Profile logic, apps and system adapters live in [separate crates](ARCHITECTURE.md#where-the-code-goes). Folder inheritance, for example, is tested in the profile crate without a compositor. Files is then tested for the interaction itself.
+Profile logic, apps and system adapters live in [separate crates](ARCHITECTURE.md#where-the-code-goes). Folder inheritance, for example, is tested in the profile crate without a compositor. Explorer is then tested for the interaction itself.
 
 `AGENTS.md`, at the root of the repository, maps each component to its commands and tests.
 
 ## Measuring the loop
 
-Three edits stand for everyday work: a color, the logic of Files, and the shared profile schema. Each is measured with one agent and with two.
+Three edits stand for everyday work: a color, the logic of Explorer, and the shared profile schema. Each is measured with one agent and with two.
 
 - **Measure** the median and 95th percentile of the time from saving a file to the first correct frame, to the first failure and to a verified commit.
 - **Separate** time spent queueing, [compiling and linking](https://doc.rust-lang.org/cargo/reference/timings.html), starting up and testing.

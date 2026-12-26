@@ -52,7 +52,7 @@ Doma is made for one person and all their computers.
 5. **What you tried is what you get.** Previews, tests, activation and the installer all use the same pinned snapshot.
 6. **Share the setup, not the person.** Credentials, sessions, personal files and Git history stay behind, unless you decide otherwise.
 7. **Losing someone's work is the worst bug.** A clean start must never cost a file that its owner meant to keep.
-8. **One system, made as a whole.** Doma has its own desktop, on NixOS. The compositor, Deskbar, apps and system are built for each other, and the design comes finished. You choose your apps, shortcuts and settings.
+8. **One system, made as a whole.** Doma has its own desktop, on NixOS. The compositor, taskbar, apps and system are built for each other, and the design comes finished. You choose your apps, shortcuts and settings.
 9. **Fast and quiet.** Doma answers at once, and when nothing changes, it does nothing. [Performance](PERFORMANCE.md) puts numbers on that.
 
 ## The neighbors
@@ -60,15 +60,12 @@ Doma is made for one person and all their computers.
 | Project | What it does well | Where Doma goes from there |
 | --- | --- | --- |
 | [NixOS](https://nixos.org/) and [Home Manager](https://github.com/nix-community/home-manager) | Reproducible systems and home folders, written in Nix | Same foundation, with the GUI doing the writing |
-| [Sekka](https://sekka.computer/) | NixOS with a Rust desktop of its own, a graphical installer, and [Yukimi](https://sekka.computer/yukimi/) for software, updates and going back | The closest neighbor. Doma bets on the profile: one description of the whole desktop that anyone can boot from a link |
-| [Olo](https://github.com/benmyles/olo) | A BeOS-style desktop in Rust, made as one ecosystem, with private screens for coding agents | The model for Doma's look, its agent screens and its tight integration. Doma adds a system underneath that can be rebuilt, and writes its own code |
 | [Ansible](https://github.com/ansible/ansible) | Sets up many computers from files in one repository | The same idea for one person's computers. The files get written by clicking, and every computer fetches its own changes |
-| [Haiku](https://www.haiku-os.org/) | The BeOS desktop, as an operating system of its own | Its ideas, on top of Linux drivers and Linux apps |
 
 ## What Doma leaves out
 
 - **Other desktops and other distributions.** One desktop on one base gets all the care. That excludes GNOME, KDE, other distributions and adding Doma to an existing NixOS installation. Third-party apps run on Doma, but those made for one of those desktops get no special support.
-- **A dark mode, custom themes, docks and panels.** Doma has one look, in the spirit of BeOS and Haiku. You pick the wallpaper and get on with your work.
+- **A dark mode, custom themes, docks and panels.** Doma has one look, that of an office PC of 2000. You pick the wallpaper and get on with your work.
 - **Dual boot.** Doma takes a whole disk.
 - **Syncing files.** Small files can be in your repository and travel with commits. Doma moves nothing in the background.
 - **Nix code in a profile.** A profile is data. If it can't express what you need, that belongs in your own Doma build, which can be a fork or a local folder.

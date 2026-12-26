@@ -22,8 +22,6 @@ These hold on both of the [first computers](DECISIONS.md#the-first-computers) wi
 
 Memory that a program keeps for itself leaves out what it shares with others, such as libraries and fonts. It also leaves out the pictures of its windows. At 1920 × 1080, one full-screen picture takes 8 MiB. At 5120 × 2160, the size of the PC's display, it takes 42 MiB. A window usually needs two. The whole system is measured as total memory minus available memory, five minutes after sign-in.
 
-The numbers are within reach. With an idle calendar open, [Olo](https://olo-desktop.com/#measured) draws no frames and uses no CPU. By our own measurement, its file manager and its Deskbar keep about 17 MiB each for themselves. [Aizome](https://github.com/bitemyapp/sekka/blob/main/desktop/aizome/docs/performance.md), another desktop built on Smithay, stays within 4 ms in nearly all of its everyday interactions.
-
 For the whole system, a [comparison from October 2026](https://computingforgeeks.com/desktop-environment-ram-usage/) measured Ubuntu at 745 MiB with LXQt, the lightest desktop in it, and at 888 MiB with Xfce. Without any desktop, Ubuntu already took 427 MiB. A plain NixOS server [starts at 288 MB](https://lowendspirit.com/discussion/11543/shrinking-nixos-ram-footprint-and-resource-requirements-to-the-bare-minimum).
 
 ## Rules that keep it that way
@@ -36,7 +34,7 @@ For the whole system, a [comparison from October 2026](https://computingforgeeks
 
 ## The expensive neighbor
 
-Doma has one cost that Olo doesn't: Nix. At rest it costs next to nothing, because its service starts on demand. But when you install an app or update the system, Nix first works out what to build. In [one measurement](https://discourse.nixos.org/t/nix-eats-more-than-1-5-gib-ram-during-updates/79052/5), that took 4.6 seconds and over 800 MiB for a system with GNOME, four times the budget for all of Doma's own programs. So Nix is kept at a distance:
+Doma has one cost that other desktops don't: Nix. At rest it costs next to nothing, because its service starts on demand. But when you install an app or update the system, Nix first works out what to build. In [one measurement](https://discourse.nixos.org/t/nix-eats-more-than-1-5-gib-ram-during-updates/79052/5), that took 4.6 seconds and over 800 MiB for a system with GNOME, four times the budget for all of Doma's own programs. So Nix is kept at a distance:
 
 - **Most clicks never reach it.** Settings that need no build are [read from the profile](ARCHITECTURE.md#what-goes-through-a-build).
 - **It runs in the background,** with the lowest priority and a memory limit. The desktop keeps its budgets while a build runs.

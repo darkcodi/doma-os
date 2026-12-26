@@ -10,7 +10,7 @@ This page covers the pieces, what happens when you change a setting, and what mu
 flowchart TB
     subgraph session["Your session"]
         apps["Core apps"]
-        tray["Deskbar and tray"]
+        tray["Taskbar"]
         cli["doma command"]
         comp["Compositor"]
     end
@@ -32,12 +32,12 @@ flowchart TB
 
 | Piece | Runs as | Job |
 | --- | --- | --- |
-| Compositor | You | Windows and their tabs, input and displays. On Wayland, this is also the window manager. The same program runs on hardware, headless, or nested in another desktop such as Olo during development |
+| Compositor | You | Windows and their frames, input and displays. On Wayland, this is also the window manager. The same program runs on hardware, headless, or in a window of another desktop during development |
 | Session manager | You | Starts the parts of your session, restarts one that stops, and owns the sockets that apps connect to |
 | App proxy | You | Keeps third-party apps connected while the compositor is replaced |
 | Greeter | Its own system user | Signs you in, before any session exists |
 | Lock screen | You | Covers the session until you sign in again |
-| Deskbar, tray, Search, notifications and core apps | You | The interface. They ask the profile service for changes and never run Nix themselves |
+| Taskbar, Search, notifications and core apps | You | The interface. They ask the profile service for changes and never run Nix themselves |
 | Profile service | You | The only code that writes a profile. It checks every change, whether it comes from the GUI or the `doma` command |
 | Confirmation prompt | You | Asks for your click when a program from outside Doma wants to change the system. There is [no password to type](SECURITY.md#no-passwords-after-sign-in) |
 | Activation helper | Root | Switches to a system you approved |
@@ -47,13 +47,13 @@ flowchart TB
 
 Three pieces run as root. Each has one job and no interface of its own.
 
-Doma has its own compositor, session manager, greeter, lock screen, Deskbar, tray, notifications and core apps, all written in Rust. The compositor is built on [Smithay](https://github.com/Smithay/smithay), and the interface is drawn with [a toolkit of Doma's own](#the-toolkit).
+Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, all written in Rust. The compositor is built on [Smithay](https://github.com/Smithay/smithay), and the interface is drawn with [a toolkit of Doma's own](#the-toolkit).
 
 Underneath, Doma puts an interface on services NixOS already has: NetworkManager for Wi-Fi, BlueZ for Bluetooth, PipeWire for sound, logind for sessions and sleep, polkit for authorization. The pieces talk to each other over D-Bus. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
 ## The toolkit
 
-Every app, the Deskbar, the greeter and the lock screen are drawn with the same toolkit. It grows with them. [Milestone 1](ROADMAP.md#m1-one-window) needs a window, text, a list and a menu, and nothing more.
+Every app, the taskbar, the greeter and the lock screen are drawn with the same toolkit. It grows with them. [Milestone 1](ROADMAP.md#m1-one-window) needs a window, text, a list and a menu, and nothing more.
 
 Six things have to be right from the first control, because they are hard to add later:
 
@@ -74,8 +74,8 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 | --- | --- |
 | File dialogs, screen sharing | A backend for [xdg-desktop-portal](https://flatpak.github.io/xdg-desktop-portal/). It also tells apps that the desktop is light |
 | An X server, for older apps | [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite), which needs only basic Wayland support from the compositor |
-| Notifications | Doma's own, through the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) |
-| A tray icon | A place in the Deskbar, through [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) |
+| Notifications | Doma's balloons, through the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) |
+| A tray icon | A place in the tray, through [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) |
 | Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it [on trial](DECISIONS.md#to-evaluate) |
 | An input method, for languages such as Japanese | The Wayland protocols that existing input methods use |
 
@@ -85,7 +85,7 @@ Other panels, launchers and lock screens can't plug in. Doma's own parts talk to
 
 ## Where a setting can be
 
-A change can be in your profile without being active, committed or pushed. The [tray](DESIGN.md#the-tray) shows each gap on its own, because closing one doesn't close the others.
+A change can be in your profile without being active, committed or pushed. [Your changes](DESIGN.md#your-changes) shows each gap on its own, because closing one doesn't close the others.
 
 ```mermaid
 flowchart LR
@@ -107,7 +107,7 @@ A system can be built from changes you haven't committed. Every generation recor
 1. The app asks the profile service for the change.
 2. The service checks it against the schema and writes it [where that setting is stored](PROFILES.md#three-questions-about-every-setting).
 3. It applies the change in the way that setting takes effect.
-4. The tray updates.
+4. The sign in the tray and **Your changes** update.
 
 Two changes are written last, once they have worked: a display layout, after you confirm it, and a folder to keep, after its files are safe.
 
@@ -116,7 +116,7 @@ Two changes are written last, once they have worked: a display layout, after you
 | Immediate | Volume, brightness | Applies it directly |
 | Live reload | Wallpaper, night light, displays | Refreshes without a rebuild. Reverts an unconfirmed display change |
 | Rebuild | Packages, services | Builds first, then asks before it activates |
-| Reboot | Kernel | Prepares the next boot and keeps a working generation |
+| Restart | Kernel | Prepares the next boot and keeps a working generation |
 
 Builds run in [Nix's sandbox](https://nix.dev/manual/nix/stable/command-ref/conf-file.html#conf-sandbox), which can't read your home folder. Only the last step needs root. You approve a snapshot together with the hardware settings. The helper then works out for itself which system those two lead to, and switches to that one only. It doesn't trust what a finished build says about itself, because any program you run could have started one.
 
@@ -128,7 +128,7 @@ Only what has to be installed or set up goes that way: packages, services, drive
 
 This has three effects worth protecting:
 
-- A new wallpaper is still there after a reboot, although nothing was rebuilt.
+- A new wallpaper is still there after a restart, although nothing was rebuilt.
 - A kept folder is still there after you boot an earlier version, although that version was built before the folder was kept.
 - [History](DESIGN.md#history) can move between versions at once when they differ only in such settings.
 
@@ -143,7 +143,7 @@ Compiling Doma takes a laptop a long time. A repository can therefore offer its 
 - **The source says what they have to be.** `nix/programs.json` has the hash of each program. After a download and before anything of it runs, Doma compares it with the file in the source that you chose. It refuses another program and deletes it, see [Security](SECURITY.md#finished-programs). Programs that were compiled on your computer aren't compared, because not every program is the same each time.
 - **Updates never compiles Doma by itself.** If the file doesn't name the programs of a newer version, or if neither entry has them, Updates and About Doma say so. **Update** then compiles Doma, and the windows say that first.
 - **A source without the file** works as before: what nobody has is compiled, and nothing is compared. That is so for versions before 26 December 2026, and for a fork that deletes the file. The source in a [folder](SHARING.md#where-doma-comes-from) is compiled without a question.
-- **Each program is one download.** It is built from its own source and that of the crates it uses. So a change in Files compiles Files, and a computer downloads only that. A change in the toolkit reaches every program with a window.
+- **Each program is one download.** It is built from its own source and that of the crates it uses. So a change in Explorer compiles Explorer, and a computer downloads only that. A change in the toolkit reaches every program with a window.
 - **They fit every profile.** An update of nixpkgs changes your apps and the system. Doma's programs keep the libraries they were made with, which are those in the `flake.lock` of Doma's source. So nothing has to be packed again, and [fixes for those libraries](SECURITY.md#finished-programs) come with a new Doma. The price is space on the disk: up to about 900 MB, once an update has changed every library.
 - **A fork's programs are only used for a system you chose to run,** see [Security](SECURITY.md#finished-programs).
 - **If GitHub can't be reached,** a system that you chose is built without it after a while. A look for updates ends, and the next one tries again.
@@ -156,7 +156,7 @@ Before a build, the profile service makes `flake.lock` fit the Doma build that t
 
 There are two ways back, for two situations:
 
-- **From the boot menu**, when an update is broken. Only the system changes. The profile keeps the newer settings, the tray shows the difference, and Doma doesn't build the newer version again until you ask. Settings that need no build, such as the wallpaper, come from the profile and stay as they are.
+- **From the boot menu**, when an update is broken. Only the system changes. The profile keeps the newer settings, **Your changes** shows the difference, and Doma doesn't build the newer version again until you ask. Settings that need no build, such as the wallpaper, come from the profile and stay as they are.
 - **From [History](DESIGN.md#history)**, while everything is running. The profile and the system go to the version you pick, together.
 
 History takes four steps ([proposed](DECISIONS.md#filled-in-by-these-docs)):
@@ -172,7 +172,7 @@ History takes four steps ([proposed](DECISIONS.md#filled-in-by-these-docs)):
 | Apps and services | NixOS [switches the running system](https://nixos.org/manual/nixos/stable/#sec-switching-systems). Open apps keep their version until you close them, and changed services restart |
 | Doma's desktop | It is [replaced in place](#replacing-the-desktop-in-place) |
 | The kernel, drivers or a few core parts | The whole version waits for a restart, so that you never run a mix of two |
-| What only shows while the computer starts, such as the unlock screen and microcode | The version is active at once. The tray names this part until the next restart |
+| What only shows while the computer starts, such as the unlock screen and microcode | The version is active at once. **Your changes** names this part until the next restart |
 
 Doma knows which case applies before you click. NixOS can list what a switch would do without doing it, and Doma compares the kernel and drivers with the ones that are running. If a restart is needed, **Activate** has a sentence beside it that says why, such as *It needs a restart, because the kernel is new.*
 
@@ -180,7 +180,7 @@ After a switch, Doma compares the initrd that the computer was started with and 
 
 ## Getting changes from your other computers
 
-[Several computers](PROFILES.md#several-computers) can use one profile, and you can edit it on each of them. Doma looks for new versions when you sign in, when the computer wakes up and when you open the tray. No computer logs in to another one. Each fetches its own changes.
+[Several computers](PROFILES.md#several-computers) can use one profile, and you can edit it on each of them. Doma looks for new versions when you sign in, when the computer wakes up and when you open **Your changes**. No computer logs in to another one. Each fetches its own changes.
 
 When you choose **Get changes**, Doma takes these steps ([proposed](DECISIONS.md#filled-in-by-these-docs)):
 
@@ -188,7 +188,7 @@ When you choose **Get changes**, Doma takes these steps ([proposed](DECISIONS.md
 2. Put both sides together, setting by setting and not line by line. Where both changed the same setting or file, ask. A file that was here before is never replaced without asking either. If both updated the locked versions, take the newer ones.
 3. Show what would change on this computer.
 4. If another computer has stopped keeping a folder, go on keeping it here, as an entry in this computer's own file. Otherwise its files would be cleared away.
-5. Apply the settings that need no build, and build the rest. It then waits in the tray like any other change.
+5. Apply the settings that need no build, and build the rest. It then waits in **Your changes** like any other change.
 
 If you turn it on for a computer, it takes these steps without a click and activates the result. It then waits for you only when both changed the same setting or file, or when a restart is needed.
 
@@ -212,7 +212,7 @@ No other file is ever part of that copy, so nothing inside the VM can ask for it
 
 ## Replacing the desktop in place
 
-An update to Doma's desktop doesn't end your session. The compositor is replaced while it runs, and your windows stay open. [Olo](https://olo-desktop.com/assets/manual) does this today in a second or two. Three things make it possible:
+An update to Doma's desktop doesn't end your session. The compositor is replaced while it runs, and your windows stay open. Three things make it possible:
 
 - **The session manager owns the sockets** that apps connect to. It hands them to each new compositor, so apps never see them disappear.
 - **Doma's own apps** save their state, start again in the new version and reconnect.
@@ -229,9 +229,9 @@ The session manager and the proxy hold the session together, but an update repla
 - **The session manager** becomes the new program without ending. It stays the same process, with the same sockets and apps. The new program first has to say that it can go on from there.
 - **The proxy** gets a second one beside it. New apps connect through the new one, and the old one ends once you have closed the last of its apps.
 
-If the running session manager is too old for this, or the new one can't go on, the old one stays until you sign in again. The desktop is replaced all the same, and the tray says that something is left: *The rest of the Doma update* starts when you sign in again.
+If the running session manager is too old for this, or the new one can't go on, the old one stays until you sign in again. The desktop is replaced all the same, and **Your changes** says that something is left: *The rest of the Doma update* starts when you sign in again.
 
-## What survives a reboot
+## What survives a restart
 
 Doma starts every boot with a clean root filesystem.
 
@@ -246,7 +246,7 @@ Doma starts every boot with a clean root filesystem.
 
 Every boot starts with an [empty Btrfs subvolume](DECISIONS.md#how-the-root-is-reset) as its root. The previous roots stay for 7 days, unless you change that in Settings.
 
-**Keep after reboot** never loses a file on the way. ([Proposed](DECISIONS.md#filled-in-by-these-docs) steps)
+**Keep after restart** never loses a file on the way. ([Proposed](DECISIONS.md#filled-in-by-these-docs) steps)
 
 1. Note in `/persistent` that the folder is about to move.
 2. Copy it there. Compare the copy with the original, and copy again whatever changed in the meantime.
@@ -257,7 +257,7 @@ Every boot starts with an [empty Btrfs subvolume](DECISIONS.md#how-the-root-is-r
 
 If the power fails, the folder helper finds the note at the next boot and finishes the move from the previous root.
 
-A rule can also go away: you choose **Stop keeping** or remove the entry by hand. The folder then stays as it is until the next reboot. After that, the folder helper moves its files to the previous roots, where they are erased like all temporary files.
+A rule can also go away: you take the tick from **Keep after restart**, or remove the entry by hand. The folder then stays as it is until the next restart. After that, the folder helper moves its files to the previous roots, where they are erased like all temporary files.
 
 ## One resolver, one snapshot
 
@@ -300,7 +300,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 
 | Failure | What must hold |
 | --- | --- |
-| A build fails | The running system is unchanged. The edit stays in the profile, and the tray shows the error with **Retry** and **Undo** |
+| A build fails | The running system is unchanged. The edit stays in the profile, and **Your changes** shows the error with **Retry** and **Undo** |
 | Activation fails partway | The helper returns to the previous generation and says so |
 | A new generation doesn't boot, or never reaches the greeter | An earlier one is in the boot menu, and starts by itself after repeated failures. systemd-boot [counts them](https://systemd.io/AUTOMATIC_BOOT_ASSESSMENT/), in NixOS since 26.11. It calls a boot good before any desktop is up, so Doma adds a check that the greeter has started |
 | A new compositor doesn't start | The previous one is started again, with the same windows |
@@ -316,7 +316,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 The three kinds of code stay in separate crates: profile logic, apps, and adapters to the system. Rules such as folder inheritance can then be tested without a compositor or a running service. ([Proposed](DECISIONS.md#filled-in-by-these-docs) layout)
 
 ```text
-apps/           one crate each: files, settings, software, updates, history, deskbar, search, greeter, lock, welcome
+apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, greeter, lock, welcome
 cli/            the doma command
 compositor/     windows, input, displays, and the nested and headless modes
 crates/
@@ -325,7 +325,7 @@ crates/
   toolkit/      controls, layout and the look, shared by every app
   platform/     adapters for networking, Bluetooth, sound, sessions and Nix
   screens/      virtual screens, control tree and replays
-design/         the approved mock
+design/         the approved design, as a picture that clicks
 docs/
 nix/            NixOS and Home Manager modules, images, VM tests
 profiles/       example profiles, such as amber

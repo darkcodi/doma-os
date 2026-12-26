@@ -4,6 +4,8 @@ What works on 26 December 2026, what doesn't, and what only the owner can try. T
 
 **Doma runs in virtual machines, from the installer to the desktop, and since 26 December it is installed on the ThinkPad.** The installer was started out of another Linux, without a USB drive. The desktop comes up with a screen that is bright enough, and the keys for the volume and the brightness work. 0.1.0 asks for the passphrase of the disk on a plain console. The [screen of its own](DESIGN.md#unlocking-the-disk) came after that release, and so far only virtual machines have shown it (`vm-unlock`, `vm-install`). The first release is [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
 
+**The look is new since 26 December 2026.** Every window was drawn again after [the approved design](../design/README.md), and the desktop handles in a new way. What the apps do is the same. The results on this page are from before that, unless they say otherwise, and the release 0.1.0 has the earlier look.
+
 ## What works
 
 - **The README's example.** Install an app, give it a shortcut, change the wallpaper, activate, commit and push. A second computer builds the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
@@ -54,7 +56,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 20. Secrets on a new computer | In part | With the key, secrets open and the host key is new. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
 | 21. Locked stays locked | Passes | | `vm-replace` |
 | 22. There and back | Passes | | `vm-going-back` |
-| 23. A new desktop under open windows | In part | Files and a terminal with unsent text stayed, there and back, also while locked. History did it only with stand-ins for the systems | `vm-replace` |
+| 23. A new desktop under open windows | In part | The window with the folders and a terminal with unsent text stayed, there and back, also while locked. History did it only with stand-ins for the systems | `vm-replace` |
 | 24. Nothing at rest | Passes | No frame and no wakeup in a minute with four windows, at 1440 × 900 and 5120 × 2160. The clock's change of minute wasn't seen | `doma test --case session.at-rest` |
 | 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. The compositor stayed within the budget in every frame: at most 3.9 ms of 4.1. In the slowest 1% of the frames, it and the app together took about 4.6 ms | |
 | 26. No creep | In part | A thousand rounds for each of ten windows. Memory, threads and files of the apps ended where they began. The compositor grew by about 4 MiB in 5,000 rounds, probably from fragmented memory. Welcome, the greeter, the lock screen and the prompt weren't part of it | |
@@ -91,7 +93,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **Reading the controls of third-party apps,** and screen readers for Doma's own.
 - **Locking by itself.** Displays never switch off, and the session never locks, when nobody is there.
-- **Dragging** between an X11 app and a Wayland app does nothing. Files takes only files, not text or pictures from other apps.
+- **Dragging** between an X11 app and a Wayland app does nothing. Explorer takes only files, not text or pictures from other apps.
 - **Middle-click paste** doesn't work in Doma's own fields, and Settings can't change the hours of the night light.
 - **After Doma's desktop was replaced,** the middle-click selection comes back only once its app has the keyboard again.
 - **Computers with ARM processors** were never built for. Images start only with UEFI.
@@ -113,5 +115,5 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 
 - After how long does an agent stop seeing a window that you share with it?
 - Are these words right: "Doma couldn't check whether this is an official release"? Such builds come first in a review and aren't blocked.
-- Icons for devices, kinds of files and some apps go beyond the approved design. Are they right?
+- The approved design doesn't show every window and icon. The others follow its rules, such as the installer, the welcome window and icons for devices. Are they right?
 - [What these docs filled in](DECISIONS.md#filled-in-by-these-docs) still needs a look.

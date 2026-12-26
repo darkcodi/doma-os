@@ -13,11 +13,13 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 ## All the others
 
-**Activation.** Making a change take effect: immediately, by live reload, after a rebuild or after a reboot.
+**Activation.** Making a change take effect: immediately, by live reload, after a rebuild or after a restart.
 
 **App proxy.** Keeps third-party apps connected while the compositor is replaced.
 
 **Asset.** A file a profile needs besides its TOML, such as a wallpaper.
+
+**Balloon.** How a notification looks: a small pale yellow box that points to the tray.
 
 **Baseline.** The result of a case before you change anything.
 
@@ -33,15 +35,19 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Compositor.** The program that draws all windows and passes input to them. On Wayland it is also the window manager.
 
-**Desktop environment.** Everything between the system and your apps: compositor, Deskbar, tray, greeter, lock screen, settings and core apps. Doma OS has one, its own.
+**Desktop environment.** Everything between the system and your apps: compositor, taskbar, greeter, lock screen, settings and core apps. Doma OS has one, its own.
 
 **Doma build.** A version of Doma itself: a release or a branch, from the official repository or a fork, or a local source folder.
+
+**Explorer.** Doma's app for files and folders.
 
 **Export.** What leaves your computer when you share: your setup and the files you included.
 
 **Entry point.** The TOML file Doma reads first. `doma.toml`, unless you name another.
 
 **Fixture.** The prepared state a test starts from, such as a temporary home with a folder named Sample.
+
+**Frame.** The edge and the title bar around every window. The compositor draws it, also for third-party apps.
 
 **Hardware settings.** The disks, displays and drivers of one computer. Never shared.
 
@@ -51,7 +57,7 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Inherited.** Said of a folder that is kept because a folder above it is.
 
-**Kept, or persistent.** Survives a reboot. Doma says "kept" on screen, and tests check for `persistent`.
+**Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
 **Link.** An address that opens one published revision and no other.
 
@@ -59,7 +65,9 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Lock file.** `flake.lock`, which records the exact version of every input.
 
-**Mock.** A clickable picture of a design. It contains none of Doma's code.
+**Main menu.** The menu behind the Doma button. `Super` opens it, too.
+
+**Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved one is in `design/`.
 
 **Preview.** The other desktop that runs while you try it, in a window of its own.
 
@@ -79,14 +87,18 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Setup.** The part of a profile that you can share: apps, services, shortcuts and settings.
 
-**Stack.** Several windows whose tabs form a group.
+**Taskbar.** The bar at the bottom of the screen: the Doma button, a button for every open window, and the tray.
 
-**Temporary.** Gone after the next reboot.
+**Temporary.** Gone after the next restart.
 
 **Toolkit.** The code that draws windows, text and controls for every part of Doma's desktop.
+
+**Tray.** The right end of the taskbar, with small signs and the time.
 
 **Try.** Use without keeping: an app in a temporary session, or a whole desktop in a preview.
 
 **Virtual screen.** A complete Doma session without a monitor, for tests and agents.
 
 **Visit.** Looking at another version from History. Nothing is deleted, and you can return.
+
+**Your changes.** The window behind the first sign in the tray. It shows what is new, not active, not committed and not pushed. Its program is `doma-changes`.

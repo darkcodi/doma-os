@@ -1,6 +1,6 @@
 # Profiles
 
-A profile is the description of a desktop: which apps are installed, which services run, which shortcuts exist, which folders survive a reboot. Doma writes it as you click. It is plain [TOML](https://toml.io/) in a Git repository, so you can also read it, compare it and edit it by hand. Yours is in `~/.config/doma`, which is always kept.
+A profile is the description of a desktop: which apps are installed, which services run, which shortcuts exist, which folders survive a restart. Doma writes it as you click. It is plain [TOML](https://toml.io/) in a Git repository, so you can also read it, compare it and edit it by hand. Yours is in `~/.config/doma`, which is always kept.
 
 The key names, the location, the file layout and the values in the tables below are [proposed](DECISIONS.md#filled-in-by-these-docs).
 
@@ -137,7 +137,7 @@ A clean root would forget your password at every boot. Its hash is therefore kep
 
 ## Folders to keep
 
-An entry under `[keep]` makes a folder survive reboots, along with everything in it. A folder without its own rule is `inherited` when a folder above it has one, and `temporary` otherwise.
+An entry under `[keep]` makes a folder survive restarts, along with everything in it. A folder without its own rule is `inherited` when a folder above it has one, and `temporary` otherwise.
 
 | Rules in the profile | Folder | State |
 | --- | --- | --- |
@@ -166,6 +166,26 @@ They are ordinary entries that you can see and remove. Everything else is tempor
 
 Some apps store their data somewhere else. Keep that folder like any other. To make sure you don't find out too late, Doma lists the temporary folders with new files in them before every restart. ([Proposed](DECISIONS.md#filled-in-by-these-docs), like the exact list)
 
+## Shortcuts
+
+A `[[shortcut]]` has `keys` and one thing to do:
+
+| Key | What happens | Example |
+| --- | --- | --- |
+| `open` | Opens an app: one of Doma's own, or one from `apps` | `open = "explorer"` |
+| `run` | Runs a shell command | `run = "notify-send Tea"` |
+| `do` | Does something with the desktop itself | `do = "maximize-window"` |
+
+Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `share` and `about`. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window` and `maximize-window`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
+
+**Older profiles go on working.** Doma reads some names from before 26 December 2026 and never writes them:
+
+| Before | Now |
+| --- | --- |
+| `open = "files"`, `open = "tray"` | `explorer`, `changes` |
+| `do = "hide-window"`, `do = "zoom-window"` | `minimize-window`, `maximize-window` |
+| `do = "workspace-1"` to `"workspace-9"` | Nothing happens |
+
 ## Files in your repository
 
 A profile can hold files from your home folder, too. Every file or folder has two switches: whether it is included, and whether it is encrypted.
@@ -186,7 +206,7 @@ A profile can hold files from your home folder, too. Every file or folder has tw
 
 Nothing in your home folder is included until you say so. If others shouldn't see an included file, such as personal notes, encrypt it. Passwords you enter in Settings, such as those for Wi-Fi, are always encrypted.
 
-In Files, the switches are called **Include in repo** and **Encrypted**. In a terminal:
+In Explorer, the switches are called **Include in repository** and **Encrypted**. In a terminal:
 
 ```sh
 doma include ~/test.txt
@@ -196,7 +216,7 @@ doma exclude ~/Projects/film/contract.pdf
 
 **How an included file behaves**
 
-- **It stays an ordinary file.** You edit it with any program. The tray shows the change, and you commit it like any other. The file also survives every reboot.
+- **It stays an ordinary file.** You edit it with any program. **Your changes** shows the change, and you commit it like any other. The file also survives every restart.
 - **It travels with commits.** Another computer gets it with [**Get changes**](ARCHITECTURE.md#getting-changes-from-your-other-computers). Nothing syncs in the background.
 - **You choose the computers,** as you do for an app. A large folder can stay on the desktop.
 - **Its history stays.** If you exclude or encrypt it later, earlier commits still contain it as it was.
@@ -205,7 +225,7 @@ doma exclude ~/Projects/film/contract.pdf
 **Rules for folders and names**
 
 - **The closest entry wins.** A folder's entry counts for everything in it, hidden files included, and for whatever you put into it later. A file inside can have an entry of its own.
-- **Files keeps the entries up to date** when you move or rename something. Other programs, such as `mv`, don't know about them. Before you share or try anything, Doma therefore names every entry whose file is gone.
+- **Explorer keeps the entries up to date** when you move or rename something. Other programs, such as `mv`, don't know about them. Before you share or try anything, Doma therefore names every entry whose file is gone.
 - **A symbolic link is only a link.** It never brings the file behind it along.
 - **A folder that is a Git repository itself** is stored as plain files, without its history. Git would otherwise store only a reference, and the folder would arrive empty.
 - **Entries don't travel in time.** Going to an older version in [History](DESIGN.md#history) never changes one. A Doma that can't read them shares no files.
