@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn what_every_case_uses_is_said_once() {
-        let map = Map::read("schema = 1\n[uses]\n\"*\" = [\"base\"]\nfiles = [\"files\"]\n");
+        let map = Map::read("schema = 1\n[uses]\n\"*\" = [\"base\"]\nexplorer = [\"explorer\"]\n");
         let map = map.unwrap();
         let expected = BTreeSet::from(["base", "explorer"]);
         assert_eq!(map.used_by_case("explorer.open"), Some(expected));

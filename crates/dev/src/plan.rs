@@ -427,7 +427,7 @@ mod tests {
     const SAMPLE_MAP: &str = r#"
         schema = 1
         [uses]
-        files = ["c"]
+        explorer = ["c"]
         [[map]]
         files = ["crates/b/look/**"]
         why = "colors"
