@@ -7,6 +7,7 @@
 }:
 let
   inherit (pkgs) lib;
+  qemu = pkgs.callPackage ../qemu.nix { };
   system =
     (nixosSystem [
       ../example.nix
@@ -45,11 +46,18 @@ pkgs.runCommand "doma-preview"
   {
     requiredSystemFeatures = [ "kvm" ];
     nativeBuildInputs = [
-      pkgs.qemu_kvm
+      qemu
       pkgs.virtiofsd
     ];
   }
   ''
+    # QEMU comes without what `nix/qemu.nix` leaves out.
+    if grep -E 'gtk4-|gst-plugins-bad-|flite-' ${
+      pkgs.closureInfo { rootPaths = [ qemu ]; }
+    }/store-paths; then
+      exit 1
+    fi
+
     mkdir -p home/.config/doma
     echo "The author's" > home/.config/doma/doma.toml
     share() { # name, folder, owner and group inside, more options

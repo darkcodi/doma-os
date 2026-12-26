@@ -83,7 +83,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 - **An official release.** Until there is one, every review says that Doma couldn't check the build.
 - **A real Git host.** Pushing and getting changes used local servers without a sign-in, and updates a made-up internet.
-- **Final images.** The offline one, with Firefox and full compression, has 2.4 GB. A file of a release on GitHub has to be under 2 GiB, so about 230 MB are too much for a single download.
+- **Final images.** The offline one, with Firefox and full compression, has 2.3 GB. A file of a release on GitHub has to be under 2 GiB, so about 140 MB are too much for a single download.
 - **Other people's apps come at their versions.** Doma can't check whether that version of nixpkgs comes from NixOS, and the review says so.
 - **Previews:** the clipboard, sound, USB and graphics card weren't tried, and no app can be installed in one.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.

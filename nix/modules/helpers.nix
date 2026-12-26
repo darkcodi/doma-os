@@ -40,7 +40,7 @@ in
   ++ lib.optionals config.doma.previews [
     pkgs.bubblewrap
     pkgs.passt
-    pkgs.qemu_kvm
+    (pkgs.callPackage ../qemu.nix { })
     pkgs.virtiofsd
   ];
 
