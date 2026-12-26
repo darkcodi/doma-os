@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="app-photo-32-1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E3ECF7"/></linearGradient><linearGradient id="app-photo-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#5F7499"/><stop offset="0.54" stop-color="#1C2740"/></linearGradient><linearGradient id="app-photo-32-3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4F92DC"/><stop offset="1" stop-color="#BFE0FA"/></linearGradient><linearGradient id="app-photo-32-4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6DBE5C"/><stop offset="1" stop-color="#2C7A34"/></linearGradient><linearGradient id="app-photo-32-5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F7A497"/><stop offset="0.5" stop-color="#C8372D"/><stop offset="1" stop-color="#8E1F17"/></linearGradient><linearGradient id="app-photo-32-6" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#8FA3B8"/></linearGradient><linearGradient id="app-photo-32-7" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E0A66A"/><stop offset="1" stop-color="#9C5A26"/></linearGradient></defs>
+<path d="M2.500 5.500H26.500V26.500H2.500Z" fill="url(#app-photo-32-1)" stroke="url(#app-photo-32-2)"/>
+<path d="M3 25.500H25.500V6" fill="none" stroke="#A3B5D2" opacity="0.8"/>
+<rect x="5" y="8" width="19" height="14" fill="#4A5C80"/>
+<g transform="translate(6 9)"><rect x="0" y="0" width="17" height="12" fill="url(#app-photo-32-3)"/>
+<path d="M0 12V7.4399999999999995L5.1 4.08L10.54 8.399999999999999L13.600000000000001 6.24L17 8.64V12Z" fill="url(#app-photo-32-4)"/>
+<path d="M5.1 4.08L10.54 8.399999999999999L8.5 12H7.14Z" fill="#1F5E28" opacity=".45"/>
+<ellipse cx="12.92" cy="2.88" rx="1.56" ry="1.56" fill="#FFE36B"/></g>
+<g transform="translate(14 13)"><path d="M.5 15.500C1 12 2 10 4.500 9.500L7 12C6.500 14.500 4 15.500 .5 15.500Z" fill="url(#app-photo-32-5)" stroke="#4A0D08" stroke-linejoin="round"/>
+<path d="M4 9.500L6.500 7L9.500 10L7 12.500Z" fill="url(#app-photo-32-6)" stroke="#26313F" stroke-linejoin="round"/>
+<path d="M6.500 7L14 .8C15.500 .2 16.300 1 15.700 2.500L9.500 10Z" fill="url(#app-photo-32-7)" stroke="#3A200C" stroke-linejoin="round"/></g>
+</svg>

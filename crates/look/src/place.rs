@@ -134,16 +134,11 @@ impl LookPlace {
 /// The wallpapers that come with Doma.
 pub const WALLPAPERS: &[&str] = &["default", "harbor", "meadow", "dunes"];
 
-fn names_in(folder: &'static str) -> impl Iterator<Item = &'static str> {
+pub(crate) fn names_in(folder: &'static str) -> impl Iterator<Item = &'static str> {
     let names = embedded::DRAWINGS
         .iter()
         .filter_map(move |(name, _)| name.strip_prefix(folder)?.strip_prefix('/'));
     names.filter(|name| !name.contains('/'))
-}
-
-/// The names of all icons that come with Doma, without the other names for them in `[icon.same]`.
-pub fn icon_names() -> impl Iterator<Item = &'static str> {
-    names_in("icons")
 }
 
 /// The names of all glyphs.

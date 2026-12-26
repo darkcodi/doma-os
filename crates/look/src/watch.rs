@@ -23,7 +23,7 @@ impl Watch {
             | WatchFlags::DELETE
             | WatchFlags::ONLYDIR;
         inotify::add_watch(&kernel, folder, what)?;
-        for inside in ["icons", "icons/16", "glyphs"] {
+        for inside in ["icons/16", "icons/32", "glyphs"] {
             match inotify::add_watch(&kernel, folder.join(inside), what) {
                 Ok(_) | Err(Errno::NOENT | Errno::NOTDIR) => {}
                 Err(problem) => return Err(problem.into()),

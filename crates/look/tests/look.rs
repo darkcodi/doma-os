@@ -513,7 +513,7 @@ fn the_fonts_have_the_names_and_characters_the_look_counts_on() {
 #[test]
 fn a_program_hears_of_changes_and_of_nothing_else() {
     let folder = tempfile::tempdir().expect("a folder");
-    fs::create_dir(folder.path().join("icons")).expect("a folder");
+    fs::create_dir_all(folder.path().join("icons/32")).expect("a folder");
     fs::write(folder.path().join("look.toml"), file()).expect("written");
     let watch = doma_look::Watch::new(folder.path()).expect("a watch");
     let waits = |what: &str, expected: bool| {
@@ -540,7 +540,7 @@ fn a_program_hears_of_changes_and_of_nothing_else() {
     )
     .expect("moved");
     waits("moved into place", true);
-    fs::write(folder.path().join("icons/home.svg"), "<svg/>").expect("written");
+    fs::write(folder.path().join("icons/32/home.svg"), "<svg/>").expect("written");
     waits("a new drawing", true);
 }
 

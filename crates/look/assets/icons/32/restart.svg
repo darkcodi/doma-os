@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="restart-32-1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#F2EFE6"/><stop offset="1" stop-color="#CFC9B8"/></linearGradient><linearGradient id="restart-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#8B8570"/><stop offset="0.54" stop-color="#1F1D17"/></linearGradient><linearGradient id="restart-32-3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A39D8B"/><stop offset="0.5" stop-color="#D8D3C4"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient><radialGradient id="restart-32-4" gradientUnits="userSpaceOnUse" cx="12.58" cy="11.725" r="14.725"><stop offset="0" stop-color="#E3FAD6"/><stop offset="0.25" stop-color="#8ED07A"/><stop offset="0.5" stop-color="#3E9B46"/><stop offset="0.75" stop-color="#1F6A2C"/><stop offset="1" stop-color="#0F4218"/></radialGradient><linearGradient id="restart-32-5" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#23702F"/><stop offset="0.54" stop-color="#0B2A10"/></linearGradient></defs>
+<path d="M4.5 2.5H27.5L29.5 4.5V27.5L27.5 29.5H4.5L2.5 27.5V4.5Z" fill="url(#restart-32-1)" stroke="url(#restart-32-2)"/>
+<path d="M3.5 27V5L5 3.5H27" fill="none" stroke="#FFFFFF"/>
+<path d="M5 28.5H27L28.5 27V5" fill="none" stroke="#A39D8B" opacity="0.9"/>
+<ellipse cx="16" cy="16" rx="11" ry="11" fill="url(#restart-32-3)"/>
+<ellipse cx="16" cy="16" rx="9.5" ry="9.5" fill="url(#restart-32-4)" stroke="url(#restart-32-5)"/>
+<path d="M20 12.6A5.2 5.2 0 1 0 21.2 16.5" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+<path d="M22.5 9V15H16.5Z" fill="#FFFFFF"/>
+</svg>

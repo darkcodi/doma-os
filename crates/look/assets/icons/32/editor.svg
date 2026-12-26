@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="editor-32-1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.33" stop-color="#FFFFFF"/><stop offset="0.67" stop-color="#E3ECF7"/><stop offset="1" stop-color="#C8D6EB"/></linearGradient><linearGradient id="editor-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#5F7499"/><stop offset="0.54" stop-color="#1C2740"/></linearGradient><linearGradient id="editor-32-3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6FA8EC"/><stop offset="0.5" stop-color="#2F62B8"/><stop offset="1" stop-color="#1D418C"/></linearGradient><linearGradient id="editor-32-4" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#1B3F86"/><stop offset="0.54" stop-color="#050F2E"/></linearGradient><linearGradient id="editor-32-5" gradientUnits="userSpaceOnUse" x1="4" y1="5" x2="8" y2="9"><stop offset="0.15" stop-color="#FFE9A0"/><stop offset="0.4" stop-color="#FFE9A0"/><stop offset="0.45" stop-color="#F0B429"/><stop offset="0.7" stop-color="#F0B429"/><stop offset="0.75" stop-color="#B97A10"/></linearGradient></defs>
+<path d="M4.5 4.5H24.5V29.5H4.5Z" fill="url(#editor-32-1)" stroke="url(#editor-32-2)"/>
+<path d="M5 28.5H23.5V6" fill="none" stroke="#A3B5D2" opacity="0.7"/>
+<path d="M8 12.5H21M8 15.5H21M8 18.5H21M8 21.5H18M8 24.5H15" fill="none" stroke="#8CA0C2"/>
+<path d="M4.5 4.5H24.5V9.5H4.5Z" fill="url(#editor-32-3)" stroke="url(#editor-32-4)"/>
+<path d="M5 5.5H24" fill="none" stroke="#BFDDFA"/>
+<rect x="7" y="2" width="1" height="5" fill="#F2F5F8"/>
+<rect x="8" y="2" width="1" height="5" fill="#4A5562"/>
+<rect x="7" y="7" width="2" height="1" fill="#0A1C4A"/>
+<rect x="10" y="2" width="1" height="5" fill="#F2F5F8"/>
+<rect x="11" y="2" width="1" height="5" fill="#4A5562"/>
+<rect x="10" y="7" width="2" height="1" fill="#0A1C4A"/>
+<rect x="13" y="2" width="1" height="5" fill="#F2F5F8"/>
+<rect x="14" y="2" width="1" height="5" fill="#4A5562"/>
+<rect x="13" y="7" width="2" height="1" fill="#0A1C4A"/>
+<rect x="16" y="2" width="1" height="5" fill="#F2F5F8"/>
+<rect x="17" y="2" width="1" height="5" fill="#4A5562"/>
+<rect x="16" y="7" width="2" height="1" fill="#0A1C4A"/>
+<rect x="19" y="2" width="1" height="5" fill="#F2F5F8"/>
+<rect x="20" y="2" width="1" height="5" fill="#4A5562"/>
+<rect x="19" y="7" width="2" height="1" fill="#0A1C4A"/>
+<rect x="22" y="2" width="1" height="5" fill="#F2F5F8"/>
+<rect x="23" y="2" width="1" height="5" fill="#4A5562"/>
+<rect x="22" y="7" width="2" height="1" fill="#0A1C4A"/>
+<g transform="translate(16 14)"><path d="M.5 14.5L1.5 10.5L4.5 13.5Z" fill="#F6E2BF" stroke="#3A2A12" stroke-linejoin="round"/>
+<rect x="0" y="14" width="1" height="1" fill="#1A1208"/>
+<rect x="1" y="13" width="1" height="1" fill="#1A1208"/>
+<path d="M1.5 10.5L10.5 1.5L13.5 4.5L4.5 13.5Z" fill="url(#editor-32-5)" stroke="#3A2A12" stroke-linejoin="round"/>
+<path d="M9.5 2.5L10.5 1.5L13.5 4.5L12.5 5.5Z" fill="#DCE4EC" stroke="#3A2A12" stroke-linejoin="round"/>
+<path d="M10.5 1.5L11.5 .5H12.5L14.5 2.5V3.5L13.5 4.5Z" fill="#E8857A" stroke="#3A2A12" stroke-linejoin="round"/></g>
+</svg>

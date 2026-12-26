@@ -759,7 +759,7 @@ fn a_changed_look_shows_after_reading_it_again() {
     let desk = Desk::new("440x300");
     let folder = desk.session.folder().join("look");
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/look/assets");
-    for part in ["", "fonts", "icons", "icons/16", "glyphs"] {
+    for part in ["", "fonts", "icons", "icons/16", "icons/32", "glyphs"] {
         std::fs::create_dir_all(folder.join(part)).expect("a folder");
         for file in std::fs::read_dir(assets.join(part)).expect("the look") {
             let file = file.expect("a file").path();

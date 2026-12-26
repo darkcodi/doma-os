@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="changes-32-1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#FFFFFF"/><stop offset="0.7" stop-color="#EAF0F9"/><stop offset="1" stop-color="#C8D6EB"/></linearGradient><linearGradient id="changes-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#7F93B5"/><stop offset="0.54" stop-color="#1C2740"/></linearGradient><linearGradient id="changes-32-3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#D5E0F0"/><stop offset="1" stop-color="#9DB0CE"/></linearGradient><linearGradient id="changes-32-4" gradientUnits="userSpaceOnUse" x1="4" y1="5" x2="8" y2="9"><stop offset="0.15" stop-color="#FFE9A0"/><stop offset="0.4" stop-color="#FFE9A0"/><stop offset="0.45" stop-color="#F0B429"/><stop offset="0.7" stop-color="#F0B429"/><stop offset="0.75" stop-color="#B97A10"/></linearGradient></defs>
+<g transform="translate(-3 0)"><path d="M5.5 2.5h14l7 7v20h-21Z" fill="url(#changes-32-1)" stroke="url(#changes-32-2)"/>
+<path d="M20.5 10.5h5" fill="none" stroke="#A9BAD6" opacity="0.8"/>
+<path d="M7 28.5h18.5v-17.5" fill="none" stroke="#A3B5D2" opacity="0.7"/>
+<path d="M19.5 2.5v7h7Z" fill="url(#changes-32-3)" stroke="url(#changes-32-2)" stroke-linejoin="round"/></g>
+<path d="M6 7.5H14M6 10.5H14M6 22.5H12M6 25.5H11" fill="none" stroke="#8CA0C2"/>
+<rect x="6" y="13" width="12" height="2" fill="#5DBB55"/>
+<rect x="6" y="17" width="9" height="2" fill="#E8604F"/>
+<g transform="translate(15.5 13.5)"><g transform="translate(.5 .5)"><path d="M.5 14.5L1.5 10.5L4.5 13.5Z" fill="#F6E2BF" stroke="#3A2A12" stroke-linejoin="round"/>
+<rect x="0" y="14" width="1" height="1" fill="#1A1208"/>
+<rect x="1" y="13" width="1" height="1" fill="#1A1208"/>
+<path d="M1.5 10.5L10.5 1.5L13.5 4.5L4.5 13.5Z" fill="url(#changes-32-4)" stroke="#3A2A12" stroke-linejoin="round"/>
+<path d="M9.5 2.5L10.5 1.5L13.5 4.5L12.5 5.5Z" fill="#DCE4EC" stroke="#3A2A12" stroke-linejoin="round"/>
+<path d="M10.5 1.5L11.5 .5H12.5L14.5 2.5V3.5L13.5 4.5Z" fill="#E8857A" stroke="#3A2A12" stroke-linejoin="round"/></g></g>
+</svg>

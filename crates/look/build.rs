@@ -9,7 +9,15 @@ fn main() {
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it")).join("assets");
     let mut code = String::from("pub static DRAWINGS: &[(&str, &str)] = &[\n");
     let mut drawings = Vec::new();
-    for folder in ["glyphs", "icons", "icons/16", "wallpapers"] {
+    for folder in [
+        "glyphs",
+        "icons/16",
+        "icons/24",
+        "icons/32",
+        "icons/48",
+        "icons/64",
+        "wallpapers",
+    ] {
         drawings.extend(files(&assets.join(folder), "svg"));
     }
     let name = |path: &Path| {

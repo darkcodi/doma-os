@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="image-32-1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#FFFFFF"/><stop offset="0.7" stop-color="#EAF0F9"/><stop offset="1" stop-color="#C8D6EB"/></linearGradient><linearGradient id="image-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#7F93B5"/><stop offset="0.54" stop-color="#1C2740"/></linearGradient><linearGradient id="image-32-3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#D5E0F0"/><stop offset="1" stop-color="#9DB0CE"/></linearGradient><linearGradient id="image-32-4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4F92DC"/><stop offset="1" stop-color="#BFE0FA"/></linearGradient><linearGradient id="image-32-5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6DBE5C"/><stop offset="1" stop-color="#2C7A34"/></linearGradient></defs>
+<path d="M5.5 2.5h14l7 7v20h-21Z" fill="url(#image-32-1)" stroke="url(#image-32-2)"/>
+<path d="M20.5 10.5h5" fill="none" stroke="#A9BAD6" opacity="0.8"/>
+<path d="M7 28.5h18.5v-17.5" fill="none" stroke="#A3B5D2" opacity="0.7"/>
+<path d="M19.5 2.5v7h7Z" fill="url(#image-32-3)" stroke="url(#image-32-2)" stroke-linejoin="round"/>
+<path d="M8.5 11.5H23.5V25.5H8.5Z" fill="#FFFFFF" stroke="#4A5C80"/>
+<g transform="translate(9 12)"><rect x="0" y="0" width="14" height="13" fill="url(#image-32-4)"/>
+<path d="M0 13V8.06L4.2 4.42L8.68 9.1L11.200000000000001 6.76L14 9.36V13Z" fill="url(#image-32-5)"/>
+<path d="M4.2 4.42L8.68 9.1L7 13H5.88Z" fill="#1F5E28" opacity=".45"/>
+<ellipse cx="10.64" cy="3.12" rx="1.69" ry="1.69" fill="#FFE36B"/></g>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="git-32-1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="32" y2="0"><stop offset="0" stop-color="#DCE5EE"/><stop offset="0.5" stop-color="#A9B9C9"/><stop offset="1" stop-color="#8FA3B8"/></linearGradient><radialGradient id="git-32-2" gradientUnits="userSpaceOnUse" cx="6.7" cy="4.25" r="7.75"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.25" stop-color="#9CCBF5"/><stop offset="0.5" stop-color="#3F7FD0"/><stop offset="0.75" stop-color="#173C8C"/><stop offset="1" stop-color="#0A246A"/></radialGradient><linearGradient id="git-32-3" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#1B3F86"/><stop offset="0.54" stop-color="#050F2E"/></linearGradient><radialGradient id="git-32-4" gradientUnits="userSpaceOnUse" cx="6.7" cy="23.25" r="7.75"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.25" stop-color="#9CCBF5"/><stop offset="0.5" stop-color="#3F7FD0"/><stop offset="0.75" stop-color="#173C8C"/><stop offset="1" stop-color="#0A246A"/></radialGradient><radialGradient id="git-32-5" gradientUnits="userSpaceOnUse" cx="21.7" cy="6.25" r="7.75"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.25" stop-color="#F7A497"/><stop offset="0.5" stop-color="#D9432F"/><stop offset="0.75" stop-color="#97231A"/><stop offset="1" stop-color="#6A120C"/></radialGradient><linearGradient id="git-32-6" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#8E1F17"/><stop offset="0.54" stop-color="#360804"/></linearGradient></defs>
+<path d="M23.5 9V12C23.5 17.5 8.5 15.5 8.5 22" fill="none" stroke="#141C28" stroke-width="5"/>
+<path d="M23.5 9V12C23.5 17.5 8.5 15.5 8.5 22" fill="none" stroke="url(#git-32-1)" stroke-width="3"/>
+<path d="M23.5 9V12C23.5 17.5 8.5 15.5 8.5 22" fill="none" stroke="#FFFFFF" opacity="0.7"/>
+<path d="M8.5 6V26" fill="none" stroke="#141C28" stroke-width="5"/>
+<path d="M8.5 6V26" fill="none" stroke="url(#git-32-1)" stroke-width="3"/>
+<path d="M8.5 6V26" fill="none" stroke="#FFFFFF" opacity="0.7"/>
+<ellipse cx="8.5" cy="6.5" rx="5" ry="5" fill="url(#git-32-2)" stroke="url(#git-32-3)"/>
+<ellipse cx="8.5" cy="25.5" rx="5" ry="5" fill="url(#git-32-4)" stroke="url(#git-32-3)"/>
+<ellipse cx="23.5" cy="8.5" rx="5" ry="5" fill="url(#git-32-5)" stroke="url(#git-32-6)"/>
+</svg>

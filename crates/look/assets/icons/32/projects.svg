@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="projects-32-1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE48C"/><stop offset="0.5" stop-color="#E2AE3A"/><stop offset="1" stop-color="#C08A22"/></linearGradient><linearGradient id="projects-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#9C6E12"/><stop offset="0.54" stop-color="#2E2106"/></linearGradient><linearGradient id="projects-32-3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF6C4"/><stop offset="0.33" stop-color="#FFE185"/><stop offset="0.67" stop-color="#F6C957"/><stop offset="1" stop-color="#E3A934"/></linearGradient><linearGradient id="projects-32-4" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#9C6E12"/><stop offset="0.54" stop-color="#5A3F0A"/></linearGradient><linearGradient id="projects-32-5" gradientUnits="userSpaceOnUse" x1="4" y1="5" x2="8" y2="9"><stop offset="0.15" stop-color="#F7A497"/><stop offset="0.4" stop-color="#F7A497"/><stop offset="0.45" stop-color="#D9432F"/><stop offset="0.7" stop-color="#D9432F"/><stop offset="0.75" stop-color="#97231A"/></linearGradient></defs>
+<path d="M2.5 12V6.5L4.5 4.5H11.5L13.5 6.5H27.5L28.5 7.5V24.5L25.5 27.5H4Z" fill="url(#projects-32-1)" stroke="url(#projects-32-2)"/>
+<path d="M3.5 10V7L5 5.5H11L13 7.5H27" fill="none" stroke="#FFF8D2" opacity="0.9"/>
+<path d="M2.5 10.5H25.5L26.5 11.5V26.5L25.5 27.5H2.5L1.5 26.5V11.5Z" fill="url(#projects-32-3)" stroke="url(#projects-32-4)"/>
+<path d="M2.5 27.5H25.5L28.5 24.5" fill="none" stroke="#2E2106"/>
+<path d="M2.5 26V11.5H25.5" fill="none" stroke="#FFFFFF" opacity="0.9"/>
+<path d="M3 26.5H25.5V12" fill="none" stroke="#C48A1E" opacity="0.5"/>
+<g transform="translate(16 15)"><path d="M.5 14.5L1.5 10.5L4.5 13.5Z" fill="#F6E2BF" stroke="#3A2A12" stroke-linejoin="round"/>
+<rect x="0" y="14" width="1" height="1" fill="#1A1208"/>
+<rect x="1" y="13" width="1" height="1" fill="#1A1208"/>
+<path d="M1.5 10.5L10.5 1.5L13.5 4.5L4.5 13.5Z" fill="url(#projects-32-5)" stroke="#3A2A12" stroke-linejoin="round"/>
+<path d="M9.5 2.5L10.5 1.5L13.5 4.5L12.5 5.5Z" fill="#DCE4EC" stroke="#3A2A12" stroke-linejoin="round"/>
+<path d="M10.5 1.5L11.5 .5H12.5L14.5 2.5V3.5L13.5 4.5Z" fill="#E8857A" stroke="#3A2A12" stroke-linejoin="round"/></g>
+</svg>

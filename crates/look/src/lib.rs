@@ -20,19 +20,19 @@
 //!
 //! # Drawing an icon
 //!
-//! An icon is one file in `assets/icons`, on a grid of 32 units, and shows a real thing as a small solid model:
+//! An icon is two files: `assets/icons/16/NAME.svg` on a grid of 16 units and `assets/icons/32/NAME.svg` on one of 32.
+//! What only a tool bar or the tray shows has the small one alone. All of them are drawn by one hand:
 //!
-//! - Seen from above, in the 2:1 projection of old games. One step along a floor edge is 0.9 across and 0.45 down.
-//! - The light comes from the upper left. The top is the lightest side, the left one in between, the right one the
-//!   darkest. Each side has one flat color. There are no gradients.
-//! - Around the shape is one dark, warm outline, and inside, a thin light line on the upper edges.
-//! - It lies on the ground, with a short shadow to the right.
+//! - Seen from the front, turned a little to the left where that helps. The light comes from the upper left.
+//! - A fine outline of one unit: a dark tone of the object's own color above and at the left, nearly black below and at the
+//!   right. Inside, two to four tones or a short gradient, and a white glint along the lit edges.
+//! - The small one is made of whole pixels and has less in it. It is never the large one made smaller.
 //!
-//! In the file, the shape is in `<defs>` and used twice: first with the class `outline`, which gives it a wide stroke,
-//! then plain on top. The shadow has the class `shadow`. [`Icons`] sets the width of the outline for each size, and
-//! leaves the shadow out of small icons. The logo, `doma`, has a simpler drawing for those: `large` and `small` are the
-//! classes of the two. Folders and files also have a version for 16 pixels in `icons/16`, drawn pixel
-//! by pixel. A glyph in `assets/glyphs` has one color, `currentColor`.
+//! [`Icons`] draws the small one up to 19 logical pixels, and the large one in every size above. The logo has a file for
+//! more sizes, because it shows more the larger it is. A small clock over the icon says that something is temporary.
+//!
+//! A glyph in `assets/glyphs` is a small sign inside a control, such as an arrow. Its viewBox is its size in logical
+//! pixels. What is `currentColor` takes the color it is asked for, and one without that has colors of its own.
 
 mod color;
 mod draw;
@@ -47,10 +47,10 @@ mod watch;
 
 pub use color::Color;
 pub use draw::Picture;
-pub use icons::{IconState, Icons, Light};
+pub use icons::{IconState, Icons, Light, icon_names};
 pub use look::{Fallback, Family, Fonts, IconRules, Look, LookError, Pale, TextStyle};
 pub use names::{Paint, Part, State, Type};
 pub use pixels::Pixels;
-pub use place::{FontFile, LookPlace, WALLPAPERS, glyph_names, icon_names};
+pub use place::{FontFile, LookPlace, WALLPAPERS, glyph_names};
 pub use surface::{Fill, Pattern, Ring, Shadow, Sides, Stop, Surface};
 pub use watch::Watch;

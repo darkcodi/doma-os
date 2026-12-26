@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="trash-full-32-1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.33" stop-color="#FFFFFF"/><stop offset="0.67" stop-color="#D3DFEF"/><stop offset="1" stop-color="#A9BAD6"/></linearGradient><linearGradient id="trash-full-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#5F7499"/><stop offset="0.54" stop-color="#1C2740"/></linearGradient><linearGradient id="trash-full-32-3" gradientUnits="userSpaceOnUse" x1="6" y1="0" x2="26" y2="0"><stop offset="0" stop-color="#DCE5EE"/><stop offset="0.25" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#C3D0DD"/><stop offset="0.75" stop-color="#8FA3B8"/><stop offset="1" stop-color="#6B7F95"/></linearGradient><linearGradient id="trash-full-32-4" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#5A6E86"/><stop offset="0.54" stop-color="#141C28"/></linearGradient><linearGradient id="trash-full-32-5" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#D5DFE8"/><stop offset="1" stop-color="#8FA3B8"/></linearGradient><linearGradient id="trash-full-32-6" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E2A38"/><stop offset="0.5" stop-color="#4F6279"/><stop offset="1" stop-color="#8296AC"/></linearGradient><linearGradient id="trash-full-32-7" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#33414F"/><stop offset="0.54" stop-color="#5A6E86"/></linearGradient></defs>
+<path d="M6.5 6.5L8.5 27.5C9.5 30.5 22.5 30.5 23.5 27.5L25.5 6.5Z" fill="url(#trash-full-32-3)" stroke="url(#trash-full-32-4)"/>
+<path d="M10.5 11L12 27.5M14.5 12L15 28.5M18.5 12L18 28.5M22 11L20.5 27.5" fill="none" stroke="#5F738B" opacity="0.8"/>
+<path d="M11.5 11L13 27.5M15.5 12L16 28.5M19.5 12L19 28.5" fill="none" stroke="#FFFFFF" opacity="0.7"/>
+<ellipse cx="16" cy="6.5" rx="10.5" ry="4" fill="url(#trash-full-32-5)" stroke="url(#trash-full-32-4)"/>
+<ellipse cx="16" cy="6.2" rx="8.5" ry="2.6" fill="url(#trash-full-32-6)" stroke="url(#trash-full-32-7)"/>
+<path d="M15.5 8.5L14.5 3.5L18.5 1.5L23.5 2.5L25 6.5L22 9.5H17Z" fill="url(#trash-full-32-1)" stroke="url(#trash-full-32-2)" stroke-linejoin="round"/>
+<path d="M18.5 2.5L20 5.5L16 6.5M20 5.5L23.5 4M20 5.5L21.5 8.5" fill="none" stroke="#7F93B5"/>
+<path d="M7 7.5L7.5 3.5L11.5 .5L15.5 2.5L17.5 7L14.5 10.5H10Z" fill="url(#trash-full-32-1)" stroke="url(#trash-full-32-2)" stroke-linejoin="round"/>
+<path d="M12 2L11.5 5.5L8.5 6.5M11.5 5.5L15 4.5M11.5 5.5L13.5 9" fill="none" stroke="#7F93B5"/>
+<path d="M5.9 7.2A10.5 4 0 0 0 26.1 7.2" fill="none" stroke="#141C28"/>
+<path d="M7 6.9A9.6 3.2 0 0 0 25 6.9" fill="none" stroke="#FFFFFF" stroke-width="1.2"/>
+</svg>

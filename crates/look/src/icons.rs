@@ -1,15 +1,13 @@
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write;
 use std::sync::Arc;
 
 use crate::draw::Drawing;
-use crate::{Color, IconRules, Look, LookPlace, Pale, Picture};
+use crate::{Color, Look, LookPlace, Picture};
 
 /// Draws icons and glyphs, and keeps them for as long as they are in use.
 #[derive(Debug)]
 pub struct Icons {
     place: LookPlace,
-    rules: IconRules,
     kept: HashMap<Key, Arc<Picture>>,
     /// What was in use before the last tidying up. It goes unless somebody asks for it again.
     older: HashMap<Key, Arc<Picture>>,
@@ -21,7 +19,7 @@ pub struct Icons {
 /// What is special about an icon right now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct IconState {
-    /// Won't last: it is pale and has a dashed outline.
+    /// It is erased at the next restart: a small clock at the lower left says so.
     pub temporary: bool,
     pub light: Light,
 }
@@ -30,10 +28,71 @@ pub struct IconState {
 pub enum Light {
     #[default]
     Normal,
-    /// Selected in a folder. In rows of text, the row shows the selection and the icon stays as it is.
+    /// Selected in a folder: tinted navy.
     Selected,
-    SelectedOnDesk,
+    /// Can't be used now: only the dark parts, grey, with a white copy to the lower right.
+    Off,
 }
+
+/// Other names for icons. Programs ask for what they mean, and here it says which drawing that is.
+const SAME: &[(&str, &str)] = &[
+    ("about", "doma"),
+    ("app", "apps"),
+    ("cleared", "trash"),
+    ("disk", "storage"),
+    ("display", "displays"),
+    ("files", "explorer"),
+    ("firefox", "browser"),
+    ("sound", "tray-volume"),
+    ("table", "sheet"),
+    ("warn", "warning"),
+];
+
+/// The names of all icons, with the other names some of them have.
+pub fn icon_names() -> impl Iterator<Item = &'static str> {
+    let mut names: Vec<&str> = SETS
+        .iter()
+        .flat_map(|set| crate::place::names_in(set.folder))
+        .chain(SAME.iter().map(|(other, _)| *other))
+        .filter(|name| *name != BADGE)
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names.into_iter()
+}
+
+/// Drawings made for one size.
+struct Set {
+    folder: &'static str,
+    /// For icons from this size on, in logical pixels.
+    from: f32,
+}
+
+/// The large and the small icons, and between and above them the logo, which has more in it the larger it is.
+const SETS: [Set; 5] = [
+    Set {
+        folder: "icons/64",
+        from: 64.0,
+    },
+    Set {
+        folder: "icons/48",
+        from: 48.0,
+    },
+    Set {
+        folder: "icons/32",
+        from: 32.0,
+    },
+    Set {
+        folder: "icons/24",
+        from: 20.0,
+    },
+    Set {
+        folder: "icons/16",
+        from: 0.0,
+    },
+];
+const LARGE: usize = 2;
+const SMALL: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Key {
@@ -53,10 +112,9 @@ enum How {
 const PIXELS_KEPT: usize = 512 * 1024;
 
 impl Icons {
-    pub fn new(look: &Look, place: &LookPlace) -> Icons {
+    pub fn new(_: &Look, place: &LookPlace) -> Icons {
         Icons {
             place: place.clone(),
-            rules: look.icon.clone(),
             kept: HashMap::new(),
             older: HashMap::new(),
             pixels: 0,
@@ -132,68 +190,47 @@ impl Icons {
         pixels: u32,
         state: IconState,
     ) -> Result<Picture, String> {
-        let name = self.rules.same.get(name).map_or(name, String::as_str);
-        // Folders and files have a version drawn pixel by pixel. It is only sharp at exactly that size.
-        if pixels == 16 {
-            let pale = if state.temporary { "-temporary" } else { "" };
-            if let Some(svg) = self.place.svg(&format!("icons/16/{name}{pale}")) {
-                return self.finish(&svg, None, pixels, state, &self.rules.temporary);
-            }
+        let other = SAME.iter().find(|(other, _)| *other == name);
+        let name = other.map_or(name, |(_, name)| name);
+        let mut picture = self.from_set(name, size, pixels)?;
+        if state.light == Light::Selected {
+            picture = picture.map(tinted);
         }
-        let special = state
-            .temporary
-            .then(|| self.place.svg(&format!("icons/{name}-temporary")))
-            .flatten();
-        let svg = special
-            .or_else(|| self.place.svg(&format!("icons/{name}")))
-            .ok_or("no such file")?;
-        let widths = &self.rules.outline;
-        let width = widths
-            .iter()
-            .find(|w| size <= w.0)
-            .or(widths.last())
-            .map_or(2.0, |w| w.1);
-        let mut style = format!(".outline{{stroke-width:{width}");
-        let Pale {
-            outline,
-            dash: [on, off],
-            ..
-        } = &self.rules.temporary;
         if state.temporary {
-            let _ = write!(style, ";stroke:{outline};stroke-dasharray:{on} {off}");
+            picture = over(picture, &self.from_set(BADGE, size, pixels)?);
         }
-        style.push('}');
-        if state.temporary || size < self.rules.shadow_from {
-            style.push_str(".shadow{display:none}");
+        if state.light == Light::Off {
+            picture = embossed(&picture, (pixels as f32 / size).round().max(1.0) as u32);
         }
-        if size < self.rules.shadow_from {
-            style.push_str(".large{display:none}.small{display:inline}");
-        }
-        self.finish(&svg, Some(style), pixels, state, &self.rules.temporary)
+        Ok(picture)
     }
 
-    fn finish(
-        &self,
-        svg: &str,
-        style: Option<String>,
-        pixels: u32,
-        state: IconState,
-        pale: &Pale,
-    ) -> Result<Picture, String> {
-        let drawing = Drawing::read(svg, style).map_err(|e| e.to_string())?;
-        let scale = pixels as f32 / drawing.size().0;
-        let mut picture = drawing
-            .draw(pixels, pixels, (scale, scale), (0.0, 0.0))
+    /// The drawing that was made for this size, or else the closest one there is.
+    fn from_set(&self, name: &str, size: f32, pixels: u32) -> Result<Picture, String> {
+        let first = SETS.iter().position(|set| size >= set.from);
+        let (set, svg) = first
+            .into_iter()
+            .chain([LARGE, SMALL])
+            .find_map(|set| {
+                Some((
+                    set,
+                    self.place.svg(&format!("{}/{name}", SETS[set].folder))?,
+                ))
+            })
+            .ok_or("no such file")?;
+        let drawing = Drawing::read(&svg, None).map_err(|e| e.to_string())?;
+        let (width, _) = drawing.size();
+        // A small icon is made of pixels. Drawn at another size, each of them stays an even square.
+        let across = if set == SMALL { width as u32 } else { pixels };
+        let scale = across as f32 / width;
+        let picture = drawing
+            .draw(across, across, (scale, scale), (0.0, 0.0))
             .ok_or("it has no size")?;
-        if state.temporary {
-            picture = picture.map(|p| lit(washed(p, pale.saturation), pale.brightness));
-        }
-        let light = match state.light {
-            Light::Normal => return Ok(picture),
-            Light::Selected => self.rules.selected,
-            Light::SelectedOnDesk => self.rules.selected_on_desk,
-        };
-        Ok(picture.map(|p| lit(p, light)))
+        Ok(if across == pixels {
+            picture
+        } else {
+            stretched(&picture, pixels)
+        })
     }
 
     fn draw_glyph(&self, name: &str, width: f32, color: Color) -> Result<Picture, String> {
@@ -209,7 +246,7 @@ impl Icons {
         let picture = drawing
             .draw(across, down, scale, (0.0, 0.0))
             .ok_or("it has no size")?;
-        // Only its shape counts, and the color is exactly the one asked for. The grip has colors of its own.
+        // Only its shape counts, and the color is exactly the one asked for. Some have colors of their own.
         if !svg.contains("currentColor") {
             return Ok(picture);
         }
@@ -227,16 +264,92 @@ impl Icons {
 /// The icon for a file nobody knows anything about.
 const UNKNOWN: &str = "file";
 
-/// Closer to grey, the way CSS defines `saturate()`.
-fn washed([r, g, b, a]: [u8; 4], s: f32) -> [u8; 4] {
-    let (x, y, z) = (r as f32, g as f32, b as f32);
-    let grey = 0.213 * x + 0.715 * y + 0.072 * z;
-    let part = |c: f32| (grey + (c - grey) * s).round().clamp(0.0, a as f32) as u8;
-    [part(x), part(y), part(z), a]
+/// The small clock on what is erased at the next restart.
+const BADGE: &str = "badge-clock";
+
+/// Dark becomes navy, light a clear blue, and a little of the own color stays.
+fn tinted([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    let part = |[x, y, z, more]: [f32; 4]| {
+        let color = x * r as f32 + y * g as f32 + z * b as f32 + more * a as f32;
+        color.round().clamp(0.0, a as f32) as u8
+    };
+    [
+        part([0.222, 0.200, 0.039, 0.039]),
+        part([0.098, 0.312, 0.037, 0.141]),
+        part([0.070, 0.137, 0.147, 0.416]),
+        a,
+    ]
 }
 
-/// Brighter or darker.
-fn lit([r, g, b, a]: [u8; 4], by: f32) -> [u8; 4] {
-    let part = |c: u8| (c as f32 * by).round().clamp(0.0, a as f32) as u8;
-    [part(r), part(g), part(b), a]
+/// The dark parts in grey, with a white copy one logical pixel to the lower right.
+fn embossed(picture: &Picture, by: u32) -> Picture {
+    let dark = |x: u32, y: u32| {
+        let [r, g, b, a] = picture.pixel(x, y).map(|part| part as f32 / 255.0);
+        let whole = a.max(1.0 / 255.0);
+        (2.5 - (1.1 * r + 1.6 * g + 0.5 * b) / whole).clamp(0.0, 1.0) * a
+    };
+    let mut pixels = Vec::with_capacity(picture.pixels.len());
+    for y in 0..picture.height {
+        for x in 0..picture.width {
+            let light = if x >= by && y >= by {
+                dark(x - by, y - by)
+            } else {
+                0.0
+            };
+            let grey = dark(x, y);
+            let color = (grey * 128.0 + light * 255.0 * (1.0 - grey)).round() as u8;
+            let opacity = ((grey + light * (1.0 - grey)) * 255.0).round() as u8;
+            pixels.push([
+                color.min(opacity),
+                color.min(opacity),
+                color.min(opacity),
+                opacity,
+            ]);
+        }
+    }
+    Picture {
+        pixels: pixels.into(),
+        ..*picture
+    }
+}
+
+/// One picture with another of the same size on top.
+fn over(mut below: Picture, above: &Picture) -> Picture {
+    for (pixel, top) in below.pixels.iter_mut().zip(above.pixels.iter()) {
+        let rest = 255 - top[3] as u32;
+        *pixel = std::array::from_fn(|i| top[i] + ((pixel[i] as u32 * rest + 127) / 255) as u8);
+    }
+    below
+}
+
+/// Every new pixel gets as much of each old one as it covers. At a whole-numbered scale that only makes them larger.
+fn stretched(picture: &Picture, size: u32) -> Picture {
+    let step = picture.width as f32 / size as f32;
+    // Which old pixels a new one covers, and how much of itself lies on each.
+    let covers = |at: u32| {
+        let (from, to) = (at as f32 * step, (at + 1) as f32 * step);
+        let last = (to.ceil() as u32).min(picture.width);
+        (from as u32..last).filter_map(move |old| {
+            let part = (to.min(old as f32 + 1.0) - from.max(old as f32)) / step;
+            (part > 0.001).then_some((old, part))
+        })
+    };
+    let mut pixels = Vec::with_capacity((size * size) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let mut sum = [0.0; 4];
+            for (row, down) in covers(y) {
+                for (column, across) in covers(x) {
+                    let pixel = picture.pixel(column, row);
+                    (0..4).for_each(|i| sum[i] += pixel[i] as f32 * down * across);
+                }
+            }
+            pixels.push(sum.map(|part| part.round() as u8));
+        }
+    }
+    Picture {
+        width: size,
+        height: size,
+        pixels: pixels.into(),
+    }
 }

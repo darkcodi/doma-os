@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="audio-32-1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#FFFFFF"/><stop offset="0.7" stop-color="#EAF0F9"/><stop offset="1" stop-color="#C8D6EB"/></linearGradient><linearGradient id="audio-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#7F93B5"/><stop offset="0.54" stop-color="#1C2740"/></linearGradient><linearGradient id="audio-32-3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#D5E0F0"/><stop offset="1" stop-color="#9DB0CE"/></linearGradient><linearGradient id="audio-32-4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A9C8F5"/><stop offset="0.5" stop-color="#4B82D6"/><stop offset="1" stop-color="#1D418C"/></linearGradient></defs>
+<path d="M5.5 2.5h14l7 7v20h-21Z" fill="url(#audio-32-1)" stroke="url(#audio-32-2)"/>
+<path d="M20.5 10.5h5" fill="none" stroke="#A9BAD6" opacity="0.8"/>
+<path d="M7 28.5h18.5v-17.5" fill="none" stroke="#A3B5D2" opacity="0.7"/>
+<path d="M19.5 2.5v7h7Z" fill="url(#audio-32-3)" stroke="url(#audio-32-2)" stroke-linejoin="round"/>
+<g transform="translate(9 11)"><path d="M4.5 1.5L13.5 .5V10.5H11.5V4.5L6.5 5V12.5H4.5Z" fill="url(#audio-32-4)" stroke="#0A1C4A" stroke-linejoin="round"/>
+<ellipse cx="3.5" cy="12.5" rx="3" ry="2.2" fill="url(#audio-32-4)" stroke="#0A1C4A"/>
+<ellipse cx="10.5" cy="10.7" rx="3" ry="2.2" fill="url(#audio-32-4)" stroke="#0A1C4A"/>
+<path d="M5.5 11V2.6L12.5 1.8" fill="none" stroke="#DDEBFF" opacity="0.8"/></g>
+</svg>

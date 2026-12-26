@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="x-mail-32-1" x2="1" y2="1"><stop offset=".3" stop-color="#fff"/><stop offset="1" stop-color="#C6D5EA"/></linearGradient></defs>
+<path fill="url(#x-mail-32-1)" d="M3 8h26v17H3z"/>
+<path d="M4 24.500l9-8.500M28 24.500L19 16" stroke="#9DB0CC" fill="none"/>
+<path d="M4 8.500l12 10.500L28 8.500" stroke="#7F93B5" fill="#F4F8FD"/>
+<path d="M4.500 10l11.500 10L27.500 10" stroke="#fff" fill="none"/>
+<g shape-rendering="crispEdges"><path fill="#7F93B5" d="M3 7h26v1H3zM2 8h1v17H2z"/>
+<path fill="#26324A" d="M29 8h1v17h-1zM3 25h26v1H3z"/>
+<path fill="#C8372D" d="M22 18h5v5h-5z"/>
+<path fill="#F1A79F" d="M22 18h5v1h-5zM22 19h1v4h-1z"/>
+<path fill="#7C1B14" d="M26 19h1v4h-1zM23 22h3v1h-3z"/></g>
+</svg>
