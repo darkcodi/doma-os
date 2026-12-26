@@ -9,7 +9,7 @@ What gets built, in what order, and how we know each step is done. The milestone
 3. **The way of working is next.** The test harness grows with the first window. Once two agents can work side by side without colliding, everything after that can be split up.
 4. **What runs in a VM comes before what needs real hardware.** Agents can build and test it without a person at the keyboard. Sharing belongs here: it runs in VMs from start to finish.
 5. **Installation comes after all of that.** It needs everything else: a reviewed export, hardware support and secrets.
-6. **Then Doma has to reach people.** Whoever is curious today would need a USB drive and a program to write it. An app that you download and open takes that away, and it brings the first public release.
+6. **Then Doma has to reach people.** Whoever is curious today would need a USB drive and a program to write it. A demo in the browser and an app that you download and open take that away. With them comes the first public release.
 7. **Loose ends come last.** M10 gathers what the other milestones left open, so that nothing gets lost.
 
 ```mermaid
@@ -42,7 +42,7 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | [M6: A desktop from a link](#m6-a-desktop-from-a-link) | Opening, trying, saving, using and sharing profiles | Let other people try it in a VM |
 | [M7: Real hardware](#m7-real-hardware) | Support for the owner's PC and laptop, lock screen, updates and secrets | Use Doma every day |
 | [M8: New laptop, same desktop](#m8-new-laptop-same-desktop) | Installer, bootable images and a complete move | Give Doma to anyone, or move to a new computer |
-| [M9: One click to Doma](#m9-one-click-to-doma) | An app for other Linux systems that starts Doma, and the first public release | Try Doma without a USB drive or a terminal |
+| [M9: One click to Doma](#m9-one-click-to-doma) | A demo in the browser, an app for other Linux systems that starts Doma, and the first public release | Try Doma without a USB drive or a terminal |
 | [M10: Loose ends](#m10-loose-ends) | Everything the other milestones left open | Rely on Doma, without a list of exceptions |
 
 ## What gets built after what
@@ -206,16 +206,18 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 
 **Goal:** somebody who has never seen Doma gets from its page to a running desktop, without a USB drive, a program to write one, or a terminal.
 
-You download a small app for the system you have and open it. It has one button, **Try Doma**. It fetches the image, asks for your password once, closes your programs and starts Doma from memory. If you like it, you choose **Install Doma** there. If you don't, you restart, and your computer is as it was.
+You find Doma on GitHub and click on the demo. A desktop opens in the browser tab, and you look around in it. You like it and click on **Install Doma** there, which downloads a small app for the system you have. You open the app. It has one button, **Try Doma**. It fetches the image, asks for your password once, closes your programs and starts Doma from memory. If you like it, you choose **Install Doma** there. If you don't, you restart, and your computer is as it was.
 
-1. A clickable mock of the app. The owner approves it before anyone writes code for it.
-2. The app for Linux, as a `.deb` and an `.rpm`. It stays small, because it downloads the image. Before that, it looks at memory, free space, UEFI and Secure Boot. What is wrong comes in plain words, with a button that restarts into the firmware settings.
-3. The download from GitHub, in parts, because a [file of a release has to be under 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases). It goes on after a break. A signature proves that the image is Doma's before any of it runs.
-4. The switch to Doma, [as the script on the image does it](INSTALLER.md#without-a-usb-drive).
-5. **Write to USB** in the same app, for computers with too little memory and as a way to repair one.
-6. The first official release, with a tag, so that a review can tell it from a fork. Its images have full compression. The ISO should stay under 2 GiB, so that it is one download for those who write their own drive. The owner makes the repository public and publishes the release.
+1. The demo in a browser tab: the [clickable design](../design/README.md), on GitHub Pages, with an **Install Doma** icon on its desktop. It says that it is a picture of Doma and not the system itself. Whoever comes from a system without an app reads what there is instead. The real Doma in a tab stays an [experiment](BROWSER_PREVIEW.md).
+2. What you set up in the demo comes along: the apps, the shortcuts and the wallpaper. The demo makes a profile of it, and Doma starts with that. It is [reviewed like anybody's profile](SHARING.md) before it runs.
+3. A clickable mock of the app and of the icon in the demo. The owner approves both before anyone writes code for them.
+4. The app for Linux, as a `.deb` and an `.rpm`. It stays small, because it downloads the image. Before that, it looks at memory, free space, UEFI and Secure Boot. What is wrong comes in plain words, with a button that restarts into the firmware settings.
+5. The download from GitHub, in parts, because a [file of a release has to be under 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases). It goes on after a break. A signature proves that the image is Doma's before any of it runs.
+6. The switch to Doma, [as the script on the image does it](INSTALLER.md#without-a-usb-drive).
+7. **Write to USB** in the same app, for computers with too little memory and as a way to repair one.
+8. The first official release, with a tag, so that a review can tell it from a fork. Its images have full compression. The ISO should stay under 2 GiB, so that it is one download for those who write their own drive. The owner makes the repository public and publishes the release.
 
-**Done when** a fresh Ubuntu and a fresh Fedora with 8 GB of memory get from a double-click to an installed Doma without a terminal, the app refuses an image that was changed, and the same works on the owner's ThinkPad.
+**Done when** the demo opens from the README in a browser tab, an app that somebody installed there is in the Doma that starts, a fresh Ubuntu and a fresh Fedora with 8 GB of memory get from a double-click to an installed Doma without a terminal, the app refuses an image that was changed, and the same works on the owner's ThinkPad.
 
 ### M10: Loose ends
 

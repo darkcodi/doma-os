@@ -2,6 +2,8 @@
 
 An experiment: someone clicks your link and your desktop opens in a browser tab, with nothing to install. If they like it, they import the profile into Doma.
 
+This page is about the real Doma in a tab. The demo that comes first, in [M9](ROADMAP.md#m9-one-click-to-doma), is the clickable design.
+
 Nothing in the [roadmap](ROADMAP.md) depends on this. It can start once profiles can be shared, after [M6](ROADMAP.md#m6-a-desktop-from-a-link).
 
 ## Why it might work
@@ -10,7 +12,7 @@ Doma's compositor has to run nested inside another Wayland desktop anyway, for d
 
 ## The experiment
 
-1. **Build a demo.** In CI, build a shareable profile snapshot for `aarch64-linux`. Publish only the reviewed programs and files it needs, free of secrets, to a signed cache.
+1. **Build a demo.** Build a shareable profile snapshot for `aarch64-linux`. Publish only the reviewed programs and files it needs, free of secrets, to a signed cache.
 2. **Run it in a page.** Start Doma in [Unkernel](https://github.com/pithings/unkernel), a Linux kernel compiled to WebAssembly, as a nested client of [wland](https://github.com/pithings/wland), a Wayland compositor for web pages. Draw in software at first, so no graphics device is needed.
 3. **Use it.** Type, drag a window and change the wallpaper. Measure the download size, memory, time to the first frame and input delay.
 
