@@ -508,9 +508,10 @@ pub fn is_for(build: &str, lock: &[u8]) -> bool {
         // Whoever builds it says what is wrong.
         return true;
     };
-    // The one that a system brings is for the build it was made with, and doesn't say which one that is.
+    // The one that a system brings is for the release it was made with, and doesn't say which one that is. For any other
+    // build, it names no commit.
     if asked["type"] == "indirect" {
-        return true;
+        return matches!(origin, Origin::Release(_));
     }
     let wanted = original(&origin);
     let text = |of: &Value, key: &str| of[key].as_str().unwrap_or_default().to_owned();

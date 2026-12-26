@@ -1270,9 +1270,16 @@ fn a_lock_file_is_for_one_build() {
         let lock = Lock::of_build(&own_lock(OLD, OLD_TIME), original, locked);
         lock.unwrap().to_bytes()
     };
+    let of_the_system = || {
+        let mut lock: Value = serde_json::from_slice(&of(None, "darkcodi")).unwrap();
+        lock["nodes"]["doma"]["original"] = json!({"type": "indirect", "id": "doma"});
+        lock.to_string().into_bytes()
+    };
     let main = "https://github.com/darkcodi/doma-os#main";
     let fork = "https://github.com/mira/doma-os";
     for (build, lock, fits) in [
+        ("1.0", of_the_system(), true),
+        (main, of_the_system(), false),
         ("1.0", of(Some("1.0"), "darkcodi"), true),
         ("1.0", of(Some("v1.0.0"), "darkcodi"), true),
         ("1.1", of(Some("1.0"), "darkcodi"), false),
