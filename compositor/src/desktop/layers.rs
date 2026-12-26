@@ -89,6 +89,13 @@ impl State {
         self.redraw(output);
     }
 
+    /// Whether a part that looks like a window has the keyboard, such as Search. There is only one title in front.
+    pub(crate) fn is_search_in_front(&self) -> bool {
+        let layer = self.focused_layer.as_ref();
+        let place = layer.and_then(|surface| self.layer_of(surface));
+        place.is_some_and(|(_, layer)| layer.layer() == Layer::Overlay && !is_taskbar(&layer))
+    }
+
     /// A window has opened and should have the keyboard, unless a part has it that lies over everything. Then the window gets it
     /// after that one.
     pub(crate) fn leave_layer_for_new_window(&mut self) {

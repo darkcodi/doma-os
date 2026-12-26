@@ -1262,6 +1262,11 @@ mod lines {
         });
         app.roundtrip();
         assert!(!app.saw(&Seen::Key(keys::B, true)), "it was for Search");
+        let is_front = |session: &Session| {
+            let id = session.window("One");
+            session.call(move |state| state.dress(id).unwrap().front)
+        };
+        assert!(!is_front(&session), "only the title of Search is in front");
 
         // It closes on the next tap, and what is typed then is for the window again.
         session.tap(keys::SUPER);
@@ -1270,6 +1275,7 @@ mod lines {
         app.until("the window gets the letter", |app| {
             app.saw(&Seen::Key(keys::B, true))
         });
+        assert!(is_front(&session), "the window is in front again");
 
         // And if nothing opens, it isn't lost either.
         app.take();

@@ -463,7 +463,7 @@ impl State {
             title: info.title,
             icon: self.windows.icons.get(&id).cloned(),
             size: info.content.size(),
-            front: info.active,
+            front: info.active && !self.is_search_in_front(),
             maximized: info.maximized,
             dialog: !info.can_minimize || info.modal,
             can_maximize: info.can_maximize,
