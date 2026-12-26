@@ -330,7 +330,10 @@ impl Explorer {
         let known = states
             .iter()
             .all(|(lasting, _)| *lasting != Lasting::Unknown);
-        keep.tick(known).only_if(self.has_own_rule(&short))
+        // What is in the repository is always kept, whatever the tick says.
+        let included = states.iter().all(|(_, repo)| repo.is_in());
+        keep.tick(known)
+            .only_if(self.has_own_rule(&short) && !included)
     }
 
     fn has_own_rule(&self, short: &[String]) -> bool {

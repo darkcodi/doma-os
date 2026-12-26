@@ -632,9 +632,9 @@ fn for_a_file_there_are_two_other_ways() {
 fn stop_keeping_says_when_the_files_go() {
     let mut s = home();
     s.open("~");
-    s.choose("~", "Projects", "explorer.keep-after-restart");
-    // Its files are still in the repository, so only the rule is gone.
-    assert_eq!(s.service.kept(), ["~/Documents"]);
+    // What is in the repository stays anyway.
+    let item = s.item("~", "Projects", "explorer.keep-after-restart");
+    assert!(item.is_some_and(|item| item.off && item.ticked == Some(true)));
     s.choose("~", "Documents", "explorer.keep-after-restart");
     assert_eq!(s.line("~", "Documents"), "Documents | Erased |  | 1 item");
     let words = "No longer kept. It will be erased at the next restart.";
