@@ -56,7 +56,7 @@ Before it finishes an offline image, Doma verifies that everything needed for th
 
 The computer has to start with UEFI. Turn off Secure Boot in its firmware first. Doma doesn't support it yet, so the drive wouldn't start.
 
-The drive offers two choices, and the second is also inside the live desktop:
+The drive asks what to start, in a dialog like the one you sign in with. The second choice is also inside the live desktop:
 
 - **Try Doma** starts a temporary session. It doesn't write to the internal disks. On a lightweight drive, the apps come with the download in step 2. You can then try them and cancel the installation.
 - **Install Doma** starts the installation. On the live desktop it is an icon, and the first line in the Doma menu.

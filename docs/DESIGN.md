@@ -310,7 +310,7 @@ A desktop you try runs in a window with a plum title that says **Preview**, so n
 
 ### Unlocking the disk
 
-If the disk is encrypted, Doma asks for its passphrase before anything else runs. The screen is the blue of the desktop, with a dialog at the place where you sign in a moment later. In its banner it is night, and the three houses of the logo are dark. A light goes on with each letter you type. The right passphrase brings the day, and a thin line shows how far Doma has started.
+If the disk is encrypted, Doma asks for its passphrase before anything else runs. The screen is the blue of the desktop, with a dialog at the place where you sign in a moment later. In its banner it is night, and the three houses of the logo are dark. A light goes on with each letter you type. The right passphrase brings the day, and a thin line moves until Doma has started.
 
 There is no mouse yet, so there are no buttons, and `Return` is enough. The dialog names the keyboard layout, because the wrong one is a common reason for a passphrase that doesn't fit. `Esc` shows the messages of the system instead.
 

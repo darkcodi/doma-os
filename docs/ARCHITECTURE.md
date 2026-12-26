@@ -72,7 +72,7 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 
 | An app expects | Doma provides |
 | --- | --- |
-| File dialogs, screen sharing | A backend for [xdg-desktop-portal](https://flatpak.github.io/xdg-desktop-portal/). It also tells apps that the desktop is light |
+| File dialogs, screen sharing | A backend for [xdg-desktop-portal](https://flatpak.github.io/xdg-desktop-portal/). It also tells apps that the desktop is light, and which font and pointers it has. Older apps read the same from the settings of GTK and fontconfig. The insides of web pages keep their fonts |
 | An X server, for older apps | [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite), which needs only basic Wayland support from the compositor |
 | Notifications | Doma's balloons, through the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) |
 | A tray icon | A place in the tray, through [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) |
