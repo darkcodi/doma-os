@@ -686,7 +686,7 @@ gap = 8                   # from the icons to the words
 words = 22
 words-side = 4
 [size.balloon]
-padding = [9, 10]         # above and below, left and right, with the edge
+padding = [8, 9]          # above and below, left and right, inside its line
 gap = 8
 tail = [14, 14]
 width = 320               # the most
