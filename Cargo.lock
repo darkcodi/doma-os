@@ -1121,7 +1121,6 @@ dependencies = [
  "doma-beside",
  "doma-desktop",
  "doma-lock",
- "doma-look",
  "doma-platform",
  "doma-toolkit",
  "serde",
@@ -1210,12 +1209,10 @@ name = "doma-lock"
 version = "0.1.0"
 dependencies = [
  "doma-desktop",
- "doma-look",
  "doma-platform",
  "doma-profile",
  "doma-toolkit",
  "futures-util",
- "image",
  "jiff",
  "libc",
  "rustix 1.1.7",
@@ -1362,7 +1359,6 @@ dependencies = [
  "doma-updates",
  "futures-util",
  "hex",
- "image",
  "jiff",
  "rustix 1.1.7",
  "serde",

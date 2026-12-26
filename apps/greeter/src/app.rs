@@ -4,22 +4,19 @@ use crate::greetd::Greetd;
 use crate::greeter::{Do, Greeter, Leave, session};
 use crate::power;
 use doma_desktop::{ToCompositor, ToProgram, Topic};
-use doma_lock::app::{Painted, Walls, paint, pixels};
 use doma_lock::card::{Attempt, PATIENCE};
-use doma_lock::clock::{Clock, until_next_minute};
-use doma_lock::cover::{Cover, Window, Words, layout_button, who};
-use doma_lock::field::{edit, open_field};
+use doma_lock::cover::{Dialog, Words, cover, version};
+use doma_lock::field::{edit, fixed_field, open_field};
 use doma_lock::known::{self, Known};
 use doma_lock::layouts::Layouts;
 use doma_lock::person::{Person, System, computer};
 use doma_lock::sleep::{self, Sleep};
 use doma_lock::talk::Say;
-use doma_lock::wallpaper::Wallpaper;
 use doma_toolkit::{
     App, AppInfo, Bar, BarKeyboard, Cx, Event, Extent, Layer, Sender, Value, View, ViewCx, What,
-    WindowSpec, button, drop_down, label, row,
+    WindowSpec, button, drop_down,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -31,9 +28,9 @@ pub const INFO: AppInfo = AppInfo {
 const WORDS: Words = Words {
     app: "greeter",
     title: "Sign in",
-    icon: "home",
     submit: "Sign in",
     submit_id: "sign-in",
+    failed: "That didn't work",
 };
 
 /// The key of the window on the only display.
@@ -46,9 +43,8 @@ const READY: &str = "/run/doma-greeter/ready";
 pub struct Start {
     pub people: Vec<Person>,
     pub computer: Option<String>,
-    /// `Doma 1.0`
+    /// `Version 1.0`
     pub version: String,
-    pub wallpaper: Wallpaper,
     pub service: Greetd,
     /// Whether to listen to logind for sleep.
     pub hears_sleep: bool,
@@ -58,8 +54,7 @@ pub struct Start {
 
 impl Start {
     pub fn here() -> Start {
-        let folder = known::folder();
-        let known = Known::read(&folder);
+        let known = Known::read(&known::folder());
         let system = System::here();
         let accounts = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
         // On a virtual screen nobody has an account of their own. There, the file alone says who does.
@@ -70,11 +65,7 @@ impl Start {
         Start {
             people,
             computer: computer(None, &system),
-            version: match system.release() {
-                Some(release) => format!("Doma {release}"),
-                None => "Doma".into(),
-            },
-            wallpaper: known.picture(&folder),
+            version: version(system.release()),
             service: Greetd::here(),
             hears_sleep: true,
             ready: std::env::var_os("DOMA_SCREEN")
@@ -90,43 +81,35 @@ pub enum Msg {
     Stays(String),
     /// The wait with this number has lasted too long.
     TooLong(u64),
-    /// The clock is about to be wrong.
-    Minute(u32),
-    Painted(Painted),
+    /// The first picture has been made.
+    Shows,
     Sleep(Sleep),
 }
 
 pub struct GreeterScreen {
     greeter: Greeter,
     service: Arc<Greetd>,
-    clock: Clock,
-    /// Only the newest timer for the clock counts.
-    minute: u32,
-    wallpaper: Wallpaper,
-    walls: RefCell<Walls>,
     sender: Sender<Msg>,
     /// The keyboard layouts, as the last view saw them.
     layouts: RefCell<Layouts>,
     /// The displays that are on, the one to sign in at first.
     displays: Vec<String>,
     ready: Option<PathBuf>,
+    /// A picture has been made.
+    shows: Cell<bool>,
 }
 
 impl GreeterScreen {
     pub fn start(start: Start, cx: &mut Cx<Msg>) -> GreeterScreen {
-        let mut screen = GreeterScreen {
+        let screen = GreeterScreen {
             greeter: Greeter::new(start.people, start.computer, start.version),
             service: Arc::new(start.service),
-            clock: Clock::at(cx.now()),
-            minute: 0,
-            wallpaper: start.wallpaper,
-            walls: RefCell::default(),
             sender: cx.sender(),
             layouts: RefCell::default(),
             displays: Vec::new(),
             ready: start.ready,
+            shows: Cell::new(false),
         };
-        screen.look_at_the_clock(cx);
         cx.desktop(ToCompositor::Watch {
             what: vec![Topic::Displays],
         });
@@ -134,12 +117,6 @@ impl GreeterScreen {
             cx.listen(|tell| sleep::listen(move |sleep| tell.send(Msg::Sleep(sleep))));
         }
         screen
-    }
-
-    fn look_at_the_clock(&mut self, cx: &mut Cx<Msg>) {
-        self.clock = Clock::at(cx.now());
-        self.minute = self.minute.wrapping_add(1);
-        cx.after(until_next_minute(cx.now()), Msg::Minute(self.minute));
     }
 
     fn follow(&mut self, next: Vec<Do>, cx: &mut Cx<Msg>) {
@@ -176,34 +153,25 @@ impl GreeterScreen {
     }
 
     /// Who signs in: a name, a choice of names, or a field for one.
-    fn who(&self) -> Vec<View> {
-        let computer = self.greeter.computer.as_deref();
+    fn who(&self) -> View {
         let Some(person) = self.greeter.person() else {
             let typed = self.greeter.account();
-            let account = open_field("greeter.account", "Name", typed)
+            return open_field("greeter.account", "Name", typed)
                 .disabled(self.greeter.is_busy())
-                .margins(0, 0, 8, 0)
                 // Once there is a name, a wrong password leads back to the password.
                 .when(typed.is_empty(), |field| field.first_focus());
-            return vec![account];
         };
         if self.greeter.people().len() == 1 {
-            return vec![who("greeter.who".into(), &person.name, computer)];
+            return fixed_field("greeter.who", "Name", &person.name);
         }
         let names = self
             .greeter
             .people()
             .iter()
             .map(|person| person.name.as_str());
-        let choice = drop_down("greeter.who", Some(self.greeter.chosen()), names)
-            .name("Who signs in")
-            .disabled(self.greeter.is_busy());
-        let on = computer.map(|computer| label("", format!("on {computer}")).soft());
-        vec![
-            row([choice].into_iter().chain(on))
-                .gap(6)
-                .margins(0, 0, 8, 0),
-        ]
+        drop_down("greeter.who", Some(self.greeter.chosen()), names)
+            .name("Name")
+            .disabled(self.greeter.is_busy())
     }
 }
 
@@ -245,42 +213,29 @@ impl App for GreeterScreen {
             (Some((_, display)), Some(first)) => display == first,
             _ => true,
         };
+        if !self.shows.replace(true) {
+            self.sender.send(Msg::Shows);
+        }
         let greeter = &self.greeter;
-        let size = pixels(cx);
-        let wallpaper = self.walls.borrow_mut().get(size, || {
-            let sender = self.sender.clone();
-            paint(&self.wallpaper, size, move |painted| {
-                sender.send(Msg::Painted(painted));
-            });
-        });
-        let card = Window {
-            words: WORDS,
-            who: self.who(),
-            card: &greeter.card,
-            note: greeter.note(),
-            open: greeter.can_type(),
-            caps_lock: cx.caps_lock(),
-        };
         let leave = |id: &str, words: &str| button(id, words).disabled(!greeter.can_leave());
         let layouts = Layouts::of(cx);
         self.layouts.replace(layouts.clone());
-        let layout = layout_button(WORDS, &layouts);
-        Cover {
+        let dialog = is_main.then(|| Dialog {
             words: WORDS,
-            wallpaper,
-            clock: self.clock.clone(),
-            window: is_main.then(|| card.view(cx)),
-            remark: greeter.version.clone(),
-            corner: layout
-                .into_iter()
-                .chain([
-                    leave("greeter.restart", "Restart"),
-                    leave("greeter.shut-down", "Shut down"),
-                ])
-                .filter(|_| is_main)
-                .collect(),
-        }
-        .view(cx)
+            version: &greeter.version,
+            clock: None,
+            who: self.who(),
+            computer: greeter.computer.as_deref(),
+            card: &greeter.card,
+            note: greeter.note(),
+            open: greeter.can_type(),
+            layouts: &layouts,
+            more: vec![
+                leave("greeter.restart", "Restart"),
+                leave("greeter.shut-down", "Shut down"),
+            ],
+        });
+        cover(WORDS, dialog, cx)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
@@ -337,14 +292,7 @@ impl App for GreeterScreen {
                 vec![]
             }
             Msg::TooLong(turn) => self.greeter.took_too_long(turn),
-            Msg::Minute(minute) => {
-                if minute == self.minute {
-                    self.look_at_the_clock(cx);
-                }
-                vec![]
-            }
-            Msg::Painted(painted) => {
-                self.walls.get_mut().put(painted);
+            Msg::Shows => {
                 // The first picture is on its way to the display by now, so somebody can sign in.
                 if let Some(path) = self.ready.take() {
                     tell_boot(path, cx);
@@ -352,10 +300,7 @@ impl App for GreeterScreen {
                 vec![]
             }
             Msg::Sleep(Sleep::Coming) => self.greeter.falls_asleep(),
-            Msg::Sleep(Sleep::Over) => {
-                self.look_at_the_clock(cx);
-                vec![]
-            }
+            Msg::Sleep(Sleep::Over) => vec![],
         };
         self.follow(next, cx);
     }

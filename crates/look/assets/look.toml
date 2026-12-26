@@ -108,6 +108,7 @@ control-strong = { size = 12, line = 17, weight = 700 }             # the defaul
 label = { size = 12, line = 14, weight = 400 }                      # the name under an icon, in up to two lines
 note = { size = 12, line = 15, weight = 400 }                       # an explanation below a check box
 clock = { size = 12, line = 17, weight = 400, digits = "even" }
+sign = { size = 11, line = 15, weight = 400 }                       # "EN", the keyboard layout when signing in
 title = { size = 15, line = 18, weight = 700 }                      # the name of an app in Software, the first result in Search
 heading = { size = 18, line = 22, weight = 700 }                    # the name of a page or a folder
 banner = { size = 34, line = 38, weight = 700 }                     # "Doma" when signing in

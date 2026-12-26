@@ -12,11 +12,9 @@ workspace = true
 
 [dependencies]
 doma-desktop.workspace = true
-doma-look.workspace = true
 doma-platform.workspace = true
 doma-profile.workspace = true
 doma-toolkit.workspace = true
-image.workspace = true
 jiff.workspace = true
 libc.workspace = true
 rustix.workspace = true

@@ -5,7 +5,6 @@ use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
 use doma_lock::checker::Program;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
-use doma_lock::wallpaper::Wallpaper;
 use doma_toolkit::{Harness, Sender};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -29,7 +28,7 @@ impl Screen {
             let start = Start {
                 person: Person::new("ana", Some("Ana")),
                 computer: Some("desktop".into()),
-                wallpaper: Wallpaper::default(),
+                version: "Version 1.0".into(),
                 checker: checker.clone(),
                 hears_sleep: false,
             };
@@ -88,7 +87,7 @@ fn fake() -> Program {
 #[test]
 fn typing_and_return_is_all_it_takes() {
     let mut screen = Screen::new();
-    assert_eq!(screen.app.node("lock.who").name, "Ana on desktop");
+    assert_eq!(screen.app.node("lock.who").value.as_deref(), Some("Ana"));
     assert_eq!(screen.app.node("lock.clock").name, "14:05");
     assert_eq!(screen.app.node("lock.date").name, "Thursday, 24 December");
     assert!(screen.app.node("lock.password").focused);
@@ -226,11 +225,6 @@ fn sleep_empties_the_field_and_waking_up_shows_the_right_time() {
 #[test]
 fn the_clock_goes_on_and_nothing_else_wakes_up() {
     let mut screen = Screen::new();
-    // The wallpaper comes from a thread of its own.
-    screen.app.wait_until("the wallpaper", |app| {
-        let blue = |picture: doma_toolkit::Picture| picture.pixels[0] != [0x46, 0x70, 0x8f, 255];
-        blue(app.picture_of(WINDOW))
-    });
     let before = screen.app.counts();
     screen.app.pass(Duration::from_secs(59));
     assert_eq!(screen.app.counts().frames, before.frames);
@@ -252,7 +246,7 @@ fn every_display_is_covered() {
     let other = "lock@HEADLESS-2";
     screen.app.activate_window(WINDOW);
     assert!(has(&screen, WINDOW, "lock.password") && !has(&screen, other, "lock.password"));
-    assert!(has(&screen, other, "lock.clock"));
+    assert!(has(&screen, other, "lock.cover"));
     // The window follows the keyboard, with what was typed.
     screen.app.type_text("amb");
     screen.app.activate_window(other);
@@ -275,11 +269,11 @@ fn caps_lock_and_the_layout_show_as_soon_as_they_change() {
 }
 
 #[test]
-fn the_layout_button_goes_on_to_the_next_one() {
-    assert!(
-        !Screen::new().app.has("lock.keyboard"),
-        "with one there is no choice"
-    );
+fn the_layout_goes_on_to_the_next_one() {
+    let mut screen = Screen::new();
+    screen.app.click("lock.keyboard");
+    let told = serde_json::to_string(&screen.app.told_desktop).unwrap();
+    assert!(!told.contains("set-layout"), "with one there is no choice");
     let mut screen = Screen::with(&["English (US)", "German"], Ok(fake()));
     let told = |screen: &Screen| serde_json::to_string(&screen.app.told_desktop).unwrap();
     assert_eq!(screen.app.node("lock.keyboard").name, "English (US)");
@@ -300,9 +294,6 @@ fn pictures() {
         return;
     };
     let mut screen = Screen::with(&["English (US)", "German"], Ok(fake()));
-    let drawn =
-        |app: &mut Harness<LockScreen>| app.picture_of(WINDOW).pixels[0] != [0x46, 0x70, 0x8f, 255];
-    screen.app.wait_until("the wallpaper", drawn);
     let save = |screen: &mut Screen, name: &str| {
         let path = folder.join(format!("lock-{name}.png"));
         screen.app.save_picture(path).unwrap();
@@ -313,6 +304,10 @@ fn pictures() {
     save(&mut screen, "typed");
     screen.app.press("Return");
     save(&mut screen, "checking");
+    screen.until(WRONG);
+    save(&mut screen, "wrong-caps-lock");
+    screen.app.set_keyboard(false, 0);
+    screen.enter("late");
     screen.app.type_text("amb");
     save(&mut screen, "typed-ahead");
     screen.app.press("Escape");

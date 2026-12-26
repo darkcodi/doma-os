@@ -43,7 +43,7 @@
 
       with subtest("The greeter knows whose computer this is, and asks for the password"):
           greeter()
-          shows("greeter", {"name": "Amber on vm"}, user="greeter", id="greeter.who")
+          shows("greeter", {"value": "Amber"}, user="greeter", id="greeter.who")
           photo("01-greeter")
 
       with subtest("A wrong password is said, and opens nothing"):

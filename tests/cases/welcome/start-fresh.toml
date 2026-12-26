@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Greeter, lock screen and welcome", and docs/ROADMAP.md, M4: choose Start fresh, and the session opens Explorer.
+# docs/DESIGN.md, "Signing in, the lock screen and the first start", and docs/ROADMAP.md, M4: choose Start fresh, and the session opens Explorer.
 schema = 1
 title = "Start fresh makes a profile and opens Explorer"
 fixture = "no-profile"

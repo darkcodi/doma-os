@@ -54,7 +54,7 @@ pub struct Greeter {
     chosen: usize,
     account: String,
     pub computer: Option<String>,
-    /// `Doma 1.0`
+    /// `Version 1.0`
     pub version: String,
     stage: Stage,
 }
@@ -289,7 +289,7 @@ mod tests {
 
     fn greeter(names: &[&str]) -> Greeter {
         let people = names.iter().map(|name| Person::new(name, None)).collect();
-        Greeter::new(people, Some("desktop".into()), "Doma 1.0".into())
+        Greeter::new(people, Some("desktop".into()), "Version 1.0".into())
     }
 
     fn begun(greeter: &mut Greeter, password: &str) -> (Attempt, String) {

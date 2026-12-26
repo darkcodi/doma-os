@@ -3,21 +3,17 @@
 use crate::card::{Attempt, PATIENCE};
 use crate::checker::{Check, Program};
 use crate::clock::{Clock, until_next_minute};
-use crate::cover::{Cover, Window, Words, layout_button, who};
-use crate::field::edit;
+use crate::cover::{Dialog, Words, cover, version};
+use crate::field::{edit, fixed_field};
 use crate::known::{self, Known};
 use crate::layouts::Layouts;
 use crate::lock::{Do, Lock};
 use crate::person::{Person, System, computer, state_folder};
 use crate::sleep;
 use crate::talk::Say;
-use crate::wallpaper::Wallpaper;
 use doma_desktop::ToCompositor;
-use doma_toolkit::{
-    App, AppInfo, Cx, Event, Kind, Picture, Sender, View, ViewCx, What, WindowSpec,
-};
+use doma_toolkit::{App, AppInfo, Cx, Event, Kind, View, ViewCx, What, WindowSpec};
 use std::cell::RefCell;
-use std::sync::Arc;
 
 pub const INFO: AppInfo = AppInfo {
     id: "lock",
@@ -26,17 +22,18 @@ pub const INFO: AppInfo = AppInfo {
 
 const WORDS: Words = Words {
     app: "lock",
-    title: "Locked",
-    icon: "lock",
+    title: "This computer is locked",
     submit: "Unlock",
     submit_id: "unlock",
+    failed: "It stays locked",
 };
 
 /// What the lock screen finds when it starts.
 pub struct Start {
     pub person: Person,
     pub computer: Option<String>,
-    pub wallpaper: Wallpaper,
+    /// `Version 1.0`
+    pub version: String,
     /// `doma-check-password`, or why there is none.
     pub checker: Result<Program, String>,
     /// Whether to listen to logind for sleep.
@@ -45,14 +42,14 @@ pub struct Start {
 
 impl Start {
     pub fn here() -> Start {
-        let folder = known::folder();
-        let known = Known::read(&folder);
+        let known = Known::read(&known::folder());
+        let system = System::here();
         let me = Person::me();
         let name = known.name_of(&me.account).unwrap_or(&me.name).to_owned();
         Start {
             person: Person { name, ..me },
-            computer: computer(state_folder().as_deref(), &System::here()),
-            wallpaper: known.picture(&folder),
+            computer: computer(state_folder().as_deref(), &system),
+            version: version(system.release()),
             checker: Program::here(),
             hears_sleep: true,
         }
@@ -65,69 +62,7 @@ pub enum Msg {
     TooLong(u64),
     /// The clock is about to be wrong.
     Minute(u32),
-    Painted(Painted),
     Sleep(sleep::Sleep),
-}
-
-/// More displays than a computer has.
-const MOST_WALLS: usize = 8;
-
-/// A wallpaper for a display of this many pixels.
-pub type Painted = ((u32, u32), Option<Arc<Picture>>);
-
-/// Wallpapers, drawn beside the interface when a display is first seen.
-#[derive(Debug, Default)]
-pub struct Walls {
-    drawn: Vec<Painted>,
-}
-
-impl Walls {
-    /// The one for this display. The first time, `paint` is asked to draw it.
-    pub fn get(&mut self, size: (u32, u32), paint: impl FnOnce()) -> Option<Arc<Picture>> {
-        if let Some((_, picture)) = self.drawn.iter().find(|(own, _)| *own == size) {
-            return picture.clone();
-        }
-        // So that it is asked for once, and also so that a display that has gone doesn't keep its picture for ever.
-        if self.drawn.len() >= MOST_WALLS {
-            self.drawn.remove(0);
-        }
-        self.drawn.push((size, None));
-        paint();
-        None
-    }
-
-    pub fn put(&mut self, (size, picture): Painted) {
-        self.drawn.retain(|(own, _)| *own != size);
-        self.drawn.push((size, picture));
-    }
-}
-
-/// Draws a wallpaper on a thread of its own and hands it to `tell`.
-pub fn paint(
-    wallpaper: &Wallpaper,
-    (width, height): (u32, u32),
-    tell: impl FnOnce(Painted) + Send + 'static,
-) {
-    let wallpaper = wallpaper.clone();
-    let work = move || {
-        let picture = wallpaper.draw(width, height);
-        tell(((width, height), picture.map(|own| Arc::new(own.on_disk()))));
-    };
-    if let Err(e) = std::thread::Builder::new()
-        .name("wallpaper".into())
-        .spawn(work)
-    {
-        tracing::warn!("The wallpaper can't be drawn: {e}");
-    }
-}
-
-/// The size of a window in the pixels of its display.
-pub fn pixels(cx: &ViewCx) -> (u32, u32) {
-    let (width, height) = cx.window_size();
-    (
-        cx.px(width).unsigned_abs().max(1),
-        cx.px(height).unsigned_abs().max(1),
-    )
 }
 
 pub struct LockScreen {
@@ -135,11 +70,9 @@ pub struct LockScreen {
     clock: Clock,
     /// Only the newest timer for the clock counts.
     minute: u32,
-    wallpaper: Wallpaper,
-    walls: RefCell<Walls>,
+    version: String,
     checker: Result<Program, String>,
     check: Option<Check>,
-    sender: Sender<Msg>,
     /// As the last view saw them.
     layouts: RefCell<Layouts>,
     /// The window that has the keyboard, or had it last. There is one for each display.
@@ -153,11 +86,9 @@ impl LockScreen {
             lock: Lock::new(start.person, start.computer),
             clock: Clock::at(cx.now()),
             minute: 0,
-            wallpaper: start.wallpaper,
-            walls: RefCell::default(),
+            version: start.version,
             checker: start.checker,
             check: None,
-            sender: cx.sender(),
             layouts: RefCell::default(),
             active: None,
             open: false,
@@ -234,34 +165,19 @@ impl App for LockScreen {
         let card = &self.lock.card;
         let layouts = Layouts::of(cx);
         self.layouts.replace(layouts.clone());
-        let size = pixels(cx);
-        let wallpaper = self.walls.borrow_mut().get(size, || {
-            let sender = self.sender.clone();
-            paint(&self.wallpaper, size, move |painted| {
-                sender.send(Msg::Painted(painted));
-            });
-        });
-        let person = &self.lock.person.name;
-        let card = Window {
+        let dialog = has_keyboard.then(|| Dialog {
             words: WORDS,
-            who: vec![who(WORDS.id("who"), person, self.lock.computer.as_deref())],
+            version: &self.version,
+            clock: Some(&self.clock),
+            who: fixed_field(WORDS.id("who"), "Name", &self.lock.person.name),
+            computer: self.lock.computer.as_deref(),
             card,
             note: card.note(),
             open: !card.is_granted(),
-            caps_lock: cx.caps_lock(),
-        };
-        Cover {
-            words: WORDS,
-            wallpaper,
-            clock: self.clock.clone(),
-            window: has_keyboard.then(|| card.view(cx)),
-            remark: "Your windows are still open".into(),
-            corner: layout_button(WORDS, &layouts)
-                .into_iter()
-                .filter(|_| has_keyboard)
-                .collect(),
-        }
-        .view(cx)
+            layouts: &layouts,
+            more: vec![],
+        });
+        cover(WORDS, dialog, cx)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
@@ -302,7 +218,6 @@ impl App for LockScreen {
             }
             Msg::Minute(minute) if minute == self.minute => self.look_at_the_clock(cx),
             Msg::Minute(_) => {}
-            Msg::Painted(painted) => self.walls.get_mut().put(painted),
             Msg::Sleep(sleep::Sleep::Coming) => {
                 let next = self.lock.falls_asleep();
                 self.follow(next, cx);

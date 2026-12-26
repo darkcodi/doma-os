@@ -38,7 +38,7 @@ impl Screen {
         let asked = common::serve(&socket).unwrap();
         let (tell, heard) = channel();
         Screen {
-            greeter: Greeter::new(vec![Person::new(account, None)], None, "Doma 1.0".into()),
+            greeter: Greeter::new(vec![Person::new(account, None)], None, "Version 1.0".into()),
             service: Arc::new(Greetd::new(Some(socket))),
             asked,
             heard,

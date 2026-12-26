@@ -8,7 +8,6 @@ use doma_greeter::greeter::STARTING;
 use doma_lock::card::{CHECKING, WRONG};
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
-use doma_lock::wallpaper::Wallpaper;
 use doma_toolkit::{Harness, Kind, Sender};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -40,8 +39,7 @@ impl Screen {
                     .map(|name| Person::new(&name.to_lowercase(), Some(name)))
                     .collect(),
                 computer: Some("desktop".into()),
-                version: "Doma 1.0".into(),
-                wallpaper: Wallpaper::default(),
+                version: "Version 1.0".into(),
                 service: Greetd::new(Some(socket.clone())),
                 hears_sleep: false,
                 ready: Some(ready.clone()),
@@ -92,8 +90,9 @@ impl Screen {
 #[test]
 fn typing_and_return_is_all_it_takes() {
     let mut screen = Screen::new();
-    assert_eq!(screen.app.node("greeter.who").name, "Ana on desktop");
-    assert_eq!(screen.app.node("greeter.remark").name, "Doma 1.0");
+    let who = screen.app.node("greeter.who");
+    assert_eq!((&*who.name, who.value.as_deref()), ("Name", Some("Ana")));
+    assert_eq!(screen.app.node("greeter.computer").name, "desktop");
     assert!(screen.app.node("greeter.password").focused);
     screen.enter("late");
     assert_eq!(screen.message(), CHECKING);
@@ -228,11 +227,11 @@ fn every_display_is_covered_and_one_has_the_field() {
     let tree = |window| serde_json::to_string(&screen.app.tree_of(window)).unwrap();
     assert!(tree("greeter@Studio").contains("greeter.password"));
     assert!(!tree("greeter@Side").contains("greeter.password"));
-    assert!(tree("greeter@Side").contains("greeter.clock"));
+    assert!(tree("greeter@Side").contains("greeter.cover"));
 }
 
 #[test]
-fn the_layout_button_goes_on_to_the_next_one() {
+fn the_layout_goes_on_to_the_next_one() {
     let mut screen = Screen::with(&["Ana"], TWO);
     screen.app.click("greeter.keyboard");
     let told = serde_json::to_string(&screen.app.told_desktop).unwrap();
@@ -273,14 +272,15 @@ fn pictures() {
         return;
     };
     let save = |screen: &mut Screen, name: &str| {
-        screen.app.wait_until("the wallpaper", |app| {
-            app.picture_of("greeter").pixels[0] != [0x46, 0x70, 0x8f, 255]
-        });
         let path = folder.join(format!("greeter-{name}.png"));
         screen.app.save_picture(path).unwrap();
     };
     let mut screen = Screen::new();
     save(&mut screen, "empty");
+    // As in the design.
+    screen.app.type_text("workshop");
+    save(&mut screen, "typed");
+    screen.app.press("Escape");
     screen.enter("ember");
     screen.until(WRONG);
     screen.app.set_keyboard(true, 0);

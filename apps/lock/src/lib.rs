@@ -5,10 +5,10 @@
 //! | [`card`] | The conversation about a password. The greeter has the same one |
 //! | [`lock`] | The lock screen around it: when the session may open, and when not |
 //! | [`app`] | Carries out what [`lock`] decides, and shows it |
-//! | [`cover`], [`field`], [`wallpaper`] | What it looks like. The greeter looks the same |
+//! | [`cover`], [`field`] | What it looks like. The greeter looks the same |
 //! | [`checker`] | Runs `doma-check-password`, the only program here that talks to PAM |
 //! | [`talk`] | The lines between that program and this one |
-//! | [`known`] | What Doma keeps for the time before anybody has signed in: names, the wallpaper, the keyboard |
+//! | [`known`] | What Doma keeps for the time before anybody has signed in: who can sign in |
 //! | [`sleep`] | Hears from logind when the computer goes to sleep and wakes up |
 //! | [`clock`], [`person`], [`layouts`], [`secret`] | Small things that the greeter and the welcome window use too |
 //!
@@ -29,4 +29,3 @@ pub mod person;
 pub mod secret;
 pub mod sleep;
 pub mod talk;
-pub mod wallpaper;

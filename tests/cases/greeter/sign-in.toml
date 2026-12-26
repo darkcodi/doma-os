@@ -21,7 +21,7 @@ timeout-ms = 20000
 [[step]]
 do = "check"
 target = { window = "greeter", id = "greeter.who" }
-until = { name = "Ana on desktop" }
+until = { value = "Ana" }
 
 [[step]]
 do = "type"

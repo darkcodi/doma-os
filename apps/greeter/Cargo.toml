@@ -24,7 +24,6 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
-doma-look.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 

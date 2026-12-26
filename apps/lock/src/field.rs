@@ -9,18 +9,20 @@ use crate::card::Edit;
 use crate::secret::Secret;
 use doma_toolkit::{
     Control, Cursor, DrawCx, Input, InputCx, Key, KeyPress, Kit, Lay, Len, Look, MeasureCx,
-    MouseButton, Paint, Part, Point, Rect, Refusal, Size, Space, TextSpec, Value, View, What,
+    MouseButton, Part, Point, Rect, Refusal, Size, Space, TextSpec, Value, View, What,
 };
 
 const DOT: &str = "•";
+/// How high the line is where the next letter goes.
+const CARET: f32 = 13.0;
 
 /// See the [module](self).
 #[derive(Debug, Clone, PartialEq)]
 struct Field {
     /// The text itself where everybody may read it, such as the name of an account. Otherwise as many dots.
     shown: Shown,
-    /// What an empty field asks for.
-    hint: String,
+    /// Nothing can be typed, because it only says who signs in.
+    fixed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,7 +31,7 @@ enum Shown {
     Text(String),
 }
 
-/// A field that shows dots. `question` is what it asks for.
+/// A field that shows dots. `question` is what it asks for, and what screen readers say.
 #[track_caller]
 pub fn hidden_field(id: impl Into<String>, question: &str, typed: &Secret) -> View {
     let shown = Shown::Dots(typed.letters());
@@ -42,10 +44,20 @@ pub fn open_field(id: impl Into<String>, question: &str, typed: &str) -> View {
     field(id, Kit::TextInput, question, Shown::Text(typed.to_owned())).value(typed)
 }
 
+/// The same field for something that is known already.
+#[track_caller]
+pub fn fixed_field(id: impl Into<String>, what: &str, text: &str) -> View {
+    let field = Field {
+        shown: Shown::Text(text.to_owned()),
+        fixed: true,
+    };
+    View::of(id, Kit::TextInput, field).name(what).value(text)
+}
+
 #[track_caller]
 fn field(id: impl Into<String>, role: Kit, question: &str, shown: Shown) -> View {
-    let hint = question.to_owned();
-    View::of(id, role, Field { shown, hint }).name(question)
+    let fixed = false;
+    View::of(id, role, Field { shown, fixed }).name(question)
 }
 
 /// What an event of a field does to its text.
@@ -85,7 +97,7 @@ impl Control for Field {
     fn lay(&self, _: &View, look: &Look) -> Lay {
         let side = Some(Len::Px(look.size.field.padding));
         Lay {
-            height: Some(Len::Px(look.size.control)),
+            height: Some(Len::Px(look.size.field.height)),
             padding: [Some(Len::Px(0.0)), side, Some(Len::Px(0.0)), side],
             shrink: Some(0.0),
             ..Lay::default()
@@ -102,9 +114,7 @@ impl Control for Field {
 
     fn draw(&self, cx: &mut DrawCx) {
         let place = cx.inner();
-        // Letters stand a little below the middle, as in the design.
-        let below = cx.px(1.0);
-        let middle = |size: Size| place.y + (place.height - size.height).div_euclid(2) + below;
+        let middle = |height: i32| place.y + (place.height - height).div_euclid(2);
         let line = cx.px(1.0);
         let room = place.width - line * 2;
         let text = match &self.shown {
@@ -112,6 +122,8 @@ impl Control for Field {
                 let dot = cx.lay_out(DOT).size().width.max(1);
                 DOT.repeat((*count).min((room / dot).max(1) as usize))
             }
+            // Nobody types here, so the beginning shows.
+            Shown::Text(text) if self.fixed => text.clone(),
             Shown::Text(text) => {
                 // The end shows, because that is where typing goes on.
                 let mut letters = text.chars();
@@ -121,28 +133,21 @@ impl Control for Field {
                 letters.as_str().to_owned()
             }
         };
-        // Before the first letter of the hint, and not on it.
-        let mut end = place.x - line;
-        if text.is_empty() {
-            let hint =
-                cx.lay_out_as(&TextSpec::new(self.hint.as_str(), cx.text_style()).within(room));
-            let ink = cx.color(Paint::InkHint);
-            cx.text_in(&hint, Point::new(place.x, middle(hint.size())), ink);
-        } else {
-            let text = cx.lay_out(&text);
-            cx.text(&text, Point::new(place.x, middle(text.size())));
-            end = place.x + text.size().width;
+        let mut end = place.x + line;
+        if !text.is_empty() {
+            let text = cx.lay_out_as(&TextSpec::new(text, cx.text_style()).within(room));
+            cx.text(&text, Point::new(place.x, middle(text.size().height)));
+            end += text.size().width;
         }
         if cx.mood().focused && !cx.mood().disabled {
-            let height = cx.px(16.0);
-            let top = middle(Size::new(line, height)) - below;
+            let height = cx.px(CARET);
             let ink = cx.ink();
-            cx.fill(Rect::new(end, top, line, height), ink);
+            cx.fill(Rect::new(end, middle(height), line, height), ink);
         }
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
-        if cx.is_disabled() {
+        if cx.is_disabled() || self.fixed {
             return false;
         }
         match input {
@@ -159,19 +164,24 @@ impl Control for Field {
     }
 
     fn focusable(&self) -> bool {
-        true
+        !self.fixed
     }
 
-    fn always_shows_focus(&self) -> bool {
-        true
+    // The line where the next letter goes says it.
+    fn has_focus_ring(&self) -> bool {
+        false
     }
 
     fn cursor(&self) -> Cursor {
-        Cursor::Text
+        if self.fixed {
+            Cursor::Default
+        } else {
+            Cursor::Text
+        }
     }
 
     fn actions(&self) -> &'static [&'static str] {
-        &["set-value"]
+        if self.fixed { &[] } else { &["set-value"] }
     }
 
     fn act(&self, action: &str, value: Option<&str>, cx: &mut InputCx) -> Result<(), Refusal> {

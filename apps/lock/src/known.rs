@@ -1,14 +1,12 @@
 //! What Doma keeps in `/persistent/doma/greeter` for the time before anybody has signed in.
 //!
-//! The profile service writes it whenever something in there changes: `greeter.json`, and a copy of the wallpaper that it has
-//! decoded and scaled itself. The lock screen uses the same copy, so it looks the same and needs nobody to answer first.
+//! The profile service writes `greeter.json` there whenever something in it changes. The lock screen reads it, too, so that it
+//! needs nobody to answer first.
 //!
 //! The folder belongs to the owner and the greeter runs as another user. So everything in it is checked again here, and
 //! nothing in it can stop the greeter: it then shows less.
 
 use crate::person::{Account, Person, System};
-use crate::wallpaper::Wallpaper;
-use doma_profile::Fit;
 use rustix::fs::{FileType, Mode, OFlags};
 use serde::Deserialize;
 use std::io::Read;
@@ -21,9 +19,6 @@ const LARGEST: u64 = 1024 * 1024;
 #[serde(rename_all = "kebab-case", default)]
 pub struct Known {
     pub users: Vec<User>,
-    /// The name of a file in the same folder.
-    pub wallpaper: Option<String>,
-    pub fit: Fit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -53,14 +48,6 @@ impl Known {
             .unwrap_or_default()
     }
 
-    /// What to draw behind everything.
-    pub fn picture(&self, folder: &Path) -> Wallpaper {
-        Wallpaper {
-            file: self.wallpaper(folder),
-            fit: self.fit,
-        }
-    }
-
     /// The full name that Doma has for an account.
     pub fn name_of(&self, account: &str) -> Option<&str> {
         let user = self.users.iter().find(|user| user.name == account)?;
@@ -68,17 +55,6 @@ impl Known {
             .as_deref()
             .map(str::trim)
             .filter(|name| !name.is_empty())
-    }
-
-    /// The picture, if the name stays in the folder and is that of a file.
-    fn wallpaper(&self, folder: &Path) -> Option<PathBuf> {
-        let name = self.wallpaper.as_deref()?;
-        if name.is_empty() || name.contains('/') || name == ".." {
-            return None;
-        }
-        let path = folder.join(name);
-        let is_file = std::fs::symlink_metadata(&path).is_ok_and(|about| about.is_file());
-        is_file.then_some(path)
     }
 
     /// Everyone in the file, whether they have an account or not.
@@ -153,16 +129,10 @@ ana:x:1000:100:Ana Lindqvist:/home/ana:/bin/sh
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(
             folder.path().join("greeter.json"),
-            r#"{"version":1,"users":[{"name":"ana","full-name":"Ana"}],"wallpaper":"wallpaper.png",
-                "fit":"fill","keyboard":"us,de","language":"en_US.UTF-8"}"#,
+            r#"{"version":1,"users":[{"name":"ana","full-name":"Ana"}],"keyboard":"us,de","language":"en_US.UTF-8"}"#,
         )
         .unwrap();
-        std::fs::write(folder.path().join("wallpaper.png"), "").unwrap();
         let known = Known::read(folder.path());
-        assert_eq!(
-            known.wallpaper(folder.path()),
-            Some(folder.path().join("wallpaper.png"))
-        );
         let people = known.people(&System::default(), ACCOUNTS);
         assert_eq!(names(&people), ["Ana", "zoe"]);
         assert_eq!(people[0].account, "ana");
@@ -192,24 +162,10 @@ ana:x:1000:100:Ana Lindqvist:/home/ana:/bin/sh
                 name: "somebody-else".into(),
                 full_name: Some("Somebody Else".into()),
             }],
-            ..Known::default()
         };
         let people = known.people(&System::default(), ACCOUNTS);
         assert_eq!(names(&people), ["zoe", "Ana Lindqvist"]);
         assert!(known.people(&System::default(), "").is_empty());
-    }
-
-    #[test]
-    fn a_wallpaper_stays_in_its_folder() {
-        let folder = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink("/etc/passwd", folder.path().join("link.png")).unwrap();
-        for name in ["../x.png", "/etc/passwd", "..", "", "gone.png", "link.png"] {
-            let known = Known {
-                wallpaper: Some(name.into()),
-                ..Known::default()
-            };
-            assert_eq!(known.wallpaper(folder.path()), None, "{name}");
-        }
     }
 
     #[test]

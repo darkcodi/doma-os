@@ -95,6 +95,7 @@ names! {
         Label = "label",
         Note = "note",
         Clock = "clock",
+        Sign = "sign",
         Title = "title",
         Heading = "heading",
         Banner = "banner",

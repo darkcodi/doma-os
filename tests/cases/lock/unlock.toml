@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Greeter, lock screen and welcome": the lock screen covers the session until you sign in again.
+# docs/DESIGN.md, "Signing in, the lock screen and the first start": the lock screen covers the session until you sign in again.
 schema = 1
 title = "Only the right password opens a locked session"
 fixture = "ana"
