@@ -106,7 +106,7 @@ fn failure(error: zbus::Error) -> Failure {
     match name.rsplit('.').next().unwrap_or_default() {
         "UnknownMethod" | "UnknownInterface" => Failure::new(
             Code::Unknown,
-            "Doma’s service comes from an older version that can’t do this yet.",
+            "Doma’s service comes from an older version that can’t do this yet. Sign in again.",
         ),
         "ServiceUnknown" | "NameHasNoOwner" | "NoReply" | "Disconnected" => Failure::gone(),
         kind => {
