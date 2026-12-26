@@ -286,6 +286,11 @@ kbd { font: 500 11px/14px var(--font); min-width: 15px; height: 15px; padding: 0
 #cover .group { left: 50%; top: 50%; }
 #cover .big { position: absolute; left: 0; right: 0; text-align: center; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.35), 0 0 12px rgba(0,0,0,.25); }
 #cover .corner { position: absolute; right: 16px; bottom: 14px; display: flex; gap: 8px; } #cover .who { position: absolute; left: 18px; bottom: 16px; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.45); }
+#cover.unlock .night { position: absolute; inset: 0; background: #0b1626; } #cover .who.right { left: auto; right: 18px; }
+#cover .houses { position: absolute; left: 50%; top: calc(50% - 156px); margin-left: -88.7px; line-height: 0; } /* Without their shadow, the houses are in the middle. */
+#cover .ask { position: absolute; left: 0; right: 0; top: calc(50% + 34px); display: flex; flex-direction: column; align-items: center; color: #fff; font: 600 16px/22px var(--font); text-shadow: 0 1px 0 rgba(0,0,0,.45), 0 0 10px rgba(0,0,0,.25); }
+#cover .ask input { width: 286px; height: 28px; margin-top: 6px; padding: 0 8px; border: 1px solid; border-color: var(--shade-deep) var(--light) var(--light) var(--shade-deep); background: #fff; font: 16px/26px var(--font); }
+#cover .ask span { margin-top: 8px; padding: 0 9px; border: 1px solid var(--tab-edge); background: var(--tab); color: var(--ink); font: 400 14px/20px var(--font); text-shadow: none; }
 #fade { position: absolute; inset: 0; z-index: 8500; background: #14181c; opacity: 0; pointer-events: none; transition: opacity .28s; } #fade.on { opacity: 1; }
 
 /* ---------- terminal, editor ---------- */

@@ -248,6 +248,12 @@ From here you review the diff, commit the changes you pick and push. **Show diff
 
 A desktop you try runs in a window with a colored frame that says **Preview**, so nobody mistakes it for their own. While that window has the focus, the preview gets every key, `Super` included. The frame says how to get out.
 
+### Unlocking the disk
+
+If the disk is encrypted, Doma asks for its passphrase before anything else runs. It is night, and the three houses of the logo are dark. The right passphrase turns on their lights, window by window, and day breaks while Doma starts. It ends on the ground of the desktop, where the greeter appears.
+
+The screen always has Doma's own wallpaper, because yours is still on the locked disk. There is no mouse yet, so there are no buttons, and `Return` is enough. The bottom names the keyboard layout, because the wrong one is a common reason for a passphrase that doesn't fit. Caps Lock is pointed out, too. `Esc` shows the messages of the system instead.
+
 ### Greeter, lock screen and welcome
 
 The greeter and the lock screen look like the desktop they lead to. There is only one, so the greeter has no menu to pick a session. The lock screen covers the session until you sign in again, even if the lock screen itself crashes.
