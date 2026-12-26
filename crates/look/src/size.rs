@@ -48,7 +48,7 @@ sizes! {
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, settings: SettingsSize,
         sign_in: SignInSize, editor: EditorSize, terminal: TerminalSize, viewer: ViewerSize, open: OpenSize,
-                    }
+    }
     /// Everything around what an app shows.
     WindowSize {
         frame: f32, title: f32, title_below: f32, title_left: f32, title_gap: f32, title_right: f32, button: [f32; 2],
