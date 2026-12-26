@@ -237,7 +237,10 @@ fn screens_have_names_and_a_state() {
     let computer = Computer::with_screens();
     let nobody = computer.doma(&["screen", "tree", "explorer-test"]);
     assert_eq!((nobody.exit, nobody.error().as_str()), (4, "not-found"));
-    assert_eq!(computer.doma(&["screen", "destroy", "explorer-test"]).exit, 4);
+    assert_eq!(
+        computer.doma(&["screen", "destroy", "explorer-test"]).exit,
+        4
+    );
     let wrong = computer.in_source("doma screen create one --fixture temporary-hom");
     assert_eq!(wrong.exit, 4);
     assert!(wrong.out.contains("temporary-home"), "{}", wrong.out);

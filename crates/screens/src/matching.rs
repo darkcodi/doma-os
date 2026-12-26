@@ -546,7 +546,7 @@ fn likeness(target: &Target, node: &Node) -> f64 {
     }
 }
 
-/// `folder "Sample"`, `control files.persistence`.
+/// `folder "Sample"`, `control explorer.persistence`.
 pub fn wording(target: &Target) -> String {
     let as_node = Node {
         id: target.id.clone().unwrap_or_default(),

@@ -24,14 +24,14 @@ Nothing on them can reach the person's desktop. Make a screen, run an app on it,
 
 const STEPS: &str = "Does steps in order and stops at the first that fails. The answer has one result for each step that ran, \
 and the failure with controls that nearly matched. A target is {\"id\"} or {\"role\", \"name\"}, both with an optional \
-\"window\" such as \"files\", or {\"at\": [x, y]} for apps that describe nothing. Steps: \
-{\"do\":\"run\",\"command\":[\"files\"],\"wait-ready\":true}, {\"do\":\"tree\",\"window\":\"files\"}, {\"do\":\"windows\"}, \
+\"window\" such as \"explorer\", or {\"at\": [x, y]} for apps that describe nothing. Steps: \
+{\"do\":\"run\",\"command\":[\"explorer\"],\"wait-ready\":true}, {\"do\":\"tree\",\"window\":\"explorer\"}, {\"do\":\"windows\"}, \
 {\"do\":\"click\",\"target\":T,\"button\":\"right\"}, {\"do\":\"open\",\"target\":T} (a double-click), {\"do\":\"hover\",\"target\":T}, \
 {\"do\":\"drag\",\"from\":T,\"to\":T}, {\"do\":\"scroll\",\"target\":T,\"dx\":0,\"dy\":200}, {\"do\":\"type\",\"text\":\"…\",\"target\":T}, \
 {\"do\":\"press\",\"keys\":\"Super+B\"}, {\"do\":\"invoke\",\"target\":T,\"action\":\"set-value\",\"value\":\"…\"}, \
 {\"do\":\"wait\",\"target\":T,\"until\":{\"value\":\"persistent\"},\"timeout-ms\":10000}, \
 {\"do\":\"check\",\"target\":T,\"until\":{\"focused\":true}}, {\"do\":\"settle\",\"quiet-ms\":200,\"timeout-ms\":10000}, \
-{\"do\":\"capture\",\"window\":\"files\"}, {\"do\":\"stats\",\"for-ms\":10000}.";
+{\"do\":\"capture\",\"window\":\"explorer\"}, {\"do\":\"stats\",\"for-ms\":10000}.";
 
 #[derive(Debug, Deserialize)]
 struct Message {

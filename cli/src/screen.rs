@@ -30,7 +30,7 @@ pub struct At {
     /// An app, which means its active window, or the number of a window, such as #3
     #[arg(long, value_name = "WINDOW")]
     window: Option<String>,
-    /// The control's ID, such as files.persistence
+    /// The control's ID, such as explorer.persistence
     #[arg(long, value_name = "ID")]
     id: Option<String>,
     /// What it is, such as button or folder
@@ -115,16 +115,14 @@ enum Command {
     /// All screens. One in the shell of a task is called TASK:SCREEN out here, and can be watched, paused and taken over
     List,
     /// The variables that a program needs to be on this screen
-    Env {
-        screen: String,
-    },
+    Env { screen: String },
     /// Start a program on the screen
     Run {
         screen: String,
         /// Wait until its window has drawn something
         #[arg(long)]
         wait_ready: bool,
-        /// One of Doma's apps, such as files, or any program
+        /// One of Doma's apps, such as explorer, or any program
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,
     },
@@ -134,9 +132,9 @@ enum Command {
         #[arg(long, value_name = "WINDOW")]
         window: Option<String>,
     },
-    Windows {
-        screen: String,
-    },
+    /// All windows, the oldest first: their app, title and place, and whether one is active, minimized or maximized
+    Windows { screen: String },
+    /// Click on a control or a place
     Click {
         screen: String,
         #[command(flatten)]
@@ -172,6 +170,7 @@ enum Command {
         #[arg(long, value_name = "KEY", value_delimiter = ',')]
         held: Vec<String>,
     },
+    /// Scroll, with the pointer there
     Scroll {
         screen: String,
         #[command(flatten)]
@@ -202,10 +201,7 @@ enum Command {
         target: At,
     },
     /// Press keys, such as Super+B
-    Press {
-        screen: String,
-        keys: String,
-    },
+    Press { screen: String, keys: String },
     /// Use a control's own action, without the pointer
     Invoke {
         screen: String,
@@ -291,26 +287,17 @@ enum Command {
         out: Option<PathBuf>,
     },
     /// Read colors, fonts and spacing again
-    ReloadLook {
-        screen: String,
-    },
+    ReloadLook { screen: String },
     /// Take over: agents can't act on the screen until it is handed back
-    TakeOver {
-        screen: String,
-    },
-    HandBack {
-        screen: String,
-    },
-    Pause {
-        screen: String,
-    },
-    Resume {
-        screen: String,
-    },
+    TakeOver { screen: String },
+    /// Let agents act on the screen again
+    HandBack { screen: String },
+    /// Nobody can act on the screen until it goes on
+    Pause { screen: String },
+    /// Go on after a pause
+    Resume { screen: String },
     /// End everything on the screen and remove its files
-    Destroy {
-        screen: String,
-    },
+    Destroy { screen: String },
     /// Offer all of this to an agent, over the Model Context Protocol
     Mcp {
         #[command(flatten)]

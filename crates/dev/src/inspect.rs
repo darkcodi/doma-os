@@ -124,7 +124,7 @@ impl Engine {
         };
         if !case.name.contains('.') || !case.name.split('.').all(fits) {
             return Err(Error::refused(format!(
-                "\"{}\" can't be the name of a case. Name its folder and what it shows, such as files.persistence.",
+                "\"{}\" can't be the name of a case. Name its folder and what it shows, such as explorer.persistence.",
                 case.name
             )));
         }

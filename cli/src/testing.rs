@@ -49,7 +49,7 @@ pub struct Test {
     /// Test again after every edit, until you press Ctrl+C
     #[arg(long)]
     watch: bool,
-    /// Such as files.persistence, or files for all in that folder. All, unless given
+    /// Such as explorer.persistence, or explorer for all in that folder. All, unless given
     #[arg(long, value_name = "CASE")]
     case: Vec<String>,
     /// Say what is different from an earlier run, by its ID

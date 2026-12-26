@@ -76,7 +76,7 @@ pub struct Virtual {
 /// [`row`], [`label`](crate::label) or [`button`](crate::button), and change it with the methods here.
 #[derive(Clone, Debug, Default)]
 pub struct View {
-    /// Stable and unique in its window, beginning with the app: `files.keep-after-reboot`. Tests use it, and what a
+    /// Stable and unique in its window, beginning with the app: `explorer.keep-after-restart`. Tests use it, and what a
     /// control remembers hangs on it.
     pub id: String,
     pub role: Role,

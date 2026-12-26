@@ -9,7 +9,7 @@ use crate::collections::{Columns, Dropped, Typed};
 pub struct Event {
     /// The key of the window, from [`WindowSpec`](crate::WindowSpec).
     pub window: String,
-    /// The control, such as `files.keep-after-reboot`. Empty if it happened to the window itself.
+    /// The control, such as `explorer.keep-after-restart`. Empty if it happened to the window itself.
     pub id: String,
     /// For a menu item: the control whose menu it was in. Empty for the menu bar.
     pub target: String,

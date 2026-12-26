@@ -78,7 +78,7 @@ enum Command {
     Status,
     /// From a control to its source, its profile key and the closest case
     Inspect {
-        /// Such as files.persistence
+        /// Such as explorer.persistence
         #[arg(long)]
         id: String,
         /// The screen with the running app. The only one there is, unless given
@@ -87,7 +87,7 @@ enum Command {
     },
     /// Make a new case of what was done on a screen
     Record {
-        /// Such as files.rename
+        /// Such as explorer.rename
         case: String,
         #[arg(long, value_name = "SCREEN")]
         screen: String,
