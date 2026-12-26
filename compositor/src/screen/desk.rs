@@ -126,7 +126,7 @@ fn window(state: &State, id: WindowId) -> Option<Listed> {
 
 /// Everything that has controls: windows, the one used last first, then the parts of the desktop.
 pub(super) fn list(state: &State, next: &Cell<u64>) -> Vec<Listed> {
-    let windows = state.windows.wm.by_use().into_iter();
+    let windows = state.windows.wm.all_by_use().into_iter();
     let windows = windows.filter_map(|id| window(state, id));
     let covers = state.items().into_iter().filter_map(|item| {
         let Item::Cover { output, surface } = item else {

@@ -255,6 +255,9 @@ fn a_dialog_opens_over_the_middle_of_its_window_and_stays_in_front_of_it() {
     desk.wm.activate(a);
     assert_eq!(desk.visible(), [b, a, dialog]);
     assert_eq!(desk.wm.active(), Some(a), "it isn't modal");
+    // Alt+Tab goes through the windows, and doma screen lists the dialogs too.
+    assert_eq!(desk.wm.by_use(), [a, b]);
+    assert!(desk.wm.all_by_use().contains(&dialog));
 }
 
 #[test]

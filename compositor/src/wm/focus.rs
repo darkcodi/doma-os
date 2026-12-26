@@ -126,6 +126,18 @@ impl Wm {
         windows.into_iter().map(|(id, _)| id).collect()
     }
 
+    /// All windows and their dialogs, the one used last comes first.
+    pub fn all_by_use(&self) -> Vec<WindowId> {
+        let mut windows: Vec<_> = self
+            .windows
+            .values()
+            .filter(|window| window.here)
+            .map(|window| (std::cmp::Reverse(window.used), window.id))
+            .collect();
+        windows.sort();
+        windows.into_iter().map(|(_, id)| id).collect()
+    }
+
     /// The windows of an app, the one used last comes first. That one is meant by the name of the app.
     pub fn windows_of(&self, app: &str) -> Vec<WindowId> {
         let mut windows: Vec<_> = self
