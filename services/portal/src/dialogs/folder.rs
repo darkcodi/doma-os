@@ -311,7 +311,7 @@ mod tests {
             .filter(|p| p.icon != "usb")
             .map(|p| p.title.as_str())
             .collect();
-        assert_eq!(titles, ["Home", "Projects", "Doma"]);
+        assert_eq!(titles, ["Home", "Projects", "Disk"]);
         let mounts = b"1 2 0:3 / /proc rw - proc proc rw\n2 3 8:1 / /run/media/ana/My\\040Stick rw - vfat /dev/sdb1 rw\n";
         assert_eq!(drives(mounts)[0].title, "My Stick");
     }

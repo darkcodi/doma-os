@@ -500,7 +500,8 @@ async fn a_screenshot_shows_the_whole_desktop() {
     let picture = image::open(&file).unwrap().to_rgba8();
     assert_eq!(picture.dimensions(), (500, 200));
     assert_eq!(picture.get_pixel(15, 25).0, RED);
-    assert_eq!(picture.get_pixel(5, 5).0, [0, 0, 0, 255]);
+    let desktop = doma_look::Look::built_in().color(doma_look::Paint::Desk);
+    assert_eq!(picture.get_pixel(5, 5).0, desktop.to_array());
 
     // The owner's own ones stay, and two in the same second don't replace each other.
     let places = Places {
