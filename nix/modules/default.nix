@@ -18,6 +18,7 @@
     ./secrets.nix
     ./session.nix
     ./setup.nix
+    ./splash.nix
     ./storage.nix
   ];
 

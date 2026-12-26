@@ -1,0 +1,184 @@
+# What shows before Doma is there: it is night, and the three houses are dark. The passphrase opens the disk, and then the
+# lights go on and it gets day. The desktop's own ground is behind it, so the sign-in comes without a jump.
+#
+# The language: https://www.freedesktop.org/wiki/Software/Plymouth/Scripts/. draw.py makes the pictures. Nobody has a mouse
+# here, so there are no buttons.
+
+# --- The size of everything
+
+W = Window.GetWidth();
+H = Window.GetHeight();
+S = 3; size = "3";
+if (H < 1900) { S = 2; size = "2"; }
+if (H < 1300) { S = 1.5; size = "15"; }
+if (H < 960) { S = 1; size = "1"; }
+
+fun load(name) { return Image(size + "/" + name + ".png"); }
+# Two pictures are different on every computer, and aren't part of the theme.
+fun own(name) { return Image("../../../../../../../../../../etc/plymouth/doma/" + size + "/" + name + ".png"); }
+
+fun put(image, x, y, z) {
+  local.sprite = Sprite(image);
+  sprite.SetPosition(Math.Int(x), Math.Int(y), z);
+  return sprite;
+}
+
+# In the middle, `y` design pixels below the middle of the display.
+fun centered(name, y, z, opacity) {
+  local.image = load(name);
+  local.sprite = put(image, W / 2 - image.GetWidth() / 2, H / 2 + y * S, z);
+  sprite.SetOpacity(opacity);
+  return sprite;
+}
+
+# --- The ground, and the night above it
+
+wall = Image("wall.png");
+stretch = W / wall.GetWidth();
+if (H / wall.GetHeight() > stretch) stretch = H / wall.GetHeight();
+wall = wall.Scale(Math.Int(wall.GetWidth() * stretch + 0.5), Math.Int(wall.GetHeight() * stretch + 0.5));
+ground = put(wall, (W - wall.GetWidth()) / 2, (H - wall.GetHeight()) / 2, 0);
+night = put(Image("night.png").Scale(W, H), 0, 0, 1);
+
+# --- The houses
+
+HOUSES = -156;
+WINDOWS = 8;
+day_houses = centered("houses", HOUSES, 2, 1);
+night_houses = centered("houses-night", HOUSES, 3, 1);
+for (i = 0; i < WINDOWS; i++) light[i] = centered("window-" + i, HOUSES, 4, 0);
+
+# How dark it is, from 1 to 0.
+fun darkness(much) {
+  night.SetOpacity(0.8 * much);
+  night_houses.SetOpacity(much);
+}
+darkness(1);
+
+# --- The words and the field
+
+LINE = 25;
+FIELD = 62;
+BELOW = 98;
+ask = centered("ask", LINE, 5, 0);
+opening = centered("opening", LINE, 5, 0);
+starting = centered("starting", LINE, 5, 0);
+wrong = centered("wrong", BELOW, 5, 0);
+caps = centered("caps", BELOW, 5, 0);
+field = centered("field", FIELD, 5, 0);
+
+margin = 16 * S;
+image = own("keyboard");
+if (image) keyboard = put(image, margin, H - margin - image.GetHeight(), 5);
+image = own("computer");
+if (image) put(image, W - margin - image.GetWidth(), H - margin - image.GetHeight(), 5);
+
+bullet = load("bullet");
+step = bullet.GetWidth() * 0.92;
+room = Math.Int((load("field").GetWidth() - 20 * S) / step);
+left = W / 2 - load("field").GetWidth() / 2 + 7 * S;
+caret = put(load("caret"), left, H / 2 + (FIELD + 5) * S, 6);
+caret.SetOpacity(0);
+for (i = 0; i < room; i++) {
+  dot[i] = put(bullet, left + i * step, H / 2 + (FIELD + 8) * S, 6);
+  dot[i].SetOpacity(0);
+}
+
+# How many characters there are. The last ones show if they don't all fit.
+fun fill(count) {
+  if (count > room) count = room;
+  for (i = 0; i < room; i++) dot[i].SetOpacity(i < count);
+  caret.SetX(Math.Int(left + count * step + S));
+}
+
+# --- What happens
+
+asking = 0;     # The field is there
+answered = 0;   # A passphrase was typed and is being tried
+open = 0;       # The disk is open
+since = 0;      # How many steps ago
+length = 0;
+
+fun show_field(on) {
+  global.asking = on;
+  ask.SetOpacity(on);
+  field.SetOpacity(on);
+  caret.SetOpacity(on);
+  if (!on) {
+    fill(0);
+    wrong.SetOpacity(0);
+    caps.SetOpacity(0);
+  }
+}
+
+# systemd asks once more if it was the wrong one.
+fun on_password(prompt, bullets) {
+  if (!asking) {
+    opening.SetOpacity(0);
+    show_field(1);
+    wrong.SetOpacity(answered);
+    global.answered = 0;
+  }
+  if (bullets > 0) wrong.SetOpacity(0);
+  global.length = bullets;
+  fill(bullets);
+}
+Plymouth.SetDisplayPasswordFunction(on_password);
+
+fun on_normal() {
+  if (!asking) return;
+  show_field(0);
+  global.answered = 1;
+  opening.SetOpacity(1);
+}
+Plymouth.SetDisplayNormalFunction(on_normal);
+
+fun is_open() {
+  if (open) return;
+  global.open = 1;
+  opening.SetOpacity(0);
+  show_field(0);
+  starting.SetOpacity(1);
+}
+fun on_status(status) {
+  if (status == "systemd-cryptsetup@doma.service") is_open();
+}
+Plymouth.SetUpdateStatusFunction(on_status);
+# A disk without a passphrase, too.
+Plymouth.SetRootMountedFunction(is_open);
+
+RATE = 20;
+Plymouth.SetRefreshRate(RATE);
+# A large display takes longer to draw, and gets fewer steps.
+pace = 1;
+if (W * H > 5000000) pace = 3;
+
+fun on_refresh() {
+  if (asking) {
+    # The same place. What is wrong with the last one comes first.
+    caps.SetOpacity(Plymouth.GetCapslockState() && wrong.GetOpacity() < 0.5);
+  }
+  if (!open || since > 3 * RATE) return;
+  global.since++;
+  for (i = 0; i < WINDOWS; i++) if (since >= i * 0.32 * RATE) light[i].SetOpacity(1);
+  if (since % pace == 0) {
+    local.much = 1 - since / (2.4 * RATE);
+    if (much < 0) much = 0;
+    darkness(much);
+  }
+}
+Plymouth.SetRefreshFunction(on_refresh);
+
+# The desktop takes over from the last picture.
+fun on_quit() {
+  if (Plymouth.GetMode() != "boot") return;
+  darkness(0);
+  for (i = 0; i < WINDOWS; i++) light[i].SetOpacity(1);
+}
+Plymouth.SetQuitFunction(on_quit);
+
+# --- When the computer goes down, it is night again
+
+if (Plymouth.GetMode() == "shutdown") centered("shutting-down", LINE, 5, 1);
+if (Plymouth.GetMode() == "reboot") centered("restarting", LINE, 5, 1);
+if (Plymouth.GetMode() != "boot" && keyboard) keyboard.SetOpacity(0);

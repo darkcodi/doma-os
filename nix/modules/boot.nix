@@ -23,6 +23,9 @@ in
     timeout = lib.mkDefault 3;
   };
 
+  # What shows meanwhile (`splash.nix`).
+  boot.plymouth.enable = lib.mkDefault true;
+
   # The name in the boot menu, as in "Doma OS (Generation 12)". The ID stays, because NixOS' own programs look for it.
   system.nixos.distroName = "Doma OS";
 

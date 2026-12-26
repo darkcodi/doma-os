@@ -22,6 +22,8 @@ in
   # The kernel is started directly. All that lasts is the home folder, and only until the owner has seen what is new in it.
   boot.loader.systemd-boot.enable = false;
   boot.loader.grub.enable = false;
+  # It has no locked disk, and its window has something of its own to show until the desktop is there.
+  boot.plymouth.enable = false;
   boot.initrd.availableKernelModules = [ "virtiofs" ];
   fileSystems = {
     "/" = {
