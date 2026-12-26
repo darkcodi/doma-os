@@ -676,7 +676,7 @@ pub fn surface(surface: &Surface, rect: Rect, scale: f32, ops: &mut Vec<Op>) {
     } else {
         sides(&border, rect, line, ops);
     }
-    if let Some(line) = surface.dots {
+    if let Some(line) = surface.dots.filter(|line| line.color.a > 0) {
         dots(line, rect, scale, ops);
     }
 }

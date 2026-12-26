@@ -249,6 +249,11 @@ selected = { border = { start = "@shadow", end = "@light" }, fill = "@face", pat
 disabled = { ink = "@ink-off" }
 [surface.grip]
 like = "flat"
+[surface.emblem]                                       # the logo at the right end of a menu bar
+border = { left = "@shadow" }
+fill = "@doc"
+[surface.separator-down]
+border = { left = "@shadow", right = "@light" }
 [surface.status-bar]
 text = "control"
 [surface.status-panel]
@@ -267,6 +272,10 @@ like = "sunk"
 ink = "@ink"
 text = "control"
 disabled = { fill = "@face", ink = "@ink-off" }
+[surface.plain]                                        # a field inside another box
+ink = "@ink"
+text = "control"
+disabled = { ink = "@ink-off" }
 [surface.check]                                        # the box of 13 by 13
 like = "sunk"
 ink = "@mark"
@@ -341,9 +350,8 @@ text = "control"
 [surface.item-name]                                    # the name in it: 16 high, 3 px beside the words
 ink = "@ink"
 text = "control"
-selected = { fill = "@select", ink = "@select-ink" }
-idle = { fill = "@select-idle", ink = "@ink" }
-focus = { dots = { color = "@select-dots", inset = 0 } }
+selected = { fill = "@select", ink = "@select-ink", dots = { color = "@select-dots" } }
+idle = { fill = "@select-idle", ink = "@ink", dots = { color = "#00000000" } }
 [surface.icon-label]                                   # the name under an icon
 like = "item-name"
 text = "label"
@@ -546,8 +554,8 @@ item-right = 3
 icon-gap = 5
 
 [size.tool]               # a tool bar
-bar = 26                  # without the line above
-line = 2                  # the line above
+bar = 26                  # with the line above
+line = 2
 grip-room = 9             # at the left, with the grip in it
 grip = 3
 grip-left = 2
@@ -562,8 +570,7 @@ drop-left = 4
 drop-right = 1
 separator = 20            # the height of the line between tools
 separator-side = 3
-address = 24              # the address row without the line above
-address-gap = 6
+address = 24              # the address row, with the line above
 
 [size.button]
 min-width = 75

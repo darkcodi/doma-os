@@ -1,14 +1,15 @@
-//! Views that scroll, lines and status bars.
+//! Views that scroll, and lines.
 
 use accesskit::Role as Kit;
 
 use crate::{
     control::Control,
+    controls::signs,
     draw::DrawCx,
-    geometry::{Point, Rect, Size},
+    geometry::{Point, Rect},
     layout::Scrolled,
     look::{Look, Paint, Part, State},
-    style::{Align, Lay, Len},
+    style::{Lay, Len},
     view::{Scroll, View},
 };
 
@@ -60,37 +61,6 @@ pub fn separator() -> View {
     View::new().surface(Part::Separator).height(2.0).rigid()
 }
 
-/// The strip at the bottom of a window. Leaves the corner free that resizes it.
-#[track_caller]
-pub fn status_bar(children: impl IntoIterator<Item = View>) -> View {
-    let mut bar = crate::row(children)
-        .surface(Part::StatusBar)
-        .align(Align::Center);
-    bar.control = Some(std::rc::Rc::new(StatusBar));
-    bar
-}
-
-#[derive(Debug, PartialEq)]
-struct StatusBar;
-
-impl Control for StatusBar {
-    fn lay(&self, _: &View, look: &Look) -> Lay {
-        let sizes = &look.size.list;
-        Lay {
-            height: Some(Len::Px(sizes.status)),
-            gap: Some(Len::Px(sizes.status_gap)),
-            padding: [
-                None,
-                Some(Len::Px(sizes.status_right)),
-                None,
-                Some(Len::Px(sizes.status_left)),
-            ],
-            shrink: Some(0.0),
-            ..Lay::default()
-        }
-    }
-}
-
 /// The pieces of a scroll bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BarParts {
@@ -110,13 +80,9 @@ pub(crate) fn bar_parts(
 ) -> BarParts {
     let px = |logical| crate::control::px(logical, scale);
     let sizes = &look.size.scroll;
-    let line = px(1.0);
-    let below = if grip {
-        px(look.size.window.grip) - px(sizes.triangle[1]) + px(2.0)
-    } else {
-        0
-    };
-    let inside = Rect::from_edges(bar.x + line, bar.y, bar.right(), bar.bottom() - below);
+    // The corner that resizes the window is in the status bar. Without one, the bar leaves it free.
+    let below = if grip { px(look.size.window.corner) } else { 0 };
+    let inside = Rect::from_edges(bar.x, bar.y, bar.right(), bar.bottom() - below);
     let arrow = px(sizes.arrow).min(inside.height / 2);
     let up = Rect::new(inside.x, inside.y, inside.width, arrow);
     let down = Rect::new(inside.x, inside.bottom() - arrow, inside.width, arrow);
@@ -182,32 +148,19 @@ pub(crate) fn draw_bar(bar: Rect, scrolled: &Scrolled, grip: bool, cx: &mut Draw
     cx.surface_as(Part::ScrollBar, state, bar);
     cx.surface_as(Part::ScrollTrack, state, parts.track);
     for (part, place, sign) in [
-        (Part::ScrollUp, parts.up, "up"),
-        (Part::ScrollDown, parts.down, "down"),
+        (Part::ScrollUp, parts.up, signs::UP),
+        (Part::ScrollDown, parts.down, signs::DOWN),
     ] {
         cx.surface_as(part, state, place);
-        let line = cx.px(1.0);
-        let inside = if part == Part::ScrollUp {
-            place.inset_by(0, 0, 0, line)
-        } else {
-            place.inset_by(0, line, 0, 0)
-        };
         let ink = cx.look.surface(part, state).ink;
-        cx.sign(sign, ink, inside);
-    }
-    let Some(thumb) = parts.thumb else { return };
-    cx.surface_as(Part::ScrollThumb, State::Rest, thumb);
-    let sizes = &cx.look.size.scroll;
-    let line = cx.px(1.0);
-    let (side, high) = (cx.px(sizes.lines_side), cx.px(sizes.lines));
-    let marks = thumb.centered(Size::new(thumb.width - side * 2, high));
-    let (dark, light) = (cx.color(Paint::ShadeDeep), cx.color(Paint::Doc));
-    let mut y = marks.y;
-    while y < marks.bottom() {
-        cx.fill(Rect::new(marks.x, y, marks.width, line), dark);
-        if y + line < marks.bottom() {
-            cx.fill(Rect::new(marks.x, y + line, marks.width, line), light);
+        let at = Point::new(place.x + cx.px(4.0), place.y + cx.px(6.0));
+        if state == State::Disabled {
+            let (line, light) = (cx.px(1.0), cx.look.color(Paint::Light));
+            cx.pixels(sign, at.offset(line, line), light);
         }
-        y += line * 3;
+        cx.pixels(sign, at, ink);
+    }
+    if let Some(thumb) = parts.thumb {
+        cx.surface_as(Part::ScrollThumb, State::Rest, thumb);
     }
 }
