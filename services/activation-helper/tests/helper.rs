@@ -323,6 +323,8 @@ async fn a_build_that_fails_changes_nothing() {
         "{text}"
     );
     assert_eq!(computer.running(), "first");
+    // Trying again would change nothing.
+    assert_eq!(computer.read("builds").lines().count(), 1);
 
     // Once the trouble is gone, the same snapshot works.
     fs::remove_file(computer.path("build-fails")).unwrap();

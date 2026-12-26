@@ -468,7 +468,8 @@ impl Watch {
                 }
                 _ => {}
             },
-            "msg" if message["level"] == 0 => {
+            // What Nix's service says comes with the same level, whether it is an error or only a warning.
+            "msg" if plain(message["msg"].as_str()?).starts_with("error:") => {
                 let text = message["raw_msg"].as_str().or(message["msg"].as_str())?;
                 let text = plain(text);
                 let text = text.trim().strip_prefix("error:").unwrap_or(&text).trim();
@@ -567,6 +568,8 @@ mod tests {
     fn a_failed_build_says_why_and_shows_its_last_lines() {
         let mut watch = Watch::default();
         for line in [
+            r#"@nix {"action":"msg","level":0,"msg":"\u001b[35;1mwarning:\u001b[0m unable to download 'https://cache.nixos.org/nix-cache-info'"}"#,
+            r#"@nix {"action":"msg","level":0,"msg":"disabling binary cache 'https://cache.nixos.org' for 60 seconds"}"#,
             r#"@nix {"action":"result","fields":["cc: \u001b[31mnot found\u001b[0m"],"id":6,"type":101}"#,
             r#"@nix {"action":"msg","column":null,"level":0,"msg":"\u001b[31;1merror:\u001b[0m Cannot build","raw_msg":"Cannot build 'x.drv'.\nReason: \u001b[31;1mbuilder failed with exit code 3\u001b[0m."}"#,
             r#"@nix {"action":"msg","level":0,"msg":"error: Cannot build 'y.drv'. Reason: 1 dependency failed."}"#,
