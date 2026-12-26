@@ -106,6 +106,16 @@ impl Welcome {
         self.work.is_some() || self.closed
     }
 
+    /// The profile is being made.
+    pub fn is_creating(&self) -> bool {
+        self.work == Some(Work::Creating) || self.closed
+    }
+
+    /// Whether this computer has a name already.
+    pub fn has_name(&self) -> bool {
+        self.computer.is_some()
+    }
+
     /// What is going on, in words.
     pub fn working(&self) -> Option<&'static str> {
         self.work.map(|work| match work {

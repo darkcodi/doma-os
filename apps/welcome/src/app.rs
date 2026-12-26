@@ -4,11 +4,10 @@ use crate::naming;
 use crate::service::{Answer, OPEN_PROFILE, Service};
 use crate::welcome::{Do, Page, Trouble, Welcome};
 use doma_lock::person::{Person, System, state_folder};
-use doma_look::size::WindowSize;
 use doma_toolkit::{
-    Align, App, AppInfo, Cx, Event, Extent, Icon, Look, Paint, Part, Start, Type, Value, View,
-    ViewCx, What, WindowSpec, button, column, icon, icon_as, label, row, separator, spacer, text,
-    text_field,
+    Align, App, AppInfo, Control, Cx, DrawCx, Event, Extent, Kit, Look, Part, Point, Start, Type,
+    Value, View, ViewCx, What, WindowSpec, button, buttons, column, icon, label, note, row,
+    separator, side_pane, signs, spacer, text, text_field,
 };
 use std::sync::Arc;
 
@@ -18,7 +17,7 @@ pub const INFO: AppInfo = AppInfo {
 };
 
 const WINDOW: &str = "welcome";
-const TITLE: &str = "Welcome to Doma";
+const TITLE: &str = "Getting started";
 const NO_PROFILE: &str = "This computer has no profile yet. How do you want to begin?";
 
 /// Doma's other programs, as far as this window needs them.
@@ -132,29 +131,70 @@ impl WelcomeWindow {
         }
     }
 
-    fn choices(&self, cx: &ViewCx) -> Vec<View> {
+    /// What there is to do, with a tick at what is done.
+    fn steps(&self) -> View {
+        let welcome = &self.welcome;
+        let now = match (welcome.is_creating(), welcome.page()) {
+            (true, _) => 2,
+            (false, Page::Name) => 1,
+            (false, Page::Choose) => 0,
+        };
+        let step = |at: usize, words: &str| {
+            let done = at < now || (at == 1 && welcome.has_name());
+            let state = match (at == now, done) {
+                (true, _) => "now",
+                (false, true) => "done",
+                (false, false) => "later",
+            };
+            let sign = View {
+                control: Some(std::rc::Rc::new(Sign {
+                    now: at == now,
+                    done,
+                })),
+                ..View::new()
+            };
+            row([
+                sign.size(16.0, 16.0).rigid(),
+                text(words).when(at == now, View::strong),
+            ])
+            .id(format!("welcome.step.{}", at + 1))
+            .role(Kit::ListItem)
+            .name(words)
+            .value(state)
+            .margins(0.0, 0.0, 6.0, 0.0)
+        };
+        let steps = [
+            step(0, "Your profile"),
+            step(1, "This computer"),
+            step(2, "Your desktop"),
+        ];
+        side_pane("welcome.steps", "doma", "Doma", steps, [])
+            .width(STEPS)
+            .grow()
+    }
+
+    fn choices(&self) -> Vec<View> {
         let welcome = &self.welcome;
         let choice = |id: &str, picture: &str, title: &str, about: &str, words: &str| {
             row([
-                icon(picture, 40.0),
-                column([text(title).strong(), text(about).soft()]).grow(),
-                button(id, words).width(118).disabled(welcome.is_busy()),
+                icon(picture, 32.0),
+                column([text(title).strong(), note(about)]).grow(),
+                button(id, words)
+                    .width(108.0)
+                    .paddings(0.0, 4.0, 0.0, 4.0)
+                    .disabled(welcome.is_busy()),
             ])
-            .gap(13)
-            .paddings(10, 0, 10, 0)
+            .gap(12.0)
+            .margins(14.0, 0.0, 0.0, 0.0)
         };
         vec![
-            self.greeting(format!("Hello, {}", welcome.person.name)),
-            self.message(cx, NO_PROFILE),
-            separator(),
             choice(
                 "welcome.start-fresh",
-                "software",
+                "display",
                 "Start fresh",
                 "A plain desktop. You add what you need.",
                 "Start fresh",
             ),
-            separator(),
             choice(
                 "welcome.open-profile",
                 "toml",
@@ -162,62 +202,78 @@ impl WelcomeWindow {
                 "From your repository, a file or a link.",
                 "Open a profile…",
             ),
+            spacer(),
         ]
     }
 
-    fn naming(&self, cx: &ViewCx) -> Vec<View> {
+    fn naming(&self) -> Vec<View> {
         let welcome = &self.welcome;
         let busy = welcome.is_busy();
+        let field = text_field("welcome.computer", welcome.typed())
+            .name("Name of this computer")
+            .invalid(welcome.trouble().is_some())
+            // Typing replaces the suggestion.
+            .select(0..welcome.typed().len())
+            .width(220.0)
+            .disabled(busy)
+            .first_focus();
         vec![
-            self.greeting("What is this computer called?".into()),
-            self.message(
-                cx,
-                "The name tells your computers apart, here and in the network.",
-            ),
-            separator(),
-            text_field("welcome.computer", welcome.typed())
-                .name("Name of this computer")
-                .invalid(welcome.trouble().is_some())
-                // Typing replaces the suggestion.
-                .select(0..welcome.typed().len())
-                .width(240)
-                .align_self(Align::Start)
-                .margins(14, 0, 14, 1)
-                .disabled(busy)
-                .first_focus(),
+            text("Name of this computer:").margins(14.0, 0.0, 4.0, 0.0),
+            row([field]).align_self(Align::Start),
             spacer(),
-            row([
-                spacer(),
-                button("welcome.back", "Back").on_escape().disabled(busy),
+            separator(),
+            buttons([
+                button("welcome.back", "< Back").on_escape().disabled(busy),
                 button("welcome.create", "Start fresh")
                     .on_return()
                     .disabled(!welcome.can_create()),
             ])
-            .gap(cx.look().size.button.between)
-            .paddings(0, 0, 6, 0),
+            .margins(11.0, 0.0, 0.0, 0.0),
         ]
     }
 
-    fn greeting(&self, words: String) -> View {
-        label("welcome.greeting", words).text(Type::Welcome)
-    }
-
     /// What this page is about, or in its place what is going on or went wrong. So the window keeps its size.
-    fn message(&self, _: &ViewCx, usual: &str) -> View {
+    fn message(&self, usual: &str) -> View {
         let welcome = &self.welcome;
         let message = |words: &str| label("welcome.message", words).wrapped();
-        match (welcome.working(), welcome.trouble()) {
-            (Some(working), _) => message(working).value("busy").soft(),
-            (None, Some(trouble)) => message(&trouble).value("wrong").ink(Paint::No),
+        let says = match (welcome.working(), welcome.trouble()) {
+            (Some(working), _) => message(working).value("busy"),
+            (None, Some(trouble)) => row([
+                icon("warning", 16.0).align_self(Align::Start),
+                message(&trouble).value("wrong").grow(),
+            ])
+            .gap(6.0),
             (None, None) => message(usual),
-        }
-        .margins(3, 0, 8, 0)
+        };
+        // Room for two lines, so that nothing below moves when it is one.
+        column([says]).min_height(32.0).margins(6.0, 0.0, 0.0, 0.0)
     }
 }
 
-/// What the frame of a window takes away, from both sides.
-fn frame(sizes: &WindowSize) -> f32 {
-    2.0 * (sizes.border + sizes.frame + sizes.well)
+/// How wide the list of steps is.
+const STEPS: f32 = 128.0;
+
+/// The sign before a step: a tick when it is done, and an arrow at the one to do now.
+#[derive(Debug, PartialEq)]
+struct Sign {
+    now: bool,
+    done: bool,
+}
+
+impl Control for Sign {
+    fn draw(&self, cx: &mut DrawCx) {
+        let sign: &[&str] = match self {
+            Sign { now: true, .. } => signs::RIGHT,
+            Sign { done: true, .. } => signs::TICK,
+            _ => return,
+        };
+        let rect = cx.rect();
+        let at = |length: usize, room: i32| (room - cx.px(length as f32)) / 2;
+        let left = rect.x + at(sign[0].len(), rect.width);
+        let top = rect.y + at(sign.len(), rect.height);
+        let ink = cx.ink();
+        cx.pixels(sign, Point::new(left, top), ink);
+    }
 }
 
 impl App for WelcomeWindow {
@@ -227,36 +283,40 @@ impl App for WelcomeWindow {
         if self.closed {
             return vec![];
         }
-        let sizes = &Look::built_in().size;
-        let mut window = WindowSpec::framed(WINDOW, TITLE, sizes.open.welcome);
+        // A long reason needs more room than the design has.
+        let width = Extent::FitHeight(Look::built_in().size.open.welcome[0]);
+        let mut window = WindowSpec::new(WINDOW, TITLE, 0.0, 0.0);
+        window.size = width;
         window.resizable = false;
-        if let (Extent::Framed(..), true) = (window.size, self.welcome.trouble().is_some()) {
-            // A long reason needs more room than the design has.
-            window.size = Extent::FitHeight(sizes.open.welcome[0] - frame(&sizes.window));
-        }
         vec![window]
     }
 
     fn view(&self, _: &str, cx: &ViewCx) -> View {
-        let sizes = &cx.look().size;
-        let body = match self.welcome.page() {
-            Page::Choose => self.choices(cx),
-            Page::Name => self.naming(cx),
+        let welcome = &self.welcome;
+        let (greeting, about, page) = match welcome.page() {
+            Page::Choose => (
+                format!("Hello, {}", welcome.person.name),
+                NO_PROFILE,
+                self.choices(),
+            ),
+            Page::Name => (
+                "What is this computer called?".into(),
+                "The name tells your computers apart, here and in the network.",
+                self.naming(),
+            ),
         };
-        let house = icon_as(Icon {
-            name: "doma".into(),
-            size: 64.0,
-            temporary: false,
-            dims: false,
-        });
-        let strip = View::new()
-            .surface(Part::AlertStrip)
-            .width(sizes.alert.strip_wide)
-            .rigid()
-            .child(house.at(16, sizes.alert.icon_top));
-        row([strip, column(body).paddings(18, 18, 12, 36).grow()])
-            .align(Align::Stretch)
-            .min_height(sizes.open.welcome[1] - frame(&sizes.window))
+        let greeting = label("welcome.greeting", greeting).text(Type::Title);
+        let above = [greeting, self.message(about)];
+        row([
+            row([self.steps()])
+                .surface(Part::Sunk)
+                .align(Align::Stretch),
+            column(above.into_iter().chain(page)).grow(),
+        ])
+        .align(Align::Stretch)
+        .gap(16.0)
+        .paddings(12.0, 14.0, 12.0, 12.0)
+        .min_height(cx.look().size.open.welcome[1])
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
