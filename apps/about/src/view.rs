@@ -11,7 +11,7 @@ use crate::viewer::Viewer;
 use doma_bus::types::JobState;
 use doma_share::ask::Load;
 use doma_share::fold::fold;
-use doma_share::ui::{self, foot};
+use doma_share::ui;
 use doma_share::view::app_icon;
 use doma_share::words::{address, plain, short_revision, size};
 use doma_toolkit::*;
@@ -68,6 +68,7 @@ pub mod ids {
     pub const PREVIEW_SAVE_AS: &str = "preview.save-as";
     pub const PREVIEW_USE: &str = "preview.use";
     pub const PREVIEW_SCREEN: &str = "preview.screen";
+    pub const PREVIEW_KEYS: &str = "preview.keys";
     pub const PREVIEW_CLOSE: &str = "preview.close";
 
     pub const ALERT: &str = "alert.";
@@ -109,54 +110,13 @@ pub fn to_picture(pixels: &Pixels) -> Arc<Picture> {
     })
 }
 
+/// The two lines around something sunken.
+const SUNK: f32 = 2.0;
+
 /// From 0 to 100.
 #[track_caller]
 fn how_far(id: &str, percent: u8) -> View {
     progress(id, "How far it is", f64::from(percent) / 100.0)
-}
-
-/// The bar on top of a preview, and the line between it and the picture. The stripes of the window's frame go on in it, without
-/// a border in between, and so does the light line on top of them.
-#[derive(Debug, PartialEq)]
-struct Bar;
-
-impl Control for Bar {
-    fn lay(&self, _: &View, _: &Look) -> Lay {
-        Lay {
-            flow: Some(Flow::Row),
-            align: Some(Align::Center),
-            shrink: Some(0.0),
-            ..Lay::default()
-        }
-    }
-
-    fn draw(&self, cx: &mut DrawCx) {
-        let mut stripes = cx.look.surface(Part::FramePreview, State::Rest).clone();
-        stripes.shadow.clear();
-        stripes.ring.clear();
-        stripes.border = Default::default();
-        stripes.outer = Default::default();
-        let light = stripes.inner.top;
-        stripes.inner = Default::default();
-        stripes.inner.top = light;
-        stripes.radius = 0.0;
-        let mut ops = Vec::new();
-        surface(&stripes, cx.rect(), cx.scale(), &mut ops);
-        // The top of the well that the picture lies in. The compositor draws its sides, in the frame.
-        let line = px(cx.look.size.window.well, cx.scale());
-        let below = cx.rect().inset_by(0, cx.rect().height - line, 0, 0);
-        if let Some(color) = cx.look.surface(Part::WellPreview, State::Rest).border.top {
-            ops.push(Op::Fill { rect: below, color });
-        }
-        for op in ops {
-            cx.push(op);
-        }
-    }
-}
-
-fn framed(look: &Look) -> f32 {
-    let window = &look.size.window;
-    2.0 * (window.border + window.frame + window.well)
 }
 
 pub fn all_windows(about: &About) -> Vec<WindowSpec> {
@@ -164,40 +124,35 @@ pub fn all_windows(about: &About) -> Vec<WindowSpec> {
     let open = &look.size.open;
     let mut list = Vec::new();
     if about.is_about_open() {
-        list.push(
-            WindowSpec::framed(windows::ABOUT, "About Doma", open.about).min_size(430.0, 440.0),
-        );
+        list.push(question_window(
+            windows::ABOUT,
+            "About Doma",
+            None,
+            open.about[0],
+        ));
     }
     for desktop in about.desktops() {
         let key = desktop.key;
         let title = desktop.whose.desktop();
         if desktop.review {
-            let spec =
-                WindowSpec::framed(format!("{}{key}", windows::REVIEW), &title, [560.0, 480.0]);
-            list.push(spec.min_size(500.0, 320.0));
+            let key = format!("{}{key}", windows::REVIEW);
+            list.push(WindowSpec::new(key, &title, 520.0, 453.0).min_size(500.0, 320.0));
         }
         if desktop.preview.is_some() {
-            // The frame with stripes: on top it is only a line, because the bar is in the window.
-            let (window, stripes) = (&look.size.window, look.size.preview.frame);
-            let side = window.border + stripes + window.well;
-            let spec = WindowSpec::new(
-                format!("{}{key}", windows::PREVIEW),
-                &title,
-                open.preview[0] - 2.0 * side,
-                open.preview[1] - window.border - side,
-            );
-            // Not `temporary` as well: that would take the place of the frame with stripes, whose tab is hatched, too.
-            list.push(spec.min_size(640.0, 400.0));
+            let key = format!("{}{key}", windows::PREVIEW);
+            let [width, height] = open.preview;
+            let title = format!("Preview of {title}");
+            list.push(WindowSpec::new(key, title, width, height).min_size(480.0, 320.0));
         }
         if desktop.using.is_some() {
             let key = format!("{}{key}", windows::USE);
-            let spec = WindowSpec::framed(key, "Use on This Machine", [520.0, 470.0]);
-            list.push(spec.min_size(460.0, 320.0));
+            let spec = WindowSpec::new(key, "Use on This Machine", 500.0, 443.0);
+            list.push(spec.min_size(460.0, 360.0));
         }
     }
     let parent = about.is_about_open().then_some(windows::ABOUT);
     if about.dialog().is_some() {
-        let width = open.source[0] - framed(look);
+        let width = open.source[0];
         list.push(question_window(
             windows::SOURCE,
             "Open a profile",
@@ -206,7 +161,7 @@ pub fn all_windows(about: &About) -> Vec<WindowSpec> {
         ));
     }
     if about.origin().is_some() {
-        let width = open.origin[0] - framed(look);
+        let width = open.origin[0];
         list.push(question_window(
             windows::ORIGIN,
             "Doma build",
@@ -217,25 +172,14 @@ pub fn all_windows(about: &About) -> Vec<WindowSpec> {
     if let Some(question) = about.question() {
         let words = about.words(question);
         let parent = parent_of(about, question);
-        let mut spec = match &question.topic {
-            Topic::Choosing(chooser) => {
-                let mut spec = question_window(
-                    windows::QUESTION,
-                    &chooser.title,
-                    parent.as_deref(),
-                    ui::CHOOSER.0,
-                );
-                spec.size = Extent::Fixed(ui::CHOOSER.0, ui::CHOOSER.1);
-                spec.resizable = true;
-                spec
-            }
+        let parent = parent.as_deref();
+        list.push(match &question.topic {
+            Topic::Choosing(chooser) => ui::chooser_window(windows::QUESTION, chooser, parent),
             _ => {
-                let width = look.size.alert.width - framed(look);
-                question_window(windows::QUESTION, words.title, parent.as_deref(), width)
+                let width = look.size.message.width;
+                question_window(windows::QUESTION, words.title, parent, width)
             }
-        };
-        spec.min_size = (0.0, 0.0);
-        list.push(spec);
+        });
     }
     list
 }
@@ -273,44 +217,35 @@ fn parent_of(about: &About, question: &Question) -> Option<String> {
 // About Doma
 
 pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
-    let look = cx.look();
-    let soft = |words: &str| text(words).soft();
     let machine = beside.machine.clone().unwrap_or_default();
-    let mono = |id: &str, words: String| label(id, words).soft().text(Type::Mono).rigid();
+    let graphics = beside.machine.as_ref().map(Machine::graphics);
     let version = row([
-        label("about.version", about.version()).text(Type::Number),
-        mono("about.build-revision", about.revision()),
-    ]);
+        label("about.version", about.version()).rigid(),
+        label("about.build-revision", about.revision()).soft(),
+    ])
+    .gap(8.0);
     let facts = [
+        ("Version", version),
         (
             "Computer",
-            "about.computer",
-            machine.computer(about.computer()),
+            label("about.computer", machine.computer(about.computer())),
         ),
         (
             "Graphics",
-            "about.graphics",
-            beside
-                .machine
-                .as_ref()
-                .map(Machine::graphics)
-                .unwrap_or_default(),
+            label("about.graphics", graphics.unwrap_or_default()),
         ),
     ];
-    let facts = facts.into_iter().flat_map(|(name, id, value)| {
-        [soft(name).text_right(), label(id, value).text(Type::Number)]
-    });
-    let facts = [soft("Version").text_right(), version.gap(10.0)]
-        .into_iter()
-        .chain(facts);
+    let facts = facts.into_iter().flat_map(|(what, is)| [text(what), is]);
 
-    let source = |name: &str, words: [View; 2], change: &str| {
+    // A name in bold, what it is now, and a button at the right.
+    let source = |name: &str, now: [View; 2], change: &str| {
+        let now = row(now).gap(0.0);
         row([
-            column([text(name).strong(), row(words).gap(10.0)]).grow(),
+            column([text(name).strong(), now]).grow(),
             button(change, "Change…"),
         ])
+        .align(Align::Start)
         .gap(10.0)
-        .min_height(36.0)
     };
     let mut sources = Vec::new();
     if let Some(trouble) = about.trouble() {
@@ -319,115 +254,118 @@ pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
                 ui::trouble("about.trouble", &plain(&trouble.text)).grow(),
                 button(ids::TRY_AGAIN, "Try again"),
             ])
+            .align(Align::Start)
             .gap(10.0)
-            .paddings(0.0, 0.0, 8.0, 0.0),
+            .margins(0.0, 0.0, 10.0, 0.0),
         );
     }
     let (build, from) = about.build();
+    let comma = if from.is_empty() { "" } else { ", " };
     sources.push(source(
         "Doma build",
         [
-            label("about.build", build).soft().rigid(),
+            row([label("about.build", build), text(comma)])
+                .gap(0.0)
+                .rigid(),
             label("about.build-from", from.as_str())
-                .soft()
-                .text(Type::Mono)
-                .tooltip(from)
-                .grow(),
+                .cut_middle()
+                .tooltip(from),
         ],
         ids::CHANGE_BUILD,
     ));
     sources.extend(about.newer(cx.now()).map(newer_view));
     if let Some(next) = about.next_build() {
         let words = label("about.next-build", next.text.as_str()).tooltip(next.text.as_str());
-        let words = match (next.failed, next.can_activate) {
-            (true, _) => words.ink(Paint::No),
-            (_, true) => words.ink(Paint::Yes),
-            _ => words.soft(),
+        let words = match next.failed {
+            true => words.ink(Paint::No),
+            false => words,
         };
         let mut parts = vec![words.grow()];
         if let Some(percent) = next.percent {
-            parts.push(how_far("about.progress", percent).width(74.0));
+            parts.push(how_far("about.progress", percent).width(90.0));
         }
         if next.can_activate {
             parts.push(button(ids::ACTIVATE, "Activate"));
         }
-        sources.push(row(parts).gap(10.0).min_height(26.0));
+        sources.push(
+            row(parts)
+                .gap(10.0)
+                .min_height(23.0)
+                .margins(8.0, 0.0, 0.0, 0.0),
+        );
         sources.extend(
             next.restart
-                .map(|restart| label("about.needs-restart", restart).soft().wrapped()),
+                .map(|restart| label("about.needs-restart", restart).wrapped()),
         );
     }
-    sources.push(separator().margins(8.0, 0.0, 8.0, 0.0));
+    sources.push(separator().margins(10.0, 0.0, 10.0, 0.0));
     let (message, revision) = about.profile();
+    let revision_words = match revision.is_empty() {
+        true => View::new(),
+        false => row([text(", "), label("about.profile-revision", revision)])
+            .gap(0.0)
+            .rigid(),
+    };
     sources.push(source(
         "System profile",
         [
-            label("about.profile", message).soft(),
-            mono("about.profile-revision", revision),
+            label("about.profile", message.as_str()).tooltip(message),
+            revision_words,
         ],
         ids::CHANGE_PROFILE,
     ));
 
-    let sizes = &look.size.alert;
-    let side = View::new()
-        .surface(Part::AlertStrip)
-        .width(sizes.strip_wide)
-        .rigid();
     let body = column([
-        column([
-            text("Doma").text(Type::About),
-            soft("Commit, push and share your desktop."),
-        ]),
-        grid([Track::Fit, Track::Share(1.0, 0.0.into())], facts)
-            .gap(12.0)
-            .line_gap(3.0),
+        text("Doma").text(Type::Heading),
+        text("Commit, push and share your desktop."),
+        grid(
+            [Track::Is(76.0.into()), Track::Share(1.0, 0.0.into())],
+            facts,
+        )
+        .line_gap(2.0)
+        // The title of the box takes 7 more.
+        .margins(12.0, 0.0, 13.0, 0.0),
         group("about.sources", "Sources", sources),
         spacer(),
-        foot(
-            look,
-            View::new(),
-            [
-                button(ids::OPEN, "Open someone’s desktop…"),
-                button(ids::SHARE, "Share…"),
-            ],
-        ),
+        buttons([
+            button(ids::OPEN, "Open someone’s desktop…"),
+            button(ids::SHARE, "Share…"),
+        ])
+        .margins(12.0, 0.0, 0.0, 0.0),
     ])
-    .gap(12.0)
-    .paddings(18.0, 16.0, 14.0, 34.0)
     .grow();
-    stack([
-        row([side, body]).align(Align::Stretch),
-        icon("doma", 64.0).at(16.0, sizes.icon_top),
-    ])
-    .id(ids::ABOUT_WINDOW)
-    .name("About Doma")
-    .accepts(&[FILES])
+    row([icon("doma", 64.0).align_self(Align::Start).rigid(), body])
+        .align(Align::Stretch)
+        .gap(16.0)
+        .paddings(14.0, 12.0, 12.0, 14.0)
+        .min_height(cx.look().size.open.about[1])
+        .id(ids::ABOUT_WINDOW)
+        .name("About Doma")
+        .accepts(&[FILES])
 }
 
 /// What is new, and what can be done about it.
 fn newer_view(newer: Newer) -> View {
-    let mut buttons = Vec::new();
+    let mut all = Vec::new();
     if newer.others {
-        buttons.push(button(ids::VERSIONS, "Other versions…").with_menu());
+        all.push(button(ids::VERSIONS, "Other versions…").with_menu());
     }
-    buttons.push(spacer());
     if newer.check {
-        buttons.push(button(ids::CHECK, "Check now"));
+        all.push(button(ids::CHECK, "Check now"));
     }
     if newer.update {
-        buttons.push(button(ids::UPDATE, "Update").on_return());
+        all.push(button(ids::UPDATE, "Update"));
     }
     let mut parts = vec![
-        label("about.newer", newer.title).strong().wrapped(),
+        label("about.newer", newer.title).wrapped(),
         label("about.newer-text", newer.text)
-            .soft()
             .wrapped()
             .busy(newer.busy),
     ];
-    if buttons.len() > 1 {
-        parts.push(row(buttons).gap(8.0).margins(9.0, 0.0, 0.0, 0.0));
+    if !all.is_empty() {
+        parts.push(buttons(all).margins(8.0, 0.0, 0.0, 0.0));
     }
-    column(parts).paddings(9.0, 0.0, 1.0, 0.0)
+    column(parts).margins(8.0, 0.0, 0.0, 0.0)
 }
 
 // Doma build
@@ -442,147 +380,128 @@ pub fn radio_of(source: Source) -> &'static str {
     }
 }
 
-pub fn origin_view(about: &About, dialog: &OriginDialog, cx: &ViewCx) -> View {
-    let look = cx.look();
-    let inside = |view: View, top: f32, bottom: f32| view.paddings(top, 0.0, bottom, 21.0);
-    let field = |id: &str, name: &str, value: &str| {
-        text_field(id, value).name(name).text(Type::Mono).grow()
-    };
-    let named = |name: &str, view: View| [text(name).soft(), view];
-    let branch = |id: &str| {
-        let (branches, chosen) = about.branches(dialog.source);
-        named(
-            "Branch",
-            drop_down(id, Some(chosen), branches).name("Branch"),
-        )
-    };
-    let repository = || {
-        let field = field(ids::REPOSITORY, "Repository", &dialog.repository);
-        named("Repository", field.hint("owner/name").tells_leave())
-    };
-    let lines = |lines: Vec<View>| {
-        let lines = grid(
-            [Track::Is(78.0.into()), Track::Share(1.0, 0.0.into())],
-            lines,
-        );
-        inside(lines.gap(8.0).line_gap(7.0).align(Align::Center), 8.0, 3.0)
-    };
-    let one = |source, name: String, note: &str| {
-        let chosen = dialog.source == source;
-        let mut parts = vec![
-            radio(radio_of(source), RichText::new().strong(&name), chosen),
-            inside(paragraph(note).soft(), 1.0, 0.0),
-        ];
-        if chosen {
-            parts.extend(match source {
-                Source::Releases => None,
-                Source::Branch => Some(lines(branch(ids::BRANCH).into())),
-                Source::ForkReleases => Some(lines(repository().into())),
-                Source::ForkBranch => {
-                    let both = repository().into_iter().chain(branch(ids::THEIR_BRANCH));
-                    Some(lines(both.collect()))
-                }
-                Source::Folder => {
-                    let field = field(ids::FOLDER_PATH, "Folder", &dialog.folder);
-                    let browse = button(ids::FOLDER_BROWSE, "Browse…");
-                    Some(inside(row([field, browse]).gap(8.0), 8.0, 3.0))
-                }
-            });
-            if let Some(remark) = about.remark() {
-                let words = match remark.trouble {
-                    true => ui::trouble("origin.status", &remark.text),
-                    false => label("origin.status", remark.text).soft().wrapped(),
-                };
-                parts.push(inside(words.busy(remark.busy), 4.0, 0.0));
-            }
-            if source.is_fork() {
-                let trust = "Only choose somebody you trust. They decide what runs here.";
-                parts.push(inside(paragraph(trust), 4.0, 0.0));
-            }
-        }
-        column(parts).paddings(0.0, 0.0, 9.0, 0.0)
-    };
+pub fn origin_view(about: &About, dialog: &OriginDialog) -> View {
+    let source = dialog.source;
     let own = doma_profile::repository_name(doma_profile::OFFICIAL_REPOSITORY);
     let sources = [
-        one(
+        (
             Source::Releases,
             "Official releases".into(),
-            &format!("Finished versions from {own}."),
+            format!("Finished versions from {own}."),
         ),
-        one(
+        (
             Source::Branch,
             about.branch_words(Source::Branch),
-            "The newest changes, before they are released. Less tested.",
+            "The newest changes, before they are released. Less tested.".into(),
         ),
-        one(
+        (
             Source::ForkReleases,
             "Fork releases".into(),
-            "Finished versions from somebody else’s repository.",
+            "Finished versions from somebody else’s repository.".into(),
         ),
-        one(
+        (
             Source::ForkBranch,
             about.branch_words(Source::ForkBranch),
-            "The newest changes from somebody else’s repository.",
+            "The newest changes from somebody else’s repository.".into(),
         ),
-        one(
+        (
             Source::Folder,
             "Folder".into(),
-            "Source on this computer. It is compiled here.",
+            "Source on this computer. It is compiled here.".into(),
         ),
     ];
-    let title = "Where does Doma come from?";
-    let mut parts = vec![
-        text(title).text(Type::Lead),
-        radios("origin.sources", title, sources).margins(9.0, 0.0, 0.0, 0.0),
-    ];
+    let sources = sources.map(|(one, name, about): (Source, String, String)| {
+        column([
+            radio(radio_of(one), name, source == one),
+            note(about).margins(0.0, 0.0, 0.0, 19.0),
+        ])
+    });
+
+    // All fields keep their places. Those that the choice doesn't need are off.
+    let has_branch = matches!(source, Source::Branch | Source::ForkBranch);
+    let (branches, chosen) = about.branches(source);
+    let branch = match source {
+        Source::ForkBranch => ids::THEIR_BRANCH,
+        _ => ids::BRANCH,
+    };
+    let branch = match has_branch {
+        true => drop_down(branch, Some(chosen), branches),
+        false => drop_down(branch, None, Vec::<String>::new()).disabled(true),
+    };
+    let fields = form([
+        line(
+            "Repository:",
+            text_field(ids::REPOSITORY, dialog.repository.as_str())
+                .name("Repository")
+                .hint("owner/name")
+                .tells_leave()
+                .enabled(source.is_fork())
+                .grow(),
+        ),
+        line("Branch:", branch.name("Branch").grow()),
+        line(
+            "Folder:",
+            row([
+                text_field(ids::FOLDER_PATH, dialog.folder.as_str())
+                    .name("Folder")
+                    .enabled(source == Source::Folder)
+                    .grow(),
+                button(ids::FOLDER_BROWSE, "Browse…").enabled(source == Source::Folder),
+            ])
+            .gap(6.0)
+            .grow(),
+        ),
+    ]);
+
+    let mut remarks = Vec::new();
+    if let Some(remark) = about.remark() {
+        let words = match remark.trouble {
+            true => ui::trouble("origin.status", &remark.text),
+            false => label("origin.status", remark.text).wrapped(),
+        };
+        remarks.push(words.busy(remark.busy));
+    }
+    if source.is_fork() {
+        remarks.push(paragraph(
+            "Only choose somebody you trust. They decide what runs here.",
+        ));
+    }
     let state = match &dialog.step {
         OriginStep::Choosing => "Nothing is installed yet.",
         OriginStep::Waiting => "Looking for the newest one",
-        OriginStep::Working if dialog.source == Source::Folder => "Reading it",
+        OriginStep::Working if source == Source::Folder => "Reading it",
         OriginStep::Working => "Changing your profile",
         OriginStep::Failed(failure) => {
-            parts.push(ui::trouble("origin.trouble", &plain(&failure.text)));
+            remarks.push(ui::trouble("origin.trouble", &plain(&failure.text)));
             "Nothing is installed yet."
         }
     };
     let busy = matches!(dialog.step, OriginStep::Waiting | OriginStep::Working);
-    dialog_in(
-        look.size.open.origin[1],
+    let title = "Where does Doma come from?";
+    doma_toolkit::dialog(
         "doma",
-        [column(parts)],
+        [
+            text(title).margins(0.0, 0.0, 10.0, 0.0),
+            radios("origin.sources", title, sources).gap(6.0),
+            fields.margins(14.0, 0.0, 8.0, 0.0),
+            column(remarks).min_height(32.0),
+        ],
         [
             label("origin.state", state).soft().busy(busy).grow(),
-            button(ids::ORIGIN_CANCEL, "Cancel").on_escape(),
             button(ids::USE_ORIGIN, "Use this source")
                 .enabled(about.can_use_source())
                 .when(!about.is_typing(), View::on_return),
+            button(ids::ORIGIN_CANCEL, "Cancel").on_escape(),
         ],
-        look,
     )
     .name(title)
 }
 
 // Open a profile
 
-pub fn source_view(dialog: &SourceDialog, cx: &ViewCx) -> View {
-    let look = cx.look();
-    let title = "Where is it?";
-    let words = "A link, a repository, a folder, a bundle or a single file. Opening one never runs anything.";
-    let mut parts = vec![
-        text(title).strong(),
-        paragraph(words).soft().margins(5.0, 0.0, 9.0, 0.0),
-        row([
-            text_field(ids::ADDRESS, dialog.address.as_str())
-                .name("Address")
-                .text(Type::Mono)
-                .first_focus()
-                .grow(),
-            button(ids::BROWSE, "Browse…"),
-        ])
-        .gap(8.0),
-    ];
+pub fn source_view(dialog: &SourceDialog) -> View {
     let below = match &dialog.step {
-        SourceStep::Typing => paragraph("Trying it means trusting its author.").soft(),
+        SourceStep::Typing => note("Trying it means trusting its author."),
         SourceStep::Reading => label("source.status", "Reading it").soft().busy(true),
         SourceStep::Failed(failure) => ui::trouble("source.trouble", &plain(&failure.text)),
         SourceStep::Which { computers, chosen } => {
@@ -595,37 +514,43 @@ pub fn source_view(dialog: &SourceDialog, cx: &ViewCx) -> View {
             });
             column([
                 text("It holds several computers. Which one do you want?"),
-                radios("source.computers", "Which computer", which),
+                radios("source.computers", "Which computer", which).margins(4.0, 0.0, 0.0, 0.0),
             ])
-            .gap(2.0)
         }
     };
-    parts.push(below.margins(9.0, 0.0, 0.0, 0.0));
-    dialog_in(
-        look.size.open.source[1],
-        "toml",
-        [column(parts)],
-        [
-            button(ids::CANCEL, "Cancel").on_escape(),
+    let words = "A link, a repository, a folder, a bundle or a single file. Opening one never runs anything.";
+    let above = row([
+        icon("share", 32.0).rigid(),
+        paragraph(words).align_self(Align::Center).grow(),
+    ])
+    .align(Align::Start)
+    .gap(14.0);
+    let field = text_field(ids::ADDRESS, dialog.address.as_str())
+        .name("Address")
+        .first_focus()
+        .grow();
+    column([
+        above,
+        row([
+            text("Address:").width(56.0).rigid(),
+            column([field, below.margins(6.0, 0.0, 0.0, 0.0)]).grow(),
+        ])
+        .align(Align::Start)
+        .margins(14.0, 0.0, 0.0, 0.0),
+        spacer(),
+        buttons([
             // The review comes next, and nothing starts before that.
             button(ids::GO, "Try").on_return().enabled(dialog.can_go()),
-        ],
-        look,
-    )
+            button(ids::CANCEL, "Cancel").on_escape(),
+            button(ids::BROWSE, "Browse…"),
+        ])
+        .margins(14.0, 0.0, 0.0, 0.0),
+    ])
+    .paddings(14.0, 12.0, 12.0, 12.0)
+    .min_height(165.0)
     .id(ids::SOURCE_WINDOW)
-    .name(title)
+    .name("Where is it?")
     .accepts(&[FILES])
-}
-
-/// A question in a window that is at least this high, with its frame.
-fn dialog_in(
-    height: f32,
-    icon: &str,
-    content: impl IntoIterator<Item = View>,
-    foot: impl IntoIterator<Item = View>,
-    look: &Look,
-) -> View {
-    dialog(icon, content, foot).min_height(height - framed(look))
 }
 
 // How it differs
@@ -648,26 +573,20 @@ fn lines_view(id: &str, lines: &[Line], at: Option<usize>, cx: &ViewCx) -> View 
     let look = cx.look();
     let sizes = &look.size;
     // What is left for the words of a warning: without the edges of the window, the scroll bar, and the sign.
-    let around = 2.0 * (12.0 + 1.0 + 9.0) + sizes.scroll.width + sizes.icon_medium + 9.0;
+    let around = 2.0 * (12.0 + 2.0 + 5.0) + sizes.scroll.width + sizes.icon_small + 6.0;
     let room = cx.window_size().0 - around;
-    let strong = look.text(Type::Strong);
-    let folded = |words: &str| fold(words, room, strong.size);
+    let folded = |words: &str| fold(words, room, look.text(Type::Body).size);
     let heights = lines.iter().map(|line| match line {
-        Line::Heading(_) => 24.0,
-        Line::Sensitive { text, .. } => 45.0 + strong.line * (folded(text).len() - 1) as f32,
-        _ => 22.0,
+        Line::Heading(_) => 22.0,
+        Line::Sensitive { text, .. } => ui::remark_height(1 + folded(text).len()),
+        _ => sizes.row,
     });
-    let side = look.size.list.item_padding;
     let plain_row = |icon_name: &str, words: &str, detail: &str| {
-        row([
-            icon(icon_name, look.size.icon_small),
-            text(words).grow(),
-            text(detail).soft(),
-        ])
-        .gap(look.size.list.gap)
-        .paddings(0.0, side, 0.0, side)
-        .name(words)
-        .tooltip(words)
+        row([named(icon_name, words, false).grow(), text(detail).rigid()])
+            .gap(8.0)
+            .paddings(0.0, 5.0, 0.0, 2.0)
+            .name(words)
+            .tooltip(words)
     };
     let list = ui::TallList {
         id,
@@ -678,64 +597,56 @@ fn lines_view(id: &str, lines: &[Line], at: Option<usize>, cx: &ViewCx) -> View 
     let list = list.show(cx, |n| {
         let view = match &lines[n] {
             Line::Heading(words) => row([text(*words).strong()])
-                .align(Align::End)
-                .paddings(0.0, side, 2.0, side)
+                .align(Align::Center)
+                .paddings(2.0, 5.0, 0.0, 5.0)
                 .name(*words)
                 .role(Kit::Heading),
             Line::Sensitive {
                 text: words,
                 meaning,
-            } => row([
-                icon("warn", look.size.icon_medium),
-                column(
-                    folded(words)
-                        .into_iter()
-                        .map(|line| text(line).strong())
-                        .chain([text(*meaning).soft()]),
-                )
-                .grow(),
-            ])
-            .gap(9.0)
-            .paddings(0.0, 9.0, 0.0, 9.0)
-            .name(words.as_str())
-            .tooltip(words.as_str())
-            .value("sensitive")
-            .surface(Part::Warning),
+            } => {
+                let lines = folded(words).into_iter().map(text);
+                ui::remark("warning", lines.chain([text(*meaning).soft()]), None)
+                    .surface(Part::Warning)
+                    .name(words.as_str())
+                    .tooltip(words.as_str())
+                    .value("sensitive")
+            }
             Line::Difference { text, icon } => plain_row(line_icon(icon), text, ""),
             Line::File { name, detail, acts } => {
                 let picture = match acts {
-                    true => "warn",
+                    true => "warning",
                     false => doma_share::view::file_icon(name),
                 };
                 plain_row(picture, name, detail).role(Role::File)
             }
             Line::Missing(words) => plain_row("info", words, ""),
-            Line::Gone(path) => plain_row("warn", path, "Take the entry out in Explorer"),
+            Line::Gone(path) => plain_row("warning", path, "Take the entry out in Explorer"),
             Line::Same => plain_row("info", "It is the same as yours.", ""),
         };
         view.id(format!("{id}.{n}"))
     });
-    list.surface(Part::Sunk).margins(1.0, 1.0, 1.0, 1.0)
+    list.surface(Part::Sunk)
 }
 
 pub fn review_view(about: &About, desktop: &Desktop, beside: &Beside, cx: &ViewCx) -> View {
-    let look = cx.look();
     let opened = &desktop.opened;
     let lines = lines(opened, For::Try);
     let shown = beside.pictures.get(&desktop.key);
+    let sign = |name: &str| {
+        row([icon(name, 32.0)])
+            .justify(Justify::Center)
+            .size(144.0, 90.0)
+    };
     let picture = match (&desktop.picture, shown) {
         (Load::Ready(()), Some(picture)) => image(picture.clone(), Fit::Fill)
             .id("review.picture")
             .name("Its wallpaper")
             .size(144.0, 90.0),
         // Without a picture of its own, a setup has Doma's.
-        (Load::Ready(()), None) => row([icon("doma", look.size.icon_desk)])
-            .justify(Justify::Center)
-            .size(144.0, 90.0),
+        (Load::Ready(()), None) => sign("doma"),
         (Load::Loading, _) => View::new().size(144.0, 90.0),
-        (Load::Failed(_), _) => row([icon("image", look.size.icon)])
-            .justify(Justify::Center)
-            .size(144.0, 90.0),
+        (Load::Failed(_), _) => sign("image"),
     };
     let from = plain(&match opened.source.starts_with(['/', '~']) {
         true => {
@@ -749,77 +660,74 @@ pub fn review_view(about: &About, desktop: &Desktop, beside: &Beside, cx: &ViewC
         .as_deref()
         .map(short_revision)
         .unwrap_or_default();
+    let revision = match revision.is_empty() {
+        true => View::new(),
+        false => text(format!(", {}", plain(revision))).rigid(),
+    };
     let mut facts = vec![
-        label("review.name", plain(&opened.name)).text(Type::Title),
+        text("From:"),
         row([
-            label("review.source", from).soft().cut_middle(),
-            text(plain(revision)).soft().text(Type::Mono).rigid(),
+            label("review.source", from.as_str())
+                .cut_middle()
+                .tooltip(from),
+            revision,
         ])
-        .gap(10.0),
+        .gap(0.0),
     ];
     if about.has_two_builds(desktop) {
-        let theirs = format!("On its own build, {}", build_words(&desktop.made_with));
+        let theirs = format!("Its own build, {}", build_words(&desktop.made_with));
         let mine = about.my_build().map(build_words).unwrap_or_default();
-        facts.push(spacer());
         let on = desktop.on;
+        facts.push(text("Run it on:").align_self(Align::Start));
         facts.push(radios(
             "review.build",
             "Run it on",
             [
                 radio(ids::THEIRS, theirs, on == Build::Theirs).disabled(desktop.changing),
-                radio(ids::MINE, format!("On yours, {mine}"), on == Build::Mine)
+                radio(ids::MINE, format!("Your build, {mine}"), on == Build::Mine)
                     .disabled(desktop.changing),
             ],
         ));
     } else {
-        facts.push(
-            label(
-                "review.build",
-                format!("Made with {}", build_words(&opened.build)),
-            )
-            .soft(),
-        );
+        facts.push(text("Made with:"));
+        facts.push(label("review.build", build_words(&opened.build)));
     }
+    let name = label("review.name", plain(&opened.name)).text(Type::Heading);
+    let facts = column([
+        name,
+        grid(
+            [Track::Is(76.0.into()), Track::Share(1.0, 0.0.into())],
+            facts,
+        )
+        .line_gap(2.0)
+        .margins(8.0, 0.0, 0.0, 0.0),
+    ]);
     let below = match &desktop.trouble {
         Some(failure) => ui::trouble("review.trouble", &plain(&failure.text)),
-        None if desktop.changing => text("Putting it together with the other build")
-            .soft()
-            .busy(true),
+        None if desktop.changing => text("Putting it together with the other build").busy(true),
         None => {
             let trust = match &desktop.whose {
                 Whose::Person(name) => format!("Trying it means trusting {name}."),
                 _ => "Trying it means trusting its author.".into(),
             };
-            paragraph(format!("{trust} {}", about.what_it_can_read())).soft()
+            paragraph(format!("{trust} {}", about.what_it_can_read()))
         }
     };
     let at = beside.at.get(&(desktop.key, false)).copied();
     column([
-        row([
-            picture
-                .surface(Part::Picture)
-                .margins(1.0, 1.0, 1.0, 1.0)
-                .rigid(),
-            column(facts).gap(3.0).grow(),
-        ])
-        .align(Align::Stretch)
-        .gap(14.0)
-        .rigid(),
+        row([picture.surface(Part::Picture).rigid(), facts.grow()])
+            .align(Align::Start)
+            .gap(14.0)
+            .rigid(),
         lines_view(ids::LINES, &lines, at, cx),
         below.rigid(),
-        foot(
-            look,
-            View::new(),
-            [
-                button(ids::SAVE_AS, "Save Profile As…"),
-                button(ids::USE, "Use on This Machine…").enabled(!desktop.changing),
-                button(ids::TRY, "Try")
-                    .on_return()
-                    .enabled(!desktop.changing),
-            ],
-        )
-        .paddings(2.0, 12.0, 0.0, 0.0)
-        .rigid(),
+        buttons([
+            button(ids::TRY, "Try")
+                .on_return()
+                .enabled(!desktop.changing),
+            button(ids::USE, "Use on This Machine…").enabled(!desktop.changing),
+            button(ids::SAVE_AS, "Save Profile As…"),
+        ]),
     ])
     .gap(10.0)
     .padding(12.0)
@@ -827,6 +735,7 @@ pub fn review_view(about: &About, desktop: &Desktop, beside: &Beside, cx: &ViewC
 
 // Use on This Machine
 
+/// The page of a wizard that has only this one.
 pub fn use_view(
     desktop: &Desktop,
     using: &Using,
@@ -834,92 +743,69 @@ pub fn use_view(
     beside: &Beside,
     cx: &ViewCx,
 ) -> View {
-    let look = cx.look();
     let whose = &desktop.whose;
     let lines = lines(&desktop.opened, For::Use);
     let at = beside.at.get(&(desktop.key, true)).copied();
     let asking = matches!(using.state, UseState::Reviewing | UseState::Failed(_));
-    let title = match &using.state {
-        UseState::Done { .. } => format!("{} is yours now.", capital(&whose.setup())),
-        _ => format!("This makes {} your own.", whose.setup()),
-    };
-    let mut parts = vec![
-        column([
-            paragraph(title).strong(),
-            paragraph(match &using.state {
-                UseState::Done { needs_restart: true } => {
+    let (title, more) = match &using.state {
+        UseState::Done { needs_restart } => (
+            format!("{} is yours now.", capital(&whose.setup())),
+            match needs_restart {
+                true => {
                     "It is one change that you can commit or undo. A part of it starts with the next restart."
                 }
-                UseState::Done { .. } => "It is one change that you can commit or undo.",
-                _ => "Your files, hardware settings and passwords stay. The version you have now stays in History.",
-            })
-            .soft(),
-        ])
-        .gap(4.0)
-        .rigid(),
-        lines_view(ids::USE_LINES, &lines, at, cx),
-    ];
+                false => "It is one change that you can commit or undo.",
+            },
+        ),
+        _ => (
+            format!("This makes {} your own.", whose.setup()),
+            "Your files, hardware settings and passwords stay. The version you have now stays in History.",
+        ),
+    };
+    let mut page = vec![lines_view(ids::USE_LINES, &lines, at, cx)];
     if !using.computers.is_empty() && !matches!(using.state, UseState::Done { .. }) {
-        let mut rows = vec![text("On which computers?").strong()];
-        rows.extend(using.computers.iter().map(|name| {
-            let words = RichText::new().plain(&plain(name));
+        let boxes = using.computers.iter().map(|name| {
             let words = match this == Some(name) {
-                true => words.soft("   This one"),
-                false => words,
+                true => format!("{} (this one)", plain(name)),
+                false => plain(name),
             };
-            check_box(
-                format!("{}{name}", ids::USE_COMPUTER),
-                words,
-                using.chosen.contains(name),
-            )
-            .disabled(!asking)
-        }));
-        rows.push(
-            paragraph("All of them share one list of versions, so the others get its versions of their apps, too.")
-                .soft()
-                .small(),
-        );
-        parts.push(column(rows).gap(1.0).rigid());
+            let id = format!("{}{name}", ids::USE_COMPUTER);
+            check_box(id, words, using.chosen.contains(name)).disabled(!asking)
+        });
+        let words = "All of them share one list of versions, so the others get its versions of their apps, too.";
+        let boxes = [column(boxes), note(words).margins(6.0, 0.0, 0.0, 0.0)];
+        page.push(group("use.computers", "On which computers?", boxes).margins(8.0, 0.0, 0.0, 0.0));
     }
-    let before = match &using.state {
+    match &using.state {
         UseState::Working(job) => {
             let words = job
                 .as_ref()
                 .map(|j| plain(&j.text))
-                .filter(|t| !t.is_empty());
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| "Getting ready".into());
             let waiting = job.as_ref().is_some_and(|j| j.state == JobState::Waiting);
-            let words = label(
-                "use.status",
-                words.unwrap_or_else(|| "Getting ready".into()),
-            )
-            .busy(!waiting);
-            let mut parts = vec![words.grow()];
-            if let Some(percent) = job.as_ref().and_then(|j| j.percent) {
-                parts.push(how_far("use.progress", percent).width(120.0));
-            }
-            row(parts).gap(10.0)
+            page.push(label("use.status", words).busy(!waiting));
+            let percent = job.as_ref().and_then(|j| j.percent);
+            page.extend(percent.map(|percent| how_far("use.progress", percent)));
         }
-        UseState::Failed(failure) => ui::trouble("use.trouble", &plain(&failure.text)),
-        _ => View::new(),
-    };
-    let buttons = match &using.state {
+        UseState::Failed(failure) => {
+            page.push(ui::trouble("use.trouble", &plain(&failure.text)));
+        }
+        _ => {}
+    }
+    let last = match &using.state {
         UseState::Done { .. } => vec![
             button(ids::USE_CHANGES, "Your changes"),
             button(ids::USE_CANCEL, "Close").on_return().on_escape(),
         ],
         UseState::Working(_) => vec![button(ids::USE_CANCEL, "Close").on_escape()],
         _ => vec![
+            button(ids::USE_NOW, "Use on This Machine").enabled(using.can_confirm()),
             // The answer that does no harm is the one that `Return` gives.
             button(ids::USE_CANCEL, "Cancel").on_escape().on_return(),
-            button(ids::USE_NOW, "Use on This Machine").enabled(using.can_confirm()),
         ],
     };
-    parts.push(
-        foot(look, before, buttons)
-            .paddings(2.0, 12.0, 0.0, 0.0)
-            .rigid(),
-    );
-    column(parts).gap(10.0).padding(12.0)
+    wizard(banner("share", title, more), column(page).gap(8.0), last)
 }
 
 fn capital(words: &str) -> String {
@@ -931,43 +817,27 @@ fn capital(words: &str) -> String {
 // The preview
 
 pub fn preview_view(desktop: &Desktop, preview: &Preview, beside: &Beside, cx: &ViewCx) -> View {
-    let look = cx.look();
     let whose = desktop.whose.desktop();
     let viewer = beside.viewers.get(&desktop.key);
-    let inside = viewer.is_some_and(Viewer::has_the_keys);
-    let light = |words: String| text(words).ink(Paint::SelectInk);
-    let mut bar = vec![text("Preview").text(Type::Lead).ink(Paint::SelectInk)];
-    match &preview.state {
-        // The design has these words. Once the way out was taken, they say how to get in again.
-        PreviewState::Running(_) if inside => {
-            let words = format!("of {whose}. Every key goes to it. To get out, press");
-            let way_out = [
-                light(words),
-                key_caps("Ctrl", ""),
-                light("+".into()),
-                key_caps("Alt", ""),
-                light("or click outside.".into()),
-            ];
-            bar.push(row(way_out).gap(3.0).grow());
-        }
-        PreviewState::Running(_) => {
-            bar.push(
-                light(format!(
-                    "of {whose}. Click into it, and every key goes there."
-                ))
-                .grow(),
-            );
-        }
-        _ => bar.push(light(format!("of {whose}")).grow()),
-    }
     let ready = preview.state != PreviewState::Unknown;
-    bar.push(button(ids::PREVIEW_SAVE_AS, "Save Profile As…").enabled(ready));
-    bar.push(button(ids::PREVIEW_USE, "Use on This Machine…").enabled(ready));
-    let bar = View::of("preview.bar", Kit::Toolbar, Bar)
-        .child(row(bar).gap(look.size.preview.gap).grow())
-        .name("Preview")
-        .paddings(0.0, 0.0, look.size.window.well, 0.0)
-        .height(look.size.preview.bar + look.size.window.well);
+    let tools = tool_bar([
+        tool(ids::PREVIEW_SAVE_AS, "save")
+            .words("Save Profile As…")
+            .enabled(ready),
+        tool(ids::PREVIEW_USE, "computer")
+            .words("Use on This Machine…")
+            .enabled(ready),
+    ])
+    .name("Preview");
+    // Once the way out was taken, the words say how to get in again.
+    let keys = match &preview.state {
+        PreviewState::Running(_) if viewer.is_some_and(Viewer::has_the_keys) => {
+            "Every key goes to the preview. To get out, press Ctrl+Alt or click outside."
+        }
+        PreviewState::Running(_) => "Click into the preview, and every key goes there.",
+        _ => "",
+    };
+    let status = status_bar([label(ids::PREVIEW_KEYS, keys)]);
 
     let message = |words: View, more: Option<View>| {
         column(std::iter::once(words).chain(more))
@@ -977,51 +847,58 @@ pub fn preview_view(desktop: &Desktop, preview: &Preview, beside: &Beside, cx: &
             .padding(40.0)
             .grow()
     };
+    let stopped = |what: &str, more: String| {
+        let close = button(ids::PREVIEW_CLOSE, "Close");
+        problem("preview.status", what, more, close)
+    };
     let content = match (&preview.state, viewer) {
         (PreviewState::Starting { text, percent }, _) => message(
             label("preview.status", text.as_str()).busy(true),
             percent.map(|p| how_far("preview.progress", p).width(220.0)),
         ),
         (PreviewState::Running(_), Some(viewer)) => {
-            let above = look.size.preview.bar + look.size.window.well;
-            viewer.view(ids::PREVIEW_SCREEN, &whose, above, cx)
+            let sizes = &cx.look().size;
+            let edges = 2.0 * SUNK;
+            let bars = sizes.tool.bar + sizes.list.status;
+            viewer.view(ids::PREVIEW_SCREEN, &whose, (edges, bars + edges), cx)
         }
         (PreviewState::Running(_), None) => message(
             label("preview.status", "It runs in a window of its own."),
             None,
         ),
-        (PreviewState::Stopped(failure), _) => problem(
-            "preview.status",
-            "The preview has stopped",
-            format!(
-                "{} Files you made in it are still there.",
-                plain(&failure.text)
-            ),
-            button(ids::PREVIEW_CLOSE, "Close"),
-        ),
-        (PreviewState::Ended, _) => problem(
-            "preview.status",
-            "The preview has ended",
-            "",
-            button(ids::PREVIEW_CLOSE, "Close"),
-        ),
+        (PreviewState::Stopped(failure), _) => {
+            let more = "Files you made in it are still there.";
+            let more = format!("{} {more}", plain(&failure.text));
+            stopped("The preview has stopped", more)
+        }
+        (PreviewState::Ended, _) => stopped("The preview has ended", String::new()),
         (PreviewState::Unknown, _) => message(
             label("preview.status", "Waiting for Doma’s service to come back").busy(true),
             None,
         ),
     };
-    column([bar, content])
+    let content = row([content])
+        .align(Align::Stretch)
+        .surface(Part::Sunk)
+        .grow();
+    column([tools, content, status])
 }
 
 // Questions
 
 pub fn question_view(about: &About, question: &Question, cx: &ViewCx) -> View {
-    let look = cx.look();
     if let Topic::Choosing(chooser) = &question.topic {
         return ui::chooser_view(chooser, cx);
     }
     let words = about.words(question);
-    let mut parts = vec![paragraph(words.text.as_str()).strong()];
+    let all = words.buttons.iter().map(|b| {
+        button(format!("{}{}", ids::ALERT, b.id), b.text)
+            .enabled(b.enabled)
+            .when(b.default, |view| view.on_return().first_focus())
+            // The one that changes nothing.
+            .when(["cancel", "stay", "ok"].contains(&b.id), View::on_escape)
+    });
+    let mut rows = Vec::new();
     if let Topic::Files {
         list: Load::Ready(files),
         taking,
@@ -1029,7 +906,7 @@ pub fn question_view(about: &About, question: &Question, cx: &ViewCx) -> View {
     } = &question.topic
         && files.len() > 1
     {
-        let rows = files.iter().map(|(file, take)| {
+        rows.extend(files.iter().map(|(file, take)| {
             row([
                 check_box(
                     format!("{}{}", ids::TAKE, file.path),
@@ -1038,33 +915,31 @@ pub fn question_view(about: &About, question: &Question, cx: &ViewCx) -> View {
                 )
                 .disabled(*taking)
                 .grow(),
-                text(size(file.size)).soft(),
+                text(size(file.size)),
             ])
-            .paddings(0.0, 7.0, 0.0, 7.0)
-        });
-        // Six rows show, and the rest scrolls.
-        let height = files.len().min(6) as f32 * look.size.check.row + 6.0;
+            .height(cx.look().size.row)
+            .paddings(0.0, 5.0, 0.0, 3.0)
+        }));
+    }
+    if rows.is_empty() && words.trouble.is_none() {
+        return alert("alert", words.icon, words.text, words.more.as_str(), all);
+    }
+    let mut parts = vec![paragraph(words.text.as_str())];
+    if !rows.is_empty() {
+        // Eight rows show, and the rest scrolls.
+        let height = rows.len().min(8) as f32 * cx.look().size.row + 2.0 * SUNK;
         parts.push(
-            scroll("alert.files", column(rows).paddings(2.0, 0.0, 2.0, 0.0))
+            scroll("alert.files", column(rows))
                 .surface(Part::Sunk)
-                .margins(1.0, 1.0, 1.0, 1.0)
                 .height(height),
         );
     }
-    parts.push(paragraph(words.more.as_str()).soft());
-    if let Some(trouble) = &words.trouble {
-        parts.push(ui::trouble("alert.trouble", trouble));
-    }
-    let last = words.buttons.len().saturating_sub(1);
-    let buttons = words.buttons.iter().enumerate().map(|(at, b)| {
-        button(format!("{}{}", ids::ALERT, b.id), b.text)
-            .enabled(b.enabled)
-            .when(b.default, View::on_return)
-            // The first button is the one that changes nothing.
-            .when(
-                at == 0 && last > 0 && ["cancel", "stay"].contains(&b.id),
-                View::on_escape,
-            )
-    });
-    dialog(words.icon, [column(parts).gap(7.0)], buttons)
+    parts.push(paragraph(words.more.as_str()));
+    parts.extend(
+        words
+            .trouble
+            .as_deref()
+            .map(|trouble| ui::trouble("alert.trouble", trouble)),
+    );
+    doma_toolkit::dialog(words.icon, [column(parts).gap(8.0)], all).role(Kit::AlertDialog)
 }

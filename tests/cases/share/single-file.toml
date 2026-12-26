@@ -13,8 +13,17 @@ do = "click"
 target = { id = "share.form.toml" }
 
 [[step]]
+do = "click"
+target = { id = "share.next" }
+
+[[step]]
 do = "wait"
-target = { id = "share.save" }
+target = { id = "share.list" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "share.next" }
 until = { disabled = false }
 timeout-ms = 20000
 
@@ -24,14 +33,14 @@ do = "check"
 target = { id = "share.leave-out.env" }
 until = { gone = true }
 
-# The whole way with the keyboard: the default button, and the one of the question.
+# The rest of the way with the keyboard: the default button of this page, and that of the next one.
 [[step]]
 do = "press"
 keys = "Return"
 
 [[step]]
 do = "wait"
-target = { id = "alert.save" }
+target = { id = "share.save" }
 until = { disabled = false }
 timeout-ms = 10000
 

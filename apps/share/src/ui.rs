@@ -1,4 +1,4 @@
-//! The pieces that the windows of Share and About Doma have in common, drawn as in the design.
+//! The pieces that the windows of Share and About Doma have in common.
 
 use crate::ask::Load;
 use crate::chooser::{self, Chooser, What as Choosing};
@@ -6,16 +6,32 @@ use crate::words::{place, size};
 use doma_toolkit::*;
 use std::rc::Rc;
 
-/// Buttons in the lower right corner, with something before them that takes the room that is left.
-#[track_caller]
-pub fn foot(look: &Look, before: View, last: impl IntoIterator<Item = View>) -> View {
-    row([before.grow(), buttons(last)]).gap(look.size.button.between)
-}
-
 /// A few words at the bottom, in the color of what they say.
 #[track_caller]
 pub fn trouble(id: &str, text: &str) -> View {
     label(id, text).ink(Paint::No).wrapped()
+}
+
+/// A row that needs a look: a sign, what it is about, line by line, and sometimes a button that does something about it.
+#[track_caller]
+pub fn remark(
+    sign: &str,
+    lines: impl IntoIterator<Item = View>,
+    help: impl Into<Option<View>>,
+) -> View {
+    let sign = icon(sign, 16.0)
+        .align_self(Align::Start)
+        .margins(3.0, 0.0, 0.0, 0.0);
+    row([sign.rigid(), column(lines).grow()])
+        .children(help.into())
+        .align(Align::Center)
+        .gap(5.0)
+        .paddings(0.0, 5.0, 0.0, 2.0)
+}
+
+/// How high a [`remark`] with so many lines is. It has room for a button.
+pub fn remark_height(lines: usize) -> f32 {
+    6.0 + 16.0 * lines.max(2) as f32
 }
 
 /// A list whose rows have different heights. Only the rows that show are made.
@@ -46,12 +62,15 @@ impl TallList<'_> {
         let start = tops.get(shown.start).copied().unwrap_or(0);
         let children: Vec<View> = shown
             .map(|n| {
-                let mut view = row(n)
-                    .selected(self.at == Some(n))
-                    .height(self.heights[n])
-                    .rigid();
+                let selected = self.at == Some(n);
+                let mut view = row(n).selected(selected).height(self.heights[n]).rigid();
+                let named = view.has_name();
+                if named {
+                    // The name shows the selection, not the row.
+                    view.select_names(selected);
+                }
                 if view.surface.is_none() {
-                    view.surface = Some(Part::Row);
+                    view.surface = Some(if named { Part::Item } else { Part::Row });
                 }
                 if view.role == Role::None {
                     view.role = Kit::ListItem.into();
@@ -183,22 +202,40 @@ pub mod choose {
     pub const CONFIRM: &str = "choose.confirm";
 }
 
-/// The window of a [`Chooser`], in logical pixels.
-pub const CHOOSER: (f32, f32) = (430.0, 340.0);
+/// The window of a [`Chooser`]. Without a parent it is a window of its own.
+pub fn chooser_window(key: &str, chooser: &Chooser, parent: Option<&str>) -> WindowSpec {
+    let (width, height) = (430.0, 300.0);
+    let title = chooser.title.as_str();
+    let mut spec = match parent {
+        Some(parent) => WindowSpec::dialog(key, title, parent, width),
+        None => WindowSpec::new(key, title, width, height),
+    };
+    spec.size = Extent::Fixed(width, height);
+    spec.resizable = true;
+    spec.min_size(330.0, 220.0)
+}
 
 pub fn chooser_view(chooser: &Chooser, cx: &ViewCx) -> View {
-    let look = cx.look();
     let entries = chooser.entries();
+    let is_new = chooser.what == Choosing::New;
     let folder = match chooser.folder.as_str() {
         "" => "Everything on this computer",
         folder => place(folder),
     };
+    let words = |words: &str| text(words).width(LABELS).rigid();
     let top = row([
-        button(choose::UP, "Up").disabled(!chooser.can_go_up()),
-        icon("folder-open", look.size.icon_small),
-        label("choose.folder", folder).strong().cut_middle().grow(),
+        words(if is_new { "Save in:" } else { "Look in:" }),
+        field_box(
+            Some("folder-open".into()),
+            label("choose.folder", folder).cut_middle().grow(),
+            None,
+        )
+        .grow(),
+        tool(choose::UP, "up")
+            .tip("Up")
+            .disabled(!chooser.can_go_up()),
     ])
-    .gap(7.0);
+    .gap(6.0);
     let list = match &entries {
         Load::Ready(entries) if entries.is_empty() => empty("Nothing in here"),
         Load::Ready(entries) => {
@@ -219,23 +256,16 @@ pub fn chooser_view(chooser: &Chooser, cx: &ViewCx) -> View {
                     true => "folder",
                     false => crate::view::file_icon(&entry.name),
                 };
+                let detail = match entry.folder {
+                    true => String::new(),
+                    false => size(entry.size),
+                };
                 row([
-                    icon(icon_name, look.size.icon_small),
-                    text(crate::words::plain(&entry.name)).cut_middle().grow(),
-                    text(if entry.folder {
-                        String::new()
-                    } else {
-                        size(entry.size)
-                    })
-                    .soft(),
+                    named(icon_name, crate::words::plain(&entry.name), false).grow(),
+                    text(detail).rigid(),
                 ])
-                .gap(look.size.list.gap)
-                .paddings(
-                    0.0,
-                    look.size.list.item_padding,
-                    0.0,
-                    look.size.list.item_padding,
-                )
+                .gap(8.0)
+                .paddings(0.0, 5.0, 0.0, 2.0)
                 .id(format!("choose.item.{}", entry.name))
                 .role(if entry.folder {
                     Role::Folder
@@ -249,36 +279,36 @@ pub fn chooser_view(chooser: &Chooser, cx: &ViewCx) -> View {
         Load::Loading => empty("Looking"),
         Load::Failed(failure) => empty(&failure.text),
     };
-    let mut parts = vec![top, list.surface(Part::Sunk).margins(1.0, 1.0, 1.0, 1.0)];
-    if chooser.what == Choosing::New {
-        parts.push(
-            row([
-                text("Name"),
-                text_field(choose::NAME, chooser.name.as_str())
-                    .name("Name")
-                    .first_focus()
-                    .grow(),
-            ])
-            .gap(8.0),
-        );
-    }
+    let confirm = button(choose::CONFIRM, chooser.verb.as_str())
+        .on_return()
+        .enabled(chooser.can_confirm());
+    let cancel = button(choose::CANCEL, "Cancel").on_escape();
     let hint = match chooser.trouble() {
         Some(trouble) if !chooser.name.is_empty() => {
             label("choose.trouble", trouble).ink(Paint::No)
         }
         _ => check_box(choose::HIDDEN, "Hidden files", chooser.hidden),
     };
-    parts.push(row([
-        hint.grow(),
-        buttons([
-            button(choose::CANCEL, "Cancel").on_escape(),
-            button(choose::CONFIRM, chooser.verb.as_str())
-                .on_return()
-                .enabled(chooser.can_confirm()),
-        ]),
-    ]));
-    column(parts).gap(10.0).padding(12.0)
+    let mut parts = vec![top, list.surface(Part::Sunk)];
+    if is_new {
+        let name = text_field(choose::NAME, chooser.name.as_str())
+            .name("Name")
+            .first_focus()
+            .grow();
+        parts.push(row([words("Name:"), name, confirm]).gap(6.0));
+        parts.push(
+            row([hint.margins(0.0, 0.0, 0.0, LABELS + 6.0).grow(), cancel])
+                .gap(6.0)
+                .margins(-2.0, 0.0, 0.0, 0.0),
+        );
+    } else {
+        parts.push(row([hint.grow(), confirm, cancel]).gap(6.0));
+    }
+    column(parts).gap(8.0).padding(10.0)
 }
+
+/// How wide the words before the fields are.
+const LABELS: f32 = 50.0;
 
 /// What a person did in the dialog that chooses files.
 pub fn chooser_event(chooser: &Chooser, id: &str, what: &What) -> Option<chooser::Act> {
@@ -303,7 +333,7 @@ pub fn chooser_event(chooser: &Chooser, id: &str, what: &What) -> Option<chooser
 /// Words in the middle of a list that has nothing to show.
 #[track_caller]
 pub fn empty(words: &str) -> View {
-    let words = paragraph(words).soft().text_center();
+    let words = paragraph(words).text_center();
     column([spacer().share(2.0), words, spacer().share(3.0)])
         .align(Align::Center)
         .padding(16.0)

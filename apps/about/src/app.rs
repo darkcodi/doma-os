@@ -319,14 +319,12 @@ impl App for AboutApp {
             return view::about_view(about, &self.beside, cx);
         }
         if window == windows::SOURCE {
-            return about
-                .dialog()
-                .map_or_else(nothing, |d| view::source_view(d, cx));
+            return about.dialog().map_or_else(nothing, view::source_view);
         }
         if window == windows::ORIGIN {
             return about
                 .origin()
-                .map_or_else(nothing, |d| view::origin_view(about, d, cx));
+                .map_or_else(nothing, |d| view::origin_view(about, d));
         }
         if window == windows::QUESTION {
             return about

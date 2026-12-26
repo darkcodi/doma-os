@@ -157,11 +157,11 @@ impl Viewer {
         }
     }
 
-    /// The desktop inside, as large as there is room. `bar` is the height of what is above it.
-    pub fn view(&self, id: &str, name: &str, bar: f32, cx: &ViewCx) -> View {
+    /// The desktop inside, as large as there is room. `around` is what the window has beside it and above and below it.
+    pub fn view(&self, id: &str, name: &str, around: (f32, f32), cx: &ViewCx) -> View {
         let (width, height) = cx.window_size();
         let room = |side: f32| (side * cx.scale()).round().max(1.0) as u32;
-        let wanted = (room(width), room(height - bar));
+        let wanted = (room(width - around.0), room(height - around.1));
         // The desktop inside follows the window. Asking again for the same changes nothing.
         if self.asked.replace(wanted) != wanted {
             self.say(Say::Size {
@@ -240,7 +240,7 @@ impl Control for Desktop {
         let room = cx.rect();
         let (place, _) = self.place(room.size());
         if place != Rect::new(0, 0, room.width, room.height) {
-            let around = cx.color(Paint::Fade);
+            let around = cx.color(Paint::Shadow);
             cx.fill(room, around);
         }
         cx.picture(self.picture.clone(), place.translate(room.x, room.y));

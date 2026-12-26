@@ -13,18 +13,27 @@ do = "click"
 target = { id = "share.form.bundle" }
 
 [[step]]
+do = "click"
+target = { id = "share.next" }
+
+[[step]]
 do = "wait"
-target = { id = "share.save" }
+target = { id = "share.list" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "share.next" }
 until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "share.save" }
+target = { id = "share.next" }
 
 [[step]]
 do = "wait"
-target = { id = "alert.save" }
+target = { id = "share.save" }
 until = { disabled = false }
 timeout-ms = 10000
 
@@ -35,7 +44,7 @@ exists = false
 
 [[step]]
 do = "click"
-target = { id = "alert.save" }
+target = { id = "share.save" }
 
 [[expect]]
 do = "file"

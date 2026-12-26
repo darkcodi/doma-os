@@ -653,14 +653,14 @@ impl About {
                         _ => None,
                     },
                     buttons: vec![
-                        button("cancel", "Cancel", false, true),
-                        button("elsewhere", "Elsewhere…", false, ready),
                         button("save", "Save", true, ready),
+                        button("elsewhere", "Elsewhere…", false, ready),
+                        button("cancel", "Cancel", false, true),
                     ],
                 }
             }
             Topic::Use => Words {
-                icon: "warn",
+                icon: "question",
                 title: "Use on This Machine",
                 text: format!("This makes {} your own.", whose.setup()),
                 more: format!(
@@ -669,8 +669,8 @@ impl About {
                 ),
                 trouble: None,
                 buttons: vec![
-                    button("cancel", "Cancel", true, true),
                     button("review", "Review…", false, true),
+                    button("cancel", "Cancel", true, true),
                 ],
             },
             Topic::Files {
@@ -692,28 +692,21 @@ impl About {
                     (_, 1) => format!("You made 1 file in this preview: {}", names[0]),
                     (_, n) => format!("You made {n} files in this preview"),
                 };
-                let mut buttons = Vec::new();
+                let take = match files.len() {
+                    0 | 1 => "Take it with me",
+                    _ => "Take them with me",
+                };
+                let can_throw_away = !taking && !list.is_loading();
+                let mut buttons = vec![
+                    button("take-it-with-me", take, true, !taking && some),
+                    button("throw-away", "Throw away", false, can_throw_away),
+                ];
                 if running {
                     buttons.push(button("stay", "Stay", false, !taking));
                 }
-                buttons.push(button(
-                    "throw-away",
-                    "Throw away",
-                    false,
-                    !taking && !list.is_loading(),
-                ));
-                buttons.push(match files.len() {
-                    0 | 1 => button("take-it-with-me", "Take it with me", true, !taking && some),
-                    _ => button(
-                        "take-it-with-me",
-                        "Take them with me",
-                        true,
-                        !taking && some,
-                    ),
-                });
                 let trouble = trouble.as_ref().or(list.failure());
                 Words {
-                    icon: "window",
+                    icon: "question",
                     title: "Close the preview",
                     text,
                     more: "Closing throws away everything you don’t take with you.".into(),

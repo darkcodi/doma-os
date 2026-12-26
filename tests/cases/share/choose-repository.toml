@@ -9,6 +9,10 @@ command = ["share"]
 wait-ready = true
 
 [[step]]
+do = "click"
+target = { id = "share.next" }
+
+[[step]]
 do = "wait"
 target = { id = "share.choose-repository" }
 until = { disabled = false }
@@ -16,5 +20,5 @@ timeout-ms = 20000
 
 [[expect]]
 do = "check"
-target = { id = "share.copy-link" }
-until = { disabled = true }
+target = { id = "share.publish" }
+until = { gone = true }

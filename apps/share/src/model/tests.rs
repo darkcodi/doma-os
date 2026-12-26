@@ -154,10 +154,14 @@ fn the_link_is_for_exactly_this_version() {
         desktop.share.foot(),
         Foot::Good("Published. The link opens exactly this version.".into())
     );
-    assert!(!desktop.share.main_button().enabled);
     desktop.act(Act::CopyLink);
     assert_eq!(desktop.share.take_effects(), [Effect::Copy(link.into())]);
     assert!(desktop.share.copied());
+    // Nothing is published twice. The list leads to the link instead.
+    desktop.act(Act::Back);
+    assert_eq!(desktop.share.main_button().act, Act::Next);
+    desktop.act(Act::Next);
+    assert_eq!(desktop.share.page(), Page::Going);
 
     // Another content has no link, and going back to the first one has it again.
     desktop.act(Act::LeaveOut(TRAILER.into()));
@@ -166,6 +170,35 @@ fn the_link_is_for_exactly_this_version() {
     assert!(desktop.share.main_button().enabled);
     desktop.act(Act::PutBack(TRAILER.into()));
     assert_eq!(desktop.share.link(), Some(link));
+}
+
+#[test]
+fn the_pages_come_one_after_the_other() {
+    let mut desktop = Desktop::new();
+    let page = |desktop: &Desktop| desktop.share.page();
+    assert_eq!(page(&desktop), Page::How);
+    desktop.act(Act::Form(Form::Image));
+    desktop.act(Act::Next);
+    assert_eq!(page(&desktop), Page::What);
+    desktop.act(Act::Next);
+    assert_eq!(desktop.share.place(), Some(&Dialog::Image));
+    desktop.act(Act::Next);
+    assert!(matches!(desktop.share.place(), Some(Dialog::Drives { .. })));
+    desktop.act(Act::Back);
+    desktop.act(Act::OnDrive(false));
+    desktop.act(Act::Next);
+    assert!(matches!(desktop.share.place(), Some(Dialog::Save(_))));
+    desktop.act(Act::Next);
+    assert_eq!((page(&desktop), desktop.shares()), (Page::Going, 1));
+    desktop.act(Act::Back);
+    assert_eq!(page(&desktop), Page::Going, "it is on its way");
+    let job = desktop.fake.fail("failed", "The disk is full.");
+    desktop.news(News::Job(job));
+    assert_eq!(page(&desktop), Page::Going);
+    desktop.act(Act::Back);
+    assert_eq!(page(&desktop), Page::What);
+    desktop.act(Act::Back);
+    assert_eq!(page(&desktop), Page::How);
 }
 
 #[test]
@@ -318,10 +351,8 @@ fn saves_a_bundle_under_a_name_that_is_free() {
     let Some(Dialog::Save(place)) = desktop.share.dialog() else {
         panic!("no dialog")
     };
-    assert_eq!(
-        desktop.share.save_words(place).0,
-        "Save it as my-desktop-2.doma in Documents?"
-    );
+    assert_eq!(place.name.as_deref(), Some("my-desktop-2.doma"));
+    assert_eq!(place.folder, "~/Documents");
     assert_eq!(desktop.shares(), 0);
     desktop.act(Act::SaveHere);
     assert_eq!(desktop.shares(), 1);
@@ -479,6 +510,7 @@ fn a_restart_keeps_the_choices_and_forgets_the_passphrase() {
 
     let mut again = Desktop::slow(Fake::default(), serde_json::from_str(&saved).unwrap());
     again.settle();
+    again.act(Act::Next);
     assert_eq!(again.share.form(), Form::Bundle);
     assert_eq!(
         again.cautions(),

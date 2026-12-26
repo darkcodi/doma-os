@@ -848,7 +848,7 @@ fn closing_a_preview_lists_the_files_made_inside() {
     let words = desk.words();
     assert_eq!(words.text, "You made 1 file in this preview: notes.txt");
     let texts: Vec<&str> = words.buttons.iter().map(|b| b.text).collect();
-    assert_eq!(texts, ["Stay", "Throw away", "Take it with me"]);
+    assert_eq!(texts, ["Take it with me", "Throw away", "Stay"]);
     desk.press("stay");
     assert!(desk.desktop().is_running());
     assert_eq!(desk.did(|a| matches!(a, Ask::EndPreview(_))), 0);
@@ -889,9 +889,8 @@ fn only_the_chosen_files_come_along_and_new_names_are_told() {
     desk.fake.inside = vec![file("~/a.txt", 1), file("~/b.txt", 1), file("~/c.txt", 1)];
     desk.act(Act::ClosePreview(1));
     desk.act(Act::Take("~/b.txt".into(), false));
-    let question = desk.about.question().unwrap().clone();
-    let at = desk.about.words(&question).buttons.len() - 1;
-    desk.about.act(Act::Answer(at));
+    assert_eq!(desk.words().buttons[0].id, "take-it-with-me");
+    desk.about.act(Act::Answer(0));
     let asked = desk.about.take_asks();
     let Ask::TakeFiles { paths, .. } = &asked[0].ask else {
         panic!()
@@ -938,7 +937,7 @@ fn after_a_crash_the_files_are_still_there() {
     assert_eq!(desk.did(|a| matches!(a, Ask::EndPreview(_))), 0);
     desk.act(Act::ClosePreview(1));
     let ids: Vec<&str> = desk.words().buttons.iter().map(|b| b.id).collect();
-    assert_eq!(ids, ["throw-away", "take-it-with-me"]);
+    assert_eq!(ids, ["take-it-with-me", "throw-away"]);
     desk.press("take-it-with-me");
     assert!(desk.desktop().review, "it can be tried again");
 }
@@ -1022,7 +1021,7 @@ fn reviewing() -> Desk {
     desk.act(Act::Use(1));
     assert_eq!(desk.words().text, "This makes Mira’s setup your own.");
     assert!(
-        desk.words().buttons[0].default,
+        desk.words().buttons[1].default,
         "the safe answer is the default"
     );
     desk.press("review");

@@ -9,6 +9,10 @@ command = ["share"]
 wait-ready = true
 
 [[step]]
+do = "click"
+target = { id = "share.next" }
+
+[[step]]
 do = "wait"
 target = { id = "share.leave-out.env" }
 until = { name = "Leave out" }

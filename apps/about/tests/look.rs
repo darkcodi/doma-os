@@ -433,22 +433,9 @@ fn a_preview_from_start_to_end() {
     let (mut app, service) = opened(Fake::default());
     let mut machine = preview(&mut app, &service, &folder);
     picture(&mut app, "preview");
-    // The bar goes on from the frame that the compositor draws, and ends where the well with the picture begins.
-    let shown = app.picture_of("preview-1");
-    let row = |y: usize| shown.pixels[y * shown.width as usize + 500];
-    let light = [0xc9, 0x83, 0xae, 255];
-    assert_eq!(row(0), light, "the light line on top");
-    assert_eq!(row(30), [0x4e, 0x12, 0x38, 255], "the edge of the well");
-    let well: Vec<_> = (1..30).map(row).collect();
-    assert!(
-        !well.contains(&light) && !well.contains(&row(40)),
-        "only stripes"
-    );
-    assert_eq!(
-        (shown.width, shown.height),
-        (880, 579),
-        "900 x 590 with the frame"
-    );
+    // The desktop inside is as large as the place it is shown in, so no pixel is stretched.
+    let place = app.node("preview.screen").bounds;
+    let size = format!("size {}×{}", place.width, place.height);
     let frames: Vec<&str> = app
         .told_desktop
         .iter()
@@ -464,7 +451,7 @@ fn a_preview_from_start_to_end() {
         !app.windows()[0].temporary,
         "the toolkit would ask for another frame"
     );
-    assert!(machine.hears().starts_with("size "));
+    assert_eq!(machine.hears(), size);
     click(&mut app, "preview.screen");
     assert_eq!(app.node("preview.screen").value.as_deref(), Some("inside"));
     picture(&mut app, "preview-inside");

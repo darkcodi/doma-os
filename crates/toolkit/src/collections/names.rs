@@ -74,12 +74,14 @@ impl View {
         }
     }
 
-    pub(super) fn has_name(&self) -> bool {
+    /// Whether there is an [`item_name`] in it, however deep. A row with one gets [`Part::Item`] behind it.
+    pub fn has_name(&self) -> bool {
         self.surface == Some(Part::ItemName) || self.children.iter().any(View::has_name)
     }
 
-    /// The names and icons in it show that the item is selected.
-    pub(super) fn select_names(&mut self, selected: bool) {
+    /// The names and icons in it show that the item is selected. The lists do this by themselves. It is for a control of
+    /// your own that shows items.
+    pub fn select_names(&mut self, selected: bool) {
         let dims = self
             .control
             .as_ref()

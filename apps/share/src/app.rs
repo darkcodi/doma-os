@@ -71,7 +71,7 @@ impl ShareApp {
 
     fn act_for(&self, event: &Event) -> Option<Act> {
         let id = event.id.as_str();
-        if let Some(Dialog::Choosing(chooser)) = self.share.dialog()
+        if let Some(Dialog::Choosing(chooser)) = self.share.question()
             && event.window == QUESTION
         {
             return ui::chooser_event(chooser, id, &event.what).map(Act::Chooser);
@@ -118,30 +118,30 @@ impl ShareApp {
             return Some(Act::RemoveFile(path.into()));
         }
         Some(match id {
+            ids::BACK => Act::Back,
+            ids::NEXT => Act::Next,
             ids::PUBLISH => Act::Publish,
             ids::COPY_LINK => Act::CopyLink,
             ids::CHOOSE_REPOSITORY => Act::ChooseRepository,
-            ids::SAVE => Act::Save,
+            ids::SAVE => Act::SaveHere,
             ids::STOP => Act::Stop,
             ids::SHOW => Act::ShowResult,
             ids::TRY_AGAIN => Act::TryAgain,
             ids::OTHER_FILES => Act::OtherFiles,
             ids::AS_FILE => Act::AsFolder(false),
             ids::AS_FOLDER => Act::AsFolder(true),
-            ids::SAVE_HERE => Act::SaveHere,
             ids::ELSEWHERE => Act::SaveElsewhere,
-            ids::A_FILE => Act::ToFile,
-            ids::A_DRIVE => Act::ToDrive,
+            ids::TO_DRIVE => Act::OnDrive(true),
+            ids::TO_FILE => Act::OnDrive(false),
             ids::LOOK_AGAIN => Act::LookForDrives,
-            ids::NEXT => Act::ChooseDrive,
             ids::ERASE => Act::Erase,
             ids::ADD => Act::AddFiles,
-            ids::ENCRYPT => match self.share.dialog() {
+            ids::ENCRYPT => match self.share.question() {
                 Some(Dialog::OtherFiles(files)) => Act::Encrypt(!files.encrypt),
                 _ => return None,
             },
             ids::DONE => Act::ExtrasDone,
-            ids::CANCEL => Act::CloseDialog,
+            ids::NOT_NOW => Act::CloseDialog,
             _ => return None,
         })
     }
@@ -151,25 +151,18 @@ impl App for ShareApp {
     type Msg = Back;
 
     fn windows(&self) -> Vec<WindowSpec> {
-        let look = Look::built_in();
-        let main = WindowSpec::framed(MAIN, "Share", look.size.open.share).min_size(560.0, 420.0);
-        let mut windows = vec![main];
-        if let Some(dialog) = self.share.dialog() {
-            let (title, width) = view::dialog_window(dialog, look);
-            let mut window = WindowSpec::dialog(QUESTION, title, MAIN, width);
-            if matches!(dialog, Dialog::Choosing(_)) {
-                window.size = Extent::Fixed(ui::CHOOSER.0, ui::CHOOSER.1);
-                window.resizable = true;
-                window.min_size = (300.0, 220.0);
-            }
-            windows.push(window);
+        let [width, height] = Look::built_in().size.open.share;
+        let mut windows =
+            vec![WindowSpec::new(MAIN, "Share", width, height).min_size(460.0, 360.0)];
+        if let Some(question) = self.share.question() {
+            windows.push(view::question_window(QUESTION, question, MAIN));
         }
         windows
     }
 
     fn view(&self, window: &str, cx: &ViewCx) -> View {
-        match self.share.dialog() {
-            Some(dialog) if window == QUESTION => view::dialog_view(&self.share, dialog, cx),
+        match self.share.question() {
+            Some(question) if window == QUESTION => view::question_view(question, cx),
             _ => view::main_view(&self.share, self.at, cx),
         }
     }
@@ -178,6 +171,7 @@ impl App for ShareApp {
         match (&event.what, event.id.as_str()) {
             // What is on its way goes on in the service, and is there again next time.
             (What::Close, _) if event.window == MAIN => return cx.quit(),
+            (What::Activate, ids::CANCEL | ids::FINISH) => return cx.quit(),
             (What::Select(selection), ids::LIST) => {
                 self.at = selection.lead;
                 return;
@@ -202,7 +196,7 @@ impl App for ShareApp {
     }
 
     fn row_of(&self, _window: &str, list: &str, name: &str) -> Option<usize> {
-        if let Some(Dialog::Choosing(chooser)) = self.share.dialog()
+        if let Some(Dialog::Choosing(chooser)) = self.share.question()
             && list == ui::choose::LIST
         {
             let entries = chooser.entries();

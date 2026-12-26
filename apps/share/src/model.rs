@@ -72,6 +72,19 @@ impl Form {
     }
 }
 
+/// The pages of the wizard, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    /// How to hand it over.
+    How,
+    /// Everything that goes along.
+    What,
+    /// Where it goes: a name and a folder, what is on the image, or which drive. [`Share::place`] says which of them.
+    Where,
+    /// It is on its way, it has arrived, or it didn't work.
+    Going,
+}
+
 /// What is on a bootable image (docs/INSTALLER.md, "Making an image").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -106,6 +119,9 @@ impl Mode {
 /// What a person does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {
+    /// To the page before, and to the next one.
+    Back,
+    Next,
     Form(Form),
     /// **Leave out** and **Put back** on a warning, by its path.
     LeaveOut(String),
@@ -116,7 +132,7 @@ pub enum Act {
     CopyLink,
     /// Opens the page in Settings where the public repository is.
     ChooseRepository,
-    /// **Save…** or **Build image…**
+    /// Asks where it should go.
     Save,
     TryAgain,
     Stop,
@@ -128,6 +144,8 @@ pub enum Act {
     SaveHere,
     SaveElsewhere,
     Mode(Mode),
+    /// Whether the image goes to a USB drive or into a file.
+    OnDrive(bool),
     ToFile,
     ToDrive,
     LookForDrives,
@@ -253,6 +271,15 @@ pub enum Dialog {
     Choosing(Box<Chooser>),
 }
 
+impl Dialog {
+    fn is_page(&self) -> bool {
+        matches!(
+            self,
+            Dialog::Save(_) | Dialog::Image | Dialog::Drives { .. }
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Why {
     Setup,
@@ -266,7 +293,7 @@ enum Why {
     Aside,
 }
 
-/// The line at the bottom of the window.
+/// What there is to say about the share as a whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Foot {
     Quiet(String),
@@ -275,7 +302,7 @@ pub enum Foot {
     Busy { text: String, percent: Option<u8> },
 }
 
-/// The button at the bottom right.
+/// The button that goes on from the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Main {
     pub id: &'static str,
@@ -289,9 +316,12 @@ pub struct Share {
     desk: Desk<Why>,
     effects: Vec<Effect>,
 
+    /// The list is open, or a page after it.
+    listed: bool,
     form: Form,
     as_folder: bool,
     mode: Mode,
+    on_drive: bool,
     left: BTreeSet<String>,
     extra: Extra,
     folder: String,
@@ -322,6 +352,7 @@ pub struct Share {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Saved {
+    listed: bool,
     form: Form,
     as_folder: bool,
     mode: Mode,
@@ -348,9 +379,11 @@ impl Share {
         let mut share = Share {
             desk: Desk::default(),
             effects: Vec::new(),
+            listed: saved.listed,
             form: saved.form,
             as_folder: saved.as_folder,
             mode: saved.mode,
+            on_drive: true,
             left: saved
                 .left_out
                 .iter()
@@ -383,9 +416,8 @@ impl Share {
         if let Some(id) = saved.job {
             share.follow(id);
         }
-        // The passphrase is gone, and without one the files can't go along.
-        if share.extra.needs_passphrase() && share.form.carries_extra() {
-            share.act(Act::OtherFiles);
+        if share.listed {
+            share.ask_passphrase();
         }
         share.look();
         share
@@ -397,6 +429,7 @@ impl Share {
             _ => None,
         };
         Saved {
+            listed: self.listed,
             form: self.form,
             as_folder: self.as_folder,
             mode: self.mode,
@@ -419,6 +452,29 @@ impl Share {
 
     // What the view shows
 
+    pub fn page(&self) -> Page {
+        if self.place().is_some() {
+            Page::Where
+        } else if self.is_busy() || matches!(self.handing, Handing::Done(_) | Handing::Failed(_)) {
+            Page::Going
+        } else if self.listed {
+            Page::What
+        } else {
+            Page::How
+        }
+    }
+    /// The dialog that is a page of the wizard: where it goes.
+    pub fn place(&self) -> Option<&Dialog> {
+        self.dialogs.iter().rev().find(|d| d.is_page())
+    }
+    /// The dialog in front of the wizard.
+    pub fn question(&self) -> Option<&Dialog> {
+        self.dialogs.last().filter(|d| !d.is_page())
+    }
+    /// An image goes to a USB drive.
+    pub fn on_drive(&self) -> bool {
+        self.on_drive
+    }
     pub fn form(&self) -> Form {
         self.form
     }
@@ -467,12 +523,13 @@ impl Share {
         self.setup.as_ref()?.git.public.as_deref()
     }
 
-    /// The link to what is on the list, once it is published.
+    /// The link to what is on the list, or to what was published just now.
     pub fn link(&self) -> Option<&str> {
-        let review = self.review.ready()?;
         let published = self.published.as_ref()?;
-        (self.form == Form::Repository && published.review == review.id)
-            .then_some(published.link.as_str())
+        let review = self.review.ready();
+        let listed = review.is_some_and(|review| review.id == published.review);
+        let just_now = self.handing == Handing::Done(Outcome::Published);
+        (self.form == Form::Repository && (listed || just_now)).then_some(published.link.as_str())
     }
 
     fn is_busy(&self) -> bool {
@@ -549,7 +606,8 @@ impl Share {
         }
     }
 
-    fn doing(&self) -> &'static str {
+    /// What is going on, for the title of the last page.
+    pub fn doing(&self) -> &'static str {
         match (self.form, &self.drive) {
             (Form::Repository, _) => "Publishing",
             (Form::Image, Some(_)) => "Building the image and writing it",
@@ -573,14 +631,11 @@ impl Share {
                 Act::ChooseRepository,
                 true,
             ),
-            Form::Repository => main(
-                "share.publish",
-                "Publish",
-                Act::Publish,
-                ready && self.link().is_none(),
-            ),
-            Form::Image => main("share.save", "Build image…", Act::Save, ready),
-            _ => main("share.save", "Save…", Act::Save, ready),
+            Form::Repository if self.link().is_none() => {
+                main("share.publish", "Publish", Act::Publish, ready)
+            }
+            // It is published, and the next page has the link.
+            _ => main("share.next", "Next >", Act::Next, ready),
         }
     }
 
@@ -591,26 +646,17 @@ impl Share {
             && !(self.form.carries_extra() && self.extra.needs_passphrase())
     }
 
-    /// What the dialog **Save** asks, and what it adds.
-    pub fn save_words(&self, place: &SaveAs) -> (String, &'static str) {
-        let name = match &place.name {
-            Some(name) => format!(
-                "Save it as {} in {}?",
-                plain(name),
-                words::place(&place.folder)
-            ),
-            None => format!("Save it in {}?", words::place(&place.folder)),
-        };
-        let more = match self.form {
+    /// What the page **Where to save it** says.
+    pub fn save_words(&self) -> &'static str {
+        match self.form {
             Form::SingleFile => "The setup alone. It carries no files, not even the wallpaper.",
             Form::Image => "Write it to a USB drive later, or start a virtual machine from it.",
             _ if self.as_folder => "A folder with your setup and everything on the list.",
             _ => "One file with your setup and everything on the list.",
-        };
-        (name, more)
+        }
     }
 
-    /// The sentence below "Where should the image go?"
+    /// What there is to know before an image is made.
     pub fn image_words(&self) -> String {
         let mut words = String::new();
         if let Some(facts) = self.review().and_then(|r| r.image.as_ref())
@@ -760,12 +806,20 @@ impl Share {
             return;
         }
         match act {
+            Act::Back => match self.page() {
+                Page::How => {}
+                Page::What => self.listed = false,
+                Page::Where => self.act(Act::CloseDialog),
+                Page::Going => {
+                    self.listed = true;
+                    self.handing = Handing::Nothing;
+                    self.note = None;
+                }
+            },
+            Act::Next => self.go_on(),
             Act::Form(form) if form != self.form => {
                 self.form = form;
                 self.choose();
-                if self.form.carries_extra() && self.extra.needs_passphrase() {
-                    self.act(Act::OtherFiles);
-                }
             }
             Act::Form(_) => {}
             Act::LeaveOut(path) => {
@@ -797,9 +851,10 @@ impl Share {
             }
             Act::ChooseRepository => self.show("settings", "doma:settings/git".into()),
             Act::Save => {
-                if self.can_hand_over() {
+                if self.can_hand_over() && self.form != Form::Repository {
+                    self.handing = Handing::Nothing;
+                    self.note = None;
                     match self.form {
-                        Form::Repository => {}
                         Form::Image => self.dialogs = vec![Dialog::Image],
                         _ => self.ask_where(),
                     }
@@ -852,6 +907,33 @@ impl Share {
         }
     }
 
+    fn go_on(&mut self) {
+        match (self.page(), self.place()) {
+            (Page::How, _) => {
+                self.listed = true;
+                self.ask_passphrase();
+            }
+            (Page::Where, Some(Dialog::Image)) => self.act(match self.on_drive {
+                true => Act::ToDrive,
+                false => Act::ToFile,
+            }),
+            (Page::Where, Some(Dialog::Drives { .. })) => self.act(Act::ChooseDrive),
+            (Page::Where, _) => self.act(Act::SaveHere),
+            (Page::What | Page::Going, _) if self.form != Form::Repository => self.act(Act::Save),
+            (Page::What, _) if self.link().is_some() => {
+                self.handing = Handing::Done(Outcome::Published);
+            }
+            _ => {}
+        }
+    }
+
+    /// The passphrase is gone after a restart, and without one the other files can't go along.
+    fn ask_passphrase(&mut self) {
+        if self.form.carries_extra() && self.extra.needs_passphrase() {
+            self.act(Act::OtherFiles);
+        }
+    }
+
     fn act_in_dialog(&mut self, act: Act) {
         let form = self.form;
         let Some(dialog) = self.dialogs.last_mut() else {
@@ -883,6 +965,7 @@ impl Share {
                     self.look();
                 }
             }
+            (Act::OnDrive(on_drive), Dialog::Image) => self.on_drive = on_drive,
             (Act::ToFile, Dialog::Image) => self.ask_where(),
             (Act::ToDrive, Dialog::Image) => {
                 self.dialogs.push(Dialog::Drives {
@@ -989,7 +1072,7 @@ impl Share {
         self.dialogs.push(Dialog::Choosing(Box::new(chooser)));
     }
 
-    /// Opens the dialog **Save**, with a name that isn't taken.
+    /// Asks for a place to save, with a name that isn't taken.
     fn ask_where(&mut self) {
         let name = match self.form {
             Form::SingleFile => "doma.toml",

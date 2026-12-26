@@ -40,6 +40,12 @@ fn click(app: &mut App, id: &str) {
     app.wait();
 }
 
+/// From the first page to the list.
+fn go_to_list(app: &mut App) {
+    click(app, "share.next");
+    assert!(app.has("share.list") || app.has("share.trouble"));
+}
+
 fn shares(service: &StandIn) -> usize {
     let is_share = |a: &&Ask| matches!(a, Ask::Share(_));
     service.with(|f| f.done.iter().filter(is_share).count())
@@ -49,23 +55,31 @@ fn shares(service: &StandIn) -> usize {
 fn it_looks_like_the_design() {
     let (mut app, _) = open(Fake::default());
     picture(&mut app, "share");
+    assert!(app.node("share.back").disabled);
+    go_to_list(&mut app);
+    picture(&mut app, "share-list");
     assert!(app.has("share.leave-out.trailer") && app.has("share.leave-out.env"));
     let status = app.node("share.status").name;
     assert_eq!(status, "Goes to codeberg.org/studio/my-desktop");
-    assert!(app.node("share.copy-link").disabled);
+    click(&mut app, "share.back");
+    assert!(app.has("share.form.repo"));
+    app.press("Escape");
+    assert!(app.has_quit(), "nothing was handed over");
 }
 
 #[test]
 fn the_window_is_there_before_any_answer() {
     let (mut app, _) = start(Fake::default(), true);
-    picture(&mut app, "share-loading");
     assert!(app.has("share.form.repo"));
+    app.click("share.next");
+    picture(&mut app, "share-loading");
     assert!(app.node("share.publish").disabled);
 }
 
 #[test]
 fn leaving_out_publishing_and_copying_the_link() {
     let (mut app, service) = open(Fake::default());
+    go_to_list(&mut app);
     click(&mut app, "share.leave-out.trailer");
     assert_eq!(app.node("share.leave-out.trailer").name, "Put back");
     picture(&mut app, "share-left-out");
@@ -85,11 +99,14 @@ fn leaving_out_publishing_and_copying_the_link() {
     click(&mut app, "share.copy-link");
     assert_eq!(app.clipboard().as_str(), link);
     assert_eq!(app.node("share.copy-link").name, "Copied");
+    click(&mut app, "share.finish");
+    assert!(app.has_quit());
 }
 
 #[test]
 fn everything_works_by_keyboard() {
     let (mut app, service) = open(Fake::default());
+    app.press("Return");
     // Into the list, down to the folder, and open it.
     app.invoke("share", "share.list", "focus", None).unwrap();
     app.press("End");
@@ -106,8 +123,9 @@ fn everything_works_by_keyboard() {
 }
 
 #[test]
-fn a_folder_opens_with_its_triangle_too() {
+fn a_folder_opens_with_its_box_too() {
     let (mut app, _) = open(Fake::default());
+    go_to_list(&mut app);
     click(&mut app, "share.unfold.~/Projects");
     assert_eq!(app.node("share.unfold.~/Projects").expanded, Some(true));
     assert!(app.repaint("share").1 <= 2, "nothing was forgotten");
@@ -117,14 +135,15 @@ fn a_folder_opens_with_its_triangle_too() {
 fn saving_a_bundle() {
     let (mut app, service) = open(Fake::default());
     click(&mut app, "share.form.bundle");
+    go_to_list(&mut app);
     picture(&mut app, "share-bundle");
-    click(&mut app, "share.save");
+    click(&mut app, "share.next");
     picture(&mut app, "share-save");
-    click(&mut app, "alert.elsewhere");
+    click(&mut app, "share.elsewhere");
     picture(&mut app, "share-chooser");
     app.press("Escape");
     app.wait();
-    click(&mut app, "alert.save");
+    click(&mut app, "share.save");
     assert_eq!(shares(&service), 1);
     let path = "~/Documents/my-desktop.doma";
     service.finish(serde_json::json!({ "path": path }));
@@ -142,6 +161,7 @@ fn saving_a_bundle() {
 fn the_setup_alone() {
     let (mut app, _) = open(Fake::default());
     click(&mut app, "share.form.toml");
+    go_to_list(&mut app);
     picture(&mut app, "share-toml");
     assert!(!app.has("share.leave-out.env"));
 }
@@ -156,20 +176,21 @@ fn writing_to_a_drive_asks_first() {
     });
     let (mut app, service) = open(fake);
     click(&mut app, "share.form.image");
-    click(&mut app, "share.save");
+    go_to_list(&mut app);
+    click(&mut app, "share.next");
     picture(&mut app, "share-image");
-    click(&mut app, "alert.a-usb-drive");
+    click(&mut app, "share.next");
     assert!(app.node("share.drive.usb-old").disabled, "too small");
-    assert!(app.node("alert.next").disabled, "nothing is chosen");
+    assert!(app.node("share.next").disabled, "nothing is chosen");
     click(&mut app, "share.drive.usb-Kingston_DataTraveler_01");
     picture(&mut app, "share-drives");
-    click(&mut app, "alert.next");
+    click(&mut app, "share.next");
     picture(&mut app, "share-erase");
     // The first answer that comes to hand does no harm.
     app.press("Return");
     app.wait();
     assert_eq!(shares(&service), 0);
-    click(&mut app, "alert.next");
+    click(&mut app, "share.next");
     click(&mut app, "alert.erase-and-write");
     assert_eq!(shares(&service), 1);
 }
@@ -178,6 +199,7 @@ fn writing_to_a_drive_asks_first() {
 fn other_files_with_a_passphrase() {
     let (mut app, _) = open(Fake::default());
     click(&mut app, "share.form.bundle");
+    go_to_list(&mut app);
     click(&mut app, "share.other-files");
     app.double_click("choose.item.studio-notes.txt");
     app.wait();
@@ -191,6 +213,7 @@ fn other_files_with_a_passphrase() {
 #[test]
 fn a_failure_is_readable() {
     let (mut app, service) = open(Fake::default());
+    go_to_list(&mut app);
     click(&mut app, "share.publish");
     service.fail(
         "not-reachable",
@@ -209,6 +232,7 @@ fn without_a_list_there_is_a_reason() {
     fake.refuse
         .push(("Review", Failure::new(Code::Refused, text)));
     let (mut app, _) = open(fake);
+    go_to_list(&mut app);
     picture(&mut app, "share-no-list");
     assert!(app.node("share.publish").disabled);
     click(&mut app, "share.try-again");
@@ -225,6 +249,7 @@ fn very_long_names_and_very_many_files_fit() {
         .extend((0..20_000).map(|n| file(&format!("~/Projects/frames/frame-{n:05}.png"), 90_000)));
     fake.setup.git.public = Some(format!("https://example.org/{long}/{long}.git"));
     let (mut app, _) = open(fake);
+    go_to_list(&mut app);
     click(&mut app, "share.unfold.~/Projects");
     picture(&mut app, "share-long");
     let rows = app.node("share.list").children.len();
@@ -245,6 +270,7 @@ fn long_warnings_are_readable() {
         ..Fake::default()
     };
     let (mut app, _) = open(fake);
+    go_to_list(&mut app);
     picture(&mut app, "share-warnings");
     let warning = app.node("share.warning.name.doma.toml");
     // The icon, and the lines beside it.
@@ -262,13 +288,12 @@ fn long_warnings_are_readable() {
 fn the_choices_are_there_after_a_restart() {
     let (mut app, service) = open(Fake::default());
     click(&mut app, "share.form.bundle");
+    go_to_list(&mut app);
     click(&mut app, "share.leave-out.env");
+    click(&mut app, "share.next");
     click(&mut app, "share.save");
-    click(&mut app, "alert.save");
     app.restart();
     app.wait();
-    assert_eq!(app.node("share.form.bundle").checked, Some(true));
-    assert_eq!(app.node("share.leave-out.env").name, "Put back");
     // The service went on while the window was closed.
     service.finish(serde_json::json!({ "path": "~/Documents/my-desktop.doma" }));
     app.wait();
@@ -276,11 +301,16 @@ fn the_choices_are_there_after_a_restart() {
         app.node("share.status").name,
         "Saved as Documents/my-desktop.doma"
     );
+    click(&mut app, "share.back");
+    assert_eq!(app.node("share.leave-out.env").name, "Put back");
+    click(&mut app, "share.back");
+    assert_eq!(app.node("share.form.bundle").checked, Some(true));
 }
 
 #[test]
 fn a_service_that_comes_and_goes() {
     let (mut app, service) = open(Fake::default());
+    go_to_list(&mut app);
     click(&mut app, "share.publish");
     service.job(|job| job.state = JobState::Running);
     service.tell(News::Gone);
