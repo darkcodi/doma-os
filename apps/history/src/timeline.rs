@@ -518,7 +518,7 @@ impl Timeline {
     /// Asks before anything changes, because no version is ever half there.
     fn plan(&mut self, way: Way, asks: &mut Vec<Ask>) {
         let text = match &way {
-            Way::To(id) => format!("“{}” starts after a restart.", self.title_of(id)),
+            Way::To(id) => self.starts_later(id),
             Way::Back => "You are back after a restart.".into(),
         };
         self.planned = Some(way);
@@ -728,7 +728,7 @@ impl Timeline {
                     // Only the build could tell. By now, the profile has moved.
                     let question = match &id {
                         Some(id) => Alert::restart_with(
-                            format!("“{}” starts after a restart.", self.title_of(id)),
+                            self.starts_later(id),
                             "Only its settings are here already. If you don't restart now, you go back to where you were.",
                         ),
                         None => Alert::back_after_restart(),
@@ -755,9 +755,13 @@ impl Timeline {
         }
     }
 
-    fn title_of(&self, id: &str) -> String {
+    fn starts_later(&self, id: &str) -> String {
         let version = self.place(id).map(|at| &self.versions()[at]);
-        version.map_or_else(|| "This version".into(), |version| title(&version.message))
+        match version {
+            Some(version) => format!("“{}” starts after a restart.", title(&version.message)),
+            // What wasn't committed is in the list only during a visit.
+            None => "This version starts after a restart.".into(),
+        }
     }
 
     /// The status names what isn't pushed by its messages, the newest first, in the order of the list.
