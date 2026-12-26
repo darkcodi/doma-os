@@ -35,6 +35,8 @@ pub struct Column {
     pub least: f32,
     /// Takes the room that is left.
     pub grows: bool,
+    /// In a list that is too narrow, it gets narrower before another column has to go.
+    pub gives: bool,
     /// Its words sit at the right, as numbers do.
     pub right: bool,
     /// A click on its name sorts by it.
@@ -52,6 +54,7 @@ impl Column {
             width,
             least: width.min(40.0),
             grows: false,
+            gives: false,
             right: false,
             sorts: true,
             hidden: false,
@@ -65,6 +68,14 @@ impl Column {
             grows: true,
             ..Column::new(id, title, least)
         }
+    }
+
+    /// A column of a fixed width that gets narrower, down to `least`, before [`Columns::fit`] leaves out another one or the
+    /// list scrolls to the right.
+    pub fn gives(mut self, least: f32) -> Column {
+        self.gives = true;
+        self.least = least;
+        self
     }
 
     /// Its words sit at the right, as numbers do.
@@ -173,17 +184,26 @@ impl Columns {
     pub fn fitting(&self, width: f32) -> Columns {
         let mut columns = self.clone();
         columns.room = Some(width);
+        let wide = |column: &Column| {
+            if column.grows {
+                column.least
+            } else {
+                column.width
+            }
+        };
+        let mut short = columns.list.iter().map(wide).sum::<f32>() - width;
+        for column in columns.list.iter_mut().filter(|column| column.gives) {
+            let gives = short.clamp(0.0, (column.width - column.least).max(0.0));
+            column.width -= gives;
+            short -= gives;
+        }
         if self.wide().is_some() {
             return columns;
         }
         let mut left = width;
         let mut full = false;
         for (at, column) in columns.list.iter_mut().enumerate() {
-            left -= if column.grows {
-                column.least
-            } else {
-                column.width
-            };
+            left -= wide(column);
             full |= left < 0.0;
             column.hidden = full && at > 0;
         }

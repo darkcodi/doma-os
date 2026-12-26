@@ -154,6 +154,15 @@ impl View {
         self.label_with(|label| label.overflow = Overflow::Middle)
     }
 
+    /// The names in here ([`named`](crate::named)) lose their end and not their middle: for sentences, not for files.
+    pub fn cut_end(mut self) -> View {
+        self.each_name(&mut |name| {
+            let own = std::mem::replace(name, View::new());
+            *name = own.label_with(|label| label.overflow = Overflow::Ellipsis);
+        });
+        self
+    }
+
     /// The text of a label goes on in the next line, and so do long lines of a [`long_text`](crate::long_text).
     pub fn wrapped(self) -> View {
         self.label_with(|label| label.overflow = Overflow::Wrap)

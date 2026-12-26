@@ -531,3 +531,20 @@ fn places_stay_right_at_every_scale() {
         }
     }
 }
+
+#[test]
+fn a_column_gives_before_the_list_scrolls_to_the_right() {
+    let columns = Columns::new([
+        Column::new("change", "Change", 222.0).gives(130.0),
+        Column::new("where", "Where", 104.0),
+        Column::new("when", "When", 86.0),
+    ]);
+    let widths = |room: f32| {
+        let fitting = columns.fitting(room);
+        let shown = fitting.shown().map(|column| column.width);
+        shown.collect::<Vec<f32>>()
+    };
+    assert_eq!(widths(420.0), [222.0, 104.0, 86.0]);
+    assert_eq!(widths(400.0), [210.0, 104.0, 86.0]);
+    assert_eq!(widths(300.0), [130.0, 104.0, 86.0]);
+}
