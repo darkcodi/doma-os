@@ -906,14 +906,7 @@ fn a_session_can_start_covered() {
     app.window("One", (800, 600), RED);
     session.rest();
     let picture = session.panel("HEADLESS-1");
-    assert!(
-        picture
-            .pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|p| *p == BLACK)
-    );
+    assert!(picture.pixels.as_chunks::<4>().0.iter().all(|p| *p == DESK));
     // A surface of the cover is the only thing there, and has the keyboard.
     app.window("Lock", (400, 300), GREEN);
     session.call(|state| {
@@ -929,7 +922,7 @@ fn a_session_can_start_covered() {
     session.rest();
     let picture = session.panel("HEADLESS-1");
     assert_eq!(picture.pixel(10, 10), Some(GREEN));
-    assert_eq!(picture.pixel(500, 500), Some(BLACK));
+    assert_eq!(picture.pixel(500, 500), Some(DESK));
     // Its program dies. The session stays covered.
     drop(app);
     session.until("it is gone", |notice| {
@@ -937,13 +930,6 @@ fn a_session_can_start_covered() {
     });
     session.rest();
     let picture = session.panel("HEADLESS-1");
-    assert!(
-        picture
-            .pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|p| *p == BLACK)
-    );
+    assert!(picture.pixels.as_chunks::<4>().0.iter().all(|p| *p == DESK));
     assert!(session.call(|state| state.is_covered()));
 }

@@ -51,7 +51,7 @@ fn a_picture_shows_what_is_there() {
     let (session, _app) = busy("600x400");
     let picture = session.picture("HEADLESS-1");
     assert_eq!((picture.width, picture.height), (600, 400));
-    assert_eq!(picture.pixel(0, 0), Some(BLACK), "the desktop");
+    assert_eq!(picture.pixel(0, 0), Some(DESK), "the desktop");
     assert_eq!(picture.pixel(300, 40), Some(RED), "the window behind");
     assert_eq!(picture.pixel(50, 40), Some(BLUE), "what lies on it");
     assert_eq!(picture.pixel(420, 290), Some(GREEN), "the window in front");
@@ -230,7 +230,7 @@ fn displays_turn_clockwise() {
         let panel = session.panel("HEADLESS-1");
         assert_eq!((panel.width, panel.height), (400, 300));
         assert_eq!(panel.pixel(corner.0, corner.1), Some(RED), "{display}");
-        assert_eq!(panel.pixel(200, 150), Some(BLACK));
+        assert_eq!(panel.pixel(200, 150), Some(DESK));
         // A picture of the desktop is the right way up.
         let picture = session.picture("HEADLESS-1");
         assert_eq!(picture.pixel(5, 5), Some(RED), "{display}");

@@ -403,3 +403,5 @@ pub const GREEN: [u8; 4] = [30, 160, 60, 255];
 pub const BLUE: [u8; 4] = [40, 60, 190, 255];
 pub const WHITE: [u8; 4] = [255, 255, 255, 255];
 pub const BLACK: [u8; 4] = [0, 0, 0, 255];
+/// What shows where there is nothing: the color of the desktop.
+pub const DESK: [u8; 4] = [0x3a, 0x6e, 0xa5, 255];

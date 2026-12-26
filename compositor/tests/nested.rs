@@ -96,7 +96,7 @@ fn a_window_shows_what_the_desktop_inside_shows() {
         two.outer.picture("HEADLESS-1").pixel(x, y) == Some(color)
     };
     wait("the window arrives", || shows(100, 100, RED));
-    assert!(shows(48, 100, BLACK) && shows(151, 100, BLACK));
+    assert!(shows(48, 100, DESK) && shows(151, 100, DESK));
     // The same pixels, not only the same places.
     let inner = two.inner.picture("HEADLESS-1");
     let outer = two.outer.picture("HEADLESS-1");
@@ -113,7 +113,7 @@ fn a_window_shows_what_the_desktop_inside_shows() {
     // A change arrives, too, and leaves nothing behind.
     two.inner.put("One", 200, 60);
     wait("the window moves", || shows(250, 100, RED));
-    assert!(shows(100, 100, BLACK));
+    assert!(shows(100, 100, DESK));
 }
 
 #[test]
@@ -342,7 +342,7 @@ fn many_pictures_in_a_row_all_arrive() {
     wait("the last one is there", || at(170, 170) == Some(RED));
     // Nothing is left of the others.
     for step in 0..38 {
-        assert_eq!(at(step * 4, step * 4), Some(BLACK), "{step}");
+        assert_eq!(at(step * 4, step * 4), Some(DESK), "{step}");
     }
 }
 
@@ -358,7 +358,7 @@ fn a_locked_desktop_inside_shows_nothing_outside() {
     let (left, top, ..) = two.place();
     let picture = two.outer.picture("HEADLESS-1");
     let color = picture.pixel((left + 150) as u32, (top + 100) as u32);
-    assert_eq!(color, Some(BLACK));
+    assert_eq!(color, Some(DESK));
 }
 
 #[test]

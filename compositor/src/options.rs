@@ -124,7 +124,7 @@ pub struct Options {
     pub locked: bool,
     /// Shows the greeter: no apps can connect, and shortcuts do nothing.
     pub greeter: bool,
-    /// What is behind everything while no wallpaper is there: red, green and blue from 0 to 1.
+    /// What is behind everything while no wallpaper is there: red, green and blue from 0 to 1. The blue of the desktop.
     pub backdrop: [f32; 3],
     /// Where windows and their places are remembered.
     pub state: Option<PathBuf>,
@@ -132,6 +132,13 @@ pub struct Options {
     pub satellite: Option<PathBuf>,
     /// This process is the app proxy, whatever its program is called. For tests, which run the proxy themselves.
     pub app_proxy: Option<i32>,
+}
+
+/// The color of the desktop. It is there from the first moment, so that nothing flashes between the unlock screen, the sign-in and
+/// the session.
+pub(crate) fn desk() -> [f32; 3] {
+    let desk = doma_look::Look::built_in().color(doma_look::Paint::Desk);
+    [desk.r, desk.g, desk.b].map(|part| f32::from(part) / 255.0)
 }
 
 impl Default for Options {
@@ -153,7 +160,7 @@ impl Default for Options {
             cursor: CursorTheme::default(),
             locked: false,
             greeter: false,
-            backdrop: [0.0; 3],
+            backdrop: desk(),
             state: None,
             satellite: None,
             app_proxy: None,

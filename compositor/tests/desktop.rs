@@ -620,7 +620,7 @@ mod places {
 mod lock {
     use super::*;
 
-    /// Two displays with windows, a bar and something open, and nothing of it black.
+    /// Two displays with windows, a bar and something open, and nothing of it the blue of the desktop.
     fn busy(change: impl FnOnce(&mut Options)) -> (Session, App, Part) {
         let session = start_with(&["400x300", "300x200"], change);
         let mut app = session.app();
@@ -646,12 +646,12 @@ mod lock {
         lock.lock();
         lock.until("the session is locked", |lock| lock.saw(&locked()));
         // It hasn't drawn anything yet.
-        assert_plain(&session, "HEADLESS-1", BLACK);
-        assert_plain(&session, "HEADLESS-2", BLACK);
+        assert_plain(&session, "HEADLESS-1", DESK);
+        assert_plain(&session, "HEADLESS-2", DESK);
         lock.cover("cover", 0, WHITE);
         assert_eq!(lock.asked_size("cover"), (400, 300));
         assert_plain(&session, "HEADLESS-1", WHITE);
-        assert_plain(&session, "HEADLESS-2", BLACK);
+        assert_plain(&session, "HEADLESS-2", DESK);
 
         app.roundtrip();
         app.take();
@@ -715,7 +715,7 @@ mod lock {
         drop(lock);
         desk.until_state(LockState::Abandoned);
         for display in ["HEADLESS-1", "HEADLESS-2"] {
-            assert_plain(&session, display, BLACK);
+            assert_plain(&session, display, DESK);
         }
         app.roundtrip();
         app.take();
@@ -723,7 +723,7 @@ mod lock {
         session.tap(keys::A);
         session.inputs([key_down(keys::SUPER), key_up(keys::SUPER)]);
         app.paint("Letter", GREEN);
-        assert_plain(&session, "HEADLESS-1", BLACK);
+        assert_plain(&session, "HEADLESS-1", DESK);
         assert!(!app.saw(&Seen::Key(keys::A, true)));
 
         // The next one takes over and lets the owner in.
@@ -749,7 +749,7 @@ mod lock {
         lock.lock();
         drop(lock);
         desk.until_state(LockState::Abandoned);
-        assert_plain(&session, "HEADLESS-1", BLACK);
+        assert_plain(&session, "HEADLESS-1", DESK);
     }
 
     #[test]
@@ -791,7 +791,7 @@ mod lock {
         let mut trick = Part::connect(&session.shell_socket());
         trick.lock_and_give_up();
         assert!(covered(&session));
-        assert_plain(&session, "HEADLESS-1", BLACK);
+        assert_plain(&session, "HEADLESS-1", DESK);
     }
 
     #[test]
@@ -802,7 +802,7 @@ mod lock {
         assert_eq!(desk.states(), [LockState::Abandoned]);
         let mut app = session.app();
         app.window("Letter", (400, 300), RED);
-        assert_plain(&session, DISPLAY, BLACK);
+        assert_plain(&session, DISPLAY, DESK);
         let mut lock = Part::connect(&session.shell_socket());
         lock.lock_and_cover(1, WHITE);
         assert_plain(&session, DISPLAY, WHITE);
@@ -818,8 +818,8 @@ mod lock {
         let request = desk.client.ask(|request| ToCompositor::Lock { request });
         desk.answer(request).unwrap();
         assert_eq!(desk.states(), [LockState::Covered]);
-        assert_plain(&session, "HEADLESS-1", BLACK);
-        assert_plain(&session, "HEADLESS-2", BLACK);
+        assert_plain(&session, "HEADLESS-1", DESK);
+        assert_plain(&session, "HEADLESS-2", DESK);
         let request = desk.client.ask(|request| ToCompositor::Lock { request });
         desk.answer(request).unwrap();
         assert_eq!(
@@ -859,7 +859,7 @@ mod lock {
                 states: Vec::new(),
             })
         });
-        assert_plain(&session, "HEADLESS-3", BLACK);
+        assert_plain(&session, "HEADLESS-3", DESK);
         lock.fill("cover 0", BLUE);
         assert_plain(&session, "HEADLESS-1", BLUE);
         lock.unlock();
@@ -993,7 +993,7 @@ mod lock {
         // It is killed, and the session manager starts another one. That one can be faster than its name.
         lock.kill();
         desk.until_state(LockState::Abandoned);
-        assert_plain(&session, "HEADLESS-1", BLACK);
+        assert_plain(&session, "HEADLESS-1", DESK);
         let mut next = LockScreen::start(&session.shell_socket());
         next.order("lock");
         let mut stranger = Part::connect(&session.shell_socket());
@@ -1019,7 +1019,7 @@ mod lock {
         desk.client
             .send(&ToCompositor::LockScreen { pid: lock.pid() });
         desk.sync();
-        assert_plain(&session, "HEADLESS-1", BLACK);
+        assert_plain(&session, "HEADLESS-1", DESK);
         by_hand.until("it isn't the lock screen any more", |it| {
             it.saw(&lock_finished())
         });

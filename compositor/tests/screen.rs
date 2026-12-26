@@ -1339,7 +1339,7 @@ fn a_covered_session_shows_and_takes_nothing() {
     );
     let shown = picture(&agent.ok(json!({"do": "capture"})));
     assert!(
-        shown.pixels.chunks(4).all(|pixel| pixel == BLACK),
+        shown.pixels.chunks(4).all(|pixel| pixel == DESK),
         "something shows through"
     );
 }

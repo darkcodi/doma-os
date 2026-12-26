@@ -416,14 +416,16 @@ fn frame<'a, W: Way>(
     })
 }
 
-/// Shows black at once and waits until it shows.
+/// Shows nothing but the color of the desktop at once, and waits until it shows.
 fn commit<W: Way>(
     surface: &mut Surface<W>,
     renderer: &mut W::Renderer<'_>,
 ) -> Result<(), BackendError> {
     let nothing: &[Element<W::Renderer<'_>>] = &[];
+    let [red, green, blue] = crate::options::desk();
+    let desk = Color32F::new(red, green, blue, 1.0);
     let result = surface
-        .render_frame(renderer, nothing, Color32F::BLACK, FrameFlags::empty())
+        .render_frame(renderer, nothing, desk, FrameFlags::empty())
         .map_err(from_render)?;
     if let PrimaryPlaneElement::Swapchain(element) = &result.primary_element {
         let _ = element.sync.wait();

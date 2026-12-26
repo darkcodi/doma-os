@@ -199,14 +199,7 @@ fn a_minimized_window_is_told_to_rest_and_comes_back() {
     });
     session.rest();
     let picture = session.picture("HEADLESS-1");
-    assert!(
-        picture
-            .pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|p| *p == BLACK)
-    );
+    assert!(picture.pixels.as_chunks::<4>().0.iter().all(|p| *p == DESK));
     let id = session.window("One");
     session.call(move |state| state.activate_window(id));
     app.until("it is back", |app| {
@@ -531,7 +524,7 @@ fn a_subsurface_moves_with_its_window() {
     session.rest();
     let picture = session.picture("HEADLESS-1");
     assert_eq!(picture.pixel(255, 255), Some(BLUE));
-    assert_eq!(picture.pixel(95, 125), Some(BLACK));
+    assert_eq!(picture.pixel(95, 125), Some(DESK));
 }
 
 #[test]
