@@ -18,7 +18,7 @@ mod wizard;
 
 pub use check::{
     CheckBox, CheckKind, check_box, check_box_with, radio, radio_with, radios, radios_across,
-    switch,
+    switch, tick,
 };
 pub use dialog::{Countdown, alert, buttons, countdown, dialog};
 pub use drop_down::{Choice, DropDown, drop_down};

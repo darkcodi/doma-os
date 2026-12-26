@@ -157,11 +157,16 @@ pub fn status_bar(parts: impl IntoIterator<Item = View>) -> View {
     let is_gap =
         |part: &View| part.control.is_none() && part.children.is_empty() && part.id.is_empty();
     let parts = parts.into_iter().filter(|part| !is_gap(part));
-    let panels = parts.enumerate().map(|(at, mut part)| {
+    let parts: Vec<View> = parts.collect();
+    let last = parts.len().saturating_sub(1);
+    let panels = parts.into_iter().enumerate().map(|(at, mut part)| {
         let (width, min_width) = (part.lay.width.take(), part.lay.min_width.take());
         part.lay.grow = None;
         let mut panel = View {
-            control: Some(Rc::new(StatusPanel { first: at == 0 })),
+            control: Some(Rc::new(StatusPanel {
+                first: at == 0,
+                last: at == last,
+            })),
             ..View::new()
         }
         .surface(Part::StatusPanel)
@@ -576,6 +581,8 @@ impl Control for StatusBar {
 #[derive(Debug, PartialEq)]
 struct StatusPanel {
     first: bool,
+    /// Its words end before the grip.
+    last: bool,
 }
 
 impl Control for StatusPanel {
@@ -587,7 +594,16 @@ impl Control for StatusPanel {
             align: Some(Align::Center),
             height: Some(Len::Px(sizes.status - sizes.status_top)),
             min_width: Some(Len::Px(if self.first { 0.0 } else { sizes.status_min })),
-            padding: [None, side, None, side],
+            padding: [
+                None,
+                if self.last {
+                    Some(Len::Px(sizes.status_corner))
+                } else {
+                    side
+                },
+                None,
+                side,
+            ],
             grow: self.first.then_some(1.0),
             shrink: Some(if self.first || view.lay.width.is_none() {
                 1.0

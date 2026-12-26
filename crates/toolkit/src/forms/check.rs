@@ -32,6 +32,8 @@ pub enum CheckKind {
     Switch,
     /// One of several. A click on the one that is on changes nothing.
     Radio,
+    /// Only the box, in a row of a list.
+    Tick,
 }
 
 /// A box to tick.
@@ -46,6 +48,21 @@ pub enum CheckKind {
 #[track_caller]
 pub fn check_box(id: impl Into<String>, words: impl Into<RichText>, on: bool) -> View {
     worded(CheckKind::Check, id, words.into(), on)
+}
+
+/// The box to tick in a row of a list, before the icon: put both into [`named_with`](crate::named_with). `name` is what the
+/// row is about.
+///
+/// A click tells the app `What::Change(Value::Bool(true))` and leaves the keyboard in the list. There, `Space` arrives as
+/// [`What::Key`], for the rows that are selected.
+#[track_caller]
+pub fn tick(id: impl Into<String>, name: impl Into<String>, on: bool) -> View {
+    let control = CheckBox {
+        kind: CheckKind::Tick,
+        on,
+        neighbors: None,
+    };
+    View::of(id, Kit::CheckBox, control).name(name).checked(on)
 }
 
 /// Turns something on that works at once, such as Wi-Fi. Looks like a check box, and is called a switch.
@@ -95,7 +112,7 @@ fn boxed(
     on: bool,
 ) -> View {
     let role = match kind {
-        CheckKind::Check => Kit::CheckBox,
+        CheckKind::Check | CheckKind::Tick => Kit::CheckBox,
         CheckKind::Switch => Kit::Switch,
         CheckKind::Radio => Kit::RadioButton,
     };
@@ -218,6 +235,14 @@ impl CheckBox {
 impl Control for CheckBox {
     fn lay(&self, _: &View, look: &Look) -> Lay {
         let sizes = &look.size.check;
+        if self.kind == CheckKind::Tick {
+            return Lay {
+                width: Some(Len::Px(sizes.size)),
+                height: Some(Len::Px(sizes.size)),
+                shrink: Some(0.0),
+                ..Lay::default()
+            };
+        }
         Lay {
             flow: Some(Flow::Row),
             align: Some(Align::Start),
@@ -243,7 +268,11 @@ impl Control for CheckBox {
             draw_round(place, state, self.on, cx);
         } else {
             let size = cx.px(sizes.size);
-            let place = Rect::new(rect.x, rect.y + cx.px(sizes.top), size, size);
+            let top = match self.kind {
+                CheckKind::Tick => 0,
+                _ => cx.px(sizes.top),
+            };
+            let place = Rect::new(rect.x, rect.y + top, size, size);
             cx.surface_as(Part::Check, state, place);
             if self.on {
                 let ink = cx.look.surface(Part::Check, state).ink;
@@ -290,7 +319,7 @@ impl Control for CheckBox {
     }
 
     fn focusable(&self) -> bool {
-        true
+        self.kind != CheckKind::Tick
     }
 }
 
