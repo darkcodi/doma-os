@@ -62,12 +62,17 @@ impl Popup {
     }
 }
 
+/// What one notch of a wheel sends, in logical pixels.
+const NOTCH: f32 = 60.0;
+
 pub struct Bar {
     model: Deskbar,
     orders: Orders,
     popup: Option<Popup>,
     /// Which popup closed last, and when.
     closed: Option<(String, jiff::ZonedDateTime)>,
+    /// How far the wheel has turned over a sign since the last step.
+    wheel: Option<(String, f32)>,
     pictures: Pictures,
     /// The pictures that apps sent for their tray icons, ready to be drawn. By the key of the icon.
     items: HashMap<String, (ItemPicture, Arc<Picture>)>,
@@ -87,6 +92,7 @@ impl Bar {
             orders: begin(saved.items, cx),
             popup: None,
             closed: None,
+            wheel: None,
             pictures: Pictures::default(),
             items: HashMap::new(),
         }
@@ -367,6 +373,15 @@ impl Bar {
         }
     }
 
+    /// How many notches the wheel has turned over this sign. Two fingers on a touchpad send many small parts of one.
+    fn notches(&mut self, id: &str, dy: f32) -> u32 {
+        let before = self.wheel.take();
+        let same = before.filter(|(over, far)| over == id && far * dy > 0.0);
+        let far = same.map_or(0.0, |(_, far)| far) + dy;
+        self.wheel = Some((id.to_owned(), far % NOTCH));
+        (far / NOTCH).abs() as u32
+    }
+
     /// Something happened to a part of the bar, or in one of its menus.
     fn bar_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let id = event.id.as_str();
@@ -410,16 +425,19 @@ impl Bar {
                 }
             },
             What::Scroll { dy, .. } if dy != 0.0 => {
-                let up = dy < 0.0;
-                if id == "tray.volume" {
-                    if let Some(sound) = self.model.system().sound {
-                        self.act(Act::Wish(Wish::Volume(sound.beside(up))), cx);
-                    }
-                } else if id == "tray.night-light" {
-                    if let Some(now) = self.model.system().brightness {
-                        let next = if up { now + 5 } else { now.saturating_sub(5) };
-                        let next = next.clamp(DARKEST, 100);
-                        self.act(Act::Wish(Wish::Brightness(next)), cx);
+                if id == "tray.volume" || id == "tray.night-light" {
+                    let up = dy < 0.0;
+                    for _ in 0..self.notches(id, dy) {
+                        let system = self.model.system();
+                        let wish = match (id, system.sound, system.brightness) {
+                            ("tray.volume", Some(sound), _) => Wish::Volume(sound.beside(up)),
+                            ("tray.night-light", _, Some(now)) => {
+                                let next = if up { now + 5 } else { now.saturating_sub(5) };
+                                Wish::Brightness(next.clamp(DARKEST, 100))
+                            }
+                            _ => break,
+                        };
+                        self.act(Act::Wish(wish), cx);
                     }
                 } else if let Some(Which::Item(key)) = self.model.menu_of(id) {
                     let by = dy.round().clamp(-1000.0, 1000.0) as i32;

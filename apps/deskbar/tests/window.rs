@@ -622,7 +622,7 @@ fn icons_of_other_apps_are_used_and_show_their_menu() {
     // It quits meanwhile.
     desk.hear(News::Items(vec![]));
     assert!(desk.app.open_menu().is_empty());
-    desk.app.scroll("tray.volume", 1.0);
+    desk.app.scroll("tray.volume", 60.0);
 }
 
 #[test]
@@ -789,7 +789,11 @@ fn the_brightness_follows_the_hand_and_the_wheel() {
     let mut desk = laptop();
     desk.hear(News::Night(Night::Off));
     desk.hear(News::Brightness(Some(80)));
-    desk.app.scroll("tray.night-light", 1.0);
+    for _ in 0..14 {
+        desk.app.scroll("tray.night-light", 4.0);
+    }
+    assert_eq!(desk.orders(), [], "two fingers aren't a whole notch yet");
+    desk.app.scroll("tray.night-light", 4.0);
     assert_eq!(desk.orders(), [Order::System(Wish::Brightness(75))]);
     desk.app.click("tray.night-light");
     desk.save("brightness");
