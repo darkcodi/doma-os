@@ -1597,7 +1597,7 @@ run = "ssh nautilus"
     );
     assert_eq!(
         warning(&ready, "name", "doma.toml").text,
-        "The command \"ssh nautilus\" contains \"nautilus\", the name of one of your computers."
+        "The command “ssh nautilus” contains “nautilus”, the name of one of your computers."
     );
 }
 
@@ -1621,7 +1621,7 @@ key = "nautilus-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
     ));
     ada.profile("hosts/nautilus/doma.toml", "");
     let ready = ada.review(Form::Git);
-    let what = "contains \"nautilus\", the name of one of your computers.";
+    let what = "contains “nautilus”, the name of one of your computers.";
     let said: Vec<&str> = ready
         .warnings
         .iter()

@@ -162,6 +162,8 @@ pub fn status_bar(parts: impl IntoIterator<Item = View>) -> View {
     let panels = parts.into_iter().enumerate().map(|(at, mut part)| {
         let (width, min_width) = (part.lay.width.take(), part.lay.min_width.take());
         part.lay.grow = None;
+        // A link stands at the top of what it is in, unless told otherwise.
+        part.lay.align_self = Some(Align::Center);
         let mut panel = View {
             control: Some(Rc::new(StatusPanel {
                 first: at == 0,

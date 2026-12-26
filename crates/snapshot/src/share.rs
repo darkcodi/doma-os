@@ -1742,7 +1742,7 @@ fn names(request: &Request, listing: &Listing) -> Vec<Warning> {
     let mut look = |path: String, text: &str, subject: &str| {
         for (name, what) in &listing.private_names {
             if holds_word(text, name) {
-                let text = format!("{subject} contains \"{}\", {what}.", plain(name));
+                let text = format!("{subject} contains “{}”, {what}.", plain(name));
                 let warning = Warning::new("name", Some(&path), text.clone());
                 warnings.insert((path.clone(), text), warning);
             }
@@ -1754,7 +1754,7 @@ fn names(request: &Request, listing: &Listing) -> Vec<Warning> {
     look(doma(), &setup.build, "The address of the Doma build");
     let commands = setup.shortcuts.iter().filter_map(|s| s.run.as_ref());
     for run in commands.chain(setup.startup.iter().filter_map(|s| s.run.as_ref())) {
-        look(doma(), run, &format!("The command \"{}\"", plain(run)));
+        look(doma(), run, &format!("The command “{}”", plain(run)));
     }
     let network = &setup.network;
     for server in network.proxy.iter().chain(&network.dns) {

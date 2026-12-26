@@ -586,7 +586,8 @@ fn lines_view(id: &str, lines: &[Line], at: Option<usize>, cx: &ViewCx) -> View 
             .gap(8.0)
             .paddings(0.0, 5.0, 0.0, 2.0)
             .name(words)
-            .tooltip(words)
+            // Its end is cut off.
+            .when(folded(words).len() > 1, |row| row.tooltip(words))
     };
     let list = ui::TallList {
         id,
@@ -609,7 +610,6 @@ fn lines_view(id: &str, lines: &[Line], at: Option<usize>, cx: &ViewCx) -> View 
                 ui::remark("warning", lines.chain([text(*meaning).soft()]), None)
                     .surface(Part::Warning)
                     .name(words.as_str())
-                    .tooltip(words.as_str())
                     .value("sensitive")
             }
             Line::Difference { text, icon } => plain_row(line_icon(icon), text, ""),

@@ -149,7 +149,7 @@ fn devices(id: &str, name: &str, rows: &[Row], dimmed: bool, cx: &ViewCx) -> Vie
             let cells = [
                 named(icon_of(device.sort), device.name.as_str(), false).cut_end(),
                 text(device.status.as_str()),
-                text(device.battery.as_deref().unwrap_or_default()).text(Type::Number),
+                text(device.battery.as_deref().unwrap_or_default()),
             ];
             columns
                 .row(cx, cells)

@@ -644,8 +644,8 @@ impl Wifi {
                 password: true,
                 trouble: self.hidden_trouble().map(str::to_owned),
                 buttons: vec![
-                    Button::new(HIDDEN, "Cancel"),
                     Button::new(CONNECT, "Connect").default().when(can),
+                    Button::new(HIDDEN, "Cancel"),
                 ],
                 ..Details::default()
             });

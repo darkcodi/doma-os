@@ -392,10 +392,7 @@ fn sheet(words: &str) -> View {
     let lines = words.len().div_ceil(4);
     let order = (0..lines).flat_map(|line| (0..4).map(move |column| column * lines + line));
     let cells = order.map(|at| {
-        let number = text(format!("{}", at + 1))
-            .soft()
-            .text_right()
-            .width(18.0);
+        let number = text(format!("{}", at + 1)).soft().text_right().width(18.0);
         let word = text(words.get(at).copied().unwrap_or_default());
         row([number, word.text(Type::Mono).grow()]).gap(6.0)
     });

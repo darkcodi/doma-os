@@ -145,10 +145,7 @@ fn items(page: &Storage, cx: &ViewCx) -> View {
             let size = words::size(item.size);
             row([
                 named(picture, item.name.as_str(), true).grow(),
-                text(size.as_str())
-                    .text(Type::Number)
-                    .paddings(0.0, 6.0, 0.0, 6.0)
-                    .rigid(),
+                text(size.as_str()).paddings(0.0, 6.0, 0.0, 6.0).rigid(),
             ])
             .id(format!("{TEMPORARY}.{}", item.name))
             .role(role)

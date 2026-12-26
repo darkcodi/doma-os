@@ -482,12 +482,17 @@ fn detail(caution: &Caution, cx: &ViewCx) -> Vec<String> {
     ) {
         return vec![caution.detail.clone()];
     }
+    folded(&caution.detail, caution, cx)
+}
+
+/// The lines that these words need beside the button of a warning.
+fn folded(words: &str, caution: &Caution, cx: &ViewCx) -> Vec<String> {
     let sizes = &cx.look().size;
     // Everything else in the window: its edges, those of the list, its scroll bar, and the sign.
     let around = 2.0 * (sizes.wizard.padding + 2.0) + sizes.scroll.width + 28.0;
     let button = if caution.can_be_left_out { 80.0 } else { 0.0 };
     let room = cx.window_size().0 - around - button;
-    fold(&caution.detail, room, cx.look().text(Type::Body).size)
+    fold(words, room, cx.look().text(Type::Body).size)
 }
 
 fn line(row_: &Row, rows: &[Row], step: f32, cx: &ViewCx) -> View {
@@ -513,16 +518,21 @@ fn line(row_: &Row, rows: &[Row], step: f32, cx: &ViewCx) -> View {
                 let id = format!("{}{}", ids::LEAVE_OUT, short_id(path, rows));
                 button(id, words)
             });
-            let lines = detail(caution, cx)
-                .into_iter()
-                .map(|line| text(line).soft());
+            let lines = detail(caution, cx);
+            // Something that needs a second line and has none is cut off.
+            let is_cut = std::iter::once(&caution.title)
+                .chain(&lines)
+                .any(|line| folded(line, caution, cx).len() > 1);
+            let lines = lines.into_iter().map(|line| text(line).soft());
             let lines = std::iter::once(text(caution.title.as_str())).chain(lines);
             let sign = if caution.is_news() { "info" } else { "warning" };
             ui::remark(sign, lines, leave)
                 .id(format!("share.warning.{}.{path}", caution.kind))
                 .name(caution.title.as_str())
                 .value(left)
-                .tooltip(format!("{}. {}", caution.title, caution.detail))
+                .when(is_cut, |row| {
+                    row.tooltip(format!("{}. {}", caution.title, caution.detail))
+                })
                 .surface(if caution.left_out || caution.is_news() {
                     Part::Item
                 } else {
