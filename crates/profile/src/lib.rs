@@ -7,6 +7,7 @@ mod folders;
 mod load;
 mod merge;
 mod model;
+mod origin;
 mod problem;
 mod words;
 
@@ -21,5 +22,6 @@ pub use model::{
     Network, NightLight, Nix, SCHEMA, Setup, Shortcut, Software, Startup, Storage as Retention,
     System, Wallpaper, Wifi,
 };
+pub use origin::*;
 pub use problem::*;
 pub use words::*;

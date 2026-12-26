@@ -202,6 +202,10 @@ pub trait Profile {
     /// Asks the network whether the Doma build of an opened profile really is the release that it is called, and returns
     /// [`types::Opened`] again with the answer. Can take a minute. Nothing else has to wait for it.
     fn check_build(&self, snapshot: &str) -> zbus::Result<String>;
+    /// What a repository offers as a Doma build. Asks the network, which can take some seconds. `repository` is an address
+    /// as in a profile, without the part behind `#`, and empty for the official one. `branch` is the one whose commits to
+    /// list, and empty for the one that counts if nobody names one. Returns [`types::BuildsAt`].
+    fn builds_at(&self, repository: &str, branch: &str) -> zbus::Result<String>;
     /// Which Doma build and which version of the profile are running. Returns [`types::Sources`].
     fn sources(&self) -> zbus::Result<String>;
     /// Boots an opened profile in a virtual machine. Returns a job ID. While the desktop runs, the job's result is a

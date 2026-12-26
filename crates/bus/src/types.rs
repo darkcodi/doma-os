@@ -269,6 +269,33 @@ pub struct Sources {
     pub profile: Option<Version>,
 }
 
+/// What there is to choose from in a repository with Doma.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct BuildsAt {
+    /// Its address, as a profile names it without the part behind `#`.
+    pub repository: String,
+    /// The newest first.
+    pub releases: Vec<BuildAt>,
+    /// The one that counts if nobody names one comes first, and then the others by their names.
+    pub branches: Vec<String>,
+    /// The latest commits of the branch that was asked for, the newest first. Empty if the host doesn't tell.
+    pub commits: Vec<BuildAt>,
+}
+
+/// One release or one commit in a repository with Doma.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct BuildAt {
+    /// What `build` in a profile has to be for exactly this one.
+    pub build: String,
+    /// `1.0`, or the first line of the commit's message. Somebody else wrote it.
+    pub title: String,
+    pub commit: String,
+    /// RFC 3339. `None` if the host doesn't tell.
+    pub time: Option<String>,
+}
+
 /// What a `try` job has as its `result` while the other desktop is running. When it ended, it is
 /// `{"new-files":[SharedFile]}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
