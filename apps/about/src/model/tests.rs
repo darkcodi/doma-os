@@ -388,6 +388,21 @@ fn a_newer_version_is_taken_and_then_built() {
     let text = "Fixes the slider for the volume. Checked today 14:03.";
     assert_eq!((newer_one.text.as_str(), newer_one.update), (text, true));
 
+    // Nobody has uploaded its finished programs. The owner hears that first, and can take it all the same.
+    let mut unfinished = newer();
+    unfinished.compiles = true;
+    unfinished.list[0].tested = false;
+    desk.offers.updates = Some(unfinished);
+    desk.news(News::StatusChanged);
+    let newer_one = desk.about.newer(&now).unwrap();
+    let title = "Doma 1.0.1 is available, but its finished programs aren’t there yet.";
+    let text = "Update compiles Doma on this computer, which takes long. Checked today 14:03.";
+    assert_eq!(
+        (newer_one.title.as_str(), newer_one.text.as_str()),
+        (title, text)
+    );
+    assert!(newer_one.update);
+
     desk.act(Act::Update);
     assert!(desk.about.newer(&now).unwrap().busy);
     assert!(desk.fake.done.is_empty(), "nothing to build yet");
@@ -493,6 +508,14 @@ fn another_build_waits_for_a_click() {
     desk.news(News::Job(job));
     let next = desk.about.next_build().unwrap();
     assert_eq!(next.text, "Building codeberg.org/mira/doma#main");
+    // The activation helper says so, if nobody has uploaded finished programs.
+    let compiling = "Compiling Doma, which takes long";
+    let job = desk.fake.move_on(|job| job.text = compiling.into());
+    desk.news(News::Job(job));
+    assert_eq!(desk.about.next_build().unwrap().text, compiling);
+    let job = desk.fake.move_on(|job| job.text = "Building mandb".into());
+    desk.news(News::Job(job));
+    let next = desk.about.next_build().unwrap();
     assert_eq!((next.percent, next.can_activate), (Some(40), false));
     desk.act(Act::Activate);
     assert_eq!(desk.did(|a| matches!(a, Ask::Activate(_))), 0);

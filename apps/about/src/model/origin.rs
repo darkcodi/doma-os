@@ -12,6 +12,8 @@ const MOST: usize = 20;
 const MOST_BRANCHES: usize = 200;
 /// About the changes on a branch, in letters.
 const LONGEST_NEWS: usize = 160;
+/// Said before somebody chooses that.
+const COMPILES: &str = "Update compiles Doma on this computer, which takes long.";
 
 /// The answers to "Where does Doma come from?"
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -482,13 +484,21 @@ impl About {
             At::Release(_) => format!("Doma {} is available", short(&update.to)),
             _ => "There are newer changes".into(),
         };
+        if updates.compiles {
+            let whose = match at {
+                At::Release(_) => "its",
+                _ => "their",
+            };
+            newer.title += &format!(", but {whose} finished programs aren’t there yet.");
+        }
         let text = match update.tested {
             true => update.text.as_deref().map(|text| cut(text, LONGEST_NEWS)),
+            false if updates.compiles => Some(COMPILES.into()),
             false => Some("It hasn’t passed its test on this computer yet.".into()),
         };
         let text: Vec<String> = text.into_iter().chain(checked).collect();
         newer.text = text.join(" ");
-        newer.update = update.tested;
+        newer.update = update.tested || updates.compiles;
         Some(newer)
     }
 

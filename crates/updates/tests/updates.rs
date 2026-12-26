@@ -1019,14 +1019,23 @@ impl Workshop {
                 r#"echo "$@" >> '{log}'
 [ -e '{broken}' ] && {{ echo "error: Package blender doesn't build" >&2; exit 1; }}
 case "$1" in
-  eval) echo '"{store_text}/{SYSTEM}.drv"' ;;
-  build) echo '[{{"outputs":{{"out":"{store_text}/{SYSTEM}"}}}}]' ;;
-  path-info) echo '{store_text}/3zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-firefox-162.0.2' ;;
+  eval) echo "{{\"plan\":\"{store_text}/{SYSTEM}.drv\",\"listed\":$(cat '{listed}' 2>/dev/null || echo null)}}" ;;
+  build)
+    case "$*" in *--dry-run*) [ ! -e '{missing}' ] || cat '{missing}' >&2 ;; esac
+    echo '[{{"outputs":{{"out":"{store_text}/{SYSTEM}"}}}}]' ;;
+  path-info) case "$*" in
+    *--json*) cat '{known}' ;;
+    *) echo '{store_text}/3zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-firefox-162.0.2' ;;
+  esac ;;
+  config) echo https://cache.nixos.org/ ;;
   store) ;;
   *) exit 9 ;;
 esac"#,
                 log = at("asked").display(),
                 broken = at("broken").display(),
+                listed = at("listed").display(),
+                known = at("known").display(),
+                missing = at("missing").display(),
             ),
         );
         let nix = Nix::new(NixPlaces {
@@ -1135,6 +1144,83 @@ fn the_whole_system_is_built_and_started_before_anything_is_offered() {
     assert_eq!(snapshot.id, tried.snapshot);
     let all = walkdir_text(&store);
     assert!(all.contains("Animation studio") && !all.contains("Dear diary"));
+}
+
+const PROGRAM: &str = "4zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-doma-1.1";
+
+impl Workshop {
+    /// The source of the new Doma names its program, and this is what the store has.
+    fn with_finished_programs(hash: &str) -> Workshop {
+        let workshop = Workshop::new(["exit 0"; 2], ["exit 0"; 2]);
+        let at = |name: &str| workshop.owner.folder.path().join(name);
+        let path = at("store").join(PROGRAM);
+        let listed = json!({
+            "needs": [{"plan": format!("{}.drv", path.display()), "path": path}],
+            "programs": {path.to_str().unwrap(): {"narHash": "sha256-right", "narSize": 1}},
+        });
+        fs::write(at("listed"), listed.to_string()).unwrap();
+        let known = json!({path.to_str().unwrap(): {"narHash": hash, "ultimate": false}});
+        fs::write(at("known"), known.to_string()).unwrap();
+        workshop
+    }
+}
+
+#[test]
+fn doma_is_never_compiled_only_to_try_it_out() {
+    let workshop = Workshop::with_finished_programs("sha256-right");
+    // As Nix 2.36 says it.
+    let missing = workshop.owner.folder.path().join("missing");
+    let line = |text: &str| {
+        format!(
+            "@nix {}\n",
+            json!({"action": "msg", "level": 0, "msg": text})
+        )
+    };
+    let text =
+        line("this derivation will be built:") + &line(&format!("  /nix/store/{PROGRAM}.drv"));
+    fs::write(&missing, text).unwrap();
+    let (mut found, tried) = workshop.try_out();
+    assert!(matches!(tried, Err(Error::Unfinished)), "{tried:?}");
+    let asked = workshop.asked();
+    let builds: Vec<&str> = asked.lines().filter(|l| l.starts_with("build")).collect();
+    assert!(
+        matches!(builds[..], [look] if look.contains("--dry-run")),
+        "{builds:?}"
+    );
+    // The windows say it, and the owner can still take it.
+    let lock = workshop.owner.lock();
+    assert!(found.shown("1.0", lock.as_deref()).compiles);
+    assert_eq!(found.trouble(), None);
+    assert!(found.proposal("1.0", lock.as_deref()).is_ok());
+
+    // They are there now.
+    fs::remove_file(missing).unwrap();
+    let tried;
+    (found, tried) = workshop.try_out();
+    assert!(tried.is_ok(), "{tried:?}");
+    assert!(!found.shown("1.0", lock.as_deref()).compiles);
+    let asked = workshop.asked();
+    let programs = asked
+        .lines()
+        .rfind(|l| l.ends_with(&format!("{PROGRAM}.drv^out")));
+    // The build after it finds them in the store.
+    assert!(
+        programs.is_some() && asked.contains("--max-jobs 0"),
+        "{asked}"
+    );
+}
+
+#[test]
+fn a_swapped_program_is_never_started() {
+    let workshop = Workshop::with_finished_programs("sha256-swapped");
+    let (found, tried) = workshop.try_out();
+    assert!(matches!(tried, Err(Error::Refused(_))), "{tried:?}");
+    let trouble = found.trouble().unwrap();
+    assert!(trouble.contains("names: doma-1.1."), "{trouble}");
+    assert!(
+        !workshop.asked().contains("--out-link"),
+        "no system was made with it"
+    );
 }
 
 #[test]

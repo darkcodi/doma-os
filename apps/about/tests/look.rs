@@ -119,6 +119,26 @@ fn it_looks_like_the_design() {
 }
 
 #[test]
+fn a_doma_without_finished_programs_says_so_before_the_click() {
+    let offers = offered();
+    offers.with(|fake| {
+        let updates = fake.updates.as_mut().unwrap();
+        updates.compiles = true;
+        updates.list[0].tested = false;
+    });
+    let (mut app, _) = start_with(Fake::default(), offers, &[]);
+    picture(&mut app, "about-compiles");
+    let title = "Doma 1.0.1 is available, but its finished programs aren’t there yet.";
+    assert_eq!(app.node("about.newer").name, title);
+    let text = app.node("about.newer-text").name;
+    assert!(
+        text.starts_with("Update compiles Doma on this computer"),
+        "{text}"
+    );
+    assert!(!app.node("about.update").disabled);
+}
+
+#[test]
 fn where_doma_comes_from() {
     let offers = offered();
     let asked = |offers: &offers::StandIn| {

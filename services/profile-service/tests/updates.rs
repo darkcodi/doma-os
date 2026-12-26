@@ -88,6 +88,11 @@ async fn only_tested_versions_are_taken() {
     assert!(failed.error.unwrap().contains("tested"));
     assert_eq!(computer.read(".config/doma/flake.lock"), old);
 
+    // Its finished programs aren't there. That is the only thing that needs no test.
+    let unfinished = found(&old, false).replacen('{', "{\"compiles\":true,", 1);
+    computer.write(state, unfinished);
+    assert!(shown(&computer).await.compiles);
+
     computer.write(state, found(&old, true));
     let job = in_time(service.update()).await.unwrap();
     let done = listener.end_of(&job).await;

@@ -34,6 +34,8 @@ pub struct Found {
     tested: bool,
     /// Why they didn't work.
     trouble: Option<String>,
+    /// They weren't tried out, because that would compile Doma.
+    compiles: bool,
 }
 
 /// A new version of everything, ready to be a change of the profile.
@@ -126,6 +128,7 @@ impl Found {
         }
         if shown.checked.is_some() && !is_taken {
             shown.list.clone_from(&self.list);
+            shown.compiles = self.compiles;
         }
         shown
     }
@@ -152,6 +155,12 @@ impl Found {
         }
     }
 
+    /// Notes that the finished programs of the new Doma aren't there. The owner can take the new versions without a test,
+    /// and compile them.
+    pub fn unfinished(&mut self) {
+        self.compiles = true;
+    }
+
     /// The new versions as a change, whether they were tested or not. For the test itself.
     pub(super) fn candidate(&self) -> Option<Proposal> {
         Some(Proposal {
@@ -164,7 +173,7 @@ impl Found {
         })
     }
 
-    /// The tested versions, as a change to the profile that `build` and `lock` are from.
+    /// The tested versions, or those that wait for the owner to compile them, as a change to the profile that `build` and `lock` are from.
     pub fn proposal(&self, build: &str, lock: Option<&[u8]>) -> Result<Proposal, Error> {
         let Some(proposal) = self.candidate().filter(|_| !self.is_taken(lock)) else {
             return Err(Error::Refused("Everything is up to date.".into()));
@@ -176,10 +185,10 @@ impl Found {
             (Some(why), _) => Err(Error::Refused(format!(
                 "The new versions don't work together yet. {why}"
             ))),
-            (None, false) => Err(Error::Refused(
+            (None, false) if !self.compiles => Err(Error::Refused(
                 "The new versions are still being tested.".into(),
             )),
-            (None, true) => Ok(proposal),
+            (None, _) => Ok(proposal),
         }
     }
 }

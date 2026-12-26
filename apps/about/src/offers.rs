@@ -155,6 +155,7 @@ pub mod fake {
                 text: Some("Fixes the slider for the volume.".into()),
                 ..Update::default()
             }],
+            compiles: false,
         }
     }
 

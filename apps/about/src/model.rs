@@ -559,6 +559,8 @@ impl About {
             _ => wanted.unwrap_or_else(|| plain(&pending.difference.text)),
         };
         let activating = matches!(&self.working, Some(job) if job.kind == "activate");
+        let compiling = self.working.as_ref().map(|job| job.text.as_str());
+        let compiling = compiling.filter(|text| text.starts_with("Compiling Doma"));
         let (text, can_activate) = match pending.state {
             PendingState::Failed => {
                 let error = pending.error.as_deref().unwrap_or("The build failed.");
@@ -566,6 +568,8 @@ impl About {
             }
             _ if activating => (format!("Switching to {wanted}"), false),
             PendingState::Waiting => (format!("{wanted} waits to be built"), false),
+            // Its finished programs aren't there. Whoever waits should know that this isn't a matter of minutes.
+            PendingState::Building if compiling.is_some() => (plain(compiling?), false),
             PendingState::Building => (format!("Building {wanted}"), false),
             PendingState::Built => (format!("{wanted} is ready"), true),
             PendingState::NeedsRestart => (format!("{wanted} starts with the next restart"), false),

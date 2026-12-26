@@ -414,7 +414,7 @@ fn newer_view(newer: Newer) -> View {
         buttons.push(button(ids::UPDATE, "Update").on_return());
     }
     let mut parts = vec![
-        label("about.newer", newer.title).strong(),
+        label("about.newer", newer.title).strong().wrapped(),
         label("about.newer-text", newer.text)
             .soft()
             .wrapped()

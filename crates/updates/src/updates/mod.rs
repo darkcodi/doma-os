@@ -6,7 +6,8 @@
 //! 1. [`look`] asks whether there is a newer Doma build or package set, and what it would change here. It costs some
 //!    megabytes to download and no memory to speak of: Nix, the expensive neighbor, isn't asked to work anything out.
 //! 2. [`trial::try_out`] builds the whole system with the new versions and starts what is in it, apart from the running
-//!    system. Only what has passed is offered.
+//!    system. Only what has passed is offered. Doma itself is never compiled for that: if its finished programs aren't
+//!    there, the owner hears it and decides.
 //! 3. [`Found::proposal`] is the change. Until the owner takes it, nothing in the profile is different.
 //!
 //! Nothing here happens by itself. Whoever has a reason to look, such as a sign-in, asks [`is_due`] first.
@@ -56,6 +57,9 @@ pub enum Error {
     Failed(String),
     #[error("The profile has changed since Doma looked for updates. Check again.")]
     Changed,
+    /// Trying out the new versions would compile Doma. That is for the owner to decide.
+    #[error("There are newer changes, but their finished programs aren't there yet.")]
+    Unfinished,
     #[error("Stopped.")]
     Cancelled,
     #[error("{}: {error}", .path.display())]

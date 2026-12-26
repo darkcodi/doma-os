@@ -70,6 +70,10 @@ struct Reason {
     text: String,
 }
 
+/// Said before somebody chooses that, whatever is selected.
+const COMPILES: &str = "There are newer changes, but their finished programs aren't there yet. Update compiles Doma on \
+    this computer, which takes long.";
+
 /// More than a sentence or two is the output of a build, and nobody reads that in here.
 const REASON: usize = 220;
 
@@ -254,7 +258,7 @@ impl Model {
             self.taken = updates
                 .list
                 .iter()
-                .filter(|update| update.tested)
+                .filter(|update| update.tested || updates.compiles)
                 .cloned()
                 .collect();
         }
@@ -331,12 +335,21 @@ impl Model {
         self.updates.as_ref().map_or(&[], |updates| &updates.list)
     }
 
+    /// The finished programs of the new Doma aren't there yet.
+    fn compiles(&self) -> bool {
+        let updates = self.updates.as_ref();
+        updates.is_some_and(|updates| updates.compiles && !updates.list.is_empty())
+    }
+
     fn button(&self) -> (Main, bool) {
         let free = self.work.is_free();
         match self.work.going(LOCK) {
             None => {
                 let tested = self.shown().iter().any(|update| update.tested);
-                (Main::Update, free && tested && !self.checking)
+                (
+                    Main::Update,
+                    free && (tested || self.compiles()) && !self.checking,
+                )
             }
             Some(Going::Working { text, .. }) if text == "Activating" => (Main::Activate, false),
             Some(Going::Working { .. }) => (Main::Update, false),
@@ -379,6 +392,8 @@ impl Model {
                     "These didn't pass their test on this computer yet. Doma offers them once they do.".into()
                 }
             });
+        let compiles = going.is_none() && self.compiles() && !self.checking;
+        let compiles = compiles.then(|| COMPILES.to_owned());
         let selected = self.selected().and_then(|row| list[row].text.clone());
         let mut trouble = self.work.trouble(LOCK).map(String::from);
         if let Some(Going::Failed { text, .. }) = &going {
@@ -406,7 +421,7 @@ impl Model {
                 .iter()
                 .map(|update| line(update, some_tested))
                 .collect(),
-            note: selected.or(note).or(untested),
+            note: compiles.or(selected).or(note).or(untested),
             trouble,
             main,
             can_main,

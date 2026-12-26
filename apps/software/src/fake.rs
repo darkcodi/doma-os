@@ -279,6 +279,7 @@ impl FakeDoma {
         Updates {
             checked: Some("2026-12-24T13:30:00+01:00".into()),
             list: list.collect(),
+            compiles: false,
         }
     }
 

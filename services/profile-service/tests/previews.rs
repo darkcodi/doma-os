@@ -173,7 +173,7 @@ async fn somebody_elses_desktop_from_the_click_to_the_last_file() {
         &format!(
             r#"#!/bin/sh
 for word; do case "$word" in
-  *#nixosConfigurations.preview.config.system.build.toplevel.drvPath) echo '"{store}/{HASH}-system.drv"'; exit;;
+  *#nixosConfigurations.preview) echo '{{"plan":"{store}/{HASH}-system.drv","listed":null}}'; exit;;
   "{store}/{HASH}-system.drv^out") echo '[{{"outputs":{{"out":"{store}/{HASH}-system"}}}}]'; exit;;
   "{store}/{HASH}-qemu") mkdir -p "$word/bin" && cp {qemu} "$word/bin/qemu-system-{arch}"; exit;;
   path-info) echo "{store}/{HASH}-system"; exit;;

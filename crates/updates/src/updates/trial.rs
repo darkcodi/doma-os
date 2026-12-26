@@ -60,7 +60,8 @@ pub fn link(state: &Path) -> PathBuf {
 }
 
 /// Builds and starts what a look has found. An error of the kind [`Error::Refused`] means that the new versions don't work
-/// together, and says why. Dropping the future ends everything.
+/// together, and says why. [`Error::Unfinished`] means that Doma would have to be compiled first. Dropping the future ends
+/// everything.
 pub async fn try_out(
     bench: &Bench<'_>,
     found: &super::Found,
@@ -79,6 +80,18 @@ pub async fn try_out(
     watch.say("Building the new versions", None);
     let keep_at = link(bench.state);
     let progress = |now: doma_activation_helper::nix::Progress| watch.say(&now.text, now.percent);
+    // Whoever uses the source in a folder has chosen to compile it.
+    let from_a_folder = local_build(bench.state).is_some();
+    if !from_a_folder
+        && !bench
+            .nix
+            .download_programs(&plan, progress)
+            .await
+            .map_err(of_nix)?
+    {
+        return Err(Error::Unfinished);
+    }
+    stop(watch)?;
     let system = bench
         .nix
         .build(&plan, Some(&keep_at), progress)
@@ -396,6 +409,7 @@ pub fn note(found: &mut super::Found, result: &Result<Tried, Error>, apps: &[Str
     match result {
         Ok(tried) => found.passed(&tried.apps, apps),
         Err(Error::Refused(why)) => found.failed(why),
+        Err(Error::Unfinished) => found.unfinished(),
         // Nothing is known about versions that couldn't be tried. The next look tries them again.
         Err(_) => {}
     }

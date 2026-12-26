@@ -31,7 +31,7 @@ impl From<Error> for Failure {
         let code = match &error {
             Error::Offline(_) => "not-reachable",
             Error::Missing(_) => "not-found",
-            Error::Refused(_) => "refused",
+            Error::Refused(_) | Error::Unfinished => "refused",
             Error::Changed => "changed",
             Error::Cancelled => return Failure::cancelled(),
             Error::Failed(_) | Error::Io { .. } => "failed",
@@ -227,7 +227,7 @@ pub async fn look(service: &Arc<Service>) -> Result<String> {
             found.save(&folders(&service.places))?;
             match result {
                 // It is noted down, and the window says it.
-                Ok(_) | Err(Error::Refused(_)) => {}
+                Ok(_) | Err(Error::Refused(_) | Error::Unfinished) => {}
                 Err(error) => return Err(error.into()),
             }
         }

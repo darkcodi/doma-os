@@ -220,6 +220,20 @@ fn long_names_and_small_windows_look_right() {
 }
 
 #[test]
+fn a_doma_that_would_be_compiled_says_so() {
+    let mut doma = FakeDoma::new();
+    doma.updates.compiles = true;
+    for update in &mut doma.updates.list {
+        update.tested = false;
+    }
+    let mut window = Window::open(doma);
+    let note = window.app.node("updates.note").name;
+    assert!(note.ends_with("which takes long."), "{note}");
+    assert!(!window.app.node("updates.install").disabled);
+    window.picture("compiles");
+}
+
+#[test]
 fn a_long_reason_has_room() {
     let mut doma = FakeDoma::new();
     for update in &mut doma.updates.list {

@@ -176,6 +176,35 @@ fn a_version_that_nobody_has_tested_isnt_offered() {
 }
 
 #[test]
+fn a_doma_without_finished_programs_is_only_compiled_after_a_click() {
+    let mut doma = FakeDoma::new();
+    doma.updates.compiles = true;
+    for update in &mut doma.updates.list {
+        update.tested = false;
+    }
+    let mut world = World::new(doma);
+    // Whatever is selected, this is said first.
+    world.app.select(0);
+    let window = world.window();
+    assert_eq!(
+        window.note.as_deref(),
+        Some(
+            "There are newer changes, but their finished programs aren't there yet. Update compiles Doma on this \
+             computer, which takes long."
+        )
+    );
+    assert_eq!((window.main, window.can_main), (Main::Update, true));
+    world.app.main();
+    world.settle();
+    assert!(world.doma.asked.contains(&Ask::Update));
+    assert_eq!(
+        world.window().rows.len(),
+        10,
+        "all of them are on their way"
+    );
+}
+
+#[test]
 fn versions_that_dont_work_together_say_why() {
     let mut doma = FakeDoma::new();
     for update in &mut doma.updates.list {

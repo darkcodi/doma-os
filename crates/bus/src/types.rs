@@ -193,6 +193,9 @@ pub struct Updates {
     pub checked: Option<String>,
     /// Newer versions of what is installed, security fixes first. Empty if everything is up to date.
     pub list: Vec<Update>,
+    /// The finished programs of the new Doma aren't there yet, so nothing in the list was tested. `update` takes it anyway,
+    /// and the next build then compiles Doma on this computer. Whoever offers that says so first.
+    pub compiles: bool,
 }
 
 /// A newer version of one app, or of one part of the system.
