@@ -71,7 +71,7 @@ panes = list(PANE.finditer(large))
 assert len(panes) == 8, f"the logo has {len(panes)} windows"
 # What the night makes of their colors.
 DUSK = (12, 22, 48)
-dark_pane = "#26344f"
+DARK_PANE = "#26344f"
 
 
 def at_night(match: re.Match[str]) -> str:
@@ -79,9 +79,7 @@ def at_night(match: re.Match[str]) -> str:
     return "#" + "".join(f"{round(a * 0.32 + b * 0.68):02x}" for a, b in zip(day, DUSK))
 
 
-asleep = re.sub(r"#([0-9a-f]{6})\b", at_night, large.replace("#fff3c4", "#ff00ff")).replace(
-    at_night(re.match(r"#(.*)", "#ff00ff")), dark_pane
-)
+asleep = re.sub(r"#([0-9a-f]{6})\b", at_night, large.replace("#fff3c4", "none")).replace("none\" />", f"{DARK_PANE}\" />")
 
 
 def lamp(number: int) -> str:
@@ -183,6 +181,7 @@ def note(pen: Pen) -> None:
 
 
 WARNING = re.search(r"<svg[^>]*>(.*)</svg>", (assets / "icons/16/warning.svg").read_text(), re.S)[1]
+
 
 def farewell(title: str, said: str):
     def draw(pen: Pen) -> None:
