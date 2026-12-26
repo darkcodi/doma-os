@@ -134,13 +134,18 @@ impl WelcomeWindow {
     /// What there is to do, with a tick at what is done.
     fn steps(&self) -> View {
         let welcome = &self.welcome;
+        // A computer that has its name already comes first, so that no tick stands below a step to do.
+        let mut before = ["Your profile", "This computer"];
+        if welcome.has_name() {
+            before.reverse();
+        }
         let now = match (welcome.is_creating(), welcome.page()) {
             (true, _) => 2,
             (false, Page::Name) => 1,
-            (false, Page::Choose) => 0,
+            (false, Page::Choose) => usize::from(welcome.has_name()),
         };
         let step = |at: usize, words: &str| {
-            let done = at < now || (at == 1 && welcome.has_name());
+            let done = at < now;
             let state = match (at == now, done) {
                 (true, _) => "now",
                 (false, true) => "done",
@@ -164,8 +169,8 @@ impl WelcomeWindow {
             .margins(0.0, 0.0, 6.0, 0.0)
         };
         let steps = [
-            step(0, "Your profile"),
-            step(1, "This computer"),
+            step(0, before[0]),
+            step(1, before[1]),
             step(2, "Your desktop"),
         ];
         side_pane("welcome.steps", "doma", "Doma", steps, [])
