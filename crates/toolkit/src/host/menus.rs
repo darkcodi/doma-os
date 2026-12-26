@@ -355,8 +355,17 @@ impl Host {
                 self.close_menus_from(depth);
                 return;
             }
-            Key::Down if count > 0 => Some(at.map_or(0, |at| (at + 1) % count)),
-            Key::Up if count > 0 => Some(at.map_or(count - 1, |at| (at + count - 1) % count)),
+            // A menu goes round, and a list ends.
+            Key::Down if count > 0 => Some(match at {
+                Some(at) if menu.list => (at + 1).min(count - 1),
+                Some(at) => (at + 1) % count,
+                None => 0,
+            }),
+            Key::Up if count > 0 => Some(match at {
+                Some(at) if menu.list => at.saturating_sub(1),
+                Some(at) => (at + count - 1) % count,
+                None => count - 1,
+            }),
             Key::Home if count > 0 => Some(0),
             Key::End if count > 0 => Some(count - 1),
             Key::Return | Key::Char(' ') if !press.repeat => {
