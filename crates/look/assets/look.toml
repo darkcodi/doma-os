@@ -489,7 +489,6 @@ button = [16, 14]
 button-top = 2
 button-right = 2
 button-gap = 2            # between maximize and close. minimize and maximize touch
-corner = 13               # the grip in the lower right corner
 min-width = 180
 min-height = 80
 cascade = 24              # each new window this much lower and further right
