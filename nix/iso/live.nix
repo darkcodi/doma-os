@@ -63,8 +63,8 @@ in
       services.udev.extraRules = ''
         SUBSYSTEM=="block", KERNEL=="loop*", ENV{UDISKS_IGNORE}="1"
         # Another Linux leaves the screen of a laptop off when it hands over. Nobody has chosen a brightness here yet, and
-        # systemd would make it 5%, which looks broken.
-        SUBSYSTEM=="backlight", ENV{ID_BACKLIGHT_CLAMP}="60%"
+        # systemd would make it 5%, which looks broken. A rule writes the sign for percent twice.
+        SUBSYSTEM=="backlight", ENV{ID_BACKLIGHT_CLAMP}="60%%"
       '';
       # An account without a password stays inside.
       services.openssh.enable = lib.mkForce false;
