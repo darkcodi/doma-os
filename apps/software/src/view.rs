@@ -152,13 +152,19 @@ fn app_icon(software: &Software, name: &str, file: Option<&PathBuf>, size: f32) 
 fn line(software: &Software, app: &Row, cx: &ViewCx) -> View {
     let sizes = &cx.look().size.software;
     let name = row([
-        item_name(app.title.as_str()).grow(),
-        text(app.label.as_str()).max_width(140.0).rigid(),
+        item_name(app.title.as_str())
+            .margins(1.0, 0.0, 0.0, 0.0)
+            .grow(),
+        text(app.label.as_str())
+            .text(Type::Body)
+            .max_width(140.0)
+            .rigid(),
     ])
     .align(Align::Start)
     .height(16.0)
     .gap(6.0);
     let what = text(app.summary.as_str())
+        .text(Type::Body)
         .ink(Paint::Dark)
         .margins(0.0, 0.0, 0.0, 3.0);
     row([
