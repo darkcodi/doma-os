@@ -102,5 +102,5 @@ def activate() -> None:
     click("taskbar", id="taskbar.changes")
     shows("changes", {"disabled": False}, patience=BUILD, id="changes.activate")
     click("changes", id="changes.activate")
-    shows("changes", {"name": "Everything is active"}, patience=BUILD, id="changes.waiting")
+    shows("changes", {"name": "Everything is active."}, patience=BUILD, id="changes.waiting")
     close("changes", id="changes.message")
