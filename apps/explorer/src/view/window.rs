@@ -260,6 +260,7 @@ pub fn tree(files: &Explorer, key: &str, id: &str, cx: &ViewCx) -> View {
             )
             .id(format!("{id}.{name}"))
             .name(files.name_of_node(node))
+            .with_menu()
             .when(takes, View::takes_drops)
         })
         .bar_when_needed()

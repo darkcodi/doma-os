@@ -175,6 +175,13 @@ impl View {
     }
 }
 
+impl View {
+    /// The text of a label goes on in a second line, but not in a third.
+    pub(crate) fn in_two_lines(self) -> View {
+        self.label_with(|label| label.overflow = Overflow::Two)
+    }
+}
+
 impl Label {
     fn spec(&self, view: &View, style: Type, width: Option<i32>) -> TextSpec {
         TextSpec {
@@ -209,8 +216,8 @@ impl Control for Label {
 
     fn measure(&self, view: &View, space: Space, cx: &mut MeasureCx) -> Size {
         let width = match (self.overflow, space.width) {
-            (Overflow::Wrap, Room::Least) => Some(0),
-            (Overflow::Wrap, room) => room.limit(),
+            (Overflow::Wrap | Overflow::Two, Room::Least) => Some(0),
+            (Overflow::Wrap | Overflow::Two, room) => room.limit(),
             // One line is as wide as it wants to be. What doesn't fit is cut when it is drawn.
             _ => None,
         };
@@ -237,7 +244,7 @@ fn placed(text: &TextLayout, place: Rect, align: TextAlign, overflow: Overflow) 
     let room = place.width - size.width;
     let x = match align {
         TextAlign::Start => 0,
-        _ if overflow == Overflow::Wrap => 0,
+        _ if overflow.wraps() => 0,
         TextAlign::Center => (room + 1).div_euclid(2),
         TextAlign::End => room,
     };

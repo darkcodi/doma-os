@@ -351,6 +351,11 @@ fn every_place_has_the_same_window() {
     s.press("Alt+Left");
     assert_eq!(s.app.windows()[0].title, "Projects");
     assert_eq!(s.app.windows().len(), 1);
+    s.app.right_click("explorer.tree.~/Music");
+    s.look("tree-menu");
+    s.press("Escape");
+    assert_eq!(s.app.windows()[0].title, "Music");
+    s.press("Alt+Left");
     s.click("explorer.item.film");
     s.click("explorer.copy-to");
     s.look("copy-to");

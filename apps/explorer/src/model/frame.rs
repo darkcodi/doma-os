@@ -442,7 +442,8 @@ impl Explorer {
             .or_else(|| {
                 // A name without a slash is something in the folder that shows.
                 let inside = !typed.is_empty() && !typed.split('/').any(|part| part == "..");
-                Some(self.folder(key)?.path.join(typed)).filter(|_| inside)
+                let folder = self.folder(key).filter(|_| inside)?;
+                Some(folder.path.join(typed))
             });
         match (known, path) {
             (Some(place), _) => self.go(key, place),

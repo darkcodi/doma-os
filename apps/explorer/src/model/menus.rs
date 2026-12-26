@@ -378,6 +378,32 @@ impl Explorer {
         ]
     }
 
+    /// The menu on a folder in the tree, which the window went to with the same click.
+    pub fn tree_menu(&self, key: &str) -> Vec<Item> {
+        let Some(folder) = self.folder(key) else {
+            return self.place_menu(key);
+        };
+        let mut items = vec![
+            Item::new("explorer.open-in-new-window", "Open in new window", ""),
+            Item::new("explorer.open-in-terminal", "Open in Terminal", ""),
+            Item::line(),
+            Item::new("explorer.new-folder", "New folder", ""),
+            Item::new("explorer.paste", "Paste", "").only_if(self.can_paste()),
+        ];
+        let here = |drive: &&Drive| drive.mounted.as_ref() == Some(&folder.path);
+        if let Some(drive) = self.drives.iter().find(here) {
+            items.push(Item::line());
+            items.push(Item::new(
+                format!("explorer.eject.{}", drive.id),
+                "Eject",
+                "",
+            ));
+        }
+        items.push(Item::line());
+        items.push(Item::new("explorer.properties", "Properties", ""));
+        items
+    }
+
     /// The menu in the computer, in the Trash, and in what was cleared away.
     pub fn place_menu(&self, key: &str) -> Vec<Item> {
         match self.window(key).map(|window| &window.what) {

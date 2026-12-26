@@ -42,6 +42,15 @@ pub enum Overflow {
     Clip,
     /// As many lines as it takes.
     Wrap,
+    /// Two lines at most, and the second one ends in an ellipsis. For names below icons.
+    Two,
+}
+
+impl Overflow {
+    /// Whether the text goes on in another line.
+    pub fn wraps(self) -> bool {
+        matches!(self, Overflow::Wrap | Overflow::Two)
+    }
 }
 
 /// Where lines sit if there is room beside them.
@@ -395,7 +404,7 @@ impl TextEngine {
     }
 
     fn lay_out(&mut self, spec: &TextSpec, look: &Look, scale: f32, key: u64) -> Laid {
-        let one_line = spec.overflow != Overflow::Wrap;
+        let one_line = !spec.overflow.wraps();
         let baseline = self.baseline(spec.style, look, scale);
         let whole = self.build(&spec.text, &spec.spans, spec, look, scale);
         let style = look.text(spec.style);
@@ -437,6 +446,19 @@ impl TextEngine {
             }
         };
         let laid = done(whole, false);
+        if spec.overflow == Overflow::Two && laid.layout.len() > 2 {
+            let mut end = laid.layout.get(1).map_or(0, |line| line.text_range().end);
+            loop {
+                let text = format!("{}…", spec.text[..end].trim_end());
+                let short = done(self.build(&text, &[], spec, look, scale), true);
+                if short.layout.len() <= 2 || end == 0 {
+                    return short;
+                }
+                // The dots need room as well.
+                let last = spec.text[..end].char_indices().next_back();
+                end = last.map_or(0, |(at, _)| at);
+            }
+        }
         let Some(room) = spec.width.filter(|room| {
             laid.size.width > *room
                 && matches!(spec.overflow, Overflow::Ellipsis | Overflow::Middle)
@@ -549,7 +571,7 @@ impl TextEngine {
                 (span.range.clone(), own)
             })
             .collect();
-        let text: Cow<str> = if spec.overflow != Overflow::Wrap && text.contains(['\n', '\r']) {
+        let text: Cow<str> = if !spec.overflow.wraps() && text.contains(['\n', '\r']) {
             Cow::Owned(text.replace(['\n', '\r'], " "))
         } else {
             Cow::Borrowed(text)

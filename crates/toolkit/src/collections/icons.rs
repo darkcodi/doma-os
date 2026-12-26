@@ -139,6 +139,7 @@ pub fn icon_cell(icon: impl Into<String>, name: &str, temporary: bool, cx: &View
 pub fn picture_cell(picture: View, name: &str, cx: &ViewCx) -> View {
     let sizes = &cx.look().size.cells;
     let label = paragraph(name)
+        .in_two_lines()
         .role(crate::Role::None)
         .text_center()
         .surface(Part::IconLabel)

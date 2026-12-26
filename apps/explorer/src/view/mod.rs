@@ -734,6 +734,7 @@ impl<W: World> App for ExplorerApp<W> {
         let items = match (id, folder) {
             ("explorer.back", _) => self.files.way_back(window),
             ("explorer.address.drop", _) => self.files.addresses(window),
+            (id, _) if id.starts_with(TREE) => self.files.tree_menu(window),
             ("explorer.views", Some(folder)) => self.files.views(folder),
             (_, _) if window == DESK => self.files.desk_menu(),
             (_, None) => self.files.place_menu(window),
