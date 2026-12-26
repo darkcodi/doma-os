@@ -32,12 +32,16 @@ do = "wait"
 target = { id = "settings.wifi.trouble" }
 timeout-ms = 20000
 
-# The field has the keyboard again, with everything in it selected.
+# The field has the keyboard again. If the answer came at once, the field was never gone, and nothing in it is selected yet.
 [[step]]
 do = "wait"
 target = { id = "settings.wifi.password" }
 until = { focused = true }
 timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
 
 [[step]]
 do = "type"
