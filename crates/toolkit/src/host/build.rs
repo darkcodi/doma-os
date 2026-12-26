@@ -188,7 +188,7 @@ impl Host {
         let win = &mut self.wins[at];
         win.unlaid = false;
         win.tree_changed = true;
-        // The room for its shadow is around a menu or the Deskbar.
+        // The room for its shadow is around a menu or a part of the desktop.
         let around = shadow_room(win, &self.look);
         if around != win.around {
             let before = win.corner();
@@ -513,7 +513,7 @@ impl Host {
                 });
             }
         }
-        // The shadow of a menu or the Deskbar reaches out of its content, everything else stays in.
+        // The shadow of a menu or a part of the desktop reaches out of its content, everything else stays in.
         if content != whole {
             let root = elements.first().map(|root| root.key);
             for drawn in &mut list {

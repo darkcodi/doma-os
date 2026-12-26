@@ -1,4 +1,4 @@
-//! The toolkit of Doma: windows, controls, layout, text and the look, shared by every app, the Deskbar, Search, the greeter
+//! The toolkit of Doma: windows, controls, layout, text and the look, shared by every app, the taskbar, Search, the greeter
 //! and the lock screen.
 //!
 //! # An app in five minutes
@@ -36,7 +36,7 @@
 //!                 Menu::new("notes.menu.file", "File", [
 //!                     MenuItem::new("notes.save", "Save").keys("Alt+S").disabled(self.saving),
 //!                 ]),
-//!                 Menu::window("notes"),
+//!                 Menu::help("notes"),
 //!             ]),
 //!             List::new("notes.list", self.lines.len())
 //!                 .name("Notes")
@@ -49,7 +49,7 @@
 //!                 button("notes.add", "Add"),
 //!                 button("notes.save-now", "Save").on_return().disabled(self.saving),
 //!             ])
-//!             .gap(9.0)
+//!             .gap(6.0)
 //!             .padding(12.0),
 //!         ])
 //!     }
@@ -98,15 +98,21 @@
 //! assert_eq!(app.node("notes.count").name, "1 notes");
 //! ```
 //!
-//! `examples/folder.rs` is the folder window of the design in one file, and `examples/gallery.rs` shows every control.
+//! `examples/office.rs` makes the windows of the design, and `examples/gallery.rs` shows every control.
 //!
 //! # Where to find what
 //!
 //! | You want | Look at |
 //! | --- | --- |
-//! | Boxes | [`row`], [`column()`], [`stack`], [`grid`], [`scroll`], [`spacer`], [`separator`], [`status_bar`], and the sizes in [`View`] |
-//! | Words and pictures | [`label`], [`text()`], [`paragraph`], [`rich`], [`icon`], [`glyph`], [`image()`], [`key_caps`] |
-//! | Things to use | [`button`], [`icon_button`], [`menu_bar`], [`List`]. Any box with [`View::clickable`], [`View::draggable`] or [`View::with_menu`] |
+//! | Boxes | [`row`], [`column()`], [`stack`], [`grid`], [`scroll`], [`spacer`], [`separator`], and the sizes in [`View`] |
+//! | Words and pictures | [`label`], [`text()`], [`paragraph`], [`note`], [`rich`], [`icon`], [`glyph`], [`image()`], [`key_caps`] |
+//! | Bars of a window | [`menu_bar`], [`menu_bar_with_logo`], [`tool_bar`] with [`tool`], [`address_bar`], [`status_bar`] |
+//! | Things to use | [`button`], [`icon_button`], [`link`], [`check_box`], [`drop_down`], [`text_field`]. Any box with [`View::clickable`], [`View::draggable`] or [`View::with_menu`] |
+//! | Items | [`List`] with [`Columns`], [`Icons`], [`tree_rows`], and [`named`] for the icon and name of one |
+//! | Beside items | [`side_pane`], [`folder_pane`], [`splitter`] |
+//! | Forms | [`group`], [`form`], [`facts`], [`tabs`], [`pages`] |
+//! | Whole dialogs | [`sheet`], [`alert`], [`dialog`], [`wizard`] |
+//! | Balloons | [`balloon`] |
 //! | Windows, dialogs, popups, parts of the desktop | [`WindowSpec`] |
 //! | Work, D-Bus, time, the clipboard, the keyboard | [`Cx`] |
 //! | What can happen | [`What`] |

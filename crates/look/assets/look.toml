@@ -117,8 +117,8 @@ clock = { size = 12, line = 17, weight = 400, digits = "even" }
 title = { size = 15, line = 18, weight = 700 }                      # the name of an app in Software
 heading = { size = 18, line = 22, weight = 700 }                    # the name of a page or a folder
 banner = { size = 34, line = 38, weight = 700 }                     # "Doma" when signing in
-stripe = { size = 16, line = 22, weight = 700 }                     # reads upwards beside the main menu
-stripe-version = { size = 16, line = 22, weight = 400 }
+stripe = { size = 16.2, line = 22, weight = 700 }                   # reads upwards beside the main menu. The size isn't whole, so that the letters are smooth
+stripe-version = { size = 16.2, line = 22, weight = 400 }
 screen-number = { size = 28, line = 30, weight = 700 }              # on the displays in Settings
 screen-name = { size = 12, line = 14, weight = 400 }
 sum = { size = 15, line = 18, weight = 700 }                        # the result of a sum in Search

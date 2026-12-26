@@ -392,6 +392,47 @@ mod own_window {
 }
 
 #[test]
+fn typing_in_the_main_menu_goes_to_the_app() {
+    struct Bar(Vec<String>);
+    impl App for Bar {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            vec![WindowSpec::new("main", "Bar", 300.0, 60.0)]
+        }
+        fn view(&self, _: &str, _: &ViewCx) -> View {
+            column([
+                tool("bar.start", "doma").words("Doma").only_drop(),
+                label("bar.heard", self.0.join(", ")),
+            ])
+        }
+        fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
+            vec![
+                MenuItem::stripe("Doma", "1.0"),
+                MenuItem::new("bar.settings", "Settings")
+                    .icon("settings")
+                    .big(),
+            ]
+        }
+        fn event(&mut self, event: Event, _: &mut Cx<()>) {
+            if let What::Key(press) = event.what {
+                self.0
+                    .push(format!("{} {}", event.id, press.text.unwrap_or_default()));
+            }
+        }
+    }
+    let info = AppInfo {
+        id: "bar",
+        name: "Bar",
+    };
+    let mut app = Harness::new(info, |_, _| Bar(Vec::new()));
+    app.click("bar.start");
+    assert!(app.node("bar.settings").bounds.height > 30.0);
+    app.press("s");
+    assert!(!app.has("bar.settings"));
+    assert_eq!(app.node("bar.heard").name, "bar.start s");
+}
+
+#[test]
 fn a_window_can_lose_the_keyboard_to_another_program() {
     let mut app = gallery();
     app.leave_window("controls");
@@ -445,7 +486,7 @@ fn places_in_a_bar_count_from_its_content_and_not_from_its_shadow() {
         type Msg = ();
         fn windows(&self) -> Vec<WindowSpec> {
             let bar = Bar {
-                name: "deskbar".into(),
+                name: "taskbar".into(),
                 sides: [true, true, false, false],
                 margins: [Len::Px(4.0); 4],
                 ..Bar::default()
@@ -455,7 +496,7 @@ fn places_in_a_bar_count_from_its_content_and_not_from_its_shadow() {
         fn view(&self, _: &str, _: &ViewCx) -> View {
             column([button("dock.more", "More").with_menu()])
                 .children((0..self.0).map(|_| text("Row").height(20.0)))
-                .surface(Part::Deskbar)
+                .surface(Part::Taskbar)
         }
         fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
             vec![MenuItem::new("dock.item", "Item")]

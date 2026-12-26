@@ -399,8 +399,32 @@ impl App for Office {
 
     fn event(&mut self, _: Event, _: &mut Cx<()>) {}
 
+    /// The main menu, for the arrow beside "Back".
     fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
-        Vec::new()
+        let big = |id: &str, name: &str, icon: &str| {
+            MenuItem::new(format!("office.menu.{id}"), name)
+                .icon(icon)
+                .big()
+        };
+        let apps = [
+            ("Firefox", "browser"),
+            ("Terminal", "terminal"),
+            ("Text Editor", "editor"),
+        ]
+        .map(|(name, icon)| MenuItem::new(format!("office.app.{icon}"), name).icon(icon));
+        vec![
+            MenuItem::stripe("Doma", "1.0"),
+            MenuItem::submenu("office.apps", "Apps", apps)
+                .icon("apps")
+                .big(),
+            MenuItem::line(),
+            big("explorer", "Explorer", "explorer"),
+            big("software", "Software", "software"),
+            big("settings", "Settings", "settings"),
+            MenuItem::line(),
+            big("lock", "Lock", "lock"),
+            big("shutdown", "Shut down…", "shutdown"),
+        ]
     }
 }
 
@@ -421,5 +445,10 @@ fn main() -> std::io::Result<()> {
     app.activate_window("icons");
     app.click("office.menu.file");
     app.hover("office.sort");
-    app.save_picture(folder.join("menu.png"))
+    app.save_picture(folder.join("menu.png"))?;
+    app.press("Esc");
+    app.press("Esc");
+    app.click("office.views");
+    app.hover("office.apps");
+    app.save_picture(folder.join("main-menu.png"))
 }

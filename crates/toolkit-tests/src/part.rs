@@ -172,25 +172,25 @@ impl App for Desk {
         let typed = || label("part.typed", self.typed.as_str());
         match self.shows {
             Shows::Two if window == "below" => {
-                column([text("Below").height(20.0)]).surface(Part::Deskbar)
+                column([text("Below").height(20.0)]).surface(Part::Taskbar)
             }
             Shows::Low if window == "popup" => column([button("part.more", "More")])
                 .children((0..self.rows).map(|at| text(format!("Row {at}")).height(20.0)))
                 .surface(Part::Menu),
-            Shows::Low => column([button("part.open", "Open")]).surface(Part::Deskbar),
+            Shows::Low => column([button("part.open", "Open")]).surface(Part::Taskbar),
             Shows::Keys => column([
                 typed(),
                 View::of("part.keys", Kit::Document, Passes)
                     .grow()
                     .first_focus(),
             ])
-            .surface(Part::Deskbar),
+            .surface(Part::Taskbar),
             Shows::Bar | Shows::Second | Shows::Rises | Shows::Two => column([
                 button("part.more", "More").with_menu(),
                 button("part.menu", "Menu").with_menu(),
             ])
             .children((0..self.rows).map(|at| text(format!("Row {at}")).height(20.0)))
-            .surface(Part::Deskbar),
+            .surface(Part::Taskbar),
             Shows::Search => column([typed()]).surface(Part::Search).size(300.0, 60.0),
             Shows::Lock => column([
                 label("part.where", format!("{:?}", cx.window_size())),

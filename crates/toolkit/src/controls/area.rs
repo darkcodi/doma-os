@@ -1,4 +1,4 @@
-//! A box that reacts, whatever is in it: a wallpaper to choose, a display to drag, a part of the Deskbar.
+//! A box that reacts, whatever is in it: a wallpaper to choose, a display to drag, a part of the taskbar.
 
 use crate::{
     collections::Dropped,

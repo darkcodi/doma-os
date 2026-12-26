@@ -4,7 +4,7 @@ use accesskit::Role as Kit;
 
 use super::{Content, Host, Mark, OpenMenu, Win, WinId};
 use crate::{
-    app::{Extent, Kind, MenuItem, WindowSpec},
+    app::{Extent, Kind, MenuItem, MenuKind, WindowSpec},
     control::{Input, MenuPlace},
     event::{Key, KeyPress, What},
     geometry::{Point, Rect},
@@ -304,6 +304,14 @@ impl Host {
         }
     }
 
+    /// The menu with a stripe.
+    fn is_main_menu(&self) -> bool {
+        self.menus.first().is_some_and(|menu| {
+            let first = menu.items.first();
+            first.is_some_and(|item| item.kind == MenuKind::Stripe)
+        })
+    }
+
     /// A key while a menu is open. Nothing else gets keys then.
     pub(super) fn menu_key(&mut self, press: &KeyPress) {
         let Some(depth) = self.menus.len().checked_sub(1) else {
@@ -348,6 +356,18 @@ impl Host {
                     self.close_menus_from(depth);
                 } else {
                     self.key_to_owner(press);
+                }
+                return;
+            }
+            // In the main menu, typing means searching. The app hears the letter and opens Search with it.
+            Key::Char(letter)
+                if letter != ' ' && !press.mods.is_command() && self.is_main_menu() =>
+            {
+                let menu = &self.menus[0];
+                let (owner, id) = (menu.owner, menu.owner_id.clone());
+                self.close_menus();
+                if let Some(at) = self.at(owner) {
+                    self.tell(at, &id, "", What::Key(press.clone()));
                 }
                 return;
             }

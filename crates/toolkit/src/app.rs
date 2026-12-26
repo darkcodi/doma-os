@@ -62,7 +62,7 @@ pub trait App: Sized + 'static {
     }
 
     /// The compositor said something, after [`Cx::desktop`] asked for it. For parts of the desktop such as the
-    /// Deskbar and Search.
+    /// taskbar and Search.
     fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Self::Msg>) {
         let _ = (line, cx);
     }
@@ -177,7 +177,7 @@ pub enum Kind {
     /// Belongs to a control of another window: a list of suggestions, a small calendar. Goes away with a click
     /// elsewhere, and then tells the app [`What::Close`](crate::What::Close).
     Popup { parent: String, anchor: String },
-    /// A part of the desktop without a tab, such as the Deskbar or Search.
+    /// A part of the desktop without a frame, such as the taskbar or Search.
     Bar(Bar),
     /// Covers every display while the session is locked. There is one window for each display, and the view is asked
     /// for with the key `<key>@<display>`.
@@ -190,7 +190,7 @@ pub enum Kind {
 /// Where a part of the desktop sits.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Bar {
-    /// `deskbar`, `search`, `notifications`, `greeter`: how the compositor knows it.
+    /// `taskbar`, `search`, `notifications`, `greeter`: how the compositor knows it.
     pub name: String,
     pub layer: Layer,
     /// Top, right, bottom, left. Two opposite sides stretch it, none puts it in the middle.
@@ -932,7 +932,7 @@ impl<M: Send + 'static> Cx<'_, M> {
         self.wishes.push(Wish::Token(Box::new(make)));
     }
 
-    /// Brings a window of this app to the front, also from another workspace, and gives it the keyboard.
+    /// Brings a window of this app to the front, also if it is minimized, and gives it the keyboard.
     pub fn raise(&mut self, window: impl Into<String>) {
         self.act_on(window, WindowAction::Activate);
     }
@@ -942,7 +942,7 @@ impl<M: Send + 'static> Cx<'_, M> {
         self.act_on(window, WindowAction::Maximize);
     }
 
-    /// Only the Deskbar shows the window then.
+    /// Only the taskbar shows the window then.
     pub fn hide(&mut self, window: impl Into<String>) {
         self.act_on(window, WindowAction::Minimize);
     }

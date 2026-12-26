@@ -287,7 +287,8 @@ impl Control for MenuLine {
             }
             MenuKind::Stripe => {
                 lay.width = px(sizes.stripe);
-                let edge = Len::Px(sizes.padding);
+                // Counted from the inside of the edge.
+                let edge = Len::Px(sizes.padding - 2.0);
                 lay.place = Some([edge, edge, Len::Auto, edge]);
             }
             MenuKind::Item if self.item.big => {
