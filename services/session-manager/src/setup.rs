@@ -24,10 +24,7 @@ pub enum Action {
 /// Settings lists the same ones, except for the keys that have a picture on them of what they do.
 const BUILT_IN: &[(&str, &str)] = &[
     ("Super+Q", "close-window"),
-    ("Super+1", "workspace-1"),
-    ("Super+2", "workspace-2"),
-    ("Super+3", "workspace-3"),
-    ("Super+4", "workspace-4"),
+    ("Super+L", "lock"),
     ("XF86AudioRaiseVolume", "volume-up"),
     ("XF86AudioLowerVolume", "volume-down"),
     ("XF86AudioMute", "mute"),
@@ -40,6 +37,23 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("XF86MonBrightnessUp", "brightness-up"),
     ("XF86MonBrightnessDown", "brightness-down"),
 ];
+
+/// Opens Explorer, if the owner has nothing else on these keys.
+const EXPLORER: &str = "Super+E";
+
+/// The present name of what earlier versions called something else. It can come from a system that was built then, or from
+/// the session manager before this one. `None` for what is gone.
+fn renamed(action: Action) -> Option<Action> {
+    let new = match &action {
+        Action::Open(app) if app == "files" => Action::Open("explorer".into()),
+        Action::Open(app) if app == "tray" => Action::Open("changes".into()),
+        Action::Do(what) if what == "hide-window" => Action::Do("minimize-window".into()),
+        Action::Do(what) if what == "zoom-window" => Action::Do("maximize-window".into()),
+        Action::Do(what) if what.starts_with("workspace-") => return None,
+        _ => action,
+    };
+    Some(new)
+}
 
 /// Whether this is about the computer itself. The taskbar does it, because it knows the sound and the screen. A lock screen
 /// doesn't stand in the way: nobody types a password on a screen that is too dark to see.
@@ -78,15 +92,23 @@ impl Default for Setup {
 }
 
 impl Setup {
-    fn new(mut shortcuts: Vec<(String, Action)>, startup: Vec<Action>) -> Self {
-        for (keys, action) in BUILT_IN {
+    fn new(shortcuts: Vec<(String, Action)>, startup: Vec<Action>) -> Self {
+        let mut shortcuts: Vec<_> = shortcuts
+            .into_iter()
+            .filter_map(|(keys, action)| Some((keys, renamed(action)?)))
+            .collect();
+        let built_in = BUILT_IN
+            .iter()
+            .map(|(keys, what)| (*keys, Action::Do(what.to_string())));
+        let explorer = (EXPLORER, Action::Open("explorer".into()));
+        for (keys, action) in built_in.chain([explorer]) {
             if !shortcuts.iter().any(|(own, _)| own == keys) {
-                shortcuts.push((keys.to_string(), Action::Do(action.to_string())));
+                shortcuts.push((keys.to_owned(), action));
             }
         }
         Setup {
             shortcuts,
-            startup,
+            startup: startup.into_iter().filter_map(renamed).collect(),
             keyboard: None,
             night_light: None,
             displays: None,
@@ -268,9 +290,37 @@ mod tests {
         .unwrap();
         assert_eq!(does(&setup, "Super+Q"), Action::Do("nothing".into()));
         assert_eq!(does(&setup, "Super+1"), Action::Open("explorer".into()));
-        assert_eq!(does(&setup, "Super+2"), Action::Do("workspace-2".into()));
         let without = Setup::default();
         assert_eq!(does(&without, "Super+Q"), Action::Do("close-window".into()));
+        assert_eq!(does(&without, "Super+E"), Action::Open("explorer".into()));
+    }
+
+    /// Of a system that was built before the apps and the actions got their present names.
+    #[test]
+    fn an_older_setup_goes_on_working() {
+        let setup = Setup::parse(
+            r#"{"shortcut":[{"keys":"Super+F","open":"files"},{"keys":"Super+C","open":"tray"},
+                            {"keys":"Super+H","do":"hide-window"},{"keys":"Super+Z","do":"zoom-window"},
+                            {"keys":"Super+5","do":"workspace-5"}],
+                "startup":[{"open":"files"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            setup.shortcuts[..4],
+            [
+                ("Super+F".into(), Action::Open("explorer".into())),
+                ("Super+C".into(), Action::Open("changes".into())),
+                ("Super+H".into(), Action::Do("minimize-window".into())),
+                ("Super+Z".into(), Action::Do("maximize-window".into())),
+            ]
+        );
+        assert!(!setup.shortcuts.iter().any(|(keys, _)| keys == "Super+5"));
+        assert_eq!(setup.startup, [Action::Open("explorer".into())]);
+        let old = Setup {
+            shortcuts: vec![("Super+1".into(), Action::Do("workspace-1".into()))],
+            ..setup
+        };
+        assert_eq!(old.carried().shortcuts, Setup::default().shortcuts);
     }
 
     #[test]

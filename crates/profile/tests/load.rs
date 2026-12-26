@@ -1482,6 +1482,33 @@ mod several_computers {
     }
 
     #[test]
+    fn names_of_earlier_versions_are_read_as_the_present_ones() {
+        let does = [
+            ("open = \"files\"", Some("explorer"), None),
+            ("open = \"tray\"", Some("changes"), None),
+            ("do = \"hide-window\"", None, Some("minimize-window")),
+            ("do = \"zoom-window\"", None, Some("maximize-window")),
+            ("do = \"workspace-1\"", None, Some("nothing")),
+            ("do = \"workspace-9\"", None, Some("nothing")),
+        ];
+        let mut text = "[[startup]]\nopen = \"files\"\n".to_owned();
+        for (at, (says, ..)) in does.iter().enumerate() {
+            text += &format!("[[shortcut]]\nkeys = \"Super+F{}\"\n{says}\n", at + 1);
+        }
+        let setup = setup_with(&text);
+        assert_eq!(setup.startup[0].open.as_deref(), Some("explorer"));
+        for (at, (says, open, action)) in does.iter().enumerate() {
+            let shortcut = &setup.shortcuts[at];
+            assert_eq!(shortcut.open.as_deref(), *open, "{says}");
+            assert_eq!(shortcut.action.as_deref(), *action, "{says}");
+        }
+        // Nobody is told to use an old one, and what never was a name still isn't one.
+        let problems = problems_with("[[shortcut]]\nkeys = \"Super+B\"\ndo = \"workspace-10\"\n");
+        assert!(!problems.contains("workspace-1\""), "{problems}");
+        assert!(problems.contains("maximize-window"), "{problems}");
+    }
+
+    #[test]
     fn a_shortcut_on_the_same_keys_is_the_same_setting() {
         let folder = two(
             "[[shortcut]]\nkeys = \"Super+B\"\nopen = \"blender\"\n[[shortcut]]\nkeys = \"Super+F\"\nopen = \"firefox\"\n",
@@ -2182,7 +2209,7 @@ mod notices {
             (
                 "doma.toml",
                 &format!(
-                    "{TOP}[[shortcut]]\nkeys = \"Super+B\"\nopen = \"blender\"\n[[shortcut]]\nkeys = \"b\"\nopen = \"files\"\n"
+                    "{TOP}[[shortcut]]\nkeys = \"Super+B\"\nopen = \"blender\"\n[[shortcut]]\nkeys = \"b\"\nopen = \"explorer\"\n"
                 ),
             ),
             ("shortcuts.toml", "nonsense"),

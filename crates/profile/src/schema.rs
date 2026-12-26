@@ -187,22 +187,28 @@ const SERVICES: &[(&str, bool, bool)] = &[
 const ACTIONS: &[&str] = &[
     "close-window",
     "next-window",
-    "hide-window",
-    "zoom-window",
+    "minimize-window",
+    "maximize-window",
     "lock",
     "screenshot",
-    "workspace-1",
-    "workspace-2",
-    "workspace-3",
-    "workspace-4",
-    "workspace-5",
-    "workspace-6",
-    "workspace-7",
-    "workspace-8",
-    "workspace-9",
     // Turns off a shortcut that Doma has from the start.
     "nothing",
 ];
+
+/// The present name of an app or an action that earlier versions of Doma called something else, or that is gone. Old
+/// profiles have it in a shortcut or at sign-in, so it is read forever and never written.
+pub(crate) fn renamed(key: &str, name: &str) -> Option<&'static str> {
+    Some(match (key, name) {
+        ("open", "files") => "explorer",
+        ("open", "tray") => "changes",
+        ("do", "hide-window") => "minimize-window",
+        ("do", "zoom-window") => "maximize-window",
+        ("do", _) if matches!(name.strip_prefix("workspace-")?.as_bytes(), [b'1'..=b'9']) => {
+            "nothing"
+        }
+        _ => return None,
+    })
+}
 
 /// Settings that are never in a TOML file of the profile. They are known here so that a share can prove that it leaves
 /// them out.

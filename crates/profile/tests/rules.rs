@@ -1003,7 +1003,7 @@ mod differences_in_plain_words {
             ),
             (
                 "",
-                "[[shortcut]]\nkeys = \"Ctrl+Alt+F\"\nopen = \"files\"",
+                "[[shortcut]]\nkeys = \"Ctrl+Alt+F\"\nopen = \"explorer\"",
                 "Ctrl + Alt + F opens Explorer",
             ),
             (
@@ -1270,7 +1270,7 @@ mod differences_in_plain_words {
             "[[nix.caches]]\nurl = \"https://a.example\"\nkey = \"a-1:x\"",
             "[keep]\nfolders = [\"~/.x.y\"]",
             "[[shortcut]]\nkeys = \"Super+.\"\nrun = \"a.b\"",
-            "[[startup]]\nrun = \"a.b\"\n[[startup]]\nopen = \"files\"",
+            "[[startup]]\nrun = \"a.b\"\n[[startup]]\nopen = \"explorer\"",
             "[files]\n\"~/a.b\" = { include = true }",
             "[storage]\nversions-days = 1\ncleared-days = 2",
             "[git]\nprivate = \"git@a.example:b\"\npublic = \"https://a.example/b\"",
@@ -1334,7 +1334,7 @@ mod differences_in_plain_words {
     fn each_takes_effect_as_the_docs_say() {
         for (rest, activation) in [
             (
-                "[[shortcut]]\nkeys = \"F5\"\nopen = \"files\"",
+                "[[shortcut]]\nkeys = \"F5\"\nopen = \"explorer\"",
                 Activation::Live,
             ),
             ("[night-light]\non = true", Activation::Live),

@@ -2064,7 +2064,15 @@ impl<'a> Checker<'a> {
                 continue;
             };
             there.insert(&field.key);
-            match self.value(source, &name.field(key), &field.value, node, line) {
+            let old = match node {
+                Node::Value(Value::String(text)) => renamed(key, text.value()),
+                _ => None,
+            };
+            let value = match old {
+                Some(name) => Some(name.into()),
+                None => self.value(source, &name.field(key), &field.value, node, line),
+            };
+            match value {
                 Some(value) => {
                     out.insert(key.into(), value);
                 }

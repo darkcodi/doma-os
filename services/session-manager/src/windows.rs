@@ -13,14 +13,12 @@ use tokio::net::UnixStream;
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Line<'a> {
-    /// `activate`, `close`, `hide` or `zoom`.
+    /// `activate`, `close`, `minimize`, `maximize` or `restore`.
     Window {
         id: u64,
         #[serde(rename = "do")]
         action: &'a str,
     },
-    /// Counted from 1.
-    ShowWorkspace { workspace: u32 },
 }
 
 /// The one line from the compositor that matters here. All others are ignored.
@@ -40,9 +38,9 @@ struct Window {
     #[serde(default)]
     active: bool,
     #[serde(default)]
-    workspace: u32,
-    #[serde(default)]
     minimized: bool,
+    #[serde(default)]
+    maximized: bool,
     /// The window that this one is a dialog of.
     #[serde(default)]
     parent: Option<u64>,
@@ -72,9 +70,14 @@ pub async fn act(desktop: &Path, build: String, action: &str) -> io::Result<()> 
             break list;
         }
     };
-    let Some(id) = which(&list, action) else {
+    let Some(window) = which(&list, action) else {
         return Ok(());
     };
+    let action = match action {
+        "maximize" if window.maximized => "restore",
+        _ => action,
+    };
+    let id = window.id;
     let order = line(&Line::Window { id, action })?;
     stream.write_all(order.as_bytes()).await?;
     stream.shutdown().await
@@ -84,24 +87,17 @@ fn line(line: &impl Serialize) -> io::Result<String> {
     Ok(serde_json::to_string(line)? + "\n")
 }
 
-/// The active window. To `activate`, it is the one after that on the same workspace.
-fn which(list: &[Window], action: &str) -> Option<u64> {
+/// The active window. To `activate`, it is the one after that.
+fn which<'a>(list: &'a [Window], action: &str) -> Option<&'a Window> {
     let active = list.iter().position(|window| window.active);
     if action != "activate" {
-        return active.map(|at| list[at].id);
+        return active.map(|at| &list[at]);
     }
-    let workspace = active.map(|at| list[at].workspace);
     let (before, after) = list.split_at(active.map_or(0, |at| at + 1));
     after
         .iter()
         .chain(before)
-        .find(|window| {
-            !window.active
-                && !window.minimized
-                && window.parent.is_none()
-                && workspace.is_none_or(|workspace| workspace == window.workspace)
-        })
-        .map(|window| window.id)
+        .find(|window| !window.active && !window.minimized && window.parent.is_none())
 }
 
 #[cfg(test)]
@@ -110,20 +106,21 @@ mod tests {
 
     #[test]
     fn the_right_window_is_found() {
-        let window = |id: u64, workspace: u32| Window {
+        let window = |id: u64| Window {
             id,
             active: false,
-            workspace,
             minimized: false,
+            maximized: false,
             parent: None,
         };
-        let mut list = vec![window(1, 1), window(2, 1), window(3, 2), window(4, 1)];
+        let mut list = vec![window(1), window(2), window(4)];
+        let which = |list: &[Window], action: &str| which(list, action).map(|window| window.id);
         assert_eq!(which(&list, "close"), None);
         assert_eq!(which(&list, "activate"), Some(1));
         list[1].active = true;
         assert_eq!(which(&list, "close"), Some(2));
         assert_eq!(which(&list, "activate"), Some(4));
-        list[3].minimized = true;
+        list[2].minimized = true;
         assert_eq!(which(&list, "activate"), Some(1));
         list[0].parent = Some(2);
         assert_eq!(which(&list, "activate"), None);
@@ -139,10 +136,6 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&close).unwrap(),
             r#"{"type":"window","id":7,"do":"close"}"#
-        );
-        assert_eq!(
-            serde_json::to_string(&Line::ShowWorkspace { workspace: 2 }).unwrap(),
-            r#"{"type":"show-workspace","workspace":2}"#
         );
     }
 }

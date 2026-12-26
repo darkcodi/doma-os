@@ -262,7 +262,7 @@ async fn a_shortcut_removed_only_here_is_known_and_comes_back() {
     let mut computer = Computer::empty().await;
     computer.write(
         ".config/doma/doma.toml",
-        format!("{PROFILE}\n[[shortcut]]\nkeys = \"Super+E\"\nopen = \"files\"\n"),
+        format!("{PROFILE}\n[[shortcut]]\nkeys = \"Super+E\"\nopen = \"explorer\"\n"),
     );
     for name in ["desktop", "thinkpad"] {
         computer.write(

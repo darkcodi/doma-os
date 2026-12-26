@@ -177,7 +177,7 @@ mod tests {
         let (mut to, mut from) = (0, 0);
         for quoted in page.split('`').filter(|part| part.starts_with("{\"type\"")) {
             // The compositor's ordinary lines about windows are in `windows.rs`.
-            if quoted.contains("\"window\"") || quoted.contains("show-workspace") {
+            if quoted.contains("\"window\"") {
                 continue;
             }
             let here = quoted.replace('…', "x");

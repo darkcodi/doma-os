@@ -1902,23 +1902,14 @@ impl Session {
                 return;
             }
             "close-window" => "close",
-            "hide-window" => "hide",
-            "zoom-window" => "zoom",
+            "minimize-window" => "minimize",
+            "maximize-window" => "maximize",
             "next-window" => "activate",
             _ => {
-                let workspace = what
-                    .strip_prefix("workspace-")
-                    .and_then(|number| number.parse().ok());
-                match (workspace, &self.link) {
-                    (Some(workspace), Some((_, link))) => {
-                        link.send(&windows::Line::ShowWorkspace { workspace });
-                    }
-                    (Some(_), None) => {}
-                    (None, _) => self.notify(
-                        "Nothing happened".into(),
-                        format!("This version of Doma can't do \"{what}\" yet."),
-                    ),
-                }
+                self.notify(
+                    "Nothing happened".into(),
+                    format!("This version of Doma can't do \"{what}\" yet."),
+                );
                 return;
             }
         };

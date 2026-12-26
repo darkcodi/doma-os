@@ -183,8 +183,8 @@ async fn play(open: Vec<RawFd>) -> i32 {
                                 }
                                 let wants_windows = line["what"].to_string().contains("windows");
                                 if wants_windows {
-                                    let list = json!([{"id": 4, "title": "Home", "workspace": 1},
-                                                      {"id": 7, "title": "Notes", "workspace": 1, "active": true}]);
+                                    let list = json!([{"id": 4, "title": "Home"},
+                                                      {"id": 7, "title": "Notes", "active": true}]);
                                     let list = json!({"type": "windows", "list": list});
                                     let _ = write.write_all(format!("{list}\n").as_bytes()).await;
                                 }

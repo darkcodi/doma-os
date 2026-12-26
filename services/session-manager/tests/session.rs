@@ -1156,7 +1156,7 @@ async fn what_doma_does_itself_is_a_shortcut_away() {
     stage.program(&build.join("bin/doma-portal"), "portal", "a", "");
     stage.setup(json!({"shortcut": [
         {"keys": "Super+L", "do": "lock"}, {"keys": "Super+N", "do": "next-window"},
-        {"keys": "Super+H", "do": "hide-window"}, {"keys": "Super+3", "do": "nothing"},
+        {"keys": "Super+H", "do": "minimize-window"}, {"keys": "Super+3", "do": "nothing"},
         {"keys": "Print", "do": "screenshot"},
     ]}));
     stage.sign_in("a").await;
@@ -1169,18 +1169,15 @@ async fn what_doma_does_itself_is_a_shortcut_away() {
         .await;
     for (keys, id, does) in [
         ("Super+Q", 7, "close"),
-        ("Super+H", 7, "hide"),
+        ("Super+H", 7, "minimize"),
         ("Super+N", 4, "activate"),
     ] {
         stage.say(&compositor, json!({"type": "shortcut", "id": keys}));
         let line = stage.wait("compositor", "window").await.data["line"].clone();
         assert_eq!(line, json!({"type": "window", "id": id, "do": does}));
     }
-    // This one is turned off, so the next line is about the one after it.
+    // This one is turned off.
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+3"}));
-    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+2"}));
-    let line = stage.wait("compositor", "show-workspace").await;
-    assert_eq!(line.data["line"]["workspace"], 2);
     stage.say(&compositor, json!({"type": "shortcut", "id": "Print"}));
     let portal = stage.started("portal").await;
     assert_eq!(portal.data["args"], json!(["picture"]));
@@ -1194,14 +1191,14 @@ async fn what_doma_does_itself_is_a_shortcut_away() {
     stage.started("lock").await;
     assert!(stage.session().await.locked().await.unwrap());
     // Behind the lock screen, only the keys for the computer itself do something.
-    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+2"}));
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Print"}));
     let brighter = json!({"type": "shortcut", "id": "XF86MonBrightnessUp"});
     stage.say(&compositor, brighter);
     assert_eq!(
         stage.wait("taskbar", "action").await.data["name"],
         "brightness-up"
     );
-    assert!(!stage.has_heard(|h| h.what == "show-workspace"));
+    assert!(!stage.has_heard(|h| h.who == "portal" && h.what == "started"));
 }
 
 #[tokio::test]

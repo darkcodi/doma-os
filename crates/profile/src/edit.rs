@@ -8,7 +8,7 @@ use crate::load::TomlFile;
 use crate::{
     Activation, Change, Computers, Display, Entry, FileRule, FolderState, Format, Kind, Misfit,
     Place, Problem, Problems, Profile, SCHEMA, Schema, Scope, check_computer_name, check_folder,
-    closest, default_folders, file_rule, folder_state, setting_for, shown,
+    closest, default_folders, file_rule, folder_state, renamed, setting_for, shown,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -2437,7 +2437,12 @@ pub(crate) fn tidy(name: &str, kind: &Kind, value: &Json) -> Result<Json, Proble
             for field in fields {
                 if let Some(value) = given.get(&field.key).filter(|value| !value.is_null()) {
                     let whole = format!("{name}.{}", field.key);
-                    out.insert(field.key.clone(), tidy(&whole, &field.value, value)?);
+                    let old = value.as_str().and_then(|name| renamed(&field.key, name));
+                    let value = match old {
+                        Some(name) => name.into(),
+                        None => tidy(&whole, &field.value, value)?,
+                    };
+                    out.insert(field.key.clone(), value);
                 }
             }
             for (key, value) in given {

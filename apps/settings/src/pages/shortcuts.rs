@@ -12,29 +12,20 @@ use serde_json::{Value, json};
 /// owner's on the same keys takes their place. The session manager has the first ones (`setup.rs`), the compositor the rest
 /// (`seat/shortcuts.rs`).
 const BUILT_IN: &[(&str, &[&str], &str)] = &[
-    ("Super", &["Super"], "Opens Search"),
+    ("Super", &["Super"], "Open the main menu"),
+    ("Super+E", &["Super+E"], "Opens Explorer"),
+    ("Super+L", &["Super+L"], "Lock the screen"),
+    ("Super+D", &["Super+D"], "Show the desktop"),
+    ("Super+Up", &["Super+Up"], "Maximize the window"),
+    (
+        "Super+Down",
+        &["Super+Down"],
+        "Restore or minimize the window",
+    ),
+    ("Alt+F4", &["Alt+F4"], "Close the window"),
     ("Super+Q", &["Super+Q"], "Close the window"),
-    (
-        "Super+1 … 4",
-        &["Super+1", "Super+2", "Super+3", "Super+4"],
-        "Go to a workspace",
-    ),
-    ("Super+Tab", &["Super+Tab"], "Go to the next window"),
-    (
-        "Shift+Super+Tab",
-        &["Shift+Super+Tab"],
-        "Go back one window",
-    ),
-    (
-        "Ctrl+Alt+Arrows",
-        &[
-            "Ctrl+Alt+Left",
-            "Ctrl+Alt+Right",
-            "Ctrl+Alt+Up",
-            "Ctrl+Alt+Down",
-        ],
-        "Change the workspace",
-    ),
+    ("Alt+Tab", &["Alt+Tab"], "Go to the next window"),
+    ("Alt+Shift+Tab", &["Alt+Shift+Tab"], "Go back one window"),
 ];
 
 /// Doma's own apps that a shortcut can open, by the names that the profile has for them.
@@ -55,8 +46,8 @@ const ACTIONS: &[(&str, &str)] = &[
     ("screenshot", "Take a picture of the screen"),
     ("close-window", "Close the window"),
     ("next-window", "Go to the next window"),
-    ("hide-window", "Hide the window"),
-    ("zoom-window", "Zoom the window"),
+    ("minimize-window", "Minimize the window"),
+    ("maximize-window", "Maximize the window"),
     ("nothing", "Do nothing"),
 ];
 
@@ -327,11 +318,8 @@ fn action_name(action: &str) -> String {
     if let Some((_, words)) = ACTIONS.iter().find(|(name, _)| *name == action) {
         return (*words).into();
     }
-    match action.strip_prefix("workspace-") {
-        Some(number) => format!("Go to workspace {number}"),
-        // Something a newer Doma can do.
-        None => capital(&action.replace('-', " ")),
-    }
+    // Something a newer Doma can do.
+    capital(&action.replace('-', " "))
 }
 
 /// What a shortcut does, for the list, and the app whose icon goes with it.
@@ -354,21 +342,18 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
             _ => return None,
         });
     }
-    let workspace = keys
-        .strip_prefix("Super+")
-        .and_then(|k| k.parse::<u8>().ok());
-    match keys {
-        "Super+Q" => Some("closes the window".into()),
-        "Super+Tab" => Some("goes to the next window".into()),
-        "Shift+Super+Tab" => Some("goes back one window".into()),
-        "Ctrl+Alt+Left" => Some("goes to the workspace on the left".into()),
-        "Ctrl+Alt+Right" => Some("goes to the workspace on the right".into()),
-        "Ctrl+Alt+Up" => Some("goes to the workspace above".into()),
-        "Ctrl+Alt+Down" => Some("goes to the workspace below".into()),
-        _ => workspace
-            .filter(|number| (1..=4).contains(number))
-            .map(|number| format!("goes to workspace {number}")),
-    }
+    let does = match keys {
+        "Super+E" => "opens Explorer",
+        "Super+L" => "locks the screen",
+        "Super+D" => "shows the desktop",
+        "Super+Up" => "maximizes the window",
+        "Super+Down" => "restores or minimizes the window",
+        "Alt+F4" | "Super+Q" => "closes the window",
+        "Alt+Tab" => "goes to the next window",
+        "Alt+Shift+Tab" => "goes back one window",
+        _ => return None,
+    };
+    Some(does.into())
 }
 
 fn does_words(action: &str) -> String {
@@ -377,13 +362,10 @@ fn does_words(action: &str) -> String {
         "screenshot" => "takes a picture of the screen".into(),
         "close-window" => "closes the window".into(),
         "next-window" => "goes to the next window".into(),
-        "hide-window" => "hides the window".into(),
-        "zoom-window" => "zooms the window".into(),
+        "minimize-window" => "minimizes the window".into(),
+        "maximize-window" => "maximizes the window".into(),
         "nothing" => "does nothing".into(),
-        other => match other.strip_prefix("workspace-") {
-            Some(number) => format!("goes to workspace {number}"),
-            None => format!("does something else: {}", other.replace('-', " ")),
-        },
+        other => format!("does something else: {}", other.replace('-', " ")),
     }
 }
 
@@ -527,12 +509,15 @@ mod tests {
             [
                 ("Super+E", "Opens Explorer"),
                 ("Super+Return", "Opens Software"),
-                ("Super", "Opens Search"),
+                ("Super", "Open the main menu"),
+                ("Super+L", "Lock the screen"),
+                ("Super+D", "Show the desktop"),
+                ("Super+Up", "Maximize the window"),
+                ("Super+Down", "Restore or minimize the window"),
+                ("Alt+F4", "Close the window"),
                 ("Super+Q", "Close the window"),
-                ("Super+1 … 4", "Go to a workspace"),
-                ("Super+Tab", "Go to the next window"),
-                ("Shift+Super+Tab", "Go back one window"),
-                ("Ctrl+Alt+Arrows", "Change the workspace"),
+                ("Alt+Tab", "Go to the next window"),
+                ("Alt+Shift+Tab", "Go back one window"),
             ]
             .map(|(k, t)| (k.to_string(), t.to_string()))
         );
@@ -575,20 +560,20 @@ mod tests {
                 Some("Now closes the window. Saving replaces that."),
             ),
             (
-                "Super+3",
-                Some("Now goes to workspace 3. Saving replaces that."),
+                "Super+D",
+                Some("Now shows the desktop. Saving replaces that."),
             ),
             (
-                "Super+Tab",
+                "Alt+Tab",
                 Some("Now goes to the next window. Saving replaces that."),
             ),
             (
-                "Super+Shift+Tab",
+                "Shift+Alt+Tab",
                 Some("Now goes back one window. Saving replaces that."),
             ),
             (
-                "Ctrl+Alt+Left",
-                Some("Now goes to the workspace on the left. Saving replaces that."),
+                "Super+Down",
+                Some("Now restores or minimizes the window. Saving replaces that."),
             ),
             ("Super+7", None),
             ("Super+B", None),
@@ -759,7 +744,7 @@ mod tests {
     #[test]
     fn commands_and_actions_written_by_hand_are_listed() {
         let profile = format!(
-            "{PROFILE}\n[[shortcut]]\nkeys = \"Super+T\"\nrun = \"echo hello\"\n\n[[shortcut]]\nkeys = \"Super+L\"\ndo = \"lock\"\n\n[[shortcut]]\nkeys = \"Super+8\"\ndo = \"workspace-8\"\n"
+            "{PROFILE}\n[[shortcut]]\nkeys = \"Super+T\"\nrun = \"echo hello\"\n\n[[shortcut]]\nkeys = \"Super+L\"\ndo = \"lock\"\n\n[[shortcut]]\nkeys = \"Super+8\"\ndo = \"zoom-window\"\n"
         );
         let mut bench = Bench::new(
             Fake::with(&profile, &["desktop"]),
@@ -770,7 +755,7 @@ mod tests {
         assert_eq!(
             texts[..5],
             [
-                "Go to workspace 8",
+                "Maximize the window",
                 "Opens Explorer",
                 "Lock the screen",
                 "Opens Software",

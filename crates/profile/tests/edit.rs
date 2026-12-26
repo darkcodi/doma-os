@@ -476,7 +476,7 @@ mod several_computers {
     #[test]
     fn the_comment_of_a_file_or_shortcut_moves_along() {
         let file_entry = "\"~/x\" = { include = true, encrypted = true } # important\n";
-        let shortcut = "[[shortcut]]\n# the big one\nkeys = 'Super+B'\nopen = \"files\" # why\n";
+        let shortcut = "[[shortcut]]\n# the big one\nkeys = 'Super+B'\nopen = \"explorer\" # why\n";
         let mut two = Fixture::two(&format!("\n[files]\n{file_entry}\n{shortcut}"), "", "");
         two.click(file("~/x", None, None, only(&["desktop"])));
         two.click(Change::RemoveShortcut {
@@ -493,9 +493,21 @@ mod several_computers {
         assert_eq!(two.shared(), format!("\n[files]\n\n{shortcut}"));
     }
 
+    /// Such as a program of an earlier version that is still running.
+    #[test]
+    fn a_name_of_an_earlier_version_is_never_written() {
+        let mut one = Fixture::two("\n", "", "");
+        one.click(opens("Super+B", "files", only(&["desktop", "thinkpad"])));
+        assert!(
+            one.shared().contains("open = \"explorer\""),
+            "{}",
+            one.shared()
+        );
+    }
+
     #[test]
     fn a_shortcut_removed_only_here_comes_back_from_the_others() {
-        let files = "[[shortcut]]\n# the big one\nkeys = \"Super+E\"\nopen = \"files\" # why\n";
+        let files = "[[shortcut]]\n# the big one\nkeys = \"Super+E\"\nopen = \"explorer\" # why\n";
         let mut three = Fixture::new(&[
             ("doma.toml", &format!("\n{files}")),
             ("hosts/a/doma.toml", ""),
@@ -2084,7 +2096,7 @@ mod generated {
             out += &format!("[night-light]\non = {} # at night\n", dice.roll(2) == 0);
         }
         for key in keys {
-            out += &format!("\n[[shortcut]]\nkeys = {key}\nopen = \"files\" # {key}\n");
+            out += &format!("\n[[shortcut]]\nkeys = {key}\nopen = \"explorer\" # {key}\n");
         }
         out
     }
