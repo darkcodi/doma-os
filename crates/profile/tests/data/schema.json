@@ -38,7 +38,7 @@
       "sensitive": true,
       "required": false,
       "place": "entry",
-      "default": "0.1.0",
+      "default": "0.1.1",
       "value": {
         "is": "text",
         "format": "build"
