@@ -43,9 +43,28 @@ target = { window = "history", id = "alert.question" }
 until = { name = "“Start” starts after a restart." }
 timeout-ms = 20000
 
+# By now, the profile has moved. The list follows a little later.
+[[step]]
+do = "wait"
+target = { window = "#1", id = "history.visiting" }
+until = { value = "Start" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "#1", id = "history.version.1" }
+until = { value = "You are here" }
+timeout-ms = 20000
+
 [[step]]
 do = "click"
 target = { window = "history", id = "alert.later" }
+
+[[step]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { gone = true }
+timeout-ms = 20000
 
 [[step]]
 do = "wait"
