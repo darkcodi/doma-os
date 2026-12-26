@@ -62,7 +62,7 @@ fn line(at: usize, shortcut: &Row, columns: &Columns, cx: &ViewCx) -> View {
         (_, true) => parts::ONLY_HERE,
         _ => "",
     };
-    let does = text(shortcut.text.as_str()).cut_middle().grow();
+    let does = text(shortcut.text.as_str()).grow();
     let cells = [
         item_name(shortcut.keys.as_str()),
         row(picture.into_iter().chain([does])).gap(4.0),

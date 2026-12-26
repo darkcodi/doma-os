@@ -48,7 +48,7 @@ fn box_of(near: Near, model: &Bluetooth, cx: &ViewCx) -> View {
         let rows = near.found.len().min(NEARBY) as f32;
         let sizes = &cx.look().size;
         // The edge has two lines above and two below.
-        let around = sizes.list.header + 4.0;
+        let around = sizes.list.header + sizes.list.top + 4.0;
         devices(bluetooth::NEAR, "Near you", &near.found, false, cx)
             .height(rows * sizes.row + around)
     });
@@ -147,7 +147,7 @@ fn devices(id: &str, name: &str, rows: &[Row], dimmed: bool, cx: &ViewCx) -> Vie
         .show(cx, |at| {
             let device = &rows[at];
             let cells = [
-                named(icon_of(device.sort), device.name.as_str(), false),
+                named(icon_of(device.sort), device.name.as_str(), false).cut_end(),
                 text(device.status.as_str()),
                 text(device.battery.as_deref().unwrap_or_default()).text(Type::Number),
             ];

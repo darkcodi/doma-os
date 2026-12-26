@@ -155,7 +155,7 @@ fn networks(rows: &[Row], dimmed: bool, cx: &ViewCx) -> View {
             let network = &rows[at];
             let bars = row([glyph(format!("signal-{}", network.bars))]).width(16.0);
             let cells = [
-                named_with(bars, network.name.as_str()),
+                named_with(bars, network.name.as_str()).cut_end(),
                 text(network.status),
             ];
             columns

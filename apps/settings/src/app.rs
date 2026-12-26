@@ -143,7 +143,7 @@ fn status(desk: &Desk) -> View {
     };
     status_bar([
         label("settings.status", "Changes take effect at once"),
-        commit.margins(0.0, 13.0, 0.0, 0.0),
+        commit,
     ])
     .without_corner()
 }

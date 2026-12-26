@@ -220,6 +220,7 @@ fn what_isnt_committed_is_a_click_away() {
             computers: Vec::new(),
         },
         files: Vec::new(),
+        when: None,
     };
     let mut screen = Screen::at(fake, "doma:settings/displays");
     assert_eq!(screen.name("settings.committed"), "Everything is committed");
