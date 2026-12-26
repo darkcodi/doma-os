@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use doma_bus::types::JobState;
-use doma_explorer::model::{Ask, Ground, Moving, News, Reading, Show};
+use doma_explorer::model::{Ask, Moving, News, Place, Reading, Show, View};
 use doma_profile::{Change, Computers};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -61,97 +61,74 @@ fn a_doma_that_runs_from_a_drive_has_the_installer_on_its_desktop() {
 // At a glance.
 
 #[test]
-fn home_shows_what_stays_above_the_line_and_what_goes_below() {
+fn home_is_one_list_that_says_what_stays_and_what_goes() {
     let mut s = home();
     let home = s.open("~");
     assert_eq!((home.as_str(), s.title("~").as_str()), ("~", "Home"));
     assert_eq!(s.line("~", "Documents"), "Documents | Kept |  | 1 item");
     assert_eq!(
         s.line("~", "Projects"),
-        "Projects | Kept | In repo | 3 items"
+        "Projects | Kept | Included | 3 items"
     );
-    assert_eq!(s.line("~", "Scratch"), "Scratch | Temporary |  | 2 items");
+    assert_eq!(s.line("~", "Scratch"), "Scratch | Erased |  | 2 items");
     assert_eq!(
         s.line("~", "studio-notes.txt"),
-        "studio-notes.txt | Kept | In repo | 1 KB"
+        "studio-notes.txt | Kept | Included | 1 KB"
     );
     assert_eq!(
         s.line("~", "recovery-codes.txt"),
         "recovery-codes.txt | Kept | Encrypted | 1 KB"
     );
-    let folder = s.folder("~");
-    let zones: Vec<_> = folder
-        .zones
-        .iter()
-        .map(|z| (z.ground, z.items.len(), z.ledge.is_some()))
-        .collect();
-    assert_eq!(
-        zones,
-        [(Ground::Kept, 4, false), (Ground::Temporary, 2, true)]
-    );
-    assert_eq!(s.status("~"), ("4 kept, 2 temporary".into(), ""));
-    assert_eq!(s.files.amount(folder), ("", "6 items".into()));
+    assert_eq!(s.folder("~").status(), "6 items (2 temporary)");
+    let words = "6 items, 2 of them temporary.";
+    assert_eq!(s.status("~"), (words.into(), ""));
     assert_eq!(
         s.names("~"),
         [
             "Documents",
             "Projects",
-            "recovery-codes.txt",
-            "studio-notes.txt",
             "Scratch",
-            "shopping.txt"
+            "recovery-codes.txt",
+            "shopping.txt",
+            "studio-notes.txt"
         ]
     );
 }
 
 #[test]
-fn the_status_line_is_about_what_is_selected() {
+fn the_pane_is_about_what_is_selected() {
     let mut s = home();
     s.open("~");
     s.select("~", &["Scratch"]);
-    assert_eq!(
-        s.status("~"),
-        (
-            "Scratch: Temporary, gone after the next restart".into(),
-            "temporary"
-        )
-    );
+    let gone = "Temporary. It will be erased at the next restart.";
+    assert_eq!(s.status("~"), (gone.into(), "temporary"));
     s.select("~", &["Projects"]);
-    assert_eq!(s.status("~"), ("Projects: Kept".into(), "persistent"));
-    assert_eq!(s.files.amount(s.folder("~")).0, "In repo");
+    let kept = "Kept after a restart.";
+    assert_eq!(s.status("~"), (kept.into(), "persistent"));
+    s.select("~", &["Scratch", "shopping.txt"]);
+    let gone = "Temporary. They will be erased at the next restart.";
+    assert_eq!(s.status("~"), (gone.into(), "temporary"));
+    s.select("~", &["Scratch", "Projects"]);
+    let one = "One of them is temporary, and will be erased at the next restart.";
+    assert_eq!(s.status("~"), (one.into(), ""));
     let projects = s.open_in("~", "Projects");
-    assert_eq!(s.status(&projects), ("Projects: Kept".into(), "persistent"));
+    let words = "3 items, none of them temporary.";
+    assert_eq!(s.status(&projects), (words.into(), "persistent"));
     s.select(&projects, &["film"]);
-    assert_eq!(
-        s.status(&projects),
-        ("film: Kept with Projects".into(), "inherited")
-    );
+    let words = "Kept after a restart, with Projects.";
+    assert_eq!(s.status(&projects), (words.into(), "inherited"));
     assert_eq!(
         s.line(&projects, "contract.pdf"),
-        "contract.pdf | Kept with Projects | Encrypted | 1 KB"
-    );
-    s.select("~", &["Scratch", "shopping.txt"]);
-    assert_eq!(
-        s.status("~"),
-        ("2 items selected, all temporary".into(), "temporary")
-    );
-    s.select("~", &["Scratch", "Projects"]);
-    assert_eq!(
-        s.status("~"),
-        ("2 items selected, 1 kept and 1 temporary".into(), "")
+        "contract.pdf | Kept | Encrypted | 1 KB"
     );
 }
 
 #[test]
-fn a_temporary_folder_says_so_all_over_unless_something_in_it_is_kept() {
+fn a_temporary_folder_says_so_and_names_what_is_kept_in_it() {
     let mut s = home();
     let scratch = s.open("~/Scratch");
-    assert_eq!(
-        s.folder(&scratch).zones[0].ledge.as_ref().unwrap().1,
-        "Everything in here is gone after the next restart"
-    );
-    assert!(s.files.is_temporary(s.files.window(&scratch).unwrap()));
-    assert_eq!(s.status(&scratch).1, "temporary");
+    let words = "2 items, all of them temporary.";
+    assert_eq!(s.status(&scratch), (words.into(), "temporary"));
 
     let mut s = Stage::with(&["Sample/Projects/a", "Sample/b"], |service| {
         service.keeps(&["~/Sample/Projects"])
@@ -160,11 +137,10 @@ fn a_temporary_folder_says_so_all_over_unless_something_in_it_is_kept() {
     s.select("~", &["Sample"]);
     assert_eq!(
         s.status("~").0,
-        "Sample: Temporary, gone after the next restart, except Projects"
+        "Temporary. It will be erased at the next restart, except Projects."
     );
     let sample = s.open_in("~", "Sample");
-    assert_eq!(s.folder(&sample).zones.len(), 2);
-    assert!(!s.files.is_temporary(s.files.window(&sample).unwrap()));
+    assert_eq!(s.folder(&sample).status(), "2 items (1 temporary)");
 }
 
 #[test]
@@ -176,25 +152,160 @@ fn outside_the_home_folder_the_profile_has_no_say() {
     assert_eq!(s.line(&key, "a.txt"), "a.txt |  |  | 1 KB");
     assert_eq!(s.item(&key, "a.txt", "explorer.keep-after-restart"), None);
     assert_eq!(s.item(&key, "a.txt", "explorer.include-in-repo"), None);
-    assert_eq!(s.status(&key), (String::new(), ""));
+    s.select(&key, &[]);
+    assert_eq!(s.status(&key), ("1 item.".into(), ""));
 }
 
 // Windows.
 
 #[test]
-fn every_folder_has_one_window() {
+fn one_window_goes_from_folder_to_folder_and_back() {
     let mut s = home();
     s.open("~");
     s.open_in("~", "Projects");
+    s.open_in("~", "film");
+    assert_eq!(
+        (s.title("~").as_str(), s.files.windows().len()),
+        ("film", 1)
+    );
+    s.click("~", "explorer.back");
+    s.click("~", "explorer.back");
+    assert_eq!(s.title("~"), "Home");
+    assert_eq!(s.folder("~").chosen()[0].name, "Projects", "as it was left");
+    assert!(s.command("~", "explorer.go.back").unwrap().off);
+    s.click("~", "explorer.forward");
+    assert_eq!(s.title("~"), "Projects");
+    s.click("~", "explorer.up");
+    assert_eq!(
+        s.folder("~").chosen()[0].name,
+        "Projects",
+        "where it came from"
+    );
+    let names = |s: &Stage| -> Vec<String> {
+        s.files
+            .way_back("~")
+            .into_iter()
+            .map(|item| item.text)
+            .collect()
+    };
+    assert_eq!(names(&s), ["Projects", "Home"]);
+    s.click("~", "explorer.back.2");
+    assert_eq!((s.title("~").as_str(), names(&s).len()), ("Home", 0));
+    // Above Home is the computer, with the Trash in it.
+    s.click("~", "explorer.up");
+    assert_eq!(s.title("~"), "Doma");
+    s.select("~", &["1"]);
+    s.click("~", "explorer.open");
+    assert_eq!(s.title("~"), "Trash");
+    s.click("~", "explorer.back");
+    // Somebody types where to go.
+    s.files.typed("~", "explorer.address", "~/Projects/film");
+    s.click("~", "explorer.address.go");
+    assert_eq!(s.title("~"), "film");
+    s.files.typed("~", "explorer.address", "~/nowhere");
+    s.click("~", "explorer.address.go");
+    assert_eq!(s.message().unwrap().0, "nowhere can't be opened.");
+}
+
+#[test]
+fn a_folder_that_shows_comes_to_the_front_and_another_window_is_a_choice() {
+    let mut s = home();
+    s.open("~");
+    s.open("~/Projects");
     s.open("~");
     assert_eq!(s.files.take_raise().as_deref(), Some("~"));
     assert_eq!(s.files.windows().len(), 2);
-    // A link to a folder leads to that folder's window.
+    // A link to a folder leads to that folder, in the same window.
     symlink("Projects", s.path("~/way")).unwrap();
     s.until("the link shows", |s| s.names("~").contains(&"way".into()));
     s.open_in("~", "way");
-    assert_eq!(s.files.windows().len(), 2);
-    assert_eq!(s.files.take_raise().as_deref(), Some("~/Projects"));
+    assert_eq!(
+        (s.title("~").as_str(), s.files.windows().len()),
+        ("Projects", 2)
+    );
+    s.click("~", "explorer.back");
+    s.choose("~", "Projects", "explorer.open-in-new-window");
+    assert_eq!(s.files.windows().len(), 3);
+}
+
+#[test]
+fn the_tree_opens_the_way_and_follows_changes() {
+    let mut s = home();
+    s.open("~");
+    s.click("~", "explorer.folders");
+    let inside = |s: &Stage, folder: &str| -> Option<Vec<String>> {
+        let node = doma_explorer::model::Node::Place(Place::Folder(s.path(folder)));
+        let nodes = s.files.in_node(&node, None)?;
+        Some(
+            nodes
+                .iter()
+                .map(|node| s.files.name_of_node(node))
+                .collect(),
+        )
+    };
+    assert_eq!(
+        inside(&s, "~").unwrap(),
+        ["Documents", "Projects", "Scratch"]
+    );
+    assert_eq!(inside(&s, "~/Scratch"), None, "there are no folders in it");
+    let projects = Place::Folder(s.path("~/Projects"));
+    s.files.go("~", projects.clone());
+    s.settle();
+    assert_eq!(inside(&s, "~/Projects").unwrap(), ["film"]);
+    fs::create_dir(s.path("~/Projects/site")).unwrap();
+    s.until("the new folder shows", |s| {
+        inside(s, "~/Projects").unwrap().len() == 2
+    });
+}
+
+#[test]
+fn a_search_goes_through_all_folders_below() {
+    let mut s = home();
+    s.open("~");
+    s.click("~", "explorer.search");
+    s.files.typed("~", "explorer.search.words", "SCRIPT");
+    s.click("~", "explorer.search.start");
+    assert_eq!(s.names("~"), ["Projects/film/script.txt"]);
+    assert_eq!(s.folder("~").status(), "1 item found");
+    let line = s.line("~", "Projects/film/script.txt");
+    assert_eq!(line, "script.txt | Kept | Included | 1 KB");
+    s.choose("~", "Projects/film/script.txt", "explorer.move-to-trash");
+    s.until("it is gone", |s| s.names("~").is_empty());
+    s.click("~", "explorer.search.close");
+    assert_eq!(s.names("~").len(), 6);
+}
+
+#[test]
+fn what_was_done_to_files_can_be_taken_back() {
+    let mut s = home();
+    s.open("~");
+    assert!(s.command("~", "explorer.undo-last").unwrap().off);
+    s.files.rename_for_test("~", "shopping.txt", "list.txt");
+    s.settle();
+    s.choose("~", "list.txt", "explorer.move-to-trash");
+    s.select("~", &["Scratch"]);
+    s.click("~", "explorer.duplicate");
+    s.select("~", &["Scratch copy"]);
+    s.click("~", "explorer.move-to");
+    s.files.choose_node(
+        "choose",
+        &doma_explorer::model::Node::Place(Place::Folder(s.path("~/Documents"))),
+    );
+    s.click("choose", "choose.go");
+    assert!(s.exists("~/Documents/Scratch copy/walk-01.mp4"));
+    let undo = |s: &mut Stage, words: &str| {
+        assert_eq!(s.files.undo_words(), Some(words));
+        s.click("~", "explorer.undo");
+    };
+    undo(&mut s, "Undo move");
+    assert!(s.exists("~/Scratch copy") && !s.exists("~/Documents/Scratch copy"));
+    undo(&mut s, "Undo copy");
+    assert!(!s.exists("~/Scratch copy"));
+    undo(&mut s, "Undo delete");
+    assert!(s.exists("~/list.txt"));
+    undo(&mut s, "Undo rename");
+    assert!(s.exists("~/shopping.txt") && !s.exists("~/list.txt"));
+    assert_eq!(s.files.undo_words(), None);
 }
 
 #[test]
@@ -211,14 +322,14 @@ fn a_window_opens_at_once_and_says_when_a_folder_is_slow() {
 }
 
 #[test]
-fn a_folder_that_cant_be_read_says_why_and_one_that_vanishes_closes() {
+fn a_folder_that_cant_be_read_says_why_and_one_that_vanishes_is_left() {
     let mut s = home();
     let key = s.open("~/nowhere");
     assert!(!s.is_open(&key) || matches!(s.last().what, Show::Alert(_)));
     assert_eq!(s.message().unwrap().0, "nowhere can't be opened.");
     let scratch = s.open("~/Scratch");
     fs::remove_dir_all(s.path("~/Scratch")).unwrap();
-    s.until("the window closes", |s| !s.is_open(&scratch));
+    s.until("the window goes up", |s| s.title(&scratch) == "Home");
 }
 
 #[test]
@@ -245,14 +356,15 @@ fn changes_by_other_programs_show_by_themselves() {
 fn a_folder_remembers_how_it_looks() {
     let mut s = home();
     s.open("~/Scratch");
-    s.click("~/Scratch", "explorer.view-icons");
+    s.click("~/Scratch", "explorer.view.details");
     s.files
-        .place("~/Scratch", "walk-01.mp4".as_ref(), (120, 40));
+        .place_icon("~/Scratch", "walk-01.mp4".as_ref(), (120, 40));
     s.files.resized("~/Scratch", (500.0, 292.0));
     s.files.close("~/Scratch");
     s.open("~/Scratch");
     let look = &s.folder("~/Scratch").look;
-    assert!(look.icons && look.size == Some((500.0, 292.0)));
+    assert_eq!(look.view, View::Details);
+    assert_eq!(s.files.frame("~/Scratch").size, Some((500.0, 292.0)));
     assert_eq!(look.places["walk-01.mp4"], (120, 40));
     // Also after a restart, and under a new name.
     s.open("~");
@@ -261,7 +373,7 @@ fn a_folder_remembers_how_it_looks() {
     assert_eq!(s.title("~/Scratch"), "Walks");
     let mut s = s.restart();
     let walks = s.open("~/Walks");
-    assert!(s.folder(&walks).look.icons);
+    assert_eq!(s.folder(&walks).look.view, View::Details);
     s.files.rename_for_test(&walks, "walk-01.mp4", "first.mp4");
     s.settle();
     assert_eq!(s.folder(&walks).look.places["first.mp4"], (120, 40));
@@ -270,19 +382,19 @@ fn a_folder_remembers_how_it_looks() {
 #[test]
 fn the_same_windows_come_back_after_a_restart() {
     let mut s = home();
-    s.open("~");
-    s.open_in("~", "Projects");
-    s.select("~", &["Scratch"]);
-    s.click("~", "explorer.rename");
-    s.files.typed("rename", "rename.name", "Scra");
+    s.open("~/Documents");
+    s.click("~/Documents", "explorer.up");
+    s.open("~/Projects");
+    s.select("~/Documents", &["Scratch"]);
+    s.click("~/Documents", "explorer.rename");
+    s.files.typed("~/Documents", "explorer.rename.name", "Scra");
     let mut s = s.restart();
     s.settle();
     assert!(s.is_open("~") && s.is_open("~/Projects"));
     assert_eq!(s.status("~").1, "temporary");
-    let Show::Rename(rename) = &s.files.window("rename").unwrap().what else {
-        panic!()
-    };
-    assert_eq!(rename.name, "Scra");
+    assert_eq!(s.files.renaming("~").unwrap().name, "Scra");
+    s.click("~", "explorer.back");
+    assert_eq!(s.title("~"), "Documents");
     // A state from another version, with things that nobody knows here.
     let odd = r#"{"open":[{"key":"~","future":1},{"key":"../x"}],"folders":7,"x":[]}"#;
     assert!(serde_json::from_str::<doma_explorer::model::Saved>(odd).is_err());
@@ -336,26 +448,23 @@ fn keeping_a_folder_shows_progress_and_ends_with_one_rule() {
     s.service.quick = false;
     s.open("~");
     s.choose("~", "Scratch", "explorer.keep-after-restart");
-    assert_eq!(
-        s.status("~"),
-        ("Scratch: copying the files, 0%".into(), "temporary")
-    );
+    assert_eq!(s.status("~"), ("Copying the files, 0%".into(), "temporary"));
     s.moving("~/Scratch", Moving::Copying, 50, 100);
-    assert_eq!(s.status("~").0, "Scratch: copying the files, 31%");
+    assert_eq!(s.status("~").0, "Copying the files, 31%");
     s.moving("~/Scratch", Moving::Checking, 100, 100);
-    assert_eq!(s.status("~").0, "Scratch: checking the copy, 96%");
+    assert_eq!(s.status("~").0, "Checking the copy, 96%");
     // Files that changed are copied again. The bar doesn't go back.
     s.moving("~/Scratch", Moving::Copying, 1, 100);
-    assert_eq!(s.status("~").0, "Scratch: copying the files, 96%");
+    assert_eq!(s.status("~").0, "Copying the files, 96%");
     s.moving("~/Scratch", Moving::Switching, 0, 0);
-    assert_eq!(
-        s.status("~"),
-        ("Scratch: switching over, 97%".into(), "temporary")
-    );
+    assert_eq!(s.status("~"), ("Switching over, 97%".into(), "temporary"));
     s.service.setup.keep.folders.push("~/Scratch".into());
     let done = s.service.job(1, JobState::Done);
     s.hears(News::Job(done));
-    assert_eq!(s.status("~"), ("Scratch: Kept".into(), "persistent"));
+    assert_eq!(
+        s.status("~"),
+        ("Kept after a restart.".into(), "persistent")
+    );
     assert!(s.files.keeping().is_empty());
 }
 
@@ -378,10 +487,7 @@ fn a_program_with_open_files_is_named() {
     let (text, more) = s.message().unwrap();
     assert_eq!(text, "Blender has files open in Scratch.");
     assert!(more.starts_with("Close it, and Doma goes on by itself."));
-    assert_eq!(
-        s.status("~").0,
-        "Scratch: waiting for Blender to close its files"
-    );
+    assert_eq!(s.status("~").0, "Waiting for Blender to close its files");
     // It closes them, and the message goes without a click.
     s.moving("~/Scratch", Moving::Switching, 0, 0);
     assert_eq!(s.message(), None);
@@ -403,7 +509,7 @@ fn a_program_with_open_files_is_named() {
     s.hears(News::Job(stopped));
     assert_eq!(
         s.status("~").0,
-        "Scratch: Temporary, gone after the next restart"
+        "Temporary. It will be erased at the next restart."
     );
     assert_eq!(s.message(), None);
 }
@@ -434,7 +540,7 @@ fn a_refusal_and_a_vanished_service_are_sentences() {
     // What is known stays known.
     assert_eq!(
         s.line("~", "Projects"),
-        "Projects | Kept | In repo | 3 items"
+        "Projects | Kept | Included | 3 items"
     );
 }
 
@@ -448,11 +554,10 @@ fn without_a_profile_nothing_is_claimed() {
     assert_eq!(
         s.status("~"),
         (
-            "Doma can't say what is kept. There is no profile yet.".into(),
+            "6 items. Doma can't say what is kept. There is no profile yet.".into(),
             ""
         )
     );
-    assert_eq!(s.folder("~").zones.len(), 1);
     assert!(
         s.item("~", "Scratch", "explorer.include-in-repo")
             .unwrap()
@@ -464,14 +569,14 @@ fn without_a_profile_nothing_is_claimed() {
     // And it is found out as soon as somebody knows.
     s.service.refuses = None;
     s.hears(News::Service(true));
-    assert_eq!(s.line("~", "Scratch"), "Scratch | Temporary |  | 2 items");
+    assert_eq!(s.line("~", "Scratch"), "Scratch | Erased |  | 2 items");
 }
 
 #[test]
 fn a_profile_that_couldnt_be_read_is_read_again() {
     let mut s = home();
-    let known = "Scratch | Temporary |  | 2 items";
-    for again in ["explorer.try-again", "explorer.open"] {
+    let known = "Scratch | Erased |  | 2 items";
+    for again in ["explorer.try-again", "explorer.open-in-new-window"] {
         s.service.refuses = Some("the part of Doma that looks after your profile is busy".into());
         s = s.restart();
         s.open("~");
@@ -496,13 +601,14 @@ fn a_profile_that_couldnt_be_read_is_read_again() {
 fn what_is_kept_already_offers_no_second_rule() {
     let mut s = home();
     s.open("~/Projects");
-    let item = s.item("~/Projects", "film", "explorer.kept-with").unwrap();
-    assert!(item.off && item.text == "Kept with Projects");
+    let keep = "explorer.keep-after-restart";
+    let item = s.item("~/Projects", "film", keep).unwrap();
+    assert!(item.off && item.ticked == Some(true));
     s.open("~");
-    let item = s
-        .item("~", "studio-notes.txt", "explorer.kept-with")
-        .unwrap();
-    assert_eq!(item.text, "Kept, because it is in your repo");
+    let item = s.item("~", "studio-notes.txt", keep).unwrap();
+    assert!(item.off && item.ticked == Some(true));
+    let item = s.item("~", "Documents", keep).unwrap();
+    assert!(!item.off && item.ticked == Some(true));
 }
 
 #[test]
@@ -526,23 +632,18 @@ fn for_a_file_there_are_two_other_ways() {
 fn stop_keeping_says_when_the_files_go() {
     let mut s = home();
     s.open("~");
-    s.choose("~", "Projects", "explorer.stop-keeping");
+    s.choose("~", "Projects", "explorer.keep-after-restart");
     // Its files are still in the repository, so only the rule is gone.
     assert_eq!(s.service.kept(), ["~/Documents"]);
-    s.choose("~", "Documents", "explorer.stop-keeping");
-    assert_eq!(
-        s.line("~", "Documents"),
-        "Documents | Until restart |  | 1 item"
-    );
-    let words = "Documents: stays until the next restart, and is temporary from then on";
+    s.choose("~", "Documents", "explorer.keep-after-restart");
+    assert_eq!(s.line("~", "Documents"), "Documents | Erased |  | 1 item");
+    let words = "No longer kept. It will be erased at the next restart.";
     assert_eq!(s.status("~"), (words.into(), "temporary"));
     // Explorer that starts later finds out by asking.
     let mut s = s.restart();
     s.open("~");
-    assert_eq!(
-        s.line("~", "Documents"),
-        "Documents | Until restart |  | 1 item"
-    );
+    s.select("~", &["Documents"]);
+    assert_eq!(s.status("~"), (words.into(), "temporary"));
 }
 
 // Include in repository and Encrypted.
@@ -554,7 +655,7 @@ fn with_one_computer_a_click_is_enough() {
     s.choose("~", "test.txt", "explorer.include-in-repo");
     assert!(!s.is_open("include"));
     assert_eq!(s.service.rule("~/test.txt"), Some((true, false)));
-    assert_eq!(s.line("~", "test.txt"), "test.txt | Kept | In repo | 1 KB");
+    assert_eq!(s.line("~", "test.txt"), "test.txt | Kept | Included | 1 KB");
     let ticked = |s: &mut Stage, id| s.item("~", "test.txt", id).unwrap().ticked;
     assert_eq!(ticked(&mut s, "explorer.include-in-repo"), Some(true));
     s.choose("~", "test.txt", "explorer.encrypted");
@@ -679,7 +780,7 @@ fn one_file_can_stay_out_of_an_included_folder() {
     assert_eq!(s.service.rule("~/Projects/logo.png"), Some((false, false)));
     assert_eq!(
         s.line("~/Projects", "logo.png"),
-        "logo.png | Kept with Projects |  | 1 KB"
+        "logo.png | Kept |  | 1 KB"
     );
 }
 
@@ -691,12 +792,9 @@ fn entries_follow_a_new_name() {
     s.open("~");
     s.select("~", &["studio-notes.txt"]);
     s.click("~", "explorer.rename");
-    assert_eq!(s.title("rename"), "Rename studio-notes.txt");
     let problem = |s: &mut Stage, name: &str| {
-        s.files.typed("rename", "rename.name", name);
-        let Show::Rename(rename) = &s.files.window("rename").unwrap().what else {
-            panic!()
-        };
+        s.files.typed("~", "explorer.rename.name", name);
+        let rename = s.files.renaming("~").unwrap();
         (s.files.name_problem(rename), s.files.can_rename(rename))
     };
     assert_eq!(
@@ -709,15 +807,22 @@ fn entries_follow_a_new_name() {
     );
     assert_eq!(problem(&mut s, "  "), ("", false));
     assert_eq!(problem(&mut s, "notes.txt"), ("", true));
-    s.click("rename", "rename.confirm");
+    s.files.end_rename("~", true);
+    s.settle();
     assert!(s.exists("~/notes.txt") && !s.exists("~/studio-notes.txt"));
     assert_eq!(
         s.line("~", "notes.txt"),
-        "notes.txt | Kept | In repo | 1 KB"
+        "notes.txt | Kept | Included | 1 KB"
     );
     assert_eq!(s.service.rule("~/studio-notes.txt"), None);
-    assert_eq!(s.status("~").0, "notes.txt: Kept");
-    assert!(!s.is_open("rename"));
+    assert_eq!(s.folder("~").chosen()[0].name, "notes.txt");
+    assert_eq!(s.files.renaming("~"), None);
+    // A name that is taken is said, and changes nothing.
+    s.click("~", "explorer.rename");
+    s.files.typed("~", "explorer.rename.name", "shopping.txt");
+    s.files.end_rename("~", true);
+    assert_eq!(s.message().unwrap().0, "There is one by that name already.");
+    assert!(s.exists("~/notes.txt"));
 }
 
 #[test]
@@ -758,7 +863,7 @@ fn copy_and_paste_asks_before_it_replaces() {
     assert!(s.exists("~/shopping.txt"));
     assert_eq!(s.folder("~/Scratch").chosen()[0].name, "shopping.txt");
     // The older one is in the Trash.
-    s.click("~", "explorer.trash");
+    s.open("doma:explorer/trash");
     let Show::Trash(list) = &s.files.window("trash").unwrap().what else {
         panic!()
     };
@@ -822,7 +927,7 @@ fn long_work_shows_how_far_it_is_and_short_work_doesnt() {
     // A copy is a new folder. It isn't in the repository, and nobody keeps it.
     assert_eq!(
         s.line("~", "Projects copy"),
-        "Projects copy | Temporary |  | 3 items"
+        "Projects copy | Erased |  | 3 items"
     );
     s.time_passes();
     assert_eq!(s.files.windows().len(), 1);
@@ -913,31 +1018,6 @@ fn at_the_end_of_files_a_copy_is_taken_back() {
 }
 
 #[test]
-fn what_is_let_go_over_the_kept_part_is_kept() {
-    let mut s = home();
-    s.open("~");
-    s.open("~/Scratch");
-    fs::create_dir(s.path("~/Scratch/scenes")).unwrap();
-    s.until("the folder shows", |s| s.names("~/Scratch").len() == 3);
-    let path = s.path("~/Scratch/scenes");
-    let home = s.path("~");
-    s.files
-        .drop_into(Some("~"), vec![path], &home, false, Ground::Kept);
-    s.settle();
-    assert_eq!(s.line("~", "scenes"), "scenes | Kept |  | 0 items");
-    assert_eq!(s.service.kept(), ["~/Documents", "~/Projects", "~/scenes"]);
-    // A file can't be kept by itself, so the usual question comes.
-    let path = s.path("~/Scratch/walk-01.mp4");
-    s.files
-        .drop_into(Some("~"), vec![path], &home, false, Ground::Kept);
-    s.settle();
-    assert_eq!(s.title(&s.last().key), "Keep walk-01.mp4");
-    let key = s.last().key.clone();
-    s.click(&key, "alert.move-to-documents");
-    assert!(s.exists("~/Documents/walk-01.mp4"));
-}
-
-#[test]
 fn new_folder_is_selected_where_it_appears() {
     let mut s = home();
     s.open("~");
@@ -946,11 +1026,9 @@ fn new_folder_is_selected_where_it_appears() {
     assert!(s.exists("~/New folder 2"));
     assert_eq!(
         s.status("~").0,
-        "New folder 2: Temporary, gone after the next restart"
+        "Temporary. It will be erased at the next restart."
     );
-    s.click("~", "explorer.open");
-    s.click("~/New folder 2", "explorer.open-above");
-    assert_eq!(s.files.windows().len(), 2);
+    assert_eq!(s.folder("~").chosen()[0].name, "New folder 2");
 }
 
 #[test]
@@ -960,7 +1038,7 @@ fn the_trash_gives_files_and_their_rules_back() {
     s.choose("~", "recovery-codes.txt", "explorer.move-to-trash");
     assert!(!s.exists("~/recovery-codes.txt"));
     assert_eq!(s.service.rule("~/recovery-codes.txt"), None);
-    s.click("~", "explorer.trash");
+    s.open("doma:explorer/trash");
     s.write("~/recovery-codes.txt", "another one by now");
     s.select("trash", &["0"]);
     s.click("trash", "trash.put-back");
@@ -984,7 +1062,7 @@ fn emptying_the_trash_asks_and_erases_only_what_was_there() {
     s.open("~");
     s.choose("~", "shopping.txt", "explorer.move-to-trash");
     s.choose("~", "Scratch", "explorer.move-to-trash");
-    s.click("~", "explorer.trash");
+    s.open("doma:explorer/trash");
     s.click("trash", "trash.empty");
     assert_eq!(s.message().unwrap().0, "Erase these 2 items for good?");
     let key = s.last().key.clone();
@@ -1050,7 +1128,7 @@ fn a_copy_is_no_more_open_than_what_it_was_made_from() {
     );
     assert_eq!(
         s.line("~/Projects", "shopping.txt"),
-        "shopping.txt | Kept with Projects | In repo | 1 KB"
+        "shopping.txt | Kept | Included | 1 KB"
     );
     // Everything in a folder, with what stays out of it.
     s.choose("~/Projects", "film", "explorer.duplicate");
@@ -1296,7 +1374,7 @@ fn cleared_files_can_come_back_or_go_for_good() {
         cleared("a", "~/meeting.txt", "2026-12-28T09:00:00+01:00"),
     ];
     s.open("~");
-    s.click("~", "explorer.cleared-away");
+    s.open("doma:explorer/cleared-away");
     let ids = |s: &Stage| match &s.files.window("cleared").unwrap().what {
         Show::Cleared(list) => list
             .items
@@ -1326,7 +1404,7 @@ fn cleared_files_can_come_back_or_go_for_good() {
 }
 
 #[test]
-fn a_drive_that_is_taken_out_takes_its_windows_along() {
+fn a_window_leaves_a_drive_that_is_taken_out() {
     use doma_explorer::disk::drives::Drive;
     let mut s = home();
     let stick = tempfile::tempdir().unwrap();
@@ -1342,9 +1420,10 @@ fn a_drive_that_is_taken_out_takes_its_windows_along() {
     };
     s.hears(News::Drives(vec![drive.clone()]));
     s.open("~");
-    let menu = &s.files.menus(s.folder("~"))[0];
-    assert!(menu.items.iter().any(|item| item.text == "Open STICK"));
-    s.click("~", "explorer.drive.sda1");
+    s.files.open_place(Place::Computer);
+    s.settle();
+    s.select("doma", &["1"]);
+    s.click("doma", "explorer.open");
     assert_eq!(s.sent, [Ask::Mount("sda1".into())]);
     s.hears(News::Mounted {
         drive: "sda1".into(),
@@ -1352,10 +1431,9 @@ fn a_drive_that_is_taken_out_takes_its_windows_along() {
     });
     drive.mounted = Some(place.clone());
     s.hears(News::Drives(vec![drive.clone()]));
-    let key = s.last().key.clone();
-    assert_eq!(s.title(&key), "STICK");
-    s.open_in(&key, "photos");
-    assert_eq!(s.files.windows().len(), 3);
+    assert_eq!(s.title("doma"), "STICK");
+    s.open_in("doma", "photos");
+    assert_eq!(s.title("doma"), "photos");
     s.click("~", "explorer.eject.sda1");
     s.hears(News::Ejected {
         drive: "sda1".into(),
@@ -1363,12 +1441,7 @@ fn a_drive_that_is_taken_out_takes_its_windows_along() {
     });
     assert_eq!(s.message().unwrap().0, "Don't take STICK out yet.");
     s.hears(News::Drives(Vec::new()));
-    assert!(
-        s.files
-            .windows()
-            .iter()
-            .all(|w| !matches!(&w.what, Show::Folder(f) if f.path.starts_with(&place)))
-    );
+    assert_eq!(s.title("doma"), "Doma", "the drive is gone");
 }
 
 #[test]

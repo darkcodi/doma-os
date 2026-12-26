@@ -528,6 +528,14 @@ impl Stage {
         self.click(key, id);
     }
 
+    /// The entry of a menu at the top of a window.
+    pub fn command(&self, key: &str, id: &str) -> Option<Item> {
+        let menus = self.files.menus(key);
+        let items = menus.into_iter().flat_map(|menu| menu.items);
+        let all = items.flat_map(|item| [vec![item.clone()], item.inside].concat());
+        all.into_iter().find(|item| item.id == id)
+    }
+
     pub fn item(&mut self, key: &str, name: &str, id: &str) -> Option<Item> {
         self.select(key, &[name]);
         let folder = self.files.folder(key).unwrap();
@@ -556,21 +564,23 @@ impl Stage {
             .collect()
     }
 
-    /// `Projects | Kept | In repo | 9 items`
+    /// `Projects | Kept | Included | 9 items`
     pub fn line(&self, key: &str, name: &str) -> String {
         let folder = self.folder(key);
         let entry = folder
             .entry(OsStr::new(name))
             .unwrap_or_else(|| panic!("{name} isn't in {key}"));
         let row = self.files.row(folder, entry, &now());
+        let much = if row.folder { row.items } else { row.size };
         format!(
-            "{} | {} | {} | {}",
-            row.name, row.lasting, row.repo, row.size
+            "{} | {} | {} | {much}",
+            row.name, row.after_restart, row.repo
         )
     }
 
     pub fn status(&self, key: &str) -> (String, &'static str) {
-        self.files.persistence(self.folder(key))
+        let kept = self.files.persistence(self.folder(key));
+        (kept.words, kept.value)
     }
 
     /// The bold sentence of the message that is open, and what follows.

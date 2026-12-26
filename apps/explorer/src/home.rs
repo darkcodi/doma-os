@@ -197,7 +197,7 @@ mod tests {
     fn titles_and_places_read_well() {
         let home = home();
         assert_eq!(home.title(Path::new("/home/ana")), "Home");
-        assert_eq!(home.title(Path::new("/")), "Doma");
+        assert_eq!(home.title(Path::new("/")), "Disk");
         assert_eq!(home.title(Path::new("/home/ana/Projects/film")), "film");
         assert_eq!(
             home.whereabouts(Path::new("/home/ana/Projects/film")),

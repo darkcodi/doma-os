@@ -251,17 +251,11 @@ impl Screen {
 fn home_looks_like_the_mock() {
     let mut s = home("home");
     assert_eq!(s.app.windows()[0].title, "Home");
-    assert_eq!(s.status(), ("9 kept, 4 temporary".into(), String::new()));
-    assert!(s.app.has("explorer.menu.window"));
+    assert_eq!(s.app.node("explorer.status").name, "13 items (4 temporary)");
     s.look("plain");
     s.app.right_click("explorer.item.Scratch");
-    assert_eq!(
-        s.status(),
-        (
-            "Scratch: Temporary, gone after the next restart".into(),
-            "temporary".into()
-        )
-    );
+    let gone = "Temporary. It will be erased at the next restart.";
+    assert_eq!(s.status(), (gone.into(), "temporary".into()));
     let menu: Vec<String> = s
         .app
         .open_menu()
@@ -272,6 +266,7 @@ fn home_looks_like_the_mock() {
         menu,
         [
             "Open",
+            "Open in new window",
             "Open in Terminal",
             "",
             "Keep after restart",
@@ -279,14 +274,82 @@ fn home_looks_like_the_mock() {
             "Encrypted",
             "Earlier versions…",
             "",
-            "Rename…",
+            "Cut",
+            "Copy",
+            "",
+            "Rename",
             "Duplicate",
             "Move to Trash",
-            "Properties…",
+            "",
+            "Properties",
         ]
     );
     s.app.hover("explorer.keep-after-restart");
     s.look("menu");
+    s.press("Escape");
+    s.look("selected");
+    s.click("explorer.views");
+    s.look("views");
+    s.click("explorer.view.small-icons");
+    s.look("small");
+    s.click("explorer.views");
+    s.click("explorer.view.list");
+    s.look("list");
+    s.click("explorer.views");
+    s.click("explorer.view.details");
+    s.look("details");
+    s.click("explorer.folders");
+    s.look("tree");
+    s.click("explorer.menu.file");
+    s.look("file");
+    s.press("Escape");
+    s.click("explorer.menu.view");
+    s.app.hover("explorer.sort");
+    s.look("view");
+}
+
+#[test]
+fn every_place_has_the_same_window() {
+    let mut s = home("places");
+    s.app.double_click("explorer.item.Projects");
+    s.app.wait();
+    s.look("projects");
+    s.click("explorer.up");
+    s.click("explorer.up");
+    assert_eq!(s.app.windows()[0].title, "Doma");
+    s.look("computer");
+    // The arrow beside Back shows the way.
+    s.app.point_at("explorer.back", 0.95, 0.5);
+    s.app.press_button(MouseButton::Left);
+    s.app.release_button(MouseButton::Left);
+    s.look("way");
+    s.press("Escape");
+    s.click("explorer.search");
+    s.app.type_text("walk");
+    s.press("Return");
+    s.look("search");
+    assert_eq!(s.app.node("explorer.status").name, "2 items found");
+    s.click("explorer.search.close");
+    // By hand.
+    s.app.click("explorer.address");
+    s.app.press("Ctrl+A");
+    s.app.type_text("~/Scratch");
+    s.press("Return");
+    assert_eq!(s.app.windows()[0].title, "Scratch");
+    // In the tree, with the keyboard.
+    s.click("explorer.folders");
+    s.app.click("explorer.tree.~/Projects");
+    s.app.wait();
+    assert_eq!(s.app.windows()[0].title, "Projects");
+    s.press("Up");
+    assert_eq!(s.app.windows()[0].title, "Pictures");
+    s.look("tree");
+    s.press("Alt+Left");
+    assert_eq!(s.app.windows()[0].title, "Projects");
+    assert_eq!(s.app.windows().len(), 1);
+    s.click("explorer.item.film");
+    s.click("explorer.copy-to");
+    s.look("copy-to");
 }
 
 #[test]
@@ -300,10 +363,8 @@ fn the_example_of_the_docs_works() {
         done: 60,
         total: 100,
     });
-    assert_eq!(
-        s.status(),
-        ("Scratch: copying the files, 37%".into(), "temporary".into())
-    );
+    let copying = "Copying the files, 37%";
+    assert_eq!(s.status(), (copying.into(), "temporary".into()));
     s.look("copying");
     let programs = Moving::Waiting(vec!["Blender".into()]);
     s.hears(News::Moving {
@@ -317,40 +378,38 @@ fn the_example_of_the_docs_works() {
     let done = s.service().job(1, doma_bus::types::JobState::Done);
     s.hears(News::Job(done));
     assert_eq!(s.app.windows().len(), 1);
-    assert_eq!(s.status(), ("Scratch: Kept".into(), "persistent".into()));
+    let kept = "Kept after a restart.";
+    assert_eq!(s.status(), (kept.into(), "persistent".into()));
     s.look("kept");
     s.app.double_click("explorer.item.Scratch");
     s.app.wait();
     s.click("explorer.item.test-render");
-    assert_eq!(
-        s.status(),
-        ("test-render: Kept with Scratch".into(), "inherited".into())
-    );
+    let kept = "Kept after a restart, with Scratch.";
+    assert_eq!(s.status(), (kept.into(), "inherited".into()));
     s.look("inside");
 }
 
 #[test]
 fn everything_works_by_keyboard() {
     let mut s = home("keyboard");
-    s.press("Down");
-    assert_eq!(s.status().0, "Desktop: Kept");
+    s.press("Right");
+    assert!(s.app.node("explorer.item.Builds").selected);
     s.app.type_text("scr");
     s.app.wait();
     assert_eq!(s.status().1, "temporary");
-    s.press("Shift+Down");
-    assert_eq!(s.status().0, "2 items selected, all temporary");
+    s.press("Shift+Left");
+    let gone = "Temporary. They will be erased at the next restart.";
+    assert_eq!(s.status().0, gone);
     s.press("Escape");
-    assert_eq!(s.status().0, "9 kept, 4 temporary");
+    assert_eq!(s.status().0, "13 items, 4 of them temporary.");
     // A moment later, letters begin another name.
     s.app.pass(Duration::from_secs(1));
     s.app.type_text("Projects");
     s.press("Return");
-    assert_eq!(s.app.windows().len(), 2);
-    assert_eq!(s.app.active_window(), "~/Projects");
-    s.look("projects");
+    assert_eq!(s.app.windows().len(), 1);
+    assert_eq!(s.app.windows()[0].title, "Projects");
     s.press("End");
-    s.press("Alt+R");
-    assert_eq!(s.app.windows()[2].title, "Rename voice-over.flac");
+    s.press("F2");
     s.app.type_text("speech");
     s.look("rename");
     s.press("Return");
@@ -358,13 +417,19 @@ fn everything_works_by_keyboard() {
         s.home.join("Projects/speech.flac").exists(),
         "only the part before the ending was selected"
     );
-    assert_eq!(s.status().0, "speech.flac: Kept with Projects");
+    // The keyboard is back in the list.
     s.press("Delete");
     assert!(!s.home.join("Projects/speech.flac").exists());
+    s.press("Ctrl+Z");
+    assert!(s.home.join("Projects/speech.flac").exists());
     s.press("Alt+N");
     assert!(s.home.join("Projects/New folder").exists());
+    s.press("Backspace");
+    assert_eq!(s.app.windows()[0].title, "Home");
+    s.press("Alt+Left");
+    assert_eq!(s.app.windows()[0].title, "Projects");
     s.press("Alt+W");
-    assert_eq!(s.app.windows().len(), 1);
+    assert_eq!(s.app.windows().len(), 0);
 }
 
 #[test]
@@ -380,11 +445,12 @@ fn the_menu_of_a_file_opens_by_keyboard() {
         s.app.node("explorer.open"),
     );
     let near = item.bounds.y - row.bounds.y;
-    assert!((0.0..60.0).contains(&near), "it opens at the file: {near}");
+    assert!((0.0..100.0).contains(&near), "it opens at the file: {near}");
     s.press("Escape");
     s.press("Shift+F10");
     assert!(s.app.has("explorer.keep-after-restart"));
-    // From the first item to the third.
+    // From the first item to the fourth.
+    s.press("Down");
     s.press("Down");
     s.press("Down");
     s.press("Return");
@@ -393,32 +459,11 @@ fn the_menu_of_a_file_opens_by_keyboard() {
     s.press("Escape");
     s.press("Menu");
     assert!(s.app.has("explorer.new-folder") && !s.app.has("explorer.encrypted"));
-    s.press("Escape");
-    // Icons have the same menu, also on the desktop.
-    s.click("explorer.menu.view");
-    s.click("explorer.view-icons");
-    s.app.pass(Duration::from_secs(1));
-    s.app.type_text("doc");
-    s.app.wait();
-    s.press("Menu");
-    s.look("icons");
-    assert!(s.app.has("explorer.stop-keeping"));
-}
-
-#[test]
-fn the_name_of_the_kept_folder_shows() {
-    let mut s = home("kept-with");
-    s.app.double_click("explorer.item.Documents");
-    s.app.wait();
-    s.look("documents");
 }
 
 #[test]
 fn icons_stay_where_they_are_put() {
     let mut s = screen("icons", HOME, &["~/Scratch"], |_| {});
-    s.look("list");
-    s.click("explorer.menu.view");
-    s.click("explorer.view-icons");
     s.look("icons");
     // Drag one to the lower right.
     let before = s.app.node("explorer.item.frame.png").bounds;
@@ -439,54 +484,43 @@ fn icons_stay_where_they_are_put() {
     s.app.restart();
     s.app.wait();
     assert_eq!(s.app.node("explorer.item.frame.png").bounds, after);
-    assert!(s.app.windows()[0].temporary);
 }
 
 #[test]
-fn dragging_across_the_line_keeps_and_lets_go() {
+fn files_are_dragged_into_folders_and_onto_the_tree() {
     let mut s = home("drag");
     let to = |s: &mut Screen, item: &str, over: &str| {
-        s.app.point_at(item, 0.2, 0.5);
+        s.app.point_at(item, 0.5, 0.3);
         s.app.press_button(MouseButton::Left);
-        s.app.move_to(300.0, 100.0);
-        s.app.point_at(over, 0.3, 0.5);
+        s.app.move_to(400.0, 300.0);
+        s.app.point_at(over, 0.5, 0.3);
         s.look("over");
         s.app.release_button(MouseButton::Left);
         s.app.wait();
     };
     to(
         &mut s,
-        "explorer.item.Renders",
-        "explorer.item.studio-notes.txt",
-    );
-    assert!(s.service().kept().contains(&"~/Renders"));
-    to(&mut s, "explorer.item.Music", "explorer.item.shopping.txt");
-    assert!(!s.service().kept().contains(&"~/Music"));
-    assert_eq!(
-        s.status().0,
-        "Music: stays until the next restart, and is temporary from then on"
-    );
-    s.look("lapsing");
-    // Onto a folder: into it.
-    to(
-        &mut s,
         "explorer.item.shopping.txt",
         "explorer.item.Documents",
     );
     assert!(s.home.join("Documents/shopping.txt").exists());
+    s.click("explorer.folders");
+    to(&mut s, "explorer.item.Builds", "explorer.tree.~/Renders");
+    assert!(s.home.join("Renders/Builds").exists());
+    to(&mut s, "explorer.item.Scratch", "explorer.tree.:trash");
+    assert!(!s.home.join("Scratch").exists());
 }
 
 #[test]
 fn files_are_dragged_from_window_to_window() {
     let mut s = home("windows");
-    s.app.double_click("explorer.item.Scratch");
-    s.app.wait();
+    s.menu("explorer.item.Scratch", "explorer.open-in-new-window");
     s.app.activate_window("~");
-    s.app.point_at("explorer.item.shopping.txt", 0.2, 0.5);
+    s.app.point_at("explorer.item.shopping.txt", 0.5, 0.3);
     s.app.press_button(MouseButton::Left);
     s.app.move_to(300.0, 300.0);
     s.app.activate_window("~/Scratch");
-    s.app.point_at("explorer.item.ideas.txt", 0.5, 0.5);
+    s.app.point_at("explorer.item.ideas.txt", 0.5, 0.3);
     s.look("over");
     s.app.release_button(MouseButton::Left);
     s.app.wait();
@@ -494,7 +528,7 @@ fn files_are_dragged_from_window_to_window() {
     assert!(!s.home.join("shopping.txt").exists());
     // Onto a folder in it.
     s.app.activate_window("~");
-    s.app.point_at("explorer.item.Builds", 0.2, 0.5);
+    s.app.point_at("explorer.item.Builds", 0.5, 0.3);
     s.app.press_button(MouseButton::Left);
     s.app.move_to(300.0, 300.0);
     s.app.activate_window("~/Scratch");
@@ -541,18 +575,19 @@ fn files_come_from_other_programs_and_go_there() {
 #[test]
 fn a_frame_around_files_selects_them() {
     let mut s = home("frame");
-    s.app.point_at("explorer.item.shopping.txt", 0.5, 2.5);
+    s.app.point_at("explorer.item.studio-notes.txt", 1.5, 0.9);
     s.app.press_button(MouseButton::Left);
-    s.app.point_at("explorer.item.Renders", 0.8, 0.5);
-    assert_eq!(s.status().0, "3 items selected, all temporary");
+    s.app.point_at("explorer.item.Renders", 0.5, 0.5);
+    let two = "One of them is temporary, and will be erased at the next restart.";
+    assert_eq!(s.status().0, two);
     s.look("pulling");
     s.app.release_button(MouseButton::Left);
-    assert_eq!(s.status().0, "3 items selected, all temporary");
+    assert_eq!(s.status().0, two);
     // A click beside the files lets go of them.
-    s.app.point_at("explorer.item.shopping.txt", 0.5, 2.5);
+    s.app.point_at("explorer.item.studio-notes.txt", 2.5, 0.9);
     s.app.press_button(MouseButton::Left);
     s.app.release_button(MouseButton::Left);
-    assert_eq!(s.status().0, "9 kept, 4 temporary");
+    assert_eq!(s.status().0, "13 items, 4 of them temporary.");
 }
 
 #[test]
@@ -589,9 +624,7 @@ fn questions_look_like_the_mock() {
     assert_eq!(s.service().rule("~/shopping.txt"), Some((true, false)));
     s.menu("explorer.item.shopping.txt", "explorer.move-to-trash");
     s.menu("explorer.item.Builds", "explorer.move-to-trash");
-    s.click("explorer.menu.file");
-    s.look("file-menu");
-    s.click("explorer.trash");
+    s.click("explorer.to.:trash");
     s.look("trash");
     s.click("trash.empty");
     s.look("empty-trash");
@@ -620,7 +653,7 @@ fn earlier_versions_and_cleared_files() {
     );
     s.look("versions");
     s.press("Escape");
-    s.click("explorer.menu.file");
+    s.click("explorer.menu.tools");
     s.click("explorer.cleared-away");
     s.click("cleared.item.0");
     s.look("cleared");
@@ -661,8 +694,9 @@ fn an_encrypted_drive_asks_for_its_password() {
         locked: true,
         icon: "usb",
     }]));
-    s.click("explorer.menu.file");
-    s.click("explorer.drive.sdb1");
+    s.click("explorer.up");
+    s.app.double_click("explorer.item.Backup");
+    s.app.wait();
     assert!(s.app.node("unlock.open").disabled);
     s.app.type_text("a long one");
     s.app.wait();
