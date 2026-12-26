@@ -361,6 +361,10 @@ fn every_example_in_the_docs_has_a_test() {
     let mut found = Vec::new();
     for page in fs::read_dir(common::source().join("docs")).unwrap() {
         let page = page.unwrap().file_name().into_string().unwrap();
+        // Pictures for the pages are in a folder beside them.
+        if !page.ends_with(".md") {
+            continue;
+        }
         let lines = examples(&page).len();
         if lines > 0 {
             found.push((page, lines));
