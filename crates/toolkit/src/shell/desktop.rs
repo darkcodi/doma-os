@@ -19,8 +19,6 @@ pub(super) struct Desktop {
     pub client: Client,
     /// Questions that are answered once everything before them is handled and shown.
     waiting: Vec<Waiting>,
-    /// Keys of windows whose tab shows that everything in them is temporary.
-    temporary: HashSet<String>,
 }
 
 struct Waiting {
@@ -65,27 +63,7 @@ impl Desktop {
         Ok(Desktop {
             client,
             waiting: Vec::new(),
-            temporary: HashSet::new(),
         })
-    }
-
-    /// Hatches the tab of a window whose content is gone after the next reboot.
-    pub fn show_temporary(&mut self, key: &str, temporary: bool) {
-        let known = self.temporary.contains(key);
-        if known == temporary {
-            return;
-        }
-        if temporary {
-            self.temporary.insert(key.to_string());
-        } else {
-            self.temporary.remove(key);
-        }
-        self.client.send(&ToCompositor::Frame {
-            window: Some(key.to_string()),
-            pid: None,
-            style: if temporary { "temporary" } else { "window" }.into(),
-            label: None,
-        });
     }
 }
 

@@ -146,8 +146,6 @@ pub struct WindowSpec {
     pub size: Extent,
     pub min_size: (f32, f32),
     pub resizable: bool,
-    /// Everything in it is gone after a reboot. Its tab shows that.
-    pub temporary: bool,
     /// It is a dialog of a window of another program: the handle that `xdg_foreign` gave that one.
     pub of_another: Option<String>,
     /// The icon in the title and in the taskbar, by its name in the look. Without one, it is the icon of the app.
@@ -239,7 +237,6 @@ impl WindowSpec {
             size: Extent::Fixed(width, height),
             min_size: (220.0, 120.0),
             resizable: true,
-            temporary: false,
             of_another: None,
             icon: None,
         }
@@ -315,11 +312,6 @@ impl WindowSpec {
     /// Makes it a dialog of a window of another program, by the handle that `xdg_foreign` gave that one.
     pub fn of_another(mut self, handle: impl Into<String>) -> WindowSpec {
         self.of_another = Some(handle.into());
-        self
-    }
-
-    pub fn temporary(mut self, temporary: bool) -> WindowSpec {
-        self.temporary = temporary;
         self
     }
 }

@@ -65,7 +65,6 @@ pub(super) struct Base {
     pub carries: bool,
     pub drops: Vec<String>,
     pub groups: Vec<Group>,
-    pub lit: bool,
     /// Room above the first row and at the left of all, in logical pixels.
     pub above: f32,
     pub beside: f32,
@@ -93,13 +92,6 @@ macro_rules! shared {
             /// More than one can be selected: with `Shift` and `Ctrl`, and with a frame pulled around them.
             pub fn many(mut self) -> $name {
                 self.base.many = true;
-                self
-            }
-
-            /// The selection stays navy while another control of the window has the keyboard, such as the field that
-            /// finds something in this list. Otherwise it is grey then, as in a window without the keyboard.
-            pub fn stays_lit(mut self) -> $name {
-                self.base.lit = true;
                 self
             }
 
@@ -392,7 +384,6 @@ impl Base {
                 groups: grounds,
             },
             free,
-            lit: self.lit,
             branch,
             places,
         };
@@ -429,7 +420,6 @@ fn logical(px: i32, cx: &ViewCx) -> Len {
 pub struct Group {
     pub(super) count: usize,
     head: Head,
-    ground: Option<Part>,
     below: f32,
     name: String,
 }
@@ -439,7 +429,6 @@ enum Head {
     #[default]
     None,
     Title,
-    View(Box<View>, f32),
 }
 
 impl Group {
@@ -460,20 +449,6 @@ impl Group {
         }
     }
 
-    /// With a heading of your own, this many logical pixels high.
-    pub fn headed(head: View, height: f32, count: usize) -> Group {
-        Group {
-            head: Head::View(Box::new(head), height),
-            ..Group::new(count)
-        }
-    }
-
-    /// The box behind the whole group.
-    pub fn on(mut self, ground: Part) -> Group {
-        self.ground = Some(ground);
-        self
-    }
-
     /// Room below the last item in logical pixels.
     pub fn below(mut self, room: f32) -> Group {
         self.below = room;
@@ -490,11 +465,10 @@ impl Group {
         match &self.head {
             Head::None => 0.0,
             Head::Title => look.size.row + 2.0,
-            Head::View(_, height) => *height,
         }
     }
 
-    /// The box behind its items, with the heading.
+    /// The box around its items, with the heading.
     fn ground(self, id: String, look: &Look) -> View {
         let height = self.head_height(look);
         let head = match self.head {
@@ -504,14 +478,11 @@ impl Group {
                     .align(Align::End)
                     .paddings(0.0, look.size.list.padding, 2.0, look.size.list.padding),
             ),
-            Head::View(view, _) => Some(*view),
         };
-        let mut view = column(head.map(|head| head.height(height).rigid()))
+        column(head.map(|head| head.height(height).rigid()))
             .id(id)
             .role(Kit::Group)
-            .name(self.name);
-        view.surface = self.ground;
-        view
+            .name(self.name)
     }
 }
 

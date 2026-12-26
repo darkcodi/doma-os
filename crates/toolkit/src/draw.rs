@@ -636,19 +636,18 @@ pub fn surface(surface: &Surface, rect: Rect, scale: f32, ops: &mut Vec<Op>) {
         )
     };
     let inside = within(&border, rect);
-    let ground = if surface.dashed { rect } else { inside };
     match &surface.fill {
         Fill::None => {}
         Fill::Solid(color) => {
-            if color.a > 0 && !ground.is_empty() {
+            if color.a > 0 && !inside.is_empty() {
                 ops.push(Op::Fill {
-                    rect: ground,
+                    rect: inside,
                     color: *color,
                 });
             }
         }
         fill => ops.push(Op::Shade {
-            rect: ground,
+            rect: inside,
             fill: fill.clone(),
         }),
     }
@@ -668,11 +667,7 @@ pub fn surface(surface: &Surface, rect: Rect, scale: f32, ops: &mut Vec<Op>) {
     let same = [border.top, border.right, border.bottom, border.left]
         .iter()
         .all(|side| *side == border.top);
-    if surface.dashed {
-        if let Some(color) = border.top {
-            dashes(rect, line, color, ops);
-        }
-    } else if surface.radius > 0.0
+    if surface.radius > 0.0
         && same
         && let Some(color) = border.top
     {
@@ -830,41 +825,6 @@ fn rings(surface: &Surface, rect: Rect, scale: f32, ops: &mut Vec<Op>) {
             });
         } else {
             sides(&Sides::all(ring.color), around, width, ops);
-        }
-    }
-}
-
-/// A border of short lines that begin and end in the corners.
-fn dashes(rect: Rect, line: i32, color: Color, ops: &mut Vec<Op>) {
-    let long = line * 3;
-    let along = |length: i32| -> Vec<(i32, i32)> {
-        let count = ((length + long) / (long * 2)).max(1);
-        if count == 1 {
-            return vec![(0, length)];
-        }
-        (0..count)
-            .map(|at| (at * (length - long) / (count - 1), long))
-            .collect()
-    };
-    for (at, length) in along(rect.width) {
-        for y in [rect.y, rect.bottom() - line] {
-            ops.push(Op::Fill {
-                rect: Rect::new(rect.x + at, y, length, line),
-                color,
-            });
-        }
-    }
-    for (at, length) in along(rect.height) {
-        // The corners are drawn already.
-        let (top, bottom) = (
-            (rect.y + at).max(rect.y + line),
-            (rect.y + at + length).min(rect.bottom() - line),
-        );
-        for x in [rect.x, rect.right() - line] {
-            ops.push(Op::Fill {
-                rect: Rect::from_edges(x, top, x + line, bottom),
-                color,
-            });
         }
     }
 }

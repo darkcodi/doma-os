@@ -36,8 +36,6 @@ pub struct Items {
     pub(super) drops: Drops,
     /// Items can be put anywhere in their group. Its corner is this far above its first item.
     pub(super) free: Option<i32>,
-    /// The selection stays navy while the keyboard is somewhere else in the window.
-    pub(crate) lit: bool,
     /// For a tree: about the item the keyboard is at.
     pub(super) branch: Option<Lead>,
 }

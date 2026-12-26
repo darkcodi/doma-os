@@ -14,8 +14,6 @@ pub struct Surface {
     pub ring: Vec<Ring>,
     /// The outermost line of the box, one pixel wide. In all lines, `right` and `bottom` win where they meet the others.
     pub border: Sides,
-    /// The border is made of short dashes.
-    pub dashed: bool,
     pub fill: Fill,
     pub pattern: Pattern,
     /// Lines of one pixel just inside the border.
@@ -163,66 +161,25 @@ impl Fill {
 pub enum Pattern {
     #[default]
     None,
-    /// Thin lines that rise to the right, this far apart. Doma's sign for what won't last.
-    Diagonal { step: f32, color: Color },
-    /// Broad stripes that rise to the right, as wide as the gaps between them.
-    Stripes { width: f32, color: Color },
     /// A chessboard. Its first square stays empty.
     Checks { size: f32, color: Color },
-    /// Lines across and down, this far apart.
-    Grid { step: f32, color: Color },
 }
 
 impl Pattern {
     /// One piece of the pattern in physical pixels, to be repeated in both directions. `None` if there is nothing
     /// to draw.
     pub fn tile(&self, scale: f32) -> Option<Picture> {
-        let whole = |size: f32, least: u32| ((size * scale).round() as u32).max(least);
-        type Opaque = Box<dyn Fn(u32, u32) -> f32>;
-        let (size, color, opaque): (u32, Color, Opaque) = match *self {
-            Pattern::None => return None,
-            Pattern::Diagonal { step, color } => {
-                let (size, line) = (whole(step, 2), whole(1.0, 1));
-                (
-                    size,
-                    color,
-                    Box::new(move |x, y| f32::from((x + y) % size >= size - line)),
-                )
-            }
-            Pattern::Stripes { width, color } => {
-                // Measured across the stripes, so along a row they are √2 as wide.
-                let size = whole(width * 2.0 * std::f32::consts::SQRT_2, 2);
-                let at = move |x: u32, y: u32| {
-                    // How much of a pixel lies beyond the slanted line where across and down add up to `line`.
-                    let beyond = |line: f32| match ((x + y) % size) as f32 - line {
-                        d if d >= 0.0 => 1.0,
-                        d if d <= -2.0 => 0.0,
-                        d if d > -1.0 => 1.0 - d * d / 2.0,
-                        d => (d + 2.0) * (d + 2.0) / 2.0,
-                    };
-                    beyond(size as f32 / 2.0) - beyond(size as f32)
-                };
-                (size, color, Box::new(at))
-            }
-            Pattern::Checks { size, color } => {
-                let square = whole(size, 1);
-                (
-                    square * 2,
-                    color,
-                    Box::new(move |x, y| f32::from((x / square + y / square) % 2 == 1)),
-                )
-            }
-            Pattern::Grid { step, color } => {
-                let (size, line) = (whole(step, 2), whole(1.0, 1));
-                (
-                    size,
-                    color,
-                    Box::new(move |x, y| f32::from(x >= size - line || y >= size - line)),
-                )
-            }
+        let Pattern::Checks { size, color } = *self else {
+            return None;
         };
+        let square = ((size * scale).round() as u32).max(1);
+        let size = square * 2;
+        let (full, empty) = (color.premultiplied(), Color::TRANSPARENT.premultiplied());
         let pixels = (0..size * size)
-            .map(|i| color.faded(opaque(i % size, i / size)).premultiplied())
+            .map(|i| match (i % size / square + i / size / square) % 2 {
+                1 => full,
+                _ => empty,
+            })
             .collect();
         Some(Picture {
             width: size,
@@ -240,7 +197,6 @@ pub(crate) struct Changes {
     pub outer: Option<Sides>,
     pub ring: Option<Vec<Ring>>,
     pub border: Option<Sides>,
-    pub dashed: Option<bool>,
     pub fill: Option<Fill>,
     pub pattern: Option<Pattern>,
     pub inner: Option<Sides>,
@@ -256,8 +212,7 @@ impl Changes {
     pub fn over(&self, below: &Changes) -> Changes {
         macro_rules! first { ($($field:ident),*) => { Changes { $($field: self.$field.clone().or_else(|| below.$field.clone())),* } } }
         first!(
-            shadow, outer, ring, border, dashed, fill, pattern, inner, core, dots, radius, ink,
-            text
+            shadow, outer, ring, border, fill, pattern, inner, core, dots, radius, ink, text
         )
     }
 
@@ -267,7 +222,6 @@ impl Changes {
             outer: self.outer.unwrap_or_default(),
             ring: self.ring.unwrap_or_default(),
             border: self.border.unwrap_or_default(),
-            dashed: self.dashed.unwrap_or_default(),
             fill: self.fill.unwrap_or_default(),
             pattern: self.pattern.unwrap_or_default(),
             inner: self.inner.unwrap_or_default(),
@@ -389,33 +343,18 @@ impl<'de> Deserialize<'de> for Pattern {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Table {
-            diagonal: Option<f32>,
-            stripes: Option<f32>,
             checks: Option<f32>,
-            grid: Option<f32>,
             color: Option<Color>,
         }
         let t = Table::deserialize(d)?;
-        let size = t.diagonal.or(t.stripes).or(t.checks).or(t.grid);
-        // An empty table takes the pattern away.
-        let (size, color) = match (size, t.color) {
-            (None, None) => return Ok(Pattern::None),
-            (Some(size), Some(color)) if (1.0..=64.0).contains(&size) => (size, color),
-            (Some(_), Some(_)) => {
-                return Err(de::Error::custom("a pattern repeats after 1 to 64 pixels"));
+        match (t.checks, t.color) {
+            // An empty table takes the pattern away.
+            (None, None) => Ok(Pattern::None),
+            (Some(size), Some(color)) if (1.0..=64.0).contains(&size) => {
+                Ok(Pattern::Checks { size, color })
             }
-            _ => {
-                return Err(de::Error::custom(
-                    "a pattern needs a color, and one of diagonal, stripes, checks and grid",
-                ));
-            }
-        };
-        match [t.diagonal, t.stripes, t.checks, t.grid].map(|p| p.is_some()) {
-            [true, false, false, false] => Ok(Pattern::Diagonal { step: size, color }),
-            [false, true, false, false] => Ok(Pattern::Stripes { width: size, color }),
-            [false, false, true, false] => Ok(Pattern::Checks { size, color }),
-            [false, false, false, true] => Ok(Pattern::Grid { step: size, color }),
-            _ => Err(de::Error::custom("a surface has only one pattern")),
+            (Some(_), Some(_)) => Err(de::Error::custom("a pattern repeats after 1 to 64 pixels")),
+            _ => Err(de::Error::custom("a pattern needs checks and a color")),
         }
     }
 }

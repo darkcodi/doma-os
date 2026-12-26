@@ -470,7 +470,7 @@ impl Host {
                 .and_then(|control| control.as_any().downcast_ref::<Items>());
             let has_keyboard = keyboard.is_none_or(|at| (index..element.end).contains(&at));
             let above = element.parent.map_or(*active, |parent| lit[parent]);
-            lit.push(above && items.is_none_or(|items| items.lit || has_keyboard));
+            lit.push(above && (items.is_none() || has_keyboard));
             if items.is_some() {
                 let item = Items::dropping(memory, element.key);
                 dropping = item.map(|item| (element.end, item));

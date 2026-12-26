@@ -40,20 +40,20 @@ impl<const N: usize> Each for [f32; N] {
 sizes! {
     /// All sizes, in logical pixels.
     Sizes {
-        unit: f32, control: f32, row: f32, icon_small: f32, icon: f32, icon_large: f32,
+        unit: f32, control: f32, row: f32, icon_small: f32, icon: f32,
         window: WindowSize, menu: MenuSize, tool: ToolSize, button: ButtonSize,
         field: FieldSize, check: CheckSize, slider: SliderSize, progress: ProgressSize, group: GroupSize,
         sheet: SheetSize, scroll: ScrollSize, list: ListSize, cells: CellsSize, pane: PaneSize, balloon: BalloonSize,
         switcher: SwitcherSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, settings: SettingsSize,
-        sign_in: SignInSize, editor: EditorSize, terminal: TerminalSize, viewer: ViewerSize, open: OpenSize,
+        sign_in: SignInSize, open: OpenSize,
     }
     /// Everything around what an app shows.
     WindowSize {
         frame: f32, title: f32, title_below: f32, title_left: f32, title_gap: f32, title_right: f32, button: [f32; 2],
         button_top: f32, button_right: f32, button_gap: f32, min_width: f32, min_height: f32,
-        cascade: f32, drag_after: f32, side: f32, side_outside: f32, grip: f32,
+        drag_after: f32, side: f32, side_outside: f32, grip: f32,
     }
     /// Menus and the menu bar.
     MenuSize {
@@ -71,7 +71,7 @@ sizes! {
     }
     /// Buttons.
     ButtonSize {
-        min_width: f32, padding: f32, gap: f32, between: f32, icon_width: f32,
+        min_width: f32, padding: f32, gap: f32, between: f32,
     }
     /// Text fields and drop-downs.
     FieldSize {
@@ -79,7 +79,7 @@ sizes! {
     }
     /// Check boxes and round choices.
     CheckSize {
-        size: f32, round: f32, gap: f32, row: f32, row_round: f32, top: f32, cross: f32, dot: f32,
+        size: f32, round: f32, gap: f32, row: f32, row_round: f32, top: f32, dot: f32,
     }
     /// Sliders.
     SliderSize {
@@ -95,16 +95,16 @@ sizes! {
     }
     /// Property sheets.
     SheetSize {
-        tab: f32, tab_padding: f32, tab_front: f32, tabs_left: f32, page: f32, around: [f32; 2], above_buttons: f32,
+        tab: f32, tab_padding: f32, tab_front: f32, tabs_left: f32, page: f32, around: [f32; 2],
     }
     /// Scroll bars.
     ScrollSize {
-        width: f32, arrow: f32, thumb_min: f32, step: f32, triangle: [f32; 2],
+        width: f32, arrow: f32, thumb_min: f32, step: f32,
     }
     /// Lists, their headers, trees and the status bar below.
     ListSize {
-        header: f32, padding: f32, gap: f32, name_padding: f32, name: f32, item_left: f32, top: f32, status: f32,
-        status_top: f32, status_gap: f32, status_padding: f32, status_corner: f32, status_min: f32, twig: f32, twig_box: f32,
+        header: f32, padding: f32, gap: f32, name: f32, top: f32, status: f32,
+        status_top: f32, status_gap: f32, status_padding: f32, status_corner: f32, status_min: f32, twig: f32,
     }
     /// Large and small icons.
     CellsSize {
@@ -112,8 +112,8 @@ sizes! {
     }
     /// What is beside a list.
     PaneSize {
-        width: f32, sky: f32, fade: f32, top: f32, left: f32, heading_gap: f32, rule: f32, about: [f32; 4],
-        folders: f32, cap: f32, divider: f32,
+        width: f32, sky: f32, fade: f32, top: f32, left: f32, rule: f32, about: [f32; 4],
+        folders: f32, divider: f32,
     }
     /// The box of Alt+Tab.
     SwitcherSize {
@@ -175,26 +175,13 @@ sizes! {
     /// Signing in and the lock screen.
     SignInSize {
         window: [f32; 2], banner: f32, padding: [f32; 4], label: f32, line_gap: f32, language: [f32; 2], button: f32,
-        fade: f32,
-    }
-    /// The text editor.
-    EditorSize {
-        padding: [f32; 2],
-    }
-    /// The terminal.
-    TerminalSize {
-        padding: [f32; 2], cursor: [f32; 2],
-    }
-    /// The viewer.
-    ViewerSize {
-        margin: f32,
     }
     /// The size of a new window, without its frame.
     OpenSize {
         explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], settings: [f32; 2], history: [f32; 2],
         changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], about: [f32; 2], origin: [f32; 2],
-        trash: [f32; 2], cleared: [f32; 2], terminal: [f32; 2], editor: [f32; 2], viewer: [f32; 2], preview: [f32; 2],
-        welcome: [f32; 2], install: [f32; 2], installer: [f32; 2], get_changes: [f32; 2], layout: [f32; 2],
+        preview: [f32; 2],
+        welcome: [f32; 2], install: [f32; 2], get_changes: [f32; 2],
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
     }

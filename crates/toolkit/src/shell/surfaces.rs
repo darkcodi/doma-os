@@ -537,10 +537,6 @@ impl Shell {
                 self.shown[at].commit();
             }
         }
-        let (temporary, key) = (spec.temporary, spec.key.clone());
-        if let Some(desktop) = &mut self.desktop {
-            desktop.show_temporary(&key, temporary);
-        }
     }
 
     /// The content wants another size.

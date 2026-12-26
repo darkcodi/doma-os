@@ -25,7 +25,7 @@ pub struct Painter {
     context: RenderContext,
     resources: Resources,
     letters: Letters,
-    tiles: HashMap<([u32; 4], u32), Option<Arc<Picture>>>,
+    tiles: HashMap<([u32; 2], u32), Option<Arc<Picture>>>,
     level: Level,
     /// Draw the other bands of a large picture. There are none until somebody has one.
     helpers: Vec<Painter>,
@@ -340,20 +340,11 @@ impl Painter {
     }
 
     fn tile(&mut self, pattern: &Pattern, scale: f32) -> Option<Arc<Picture>> {
-        let (kind, size, color) = match *pattern {
-            Pattern::None => return None,
-            Pattern::Diagonal { step, color } => (0, step, color),
-            Pattern::Stripes { width, color } => (1, width, color),
-            Pattern::Checks { size, color } => (2, size, color),
-            Pattern::Grid { step, color } => (3, step, color),
+        let Pattern::Checks { size, color } = *pattern else {
+            return None;
         };
         let key = (
-            [
-                kind,
-                size.to_bits(),
-                u32::from_ne_bytes(color.to_array()),
-                0,
-            ],
+            [size.to_bits(), u32::from_ne_bytes(color.to_array())],
             scale.to_bits(),
         );
         self.tiles

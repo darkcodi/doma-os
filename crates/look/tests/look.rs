@@ -58,14 +58,14 @@ fn it_says_what_the_design_says() {
     );
 }
 
-/// Every color of the approved design is in the look, down to the insides of other people's apps.
+/// Every color of the approved design is in the look, apart from the insides of other people's apps.
 #[test]
 fn every_color_of_the_design_is_there() {
     let css = fs::read_to_string(assets().join("../../../design/style.css"))
         .expect("the design is there");
-    let css = &css[..css
-        .find("/* ---- The browser")
-        .expect("the part about the browser")];
+    let (css, _) = css
+        .split_once("/* ---- Text and terminal")
+        .expect("the part about the terminal");
     let ours = file().to_lowercase();
     let mut missing: Vec<&str> = Vec::new();
     for (at, _) in css.match_indices('#') {
@@ -97,7 +97,6 @@ fn windows_open_as_large_as_in_the_design() {
         ("about", open.about),
         ("history", open.history),
         ("software", open.software),
-        ("terminal", open.terminal),
     ] {
         let (_, from) = design
             .split_once(&format!("WIN.{window} = {{"))
@@ -188,7 +187,6 @@ fn everything_can_be_read_on_its_ground() {
         (color(Paint::Ink), color(Paint::SelectIdle), 7.0),
         (color(Paint::Ink), color(Paint::Tip), 7.0),
         (color(Paint::InkDesk), color(Paint::Desk), 4.5),
-        (color(Paint::TermInk), color(Paint::TermGround), 7.0),
     ];
     for (ink, ground, least) in pairs {
         assert!(
@@ -214,7 +212,10 @@ fn mistakes_are_named_with_their_line() {
             line_of("select = \"#0a246a\"")
         ))
     );
-    assert_eq!(problem("fade = \"#000000\"", ""), "[color] lacks \"fade\"");
+    assert_eq!(
+        problem("night = \"#0b1626\"", ""),
+        "[color] lacks \"night\""
+    );
     let twice = problem(
         "mark = \"#000000\"",
         "mark = \"#000000\"\nmork = \"#000000\"",
@@ -249,7 +250,7 @@ fn mistakes_are_named_with_their_line() {
             .contains("[text] has no style \"strips\"")
     );
     assert!(problem("[\"@title-to\", 1.0]", "[\"@title-to\", 1.6]").contains("go up from 0 to 1"));
-    assert!(problem("{ checks = 1, ", "{ diagonal = 6, checks = 1, ").contains("only one pattern"));
+    assert!(problem("{ checks = 1, ", "{ checks = 99, ").contains("repeats after 1 to 64 pixels"));
     assert!(
         problem("\"tahomabd.ttf\"", "\"../../etc/passwd\"").contains("isn't the name of a file")
     );
@@ -267,32 +268,6 @@ fn line_of(text: &str) -> usize {
 #[test]
 fn patterns_repeat_without_a_seam() {
     let black = Color::new(0, 0, 0, 255);
-    let tile = Pattern::Diagonal {
-        step: 8.0,
-        color: black,
-    }
-    .tile(1.0)
-    .expect("a tile");
-    assert_eq!((tile.width, tile.height), (8, 8));
-    for y in 0..8 {
-        for x in 0..8 {
-            // The line of the design: from the lower left to the upper right corner.
-            assert_eq!(tile.pixel(x, y)[3] == 255, x + y == 7, "{x} {y}");
-        }
-    }
-    let large = Pattern::Diagonal {
-        step: 8.0,
-        color: black,
-    }
-    .tile(1.5)
-    .expect("a tile");
-    assert_eq!(
-        (
-            large.width,
-            large.pixels.iter().filter(|p| p[3] == 255).count()
-        ),
-        (12, 24)
-    );
     let checks = Pattern::Checks {
         size: 1.0,
         color: black,
@@ -303,33 +278,6 @@ fn patterns_repeat_without_a_seam() {
         checks.pixels.iter().map(|p| p[3]).collect::<Vec<_>>(),
         [0, 255, 255, 0]
     );
-    let grid = Pattern::Grid {
-        step: 16.0,
-        color: black,
-    }
-    .tile(1.0)
-    .expect("a tile");
-    assert_eq!(
-        (
-            grid.pixel(14, 14)[3],
-            grid.pixel(15, 0)[3],
-            grid.pixel(0, 15)[3]
-        ),
-        (0, 255, 255)
-    );
-    let stripes = Pattern::Stripes {
-        width: 8.0,
-        color: black,
-    }
-    .tile(1.0)
-    .expect("a tile");
-    let half: f32 = stripes
-        .pixels
-        .iter()
-        .map(|p| p[3] as f32 / 255.0)
-        .sum::<f32>()
-        / stripes.pixels.len() as f32;
-    assert!((half - 0.5).abs() < 0.02, "{half}");
     assert!(Pattern::None.tile(2.0).is_none());
 }
 

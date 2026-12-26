@@ -2,7 +2,7 @@
 
 use crate::{
     collections::Dropped,
-    control::{Control, Cursor, Input, InputCx},
+    control::{Control, Input, InputCx},
     draw::DrawCx,
     event::{Key, KeyPress, MouseButton, Phase, What},
     geometry::Point,
@@ -18,7 +18,6 @@ pub struct Area {
     pub drag: bool,
     pub scroll: bool,
     pub hover: bool,
-    pub link: bool,
     /// The forms in which something can be dropped here.
     pub accepts: Vec<String>,
 }
@@ -28,15 +27,6 @@ impl View {
     /// [`What::Open`] for a double-click. Needs an ID, a role and a name. Looks like its surface: [`View::surface`].
     pub fn clickable(self) -> View {
         self.area(|area| area.click = true)
-    }
-
-    /// A link in a line of text: clickable, with the pointer of a link.
-    pub fn as_link(self) -> View {
-        self.area(|area| {
-            area.click = true;
-            area.link = true;
-        })
-        .role(accesskit::Role::Link)
     }
 
     /// Tells the app [`What::Drag`] while it is pulled, and [`What::Key`] for the arrow keys while it has the keyboard.
@@ -276,13 +266,5 @@ impl Control for Area {
 
     fn focusable(&self) -> bool {
         self.click || self.drag
-    }
-
-    fn cursor(&self) -> Cursor {
-        if self.link {
-            Cursor::Pointer
-        } else {
-            Cursor::Default
-        }
     }
 }

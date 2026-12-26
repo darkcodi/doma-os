@@ -177,7 +177,7 @@ macro_rules! raw_surface {
     };
 }
 raw_surface!(
-    shadow: Vec<crate::Shadow>, outer: crate::Sides, ring: Vec<crate::Ring>, border: crate::Sides, dashed: bool,
+    shadow: Vec<crate::Shadow>, outer: crate::Sides, ring: Vec<crate::Ring>, border: crate::Sides,
     fill: crate::Fill, pattern: crate::Pattern, inner: crate::Sides, core: crate::Sides, dots: crate::Dots, radius: f32,
     ink: Color, text: Type
 );

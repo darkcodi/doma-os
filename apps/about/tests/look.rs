@@ -447,10 +447,6 @@ fn a_preview_from_start_to_end() {
         })
         .collect();
     assert_eq!(frames, ["preview"]);
-    assert!(
-        !app.windows()[0].temporary,
-        "the toolkit would ask for another frame"
-    );
     assert_eq!(machine.hears(), size);
     click(&mut app, "preview.screen");
     assert_eq!(app.node("preview.screen").value.as_deref(), Some("inside"));

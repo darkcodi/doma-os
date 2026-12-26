@@ -14,7 +14,6 @@ shadow = "#808080"        # lines that face away, and the ground behind pictures
 dark = "#404040"          # the outermost line below and to the right
 doc = "#ffffff"           # where content sits
 desk = "#3a6ea5"          # the desktop
-fade = "#000000"          # signing in and out goes through this
 night = "#0b1626"         # around the houses until the disk is open, see nix/splash
 
 # Text
@@ -61,13 +60,6 @@ storage-temporary = "#c8372d"
 storage-cleared = "#8fa3b8"
 storage-free = "#ffffff"
 
-# The terminal
-term-ground = "#000000"
-term-ink = "#d4d0c8"
-term-green = "#7fc97f"
-term-blue = "#8fb4e8"
-term-yellow = "#f0c453"
-
 # ---------------------------------------------------------------- type
 
 [font]
@@ -112,8 +104,6 @@ stripe = { size = 16.2, line = 22, weight = 700 }                   # reads upwa
 stripe-version = { size = 16.2, line = 22, weight = 400 }
 screen-number = { size = 28, line = 30, weight = 700 }              # on the displays in Settings
 screen-name = { size = 12, line = 14, weight = 400 }
-editor = { size = 12, line = 16, weight = 400 }
-editor-strong = { size = 12, line = 16, weight = 700 }
 mono = { family = "mono", size = 13, line = 17, weight = 400 }
 diff = { family = "mono", size = 12, line = 16, weight = 400 }
 diff-strong = { family = "mono", size = 12, line = 16, weight = 600 }
@@ -344,9 +334,6 @@ border = "@ink"
 fill = "@doc"
 ink = "@ink"
 text = "control"
-[surface.row-tall]                                     # apps in Software, services in Settings: an icon and two lines
-like = "item"
-text = "body"
 
 # Beside a list
 [surface.pane]                                         # the ground of the side pane
@@ -423,8 +410,6 @@ ink = "@ink"
 border = "@select"
 fill = "@doc"
 selected = { border = "@version-edge", fill = "@version" } # what isn't committed yet
-[surface.version-line]                                 # dotted, drawn by History in this color
-fill = "@shadow"
 [surface.diff]
 fill = "@doc"
 ink = "@ink"
@@ -460,13 +445,6 @@ text = "body"
 [surface.warning]                                      # a row that needs a decision
 fill = "@tip"
 selected = { fill = "@doc" }                           # decided
-[surface.viewer]
-fill = "@shadow"
-[surface.viewer-picture]
-[surface.terminal]
-fill = "@term-ground"
-ink = "@term-ink"
-text = "mono"
 
 # ---------------------------------------------------------------- sizes
 
@@ -476,7 +454,6 @@ control = 23              # the height of push buttons
 row = 18                  # one line of a list
 icon-small = 16           # in lists, menus and bars
 icon = 32
-icon-large = 48
 
 [size.window]             # everything around what an app shows
 frame = 4                 # its two lines and 2 px of face
@@ -491,7 +468,6 @@ button-right = 2
 button-gap = 2            # between maximize and close. minimize and maximize touch
 min-width = 180
 min-height = 80
-cascade = 24              # each new window this much lower and further right
 drag-after = 4            # a press becomes a drag after moving this far
 side = 6                  # how wide the invisible edges for resizing are
 side-outside = 2          # how much of that is outside the frame
@@ -553,7 +529,6 @@ min-width = 75
 padding = 10
 gap = 4                   # from the icon to the words
 between = 6               # two buttons beside each other
-icon-width = 22           # a button with only an icon, such as the one beside a field
 
 [size.field]
 height = 21
@@ -570,7 +545,6 @@ gap = 6
 row = 17
 row-round = 18            # its words begin 2 further down
 top = 2                   # from the top of the line to the box
-cross = 7                 # the tick
 dot = 4
 [size.slider]
 height = 24
@@ -597,21 +571,17 @@ tab-front = 2             # the front one is this much higher and wider on each 
 tabs-left = 2
 page = 12                 # inside the page
 around = [7, 6]           # around everything: above and below, left and right
-above-buttons = 7
 [size.scroll]
 width = 16
 arrow = 16
 thumb-min = 12
 step = 36                 # one click on an arrow
-triangle = [7, 4]
 
 [size.list]
 header = 19
 padding = 6               # left and right in each column
 gap = 2                   # from the icon to the name
-name-padding = 3          # beside the words of a name
 name = 16                 # how high a name is
-item-left = 2             # before the icon
 top = 1                   # above the first row
 status = 20
 status-top = 2
@@ -620,7 +590,6 @@ status-padding = 5
 status-corner = 18        # right of the words in the last one
 status-min = 92           # the least width of a panel after the first
 twig = 19                 # one step of a tree
-twig-box = 9              # the box with the plus or minus
 
 [size.cells]              # large and small icons
 cell = [92, 74]
@@ -636,11 +605,9 @@ sky = 120                 # how far down the pale blue goes
 fade = 60                 # from here to the right it becomes white
 top = 10
 left = 10
-heading-gap = 3
 rule = 1
 about = [9, 3, 6, 11]     # around the text: top, right, bottom, left
 folders = 176
-cap = 19
 divider = 4
 [size.switcher]           # the box of Alt+Tab
 cell = 44                 # one icon
@@ -782,15 +749,7 @@ label = 76
 line-gap = 8
 language = [20, 16]
 button = 80
-fade = 280                # milliseconds
 
-[size.editor]
-padding = [5, 8]
-[size.terminal]
-padding = [5, 7]
-cursor = [8, 15]
-[size.viewer]
-margin = 8
 
 # The size of a new window, without its frame: 8 less across and 27 less down than in design/windows.js
 [size.open]
@@ -805,17 +764,10 @@ updates = [520, 380]
 share = [500, 424]
 about = [472, 369]
 origin = [470, 420]       # Doma build
-trash = [520, 300]
-cleared = [520, 300]
-terminal = [512, 293]
-editor = [492, 293]
-viewer = [480, 360]
 preview = [900, 590]
 welcome = [495, 236]
 install = [402, 150]
-installer = [495, 360]
 get-changes = [452, 300]
-layout = [402, 160]
 source = [430, 222]
 include = [402, 200]
 rename = [364, 128]

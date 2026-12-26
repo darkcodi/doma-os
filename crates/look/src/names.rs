@@ -33,7 +33,6 @@ names! {
         Dark = "dark",
         Doc = "doc",
         Desk = "desk",
-        Fade = "fade",
         Night = "night",
         #[default]
         Ink = "ink",
@@ -70,11 +69,6 @@ names! {
         StorageTemporary = "storage-temporary",
         StorageCleared = "storage-cleared",
         StorageFree = "storage-free",
-        TermGround = "term-ground",
-        TermInk = "term-ink",
-        TermGreen = "term-green",
-        TermBlue = "term-blue",
-        TermYellow = "term-yellow",
     }
 }
 
@@ -99,8 +93,6 @@ names! {
         StripeVersion = "stripe-version",
         ScreenNumber = "screen-number",
         ScreenName = "screen-name",
-        Editor = "editor",
-        EditorStrong = "editor-strong",
         Mono = "mono",
         Diff = "diff",
         DiffStrong = "diff-strong",
@@ -165,7 +157,6 @@ names! {
         IconLabel = "icon-label",
         DeskLabel = "desk-label",
         Naming = "naming",
-        RowTall = "row-tall",
         Pane = "pane",
         PaneTop = "pane-top",
         PaneSide = "pane-side",
@@ -186,7 +177,6 @@ names! {
         Tray = "tray",
         TraySign = "tray-sign",
         Version = "version",
-        VersionLine = "version-line",
         Diff = "diff",
         DiffFile = "diff-file",
         DiffAdded = "diff-added",
@@ -197,9 +187,6 @@ names! {
         Screen = "screen",
         Warning = "warning",
         Strip = "strip",
-        Viewer = "viewer",
-        ViewerPicture = "viewer-picture",
-        Terminal = "terminal",
     }
 }
 
