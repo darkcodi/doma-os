@@ -58,7 +58,9 @@ pub fn view(page: &Storage, desk: &Desk, cx: &ViewCx) -> View {
         .iter()
         .map(|(id, paint, name, size)| key(id, *paint, name, *size));
     let above = row([
-        column([disk].into_iter().chain(legend)).grow(),
+        column([disk].into_iter().chain(legend))
+            .max_width(280.0)
+            .grow(),
         pie.margins(0.0, 6.0, 0.0, 0.0),
     ])
     .gap(28.0)

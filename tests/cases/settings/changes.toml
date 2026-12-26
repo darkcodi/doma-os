@@ -1,0 +1,33 @@
+# docs/DESIGN.md, "Settings": the status bar says how many changes aren't committed, and leads to them.
+schema = 1
+title = "From the status bar of Settings to what isn't committed"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/services"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.service.printing" }
+until = { checked = false, disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.service.printing" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.changes" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.changes" }
+
+[[expect]]
+do = "wait"
+target = { window = "changes", id = "changes.message" }
+timeout-ms = 20000
