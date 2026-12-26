@@ -14,7 +14,7 @@ target = { id = "explorer.menu.view" }
 
 [[step]]
 do = "click"
-target = { id = "explorer.view-icons" }
+target = { id = "explorer.view.details" }
 
 [[step]]
 do = "click"
@@ -32,11 +32,10 @@ timeout-ms = 20000
 [[expect]]
 do = "wait"
 target = { id = "explorer.persistence" }
-until = { name = "ideas.txt: Temporary, gone after the next restart" }
+until = { value = "temporary" }
 timeout-ms = 10000
 
 [[expect]]
 do = "wait"
-target = { id = "explorer.sort.name" }
-until = { gone = true }
+target = { id = "explorer.list.column.name" }
 timeout-ms = 10000

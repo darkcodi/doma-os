@@ -1,6 +1,6 @@
-# docs/DESIGN.md, "Explorer": Stop keeping removes the rule. There is no rule for "temporary".
+# docs/DESIGN.md, "Explorer": without its tick, "Keep after restart" removes the rule. There is no rule for "temporary".
 schema = 1
-title = "Stop keeping removes the rule and nothing else"
+title = "Taking the tick away removes the rule and nothing else"
 fixture = "kept-parent"
 
 [[step]]
@@ -14,8 +14,13 @@ target = { role = "folder", name = "Sample" }
 button = "right"
 
 [[step]]
+do = "check"
+target = { id = "explorer.keep-after-restart" }
+until = { checked = true }
+
+[[step]]
 do = "click"
-target = { role = "menu-item", name = "Stop keeping" }
+target = { id = "explorer.keep-after-restart" }
 
 [[expect]]
 do = "wait"

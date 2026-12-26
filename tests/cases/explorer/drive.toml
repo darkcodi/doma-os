@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Explorer": a drive that is plugged in shows up on the desktop and in the menus. A virtual screen has the
+# docs/DESIGN.md, "Explorer": a drive that is plugged in shows up on the desktop and in the computer. A virtual screen has the
 # folders in $DOMA_PERSISTENT/drives for drives.
 schema = 1
 title = "A file goes to a drive and stays at home as well, and the drive can be taken out"
@@ -30,17 +30,18 @@ target = { window = "explorer", id = "explorer.menu.edit" }
 do = "click"
 target = { window = "explorer", id = "explorer.copy" }
 
+# Home is in the computer, and so is the drive.
 [[step]]
 do = "click"
-target = { window = "explorer", id = "explorer.menu.file" }
+target = { window = "explorer", id = "explorer.up" }
 
 [[step]]
-do = "click"
-target = { window = "explorer", name = "Open STICK" }
+do = "open"
+target = { window = "explorer", role = "folder", name = "STICK" }
 
 [[step]]
 do = "wait"
-target = { window = "explorer", id = "explorer.amount" }
+target = { window = "explorer", id = "explorer.status" }
 until = { name = "0 items" }
 timeout-ms = 10000
 
@@ -59,7 +60,7 @@ timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { window = "explorer", id = "explorer.menu.file" }
+target = { window = "explorer", id = "explorer.menu.tools" }
 
 [[step]]
 do = "click"

@@ -18,7 +18,7 @@ keys = "Alt+C"
 
 [[step]]
 do = "open"
-target = { window = "explorer", name = "Projects" }
+target = { window = "explorer", role = "folder", name = "Projects" }
 
 [[step]]
 do = "wait"
@@ -32,7 +32,7 @@ keys = "Alt+V"
 [[expect]]
 do = "wait"
 target = { id = "explorer.repository" }
-until = { name = "Encrypted" }
+until = { name = "Encrypted in the repository." }
 timeout-ms = 10000
 
 [[expect]]

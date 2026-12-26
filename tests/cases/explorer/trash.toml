@@ -31,11 +31,7 @@ timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { id = "explorer.menu.file" }
-
-[[step]]
-do = "click"
-target = { id = "explorer.trash" }
+target = { id = "explorer.to.:trash" }
 
 [[step]]
 do = "wait"

@@ -1,0 +1,92 @@
+# docs/DESIGN.md, "Explorer": one window goes from folder to folder, and knows the way back.
+schema = 1
+title = "One window goes to a folder and back, up, and where somebody types"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+[[step]]
+do = "open"
+target = { window = "explorer", role = "folder", name = "Projects" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "film" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Alt+Left"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "Scratch" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.forward" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "film" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Backspace"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "Scratch" }
+timeout-ms = 10000
+
+# In the tree.
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.folders" }
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.tree.~/Documents" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", name = "reading-list.txt" }
+timeout-ms = 10000
+
+# With the keyboard.
+[[step]]
+do = "press"
+keys = "F4"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", id = "explorer.address" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "~/Scratch"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "explorer", name = "ideas.txt" }
+timeout-ms = 10000
+
+[[expect]]
+do = "check"
+target = { window = "explorer", id = "explorer.forward" }
+until = { disabled = true }

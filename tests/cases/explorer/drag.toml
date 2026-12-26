@@ -1,6 +1,6 @@
-# docs/DESIGN.md, "Explorer": the line between kept and temporary is a place to drag things across.
+# docs/DESIGN.md, "Explorer": what is dragged into a folder goes there, and Undo brings it back.
 schema = 1
-title = "A folder dragged across the line is kept, and dragged back it isn't"
+title = "A file dragged into a folder goes there, and comes back with Undo"
 fixture = "studio"
 
 [[step]]
@@ -10,39 +10,33 @@ wait-ready = true
 
 [[step]]
 do = "drag"
-from = { window = "explorer", name = "Renders" }
-to = { window = "explorer", name = "studio-notes.txt" }
+from = { window = "explorer", name = "shopping.txt" }
+to = { window = "explorer", role = "folder", name = "Documents" }
 
 [[step]]
-do = "wait"
-target = { id = "explorer.persistence" }
-until = { value = "persistent" }
+do = "file"
+path = "~/Documents/shopping.txt"
+contains = "olives"
 timeout-ms = 10000
 
 [[step]]
-do = "profile"
-key = "keep.folders"
-contains = "~/Renders"
+do = "file"
+path = "~/shopping.txt"
+exists = false
 timeout-ms = 10000
 
 [[step]]
-do = "drag"
-from = { window = "explorer", name = "Renders" }
-to = { window = "explorer", name = "shopping.txt" }
+do = "click"
+target = { window = "explorer", id = "explorer.undo" }
 
 [[expect]]
-do = "wait"
-target = { id = "explorer.persistence" }
-until = { value = "temporary" }
-timeout-ms = 10000
-
-[[expect]]
-do = "profile"
-key = "keep.folders"
-is = ["~/Desktop", "~/Documents", "~/Downloads", "~/Music", "~/Pictures", "~/Projects", "~/Videos"]
+do = "file"
+path = "~/shopping.txt"
+contains = "olives"
 timeout-ms = 10000
 
 [[expect]]
 do = "file"
-path = "~/Renders/night-pass"
-exists = true
+path = "~/Documents/shopping.txt"
+exists = false
+timeout-ms = 10000

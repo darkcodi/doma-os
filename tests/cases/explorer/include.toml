@@ -42,7 +42,7 @@ timeout-ms = 10000
 [[expect]]
 do = "wait"
 target = { id = "explorer.repository" }
-until = { name = "Encrypted" }
+until = { name = "Encrypted in the repository." }
 timeout-ms = 10000
 
 [[expect]]

@@ -20,11 +20,11 @@ timeout-ms = 10000
 
 [[step]]
 do = "press"
-keys = "Alt+R"
+keys = "F2"
 
 [[step]]
 do = "wait"
-target = { id = "rename.name" }
+target = { id = "explorer.rename.name" }
 until = { focused = true }
 timeout-ms = 10000
 
@@ -50,8 +50,8 @@ timeout-ms = 10000
 
 [[expect]]
 do = "wait"
-target = { id = "explorer.persistence" }
-until = { name = "lamp.txt: Kept" }
+target = { window = "explorer", role = "file", name = "lamp.txt" }
+until = { value = "persistent" }
 timeout-ms = 10000
 
 [[expect]]

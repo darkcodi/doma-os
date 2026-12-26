@@ -37,6 +37,10 @@ keys = "Down"
 
 [[step]]
 do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
 keys = "Return"
 
 [[expect]]

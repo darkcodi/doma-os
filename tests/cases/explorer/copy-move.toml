@@ -39,7 +39,7 @@ target = { window = "explorer", id = "explorer.rename" }
 
 [[step]]
 do = "wait"
-target = { id = "rename.name" }
+target = { id = "explorer.rename.name" }
 until = { focused = true }
 timeout-ms = 10000
 
@@ -75,7 +75,7 @@ target = { window = "explorer", name = "Old" }
 
 [[step]]
 do = "wait"
-target = { window = "explorer", id = "explorer.amount" }
+target = { window = "explorer", id = "explorer.status" }
 until = { name = "0 items" }
 timeout-ms = 10000
 

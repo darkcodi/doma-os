@@ -812,13 +812,10 @@ impl FakeFiles {
                 24.0,
             );
             let kept = self.state(&shown) == "persistent";
-            let (id, name) = if kept {
-                ("explorer.stop-keeping", "Stop keeping")
-            } else {
-                ("explorer.keep-after-restart", "Keep after restart")
-            };
+            let (id, name) = ("explorer.keep-after-restart", "Keep after restart");
             menu.children = vec![Node {
                 actions: vec!["click".into()],
+                checked: Some(kept),
                 ..control(id, "menu-item", name, 40.0, row * 24.0 + 12.0, 200.0, 24.0)
             }];
             children.push(menu);
@@ -907,13 +904,11 @@ impl FakeApp for FakeFiles {
                     }
                     return;
                 }
-                if state(&self.rules(), &folder) == "temporary" || self.has_bug("second-rule") {
-                    self.write(&folder, true);
+                match state(&self.rules(), &folder) {
+                    "persistent" if !self.has_bug("second-rule") => self.write(&folder, false),
+                    "inherited" if !self.has_bug("second-rule") => {}
+                    _ => self.write(&folder, true),
                 }
-                self.refresh(screen);
-            }
-            Event::Click { id, .. } if id == "explorer.stop-keeping" => {
-                self.write(&folder, false);
                 self.refresh(screen);
             }
             Event::Click { id, .. } if id != "explorer.menu" => {
