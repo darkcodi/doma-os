@@ -398,6 +398,12 @@ fn a_menu_beside_another_one_gives_the_keyboard_back_to_that() {
     app.until("the second menu has the keyboard", |app| {
         app.saw(&Seen::KeyboardEnter("Beside".into()))
     });
+    app.roundtrip();
+    let keyboard = |seen: &Seen| match seen {
+        Seen::KeyboardEnter(on) => Some(on.clone()),
+        _ => None,
+    };
+    assert_eq!(app.last(keyboard), Some("Beside".into()), "it keeps it");
     app.take();
     app.close("Beside");
     app.until("the first one has it again", |app| {

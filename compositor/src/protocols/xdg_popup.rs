@@ -147,9 +147,14 @@ impl State {
             grab.ungrab(PopupUngrabStrategy::All);
             return;
         }
+        // The pointer lets go of the menu before, and that would end the hold on the keyboard, too: usually both menus come with
+        // the number of the same click. So the keyboard is free while that happens.
+        if keyboard.is_grabbed() {
+            keyboard.unset_grab(self);
+        }
+        pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
         keyboard.set_focus(self, grab.current_grab(), serial);
         keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
-        pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
         self.popup_grab = Some(grab);
         self.menu_is_ready();
     }
