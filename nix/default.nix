@@ -1,5 +1,14 @@
 # What this repository offers to Nix. `flake.nix` holds only the inputs.
-{ inputs }:
+{
+  inputs,
+  # The hashes of the finished programs, for each platform that has any (`nix/programs.sh` writes the file). Nothing is made
+  # from them: they only say what a download has to be.
+  listed ?
+    if builtins.pathExists ./programs.json then
+      builtins.fromJSON (builtins.readFile ./programs.json)
+    else
+      { },
+}:
 let
   inherit (inputs.nixpkgs) lib;
 
@@ -31,7 +40,7 @@ let
 
   # Everything that makes a NixOS system a Doma system.
   module = import ./modules {
-    inherit inputs own;
+    inherit inputs own listed;
     builds = buildFor;
   };
   # The platform is one of the settings.
@@ -226,11 +235,20 @@ in
           name = "doma-check";
           text = ''
             failed=()
-            for name in ${lib.escapeShellArgs (lib.attrNames inputs.self.checks.${system})}; do
+            for name in ${
+              lib.escapeShellArgs (
+                lib.remove "finished-programs" (lib.attrNames inputs.self.checks.${system})
+                ++ [ "finished-programs" ]
+              )
+            }; do
               echo "== $name"
               nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
                 ".#checks.${system}.$name" || failed+=("$name")
             done
+            if [ "''${failed[*]}" = finished-programs ]; then
+              echo "Every other check passed. This one only has to pass before main is pushed." >&2
+              exit 1
+            fi
             if [ ''${#failed[@]} -gt 0 ]; then
               echo "These checks failed: ''${failed[*]}" >&2
               exit 1
@@ -249,9 +267,14 @@ in
     // vmTestsFor system ./example.nix
     // {
       settings = import ./checks/settings.nix {
+        listing =
+          listed:
+          ((import ./. { inherit inputs listed; }).lib.fromFolder ./checks/folders/amber)
+          .nixosConfigurations.doma.config;
         pkgs = pkgsFor.${system};
         inherit nixosSystem fromFolder;
         inherit (buildFor.${system}) finished;
+        inherit (buildFor.${system}.common) src;
         # What the programs are for a profile with other packages. That takes no second nixpkgs: it only counts that it is
         # a different one, and that nothing is taken from it.
         finishedElsewhere =
@@ -265,6 +288,11 @@ in
               };
             };
           }).packages.${system}.finished;
+      };
+      finished-programs = import ./checks/programs.nix {
+        pkgs = pkgsFor.${system};
+        inherit (buildFor.${system}) finished;
+        listed = listed.${system} or null;
       };
       firmware = import ./checks/firmware.nix {
         pkgs = pkgsFor.${system};

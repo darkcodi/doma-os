@@ -42,11 +42,22 @@ esac
 
 const NIX: &str = r#"#!/usr/bin/env bash
 case "$1 $2" in
+  "eval --raw") case "$*" in *#packages.*-linux.finished.text) cat "$HERE/needs" ;; *) printf amber/doma ;; esac ;;
   "build --no-link") echo "/nix/store/$(printf 'f%.0s' {1..32})-doma-finished" ;;
   "path-info --recursive") cat "$HERE/paths.json" ;;
   "store dump-path") echo "$3" ;;
-  "eval --raw") printf amber/doma ;;
 esac
+"#;
+
+/// Computers download without an account. Only finished uploads are there.
+const CURL: &str = r#"#!/usr/bin/env bash
+for word; do [ "${before:-}" != --output ] || to=$word; before=$word; done
+file=${before#https://github.com/amber/doma/releases/download/}
+if jq --exit-status --arg name "${file#*/}" 'any(.assets[]; .name == $name and .state == "uploaded")' \
+  "$HERE/github/${file%%/*}.json" > /dev/null 2>&1
+then cat "$HERE/github/$file" > "$to"; printf 200
+else printf 404
+fi
 "#;
 
 const MAIN: &str = "programs-main";
@@ -73,7 +84,7 @@ impl Computer {
         for (name, text) in [
             ("bin/gh", GH),
             ("bin/nix", NIX),
-            ("bin/curl", "#!/bin/sh\nprintf 404\n"),
+            ("bin/curl", CURL),
             ("bin/zstd", "#!/bin/sh\nfor to; do :; done\ncat > \"$to\"\n"),
         ] {
             computer.write(name, text);
@@ -81,23 +92,14 @@ impl Computer {
             fs::set_permissions(computer.0.path().join(name), mode).unwrap();
         }
         let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for script in ["nix/programs.sh", "tests/nix.sh"] {
+        for script in ["nix/programs.sh", "tests/nix.sh", "tests/hooks/pre-push"] {
             let copy = computer.0.path().join("doma").join(script);
             fs::create_dir_all(copy.parent().unwrap()).unwrap();
             fs::copy(own.join(script), copy).unwrap();
         }
         // `tests/nix.sh` is only a way to the real Nix, and this one is on the way before it.
-        for arguments in [
-            "init --quiet",
-            "add .",
-            "-c user.name=Amber -c user.email=amber@example.com commit --quiet -m Start",
-        ] {
-            let git = Command::new("git")
-                .args(arguments.split(' '))
-                .current_dir(computer.0.path().join("doma"))
-                .status();
-            assert!(git.unwrap().success());
-        }
+        computer.git("init --quiet");
+        computer.commit();
         let known = |needs: &[char]| {
             let needs = needs
                 .iter()
@@ -110,7 +112,41 @@ impl Computer {
             format!("/nix/store/{}-doma-finished", "f".repeat(32)): known(&['d']),
         });
         computer.write("paths.json", &paths.to_string());
+        computer.write("needs", &format!("/nix/store/{}", path('d')));
+        // Packed for the first time, and its file is committed.
+        assert!(computer.run("").0.status.success());
+        computer.commit();
         computer
+    }
+
+    fn git(&self, arguments: &str) {
+        let git = Command::new("git")
+            .args(arguments.split(' '))
+            .current_dir(self.0.path().join("doma"))
+            .status();
+        assert!(git.unwrap().success());
+    }
+
+    fn commit(&self) {
+        self.git("add .");
+        self.git("-c user.name=Amber -c user.email=amber@example.com commit --quiet -m Change");
+    }
+
+    /// Puts something else in its place in a file.
+    fn change(&self, name: &str, from: &str, to: &str) {
+        let text = self.read(name);
+        assert!(text.contains(from), "{from} in {text}");
+        self.write(name, &text.replace(from, to));
+    }
+
+    /// What `--check` says, and whether that is good.
+    fn check(&self) -> (bool, String) {
+        let (output, calls) = self.run("--check");
+        assert!(calls.is_empty(), "{calls:?}");
+        (
+            output.status.success(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
     }
 
     fn write(&self, name: &str, text: &str) {
@@ -130,8 +166,8 @@ impl Computer {
         let programs = self.0.path().join("bin");
         let output = Command::new("bash")
             .arg(self.0.path().join("doma/nix/programs.sh"))
-            .args(options.split(' '))
-            .arg(self.0.path().join("pack"))
+            .args(options.split_whitespace())
+            .args((options != "--check").then(|| self.0.path().join("pack")))
             .env("HERE", self.0.path())
             .env("PATH", format!("{}:{system}", programs.display()))
             .output()
@@ -292,4 +328,107 @@ fn only_the_entry_of_main_makes_room() {
     assert!(said.contains("programs-releases is full"), "{said}");
     computer.upload("--upload");
     assert_eq!(computer.names(MAIN).len(), 5);
+}
+
+const FILE: &str = "doma/nix/programs.json";
+
+#[test]
+fn a_hash_in_the_repository_stays() {
+    let computer = Computer::new();
+    let first = computer.read(FILE);
+    let known: Value = serde_json::from_str(&first).unwrap();
+    let system = format!("{}-linux", std::env::consts::ARCH);
+    let known = known[&system].as_object().unwrap();
+    assert_eq!(known.len(), 2);
+    let of_d = &known[&format!("/nix/store/{}", path('d'))];
+    assert_eq!(*of_d, json!({"narHash": "sha256:0", "narSize": 1}));
+    computer.upload("--upload");
+
+    // Another computer has made something else of the same source.
+    computer.change("paths.json", "sha256:0", "sha256:1");
+    let elsewhere = computer.0.path().join("pack");
+    fs::rename(&elsewhere, computer.0.path().join("packed before")).unwrap();
+    assert!(computer.upload("--upload").is_empty(), "it takes the first");
+    assert_eq!(computer.read(FILE), first);
+    let info = computer.read(&format!("pack/{}", info('d')));
+    assert!(info.contains("NarHash: sha256:0"), "{info}");
+
+    // If nobody has the first one, a person has to say that another one counts now.
+    fs::remove_dir_all(&elsewhere).unwrap();
+    fs::remove_file(computer.0.path().join("github/programs-main.json")).unwrap();
+    let (output, calls) = computer.run("--upload");
+    assert_eq!((output.status.code(), calls), (Some(1), vec![]));
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(said.contains("Nothing was written"), "{said}");
+    assert_eq!(computer.read(FILE), first);
+}
+
+#[test]
+fn a_check_says_what_is_missing_before_a_push() {
+    let computer = Computer::new();
+    let (good, said) = computer.check();
+    assert!(!good && said.contains("isn't on GitHub"), "{said}");
+    computer.upload("--upload");
+    let (good, said) = computer.check();
+    assert!(good, "{said}");
+    computer.upload("--upload --release");
+
+    // Somebody has put another program there.
+    let there = format!("github/programs-releases/{}", info('d'));
+    computer.change(&there, "NarHash: sha256:0", "NarHash: sha256:9");
+    let (good, said) = computer.check();
+    let other = format!("programs-releases has another /nix/store/{}", path('d'));
+    assert!(!good && said.contains(&other), "{said}");
+    computer.change(&there, "NarHash: sha256:9", "NarHash: sha256:0");
+    // An upload broke off.
+    let [_, program] = computer.pack('d');
+    computer.put(&[(program.clone(), String::new())], LATELY, "starter");
+    let (good, said) = computer.check();
+    assert!(!good && said.contains("isn't there"), "{said}");
+    computer.put(&[(program, String::new())], LATELY, "uploaded");
+
+    // The code has changed, and nobody has packed it.
+    computer.write("needs", &format!("/nix/store/{}", path('b')));
+    let (good, said) = computer.check();
+    let new = format!("doesn't name /nix/store/{}", path('b'));
+    assert!(!good && said.contains(&new), "{said}");
+    // It is the file of the commit that counts, not what lies here.
+    fs::remove_file(computer.0.path().join(FILE)).unwrap();
+    computer.commit();
+    computer.write(FILE, "{}");
+    let (good, said) = computer.check();
+    assert!(!good && said.contains("has no nix/programs.json"), "{said}");
+}
+
+/// Only a real push asks `tests/hooks/pre-push`, and only about main.
+#[test]
+fn main_is_not_pushed_without_its_programs() {
+    let computer = Computer::new();
+    computer.git("config core.hooksPath tests/hooks");
+    computer.git("init --quiet --bare ../there");
+    let push = |branch: &str| {
+        let system = std::env::var("PATH").unwrap();
+        let programs = computer.0.path().join("bin");
+        let git = Command::new("git")
+            .args([
+                "push",
+                "--quiet",
+                "../there",
+                &format!("HEAD:refs/heads/{branch}"),
+            ])
+            .current_dir(computer.0.path().join("doma"))
+            .env("HERE", computer.0.path())
+            .env("PATH", format!("{}:{system}", programs.display()))
+            .output();
+        git.unwrap()
+    };
+    assert!(push("next").status.success());
+    let refused = push("main");
+    let said = String::from_utf8(refused.stderr).unwrap();
+    assert!(
+        !refused.status.success() && said.contains("Don't push yet"),
+        "{said}"
+    );
+    computer.upload("--upload");
+    assert!(push("main").status.success());
 }

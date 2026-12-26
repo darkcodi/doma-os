@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Before main is pushed: are the finished programs of its last commit on GitHub, and are they the ones that
+# nix/programs.json names? Otherwise computers would refuse them, or compile Doma. It takes some seconds.
+#
+# Git runs this only if you turn it on in your copy of the repository. `git push --no-verify` leaves it out once.
+#
+#   git config core.hooksPath tests/hooks
+set -euo pipefail
+# Git names its folder for a hook, and that would count in every other folder as well.
+unset $(git rev-parse --local-env-vars)
+while read -r _ commit to _; do
+  # A branch that is deleted has only zeros.
+  if [ "$to" = refs/heads/main ] && [ -n "${commit//0/}" ]; then
+    nix/programs.sh --check --commit "$commit" < /dev/null
+  fi
+done

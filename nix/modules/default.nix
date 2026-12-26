@@ -1,9 +1,11 @@
 # Everything that makes a NixOS system a Doma system. `inputs` are those of this Doma build, `own` are the sources of what
-# its programs are made with (`../own.nix`), and `builds` has the programs for each platform (`../package.nix`).
+# its programs are made with (`../own.nix`), `builds` has the programs for each platform (`../package.nix`), and `listed` the
+# hashes of those that can be downloaded (`../programs.json`).
 {
   inputs,
   own,
   builds,
+  listed,
 }:
 {
   config,
@@ -33,6 +35,25 @@
 
   doma.build = builds.${pkgs.stdenv.hostPlatform.system};
   doma.package = lib.mkDefault config.doma.build.doma;
+  doma.finished =
+    let
+      programs = listed.${pkgs.stdenv.hostPlatform.system} or null;
+      # Tests put another Doma in its place.
+      needs = map (
+        program: if program == config.doma.build.doma then config.doma.package else program
+      ) config.doma.build.finished;
+      name = builtins.unsafeDiscardStringContext;
+    in
+    if programs == null then
+      null
+    else
+      {
+        inherit programs;
+        needs = map (program: {
+          plan = name program.drvPath;
+          path = name program.outPath;
+        }) needs;
+      };
   # What a first profile pins its versions with. A system that was made from a folder has the lock file of that one.
   doma.recorded."flake.lock" = lib.mkDefault (
     builtins.toFile "flake.lock" (

@@ -5,39 +5,103 @@
 #   tests/queue.sh nix/programs.sh --commit 9f6a9fc /tmp/programs     # Another one
 #   tests/queue.sh nix/programs.sh --upload /tmp/programs             # And adds them on GitHub to those of main
 #   tests/queue.sh nix/programs.sh --upload --release /tmp/programs   # Or to those of the releases
+#   nix/programs.sh --check                                           # Before every push of main. Takes some seconds
 #
 # The folder is a package cache for Nix: `nix-cache-info`, and two files for each path of the store that
-# cache.nixos.org doesn't have. It has no folders in it, because the files of a release can't have any. Nothing is signed:
-# whoever can change the files on GitHub can change the source as well.
+# cache.nixos.org doesn't have. It has no folders in it, because the files of a release can't have any. Nothing is signed.
+# Instead, `nix/programs.json` has the hash of each, and computers refuse any other program. Packing the last commit writes
+# that file. Commit it before you push. The programs aren't made from it, so that commit has the same ones.
+#
+# --check compares three things and downloads no program: what the commit leads to, what its file says, and what is on
+# GitHub. --upload ends with it.
 #
 # On GitHub they are in two entries on the Releases page of the repository in nix/repository.nix. What is in
 # `programs-releases` stays for good. In `programs-main`, every upload deletes what is older than 60 days, unless this
 # commit or something younger needs it. Upload before you push (docs/DEVELOPMENT.md, "Finished programs").
 set -euo pipefail
 
-usage() { sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2; }
-commit=HEAD entry=programs-main upload='' folder=''
+usage() { sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+commit=HEAD entry=programs-main upload='' check='' folder=''
 while [ $# -gt 0 ]; do
   case $1 in
     --commit) commit=${2:?}; shift ;;
     --upload) upload=1 ;;
     --release) entry=programs-releases ;;
+    --check) check=1 ;;
     -*) usage ;;
     *) [ -z "$folder" ] || usage; folder=$1 ;;
   esac
   shift
 done
-[ -n "$folder" ] || usage
+if [ -n "$check" ]; then [ -z "$folder$upload" ] || usage; else [ -n "$folder" ] || usage; fi
 [ -n "$upload" ] || [ "$entry" = programs-main ] || usage
 
 source=$(realpath "$(dirname "$0")/..")
 nix() { (cd "$source" && tests/nix.sh "$@"); }
 commit=$(git -C "$source" rev-parse --verify --end-of-options "$commit^{commit}")
+system=$(uname -m)-linux
+file=nix/programs.json
+repository=$(nix eval --raw --file "$source/nix/repository.nix")
+work=$(mktemp --directory)
+trap 'rm -rf "${work:?}"' EXIT
+
+# Asks an entry for a file: `get programs-main/x.narinfo to`. Prints what GitHub answers, such as 200, or 000 without a
+# network.
+get() {
+  curl --silent --location --retry 3 --output "$2" --write-out '%{http_code}' "${@:3}" \
+    "https://github.com/$repository/releases/download/$1" || true
+}
+says() { sed -n "s/^$1: //p" "$2"; }
+
+# What a computer would get for this commit, asked in the same order.
+check() {
+  local listed needed path hash wanted from answer program found good=1
+  wrong() { echo "programs: $*" >&2; good=''; }
+  if ! listed=$(git -C "$source" show "$commit:$file" 2> /dev/null); then
+    wrong "commit ${commit:0:7} has no $file, so no computer could tell a wrong program from the right one."
+    listed='{}'
+  fi
+  needed=$(nix eval --raw "git+file://$source?rev=$commit#packages.$system.finished.text" < /dev/null)
+  for path in $needed; do
+    jq --exit-status --arg system "$system" --arg path "$path" '.[$system][$path]' <<< "$listed" > /dev/null ||
+      wrong "$file of commit ${commit:0:7} doesn't name $path, so every computer would compile it."
+  done
+  while IFS=$'\t' read -r path wanted; do
+    hash=$(basename "$path" | cut -c1-32) found=''
+    for from in programs-releases programs-main; do
+      answer=$(get "$from/$hash.narinfo" "$work/info")
+      if [ "$answer" = 200 ]; then
+        found=1
+        [ "$(says NarHash "$work/info")" = "$wanted" ] || wrong "$from has another $path than $file says."
+        program=$(says URL "$work/info")
+        answer=$(get "$from/$program" /dev/null --head)
+        [ "$answer" != 404 ] || wrong "$from names $path, but its program $program isn't there."
+      fi
+      case $answer in
+        200 | 404) ;;
+        *) echo "programs: GitHub doesn't say whether it has $path (answer $answer)." >&2; exit 1 ;;
+      esac
+      [ -z "$found" ] || break
+    done
+    [ -n "$found" ] || wrong "$path isn't on GitHub, so every computer would compile it."
+  done < <(jq --raw-output --arg system "$system" '.[$system] // {} | to_entries[] | [.key, .value.narHash] | @tsv' <<< "$listed")
+  if [ -z "$good" ]; then
+    echo "programs: Don't push yet. Pack them, commit $file and upload them (docs/DEVELOPMENT.md, \"Finished programs\")." >&2
+    exit 1
+  fi
+  echo "programs: everything that commit ${commit:0:7} needs is on GitHub, as $file says." >&2
+}
+if [ -n "$check" ]; then check; exit; fi
+
+# The programs of the last commit are written into the file that lies here. An older commit has its own, which stays.
+newest=''
+[ "$commit" != "$(git -C "$source" rev-parse HEAD)" ] || newest=1
+listed=$(if [ -n "$newest" ]; then cat "$source/$file"; else git -C "$source" show "$commit:$file"; fi 2> /dev/null) || listed='{}'
 mkdir -p "$folder"
 folder=$(realpath "$folder")
 printf 'StoreDir: /nix/store\nWantMassQuery: 0\nPriority: 50\n' > "$folder/nix-cache-info"
 
-list=$(nix build --no-link --print-out-paths "git+file://$source?rev=$commit#packages.$(uname -m)-linux.finished")
+list=$(nix build --no-link --print-out-paths "git+file://$source?rev=$commit#packages.$system.finished")
 paths=$(nix path-info --recursive --json --json-format 1 "$list")
 
 # What came from cache.nixos.org is signed by it. The rest was made here, but may still be there as well.
@@ -45,10 +109,28 @@ made=$(jq --raw-output --arg list "$list" 'to_entries[]
   | select(.key != $list and ([.value.signatures[]? | startswith("cache.nixos.org-1:")] | any | not)) | .key' \
   <<< "$paths")
 names=()
+# Gets a program that somebody else has packed: `take <hash> <its NarHash>`.
+take() {
+  local from program
+  for from in programs-releases programs-main; do
+    [ "$(get "$from/$1.narinfo" "$work/info")" = 200 ] && [ "$(says NarHash "$work/info")" = "$2" ] || continue
+    program=$(says URL "$work/info")
+    [ "$(get "$from/$program" "$work/program")" = 200 ] || continue
+    [ "$(sha256sum "$work/program" | cut -d' ' -f1).nar.zst" = "$program" ] || continue
+    mv "$work/program" "$folder/$program"
+    mv "$work/info" "$folder/$1.narinfo"
+    return
+  done
+  return 1
+}
 while read -r path; do
   [ -n "$path" ] || continue
   hash=$(basename "$path" | cut -c1-32)
-  if [ -e "$folder/$hash.narinfo" ]; then names+=("$hash.narinfo"); continue; fi
+  wanted=$(jq --raw-output --arg system "$system" --arg path "$path" '.[$system][$path].narHash // empty' <<< "$listed")
+  if [ -e "$folder/$hash.narinfo" ] && [ "${wanted:-$(says NarHash "$folder/$hash.narinfo")}" = "$(says NarHash "$folder/$hash.narinfo")" ]; then
+    names+=("$hash.narinfo")
+    continue
+  fi
   known=$(curl --silent --head --output /dev/null --write-out '%{http_code}' --retry 3 \
     "https://cache.nixos.org/$hash.narinfo")
   case $known in
@@ -56,8 +138,18 @@ while read -r path; do
     404) echo "programs: $path" >&2 ;;
     *) echo "programs: cache.nixos.org doesn't say whether it has $path" >&2; exit 1 ;;
   esac
+  # A program that is made twice isn't always the same. The first one counts, because computers have its hash already.
+  if [ -n "$wanted" ] && [ "$wanted" != "$(jq --raw-output --arg path "$path" '.[$path].narHash' <<< "$paths")" ]; then
+    take "$hash" "$wanted" || {
+      echo "programs: this computer has made another $path than $file says, and the one it says isn't on GitHub." >&2
+      echo "programs: Nothing was written. To offer the one from here, take its entry out of $file first." >&2
+      exit 1
+    }
+    names+=("$hash.narinfo")
+    continue
+  fi
   nix store dump-path "$path" < /dev/null | zstd --quiet --force -19 --threads=0 -o "$folder/new"
-  # Named by its content. A program that is made twice isn't always the same, and its two files have to fit together.
+  # Named by its content, so that its two files always fit together.
   packed=$(sha256sum "$folder/new" | cut -d' ' -f1)
   size=$(stat --format %s "$folder/new")
   mv "$folder/new" "$folder/$packed.nar.zst"
@@ -71,9 +163,16 @@ while read -r path; do
   names+=("$hash.narinfo")
 done <<< "$made"
 echo "programs: ${#names[@]} paths, $(du -sh "$folder" | cut -f1) in $folder" >&2
+if [ -n "$newest" ] && [ ${#names[@]} -gt 0 ]; then
+  (cd "$folder" && jq --null-input --raw-input --sort-keys --argjson listed "$listed" --arg system "$system" '
+    reduce inputs as $line ({}; ($line | split(": ")) as $said | .[input_filename][$said[0]] = $said[1])
+    | map({key: .StorePath, value: {narHash: .NarHash, narSize: (.NarSize | tonumber)}}) | from_entries
+    | $listed + {$system: .}' "${names[@]}") > "$work/listed"
+  cmp --silent "$work/listed" "$source/$file" || cat "$work/listed" > "$source/$file"
+  [ -z "$(git -C "$source" status --porcelain -- "$file")" ] || echo "programs: $file is new. Commit it before you push." >&2
+fi
 [ -n "$upload" ] && [ ${#names[@]} -gt 0 ] || exit 0
 
-repository=$(nix eval --raw --file "$source/nix/repository.nix")
 release() { gh release "$1" "$entry" --repo "$repository" "${@:2}"; }
 notes="Computers with Doma download these files by themselves, so that nobody has to compile Doma. This isn't a version of \
 Doma, and there is nothing here to install. Get Doma from \
@@ -85,8 +184,6 @@ esac
 release view > /dev/null 2>&1 || release create --prerelease --latest=false --title "$title" --notes "$notes"
 
 cd "$folder"
-work=$(mktemp --directory)
-trap 'rm -rf "${work:?}"' EXIT
 there() { release view --json assets | jq .assets; }
 delete() {
   while IFS=$'\t' read -r name why; do
@@ -150,3 +247,4 @@ upload "${programs[@]}"
 upload "${infos[@]}"
 echo "programs: added ${#programs[@]} programs to $entry of $repository" >&2
 [ "$entry" != programs-main ] || clear_away 60
+check

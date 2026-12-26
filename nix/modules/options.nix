@@ -18,6 +18,15 @@ in
       '';
     };
 
+    finished = mkOption {
+      type = types.nullOr types.raw;
+      description = ''
+        For whoever builds this system (`services/activation-helper/src/finished.rs`): which programs of Doma it needs, and
+        what the source of this Doma says about those that can be downloaded. `null` if it says nothing. The system itself
+        isn't made from this.
+      '';
+    };
+
     setup = mkOption {
       type = types.raw;
       description = ''

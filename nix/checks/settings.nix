@@ -7,6 +7,10 @@
   # What this Doma build makes itself, and the same for a profile that has another nixpkgs.
   finished,
   finishedElsewhere,
+  # What its programs are compiled from.
+  src,
+  # The settings of the example, for a Doma whose `nix/programs.json` says this.
+  listing,
 }:
 let
   inherit (pkgs) lib;
@@ -463,6 +467,40 @@ let
     finished-programs-fit-every-profile = {
       expr = finishedElsewhere.text;
       expected = toString finished;
+    };
+    # Or writing down the hashes of the programs would lead to other programs.
+    programs-json-is-no-part-of-the-programs = {
+      expr = lib.attrNames (builtins.readDir "${src}");
+      expected = [
+        "Cargo.lock"
+        "Cargo.toml"
+        "apps"
+        "cli"
+        "compositor"
+        "crates"
+        "services"
+      ];
+    };
+    a-system-says-which-programs-it-needs = {
+      expr = (listing { x86_64-linux."/nix/store/x".narHash = "sha256-x"; }).doma.finished;
+      expected = {
+        programs."/nix/store/x".narHash = "sha256-x";
+        needs = map (program: {
+          plan = builtins.unsafeDiscardStringContext program.drvPath;
+          path = builtins.unsafeDiscardStringContext program.outPath;
+        }) finished;
+      };
+    };
+    # A fork without the file, or without programs for this platform.
+    a-source-can-say-nothing-about-its-programs = {
+      expr = map (listed: (listing listed).doma.finished) [
+        { }
+        { aarch64-linux = { }; }
+      ];
+      expected = [
+        null
+        null
+      ];
     };
     a-system-has-the-finished-programs = {
       expr = [

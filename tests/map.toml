@@ -80,7 +80,7 @@ packages = ["doma-session-manager", "doma-fakes"]
 cases = ["files"]
 
 [[map]]
-files = ["nix/programs.sh"]
+files = ["nix/programs.sh", "tests/hooks/**"]
 why = "what goes to GitHub for computers to download"
 packages = ["doma-fakes"]
 
