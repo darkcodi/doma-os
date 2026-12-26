@@ -236,6 +236,7 @@ impl Hands {
                 tell(News::Desk {
                     desktop: home.join("Desktop").is_dir(),
                     projects: home.join("Projects").is_dir(),
+                    installer: doma_platform::drives::brings_doma(),
                 });
             }),
             Ask::Trash => Box::new(move |tell| {

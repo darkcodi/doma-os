@@ -50,13 +50,27 @@ const IN_MENU: usize = 6;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Catalog {
     installed: Vec<App>,
+    /// Doma runs from a drive or from memory, and can be installed from there.
+    on_a_drive: bool,
 }
 
 impl Catalog {
     pub fn new(mut installed: Vec<App>) -> Catalog {
         installed.retain(|app| !OWN.iter().any(|own| own.0 == app.id));
         installed.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
-        Catalog { installed }
+        Catalog {
+            installed,
+            on_a_drive: false,
+        }
+    }
+
+    pub fn on_a_drive(self, on_a_drive: bool) -> Catalog {
+        Catalog { on_a_drive, ..self }
+    }
+
+    /// The installer, where there is something to install.
+    pub fn installer(&self) -> Option<App> {
+        self.on_a_drive.then(|| self.find("installer")).flatten()
     }
 
     /// The apps at the top of the menu.

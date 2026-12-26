@@ -260,6 +260,7 @@ impl Services {
                     .collect();
                 failed("Software", self.start("software", &address).await)?
             }
+            Ask::Installer => failed("The installer", self.start("installer", &[]).await)?,
             Ask::Settings(page) => failed(
                 "Settings",
                 self.start("settings", &[format!("doma:settings/{page}")])

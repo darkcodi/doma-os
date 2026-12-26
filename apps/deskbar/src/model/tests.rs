@@ -418,6 +418,29 @@ fn a_slider_asks_once_at_a_time_and_ends_where_the_hand_did() {
 }
 
 #[test]
+fn keys_change_the_sound_and_the_light() {
+    let mut bar = bar();
+    let (_, order) = one(bar.hear(News::Key(Key::Louder)));
+    assert_eq!(order, Order::System(Wish::Volume(67)));
+    // A key that is held is faster than the sound server.
+    assert!(bar.hear(News::Key(Key::Louder)).is_empty());
+    assert_eq!(bar.system().sound.unwrap().volume, 72);
+    let (_, order) = one(bar.hear(News::Key(Key::Mute)));
+    assert_eq!(order, Order::System(Wish::Mute(true)));
+
+    let (ticket, order) = one(bar.hear(News::Key(Key::Brighter)));
+    assert_eq!(order, Order::System(Wish::Light(true)));
+    assert!(bar.hear(News::Key(Key::Brighter)).is_empty());
+    bar.hear(News::Answer(ticket, Ok(Reply::Done)));
+    let (_, order) = one(bar.hear(News::Key(Key::Darker)));
+    assert_eq!(order, Order::System(Wish::Light(false)));
+
+    bar.hear(News::Sound(None));
+    assert!(bar.hear(News::Key(Key::Louder)).is_empty());
+    assert_eq!(Key::named("brightness-up"), Some(Key::Brighter));
+}
+
+#[test]
 fn the_sound_menu_is_that_of_the_mock() {
     let mut bar = bar();
     assert_eq!(
@@ -970,6 +993,16 @@ fn text_from_outside_is_one_line() {
     assert_eq!(plain("abcdef", 3), "abc…");
     assert_eq!(plain("abc", 3), "abc");
     assert_eq!(plain("äöüß", 2), "äö…");
+}
+
+#[test]
+fn a_drive_to_install_from_offers_that_first() {
+    let mut bar = bar();
+    assert_eq!(bar.menu(&Menu::Doma)[0].text, "Files");
+    bar.hear(News::Apps(Catalog::new(vec![]).on_a_drive(true)));
+    assert_eq!(bar.menu(&Menu::Doma)[0].text, "Install Doma");
+    let (_, order) = one(bar.choose(&Menu::Doma, "deskbar.menu.installer"));
+    assert!(matches!(order, Order::Open { app, .. } if app == "installer"));
 }
 
 #[test]

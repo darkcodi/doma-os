@@ -17,6 +17,8 @@ pub enum Thing {
     /// `~/Projects`, if there is one.
     Projects,
     Drive(String),
+    /// Installs Doma, while it runs from a drive or from memory.
+    Installer,
     Trash,
 }
 
@@ -44,6 +46,7 @@ pub(super) struct Desk {
     /// Keys of what is selected and no file.
     chosen: BTreeSet<String>,
     projects: bool,
+    installer: bool,
 }
 
 impl Files {
@@ -87,6 +90,9 @@ impl Files {
             one("Doma", "disk", Thing::Doma),
             one("Home", "home", Thing::Home),
         ];
+        if self.desk.installer {
+            all.push(one("Install Doma", "installer", Thing::Installer));
+        }
         if self.desk.projects {
             all.push(one("Projects", "folder", Thing::Projects));
         }
@@ -116,7 +122,7 @@ impl Files {
                 .iter()
                 .find(|drive| drive.id == *id)
                 .and_then(|drive| drive.mounted.clone()),
-            Thing::Doma | Thing::Trash => None,
+            Thing::Doma | Thing::Installer | Thing::Trash => None,
         }
     }
 
@@ -144,6 +150,7 @@ impl Files {
     fn open_thing(&mut self, thing: &Thing) {
         match thing {
             Thing::Doma => self.ask(Ask::Settings("storage".into())),
+            Thing::Installer => self.ask(Ask::Installer),
             Thing::Trash => self.show_trash(),
             Thing::Drive(id) => self.open_drive(id),
             Thing::Home | Thing::Projects => {
@@ -222,8 +229,9 @@ impl Files {
         items
     }
 
-    pub(super) fn has_seen_desk(&mut self, desktop: bool, projects: bool) {
+    pub(super) fn has_seen_desk(&mut self, desktop: bool, projects: bool, installer: bool) {
         self.desk.projects = projects;
+        self.desk.installer = installer;
         let missing = self
             .folder(DESK)
             .filter(|folder| matches!(folder.reading, Reading::Failed(_)))

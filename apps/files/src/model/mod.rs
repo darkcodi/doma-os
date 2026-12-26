@@ -862,7 +862,11 @@ impl Files {
                     &sentence(&why),
                 ),
             },
-            News::Desk { desktop, projects } => self.has_seen_desk(desktop, projects),
+            News::Desk {
+                desktop,
+                projects,
+                installer,
+            } => self.has_seen_desk(desktop, projects, installer),
             News::Renamed { from, to, result } => self.has_renamed(&from, &to, result),
             News::RenameNeedsCopy { from, to } => self.rename_by_copy(from, to),
             News::Progress { work, progress } => self.progressed(work, progress),

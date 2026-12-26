@@ -163,9 +163,11 @@ impl Deskbar {
         let open = |id: &str, name: &str, icon: Icon| {
             Entry::new(format!("deskbar.menu.{id}"), name, Act::Open(id.to_owned())).icon(icon)
         };
-        let mut entries: Vec<Entry> = Catalog::own()
-            .map(|app| open(&app.id, &app.name, app.icon))
-            .collect();
+        let mut entries = Vec::new();
+        if let Some(app) = self.apps.installer() {
+            entries.extend([open(&app.id, &app.name, app.icon), Entry::separator()]);
+        }
+        entries.extend(Catalog::own().map(|app| open(&app.id, &app.name, app.icon)));
         entries.push(Entry::separator());
         let mut installed: Vec<Entry> = self
             .apps

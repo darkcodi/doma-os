@@ -98,6 +98,8 @@ pub enum Ask {
     Software(Option<String>),
     /// The page in Settings about how long files stay.
     Settings(String),
+    /// Opens the installer.
+    Installer,
 
     /// The profile of this computer.
     Setup,
@@ -221,6 +223,8 @@ pub enum News {
     Desk {
         desktop: bool,
         projects: bool,
+        /// Doma can be installed from where it runs.
+        installer: bool,
     },
     NewFolder(Result<PathBuf, Sentence>),
     Renamed {

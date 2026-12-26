@@ -73,6 +73,7 @@ impl Places {
             }
         }
         Catalog::new(found.into_values().flatten().collect())
+            .on_a_drive(doma_platform::drives::brings_doma())
     }
 
     fn app(&self, id: &str, path: &Path) -> Option<App> {

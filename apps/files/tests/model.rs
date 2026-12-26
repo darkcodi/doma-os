@@ -35,6 +35,29 @@ fn home() -> Stage {
     })
 }
 
+// The desktop.
+
+#[test]
+fn a_doma_that_runs_from_a_drive_has_the_installer_on_its_desktop() {
+    let mut s = home();
+    s.files.show_desk();
+    s.settle();
+    let names = |s: &Stage| -> Vec<String> {
+        let fixed = s.files.fixed();
+        fixed.into_iter().map(|fixed| fixed.name).collect()
+    };
+    assert!(!names(&s).contains(&"Install Doma".into()));
+    s.hears(News::Desk {
+        desktop: true,
+        projects: false,
+        installer: true,
+    });
+    assert_eq!(names(&s), ["Doma", "Home", "Install Doma", "Trash"]);
+    s.hold(|ask| *ask == Ask::Installer);
+    s.files.open("desktop", "/Install Doma".as_ref());
+    assert_eq!(s.files.asks(), [Ask::Installer]);
+}
+
 // At a glance.
 
 #[test]
