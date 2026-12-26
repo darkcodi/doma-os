@@ -1,4 +1,4 @@
-//! What the profile says about files and folders: which survive a reboot, and which are in the repository.
+//! What the profile says about files and folders: which survive a restart, and which are in the repository.
 //!
 //! The rules themselves are in `doma_profile`. This puts them into the words and marks of an Explorer window.
 
@@ -8,16 +8,16 @@ use doma_profile::{FileRule, FolderState, Setup, file_rule, folder_state};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Whether something survives a reboot, and why.
+/// Whether something survives a restart, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Lasting {
-    /// Gone after the next reboot.
+    /// Gone after the next restart.
     Temporary,
     /// Has a rule of its own.
     Kept,
     /// Is in a folder that has the rule. That folder's name.
     With(String),
-    /// Files in the repository come back after every reboot, wherever they are.
+    /// Files in the repository come back after every restart, wherever they are.
     InRepo,
     /// The profile hasn't been read yet, or can't be.
     Unknown,
@@ -113,7 +113,7 @@ impl Rules {
         }
     }
 
-    /// Whether this path survives a reboot. `short` starts with `~/`.
+    /// Whether this path survives a restart. `short` starts with `~/`.
     pub fn lasting(&self, short: &str) -> Lasting {
         match folder_state(&self.folders, short) {
             FolderState::Persistent => return Lasting::Kept,
@@ -274,11 +274,11 @@ fn below(path: &str, folder: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// `, gone after the next reboot`, with what stays.
+/// `, gone after the next restart`, with what stays.
 pub fn what_goes(kept_inside: &[String]) -> String {
     match kept_inside {
-        [] => "gone after the next reboot".into(),
-        kept => format!("gone after the next reboot, except {}", words::names(kept)),
+        [] => "gone after the next restart".into(),
+        kept => format!("gone after the next restart, except {}", words::names(kept)),
     }
 }
 
@@ -414,7 +414,7 @@ mod tests {
         assert!(r.has_entry("~/Projects/") && !r.has_entry("~/Projects/film"));
         assert_eq!(
             what_goes(&r.kept_inside("~/Sample")),
-            "gone after the next reboot, except Projects"
+            "gone after the next restart, except Projects"
         );
     }
 

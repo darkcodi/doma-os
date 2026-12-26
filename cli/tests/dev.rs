@@ -213,7 +213,7 @@ fn what_was_done_on_a_screen_becomes_a_case() {
         "doma screen run one --wait-ready -- explorer",
         "doma screen tree one",
         "doma screen click one --role folder --name Sample --button right",
-        "doma screen click one --id explorer.keep-after-reboot",
+        "doma screen click one --id explorer.keep-after-restart",
         "doma screen wait one --id explorer.persistence --value persistent",
     ] {
         computer.shell(line).ok();

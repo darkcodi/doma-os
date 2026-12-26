@@ -857,9 +857,9 @@ impl Taskbar {
                 vec![
                     folder_names(folders),
                     if folders.iter().all(|folder| is_hidden(folder)) {
-                        "To keep one, choose Hidden files in Explorer, right-click it and choose Keep after reboot."
+                        "To keep one, choose Hidden files in Explorer, right-click it and choose Keep after restart."
                     } else {
-                        "To keep one, right-click it in Explorer and choose Keep after reboot."
+                        "To keep one, right-click it in Explorer and choose Keep after restart."
                     }
                     .into(),
                 ],

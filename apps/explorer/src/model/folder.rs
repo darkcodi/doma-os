@@ -35,7 +35,7 @@ pub struct Look {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Sort {
-    AfterReboot,
+    AfterRestart,
     Repository,
     Size,
     Changed,
@@ -87,7 +87,7 @@ pub struct Row {
     pub folder: bool,
     /// Drawn like something that won't last.
     pub temporary: bool,
-    /// `Kept`, `Temporary`, `Kept with Projects`, `Until reboot`.
+    /// `Kept`, `Temporary`, `Kept with Projects`, `Until restart`.
     pub lasting: String,
     /// `persistent`, `temporary`, `inherited`.
     pub value: &'static str,
@@ -181,7 +181,7 @@ impl Folder {
         self.zones.iter().map(|zone| zone.items.len()).sum()
     }
 
-    /// Whether what is in here survives a reboot, where nothing says otherwise.
+    /// Whether what is in here survives a restart, where nothing says otherwise.
     pub fn most(&self) -> &Lasting {
         self.rules.most()
     }
@@ -219,7 +219,7 @@ impl Folder {
             let (x, y) = (&self.entries[*a], &self.entries[*b]);
             let by = match self.look.sort {
                 Sort::Name => Ordering::Equal,
-                Sort::AfterReboot => lasting_rank(&states[*a].0).cmp(&lasting_rank(&states[*b].0)),
+                Sort::AfterRestart => lasting_rank(&states[*a].0).cmp(&lasting_rank(&states[*b].0)),
                 Sort::Repository => repo_rank(states[*a].1).cmp(&repo_rank(states[*b].1)),
                 Sort::Size if x.folder && y.folder => x.items.cmp(&y.items),
                 Sort::Size => x.size.cmp(&y.size),
@@ -256,7 +256,7 @@ impl Folder {
             .into_iter()
             .partition(|at| states[*at].0.is_temporary());
         if kept.is_empty() && !home.is_home(&self.path) {
-            let words = "Everything in here is gone after the next reboot".to_string();
+            let words = "Everything in here is gone after the next restart".to_string();
             return whole(Ground::Temporary, Some(("Temporary", words)), temporary);
         }
         vec![
@@ -267,7 +267,7 @@ impl Folder {
             },
             Zone {
                 ground: Ground::Temporary,
-                ledge: Some(("Temporary", "Gone after the next reboot".into())),
+                ledge: Some(("Temporary", "Gone after the next restart".into())),
                 items: temporary,
             },
         ]
@@ -292,7 +292,7 @@ impl Folder {
             folder: entry.folder,
             temporary: lasting.is_temporary(),
             lasting: if lapsing && lasting.is_temporary() {
-                "Until reboot".into()
+                "Until restart".into()
             } else {
                 lasting.words()
             },
@@ -329,7 +329,7 @@ impl Folder {
         let about = |name: String, lasting: &Lasting, lapsing: bool, inside: &[String]| {
             let words = match lasting {
                 Lasting::Temporary if lapsing => {
-                    "stays until the next reboot, and is temporary from then on".to_string()
+                    "stays until the next restart, and is temporary from then on".to_string()
                 }
                 Lasting::Temporary => format!("Temporary, {}", what_goes(inside)),
                 Lasting::Unknown | Lasting::Elsewhere => return String::new(),

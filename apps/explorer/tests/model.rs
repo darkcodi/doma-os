@@ -112,7 +112,7 @@ fn the_status_line_is_about_what_is_selected() {
     assert_eq!(
         s.status("~"),
         (
-            "Scratch: Temporary, gone after the next reboot".into(),
+            "Scratch: Temporary, gone after the next restart".into(),
             "temporary"
         )
     );
@@ -148,7 +148,7 @@ fn a_temporary_folder_says_so_all_over_unless_something_in_it_is_kept() {
     let scratch = s.open("~/Scratch");
     assert_eq!(
         s.folder(&scratch).zones[0].ledge.as_ref().unwrap().1,
-        "Everything in here is gone after the next reboot"
+        "Everything in here is gone after the next restart"
     );
     assert!(s.files.is_temporary(s.files.window(&scratch).unwrap()));
     assert_eq!(s.status(&scratch).1, "temporary");
@@ -160,7 +160,7 @@ fn a_temporary_folder_says_so_all_over_unless_something_in_it_is_kept() {
     s.select("~", &["Sample"]);
     assert_eq!(
         s.status("~").0,
-        "Sample: Temporary, gone after the next reboot, except Projects"
+        "Sample: Temporary, gone after the next restart, except Projects"
     );
     let sample = s.open_in("~", "Sample");
     assert_eq!(s.folder(&sample).zones.len(), 2);
@@ -174,7 +174,7 @@ fn outside_the_home_folder_the_profile_has_no_say() {
     fs::write(elsewhere.path().join("a.txt"), "a").unwrap();
     let key = s.open(elsewhere.path().to_str().unwrap());
     assert_eq!(s.line(&key, "a.txt"), "a.txt |  |  | 1 KB");
-    assert_eq!(s.item(&key, "a.txt", "explorer.keep-after-reboot"), None);
+    assert_eq!(s.item(&key, "a.txt", "explorer.keep-after-restart"), None);
     assert_eq!(s.item(&key, "a.txt", "explorer.include-in-repo"), None);
     assert_eq!(s.status(&key), (String::new(), ""));
 }
@@ -328,14 +328,14 @@ fn ten_thousand_files_are_no_reason_to_wait() {
     assert!(start.elapsed().as_millis() < 1500, "{:?}", start.elapsed());
 }
 
-// Keep after reboot.
+// Keep after restart.
 
 #[test]
 fn keeping_a_folder_shows_progress_and_ends_with_one_rule() {
     let mut s = home();
     s.service.quick = false;
     s.open("~");
-    s.choose("~", "Scratch", "explorer.keep-after-reboot");
+    s.choose("~", "Scratch", "explorer.keep-after-restart");
     assert_eq!(
         s.status("~"),
         ("Scratch: copying the files, 0%".into(), "temporary")
@@ -363,7 +363,7 @@ fn keeping_a_folder_shows_progress_and_ends_with_one_rule() {
 fn a_job_that_ends_before_anybody_knows_its_name_counts() {
     let mut s = home();
     s.open("~");
-    s.choose("~", "Scratch", "explorer.keep-after-reboot");
+    s.choose("~", "Scratch", "explorer.keep-after-restart");
     assert_eq!(s.status("~").1, "persistent");
     assert_eq!(s.service.kept(), ["~/Documents", "~/Projects", "~/Scratch"]);
 }
@@ -373,7 +373,7 @@ fn a_program_with_open_files_is_named() {
     let mut s = home();
     s.service.quick = false;
     s.open("~");
-    s.choose("~", "Scratch", "explorer.keep-after-reboot");
+    s.choose("~", "Scratch", "explorer.keep-after-restart");
     s.moving("~/Scratch", Moving::Waiting(vec!["Blender".into()]), 0, 0);
     let (text, more) = s.message().unwrap();
     assert_eq!(text, "Blender has files open in Scratch.");
@@ -403,7 +403,7 @@ fn a_program_with_open_files_is_named() {
     s.hears(News::Job(stopped));
     assert_eq!(
         s.status("~").0,
-        "Scratch: Temporary, gone after the next reboot"
+        "Scratch: Temporary, gone after the next restart"
     );
     assert_eq!(s.message(), None);
 }
@@ -413,7 +413,7 @@ fn a_refusal_and_a_vanished_service_are_sentences() {
     let mut s = home();
     s.open("~");
     s.service.refuses = Some("~/Scratch is a link. Keep the folder it leads to: ~/Real.".into());
-    s.choose("~", "Scratch", "explorer.keep-after-reboot");
+    s.choose("~", "Scratch", "explorer.keep-after-restart");
     let (text, more) = s.message().unwrap();
     assert_eq!(text, "Scratch couldn't be kept.");
     assert_eq!(
@@ -424,7 +424,7 @@ fn a_refusal_and_a_vanished_service_are_sentences() {
     s.click(&key, "alert.ok");
     s.service.refuses = None;
     s.service.quick = false;
-    s.choose("~", "Scratch", "explorer.keep-after-reboot");
+    s.choose("~", "Scratch", "explorer.keep-after-restart");
     s.hears(News::Service(false));
     assert_eq!(
         s.message().unwrap().0,
@@ -509,14 +509,14 @@ fn what_is_kept_already_offers_no_second_rule() {
 fn for_a_file_there_are_two_other_ways() {
     let mut s = home();
     s.open("~");
-    s.choose("~", "shopping.txt", "explorer.keep-after-reboot");
+    s.choose("~", "shopping.txt", "explorer.keep-after-restart");
     assert_eq!(s.message().unwrap().0, "Only folders can be kept.");
     let key = s.last().key.clone();
     s.click(&key, "alert.move-to-documents");
     assert!(s.exists("~/Documents/shopping.txt") && !s.exists("~/shopping.txt"));
     s.write("~/list.txt", "x");
     s.until("it shows", |s| s.names("~").contains(&"list.txt".into()));
-    s.choose("~", "list.txt", "explorer.keep-after-reboot");
+    s.choose("~", "list.txt", "explorer.keep-after-restart");
     let key = s.last().key.clone();
     s.click(&key, "alert.include-in-repo");
     assert!(matches!(s.last().what, Show::Include(_)));
@@ -532,20 +532,20 @@ fn stop_keeping_says_when_the_files_go() {
     s.choose("~", "Documents", "explorer.stop-keeping");
     assert_eq!(
         s.line("~", "Documents"),
-        "Documents | Until reboot |  | 1 item"
+        "Documents | Until restart |  | 1 item"
     );
-    let words = "Documents: stays until the next reboot, and is temporary from then on";
+    let words = "Documents: stays until the next restart, and is temporary from then on";
     assert_eq!(s.status("~"), (words.into(), "temporary"));
     // Explorer that starts later finds out by asking.
     let mut s = s.restart();
     s.open("~");
     assert_eq!(
         s.line("~", "Documents"),
-        "Documents | Until reboot |  | 1 item"
+        "Documents | Until restart |  | 1 item"
     );
 }
 
-// Include in repo and Encrypted.
+// Include in repository and Encrypted.
 
 #[test]
 fn with_one_computer_a_click_is_enough() {
@@ -946,7 +946,7 @@ fn new_folder_is_selected_where_it_appears() {
     assert!(s.exists("~/New folder 2"));
     assert_eq!(
         s.status("~").0,
-        "New folder 2: Temporary, gone after the next reboot"
+        "New folder 2: Temporary, gone after the next restart"
     );
     s.click("~", "explorer.open");
     s.click("~/New folder 2", "explorer.open-above");

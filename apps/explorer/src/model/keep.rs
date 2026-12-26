@@ -1,4 +1,4 @@
-//! **Keep after reboot** and **Stop keeping**, from the click to the rule.
+//! **Keep after restart** and **Stop keeping**, from the click to the rule.
 //!
 //! Explorer asks the profile service, which asks the folder helper. The rule is written once every file is safe, so until then
 //! a folder stays **Temporary** and shows how far it is. Two sources say how it goes: the job of the profile service, and
@@ -158,14 +158,14 @@ impl Explorer {
         };
         let more = match &kept {
             Some(folder) => format!(
-                "Move {it} to a kept folder, such as {}, or include {it} in your repo. Both survive a reboot.{both}",
+                "Move {it} to a kept folder, such as {}, or include {it} in your repo. Both survive a restart.{both}",
                 name_of(folder)
             ),
             None => format!("Include {it} in your repo, or keep the folder {it} should be in."),
         };
         let mut buttons = vec![
             AlertButton::plain("Cancel", Then::Nothing),
-            AlertButton::plain("Include in repo", Then::Include(files.clone())),
+            AlertButton::plain("Include in repository", Then::Include(files.clone())),
         ];
         if let Some(folder) = kept {
             buttons.push(AlertButton::main(
@@ -430,7 +430,7 @@ impl Explorer {
         }
     }
 
-    /// Asks which temporary folders in a window were kept a moment ago, and stay until the next reboot.
+    /// Asks which temporary folders in a window were kept a moment ago, and stay until the next restart.
     pub(super) fn look_for_lapsing(&mut self, path: &Path) {
         if self.rules.is_none() {
             return;

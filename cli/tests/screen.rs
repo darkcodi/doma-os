@@ -118,7 +118,7 @@ fn several_steps_in_one_request() {
     let steps = json!([
         {"do": "run", "command": ["explorer"], "wait-ready": true},
         {"do": "click", "target": {"role": "folder", "name": "Sample"}, "button": "right"},
-        {"do": "click", "target": {"id": "explorer.keep-after-reboot"}},
+        {"do": "click", "target": {"id": "explorer.keep-after-restart"}},
         {"do": "wait", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000},
         {"do": "check", "target": {"id": "explorer.persistence"}, "until": {"value": "temporary"}},
         {"do": "windows"},

@@ -477,13 +477,13 @@ fn properties_view(files: &Explorer, properties: &Properties, cx: &ViewCx) -> Vi
     }
     if !matches!(lasting, Lasting::Unknown | Lasting::Elsewhere) {
         let words = match &lasting {
-            Lasting::Temporary => "Temporary, gone after the next reboot".into(),
+            Lasting::Temporary => "Temporary, gone after the next restart".into(),
             lasting => lasting.words(),
         };
         let cell = row(peg(lasting.value(), false, cx))
             .child(text(words).grow())
             .gap(6.0);
-        lines.push(("after-reboot", "After reboot", cell));
+        lines.push(("after-restart", "After restart", cell));
         let repo = match repo {
             Repo::No | Repo::LeftOut => "Not in your repo",
             repo => repo.words(),

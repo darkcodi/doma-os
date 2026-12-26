@@ -25,7 +25,7 @@ pub fn space(home: &Path) -> Option<Space> {
     })
 }
 
-/// Something in the home folder that is gone after the next reboot.
+/// Something in the home folder that is gone after the next restart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub name: String,
@@ -43,7 +43,7 @@ pub struct Counted {
     pub done: bool,
 }
 
-/// What the profile says about files that survive a reboot.
+/// What the profile says about files that survive a restart.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rules {
     folders: Vec<String>,
@@ -106,7 +106,7 @@ pub fn count(home: &Path, rules: &Rules, tell: &Sender<Counted>, go_on: &Arc<Ato
         let name = entry.file_name().to_string_lossy().into_owned();
         let short = format!("~/{name}");
         let kept = counter.rules.keep(&short);
-        // Another disk that is mounted in here isn't cleared by a reboot.
+        // Another disk that is mounted in here isn't cleared by a restart.
         if !kept && meta.dev() != device {
             continue;
         }

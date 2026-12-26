@@ -1,6 +1,6 @@
 [package]
 name = "doma-explorer"
-description = "Spatial folders, and what survives a reboot"
+description = "Spatial folders, and what survives a restart"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

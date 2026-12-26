@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Explorer": Keep after reboot, without a mouse.
+# docs/DESIGN.md, "Explorer": Keep after restart, without a mouse.
 schema = 1
 title = "A folder is kept with the keyboard alone"
 fixture = "studio"
@@ -24,7 +24,7 @@ keys = "Menu"
 
 [[step]]
 do = "wait"
-target = { id = "explorer.keep-after-reboot" }
+target = { id = "explorer.keep-after-restart" }
 timeout-ms = 10000
 
 [[step]]

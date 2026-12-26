@@ -258,7 +258,7 @@ fn home_looks_like_the_mock() {
     assert_eq!(
         s.status(),
         (
-            "Scratch: Temporary, gone after the next reboot".into(),
+            "Scratch: Temporary, gone after the next restart".into(),
             "temporary".into()
         )
     );
@@ -274,8 +274,8 @@ fn home_looks_like_the_mock() {
             "Open",
             "Open in Terminal",
             "",
-            "Keep after reboot",
-            "Include in repo",
+            "Keep after restart",
+            "Include in repository",
             "Encrypted",
             "Earlier versions…",
             "",
@@ -285,7 +285,7 @@ fn home_looks_like_the_mock() {
             "Properties…",
         ]
     );
-    s.app.hover("explorer.keep-after-reboot");
+    s.app.hover("explorer.keep-after-restart");
     s.look("menu");
 }
 
@@ -293,7 +293,7 @@ fn home_looks_like_the_mock() {
 fn the_example_of_the_docs_works() {
     let mut s = home("keep");
     s.service().quick = false;
-    s.menu("explorer.item.Scratch", "explorer.keep-after-reboot");
+    s.menu("explorer.item.Scratch", "explorer.keep-after-restart");
     s.hears(News::Moving {
         folder: "~/Scratch".into(),
         step: Moving::Copying,
@@ -374,7 +374,7 @@ fn the_menu_of_a_file_opens_by_keyboard() {
     s.app.wait();
     s.press("Menu");
     s.look("open");
-    assert!(s.app.has("explorer.keep-after-reboot"));
+    assert!(s.app.has("explorer.keep-after-restart"));
     let (row, item) = (
         s.app.node("explorer.item.Scratch"),
         s.app.node("explorer.open"),
@@ -383,7 +383,7 @@ fn the_menu_of_a_file_opens_by_keyboard() {
     assert!((0.0..60.0).contains(&near), "it opens at the file: {near}");
     s.press("Escape");
     s.press("Shift+F10");
-    assert!(s.app.has("explorer.keep-after-reboot"));
+    assert!(s.app.has("explorer.keep-after-restart"));
     // From the first item to the third.
     s.press("Down");
     s.press("Down");
@@ -464,7 +464,7 @@ fn dragging_across_the_line_keeps_and_lets_go() {
     assert!(!s.service().kept().contains(&"~/Music"));
     assert_eq!(
         s.status().0,
-        "Music: stays until the next reboot, and is temporary from then on"
+        "Music: stays until the next restart, and is temporary from then on"
     );
     s.look("lapsing");
     // Onto a folder: into it.
@@ -559,7 +559,7 @@ fn a_frame_around_files_selects_them() {
 fn search_finds_what_only_the_menu_of_a_folder_has() {
     let mut s = home("commands");
     let window = s.app.windows()[0].key.clone();
-    let keep = "explorer.keep-after-reboot";
+    let keep = "explorer.keep-after-restart";
     let offers = |s: &Screen| {
         let commands = s.app.commands(&window);
         let names: Vec<_> = commands.iter().map(|command| &command.id).collect();

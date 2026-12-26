@@ -32,7 +32,7 @@ pub struct Files {
 /// The columns of Explorer, and what each sorts by.
 const COLUMNS: [(&str, Sort); 5] = [
     ("name", Sort::Name),
-    ("after-reboot", Sort::AfterReboot),
+    ("after-restart", Sort::AfterRestart),
     ("repository", Sort::Repository),
     ("size", Sort::Size),
     ("changed", Sort::Changed),
@@ -42,7 +42,7 @@ fn columns(look: &Look) -> Columns {
     let sizes = &look.size.files;
     Columns::new([
         Column::growing("name", "Name", sizes.name_min),
-        Column::new("after-reboot", "After reboot", sizes.kept),
+        Column::new("after-restart", "After restart", sizes.kept),
         Column::new("repository", "Repository", sizes.repository),
         Column::new("size", "Size", sizes.size).right(),
         Column::new("changed", "Changed", sizes.changed),
@@ -416,9 +416,9 @@ impl Files {
                 groups.clear();
             }
             let meaning = if whole {
-                "Everything in here is gone after the next reboot"
+                "Everything in here is gone after the next restart"
             } else {
-                "Gone after the next reboot"
+                "Gone after the next restart"
             };
             groups.push(Group::temporary("Temporary", meaning, count, look));
         }

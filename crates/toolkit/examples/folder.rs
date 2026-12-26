@@ -243,7 +243,7 @@ impl App for Folder {
             } else {
                 MenuItem::new("folder.keep", "Keep after reboot")
             },
-            MenuItem::new("folder.include", "Include in repo"),
+            MenuItem::new("folder.include", "Include in repository"),
             MenuItem::new("folder.encrypted", "Encrypted"),
             MenuItem::new("folder.earlier", "Earlier versions…").disabled(true),
             MenuItem::line(),

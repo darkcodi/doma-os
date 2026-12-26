@@ -151,7 +151,7 @@ impl Explorer {
             let encrypted =
                 !states.is_empty() && states.iter().all(|(_, repo)| *repo == Repo::Encrypted);
             items.push(
-                Item::new("explorer.include-in-repo", "Include in repo", "")
+                Item::new("explorer.include-in-repo", "Include in repository", "")
                     .tick(included)
                     .only_if(known),
             );
@@ -170,7 +170,7 @@ impl Explorer {
         items
     }
 
-    /// **Keep after reboot**, **Stop keeping**, or the reason why there is nothing to choose.
+    /// **Keep after restart**, **Stop keeping**, or the reason why there is nothing to choose.
     fn keep_item(&self, folder: &Folder, states: &[(Lasting, Repo)]) -> Item {
         let short: Vec<String> = folder
             .chosen()
@@ -185,7 +185,7 @@ impl Explorer {
                 .only_if(started);
         }
         if states.iter().any(|(lasting, _)| lasting.is_temporary()) {
-            return Item::new("explorer.keep-after-reboot", "Keep after reboot", "");
+            return Item::new("explorer.keep-after-restart", "Keep after restart", "");
         }
         let has_rule = |short: &String| {
             self.rules
@@ -199,7 +199,7 @@ impl Explorer {
             [(lasting @ Lasting::With(_), _)] => lasting.words(),
             [(Lasting::InRepo, _)] => "Kept, because it is in your repo".into(),
             [(Lasting::Kept, _)] => "Kept, because Doma lives here".into(),
-            [(Lasting::Unknown, _)] => "Keep after reboot".into(),
+            [(Lasting::Unknown, _)] => "Keep after restart".into(),
             _ => "Kept".into(),
         };
         Item::new("explorer.kept-with", words, "").only_if(false)

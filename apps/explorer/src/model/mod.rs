@@ -95,13 +95,13 @@ pub struct Explorer {
     /// Files with changes that aren't committed.
     uncommitted: BTreeSet<String>,
     status_is_old: bool,
-    /// Folders that stay until the next reboot only.
+    /// Folders that stay until the next restart only.
     lapsing: BTreeSet<String>,
     keeping: BTreeMap<String, Keeping>,
     /// Jobs that were heard of before anybody said whose they are.
     early_jobs: HashMap<String, doma_bus::types::Job>,
     relocations: Vec<Relocation>,
-    /// Empty folders that can't go before the next reboot. Nobody has to see them.
+    /// Empty folders that can't go before the next restart. Nobody has to see them.
     leftovers: BTreeSet<PathBuf>,
     works: BTreeMap<u64, Work>,
     /// Copies that were made while nobody could say what others may read.
@@ -262,7 +262,7 @@ impl Explorer {
         drive.map_or_else(|| self.home.title(folder), Drive::title)
     }
 
-    /// Whether everything in a folder's window goes with the next reboot. Its tab shows it.
+    /// Whether everything in a folder's window goes with the next restart. Its tab shows it.
     pub fn is_temporary(&self, window: &Window) -> bool {
         match &window.what {
             Show::Folder(folder) => {
@@ -641,11 +641,11 @@ impl Explorer {
             "explorer.hidden-files" => self.relook(key, |look| look.hidden = !look.hidden),
             "explorer.clean-up" => self.relook(key, |look| look.places.clear()),
             "explorer.sort.name" => self.sort(key, Sort::Name),
-            "explorer.sort.after-reboot" => self.sort(key, Sort::AfterReboot),
+            "explorer.sort.after-restart" => self.sort(key, Sort::AfterRestart),
             "explorer.sort.repository" => self.sort(key, Sort::Repository),
             "explorer.sort.size" => self.sort(key, Sort::Size),
             "explorer.sort.changed" => self.sort(key, Sort::Changed),
-            "explorer.keep-after-reboot" => self.keep(key),
+            "explorer.keep-after-restart" => self.keep(key),
             "explorer.stop-keeping" => self.stop_keeping(key),
             "explorer.stop-copying" => self.stop_copying(key),
             "explorer.include-in-repo" => self.switch_include(key),
@@ -1198,7 +1198,7 @@ impl Explorer {
         self.watch_anew();
     }
 
-    /// Whether something survives a reboot, and whether it is in the repository.
+    /// Whether something survives a restart, and whether it is in the repository.
     pub fn state(&self, path: &Path) -> (Lasting, Repo) {
         self.state_of(path)
     }

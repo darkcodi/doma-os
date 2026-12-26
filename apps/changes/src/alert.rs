@@ -157,10 +157,10 @@ fn at_risk(paths: &[String]) -> Alert {
     let keep = match (loose, folders) {
         (true, 0) => "To keep them, move them into a folder that is kept.",
         (true, _) => {
-            "To keep a folder, right-click it in Explorer and choose Keep after reboot. \
+            "To keep a folder, right-click it in Explorer and choose Keep after restart. \
              To keep a file that lies right in Home, move it into a folder that is kept."
         }
-        (false, _) => "To keep one, right-click it in Explorer and choose Keep after reboot.",
+        (false, _) => "To keep one, right-click it in Explorer and choose Keep after restart.",
     };
     let text = "These have new files and will be gone:";
     Alert::new("warn", "Restart", text, format!("{names}\n\n{keep}"))
@@ -247,7 +247,7 @@ mod tests {
         assert_eq!(
             alert.more,
             "Files right in Home, .config, Scratch\n\n\
-             To keep a folder, right-click it in Explorer and choose Keep after reboot. \
+             To keep a folder, right-click it in Explorer and choose Keep after restart. \
              To keep a file that lies right in Home, move it into a folder that is kept."
         );
         let alert = at_risk(&["~/"]);

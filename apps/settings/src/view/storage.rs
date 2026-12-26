@@ -13,7 +13,7 @@ use doma_toolkit::{
 const TEMPORARY: &str = "settings.storage.temporary";
 const VERSIONS: &str = "settings.storage.versions";
 const CLEARED: &str = "settings.storage.cleared";
-/// The list of what is gone after the next reboot is never lower than this.
+/// The list of what is gone after the next restart is never lower than this.
 const LEAST: f32 = 62.0;
 /// How high everything else on the page is, with the gaps between.
 const AROUND: f32 = 336.0;
@@ -92,7 +92,7 @@ pub fn view(page: &Storage, desk: &Desk, cx: &ViewCx) -> View {
         disk,
         bar,
         legend,
-        heading("Gone after the next reboot")
+        heading("Gone after the next restart")
             .margins(4.0, 0.0, 0.0, 0.0)
             .rigid(),
         items(page, cx).margins(-4.0, 0.0, 0.0, 0.0),

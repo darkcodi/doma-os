@@ -814,7 +814,7 @@ impl FakeFiles {
             let (id, name) = if kept {
                 ("explorer.stop-keeping", "Stop keeping")
             } else {
-                ("explorer.keep-after-reboot", "Keep after reboot")
+                ("explorer.keep-after-restart", "Keep after restart")
             };
             menu.children = vec![Node {
                 actions: vec!["click".into()],
@@ -896,7 +896,7 @@ impl FakeApp for FakeFiles {
             } if role == "folder" => {
                 self.show(screen, window, Some(name), *button == Button::Right);
             }
-            Event::Click { id, .. } if id == "explorer.keep-after-reboot" => {
+            Event::Click { id, .. } if id == "explorer.keep-after-restart" => {
                 if self.has_bug("crash") {
                     if let Some(pid) = self
                         .pid

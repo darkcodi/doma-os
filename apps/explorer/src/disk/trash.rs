@@ -55,7 +55,7 @@ pub struct Put {
     pub item: Trashed,
     /// Files that are still there as well, because they changed meanwhile.
     pub stayed: Vec<(PathBuf, String)>,
-    /// Empty folders that stay until the next reboot, because a kept folder is mounted there.
+    /// Empty folders that stay until the next restart, because a kept folder is mounted there.
     pub mounts: Vec<PathBuf>,
 }
 

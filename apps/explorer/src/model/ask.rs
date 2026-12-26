@@ -105,7 +105,7 @@ pub enum Ask {
     Setup,
     /// The computers, and what isn't committed.
     Status,
-    /// Which of these folders only stay until the next reboot.
+    /// Which of these folders only stay until the next restart.
     Lapsing(Vec<String>),
     Keep(String),
     StopKeeping(String),
@@ -343,7 +343,7 @@ pub struct Outcome {
     pub merged: Vec<PathBuf>,
     /// What didn't work and nobody has been asked about, and what else there is to know.
     pub notes: Vec<(PathBuf, String)>,
-    /// Empty folders that go with the next reboot.
+    /// Empty folders that go with the next restart.
     pub leftovers: Vec<PathBuf>,
     /// Originals wait for [`Ask::Finish`].
     pub held: bool,

@@ -14,7 +14,7 @@ pub mod chooser {
     pub const NAME: &str = "chooser.name";
     pub const NAME_PROBLEM: &str = "chooser.name-problem";
     pub const FILTER: &str = "chooser.filter";
-    /// Whether what is chosen, or saved, survives a reboot. The same value as `explorer.persistence`.
+    /// Whether what is chosen, or saved, survives a restart. The same value as `explorer.persistence`.
     pub const PERSISTENCE: &str = "chooser.persistence";
     pub const ASKING: &str = "chooser.asking";
     pub const NOTICE: &str = "chooser.notice";

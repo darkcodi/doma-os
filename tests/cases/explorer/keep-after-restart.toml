@@ -1,6 +1,6 @@
 # docs/ROADMAP.md, M1: "the test profile gains exactly one rule".
 schema = 1
-title = "Keep after reboot adds exactly one rule to the profile"
+title = "Keep after restart adds exactly one rule to the profile"
 fixture = "temporary-home"
 
 [[step]]
@@ -15,12 +15,12 @@ button = "right"
 
 [[step]]
 do = "check"
-target = { id = "explorer.keep-after-reboot" }
-until = { name = "Keep after reboot", disabled = false }
+target = { id = "explorer.keep-after-restart" }
+until = { name = "Keep after restart", disabled = false }
 
 [[step]]
 do = "click"
-target = { id = "explorer.keep-after-reboot" }
+target = { id = "explorer.keep-after-restart" }
 
 [[step]]
 do = "wait"
@@ -31,7 +31,7 @@ timeout-ms = 10000
 # The menu is gone once something in it was chosen.
 [[expect]]
 do = "wait"
-target = { id = "explorer.keep-after-reboot" }
+target = { id = "explorer.keep-after-restart" }
 until = { gone = true }
 timeout-ms = 10000
 

@@ -16,7 +16,7 @@ pub struct Saved {
     pub folders: Vec<SavedLook>,
     /// Which boot `leftovers` is about.
     pub boot: String,
-    /// Empty folders that go with the next reboot, where kept folders were before they moved.
+    /// Empty folders that go with the next restart, where kept folders were before they moved.
     pub leftovers: Vec<String>,
     /// What was being copied or moved. If Explorer finds something here at its start, it was cut off.
     pub works: Vec<SavedWork>,
@@ -226,7 +226,7 @@ impl Explorer {
 }
 
 impl Saved {
-    /// Drops what was only true until the last reboot.
+    /// Drops what was only true until the last restart.
     pub fn in_boot(mut self, boot: &str) -> Self {
         if self.boot != boot {
             self.leftovers.clear();

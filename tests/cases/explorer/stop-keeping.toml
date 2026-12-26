@@ -29,7 +29,7 @@ key = "keep.folders"
 is = []
 timeout-ms = 10000
 
-# The folder stays until the next reboot.
+# The folder stays until the next restart.
 [[expect]]
 do = "file"
 path = "~/Sample/Projects"

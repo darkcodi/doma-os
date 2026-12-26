@@ -72,7 +72,7 @@ fn a_screen_from_its_fixture_to_its_end() {
                 ..Target::default()
             },
             _ => Target {
-                id: Some("explorer.keep-after-reboot".into()),
+                id: Some("explorer.keep-after-restart".into()),
                 ..Target::default()
             },
         },

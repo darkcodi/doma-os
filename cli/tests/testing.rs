@@ -26,7 +26,7 @@ button = "right"
 
 [[step]]
 do = "click"
-target = { id = "explorer.keep-after-reboot" }
+target = { id = "explorer.keep-after-restart" }
 
 [[expect]]
 do = "wait"
@@ -232,7 +232,7 @@ fn two_runs_side_by_side() {
     let without = KEEP
         .replace("button = \"right\"", "button = \"left\"")
         .replace(
-            "[[step]]\ndo = \"click\"\ntarget = { id = \"explorer.keep-after-reboot\" }\n",
+            "[[step]]\ndo = \"click\"\ntarget = { id = \"explorer.keep-after-restart\" }\n",
             "",
         );
     let without = without.replace("\"persistent\"", "\"temporary\"");

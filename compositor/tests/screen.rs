@@ -379,16 +379,16 @@ impl Explorer {
             let mut menu = control("", "menu", "", (x, y, 150, 40), &[]);
             menu.children = vec![
                 control(
-                    "explorer.keep-after-reboot",
+                    "explorer.keep-after-restart",
                     "menu-item",
-                    "Keep after reboot",
+                    "Keep after restart",
                     (x, y, 150, 20),
                     &["click"],
                 ),
                 control(
                     "explorer.include",
                     "menu-item",
-                    "Include in repo",
+                    "Include in repository",
                     (x, y + 20, 150, 20),
                     &["click"],
                 ),
@@ -530,7 +530,7 @@ impl Explorer {
         self.dirty = true;
         match what {
             "explorer.new" => self.count += 1,
-            "explorer.keep-after-reboot" => {
+            "explorer.keep-after-restart" => {
                 self.close_menu();
                 // Real work takes a while.
                 let soon = Instant::now() + Duration::from_millis(150);
@@ -779,10 +779,10 @@ fn the_example_in_the_documentation() {
     assert!(
         menu.changed
             .iter()
-            .any(|node| node.id == "explorer.keep-after-reboot"),
+            .any(|node| node.id == "explorer.keep-after-restart"),
         "{menu:#?}"
     );
-    let chosen = agent.click(json!({"id": "explorer.keep-after-reboot"}));
+    let chosen = agent.click(json!({"id": "explorer.keep-after-restart"}));
     assert!(chosen.frame > menu.frame);
     // The app takes a moment. The picture belongs to what was waited for.
     let out = screen.folder.path().join("result.png");

@@ -149,7 +149,7 @@ pub struct Row {
     pub marks: Vec<Range<usize>>,
     /// Where it is, or what it belongs to.
     pub detail: String,
-    /// Won't be there after the next reboot.
+    /// Won't be there after the next restart.
     pub temporary: bool,
     act: Act,
     /// What the choice is remembered by. Sums aren't remembered.

@@ -79,9 +79,9 @@
 
       with subtest("Keep after restart in the menu keeps one of them"):
           click("explorer", which="right", role="folder", name="Sample")
-          shows("explorer", id="explorer.keep-after-reboot")
-          photo("05-keep-after-reboot")
-          click("explorer", id="explorer.keep-after-reboot")
+          shows("explorer", id="explorer.keep-after-restart")
+          photo("05-keep-after-restart")
+          click("explorer", id="explorer.keep-after-restart")
           shows("explorer", {"value": "persistent"}, id="explorer.persistence")
           photo("06-kept")
           are_kept("~/Sample")

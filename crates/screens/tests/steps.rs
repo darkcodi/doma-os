@@ -197,7 +197,7 @@ fn the_example_from_the_docs() {
     let mut bench = Bench::new(screen);
     let reply = bench.ok(json!([
         {"do": "click", "target": {"role": "folder", "name": "Sample"}, "button": "right"},
-        {"do": "click", "target": {"id": "explorer.keep-after-reboot"}},
+        {"do": "click", "target": {"id": "explorer.keep-after-restart"}},
         {"do": "wait", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}, "timeout-ms": 10000},
         {"do": "open", "target": {"role": "folder", "name": "Sample"}},
         {"do": "click", "target": {"role": "folder", "name": "Projects"}},
@@ -208,7 +208,7 @@ fn the_example_from_the_docs() {
     assert_eq!(reply.results.len(), 8);
     // An action returns what it changed: the menu that opened, and the status that is different.
     let changed = &reply.results[0].changed;
-    assert!(changed.iter().any(|n| n.id == "explorer.keep-after-reboot"));
+    assert!(changed.iter().any(|n| n.id == "explorer.keep-after-restart"));
     let changed = &reply.results[1].changed;
     let status = changed
         .iter()
@@ -509,7 +509,7 @@ fn a_slow_answer_is_waited_for() {
     let mut bench = Bench::new(screen);
     bench.send(json!([
         {"do": "click", "target": {"role": "folder", "name": "Sample"}, "button": "right"},
-        {"do": "click", "target": {"id": "explorer.keep-after-reboot"}},
+        {"do": "click", "target": {"id": "explorer.keep-after-restart"}},
         {"do": "check", "target": {"id": "explorer.persistence"}, "until": {"value": "persistent"}}
     ]));
     let mut turns = 0;
@@ -1530,7 +1530,7 @@ fn the_types_of_the_protocol_are_what_is_sent() {
             },
             Action::Wait {
                 target: Target {
-                    id: Some("explorer.keep-after-reboot".into()),
+                    id: Some("explorer.keep-after-restart".into()),
                     ..Target::default()
                 },
                 until: Until::default(),

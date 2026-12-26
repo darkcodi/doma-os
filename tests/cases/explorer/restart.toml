@@ -32,7 +32,7 @@ timeout-ms = 20000
 [[expect]]
 do = "wait"
 target = { id = "explorer.persistence" }
-until = { name = "ideas.txt: Temporary, gone after the next reboot" }
+until = { name = "ideas.txt: Temporary, gone after the next restart" }
 timeout-ms = 10000
 
 [[expect]]

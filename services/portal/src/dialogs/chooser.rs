@@ -100,7 +100,7 @@ pub enum Act {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Sort {
-    AfterReboot,
+    AfterRestart,
     Repository,
     Size,
     Changed,
@@ -113,7 +113,7 @@ pub enum Sort {
 /// How many files stand on which ground, from the top of the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Zones {
-    /// They survive a reboot, or nobody knows.
+    /// They survive a restart, or nobody knows.
     pub kept: usize,
     /// They go. `None` if nothing in this folder does, and then there is no edge.
     pub temporary: Option<usize>,
@@ -660,7 +660,7 @@ impl Chooser {
             let (x, y) = (&self.entries[*a], &self.entries[*b]);
             let by = match self.sort {
                 Sort::Name => Ordering::Equal,
-                Sort::AfterReboot => states[*a].0.words().cmp(&states[*b].0.words()),
+                Sort::AfterRestart => states[*a].0.words().cmp(&states[*b].0.words()),
                 Sort::Repository => states[*b].1.words().cmp(states[*a].1.words()),
                 Sort::Size if x.folder && y.folder => x.items.cmp(&y.items),
                 Sort::Size => x.size.cmp(&y.size),
@@ -1001,12 +1001,12 @@ impl Chooser {
         })
     }
 
-    /// Whether what is chosen survives a reboot, or what is about to be saved. The value is that of `files.persistence`.
+    /// Whether what is chosen survives a restart, or what is about to be saved. The value is that of `explorer.persistence`.
     pub fn persistence(&self) -> (String, &'static str) {
         let about = |name: String, lasting: &Lasting| match lasting {
             Lasting::Unknown | Lasting::Elsewhere => (String::new(), ""),
             Lasting::Temporary => (
-                format!("{name}: Temporary, gone after the next reboot"),
+                format!("{name}: Temporary, gone after the next restart"),
                 lasting.value(),
             ),
             lasting => (format!("{name}: {}", lasting.words()), lasting.value()),

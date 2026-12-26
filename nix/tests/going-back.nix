@@ -70,7 +70,7 @@
           activate()
           fill("/home/amber/Sample", "Sample")
           click("explorer", which="right", role="folder", name="Sample")
-          click("explorer", id="explorer.keep-after-reboot")
+          click("explorer", id="explorer.keep-after-restart")
           shows("explorer", {"value": "persistent"}, id="explorer.persistence")
           commit("Remote sign-in")
           three = running()

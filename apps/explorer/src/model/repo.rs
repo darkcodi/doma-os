@@ -1,4 +1,4 @@
-//! **Include in repo**, **Encrypted** and **Earlier versions**.
+//! **Include in repository**, **Encrypted** and **Earlier versions**.
 
 use super::*;
 use crate::disk::inspect::Found;
@@ -111,7 +111,7 @@ pub struct Earlier {
 }
 
 impl Explorer {
-    /// The switch **Include in repo**: on asks what there is to ask, off takes it out.
+    /// The switch **Include in repository**: on asks what there is to ask, off takes it out.
     pub(super) fn switch_include(&mut self, key: &str) {
         let paths = self.chosen(key);
         if !paths.is_empty() && paths.iter().all(|path| self.state_of(path).1.is_in()) {

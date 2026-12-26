@@ -93,7 +93,7 @@ fn the_cases_about_files_pass() {
     // What the stand-in for Explorer can do. All others need the real one.
     let chosen: Vec<_> = [
         "explorer.persistence",
-        "explorer.keep-after-reboot",
+        "explorer.keep-after-restart",
         "explorer.inherited",
         "explorer.stop-keeping",
         "explorer.parent-of-kept",
@@ -184,7 +184,7 @@ fn the_first_failure_is_something_to_act_on() {
 #[test]
 fn a_rule_too_many_is_found_in_the_profile() {
     let place = Place::new();
-    let text = "[[step]]\ndo = \"open\"\ntarget = { role = \"folder\", name = \"Sample\" }\n[[step]]\ndo = \"click\"\ntarget = { role = \"folder\", name = \"Projects\" }\nbutton = \"right\"\n[[step]]\ndo = \"click\"\ntarget = { id = \"explorer.keep-after-reboot\" }\n[[expect]]\ndo = \"profile\"\nchanged = []\n[[expect]]\ndo = \"profile\"\nkey = \"keep.folders\"\nis = [\"~/Sample\"]\n";
+    let text = "[[step]]\ndo = \"open\"\ntarget = { role = \"folder\", name = \"Sample\" }\n[[step]]\ndo = \"click\"\ntarget = { role = \"folder\", name = \"Projects\" }\nbutton = \"right\"\n[[step]]\ndo = \"click\"\ntarget = { id = \"explorer.keep-after-restart\" }\n[[expect]]\ndo = \"profile\"\nchanged = []\n[[expect]]\ndo = \"profile\"\nkey = \"keep.folders\"\nis = [\"~/Sample\"]\n";
     let mut cases = own_case(&place, text);
     cases[0].fixture = "kept-parent".into();
     let result = with_bug(&place, "second-rule").run(&cases).unwrap();
@@ -234,7 +234,7 @@ fn a_build_that_doesnt_start_fails_its_case() {
 fn a_crash_is_called_one() {
     let place = Place::new();
     let result = with_bug(&place, "crash")
-        .run(&case("explorer.keep-after-reboot"))
+        .run(&case("explorer.keep-after-restart"))
         .unwrap();
     let failure = failure(&result);
     assert_eq!(failure.code, "crashed", "{failure:?}");
@@ -538,7 +538,7 @@ fn files_in_the_home_folder_are_checked() {
 #[test]
 fn two_builds_side_by_side() {
     let place = Place::new();
-    let chosen = case("explorer.keep-after-reboot");
+    let chosen = case("explorer.keep-after-restart");
     let before = runner(&place).run(&chosen).unwrap();
     let again = runner(&place).run(&chosen).unwrap();
     let folder = |result: &RunResult| result.cases[0].folder.clone();

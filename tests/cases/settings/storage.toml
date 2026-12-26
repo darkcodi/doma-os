@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": how long things stay. The page also names what is gone after the next reboot.
+# docs/DESIGN.md, "Settings": how long things stay. The page also names what is gone after the next restart.
 schema = 1
 title = "Storage names what is temporary and keeps earlier versions longer"
 fixture = "studio"

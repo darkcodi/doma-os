@@ -354,9 +354,9 @@ fn header_row(folder: &Folder, columns: &Columns, cx: &ViewCx) -> View {
     };
     add(
         columns.kept,
-        Sort::AfterReboot,
-        "after-reboot",
-        "After reboot",
+        Sort::AfterRestart,
+        "after-restart",
+        "After restart",
         false,
     );
     add(

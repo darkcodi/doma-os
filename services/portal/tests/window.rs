@@ -316,7 +316,7 @@ fn saving_where_it_would_be_gone() {
     look(&mut app, "12-save-temporary");
     assert_eq!(
         app.node(chooser::PERSISTENCE).name,
-        "invoice.pdf: Temporary, gone after the next reboot"
+        "invoice.pdf: Temporary, gone after the next restart"
     );
     app.click(chooser::NEW_FOLDER);
     look(&mut app, "13-new-folder");

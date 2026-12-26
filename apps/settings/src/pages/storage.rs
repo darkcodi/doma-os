@@ -1,4 +1,4 @@
-//! Storage: what is on the disk, what is gone after the next reboot, and how long things stay.
+//! Storage: what is on the disk, what is gone after the next restart, and how long things stay.
 
 use crate::desk::Desk;
 use crate::disk::{self, Counted, Item, Rules, Space};
@@ -135,7 +135,7 @@ impl Storage {
         }
     }
 
-    /// What is gone after the next reboot. `None` while nobody has looked yet.
+    /// What is gone after the next restart. `None` while nobody has looked yet.
     pub fn temporary(&self) -> Option<&[Item]> {
         self.counted.as_ref().map(|c| c.items.as_slice())
     }

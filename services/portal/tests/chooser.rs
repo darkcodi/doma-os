@@ -251,7 +251,7 @@ fn folders_look_as_they_do_in_files() {
     assert_eq!(
         bench.chooser.persistence(),
         (
-            "Scratch: Temporary, gone after the next reboot".into(),
+            "Scratch: Temporary, gone after the next restart".into(),
             "temporary"
         )
     );
@@ -436,7 +436,7 @@ fn saving_where_it_goes_away_says_so() {
     assert_eq!(
         bench.chooser.persistence(),
         (
-            "a.txt: Temporary, gone after the next reboot".into(),
+            "a.txt: Temporary, gone after the next restart".into(),
             "temporary"
         )
     );

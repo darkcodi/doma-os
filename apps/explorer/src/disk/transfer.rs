@@ -121,7 +121,7 @@ pub struct Done {
     pub skipped: Vec<(PathBuf, String)>,
     /// Originals that are still there after a move, although there is a copy.
     pub stayed: Vec<(PathBuf, String)>,
-    /// Empty folders that can't go before the next reboot, because a kept folder was mounted there.
+    /// Empty folders that can't go before the next restart, because a kept folder was mounted there.
     pub mounts: Vec<PathBuf>,
     pub held: Copied,
     pub stopped: bool,
@@ -836,7 +836,7 @@ fn remove_originals(copied: Copied, done: &mut Done) {
         };
         match result {
             Ok(()) | Err(Errno::NOENT) => {}
-            // A kept folder is mounted here until the next reboot. It is empty now.
+            // A kept folder is mounted here until the next restart. It is empty now.
             Err(Errno::BUSY) if stamp.is_none() => done.mounts.push(path),
             // Something in it was skipped, or is new. It has been named already, or belongs to somebody else.
             Err(Errno::NOTEMPTY | Errno::EXIST) if stamp.is_none() => {}

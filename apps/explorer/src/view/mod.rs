@@ -664,7 +664,7 @@ impl<W: World> App for ExplorerApp<W> {
         items.into_iter().map(menu_item).collect()
     }
 
-    /// **Keep after reboot**, **Include in repo** and the rest of the menu of what is selected.
+    /// **Keep after restart**, **Include in repository** and the rest of the menu of what is selected.
     fn more_commands(&self, window: &str) -> Vec<Menu> {
         let key = self.key_of(window);
         let folder = self.files.folder(key).filter(|_| key != DESK);

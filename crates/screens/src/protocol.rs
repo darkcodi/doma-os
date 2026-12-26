@@ -18,7 +18,7 @@ pub struct Rect {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Node {
-    /// `explorer.keep-after-reboot`. Empty for controls nobody needs to find.
+    /// `explorer.keep-after-restart`. Empty for controls nobody needs to find.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub id: String,
     /// AccessKit's role in kebab-case: `button`, `menu-item`, `text-input`… and Doma's `folder` and `file`.

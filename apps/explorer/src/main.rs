@@ -1,4 +1,4 @@
-//! Explorer: spatial folders, and what survives a reboot.
+//! Explorer: spatial folders, and what survives a restart.
 //!
 //! ```text
 //! doma-explorer [FOLDER or FILE]…

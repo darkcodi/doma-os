@@ -1,4 +1,4 @@
-//! Explorer: spatial folders, everyday work with files, and what survives a reboot (docs/DESIGN.md, "Explorer").
+//! Explorer: spatial folders, everyday work with files, and what survives a restart (docs/DESIGN.md, "Explorer").
 //!
 //! Three layers, from the inside out:
 //!
