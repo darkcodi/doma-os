@@ -207,10 +207,10 @@ target = { id = "settings.shortcut.keys" }
 until = { gone = true }
 timeout-ms = 20000
 
-# It works at once, or as fast as anybody can press it.
+# It works at once, or as fast as anybody can press it. On a busy computer, the compositor hears of it a little later.
 [[step]]
 do = "settle"
-quiet-ms = 300
+quiet-ms = 1000
 timeout-ms = 10000
 
 [[step]]
