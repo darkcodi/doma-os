@@ -190,7 +190,7 @@ impl App for Confirm {
         let Some(ticket) = self.shown.filter(|_| !self.ended) else {
             return Vec::new();
         };
-        vec![WindowSpec::alert(key(ticket), "Allow this?", "")]
+        vec![WindowSpec::alert(key(ticket), "Allow this?", "").icon("question")]
     }
 
     fn view(&self, _: &str, _: &ViewCx) -> View {

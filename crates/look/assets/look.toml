@@ -126,10 +126,7 @@ small = { size = 12, line = 16, weight = 400 }                      # body
 small-strong = { size = 12, line = 16, weight = 700 }               # strong
 lead = { size = 12, line = 16, weight = 700 }                       # strong
 desk = { size = 12, line = 14, weight = 400 }                       # label
-welcome = { size = 18, line = 22, weight = 700 }                    # heading
 about = { size = 18, line = 22, weight = 700 }                      # heading
-cover-clock = { size = 34, line = 38, weight = 700, digits = "even" }
-cover-date = { size = 15, line = 18, weight = 400 }
 
 # ---------------------------------------------------------------- surfaces
 #
@@ -907,7 +904,6 @@ text = "strong"
 [surface.deskbar-apps]
 [surface.deskbar-app]
 like = "task"
-[surface.alert-strip]
 [surface.section]
 border = { top = "@shadow" }
 inner = { top = "@light" }
@@ -997,11 +993,3 @@ app-gap = 4
 window = 24
 window-left = 28
 level = [220, 40]
-[size.cover]
-window = [396, 252]
-window-below = 0
-clock-above = 158
-tab-padding = 9
-corner = [16, 14]
-who = [16, 16]
-fade = 280

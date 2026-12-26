@@ -49,7 +49,7 @@ sizes! {
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, settings: SettingsSize,
         sign_in: SignInSize, editor: EditorSize, terminal: TerminalSize, viewer: ViewerSize, open: OpenSize,
         tab: TabSize, drop_down: DropDownSize, alert: AlertSize, files: FilesSize,
-        deskbar: DeskbarSize, cover: CoverSize,
+        deskbar: DeskbarSize,
     }
     /// Everything around what an app shows.
     WindowSize {
@@ -232,10 +232,5 @@ sizes! {
         badge_padding: f32, progress_above: f32, progress_below: f32, workspaces: f32, workspaces_gap: f32,
         workspaces_above: f32, apps_above: f32, apps_padding: f32, app: f32, app_padding: f32, app_gap: f32,
         window: f32, window_left: f32, level: [f32; 2],
-    }
-    /// Old: the greeter and the lock screen.
-    CoverSize {
-        window: [f32; 2], window_below: f32, clock_above: f32, tab_padding: f32, corner: [f32; 2], who: [f32; 2],
-        fade: f32,
     }
 }

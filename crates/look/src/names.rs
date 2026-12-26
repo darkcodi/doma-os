@@ -113,10 +113,7 @@ names! {
         SmallStrong = "small-strong",
         Lead = "lead",
         Desk = "desk",
-        Welcome = "welcome",
         About = "about",
-        CoverClock = "cover-clock",
-        CoverDate = "cover-date",
     }
 }
 
@@ -234,7 +231,6 @@ names! {
         Badge = "badge",
         DeskbarApps = "deskbar-apps",
         DeskbarApp = "deskbar-app",
-        AlertStrip = "alert-strip",
         Section = "section",
     }
 }
