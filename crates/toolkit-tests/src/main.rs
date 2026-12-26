@@ -91,7 +91,17 @@ impl App for Sample {
                             ),
                         ],
                     ),
-                    Menu::window("sample"),
+                    Menu::new(
+                        "sample.menu.window",
+                        "Window",
+                        [
+                            MenuItem::new("sample.maximize", "Maximize")
+                                .does(WindowAction::Maximize),
+                            MenuItem::new("sample.minimize", "Minimize")
+                                .keys("Alt+M")
+                                .does(WindowAction::Minimize),
+                        ],
+                    ),
                 ]),
                 row([
                     button("sample.add", "Add"),

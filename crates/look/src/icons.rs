@@ -204,12 +204,12 @@ impl Icons {
     ) -> Result<Picture, String> {
         let other = SAME.iter().find(|(other, _)| *other == name);
         let name = other.map_or(name, |(_, name)| name);
-        let mut picture = self.from_set(name, size, pixels)?;
+        let mut picture = self.set_drawing(name, size, pixels)?;
         if state.light == Light::Selected {
             picture = picture.map(tinted);
         }
         if state.temporary {
-            picture = over(picture, &self.from_set(BADGE, size, pixels)?);
+            picture = over(picture, &self.set_drawing(BADGE, size, pixels)?);
         }
         if state.light == Light::Off {
             picture = embossed(&picture, (pixels as f32 / size).round().max(1.0) as u32);
@@ -218,7 +218,7 @@ impl Icons {
     }
 
     /// The drawing that was made for this size, or else the closest one there is.
-    fn from_set(&self, name: &str, size: f32, pixels: u32) -> Result<Picture, String> {
+    fn set_drawing(&self, name: &str, size: f32, pixels: u32) -> Result<Picture, String> {
         let first = SETS.iter().position(|set| size >= set.from);
         let (set, svg) = first
             .into_iter()

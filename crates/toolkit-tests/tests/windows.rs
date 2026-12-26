@@ -201,9 +201,9 @@ fn search_finds_and_uses_the_commands_of_a_window() {
         let list = list.as_array().unwrap();
         list.iter().find(|command| command["id"] == id).cloned()
     };
-    let hide = find("sample.window.hide").expect("the command");
+    let minimize = find("sample.minimize").expect("the command");
     assert_eq!(
-        (&hide["menu"], &hide["keys"]),
+        (&minimize["menu"], &minimize["keys"]),
         (&"Window".into(), &"Alt+M".into())
     );
     assert!(find("sample.more.two").is_some());
@@ -214,12 +214,12 @@ fn search_finds_and_uses_the_commands_of_a_window() {
             command: command.into(),
         });
     };
-    run(&mut search, "sample.window.zoom");
-    stage.until("it is zoomed", |state| {
-        state.windows.wm.windows().any(|info| info.zoomed)
+    run(&mut search, "sample.maximize");
+    stage.until("it is maximized", |state| {
+        state.windows.wm.windows().any(|info| info.maximized)
     });
-    run(&mut search, "sample.window.hide");
-    stage.until("it is hidden", |state| {
+    run(&mut search, "sample.minimize");
+    stage.until("it is minimized", |state| {
         state.windows.wm.windows().any(|info| info.minimized)
     });
 }

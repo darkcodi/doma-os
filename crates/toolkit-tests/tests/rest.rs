@@ -47,14 +47,14 @@ fn nothing_happens_at_rest() {
 }
 
 #[test]
-fn a_hover_draws_the_button_and_nothing_else() {
+fn a_hover_draws_the_title_of_the_menu_and_nothing_else() {
     let stage = Stage::new("1000x700");
     let app = stage.start();
     app.point_at("sample.chosen");
     let before = app.counts();
-    app.point_at("sample.add");
+    app.point_at("sample.menu.file");
     let after = app.counts();
-    let bounds = app.node("sample.add").bounds;
+    let bounds = app.node("sample.menu.file").bounds;
     let most = (bounds.width + 6.0) * (bounds.height + 6.0);
     let drawn = after.damaged_pixels - before.damaged_pixels;
     assert!(
