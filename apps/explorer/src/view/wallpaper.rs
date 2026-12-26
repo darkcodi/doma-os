@@ -4,7 +4,7 @@
 //! of the desk, or the picture it had.
 
 use super::Msg;
-use doma_look::{Look, LookPlace, Paint, Picture};
+use doma_look::{Look, Paint, Picture};
 use doma_profile::{Fit, Wallpaper};
 use doma_toolkit::Sender;
 use image::imageops::{self, FilterType};
@@ -14,8 +14,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// The wallpaper that comes with Doma, for whoever has chosen none.
-const DEFAULT: &str = "default";
 /// No display has more pixels to a side.
 const WIDEST: u32 = 32_768;
 const MOST_MEMORY: u64 = 512 * 1024 * 1024;
@@ -54,8 +52,13 @@ impl Walls {
     }
 
     /// What there is for this window now. If something else is wanted, it is made and [`Msg::Painted`] says when it is there.
+    /// Whoever has chosen no picture sees the color of the desk, which costs nothing.
     pub fn get(&self, window: &str, wanted: Wanted) -> Option<Arc<Picture>> {
         let mut walls = self.walls.borrow_mut();
+        if wanted.picture.is_none() {
+            walls.remove(window);
+            return None;
+        }
         let before = walls.get(window);
         if before.is_none_or(|wall| wall.wanted != wanted) {
             let shown = before.and_then(|wall| wall.shown.clone());
@@ -94,7 +97,7 @@ impl Walls {
         }
     }
 
-    /// The file of the picture that shows in this window. Nothing for the one that comes with Doma.
+    /// The file of the picture that shows in this window. Nothing for the plain desk.
     pub fn file(&self, window: &str) -> Option<String> {
         self.walls.borrow().get(window)?.file.clone()
     }
@@ -110,24 +113,17 @@ impl Walls {
 fn draw(wanted: &Wanted, folder: &Path) -> Option<Picture> {
     let (width, height) = wanted.size;
     let (width, height) = (width.clamp(1, WIDEST), height.clamp(1, WIDEST));
-    let own = wanted.picture.as_ref().and_then(|wallpaper| {
-        let file = folder.join(&wallpaper.file);
-        let image = read(&file)
-            .inspect_err(|e| {
-                tracing::warn!("The wallpaper {} can't be shown: {e}", file.display());
-            })
-            .ok()?;
-        let desk = Look::built_in().color(Paint::Desk);
-        let desk = Rgba([desk.r, desk.g, desk.b, 255]);
-        Some(to_picture(&arrange(
-            image,
-            wallpaper.fit,
-            width,
-            height,
-            desk,
-        )))
-    });
-    own.or_else(|| LookPlace::find().wallpaper(DEFAULT, width, height))
+    let wallpaper = wanted.picture.as_ref()?;
+    let file = folder.join(&wallpaper.file);
+    let image = read(&file)
+        .inspect_err(|e| {
+            tracing::warn!("The wallpaper {} can't be shown: {e}", file.display());
+        })
+        .ok()?;
+    let desk = Look::built_in().color(Paint::Desk);
+    let desk = Rgba([desk.r, desk.g, desk.b, 255]);
+    let picture = arrange(image, wallpaper.fit, width, height, desk);
+    Some(to_picture(&picture))
 }
 
 fn read(file: &Path) -> image::ImageResult<RgbaImage> {
@@ -225,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_is_no_picture_gives_way_to_the_one_of_doma() {
+    fn a_file_that_is_no_picture_leaves_the_color_of_the_desk() {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("a.png"), "not a picture").unwrap();
         let wanted = Wanted {
@@ -236,8 +232,7 @@ mod tests {
             size: (64, 40),
             turn: 0,
         };
-        let picture = draw(&wanted, folder.path()).unwrap();
-        assert_eq!((picture.width, picture.height), (64, 40));
+        assert!(draw(&wanted, folder.path()).is_none());
         halves(64, 40).save(folder.path().join("a.png")).unwrap();
         let picture = draw(&wanted, folder.path()).unwrap();
         assert_eq!(picture.pixels[0], [200, 0, 0, 255]);

@@ -748,10 +748,9 @@ fn the_desktop_looks_like_the_mock() {
             there("Trash", 812.0)
         ]
     );
-    // A moment later, the wallpaper is there.
-    let bare = s.app.picture().pixels[0];
-    s.app
-        .wait_until("the wallpaper shows", |app| app.picture().pixels[0] != bare);
+    // Nobody has chosen a wallpaper, so there is only the color of the desk.
+    let desk = doma_look::Look::built_in().color(doma_look::Paint::Desk);
+    assert_eq!(s.app.picture().pixels[0], desk.to_array());
     s.look("plain");
     s.click("desktop.item.Home");
     assert!(s.app.node("desktop.item.Home").selected);

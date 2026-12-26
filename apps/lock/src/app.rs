@@ -13,7 +13,6 @@ use crate::sleep;
 use crate::talk::Say;
 use crate::wallpaper::Wallpaper;
 use doma_desktop::ToCompositor;
-use doma_look::LookPlace;
 use doma_toolkit::{
     App, AppInfo, Cx, Event, Kind, Picture, Sender, View, ViewCx, What, WindowSpec,
 };
@@ -111,7 +110,7 @@ pub fn paint(
 ) {
     let wallpaper = wallpaper.clone();
     let work = move || {
-        let picture = wallpaper.draw(&LookPlace::find(), width, height);
+        let picture = wallpaper.draw(width, height);
         tell(((width, height), picture.map(|own| Arc::new(own.on_disk()))));
     };
     if let Err(e) = std::thread::Builder::new()

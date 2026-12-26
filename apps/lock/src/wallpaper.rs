@@ -3,15 +3,12 @@
 //! Decoding and scaling takes a moment on a large display, so it belongs beside the interface. Until it is there, the display
 //! shows the color of the desk.
 
-use doma_look::LookPlace;
 use doma_profile::Fit;
 use doma_toolkit::Picture;
 use image::imageops::{self, FilterType};
 use image::{ImageReader, Limits, Rgba, RgbaImage};
 use std::path::{Path, PathBuf};
 
-/// The name of the wallpaper that comes with Doma, for a computer where nobody has chosen one.
-const DEFAULT: &str = "default";
 /// No display has more pixels to a side.
 const WIDEST: u32 = 32_768;
 const MOST_MEMORY: u64 = 512 * 1024 * 1024;
@@ -23,8 +20,8 @@ pub struct Wallpaper {
 }
 
 impl Wallpaper {
-    /// Draws it for a display of this many pixels. A file that can't be read gives way to the one that comes with Doma.
-    pub fn draw(&self, place: &LookPlace, width: u32, height: u32) -> Option<Picture> {
+    /// Draws it for a display of this many pixels. Without a file that can be read there is only the color of the desk.
+    pub fn draw(&self, width: u32, height: u32) -> Option<Picture> {
         let (width, height) = (width.clamp(1, WIDEST), height.clamp(1, WIDEST));
         self.file
             .as_deref()
@@ -40,7 +37,6 @@ impl Wallpaper {
                 let desk = Rgba([desk.r, desk.g, desk.b, 255]);
                 picture(&arrange(image, self.fit, width, height, desk))
             })
-            .or_else(|| place.wallpaper(DEFAULT, width, height))
     }
 }
 
@@ -157,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_is_no_picture_gives_way_to_the_default() {
+    fn a_file_that_is_no_picture_leaves_the_color_of_the_desk() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("wallpaper.png");
         std::fs::write(&file, "not a picture").unwrap();
@@ -165,12 +161,9 @@ mod tests {
             file: Some(file.clone()),
             fit: Fit::Fill,
         };
-        let place = LookPlace::find();
-        let picture = wallpaper.draw(&place, 64, 40).unwrap();
-        assert_eq!((picture.width, picture.height), (64, 40));
-
+        assert!(wallpaper.draw(64, 40).is_none());
         halves(64, 40).save(&file).unwrap();
-        let picture = wallpaper.draw(&place, 32, 20).unwrap();
+        let picture = wallpaper.draw(32, 20).unwrap();
         assert_eq!(picture.pixels[0], [200, 0, 0, 255]);
     }
 }
