@@ -711,7 +711,7 @@ fn hardware(model: &Model) -> Vec<View> {
             let lines = hardware.checks.iter().map(|check| {
                 let (sign, ink, value) = match check.verdict {
                     Verdict::Fine => ("check", Paint::Yes, "fine"),
-                    Verdict::Careful => ("minus", Paint::Warn, "careful"),
+                    Verdict::Careful => ("dash", Paint::Warn, "careful"),
                     Verdict::Stops => ("close", Paint::No, "stops"),
                 };
                 let mut words = vec![text(check.found.as_str())];
