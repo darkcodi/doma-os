@@ -45,6 +45,8 @@ Both modes come from the same reviewed export. Personal files, keys and sign-ins
 
 An image may contain unfree software, such as an app or the firmware for a Wi-Fi card. Doma warns you first and names the apps, because whoever passes the image on redistributes what is in it. It never stops you.
 
+Some licenses, such as the one of Linux, also ask whoever passes a program on to say where its source is. For an image of a release, that is this repository and the version of nixpkgs in its `flake.lock`: `nix build github:NixOS/nixpkgs/REVISION#bash.src` gets the source of bash.
+
 Before it finishes an offline image, Doma verifies that everything needed for the live desktop, the installation and the first boot is on it, for the hardware you chose. If a pinned package is no longer available, Doma names it. It never silently substitutes a newer version.
 
 - **Save ISO** writes the image and its checksum.

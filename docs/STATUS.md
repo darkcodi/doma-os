@@ -8,6 +8,7 @@ What works on 25 December 2026, what doesn't, and what only the owner can try. T
 
 - **The README's example.** Install an app, give it a shortcut, change the wallpaper, activate, commit and push. A second computer builds the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
 - **A clean start at every boot,** with kept folders that survive restarts and power cuts.
+- **Telling an official release from a fork.** The programs of 0.1.0 asked GitHub about it and called it official. They didn't fall for a profile with the same number and another commit.
 - **History,** there and back while the desktop runs. A version that doesn't start gives way to the one before.
 - **Opening, trying, saving, using and sharing a profile,** as a file, folder, bundle, Git repository or link. **Try** boots a real second system.
 - **Two computers with one profile,** encrypted files, letting in a third computer, and the recovery key.
@@ -74,15 +75,14 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M6: A desktop from a link | Works. Test 18 is done for everything but images |
 | M7: Real hardware | Only what a VM can show. No real graphics card, sleep, dock, radio or battery was tried |
 | M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
-| M9: One click to Doma | Not started. The switch from another Linux works, with a script (`vm-from-linux`) |
+| M9: One click to Doma | The first release is out, and the switch from another Linux works, with a script (`vm-from-linux`). The rest isn't started |
 | M10: Loose ends | Not started. It gathers what is missing below |
 
 The first measurements, with a release build on a virtual screen of 5120 × 2160: all of Doma's programs together keep 11 MiB after sign-in and 24 MiB with four windows, and the compositor 4.5 MiB. The [budgets](PERFORMANCE.md#budgets) are 200 and 50.
 
 ## What is missing
 
-- **A public release.** The repository of 0.1.0 is private. Until that changes, every review says that Doma couldn't check the build, and Doma finds no newer version of itself.
-- **A real Git host.** Pushing and getting changes used local servers without a sign-in, and updates a made-up internet.
+- **A real Git host.** Pushing and getting changes used local servers without a sign-in. The search for updates has asked the real GitHub and NixOS once and found nothing newer, so installing an update was only tried with a made-up internet.
 - **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and is in the release. It hasn't been on a real computer yet.
 - **Other people's apps come at their versions.** Doma can't check whether that version of nixpkgs comes from NixOS, and the review says so.
 - **Previews:** the clipboard, sound, USB and graphics card weren't tried, and no app can be installed in one.

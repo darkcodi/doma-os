@@ -130,4 +130,4 @@ Letting an agent control the live desktop is deferred.
 
 ## Reporting a problem
 
-Release 0.1.0 is for trying Doma out, and its repository is still private. If you see a hole in this design, open an issue. A private address for reports has to be on this page before the repository becomes public.
+If you find a way to do harm, [report it privately](https://github.com/darkcodi/doma-os/security/advisories/new). You need a GitHub account, and only the owner of the repository sees your report. For a weak spot in this design that nobody can use yet, an issue is fine.
