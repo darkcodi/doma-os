@@ -218,7 +218,13 @@ impl Explorer {
 
     /// Opens another window, which looks like the one it was opened from.
     pub(super) fn new_window(&mut self, place: Place, from: Option<&str>) {
-        let mut key = self.key_of_place(&place).trim_start_matches(':').to_owned();
+        let key = self.key_of_place(&place);
+        self.new_window_as(key.trim_start_matches(':'), place, from);
+    }
+
+    /// `key` is what the compositor knows it by. The window keeps it, wherever it goes.
+    pub(super) fn new_window_as(&mut self, key: &str, place: Place, from: Option<&str>) {
+        let mut key = key.to_owned();
         // Another window is there already, or one that has gone elsewhere since.
         while self.window(&key).is_some() {
             key.push('\'');

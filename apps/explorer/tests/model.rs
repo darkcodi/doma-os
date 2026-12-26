@@ -392,11 +392,12 @@ fn the_same_windows_come_back_after_a_restart() {
     s.files.typed("~/Documents", "explorer.rename.name", "Scra");
     let mut s = s.restart();
     s.settle();
-    assert!(s.is_open("~") && s.is_open("~/Projects"));
-    assert_eq!(s.status("~").1, "temporary");
-    assert_eq!(s.files.renaming("~").unwrap().name, "Scra");
-    s.click("~", "explorer.back");
-    assert_eq!(s.title("~"), "Documents");
+    // It shows the folder above, and the compositor still knows it by the one it was opened with.
+    assert!(s.is_open("~/Documents") && s.is_open("~/Projects"));
+    assert_eq!(s.status("~/Documents").1, "temporary");
+    assert_eq!(s.files.renaming("~/Documents").unwrap().name, "Scra");
+    s.click("~/Documents", "explorer.back");
+    assert_eq!(s.title("~/Documents"), "Documents");
     // A state from another version, with things that nobody knows here.
     let odd = r#"{"open":[{"key":"~","future":1},{"key":"../x"}],"folders":7,"x":[]}"#;
     assert!(serde_json::from_str::<doma_explorer::model::Saved>(odd).is_err());

@@ -42,6 +42,9 @@ pub struct SavedWork {
 pub struct SavedWindow {
     /// Where it is: `~/Projects`, `:trash`.
     pub key: String,
+    /// What the compositor knows it by, if that is something else: where it was opened. So it comes back to its place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
     /// The places behind it and ahead of it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub back: Vec<String>,
@@ -111,8 +114,11 @@ impl Explorer {
                 Show::Folder(folder) => folder.selected.iter().collect(),
                 _ => Vec::new(),
             };
+            let key = self.key_of_place(&window.place()?);
+            let own = key.trim_start_matches(':') != window.key;
             Some(SavedWindow {
-                key: self.key_of_place(&window.place()?),
+                key,
+                window: own.then(|| window.key.clone()),
                 back: keys(&frame.back),
                 forward: keys(&frame.forward),
                 tree: frame.tree,
@@ -168,7 +174,10 @@ impl Explorer {
             let Some(place) = self.place_named(&window.key) else {
                 continue;
             };
-            self.new_window(place, None);
+            match &window.window {
+                Some(key) => self.new_window_as(key, place, None),
+                None => self.new_window(place, None),
+            }
             let Some(key) = self.windows.last().map(|window| window.key.clone()) else {
                 continue;
             };
