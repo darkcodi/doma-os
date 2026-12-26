@@ -102,7 +102,11 @@ pub fn notice(
     let close = cross(&format!("notifications.close.{}", notice.id), "Close");
     let parts = std::iter::once(title).chain(app).chain([close]);
     let first = row(parts).align(Align::Start).gap(8.0);
-    let mut lines = vec![first.min_width(LEAST)];
+    // A title that can go on in a second line asks for no room. A bold letter is about 7.5 px wide.
+    let said = if is_said { "" } else { notice.app.as_str() };
+    let letters = notice.title.chars().count() as f32 * 7.5 + said.chars().count() as f32 * 7.0;
+    let room = (letters + 32.0).clamp(LEAST, WIDTH);
+    let mut lines = vec![first.min_width(room)];
     if !notice.text.is_empty() {
         let measured = View::of("", Role::None, text_height).pinned(0.0, 0.0, 0.0, 0.0);
         let text = column([measured, words(&notice.text)]).rigid();
