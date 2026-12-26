@@ -52,6 +52,16 @@ pub fn dialog(
         .grow()
 }
 
+/// Puts the buttons of a [`dialog`] into the middle of the window, as in every message box.
+pub fn in_the_middle(mut dialog: View) -> View {
+    if let Some(foot) = dialog.children.last_mut() {
+        foot.lay.justify = Some(Justify::Center);
+        // The sides of a dialog differ, and the middle is that of the window.
+        foot.lay.padding[1] = foot.lay.padding[3];
+    }
+    dialog
+}
+
 /// Between the words of a question and its buttons.
 fn look_gap() -> f32 {
     Look::built_in().size.unit * 3.0
@@ -96,10 +106,7 @@ pub fn alert(
         button.lay.min_width.get_or_insert(Len::Px(sizes.buttons));
         button
     });
-    let mut view = dialog(icon, std::iter::once(words).chain(more), foot);
-    if let Some(foot) = view.children.last_mut() {
-        foot.lay.justify = Some(Justify::Center);
-    }
+    let view = in_the_middle(dialog(icon, std::iter::once(words).chain(more), foot));
     view.id(id).name(question).role(Kit::AlertDialog)
 }
 

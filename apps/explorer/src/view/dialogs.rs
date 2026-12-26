@@ -83,11 +83,7 @@ fn with_buttons(
 ) -> View {
     let least = cx.look().size.message.buttons;
     let buttons = buttons.into_iter().map(|one| one.min_width(least));
-    let mut view = dialog(icon, content, buttons);
-    if let Some(foot) = view.children.last_mut() {
-        foot.lay.justify = Some(Justify::Center);
-    }
-    view
+    in_the_middle(dialog(icon, content, buttons))
 }
 
 fn include_view(include: &Include, _: &ViewCx) -> View {
@@ -291,7 +287,7 @@ fn question(work: &Work, cx: &ViewCx) -> View {
         );
     }
     let stop = button("question.stop", "Cancel").on_escape();
-    let mut view = dialog(
+    let view = dialog(
         "question",
         parts,
         buttons
@@ -299,10 +295,7 @@ fn question(work: &Work, cx: &ViewCx) -> View {
             .map(|one| one.min_width(75.0))
             .chain([stop]),
     );
-    if let Some(foot) = view.children.last_mut() {
-        foot.lay.justify = Some(Justify::Center);
-    }
-    view
+    in_the_middle(view)
 }
 
 fn capital(why: &str) -> String {

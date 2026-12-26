@@ -118,14 +118,13 @@ impl Confirm {
                 .on_escape()
                 .first_focus(),
         ];
-        let mut view = dialog("question", words, buttons.map(|view| view.min_width(least)))
-            .name(shown.text.as_str())
-            .role(Kit::AlertDialog);
-        // As in every message box.
-        if let Some(foot) = view.children.last_mut() {
-            foot.lay.justify = Some(Justify::Center);
-        }
-        view
+        in_the_middle(dialog(
+            "question",
+            words,
+            buttons.map(|view| view.min_width(least)),
+        ))
+        .name(shown.text.as_str())
+        .role(Kit::AlertDialog)
     }
 }
 

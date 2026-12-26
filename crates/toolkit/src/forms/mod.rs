@@ -20,7 +20,7 @@ pub use check::{
     CheckBox, CheckKind, check_box, check_box_with, radio, radio_with, radios, radios_across,
     switch, tick,
 };
-pub use dialog::{Countdown, alert, buttons, countdown, dialog};
+pub use dialog::{Countdown, alert, buttons, countdown, dialog, in_the_middle};
 pub use drop_down::{Choice, DropDown, drop_down};
 pub use empty::{empty, problem};
 pub use form::{Form, GroupBox, facts, form, group, heading, line};
