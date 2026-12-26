@@ -18,7 +18,7 @@ fn a_task_begins_with_a_baseline_and_leaves_the_owner_alone() {
     let before = project.owner_state();
 
     let options = StartOptions {
-        name: "files-inheritance".into(),
+        name: "explorer-inheritance".into(),
         case: Some("explorer.persistence".into()),
         ..StartOptions::default()
     };
@@ -36,7 +36,7 @@ fn a_task_begins_with_a_baseline_and_leaves_the_owner_alone() {
     );
 
     // Everything another agent needs to go on.
-    assert_eq!(task.branch, "task/files-inheritance");
+    assert_eq!(task.branch, "task/explorer-inheritance");
     assert_eq!(task.scope, "A subfolder is kept with its parent");
     assert_eq!(task.base, project.git(&["rev-parse", "HEAD"]));
     assert_eq!(

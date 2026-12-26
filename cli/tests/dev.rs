@@ -24,7 +24,7 @@ const SOURCE: &[(&str, &str)] = &[
     ("apps/explorer/src/main.rs", BROKEN),
     (
         "tests/map.toml",
-        "schema = 1\n\n[cases]\ncommand = [\"sh\", \"tests/run-case.sh\", \"{case}\"]\n\n[uses]\nfiles = [\"explorer\"]\n\n[[map]]\nfiles = [\"docs/**\"]\nwhy = \"text for people\"\n",
+        "schema = 1\n\n[cases]\ncommand = [\"sh\", \"tests/run-case.sh\", \"{case}\"]\n\n[uses]\nexplorer = [\"explorer\"]\n\n[[map]]\nfiles = [\"docs/**\"]\nwhy = \"text for people\"\n",
     ),
     // Says what the program shows, as `doma test` does.
     (
@@ -87,7 +87,9 @@ fn from_a_failing_case_to_a_commit_as_in_the_docs() {
     // Nobody types anything into the shell, so it ends at once.
     let started = computer.shell(&format!("cd doma && {start}")).ok();
     assert!(
-        started.out.contains("on the branch task/files-inheritance"),
+        started
+            .out
+            .contains("on the branch task/explorer-inheritance"),
         "{}",
         started.out
     );
@@ -119,7 +121,7 @@ fn from_a_failing_case_to_a_commit_as_in_the_docs() {
     fs::write(&main, BROKEN.replace("\"temporary\"", "\"inherited\"")).unwrap();
     let done = there(commit).ok();
     assert!(done.err.contains("explorer"), "{}", done.err);
-    let log = "git log --format=%s%n%an task/files-inheritance";
+    let log = "git log --format=%s%n%an task/explorer-inheritance";
     let log = computer.shell(&format!("cd doma && {log}")).ok().out;
     assert_eq!(
         log,
@@ -132,7 +134,7 @@ fn from_a_failing_case_to_a_commit_as_in_the_docs() {
         (&json!([]), &json!(true))
     );
     computer
-        .doma(&["dev", "finish", "--task", "files-inheritance"])
+        .doma(&["dev", "finish", "--task", "explorer-inheritance"])
         .ok();
     assert!(!folder.exists());
 }
@@ -151,7 +153,7 @@ fn the_same_inside_the_shell_of_the_task() {
     );
     computer.write("home/script", &script);
     let inside =
-        computer.shell("doma dev shell --task files-inheritance -- sh -c \"$(cat script)\"");
+        computer.shell("doma dev shell --task explorer-inheritance -- sh -c \"$(cat script)\"");
     assert_eq!(inside.exit, 0, "{}\n{}", inside.out, inside.err);
     assert!(
         inside
@@ -160,7 +162,7 @@ fn the_same_inside_the_shell_of_the_task() {
         "{}",
         inside.out
     );
-    let log = "git log --format=%s task/files-inheritance";
+    let log = "git log --format=%s task/explorer-inheritance";
     let log = computer.shell(&format!("cd doma && {log}")).ok().out;
     assert_eq!(log, "Show inherited persistence in Explorer\nStart\n");
 }

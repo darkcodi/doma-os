@@ -25,7 +25,7 @@ pub struct Task {
     pub task: String,
     /// What it is about.
     pub scope: String,
-    /// `task/files-inheritance`
+    /// `task/explorer-inheritance`
     pub branch: String,
     /// Where to edit.
     pub worktree: PathBuf,
@@ -653,7 +653,7 @@ fn check_name(name: &str) -> Result<()> {
         || name.ends_with('-')
     {
         return Err(Error::refused(format!(
-            "\"{name}\" can't be the name of a task. Use up to 60 small letters, digits and dashes, such as files-inheritance."
+            "\"{name}\" can't be the name of a task. Use up to 60 small letters, digits and dashes, such as explorer-inheritance."
         )));
     }
     Ok(())
@@ -665,7 +665,7 @@ mod tests {
 
     #[test]
     fn names_are_safe_in_paths_and_commands() {
-        assert!(check_name("files-inheritance").is_ok());
+        assert!(check_name("explorer-inheritance").is_ok());
         for bad in [
             "",
             "-x",
