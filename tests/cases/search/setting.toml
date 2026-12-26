@@ -3,7 +3,7 @@ schema = 1
 title = "A setting opens at its place"
 fixture = "studio"
 
-# Search has to be there before the tap.
+# Search has to be there before the first letter in the main menu.
 [[step]]
 do = "settle"
 quiet-ms = 500
@@ -15,8 +15,7 @@ keys = "Super"
 
 [[step]]
 do = "wait"
-target = { window = "search", id = "search.input" }
-until = { focused = true }
+target = { id = "menu.search" }
 timeout-ms = 20000
 
 [[step]]

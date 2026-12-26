@@ -1,22 +1,27 @@
-# docs/DESIGN.md, "Search": tap Super and type. Esc, another tap or a click elsewhere puts Search away.
+# docs/DESIGN.md, "Search": the first letter in the main menu opens it, and so does its line there. Esc, a tap on Super or a
+# click elsewhere puts it away.
 schema = 1
-title = "Search opens with a tap on Super, and goes away in three ways"
+title = "Search opens from the main menu in two ways, and goes away in three"
 fixture = "studio"
 
-# Search has to be there before the tap.
+# Search has to be there before the first letter in the main menu.
 [[step]]
 do = "settle"
 quiet-ms = 500
 timeout-ms = 20000
 
 [[step]]
-do = "press"
-keys = "Super"
+do = "click"
+target = { id = "taskbar.start" }
+
+[[step]]
+do = "click"
+target = { id = "menu.search" }
 
 [[step]]
 do = "wait"
 target = { window = "search", id = "search.input" }
-until = { focused = true }
+until = { focused = true, value = "" }
 timeout-ms = 20000
 
 [[step]]
@@ -30,13 +35,19 @@ until = { gone = true }
 timeout-ms = 20000
 
 [[step]]
-do = "press"
-keys = "Super"
+do = "wait"
+target = { id = "menu.search" }
+timeout-ms = 20000
+
+# None of the letters is lost on the way.
+[[step]]
+do = "type"
+text = "blue"
 
 [[step]]
 do = "wait"
 target = { window = "search", id = "search.input" }
-until = { focused = true }
+until = { focused = true, value = "blue" }
 timeout-ms = 20000
 
 [[step]]
@@ -55,13 +66,22 @@ keys = "Super"
 
 [[step]]
 do = "wait"
+target = { id = "menu.search" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "b"
+
+[[step]]
+do = "wait"
 target = { window = "search", id = "search.input" }
 until = { focused = true }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { at = [300, 700] }
+target = { at = [700, 400] }
 
 [[expect]]
 do = "wait"

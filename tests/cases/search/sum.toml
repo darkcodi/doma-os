@@ -3,7 +3,7 @@ schema = 1
 title = "Search works out sums, with percent, brackets and units"
 fixture = "studio"
 
-# Search has to be there before the tap.
+# Search has to be there before the first letter in the main menu.
 [[step]]
 do = "settle"
 quiet-ms = 500
@@ -15,8 +15,7 @@ keys = "Super"
 
 [[step]]
 do = "wait"
-target = { window = "search", id = "search.input" }
-until = { focused = true }
+target = { id = "menu.search" }
 timeout-ms = 20000
 
 [[step]]
@@ -29,24 +28,14 @@ target = { window = "search", id = "search.result.0" }
 until = { name = "84", value = "sum" }
 timeout-ms = 20000
 
+# Another tap puts Search away, and the menu is there again.
 [[step]]
 do = "press"
 keys = "Super"
 
 [[step]]
 do = "wait"
-target = { window = "search", id = "search.input" }
-until = { gone = true }
-timeout-ms = 20000
-
-[[step]]
-do = "press"
-keys = "Super"
-
-[[step]]
-do = "wait"
-target = { window = "search", id = "search.input" }
-until = { focused = true }
+target = { id = "menu.search" }
 timeout-ms = 20000
 
 [[step]]
@@ -59,24 +48,14 @@ target = { window = "search", id = "search.result.0" }
 until = { name = "110" }
 timeout-ms = 20000
 
+# Another tap puts Search away, and the menu is there again.
 [[step]]
 do = "press"
 keys = "Super"
 
 [[step]]
 do = "wait"
-target = { window = "search", id = "search.input" }
-until = { gone = true }
-timeout-ms = 20000
-
-[[step]]
-do = "press"
-keys = "Super"
-
-[[step]]
-do = "wait"
-target = { window = "search", id = "search.input" }
-until = { focused = true }
+target = { id = "menu.search" }
 timeout-ms = 20000
 
 [[step]]

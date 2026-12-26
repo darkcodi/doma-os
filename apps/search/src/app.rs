@@ -253,9 +253,8 @@ fn cut(name: View, kind: Kind) -> View {
 /// What the first result is and where, in the line below its name. The headings say it for the others.
 fn about(row: &Row) -> String {
     let what = match row.kind {
-        Kind::Sum => return row.detail.clone(),
+        Kind::Sum | Kind::Setting => return row.detail.clone(),
         Kind::App => return "App".into(),
-        Kind::Setting => "Setting in",
         Kind::Window => "Open window of",
         Kind::Folder => "Folder in",
         Kind::File => "File in",
