@@ -34,6 +34,8 @@ pub struct Part {
     pub name: String,
     pub role: Role,
     pub program: PathBuf,
+    /// Where the links to it lead. Two builds with the same file have the same program.
+    pub file: PathBuf,
     pub arguments: Vec<String>,
     /// Added on a virtual screen.
     pub virtual_arguments: Vec<String>,
@@ -227,6 +229,7 @@ impl Plan {
                 (Role::Part, Some(after)) => after,
             };
             parts.push(Part {
+                file: program.canonicalize().unwrap_or_else(|_| program.clone()),
                 program,
                 role: entry.role,
                 arguments: entry.arguments,

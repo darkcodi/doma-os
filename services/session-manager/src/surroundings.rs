@@ -277,7 +277,12 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub async fn connect(bus: &Connection, with_systemd: bool) -> Result<Shared> {
+    /// `before`: from the session manager before.
+    pub async fn connect(
+        bus: &Connection,
+        with_systemd: bool,
+        before: BTreeMap<String, Option<String>>,
+    ) -> Result<Shared> {
         let systemd = if with_systemd {
             Some(UserManagerProxy::new(bus).await?)
         } else {
@@ -286,7 +291,7 @@ impl Shared {
         Ok(Shared {
             bus: bus.clone(),
             systemd,
-            before: BTreeMap::new(),
+            before,
         })
     }
 
@@ -340,6 +345,11 @@ impl Shared {
         if let Err(e) = within(PATIENCE, systemd.unset_and_set_environment(&unset, &set)).await {
             tracing::warn!("systemd still has the environment of this session: {e}");
         }
+    }
+
+    /// What systemd had before the session.
+    pub fn before(&self) -> BTreeMap<String, Option<String>> {
+        self.before.clone()
     }
 
     /// Tells the services that wait for a desktop that there is one.

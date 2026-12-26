@@ -18,6 +18,9 @@ pub struct Ready {
     /// The display for older apps, such as `:1`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub x11: Option<String>,
+    /// Only the app proxy: after `SIGUSR1` it takes no new apps, and ends once those that it has are closed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub retires: bool,
 }
 
 /// Lines from the session manager on `desktop.sock`.

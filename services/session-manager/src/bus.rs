@@ -3,10 +3,13 @@
 use crate::machine::{Answer, Code, How, Refusal, Request};
 use crate::plan::{Kind, Plan};
 use doma_bus::{Error, types};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
+use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
+use zbus::{Connection, DBusError, Message};
 
 /// What can be read without asking the session.
 #[derive(Debug, Default)]
@@ -17,9 +20,71 @@ pub struct View {
 }
 
 /// A request and where its answer goes.
-pub type Asked = (Request, oneshot::Sender<Result<Answer, Refusal>>);
+pub struct Asked {
+    pub request: Request,
+    pub caller: Caller,
+    pub answer: oneshot::Sender<Result<Answer, Refusal>>,
+}
+
+/// Who asked, for a session manager that takes over in the meantime and answers in place of this one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Caller {
+    /// Its name on the bus, and the number of its question.
+    pub name: String,
+    pub serial: u32,
+    /// The answer is a process ID.
+    pub wants_pid: bool,
+}
+
+impl Caller {
+    fn of(header: &Header<'_>) -> Caller {
+        Caller {
+            name: header
+                .sender()
+                .map(|name| name.to_string())
+                .unwrap_or_default(),
+            serial: header.primary().serial_num().get(),
+            wants_pid: header.member().is_some_and(|member| member == "Open"),
+        }
+    }
+
+    /// Answers what the caller asked the session manager before.
+    pub async fn answer(
+        self,
+        bus: &Connection,
+        answer: Result<Answer, Refusal>,
+    ) -> zbus::Result<()> {
+        let serial = self
+            .serial
+            .try_into()
+            .map_err(|_| zbus::Error::InvalidSerial)?;
+        // The question once more, as far as an answer refers to it.
+        let question = Message::method_call(doma_bus::SESSION.path, "Asked")
+            .sender(self.name)
+            .serial(serial)
+            .build(&())?;
+        let question = question.header();
+        let reply = match answer {
+            Ok(answer) if self.wants_pid => {
+                Message::method_return(&question).build(&pid(answer))?
+            }
+            Ok(_) => Message::method_return(&question).build(&())?,
+            Err(refusal) => to_error(refusal).create_reply(&question)?,
+        };
+        bus.send(&reply).await
+    }
+}
+
+fn pid(answer: Answer) -> u32 {
+    match answer {
+        Answer::Pid(pid) => pid,
+        Answer::Done => 0,
+    }
+}
 
 /// Served at `/os/doma/Session`.
+#[derive(Clone)]
 pub struct Session {
     pub view: Arc<Mutex<View>>,
     pub requests: mpsc::UnboundedSender<Asked>,
@@ -28,10 +93,15 @@ pub struct Session {
 }
 
 impl Session {
-    async fn ask(&self, request: Request) -> Result<Answer, Error> {
+    async fn ask(&self, request: Request, header: &Header<'_>) -> Result<Answer, Error> {
         let (tell, answer) = oneshot::channel();
         let gone = || Error::Unavailable("The session has ended.".into());
-        self.requests.send((request, tell)).map_err(|_| gone())?;
+        let asked = Asked {
+            request,
+            caller: Caller::of(header),
+            answer: tell,
+        };
+        self.requests.send(asked).map_err(|_| gone())?;
         answer.await.map_err(|_| gone())?.map_err(to_error)
     }
 
@@ -75,41 +145,49 @@ impl Session {
         serde_json::to_string(&self.view().parts).map_err(|e| Error::Failed(e.to_string()))
     }
 
-    async fn restart(&self, part: String) -> Result<(), Error> {
-        self.ask(Request::Restart { part }).await.map(drop)
+    async fn restart(&self, part: String, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
+        let request = Request::Restart { part };
+        self.ask(request, &header).await.map(drop)
     }
 
-    async fn open(&self, app: String, files: Vec<String>, token: String) -> Result<u32, Error> {
+    async fn open(
+        &self,
+        app: String,
+        files: Vec<String>,
+        token: String,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<u32, Error> {
         let request = Request::Open { app, files, token };
-        match self.ask(request).await? {
-            Answer::Pid(pid) => Ok(pid),
-            Answer::Done => Ok(0),
-        }
+        self.ask(request, &header).await.map(pid)
     }
 
-    async fn replace(&self, build: String) -> Result<(), Error> {
+    async fn replace(
+        &self,
+        build: String,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
         let store = self.store.clone();
         let plan = tokio::task::spawn_blocking(move || load(&build, store.as_deref()))
             .await
             .map_err(|e| Error::Failed(e.to_string()))??;
-        self.ask(Request::Replace {
+        let request = Request::Replace {
             plan: Arc::new(plan),
-        })
-        .await
-        .map(drop)
+        };
+        self.ask(request, &header).await.map(drop)
     }
 
-    async fn lock(&self) -> Result<(), Error> {
-        self.ask(Request::Lock).await.map(drop)
+    async fn lock(&self, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
+        self.ask(Request::Lock, &header).await.map(drop)
     }
 
-    async fn leave(&self, how: String) -> Result<(), Error> {
+    async fn leave(&self, how: String, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
         let Some((how, anyway)) = parse_how(&how) else {
             return Err(Error::Refused(format!(
                 "\"{how}\" isn't a way to leave. Use restart, shut-down, sleep or sign-out."
             )));
         };
-        self.ask(Request::Leave { how, anyway }).await.map(drop)
+        let request = Request::Leave { how, anyway };
+        self.ask(request, &header).await.map(drop)
     }
 
     #[zbus(property)]

@@ -2,7 +2,7 @@
 
 How the session manager starts a compositor, hands it the session, and takes the session back. The same steps happen at sign-in, after a crash, and when the desktop is [replaced in place](../../docs/ARCHITECTURE.md#replacing-the-desktop-in-place).
 
-A session manager stays from sign-in to sign-out. So an older one starts newer compositors, and after a visit in History it is the other way round. **Both sides must therefore go on understanding this page as it was before.** Lines, fields and options may be added. Neither side may rely on the other knowing them, and both ignore what they don't know.
+Usually, a build brings its own session manager, which [takes over](#8-another-session-manager) before the compositor of that build starts. But if it can't, the one from before stays. So an older session manager sometimes starts newer compositors, and after a visit in History it is the other way round. **Both sides must therefore go on understanding this page as it was before.** Lines, fields and options may be added. Neither side may rely on the other knowing them, and both ignore what they don't know.
 
 The types are in `src/handover.rs`. They need nothing but serde:
 
@@ -116,7 +116,7 @@ The next compositor starts only after the last one has exited. Until then it cou
 
 1. It checks that the build has a desktop that this session manager can start.
 2. Doma's own apps and parts get `SIGTERM`, save, and exit. Then the compositor does. The app proxy stays.
-3. The saved state is copied to `before/`, as this version left it.
+3. The saved state is copied to `before/`, as this version left it. If the build has another session manager, that one [takes over](#8-another-session-manager) now.
 4. The new compositor starts, with the same sockets, and with `--locked` if the session is locked.
 5. Once it is ready, the parts and apps of the new build start and find their saved state.
 
@@ -138,6 +138,29 @@ If a compositor stops at another time, the same build starts again: at once, the
 - Ignore what you can't read, and have a default for everything that is missing. History also goes back, so the file may come from a newer version.
 - Where a window was may be forgotten. Unsaved work may not. An app writes it in a form that older versions can read, and saves it while it runs, not just at the end.
 
+## 8. Another session manager
+
+The session manager is replaced together with the desktop, in the moment in which nothing of it runs but the app proxy. **It stays the same process.** It becomes the other program with `exec`, so its children stay its children, and the sockets, the connection to the message bus and what holds up logind stay open. Whoever has called `Replace` gets the answer from the next one.
+
+1. The old one starts the program of the new build beside itself, while the saved state is copied:
+
+   ```text
+   doma-session-manager --take-over 20 --answer-fd 21
+   ```
+
+   Descriptor 20 is a file with notes in JSON: everything the session manager knows (`Notes` in `src/successor.rs`). The new one reads them and loads the builds they name, but touches nothing. Then it writes `{"can":true}` to descriptor 21, or `{"can":false,"why":"…"}`, and ends. It has 5 seconds.
+2. If it can, the old one waits until nobody waits for an answer that only it could give. It writes the notes once more and becomes `doma-session-manager --take-over 20`. The descriptors that the notes name stay open.
+3. The new one starts its compositor, and goes on with [section 6](#6-replacing). If its build doesn't start, it goes back in the same way, also to the session manager from before.
+
+**If it can't, is too old to know the options, or crashes, the old one stays.** The desktop is replaced all the same. The tray then says that the rest of the update starts when you sign in again.
+
+History also goes back, so an older session manager may read the notes of a newer one:
+
+- Fields may be added. Both sides ignore what they don't know.
+- Everything has a meaning if it is missing. Without a word about the lock, the session is locked.
+- `version` goes up only when an older one couldn't go on from the notes. An older one refuses them then.
+- `--take-over` and `--answer-fd` keep their names.
+
 ## The other parts
 
 - **Stop** on `SIGTERM`: save and exit with 0.
@@ -146,4 +169,8 @@ If a compositor stops at another time, the same build starts again: at once, the
 - **`WAYLAND_DISPLAY`** is the right socket for that program. Programs that a part of Doma starts must not inherit it. Start them with `Open` on the bus, which gives them the ordinary environment.
 - **An app that runs already** gets `Activate` or `Open` of `org.freedesktop.Application`, at `os.doma.App.<app>`.
 
-The app proxy is started with `--listen-fd`, `--compositor` (the path of `doma/wayland-direct`) and `--ready-fd`, and writes `{}` and a line break once it accepts apps. It survives a replacement and connects to that path again by itself. The path always exists, so a connection waits in line until the new compositor takes it.
+## The app proxy
+
+It is started with `--listen-fd`, `--compositor` (the path of `doma/wayland-direct`) and `--ready-fd`, and writes a JSON object and a line break once it accepts apps. It survives a replacement and connects to that path again by itself. The path always exists, so a connection waits in line until the new compositor takes it.
+
+`{"retires":true}` in that line says that it knows `SIGUSR1`: from then on it takes no new apps, and it exits with 0 once the last one that it has is closed. If the next build has another app proxy, the old one gets this signal, and the new one is started with the same `--listen-fd`. So for a while there can be several. One that doesn't say `retires` stays the only one until the next sign-in.

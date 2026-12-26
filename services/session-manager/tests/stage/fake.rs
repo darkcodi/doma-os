@@ -7,6 +7,7 @@
 //! | `hang` | Never gets ready |
 //! | `stubborn` | Ignores `SIGTERM` |
 //! | `uncover` | A compositor that shows windows although it was started with `--locked` |
+//! | `old` | An app proxy that can't make room for another one |
 //! | `no-x11` | A compositor without a display for older apps |
 //! | `die-covering` | A compositor that dies right after it wrote that it covers |
 //! | `break-socket` | A compositor that shuts down and removes the socket it was lent |
@@ -16,6 +17,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -68,6 +70,7 @@ async fn play(open: Vec<RawFd>) -> i32 {
             .cloned()
     };
     let mut terminate = signal(SignalKind::terminate()).unwrap();
+    let mut retire = signal(SignalKind::user_defined1()).unwrap();
 
     let state = option("--state").map(PathBuf::from);
     let saved = state
@@ -115,7 +118,7 @@ async fn play(open: Vec<RawFd>) -> i32 {
     // The compositor's side of `desktop.sock`.
     let locked = args.iter().any(|a| a == "--locked") && does != "uncover";
     let lock = if locked { "abandoned" } else { "open" };
-    let lock = std::sync::Arc::new(std::sync::Mutex::new(lock.to_owned()));
+    let lock = Arc::new(Mutex::new(lock.to_owned()));
     let (say, _) = broadcast::channel::<String>(64);
     if let Some(listener) = option("--desktop-fd").map(take_listener) {
         let (report, say, lock, does) = (report.clone(), say.clone(), lock.clone(), does.clone());
@@ -166,21 +169,28 @@ async fn play(open: Vec<RawFd>) -> i32 {
         });
     }
     // Apps get the name of whoever took their connection.
+    let apps = Arc::new(Mutex::new(0));
+    let mut listeners = Vec::new();
     for name_of_option in ["--wayland-fd", "--listen-fd"] {
         if let Some(listener) = option(name_of_option).map(take_listener) {
             let answer = format!("{build}/{name}\n");
-            tokio::spawn(async move {
+            let (apps, report) = (apps.clone(), report.clone());
+            let task = tokio::spawn(async move {
                 while let Ok((stream, _)) = listener.accept().await {
-                    let answer = answer.clone();
+                    let (answer, apps, report) = (answer.clone(), apps.clone(), report.clone());
+                    *apps.lock().unwrap() += 1;
                     tokio::spawn(async move {
                         let (read, mut write) = stream.into_split();
                         let mut lines = BufReader::new(read).lines();
                         while let Ok(Some(_)) = lines.next_line().await {
                             let _ = write.write_all(answer.as_bytes()).await;
                         }
+                        *apps.lock().unwrap() -= 1;
+                        let _ = report.send(json!({"what": "an app has left"}));
                     });
                 }
             });
+            listeners.push(task.abort_handle());
         }
     }
 
@@ -212,8 +222,12 @@ async fn play(open: Vec<RawFd>) -> i32 {
     if does == "no-x11" {
         say_ready(json!({}));
     } else if does != "hang" {
-        say_ready(json!({"x11": ":7", "pid": std::process::id(), "something": "new"}));
+        let retires = name == "app-proxy" && does != "old";
+        say_ready(
+            json!({"x11": ":7", "pid": std::process::id(), "something": "new", "retires": retires}),
+        );
     }
+    let mut retired = false;
 
     loop {
         tokio::select! {
@@ -221,6 +235,14 @@ async fn play(open: Vec<RawFd>) -> i32 {
                 if write.write_all(format!("{line}\n").as_bytes()).await.is_err() {
                     return 0;
                 }
+                if retired && *apps.lock().unwrap() == 0 {
+                    return 0;
+                }
+            }
+            _ = retire.recv() => {
+                retired = true;
+                listeners.drain(..).for_each(|listener| listener.abort());
+                let _ = report.send(json!({"what": "retired"}));
             }
             order = orders.next_line() => {
                 // The test is over.

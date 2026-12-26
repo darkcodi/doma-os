@@ -24,6 +24,11 @@ pub fn take_over(name: &str) {
     }
 }
 
+/// Whether [`take_over`] has worked.
+pub fn in_use() -> bool {
+    IN_USE.load(Ordering::Relaxed)
+}
+
 /// Lets one of the standard descriptors lead somewhere else.
 fn replace(number: RawFd, stream: &OwnedFd) -> bool {
     // SAFETY: standard output and standard error are open for as long as this program runs, and whoever writes there uses the
@@ -34,7 +39,7 @@ fn replace(number: RawFd, stream: &OwnedFd) -> bool {
 
 /// A line to the journal for a program of this name, if the session manager itself writes there.
 pub fn stream_for(name: &str) -> Option<OwnedFd> {
-    IN_USE.load(Ordering::Relaxed).then(|| open(name))?
+    in_use().then(|| open(name))?
 }
 
 fn open(name: &str) -> Option<OwnedFd> {

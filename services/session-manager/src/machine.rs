@@ -8,8 +8,10 @@
 //! question. The order follows from which part comes after which.
 
 use crate::handover::LockState;
-use crate::plan::{Part, Plan, ReadyWhen, Role};
+use crate::plan::{Kind, Part, Plan, ReadyWhen, Role};
+use anyhow::{Result, bail};
 use doma_bus::types;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -46,6 +48,10 @@ pub enum Event {
     Ready {
         instance: Instance,
         x11: Option<String>,
+    },
+    /// The app proxy knows [`Signal::Retire`].
+    CanRetire {
+        instance: Instance,
     },
     /// It says why it is about to give up.
     GivesUp {
@@ -272,6 +278,77 @@ pub enum Signal {
     /// Save and exit.
     Terminate,
     Kill,
+    /// Only for an app proxy: take no new apps, and exit once those that are there have gone.
+    Retire,
+}
+
+/// What a machine knows between two builds, when nothing runs but the app proxy. Another session manager goes on from here, so
+/// everything has a meaning if it is missing. See [`crate::successor`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Between {
+    pub to: PathBuf,
+    pub from: PathBuf,
+    pub previous: Option<PathBuf>,
+    pub ticket: Option<Ticket>,
+    /// Why the build that ran before had to go. `None` on the way there.
+    pub back: Option<String>,
+    pub parts: Vec<Kept>,
+    pub retired: Vec<Running>,
+    pub left_out: Vec<String>,
+    pub locked: bool,
+    pub careful: bool,
+    pub anyway: bool,
+    pub started_up: bool,
+    pub next_instance: Instance,
+}
+
+impl Default for Between {
+    fn default() -> Self {
+        Between {
+            to: PathBuf::new(),
+            from: PathBuf::new(),
+            previous: None,
+            ticket: None,
+            back: None,
+            parts: Vec::new(),
+            retired: Vec::new(),
+            left_out: Vec::new(),
+            // Covered once too often is better than open once.
+            locked: true,
+            careful: true,
+            anyway: false,
+            // The owner's startup entries don't run twice.
+            started_up: true,
+            next_instance: 1,
+        }
+    }
+}
+
+/// What stays of one part.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Kept {
+    pub name: String,
+    pub open: bool,
+    pub restarts: u32,
+    pub failures: u32,
+    pub files: Vec<String>,
+    pub token: String,
+    pub restarting: Vec<Ticket>,
+    pub opening: Vec<Ticket>,
+    /// It still runs. Only the app proxy does.
+    pub runs: Option<Running>,
+    pub file: PathBuf,
+    pub can_retire: bool,
+}
+
+/// A process that goes on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Running {
+    pub instance: Instance,
+    pub pid: u32,
 }
 
 /// See the [module documentation](self).
@@ -282,6 +359,8 @@ pub struct Machine {
     previous: Option<Arc<Plan>>,
     trial: Option<Trial>,
     slots: Vec<Slot>,
+    /// App proxies of earlier builds. Each stays until the last of its apps is closed.
+    retired: Vec<Running>,
     phase: Phase,
     lock: Lock,
     /// Apps that were open and that the current build doesn't have. They open again in one that does.
@@ -318,6 +397,9 @@ struct Slot {
     /// Somebody asked for a restart. Not wanted until it is down.
     bounce: bool,
     without_state: bool,
+    /// The program that runs. For the app proxy, it can be from an earlier build.
+    file: PathBuf,
+    can_retire: bool,
     files: Vec<String>,
     token: String,
     /// What it said before it gave up.
@@ -338,6 +420,8 @@ impl Slot {
             closed_at: None,
             bounce: false,
             without_state: false,
+            file: PathBuf::new(),
+            can_retire: false,
             files: Vec::new(),
             token: String::new(),
             last_words: None,
@@ -454,6 +538,7 @@ impl Machine {
     pub fn new(plan: Arc<Plan>, careful: bool) -> Self {
         Machine {
             slots: plan.parts.iter().cloned().map(Slot::new).collect(),
+            retired: Vec::new(),
             plan,
             previous: None,
             trial: None,
@@ -468,6 +553,159 @@ impl Machine {
             reported: Vec::new(),
             reported_locked: false,
         }
+    }
+
+    /// Everything there is to know while the saved state is copied away, for another session manager. `None` at any other time,
+    /// and while the app proxy isn't steady.
+    pub fn between(&self) -> Option<Between> {
+        let Phase::Keeping { change, .. } = &self.phase else {
+            return None;
+        };
+        let mut parts = Vec::new();
+        for slot in &self.slots {
+            let runs = match slot.state {
+                State::Off | State::Failed => None,
+                State::Up {
+                    run:
+                        Run {
+                            instance,
+                            pid: Some(pid),
+                        },
+                    ..
+                } => Some(Running { instance, pid }),
+                _ => return None,
+            };
+            parts.push(Kept {
+                name: slot.part.name.clone(),
+                open: slot.open,
+                restarts: slot.restarts,
+                failures: slot.failures,
+                files: slot.files.clone(),
+                token: slot.token.clone(),
+                restarting: slot.restarting.clone(),
+                opening: slot.opening.clone(),
+                runs,
+                file: slot.file.clone(),
+                can_retire: slot.can_retire,
+            });
+        }
+        Some(Between {
+            to: change.to.build.clone(),
+            from: change.from.build.clone(),
+            previous: self.previous.as_ref().map(|plan| plan.build.clone()),
+            ticket: change.ticket,
+            back: change.back.clone(),
+            parts,
+            retired: self.retired.clone(),
+            left_out: self.left_out.clone(),
+            locked: self.lock.locked,
+            careful: self.careful,
+            anyway: self.anyway,
+            started_up: self.started_up,
+            next_instance: self.next_instance,
+        })
+    }
+
+    /// Goes on where another machine was. The first [`Event::Tick`] starts the other build.
+    pub fn go_on(notes: Between, now: Instant) -> Result<Self> {
+        let load = |build: &PathBuf| Plan::load(build, Kind::Session).map(Arc::new);
+        let (to, from) = (load(&notes.to)?, load(&notes.from)?);
+        let previous = notes.previous.as_ref().and_then(|build| {
+            load(build)
+                .inspect_err(|e| tracing::warn!("there is no way back to an earlier build: {e:#}"))
+                .ok()
+        });
+        if notes.locked && !to.has(Role::Lock) && from.has(Role::Lock) {
+            bail!("The session is locked, and nothing could unlock it.");
+        }
+        let mut machine = Machine::new(from.clone(), notes.careful);
+        for kept in notes.parts {
+            let slot = machine.slots.iter_mut();
+            let mut slot = slot.filter(|slot| slot.part.name == kept.name);
+            let Some(slot) = slot.next() else {
+                if kept.runs.is_some() {
+                    bail!("\"{}\" is running, and nobody knows it.", kept.name);
+                }
+                continue;
+            };
+            slot.open = kept.open;
+            slot.restarts = kept.restarts;
+            slot.failures = kept.failures;
+            slot.files = kept.files;
+            slot.token = kept.token;
+            slot.restarting = kept.restarting;
+            slot.opening = kept.opening;
+            slot.file = kept.file;
+            slot.can_retire = kept.can_retire;
+            if let Some(Running { instance, pid }) = kept.runs {
+                let run = Run {
+                    instance,
+                    pid: Some(pid),
+                };
+                slot.state = State::Up { run, since: now };
+            }
+        }
+        machine.previous = previous;
+        machine.retired = notes.retired;
+        machine.left_out = notes.left_out;
+        machine.lock.locked = notes.locked;
+        machine.anyway = notes.anyway;
+        machine.started_up = notes.started_up;
+        machine.next_instance = notes.next_instance;
+        machine.phase = Phase::Keeping {
+            change: Move {
+                to,
+                from,
+                ticket: notes.ticket,
+                back: notes.back,
+            },
+            until: now,
+        };
+        Ok(machine)
+    }
+
+    /// The build that is about to take over, while the saved state is copied away.
+    pub fn next_build(&self) -> Option<&Arc<Plan>> {
+        match &self.phase {
+            Phase::Keeping { change, .. } => Some(&change.to),
+            _ => None,
+        }
+    }
+
+    /// Everybody whom the machine still owes an answer.
+    pub fn tickets(&self) -> Vec<Ticket> {
+        let change = match &self.phase {
+            Phase::Down(change) | Phase::Keeping { change, .. } | Phase::Up(change) => {
+                change.ticket
+            }
+            _ => None,
+        };
+        let slots = self.slots.iter();
+        let slots = slots.flat_map(|slot| slot.restarting.iter().chain(&slot.opening).copied());
+        let waiting = self.lock.waiting.iter().filter_map(|waiter| match waiter {
+            Waiter::Caller(ticket) | Waiter::Sleep { ticket } => Some(*ticket),
+            Waiter::Inhibitor => None,
+        });
+        change.into_iter().chain(slots).chain(waiting).collect()
+    }
+
+    /// Every process that runs, and the part it is.
+    pub fn runs(&self) -> impl Iterator<Item = (Running, &Arc<Part>)> {
+        let slots = self.slots.iter().filter_map(|slot| {
+            let Run { instance, pid } = slot.state.run()?;
+            Some((
+                Running {
+                    instance,
+                    pid: pid?,
+                },
+                &slot.part,
+            ))
+        });
+        let proxy = self.slots.iter().find(|slot| slot.part.role == Role::Proxy);
+        let retired = proxy
+            .into_iter()
+            .flat_map(|slot| self.retired.iter().map(|run| (*run, &slot.part)));
+        slots.chain(retired)
     }
 
     /// The parts as `Parts` on the bus lists them. Apps are there only while they are open.
@@ -538,6 +776,11 @@ impl Machine {
             Event::Tick => {}
             Event::Spawned { instance, pid } => self.spawned(instance, pid, now),
             Event::Ready { instance, x11 } => self.ready(instance, x11, now),
+            Event::CanRetire { instance } => {
+                if let Some(i) = self.find(instance) {
+                    self.slots[i].can_retire = true;
+                }
+            }
             Event::GivesUp { instance, text } => {
                 if let Some(i) = self.find(instance) {
                     self.slots[i].last_words = Some(text);
@@ -789,6 +1032,13 @@ impl Machine {
                 Waiter::Inhibitor => self.effects.push(Effect::SleepMayGo),
             }
         }
+        // Their apps are asked to end now, too.
+        for run in std::mem::take(&mut self.retired) {
+            self.effects.push(Effect::Signal {
+                instance: run.instance,
+                signal: Signal::Terminate,
+            });
+        }
         self.effects.push(Effect::Ending);
     }
 
@@ -943,6 +1193,7 @@ impl Machine {
     }
 
     fn exited(&mut self, instance: Instance, exit: Exit, now: Instant) {
+        self.retired.retain(|run| run.instance != instance);
         let Some(i) = self.find(instance) else { return };
         let role = self.slots[i].part.role;
         let before = std::mem::replace(&mut self.slots[i].state, State::Off);
@@ -1304,6 +1555,8 @@ impl Machine {
             x11: None,
         };
         slot.last_words = None;
+        slot.file = slot.part.file.clone();
+        slot.can_retire = false;
         let start = Start {
             instance,
             part: slot.part.clone(),
@@ -1461,9 +1714,30 @@ impl Machine {
             slot.token = old.token;
             slot.opening = old.opening;
             if slot.part.role == Role::Proxy {
+                if let State::Up {
+                    run:
+                        Run {
+                            instance,
+                            pid: Some(pid),
+                        },
+                    ..
+                } = old.state
+                    && old.can_retire
+                    && old.file != slot.part.file
+                {
+                    // Another program. It takes the apps that come from now on, and the old one keeps those that it has.
+                    self.retired.push(Running { instance, pid });
+                    self.effects.push(Effect::Signal {
+                        instance,
+                        signal: Signal::Retire,
+                    });
+                    continue;
+                }
                 // It never stopped. If it does, the new one takes its place.
                 slot.state = old.state;
                 slot.failures = old.failures;
+                slot.file = old.file;
+                slot.can_retire = old.can_retire;
             }
         }
         for old in before {

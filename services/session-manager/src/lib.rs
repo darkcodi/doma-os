@@ -10,8 +10,9 @@
 //! | [`machine`] | Every decision, without processes, clocks or a bus. Tested with made-up time |
 //! | [`plan`] | Which parts a build has, from its `session.toml` |
 //! | [`session`] | Carries out what the machine decides |
+//! | [`successor`] | Another session manager takes over in this process |
 //! | [`sockets`], [`process`], [`link`], [`saved`] | Listening sockets, child processes, `desktop.sock`, saved state |
-//! | [`bus`], [`surroundings`], [`apps`], [`setup`] | `os.doma.Session1`, logind and systemd, third-party apps, the profile |
+//! | [`bus`], [`line`], [`surroundings`], [`apps`], [`setup`] | `os.doma.Session1`, logind and systemd, third-party apps, the profile |
 //! | [`journal`] | Where the session and its parts write what happens |
 //! | [`night`] | When the displays are warmer |
 //! | [`windows`] | Shortcuts that close or hide a window |
@@ -24,6 +25,8 @@ pub mod apps;
 pub mod bus;
 #[cfg(feature = "manager")]
 pub mod journal;
+#[cfg(feature = "manager")]
+pub mod line;
 #[cfg(feature = "manager")]
 pub mod link;
 #[cfg(feature = "manager")]
@@ -44,6 +47,8 @@ pub mod session;
 pub mod setup;
 #[cfg(feature = "manager")]
 pub mod sockets;
+#[cfg(feature = "manager")]
+pub mod successor;
 #[cfg(feature = "manager")]
 pub mod surroundings;
 #[cfg(feature = "manager")]

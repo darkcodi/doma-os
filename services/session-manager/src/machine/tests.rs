@@ -9,6 +9,7 @@ fn part(name: &str, role: Role, after: &[&str]) -> Part {
         name: name.into(),
         role,
         program: PathBuf::from("/bin").join(name),
+        file: PathBuf::from("/bin").join(name),
         arguments: Vec::new(),
         virtual_arguments: Vec::new(),
         after: after.iter().map(|s| s.to_string()).collect(),
@@ -178,9 +179,17 @@ impl World {
                 }
             }
             Effect::Signal { instance, signal } => {
-                let process = self.alive.get(instance).expect("signal to a dead process");
+                let process = self
+                    .alive
+                    .get_mut(instance)
+                    .expect("signal to a dead process");
                 let gone = match signal {
                     Signal::Kill => true,
+                    // It still has apps.
+                    Signal::Retire => {
+                        process.name = "retired".into();
+                        false
+                    }
                     Signal::Terminate => {
                         !matches!(process.does, Some(Does::Stubborn | Does::Hangs))
                     }
@@ -613,6 +622,48 @@ fn a_new_desktop_takes_over_and_the_proxy_stays() {
     world.ends("app-proxy", CRASH);
     world.pass(SECOND);
     assert_eq!(world.build_of("app-proxy"), "b");
+}
+
+#[test]
+fn a_proxy_that_can_makes_room_for_the_next_one_and_keeps_its_apps() {
+    let mut world = World::new(desktop("a"));
+    let old = world.instance("app-proxy");
+    world.send(Event::CanRetire { instance: old });
+    let another = |build: &str| {
+        let mut plan = desktop(build);
+        for part in &mut plan.parts {
+            let part = Arc::make_mut(part);
+            part.file = plan.build.join(&part.name);
+        }
+        plan
+    };
+    let ticket = world.replace(another("b"));
+    assert!(world.done(ticket));
+    let new = world.instance("app-proxy");
+    assert!(new != old && world.alive.contains_key(&old));
+    // The same program again stays the only one for new apps.
+    let mut same = another("b");
+    same.build = "/nix/store/c".into();
+    world.send(Event::CanRetire { instance: new });
+    world.replace(same);
+    assert_eq!(world.instance("app-proxy"), new);
+
+    // Its last app has gone. Nobody starts it again.
+    let before = world.started.len();
+    world.alive.remove(&old);
+    world.send(Event::Exited {
+        instance: old,
+        exit: Exit::Code(0),
+    });
+    assert_eq!(world.started.len(), before);
+    assert_eq!(
+        world
+            .machine
+            .runs()
+            .filter(|(run, _)| run.instance == old)
+            .count(),
+        0
+    );
 }
 
 #[test]

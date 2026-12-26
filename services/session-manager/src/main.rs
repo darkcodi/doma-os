@@ -3,11 +3,12 @@
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use doma_session_manager::journal;
-use doma_session_manager::process::Environment;
+use doma_session_manager::process::{self, Environment};
 use doma_session_manager::session::{self, Mode, Options};
+use doma_session_manager::successor::{self, Notes};
 use std::ffi::OsString;
 use std::io::IsTerminal;
-use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{BorrowedFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -53,6 +54,12 @@ struct Arguments {
     /// Where other builds may come from
     #[arg(long, value_name = "FOLDER", hide = true)]
     store: Option<PathBuf>,
+    /// Goes on with the session of another session manager, which was this process until now. It has left its notes there
+    #[arg(long, value_name = "NUMBER", hide = true)]
+    take_over: Option<RawFd>,
+    /// With --take-over: only says there whether it could
+    #[arg(long, value_name = "NUMBER", hide = true)]
+    answer_fd: Option<RawFd>,
     /// More options for the compositor
     #[arg(last = true)]
     compositor: Vec<OsString>,
@@ -61,7 +68,11 @@ struct Arguments {
 fn main() -> ExitCode {
     keep_descriptors();
     let arguments = Arguments::parse();
-    if on_a_covered_terminal(&arguments) {
+    let notes = arguments.take_over.map(Notes::read);
+    let was_in_journal = notes
+        .as_ref()
+        .is_some_and(|n| n.as_ref().is_ok_and(|n| n.journal));
+    if was_in_journal && arguments.answer_fd.is_none() || on_a_covered_terminal(&arguments) {
         journal::take_over("doma-session-manager");
     }
     tracing_subscriber::fmt()
@@ -72,7 +83,14 @@ fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .with_target(false)
         .init();
-    match run(arguments) {
+    let result = match (notes, arguments.answer_fd) {
+        (Some(notes), Some(number)) => take("--answer-fd", Some(number))
+            .and_then(|fd| successor::answer(notes, fd.context("Nobody asks.")?)),
+        (Some(notes), None) => notes
+            .and_then(|notes| in_one_thread(session::go_on(notes, std::env::vars_os().collect()))),
+        (None, _) => run(arguments),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!("{e:#}");
@@ -145,12 +163,16 @@ fn run(arguments: Arguments) -> Result<()> {
         screen: take("--screen-fd", arguments.screen_fd)?,
         screen_owner: take("--screen-owner-fd", arguments.screen_owner_fd)?,
     };
-    // One thread is enough, and it has to be this one: see `process::start`.
+    in_one_thread(session::run(options, environment))
+}
+
+/// One thread is enough, and it has to be this one: see `process::start`.
+fn in_one_thread(session: impl Future<Output = Result<()>>) -> Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .context("The session can't start.")?
-        .block_on(session::run(options, environment))
+        .block_on(session)
 }
 
 /// The build that this program is part of.
@@ -181,19 +203,11 @@ fn keep_descriptors() {
     }
 }
 
-/// Takes over a descriptor that whoever started this program has left open.
+/// Takes over a descriptor that whoever started this program has left open. Before the program opens anything itself.
 fn take(option: &str, number: Option<RawFd>) -> Result<Option<OwnedFd>> {
-    let Some(number) = number else {
-        return Ok(None);
+    let take = |number| {
+        process::take(number)
+            .with_context(|| format!("{option} {number} isn't an open descriptor."))
     };
-    let nothing = || format!("{option} {number} isn't an open descriptor.");
-    if number < 3 {
-        bail!(nothing());
-    }
-    // SAFETY: only asks the kernel whether the number is in use. An unused one is an error and nothing else.
-    let borrowed = unsafe { BorrowedFd::borrow_raw(number) };
-    rustix::io::fcntl_setfd(borrowed, rustix::io::FdFlags::CLOEXEC).with_context(nothing)?;
-    // SAFETY: it is open, and it came from outside: this runs before the program has opened anything that it keeps. Nobody
-    // else in here knows the number.
-    Ok(Some(unsafe { OwnedFd::from_raw_fd(number) }))
+    number.map(take).transpose()
 }

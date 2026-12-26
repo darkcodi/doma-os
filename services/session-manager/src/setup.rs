@@ -5,10 +5,12 @@
 
 use crate::night::NightLight;
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Something the owner wants to start.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Action {
     /// An app by name.
     Open(String),
@@ -53,7 +55,8 @@ pub fn is_for_the_computer(action: &str) -> bool {
     )
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
 pub struct Setup {
     /// Keys as in the profile, such as `Super+B`.
     pub shortcuts: Vec<(String, Action)>,
@@ -87,6 +90,15 @@ impl Setup {
             keyboard: None,
             night_light: None,
             displays: None,
+        }
+    }
+
+    /// The setup that another session manager knew, with the shortcuts that only this one has from the start.
+    pub fn carried(self) -> Setup {
+        let new = Setup::new(self.shortcuts, Vec::new());
+        Setup {
+            shortcuts: new.shortcuts,
+            ..self
         }
     }
 
@@ -141,7 +153,8 @@ impl Setup {
 }
 
 /// Keyboard layouts the way the compositor takes them: a list, and a list of variants of the same length.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
 pub struct Keyboard {
     pub layouts: String,
     pub variants: String,

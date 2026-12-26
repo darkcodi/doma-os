@@ -400,7 +400,13 @@ async fn a_new_desktop_takes_over_while_apps_stay_connected() {
     assert!(compositor.has("--locked"), "a locked session stays covered");
     assert_eq!(compositor.data["saved"], "a\n", "it finds the saved state");
     assert_eq!(app.talk().await, "a/app-proxy", "the same connection");
-    assert_eq!(stage.app().await.talk().await, "a/app-proxy");
+    // New apps go through the proxy of the new build. The old one stays for as long as it has some.
+    stage.wait("app-proxy", "retired").await;
+    assert_eq!(stage.app().await.talk().await, "b/app-proxy");
+    assert!(!stage.has_heard(|h| h.who == "app-proxy" && h.what == "gone"));
+    drop(app);
+    let gone = stage.wait("app-proxy", "gone").await;
+    assert_eq!(gone.build, "a");
     for part in ["deskbar", "files", "lock", "profile-service"] {
         stage
             .find(part, |h| {
@@ -504,6 +510,200 @@ async fn a_new_desktop_that_uncovers_a_locked_session_is_thrown_out() {
         })
         .await;
     assert!(back.has("--locked"));
+}
+
+// ---- Another session manager ----
+
+#[tokio::test]
+async fn another_session_manager_goes_on_in_the_same_process() {
+    let mut stage = Stage::new().await;
+    let parts = [LATE, &["settings"]].concat();
+    stage.build("a", &parts);
+    let b = stage.build("b", &parts);
+    install(&stage);
+    stage.setup(json!({
+        "startup": [{"open": "blender"}],
+        "shortcut": [{"keys": "Super+B", "open": "blender"}],
+    }));
+    *stage.world.systemd.lock().unwrap() = vec!["LANG=C".into(), "XDG_CURRENT_DESKTOP=Old".into()];
+    stage.sign_in("a").await;
+    let old = stage.started("compositor").await;
+    let blender = stage.started("blender").await;
+    let mut app = stage.app().await;
+    assert_eq!(app.talk().await, "a/app-proxy");
+    let session = stage.session().await;
+    session.open("files", &[], "").await.unwrap();
+    stage.started("files").await;
+    session.lock().await.unwrap();
+    stage.started("lock").await;
+    let pid = stage.pid();
+    assert_eq!(stage.manager_from(), "a");
+    let mut owners = zbus::fdo::DBusProxy::new(&stage.bus)
+        .await
+        .unwrap()
+        .receive_name_owner_changed_with_args(&[(0, "os.doma.Session")])
+        .await
+        .unwrap();
+    stage.rest();
+
+    let replaced = {
+        let (session, b) = (session.clone(), b.clone());
+        tokio::spawn(async move { session.replace(b.to_str().unwrap()).await })
+    };
+    // In the middle of it, somebody connects to the compositor, and somebody opens an app.
+    stage
+        .find("the end of the old compositor", |h| {
+            h.pid == old.pid && h.what == "gone"
+        })
+        .await;
+    let mut waits = stage.connect("run/doma/desktop.sock").await;
+    let opened = {
+        let session = session.clone();
+        tokio::spawn(async move { session.open("settings", &[], "").await })
+    };
+    replaced.await.unwrap().unwrap();
+    waits.write(r#"{"type":"watch","what":["lock"]}"#).await;
+    assert!(waits.read().await.contains("abandoned"));
+    let compositor = stage
+        .find("the new compositor", |h| {
+            h.who == "compositor" && h.what == "started" && h.build == "b"
+        })
+        .await;
+    assert!(compositor.has("--locked"), "a locked session stays covered");
+    let settings = opened.await.unwrap().unwrap();
+    assert_eq!(stage.started("settings").await.pid, settings);
+
+    // Another program in the same process, and nobody on the bus has seen it go.
+    assert!(!stage.log().contains("is a new one"), "{}", stage.log());
+    assert_eq!(
+        (stage.pid(), stage.manager_from().as_str()),
+        (pid, "b"),
+        "{}",
+        stage.log()
+    );
+    assert!(futures_util::FutureExt::now_or_never(owners.next()).is_none());
+    assert!(session.locked().await.unwrap());
+    assert_eq!(session.build().await.unwrap(), b.to_string_lossy());
+    assert_eq!(app.talk().await, "a/app-proxy", "the same connection");
+    assert!(stage.delays("sleep") && stage.delays("shutdown"));
+    assert!(!stage.has_heard(|h| h.what == "inhibit" || h.who == "blender"));
+    for part in ["deskbar", "files", "lock"] {
+        stage
+            .find(part, |h| {
+                h.who == part && h.what == "started" && h.build == "b"
+            })
+            .await;
+    }
+
+    // It knows the apps that the other one has started, and the shortcuts.
+    stage.order(&blender, json!({"exit": 0}));
+    stage.wait("blender", "gone").await;
+    stage.say(&compositor, json!({"type": "lock", "state": "open"}));
+    stage
+        .find("that the session is open", |h| {
+            h.what == "locked-hint" && h.data == false
+        })
+        .await;
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+B"}));
+    let again = stage.started("blender").await;
+    assert!(
+        !std::path::Path::new(&format!("/proc/{}", blender.pid)).exists(),
+        "nobody has collected the app that ended"
+    );
+
+    // And it ends the session as the other one would have, with the proxy from before.
+    stage.wait("app-proxy", "retired").await;
+    assert_eq!(stage.app().await.talk().await, "b/app-proxy");
+    session.leave("sign-out").await.unwrap();
+    stage
+        .find("the end of the app", |h| {
+            h.pid == again.pid && h.what == "asked to stop"
+        })
+        .await;
+    assert!(stage.ended().await);
+    for build in ["a", "b"] {
+        stage
+            .find("the end of both proxies", |h| {
+                h.who == "app-proxy" && h.what == "gone" && h.build == build
+            })
+            .await;
+    }
+    let mut systemd = stage.world.systemd.lock().unwrap().clone();
+    systemd.sort();
+    assert_eq!(systemd, ["LANG=C", "XDG_CURRENT_DESKTOP=Old"]);
+    assert!(!stage.path("run/wayland-doma-0").exists());
+}
+
+#[tokio::test]
+async fn back_and_forth_the_session_manager_is_always_that_of_the_build() {
+    let mut stage = Stage::new().await;
+    let a = stage.build("a", LATE);
+    let b = stage.build("b", LATE);
+    let bad = stage.build("bad", &["profile-service", "app-proxy", "compositor=fail"]);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let mut app = stage.app().await;
+    let session = stage.session().await;
+    for (build, from) in [(&b, "b"), (&a, "a"), (&b, "b")] {
+        session.replace(build.to_str().unwrap()).await.unwrap();
+        assert_eq!(stage.manager_from(), from, "{}", stage.log());
+    }
+    // The new one finds out that its own build doesn't start, and gives the session back.
+    let e = session.replace(bad.to_str().unwrap()).await.unwrap_err();
+    let e = e.to_string();
+    assert!(e.contains("No display is connected."), "{e}");
+    assert_eq!(stage.manager_from(), "b", "{}", stage.log());
+    assert!(
+        stage
+            .log()
+            .contains("bad/bin/doma-session-manager takes over")
+    );
+    assert!(session.build().await.unwrap().ends_with("store/b"));
+    assert_eq!(app.talk().await, "a/app-proxy");
+}
+
+#[tokio::test]
+async fn a_session_manager_that_cant_go_on_leaves_the_old_one() {
+    let mut stage = Stage::new().await;
+    stage.build(
+        "a",
+        &["app-proxy=old", "profile-service", "compositor", "deskbar"],
+    );
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("deskbar").await;
+    let mut app = stage.app().await;
+    let session = stage.session().await;
+    for (build, script, says) in [
+        (
+            "refuses",
+            r#"echo '{"can": false, "why": "Too new for me."}' > /proc/self/fd/$4"#,
+            "Too new for me.",
+        ),
+        ("crashes", "kill -SEGV $$", "ended by signal 11"),
+        ("older", "exit 2", "ended with code 2"),
+        // It is gone when it is its turn.
+        (
+            "vanishes",
+            r#"echo '{"can": true}' > /proc/self/fd/$4; rm "$0""#,
+            "No such file",
+        ),
+    ] {
+        let next = stage.build(build, LATE);
+        stage.manager_of(build, script);
+        session.replace(next.to_str().unwrap()).await.unwrap();
+        assert_eq!(stage.manager_from(), "a");
+        assert!(stage.log().contains(says), "{build}: {}", stage.log());
+        assert_eq!(
+            session.build().await.unwrap(),
+            next.to_string_lossy(),
+            "the desktop is another one all the same"
+        );
+        assert_eq!(app.talk().await, "a/app-proxy");
+        // This proxy is an old one, too, and can't make room for another.
+        assert_eq!(stage.app().await.talk().await, "a/app-proxy");
+    }
 }
 
 #[tokio::test]
@@ -1251,6 +1451,14 @@ async fn a_virtual_screen_has_everything_of_its_own() {
         .unwrap();
     let session = doma_bus::SessionProxy::new(&bus).await.unwrap();
     assert!(session.parts().await.unwrap().contains("deskbar"));
+
+    // All of that stays when another session manager takes over.
+    let b = stage.build("b", EARLY);
+    session.replace(b.to_str().unwrap()).await.unwrap();
+    assert_eq!(stage.manager_from(), "b", "{}", stage.log());
+    let next = stage.started("compositor").await;
+    assert_eq!(next.data["args"].as_array().unwrap()[..4], arguments[..4]);
+    assert_eq!(next.data["env"], compositor.data["env"]);
     let outside = zbus::fdo::DBusProxy::new(&stage.bus).await.unwrap();
     let taken = outside.name_has_owner("os.doma.Session".try_into().unwrap());
     assert!(!taken.await.unwrap());

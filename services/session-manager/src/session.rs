@@ -4,12 +4,14 @@
 //! sends its result as `News`.
 
 use crate::apps::{self, Launch, Places};
-use crate::bus::{self, Asked, View};
+use crate::bus::{self, Asked, Caller, View};
 use crate::handover::{self, FromCompositor, Keys, Ready, ToCompositor};
+use crate::journal;
+use crate::line;
 use crate::link::{Lines, Link};
 use crate::machine::{
-    Answer, Code, Effect, Event, Exit, How, Instance, Machine, Refusal, Request, Signal, Start,
-    Ticket,
+    Answer, Code, Effect, Event, Exit, How, Instance, Machine, Refusal, Request, Running, Signal,
+    Start, Ticket,
 };
 use crate::media;
 use crate::night::{self, NightLight};
@@ -18,13 +20,14 @@ use crate::process::{self, Environment, Program, Started};
 use crate::saved::Saved;
 use crate::setup::{self, Action, Keyboard, Setup};
 use crate::sockets::{self, DISPLAY, Sockets, Which};
+use crate::successor::{self, Luggage, Notes, PrivateBus, Waits};
 use crate::surroundings::{self, LoginNews, Logind, PATIENCE, Shared, within};
 use crate::windows;
 use anyhow::{Context, Result, bail};
 use futures_util::StreamExt;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -100,6 +103,8 @@ enum News {
         loaded: Loaded,
         first: bool,
     },
+    /// The saved state is copied away. If there is a program, the session goes on in that one.
+    Kept(Option<PathBuf>),
     Found {
         ticket: Ticket,
         app: String,
@@ -136,6 +141,8 @@ enum Tell {
     Up,
     Going,
     Restore(oneshot::Sender<()>),
+    /// What systemd had before the session, once everything else has been told.
+    Before(oneshot::Sender<BTreeMap<String, Option<String>>>),
     Separate(String, u32),
 }
 
@@ -158,13 +165,17 @@ impl Drop for Child {
 }
 
 enum Waiting {
-    Caller(oneshot::Sender<Result<Answer, Refusal>>),
+    Caller(Caller, oneshot::Sender<Result<Answer, Refusal>>),
+    /// Asked the session manager before this one.
+    Carried(Caller),
     /// Nobody is waiting, so a refusal becomes a notification.
     Nobody(String),
 }
 
 struct Session {
     mode: Mode,
+    store: Option<PathBuf>,
+    persistent: PathBuf,
     system: PathBuf,
     compositor_arguments: Vec<OsString>,
     keyboard: Keyboard,
@@ -195,6 +206,11 @@ struct Session {
     warmth: Option<u32>,
     no_profile: bool,
     bus: Option<Connection>,
+    /// The socket of `bus`, for the next session manager.
+    bus_socket: Option<OwnedFd>,
+    private_bus: Option<PrivateBus>,
+    /// The program that this process is about to become.
+    next: Option<PathBuf>,
     /// What the keys for play and pause were for the last time.
     player: media::Last,
     logind: Option<Logind>,
@@ -230,23 +246,67 @@ pub async fn run(options: Options, environment: Environment) -> Result<()> {
     };
     let plan = Arc::new(Plan::load(&options.build, kind)?);
     let private_bus = match &options.mode {
-        Mode::Virtual(folder) => Some(PrivateBus::start(folder, &options.build, &mut base).await?),
+        Mode::Virtual(folder) => Some(start_bus(folder, &options.build, &mut base).await?),
         _ => None,
     };
+    // Nobody works on a virtual screen or in a window for development.
+    let careful = matches!(options.mode, Mode::Real | Mode::Greeter);
+    let machine = Machine::new(plan, careful);
+    to_its_end(options, base, machine, private_bus, None).await
+}
 
-    let result = session(options, base, plan, private_bus.as_ref()).await;
+/// Goes on with the session of another session manager, which was this process until a moment ago.
+pub async fn go_on(mut notes: Notes, environment: Environment) -> Result<()> {
+    let machine = Machine::go_on(std::mem::take(&mut notes.session), Instant::now())?;
+    let mode = match notes.mode.folder.take() {
+        Some(folder) => Mode::Virtual(folder),
+        None if notes.mode.window => Mode::Window,
+        None => Mode::Real,
+    };
+    let take = |number: Option<RawFd>| number.and_then(|number| process::take(number).ok());
+    let options = Options {
+        mode,
+        build: machine.plan().build.clone(),
+        store: notes.store.take(),
+        system: Some(std::mem::take(&mut notes.system)),
+        persistent: std::mem::take(&mut notes.persistent),
+        compositor_arguments: notes
+            .compositor_arguments
+            .drain(..)
+            .map(Into::into)
+            .collect(),
+        ready: take(notes.ready),
+        screen: take(notes.screen),
+        screen_owner: take(notes.screen_owner),
+    };
+    let private_bus = notes.private_bus.take();
+    to_its_end(options, environment, machine, private_bus, Some(notes)).await
+}
+
+async fn to_its_end(
+    options: Options,
+    base: Environment,
+    machine: Machine,
+    private_bus: Option<PrivateBus>,
+    before: Option<Notes>,
+) -> Result<()> {
+    let result = session(options, base, machine, private_bus.clone(), before).await;
     if let Some(bus) = private_bus {
         process::signal(bus.pid, Signal::Terminate);
     }
     result
 }
 
+/// `before`: what another session manager has left to this one.
 async fn session(
     options: Options,
     base: Environment,
-    plan: Arc<Plan>,
-    private_bus: Option<&PrivateBus>,
+    machine: Machine,
+    private_bus: Option<PrivateBus>,
+    before: Option<Notes>,
 ) -> Result<()> {
+    let goes_on = before.is_some();
+    let before = before.unwrap_or_default();
     let get = |name: &str| {
         base.get(OsStr::new(name))
             .filter(|v| !v.is_empty())
@@ -273,31 +333,45 @@ async fn session(
         Mode::Virtual(folder) => folder.join("system"),
         _ => "/run/current-system".into(),
     });
-    let keyboard = if greeter {
+    let keyboard = if goes_on {
+        before.keyboard
+    } else if greeter {
         Keyboard::of_greeter(&options.persistent)
     } else {
         Keyboard::of_system(&system)
     };
-    let sockets = Sockets::open(Path::new(&runtime), which)?;
+    let sockets = if goes_on {
+        Sockets::carried(before.sockets)?
+    } else {
+        Sockets::open(Path::new(&runtime), which)?
+    };
     let saved = Saved::open(state)?;
 
     let (requests, mut asked) = mpsc::unbounded_channel::<Asked>();
     let (news, mut heard) = mpsc::unbounded_channel::<News>();
     let view = Arc::new(Mutex::new(View {
-        build: plan.build.clone(),
-        ..View::default()
+        build: machine.plan().build.clone(),
+        parts: machine.parts(),
+        locked: machine.locked(),
     }));
     let service = bus::Session {
         view: view.clone(),
         requests,
-        store: options.store,
+        store: options.store.clone(),
     };
-    let bus = match serve(service, private_bus).await {
-        Ok(bus) => Some(bus),
+    let address = private_bus.as_ref().map(|bus| bus.address.as_str());
+    let take = |number: Option<RawFd>| number.and_then(|number| process::take(number).ok());
+    let line = if goes_on {
+        line::go_on(take(before.bus), &before.bus_guid, address, service).await
+    } else {
+        line::open(address, service).await
+    };
+    let (bus, bus_socket) = match line {
+        Ok((bus, socket)) => (Some(bus), socket),
         // Before sign-in there may be no bus, and nobody to talk to on it.
         Err(e) if greeter => {
             tracing::info!("the greeter runs without a message bus: {e:#}");
-            None
+            (None, None)
         }
         Err(e) => return Err(e),
     };
@@ -307,10 +381,14 @@ async fn session(
     } else {
         None
     };
-    let (mut inhibitor, mut shutdown) = (None, None);
+    let (mut inhibitor, mut shutdown) = (take(before.sleep), take(before.shutdown));
     if let Some(logind) = &logind {
-        inhibitor = logind.delay("sleep", "The screen has to be locked").await;
-        shutdown = logind.delay("shutdown", "Apps have to save").await;
+        if inhibitor.is_none() {
+            inhibitor = logind.delay("sleep", "The screen has to be locked").await;
+        }
+        if shutdown.is_none() {
+            shutdown = logind.delay("shutdown", "Apps have to save").await;
+        }
     }
 
     let mut variables: BTreeMap<String, String> = [
@@ -327,12 +405,16 @@ async fn session(
             variables.insert(name.into(), value);
         }
     }
+    // Such as the display for older apps.
+    variables.extend(before.variables);
     // A session in a window is a guest on the bus of another desktop, and changes nothing there.
     let mut tell = None;
     if let Some(bus) = bus.as_ref().filter(|_| real || is_virtual) {
-        let mut shared = Shared::connect(bus, real).await?;
+        let mut shared = Shared::connect(bus, real, before.systemd_before).await?;
         // Before any part starts, because it could be the first to have something started.
-        shared.set(&variables).await;
+        if !goes_on {
+            shared.set(&variables).await;
+        }
         let (sender, tasks) = mpsc::unbounded_channel();
         tokio::spawn(tell_surroundings(shared, tasks));
         tell = Some(sender);
@@ -343,7 +425,8 @@ async fn session(
         tokio::spawn(watch_profile(bus.clone(), news.clone()));
     }
 
-    let (night_light, light) = watch::channel(None);
+    let setup = before.setup.carried();
+    let (night_light, light) = watch::channel(setup.night_light.clone());
     let clock = get("DOMA_CLOCK").filter(|_| is_virtual);
     let clock = clock.and_then(|clock| night::fixed(clock.to_str()?));
     tokio::spawn(night::follow(light, clock, {
@@ -352,9 +435,10 @@ async fn session(
     }));
 
     let mut session = Session {
-        // Nobody works on a virtual screen or in a window for development.
-        machine: Machine::new(plan, real || greeter),
+        machine,
         mode: options.mode,
+        store: options.store,
+        persistent: options.persistent,
         system,
         compositor_arguments: options.compositor_arguments,
         keyboard,
@@ -372,24 +456,28 @@ async fn session(
         link: None,
         launched: HashMap::new(),
         waiting: HashMap::new(),
-        next_ticket: 1,
+        next_ticket: before.next_ticket.max(1),
         tokens: HashMap::new(),
         next_request: 1,
-        setup: Setup::default(),
+        setup,
         night_light,
         warmth: None,
         no_profile: false,
         bus,
-        player: media::Last::default(),
+        bus_socket,
+        private_bus,
+        next: None,
+        player: Arc::new(Mutex::new(before.player)),
         logind,
         inhibitor: inhibitor.take(),
         shutdown: shutdown.take(),
         view,
         say,
         tell,
-        announced: false,
+        announced: before.announced,
         finished: None,
     };
+    session.take_in(before.launched, before.waiting);
 
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -398,6 +486,10 @@ async fn session(
         session.work_off();
         if let Some((how, error)) = session.finished.take() {
             return session.end(how, error, &mut heard, &mut terminate).await;
+        }
+        if session.may_change(&heard, &asked) {
+            session.become_next(&heard, &asked).await;
+            continue;
         }
         let deadline = session.machine.next_deadline();
         let alarm = async move {
@@ -408,37 +500,14 @@ async fn session(
         };
         tokio::select! {
             Some(news) = heard.recv() => session.hear(news),
-            Some((request, answer)) = asked.recv() => {
-                session.ask(request, Waiting::Caller(answer));
+            Some(Asked { request, caller, answer }) = asked.recv() => {
+                session.ask(request, Waiting::Caller(caller, answer));
             }
             _ = terminate.recv() => session.queue.push_back(Event::EndNow),
             _ = interrupt.recv() => session.queue.push_back(Event::EndNow),
             _ = hang_up.recv() => session.queue.push_back(Event::EndNow),
             () = alarm => session.queue.push_back(Event::Tick),
         }
-    }
-}
-
-/// Offers `os.doma.Session1` on the session bus.
-async fn serve(service: bus::Session, private: Option<&PrivateBus>) -> Result<Connection> {
-    let name = doma_bus::SESSION;
-    let builder = match private {
-        Some(bus) => zbus::connection::Builder::address(bus.address.as_str()),
-        None => zbus::connection::Builder::session(),
-    };
-    let connection = builder
-        .serve_at(name.path, service)
-        .name(name.bus)
-        .allow_name_replacements(false)
-        .replace_existing_names(false)
-        .build();
-    match tokio::time::timeout(PATIENCE, connection).await {
-        Ok(Ok(connection)) => Ok(connection),
-        Ok(Err(zbus::Error::NameTaken)) => {
-            bail!("Another Doma session is running already on this message bus.")
-        }
-        Ok(Err(e)) => Err(e).context("The session can't use the message bus."),
-        Err(_) => bail!("The message bus doesn't answer."),
     }
 }
 
@@ -476,6 +545,7 @@ async fn tell_surroundings(mut shared: Shared, mut tasks: mpsc::UnboundedReceive
             Tell::Up => shared.desktop_is_up().await,
             Tell::Going => shared.desktop_is_going().await,
             Tell::Separate(app, pid) => shared.separate(&app, pid).await,
+            Tell::Before(tell) => drop(tell.send(shared.before())),
             Tell::Restore(done) => {
                 shared.restore().await;
                 let _ = done.send(());
@@ -707,12 +777,209 @@ impl Session {
 
     fn answer(&mut self, ticket: Ticket, answer: Result<Answer, Refusal>) {
         match (self.waiting.remove(&ticket), answer) {
-            (Some(Waiting::Caller(caller)), answer) => {
+            (Some(Waiting::Caller(_, caller)), answer) => {
                 // The caller may have gone. What it wanted is done all the same.
                 let _ = caller.send(answer);
             }
+            (Some(Waiting::Carried(caller)), answer) => {
+                if let Some(bus) = self.bus.clone() {
+                    tokio::spawn(async move {
+                        if let Err(e) = caller.answer(&bus, answer).await {
+                            tracing::warn!("somebody waits for an answer in vain: {e}");
+                        }
+                    });
+                }
+            }
             (Some(Waiting::Nobody(title)), Err(refusal)) => self.notify(title, refusal.text),
             (Some(Waiting::Nobody(_)) | None, _) => {}
+        }
+    }
+
+    // ---- Another session manager ----
+
+    /// Asks the session manager of the next build whether it can go on from here, if it is another one.
+    fn ask_next(&self) -> Option<successor::Asked> {
+        let program = successor::other(&self.machine.next_build()?.build)?;
+        let asked = self
+            .notes(&mut Luggage::default())
+            .and_then(|notes| successor::ask(program, &notes, &self.base));
+        asked
+            .inspect_err(|e| tracing::warn!("no other session manager can take over: {e:#}"))
+            .ok()
+    }
+
+    /// Whether this process may become the next session manager now: nothing is under way that only this one knows about.
+    fn may_change(
+        &mut self,
+        heard: &mpsc::UnboundedReceiver<News>,
+        asked: &mpsc::UnboundedReceiver<Asked>,
+    ) -> bool {
+        if self.next.is_none() {
+            return false;
+        }
+        if self.machine.next_build().is_none() {
+            // It took too long. The other build has been started from here.
+            self.next = None;
+            return false;
+        }
+        let known = self.machine.tickets();
+        heard.is_empty()
+            && asked.is_empty()
+            && self.machine.between().is_some()
+            && self.waiting.keys().all(|ticket| known.contains(ticket))
+    }
+
+    /// Goes on as the next session manager. Returns if there is something to do before, or if it doesn't work.
+    async fn become_next(
+        &mut self,
+        heard: &mpsc::UnboundedReceiver<News>,
+        asked: &mpsc::UnboundedReceiver<Asked>,
+    ) {
+        let mut systemd_before = BTreeMap::new();
+        if self.tell.is_some() {
+            let (tell, before) = oneshot::channel();
+            self.tell(Tell::Before(tell));
+            systemd_before = before.await.unwrap_or_default();
+        }
+        // Whatever the bus has said already is handled here.
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+        }
+        let quiet = self
+            .bus_socket
+            .as_ref()
+            .is_none_or(|bus| !process::is_readable(bus));
+        if !quiet || !heard.is_empty() || !asked.is_empty() {
+            // Not forever.
+            self.queue.push_back(Event::Tick);
+            return;
+        }
+        let Some(program) = self.next.take() else {
+            return;
+        };
+        let mut luggage = Luggage::default();
+        let problem = match self.notes(&mut luggage) {
+            Ok(mut notes) => {
+                notes.systemd_before = systemd_before;
+                tracing::info!("{} takes over", program.display());
+                successor::become_it(&program, &notes, &luggage, &self.base)
+            }
+            Err(e) => e,
+        };
+        tracing::warn!("the session manager stays the one from before: {problem:#}");
+        self.queue.push_back(Event::StateKept);
+    }
+
+    /// Everything that the next session manager has to know. Only between two builds.
+    fn notes<'a>(&'a self, luggage: &mut Luggage<'a>) -> Result<Notes> {
+        let session = self.machine.between();
+        let session = session.context("The desktop isn't being replaced.")?;
+        let waits = |(ticket, waiting): (&Ticket, &Waiting)| {
+            let (caller, title) = match waiting {
+                Waiting::Caller(caller, _) | Waiting::Carried(caller) => {
+                    (Some(caller.clone()), String::new())
+                }
+                Waiting::Nobody(title) => (None, title.clone()),
+            };
+            Waits {
+                ticket: *ticket,
+                caller,
+                title,
+            }
+        };
+        let text = |argument: &OsString| argument.clone().into_string().ok();
+        let arguments: Option<Vec<String>> = self.compositor_arguments.iter().map(text).collect();
+        Ok(Notes {
+            version: successor::VERSION,
+            session,
+            mode: successor::Mode {
+                window: self.mode == Mode::Window,
+                folder: match &self.mode {
+                    Mode::Virtual(folder) => Some(folder.clone()),
+                    _ => None,
+                },
+            },
+            store: self.store.clone(),
+            system: self.system.clone(),
+            persistent: self.persistent.clone(),
+            compositor_arguments: arguments.context("An option isn't ordinary text.")?,
+            journal: journal::in_use(),
+            sockets: self.sockets.notes(luggage),
+            ready: luggage.maybe(self.ready.as_ref()),
+            screen: luggage.maybe(self.screen.as_ref()),
+            screen_owner: luggage.maybe(self.screen_owner.as_ref()),
+            sleep: luggage.maybe(self.inhibitor.as_ref()),
+            shutdown: luggage.maybe(self.shutdown.as_ref()),
+            bus: luggage.maybe(self.bus_socket.as_ref()),
+            bus_guid: match &self.bus {
+                Some(bus) => bus.server_guid().to_string(),
+                None => String::new(),
+            },
+            private_bus: self.private_bus.clone(),
+            variables: self.variables.clone(),
+            systemd_before: BTreeMap::new(),
+            announced: self.announced,
+            launched: self.launched.clone().into_iter().collect(),
+            waiting: self.waiting.iter().map(waits).collect(),
+            next_ticket: self.next_ticket,
+            setup: self.setup.clone(),
+            keyboard: self.keyboard.clone(),
+            player: self.player.lock().ok().and_then(|player| player.clone()),
+        })
+    }
+
+    /// The programs that the session manager before has started, and whoever waits for an answer from it.
+    fn take_in(&mut self, launched: BTreeMap<u32, String>, waiting: Vec<Waits>) {
+        let plan = self.machine.plan().clone();
+        let parts: Vec<_> = self
+            .machine
+            .runs()
+            .map(|(run, part)| (run, part.clone()))
+            .collect();
+        for (Running { instance, pid }, part) in parts {
+            let start = Start {
+                instance,
+                part,
+                plan: plan.clone(),
+                locked: false,
+                without_state: false,
+                files: Vec::new(),
+                token: String::new(),
+            };
+            self.children.insert(
+                instance,
+                Child {
+                    start,
+                    pid: Some(pid),
+                    ready: None,
+                    by_bus: false,
+                    watcher: None,
+                },
+            );
+            self.watch_again(pid);
+        }
+        for pid in launched.keys() {
+            self.watch_again(*pid);
+        }
+        self.launched = launched.into_iter().collect();
+        for Waits {
+            ticket,
+            caller,
+            title,
+        } in waiting
+        {
+            let waiting = match caller {
+                Some(caller) => Waiting::Carried(caller),
+                None => Waiting::Nobody(title),
+            };
+            self.waiting.insert(ticket, waiting);
+        }
+    }
+
+    fn watch_again(&self, pid: u32) {
+        match process::watch(pid) {
+            Some(end) => self.watch(Started { pid, end }),
+            None => drop(self.news.send(News::Ended(pid))),
         }
     }
 
@@ -825,6 +1092,7 @@ impl Session {
             Effect::SleepMayGo => self.inhibitor = None,
             Effect::KeepState { going_back } => {
                 let saved = self.saved.clone();
+                let asked = self.ask_next();
                 self.beside(async move {
                     let work = move || {
                         if going_back {
@@ -839,7 +1107,10 @@ impl Session {
                         Ok(Err(e)) => tracing::warn!("{e:#}"),
                         Err(e) => tracing::warn!("{e}"),
                     }
-                    News::Event(Event::StateKept)
+                    News::Kept(match asked {
+                        Some(asked) => asked.agrees().await,
+                        None => None,
+                    })
                 });
             }
             Effect::CompositorUp { x11 } => {
@@ -1228,17 +1499,22 @@ impl Session {
             .map(Lines::read)
             .unwrap_or_default();
         for line in ready {
-            self.queue
-                .push_back(match serde_json::from_str::<Ready>(&line) {
-                    Ok(Ready { failed: None, x11 }) => Event::Ready { instance, x11 },
-                    Ok(Ready {
-                        failed: Some(text), ..
-                    }) => Event::GivesUp { instance, text },
-                    Err(e) => Event::GivesUp {
-                        instance,
-                        text: format!("Its ready line can't be read: {e}."),
-                    },
-                });
+            let event = match serde_json::from_str::<Ready>(&line) {
+                Ok(Ready {
+                    failed: Some(text), ..
+                }) => Event::GivesUp { instance, text },
+                Ok(Ready { x11, retires, .. }) => {
+                    if retires {
+                        self.queue.push_back(Event::CanRetire { instance });
+                    }
+                    Event::Ready { instance, x11 }
+                }
+                Err(e) => Event::GivesUp {
+                    instance,
+                    text: format!("Its ready line can't be read: {e}."),
+                },
+            };
+            self.queue.push_back(event);
         }
         let lines = match &mut self.link {
             Some((of, link)) if *of == instance => link.lines.read(),
@@ -1402,6 +1678,10 @@ impl Session {
                 }
             }
             News::Setup { loaded, first } => self.set_up(loaded, first),
+            News::Kept(Some(program)) if self.machine.next_build().is_some() => {
+                self.next = Some(program);
+            }
+            News::Kept(_) => self.queue.push_back(Event::StateKept),
             News::Found {
                 ticket,
                 app,
@@ -1811,12 +2091,6 @@ fn descriptor<'a>(
         .with_context(|| format!("It asks for {argument}, which it can't have."))
 }
 
-/// The message bus of a virtual screen. It serves as session and as system bus, so nothing in there reaches the computer.
-struct PrivateBus {
-    address: String,
-    pid: u32,
-}
-
 /// What a virtual screen inherits. Everything else could lead out of it, such as the socket of an SSH agent.
 ///
 /// The folders in here are those that `doma screen` has made for this screen. The compositor puts its pictures there, and
@@ -1847,49 +2121,53 @@ const INHERITED: &[&str] = &[
     "XDG_DATA_DIRS",
 ];
 
-impl PrivateBus {
-    /// Makes the folders and the environment of a virtual screen, and starts its bus.
-    async fn start(folder: &Path, build: &Path, environment: &mut Environment) -> Result<Self> {
-        sockets::make_private_folder(folder)?;
-        let (runtime, home) = (folder.join("run"), folder.join("home"));
-        sockets::make_private_folder(&runtime)?;
-        std::fs::create_dir_all(&home)
-            .with_context(|| format!("{} can't be created.", home.display()))?;
-        environment.retain(|name, _| {
-            name.to_str()
-                .is_some_and(|name| INHERITED.contains(&name) || name.starts_with("LC_"))
-        });
-        let name = folder.file_name().unwrap_or(OsStr::new("screen"));
-        let socket = folder.join("bus.sock");
-        let address = format!("unix:path={}", escape_address(&socket)?);
-        for (key, value) in [
-            ("HOME", home.as_os_str()),
-            ("XDG_RUNTIME_DIR", runtime.as_os_str()),
-            ("DOMA_SCREEN", name),
-            ("DBUS_SESSION_BUS_ADDRESS", address.as_ref()),
-            ("DBUS_SYSTEM_BUS_ADDRESS", address.as_ref()),
-        ] {
-            environment.insert(key.into(), value.to_owned());
-        }
-        // The apps of the system that runs, as on a real computer, and before those of the computer it runs on.
-        let shared = environment
-            .get(OsStr::new("XDG_DATA_DIRS"))
-            .filter(|folders| !folders.is_empty())
-            .cloned()
-            .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-        let installed = folder.join("system/sw/share");
-        let folders = std::iter::once(installed).chain(std::env::split_paths(&shared));
-        let folders = std::env::join_paths(folders)
-            .context("The folder of a virtual screen has to have an ordinary name.")?;
-        environment.insert("XDG_DATA_DIRS".into(), folders);
+/// Makes the folders and the environment of a virtual screen, and starts its message bus. That serves as session and as system
+/// bus, so nothing in there reaches the computer.
+async fn start_bus(
+    folder: &Path,
+    build: &Path,
+    environment: &mut Environment,
+) -> Result<PrivateBus> {
+    sockets::make_private_folder(folder)?;
+    let (runtime, home) = (folder.join("run"), folder.join("home"));
+    sockets::make_private_folder(&runtime)?;
+    std::fs::create_dir_all(&home)
+        .with_context(|| format!("{} can't be created.", home.display()))?;
+    environment.retain(|name, _| {
+        name.to_str()
+            .is_some_and(|name| INHERITED.contains(&name) || name.starts_with("LC_"))
+    });
+    let name = folder.file_name().unwrap_or(OsStr::new("screen"));
+    let socket = folder.join("bus.sock");
+    let address = format!("unix:path={}", escape_address(&socket)?);
+    for (key, value) in [
+        ("HOME", home.as_os_str()),
+        ("XDG_RUNTIME_DIR", runtime.as_os_str()),
+        ("DOMA_SCREEN", name),
+        ("DBUS_SESSION_BUS_ADDRESS", address.as_ref()),
+        ("DBUS_SYSTEM_BUS_ADDRESS", address.as_ref()),
+    ] {
+        environment.insert(key.into(), value.to_owned());
+    }
+    // The apps of the system that runs, as on a real computer, and before those of the computer it runs on.
+    let shared = environment
+        .get(OsStr::new("XDG_DATA_DIRS"))
+        .filter(|folders| !folders.is_empty())
+        .cloned()
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let installed = folder.join("system/sw/share");
+    let folders = std::iter::once(installed).chain(std::env::split_paths(&shared));
+    let folders = std::env::join_paths(folders)
+        .context("The folder of a virtual screen has to have an ordinary name.")?;
+    environment.insert("XDG_DATA_DIRS".into(), folders);
 
-        let config = folder.join("bus.conf");
-        // Only services of this build. The standard folders would start the owner's own programs in here.
-        let services = build.join("share/dbus-1/services");
-        std::fs::write(
-            &config,
-            format!(
-                r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+    let config = folder.join("bus.conf");
+    // Only services of this build. The standard folders would start the owner's own programs in here.
+    let services = build.join("share/dbus-1/services");
+    std::fs::write(
+        &config,
+        format!(
+            r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
   <type>session</type>
@@ -1902,54 +2180,53 @@ impl PrivateBus {
   </policy>
 </busconfig>
 "#,
-                escape_xml(&address),
-                escape_xml(&services.to_string_lossy())
-            ),
-        )
-        .with_context(|| format!("{} can't be written.", config.display()))?;
-        // From a screen that was cut off. Two screens with one folder are refused below, by the lock beside the sockets.
-        if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
-            bail!(
-                "Another virtual screen is running already in {}.",
-                folder.display()
-            );
-        }
-        let _ = std::fs::remove_file(&socket);
-
-        let get = |name: &str| environment.get(OsStr::new(name)).cloned();
-        let daemon = apps::find("dbus-daemon", &[], &Places::from_environment(get, &home))
-            .map_err(|_| anyhow::anyhow!("A virtual screen needs the program dbus-daemon."))?;
-        let daemon = daemon.first().context("dbus-daemon can't be started.")?;
-        let (read_end, write_end) = std::io::pipe()?;
-        let fd = write_end.as_fd();
-        let pid = process::start(&Program {
-            path: &daemon.program,
-            arguments: &[
-                format!("--config-file={}", config.display()).into(),
-                "--nofork".into(),
-                format!("--print-address={}", fd.as_raw_fd()).into(),
-            ],
-            environment,
-            folder: &home,
-            descriptors: &[fd],
-            belongs_to_us: true,
-        })
-        .context("dbus-daemon can't be started.")?
-        .pid;
-        drop(write_end);
-        let (tell, mut news) = mpsc::unbounded_channel();
-        let mut lines = Lines::new(read_end.into(), move || {
-            let _ = tell.send(());
-        })?;
-        // It writes its address once it listens. At its end, there is something to read as well: nothing.
-        let listens =
-            tokio::time::timeout(PATIENCE, news.recv()).await.is_ok() && !lines.read().is_empty();
-        if !listens {
-            process::signal(pid, Signal::Kill);
-            bail!("The message bus of the virtual screen didn't start.");
-        }
-        Ok(PrivateBus { address, pid })
+            escape_xml(&address),
+            escape_xml(&services.to_string_lossy())
+        ),
+    )
+    .with_context(|| format!("{} can't be written.", config.display()))?;
+    // From a screen that was cut off. Two screens with one folder are refused below, by the lock beside the sockets.
+    if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
+        bail!(
+            "Another virtual screen is running already in {}.",
+            folder.display()
+        );
     }
+    let _ = std::fs::remove_file(&socket);
+
+    let get = |name: &str| environment.get(OsStr::new(name)).cloned();
+    let daemon = apps::find("dbus-daemon", &[], &Places::from_environment(get, &home))
+        .map_err(|_| anyhow::anyhow!("A virtual screen needs the program dbus-daemon."))?;
+    let daemon = daemon.first().context("dbus-daemon can't be started.")?;
+    let (read_end, write_end) = std::io::pipe()?;
+    let fd = write_end.as_fd();
+    let pid = process::start(&Program {
+        path: &daemon.program,
+        arguments: &[
+            format!("--config-file={}", config.display()).into(),
+            "--nofork".into(),
+            format!("--print-address={}", fd.as_raw_fd()).into(),
+        ],
+        environment,
+        folder: &home,
+        descriptors: &[fd],
+        belongs_to_us: true,
+    })
+    .context("dbus-daemon can't be started.")?
+    .pid;
+    drop(write_end);
+    let (tell, mut news) = mpsc::unbounded_channel();
+    let mut lines = Lines::new(read_end.into(), move || {
+        let _ = tell.send(());
+    })?;
+    // It writes its address once it listens. At its end, there is something to read as well: nothing.
+    let listens =
+        tokio::time::timeout(PATIENCE, news.recv()).await.is_ok() && !lines.read().is_empty();
+    if !listens {
+        process::signal(pid, Signal::Kill);
+        bail!("The message bus of the virtual screen didn't start.");
+    }
+    Ok(PrivateBus { address, pid })
 }
 
 fn escape_xml(text: &str) -> String {

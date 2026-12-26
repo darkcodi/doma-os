@@ -62,6 +62,8 @@ pub struct Stage {
     pub world: World,
     _daemon: Child,
     _folder: tempfile::TempDir,
+    /// The session managers of the builds. Links to one file, because it is a large one.
+    managers: tempfile::TempDir,
 }
 
 /// What, who, why, mode, user and process, as logind lists them.
@@ -171,6 +173,7 @@ impl Stage {
             world,
             _daemon: daemon,
             _folder: folder,
+            managers: tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
         }
     }
 
@@ -178,7 +181,7 @@ impl Stage {
         self.root.join(name)
     }
 
-    /// Makes a build with these parts. `part=behaviour` says what a part does, see [`fake`].
+    /// Makes a build with these parts and a session manager of its own. `part=behaviour` says what a part does, see [`fake`].
     pub fn build(&self, name: &str, parts: &[&str]) -> PathBuf {
         let build = self.path("store").join(name);
         std::fs::create_dir_all(build.join("bin")).unwrap();
@@ -187,7 +190,33 @@ impl Stage {
             let program = build.join("bin").join(format!("doma-{part}"));
             self.program(&program, part, name, does);
         }
+        let manager = self.managers.path().join(name).join("doma-session-manager");
+        if !manager.exists() {
+            std::fs::create_dir_all(manager.parent().unwrap()).unwrap();
+            std::fs::hard_link(env!("CARGO_BIN_EXE_doma-session-manager"), &manager).unwrap();
+            // A link, as in the package.
+            std::os::unix::fs::symlink(manager, build.join("bin/doma-session-manager")).unwrap();
+        }
         build
+    }
+
+    /// Gives a build another session manager: a script.
+    pub fn manager_of(&self, build: &str, script: &str) {
+        let program = self
+            .path("store")
+            .join(build)
+            .join("bin/doma-session-manager");
+        let new = program.with_extension("new");
+        std::fs::write(&new, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::rename(new, program).unwrap();
+    }
+
+    /// The build whose session manager is running.
+    pub fn manager_from(&self) -> String {
+        let program = std::fs::read_link(format!("/proc/{}/exe", self.pid())).unwrap();
+        let folder = program.parent().unwrap().file_name().unwrap();
+        folder.to_string_lossy().into_owned()
     }
 
     /// A program that is played by [`fake::run`].
@@ -233,7 +262,14 @@ impl Stage {
             .append(true)
             .open(self.path("log"))
             .unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_doma-session-manager"));
+        let mut own = self
+            .path("store")
+            .join(build)
+            .join("bin/doma-session-manager");
+        if !own.exists() {
+            own = env!("CARGO_BIN_EXE_doma-session-manager").into();
+        }
+        let mut command = Command::new(own);
         command
             // Nothing of the owner's session gets in, above all not the address of a bus.
             .env_clear()
@@ -430,9 +466,11 @@ impl Stage {
 
     /// Connects like a third-party app.
     pub async fn app(&self) -> App {
-        let stream = UnixStream::connect(self.path("run/wayland-doma-0"))
-            .await
-            .unwrap();
+        self.connect("run/wayland-doma-0").await
+    }
+
+    pub async fn connect(&self, socket: &str) -> App {
+        let stream = UnixStream::connect(self.path(socket)).await.unwrap();
         App {
             stream: BufReader::new(stream),
         }
@@ -475,7 +513,20 @@ pub struct App {
 impl App {
     /// Says something and returns the answer: who took it.
     pub async fn talk(&mut self) -> String {
-        self.stream.get_mut().write_all(b"hello\n").await.unwrap();
+        self.write("hello").await;
+        self.read().await
+    }
+
+    pub async fn write(&mut self, line: &str) {
+        let line = format!("{line}\n");
+        self.stream
+            .get_mut()
+            .write_all(line.as_bytes())
+            .await
+            .unwrap();
+    }
+
+    pub async fn read(&mut self) -> String {
         let mut line = String::new();
         tokio::time::timeout(DEADLINE, self.stream.read_line(&mut line))
             .await

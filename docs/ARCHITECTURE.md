@@ -224,7 +224,12 @@ Three rules come with it ([proposed](DECISIONS.md#filled-in-by-these-docs)):
 - A locked session stays covered. A new compositor starts locked if the old one was.
 - Saved state works in both directions, because History also goes back. A version ignores what it can't read. It may forget where a window was, but never unsaved work.
 
-The session manager and the proxy themselves are always replaced at a sign-in. If an update brings another session manager, the tray says so: *The rest of the Doma update* starts when you sign in again.
+The session manager and the proxy hold the session together, but an update replaces them, too:
+
+- **The session manager** becomes the new program without ending. It stays the same process, with the same sockets and apps. The new program first has to say that it can go on from there.
+- **The proxy** gets a second one beside it. New apps connect through the new one, and the old one ends once you have closed the last of its apps.
+
+If the running session manager is too old for this, or the new one can't go on, the old one stays until you sign in again. The desktop is replaced all the same, and the tray says that something is left: *The rest of the Doma update* starts when you sign in again.
 
 ## What survives a reboot
 

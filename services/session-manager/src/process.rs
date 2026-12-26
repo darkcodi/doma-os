@@ -2,13 +2,13 @@
 
 use crate::journal;
 use crate::machine::{Exit, Signal};
-use rustix::event::{PollFd, PollFlags};
+use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::process::{Pid, PidfdFlags, WaitOptions, pidfd_open};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -98,9 +98,32 @@ pub fn start(program: &Program) -> io::Result<Started> {
     }
 }
 
+/// Takes over a descriptor that whoever started this program has left open. Each number once, and before this program opens
+/// anything that it keeps.
+pub fn take(number: RawFd) -> io::Result<OwnedFd> {
+    if number < 3 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // SAFETY: only asks the kernel whether the number is in use. An unused one is an error and nothing else.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(number) };
+    fcntl_setfd(borrowed, FdFlags::CLOEXEC)?;
+    // SAFETY: it is open, and it came from outside, so nobody else in here knows the number.
+    Ok(unsafe { OwnedFd::from_raw_fd(number) })
+}
+
 /// For [`end_of`] a program that was started before. `None` if it has ended and was collected.
 pub fn watch(pid: u32) -> Option<OwnedFd> {
     pidfd_open(to_pid(pid)?, PidfdFlags::NONBLOCK).ok()
+}
+
+/// Whether there is something to read right now.
+pub fn is_readable(fd: &impl AsFd) -> bool {
+    let now = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    let mut poll = [PollFd::new(fd, PollFlags::IN)];
+    rustix::event::poll(&mut poll, Some(&now)).is_ok_and(|ready| ready > 0)
 }
 
 /// Waits until a program has ended with all of its threads.
@@ -166,6 +189,7 @@ fn to_signal(signal: Signal) -> rustix::process::Signal {
     match signal {
         Signal::Terminate => rustix::process::Signal::TERM,
         Signal::Kill => rustix::process::Signal::KILL,
+        Signal::Retire => rustix::process::Signal::USR1,
     }
 }
 

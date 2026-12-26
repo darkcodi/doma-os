@@ -14,11 +14,15 @@ let
     inherit pkgs;
     doma = desktop;
   };
-  # The same programs at another place, which makes it another build.
+  # The same programs at another place, which makes it another build. Two of them are files of their own: the session manager
+  # and the app proxy take over from those of the first build while the session runs.
   two = pkgs.runCommand "doma-next" { } ''
     cp -r --no-preserve=ownership ${one} $out
     chmod -R u+w $out
     grep -rlZ --fixed-strings ${one} $out/share | xargs -0r sed -i "s|${one}|$out|g"
+    for program in doma-session-manager doma-app-proxy; do
+      cp --remove-destination "$(readlink -f ${one}/bin/$program)" $out/bin/$program
+    done
   '';
 in
 {
@@ -59,6 +63,13 @@ in
           desktop_is_up("amber")
 
 
+      def session_manager() -> tuple[str, str]:
+          """Its process, and the program that this process is right now."""
+          bus = "org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus"
+          process = in_session(f"busctl --user call {bus} GetConnectionUnixProcessID s os.doma.Session").split()[-1]
+          return process, machine.succeed(f"readlink -f /proc/{process}/exe").strip()
+
+
       def places() -> dict[str, tuple[Any, ...]]:
           """Where the windows of apps are, by app."""
           return {
@@ -93,11 +104,15 @@ in
           in_session("sh -c 'WAYLAND_DISPLAY=wayland-doma-0 wl-copy copied'")
           foot = machine.succeed("pgrep -x foot")
           before = places()
+          process, program = session_manager()
           photo("01-before")
 
       with subtest("Another build takes over, and everything is where it was"):
           replace("${two}")
           same_apps()
+          assert session_manager() == (process, "${two}/bin/doma-session-manager")
+          # The one from before has the terminal. New apps go through the other one.
+          assert len(machine.succeed("pgrep -x doma-app-proxy").split()) == 2
           assert in_session("sh -c 'WAYLAND_DISPLAY=wayland-doma-0 wl-paste -n'") == "copied"
           machine.fail("test -e /home/amber/typed")
           photo("02-after")
@@ -109,6 +124,7 @@ in
           nothing_shows()
           replace("${one}")
           nothing_shows()
+          assert session_manager() == (process, program)
           shows("lock", {"focused": True}, id="lock.password")
           photo("03-locked")
 

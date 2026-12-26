@@ -1,11 +1,14 @@
 //! The sockets that apps connect to. The session manager binds them once and keeps them until the session ends, so apps never
 //! see them disappear while the desktop is replaced.
 
+use crate::process;
+use crate::successor::Luggage;
 use anyhow::{Context, Result, bail};
 use rustix::event::{PollFd, PollFlags};
 use rustix::fs::{FlockOperation, flock};
+use serde::{Deserialize, Serialize};
 use std::fs::{DirBuilder, File, OpenOptions};
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, BorrowedFd, RawFd};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -47,6 +50,25 @@ impl Listening {
             path,
             listener,
         })
+    }
+
+    /// The same socket, in the hands of another session manager.
+    fn carried(notes: Carried) -> Result<Self> {
+        let problem = || format!("The socket {} is gone.", notes.path.display());
+        let listener = process::take(notes.fd).with_context(problem)?;
+        Ok(Listening {
+            listener: listener.into(),
+            path: notes.path,
+            file: notes.file,
+        })
+    }
+
+    fn notes<'a>(&'a self, luggage: &mut Luggage<'a>) -> Carried {
+        Carried {
+            path: self.path.clone(),
+            fd: luggage.add(&self.listener),
+            file: self.file,
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -109,6 +131,27 @@ pub struct Sockets {
     _lock: File,
 }
 
+/// The sockets of a session as they go to another session manager.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Notes {
+    app: Option<Carried>,
+    direct: Option<Carried>,
+    shell: Option<Carried>,
+    desktop: Option<Carried>,
+    screen: Option<Carried>,
+    lock: RawFd,
+    lock_path: PathBuf,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct Carried {
+    path: PathBuf,
+    fd: RawFd,
+    file: (u64, u64),
+}
+
 /// Which sockets a session needs.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Which {
@@ -161,6 +204,36 @@ impl Sockets {
             lock_path,
             _lock: lock,
         })
+    }
+
+    /// The sockets of the session manager before. They stay as they are, and so does whoever waits there.
+    pub fn carried(notes: Notes) -> Result<Sockets> {
+        let take = |socket: Option<Carried>| socket.map(Listening::carried).transpose();
+        let missing = "The notes name no socket for the parts of the desktop.";
+        Ok(Sockets {
+            app: take(notes.app)?,
+            direct: take(notes.direct)?,
+            shell: take(notes.shell)?.context(missing)?,
+            desktop: take(notes.desktop)?.context(missing)?,
+            screen: take(notes.screen)?,
+            _lock: process::take(notes.lock)
+                .context("The lock beside the sockets is gone.")?
+                .into(),
+            lock_path: notes.lock_path,
+        })
+    }
+
+    pub fn notes<'a>(&'a self, luggage: &mut Luggage<'a>) -> Notes {
+        let mut one = |socket: Option<&'a Listening>| socket.map(|socket| socket.notes(luggage));
+        Notes {
+            app: one(self.app.as_ref()),
+            direct: one(self.direct.as_ref()),
+            shell: one(Some(&self.shell)),
+            desktop: one(Some(&self.desktop)),
+            screen: one(self.screen.as_ref()),
+            lock: luggage.add(&self._lock),
+            lock_path: self.lock_path.clone(),
+        }
     }
 
     /// Makes sure that everything works before another program gets it. `with_proxy`: the app proxy stands between.

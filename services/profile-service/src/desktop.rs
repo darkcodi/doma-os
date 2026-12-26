@@ -7,7 +7,7 @@
 use crate::error::Result;
 use crate::service::Service;
 use doma_bus::SessionProxy;
-use doma_bus::types::{Pending, PendingState};
+use doma_bus::types::{Part, Pending, PendingState};
 use doma_profile::{Activation, Difference};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -52,14 +52,19 @@ async fn renew(service: &Arc<Service>) -> Result<Option<PathBuf>> {
     Ok(Some(wanted))
 }
 
-/// The session manager holds the whole session, so it is the one part that no other build can replace while the session runs.
-/// If this build has another one, the owner has to know that a part of the update is still to come.
+/// The session manager and the app proxy hold the whole session. They make room for those of another build, but an older one
+/// can't, and one that doesn't understand the other stays. Then the owner has to know that a part of the update is still to
+/// come.
 ///
-/// Each session has one from its beginning to its end, and this service belongs to one build. So it is enough to look once.
+/// The session manager starts this service after both have made room, and starts another one for the next build. So it is
+/// enough to look once.
 pub async fn waits_for_sign_in(service: &Arc<Service>) -> Option<Pending> {
     let waits = service.waits_for_sign_in.get_or_init(async || {
-        let running = session_manager(service).await;
-        running.is_some_and(|running| is_another(&service.places.programs, &running))
+        let programs = &service.places.programs;
+        let session = program(session_manager(service).await);
+        let proxy = program(app_proxy(service).await);
+        session.is_some_and(|running| is_another(programs, SESSION_MANAGER, &running))
+            || proxy.is_some_and(|running| is_another(programs, APP_PROXY, &running))
     });
     waits.await.then(|| Pending {
         difference: Difference {
@@ -77,22 +82,39 @@ pub async fn waits_for_sign_in(service: &Arc<Service>) -> Option<Pending> {
 }
 
 const SESSION_MANAGER: &str = "doma-session-manager";
+const APP_PROXY: &str = "doma-app-proxy";
 
-/// Whether this build has another session manager than the one that runs. `programs` can have a link to it.
-fn is_another(programs: &Path, running: &Path) -> bool {
-    let own = programs.join(SESSION_MANAGER).canonicalize();
+/// Whether this build has another program of this name than the one that runs. `programs` can have a link to it.
+fn is_another(programs: &Path, name: &str, running: &Path) -> bool {
+    let own = programs.join(name).canonicalize();
     // On its own, as in a test, the session can belong to any program.
-    running.file_name() == Some(SESSION_MANAGER.as_ref()) && own.is_ok_and(|own| own != running)
+    running.file_name() == Some(name.as_ref()) && own.is_ok_and(|own| own != running)
 }
 
-/// The program that holds the session.
-async fn session_manager(service: &Arc<Service>) -> Option<PathBuf> {
+/// What a process runs.
+fn program(process: Option<u32>) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{}/exe", process?)).ok()
+}
+
+/// The process that takes new apps in.
+async fn app_proxy(service: &Arc<Service>) -> Option<u32> {
+    let session = SessionProxy::builder(service.session_bus().ok()?)
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+        .ok()?;
+    let parts: Vec<Part> = serde_json::from_str(&session.parts().await.ok()?).ok()?;
+    parts.into_iter().find(|part| part.name == "app-proxy")?.pid
+}
+
+/// The process that holds the session.
+async fn session_manager(service: &Arc<Service>) -> Option<u32> {
     let bus = zbus::fdo::DBusProxy::new(service.session_bus().ok()?)
         .await
         .ok()?;
     let name = doma_bus::SESSION.bus.try_into().ok()?;
     let known = bus.get_connection_credentials(name).await.ok()?;
-    std::fs::read_link(format!("/proc/{}/exe", known.process_id()?)).ok()
+    known.process_id()
 }
 
 /// The build of Doma in a system, by where the links to its programs lead. `None` if it has none.
@@ -118,15 +140,16 @@ mod tests {
                 .unwrap();
         }
         let running = store.join("old").join(SESSION_MANAGER);
-        let waits = |build: &str| is_another(&store.join(build).join("bin"), &running);
+        let another = |bin: &Path, running: &Path| is_another(bin, SESSION_MANAGER, running);
+        let waits = |build: &str| another(&store.join(build).join("bin"), &running);
         assert!(!waits("one"));
         // Another build, but with the same session manager in it.
         assert!(!waits("two"));
         assert!(waits("three"));
-        assert!(!is_another(
+        assert!(!another(
             &store.join("three/bin"),
             Path::new("/usr/bin/python3")
         ));
-        assert!(!is_another(Path::new("/nowhere"), &running));
+        assert!(!another(Path::new("/nowhere"), &running));
     }
 }
