@@ -112,7 +112,8 @@ in
       with subtest("Without the drive, the computer asks for the passphrase and starts from its disk"):
           pull_out()
           machine.start()
-          machine.wait_for_text("(?i)passphrase", timeout=PATIENCE)
+          # In the words of Doma's own screen. The console would ask for the passphrase, too.
+          machine.wait_for_text("(?i)passphrase of the disk", timeout=PATIENCE)
           machine.screenshot("08-passphrase")
           machine.send_chars("${ofTheDisk}\n")
           sign_in("amber")

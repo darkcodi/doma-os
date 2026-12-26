@@ -17,6 +17,7 @@ fun load(name) { return Image(size + "/" + name + ".png"); }
 # Two pictures are different on every computer, and aren't part of the theme.
 fun own(name) { return Image("../../../../../../../../../../etc/plymouth/doma/" + size + "/" + name + ".png"); }
 
+# Keep what comes back. A sprite that no variable holds is gone at once.
 fun put(image, x, y, z) {
   local.sprite = Sprite(image);
   sprite.SetPosition(Math.Int(x), Math.Int(y), z);
@@ -64,14 +65,13 @@ ask = centered("ask", LINE, 5, 0);
 opening = centered("opening", LINE, 5, 0);
 starting = centered("starting", LINE, 5, 0);
 wrong = centered("wrong", BELOW, 5, 0);
-caps = centered("caps", BELOW, 5, 0);
 field = centered("field", FIELD, 5, 0);
 
 margin = 16 * S;
 image = own("keyboard");
 if (image) keyboard = put(image, margin, H - margin - image.GetHeight(), 5);
 image = own("computer");
-if (image) put(image, W - margin - image.GetWidth(), H - margin - image.GetHeight(), 5);
+if (image) computer = put(image, W - margin - image.GetWidth(), H - margin - image.GetHeight(), 5);
 
 bullet = load("bullet");
 step = bullet.GetWidth() * 0.92;
@@ -107,7 +107,6 @@ fun show_field(on) {
   if (!on) {
     fill(0);
     wrong.SetOpacity(0);
-    caps.SetOpacity(0);
   }
 }
 
@@ -154,10 +153,6 @@ pace = 1;
 if (W * H > 5000000) pace = 3;
 
 fun on_refresh() {
-  if (asking) {
-    # The same place. What is wrong with the last one comes first.
-    caps.SetOpacity(Plymouth.GetCapslockState() && wrong.GetOpacity() < 0.5);
-  }
   if (!open || since > 3 * RATE) return;
   global.since++;
   for (i = 0; i < WINDOWS; i++) if (since >= i * 0.32 * RATE) light[i].SetOpacity(1);
@@ -179,6 +174,6 @@ Plymouth.SetQuitFunction(on_quit);
 
 # --- When the computer goes down, it is night again
 
-if (Plymouth.GetMode() == "shutdown") centered("shutting-down", LINE, 5, 1);
-if (Plymouth.GetMode() == "reboot") centered("restarting", LINE, 5, 1);
+if (Plymouth.GetMode() == "shutdown") farewell = centered("shutting-down", LINE, 5, 1);
+if (Plymouth.GetMode() == "reboot") farewell = centered("restarting", LINE, 5, 1);
 if (Plymouth.GetMode() != "boot" && keyboard) keyboard.SetOpacity(0);

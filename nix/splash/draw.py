@@ -98,7 +98,6 @@ everywhere("starting", words("Starting Doma"))
 everywhere("shutting-down", words("Shutting down"))
 everywhere("restarting", words("Restarting"))
 everywhere("wrong", badge("That isn’t the passphrase. Try again.", 262))
-everywhere("caps", badge("Caps Lock is on", 124))
 field = """<rect width="286" height="28" fill="#fff"/><path d="M0 0H286L285 1H1V27L0 28z" fill="#8b867b"/>
 <path d="M286 0V28H0L1 27H285V1z" fill="#fcfbf8"/>"""
 everywhere("field", picture(286, 28, field))

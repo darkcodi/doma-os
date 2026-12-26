@@ -252,7 +252,7 @@ A desktop you try runs in a window with a colored frame that says **Preview**, s
 
 If the disk is encrypted, Doma asks for its passphrase before anything else runs. It is night, and the three houses of the logo are dark. The right passphrase turns on their lights, window by window, and day breaks while Doma starts. It ends on the ground of the desktop, where the greeter appears.
 
-The screen always has Doma's own wallpaper, because yours is still on the locked disk. There is no mouse yet, so there are no buttons, and `Return` is enough. The bottom names the keyboard layout, because the wrong one is a common reason for a passphrase that doesn't fit. Caps Lock is pointed out, too. `Esc` shows the messages of the system instead.
+The screen always has Doma's own wallpaper, because yours is still on the locked disk. There is no mouse yet, so there are no buttons, and `Return` is enough. The bottom names the keyboard layout, because the wrong one is a common reason for a passphrase that doesn't fit. `Esc` shows the messages of the system instead.
 
 ### Greeter, lock screen and welcome
 

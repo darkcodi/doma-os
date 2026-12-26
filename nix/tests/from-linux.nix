@@ -106,7 +106,8 @@ in
       with subtest("The computer starts Doma from its disk"):
           machine = installed
           machine.start()
-          machine.wait_for_text("(?i)passphrase", timeout=PATIENCE)
+          # In the words of Doma's own screen. The console would ask for the passphrase, too.
+          machine.wait_for_text("(?i)passphrase of the disk", timeout=PATIENCE)
           machine.send_chars("${ofTheDisk}\n")
           sign_in("amber")
           photo("08-signed-in")
