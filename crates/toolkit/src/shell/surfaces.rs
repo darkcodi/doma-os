@@ -267,20 +267,23 @@ impl Shell {
         if let Role::Bar(layer) = &parent.role {
             layer.get_popup(popup.xdg_popup());
         }
-        // Holding the keyboard and the pointer needs the number of a click or key. A test that opens a menu by name
-        // has none. Before the first commit, or the compositor ends the connection.
-        // A tooltip takes nothing.
+        // Only a person's click or key makes a menu hold the keyboard and the pointer, and not a test that opens one by name.
+        // Before the first commit, or the compositor ends the connection. A tooltip takes nothing.
         // One that hangs on a menu does what that does: without its hold, the compositor would let go of everything.
         let grabs = match parent.role {
             Role::Popup(_) => parent.grabs,
             _ => parent.grabs || self.by_person,
         };
         let grabs = grabs && !matches!(win.content, Content::Tip(_));
-        match (&self.seat, self.serial) {
-            (Some(seat), Some(serial)) if grabs => popup.xdg_popup().grab(&seat.seat, serial),
-            _ => return Some((popup, false)),
+        match &self.seat {
+            // The compositor keeps the number of a tap on `Super` to itself. It only asks who has the keyboard.
+            Some(seat) if grabs => {
+                let serial = self.serial.unwrap_or_default();
+                popup.xdg_popup().grab(&seat.seat, serial);
+                Some((popup, true))
+            }
+            _ => Some((popup, false)),
         }
-        Some((popup, true))
     }
 
     /// Where something that hangs on a window should go. `anchor` is the control a popup hangs on. Menus know their

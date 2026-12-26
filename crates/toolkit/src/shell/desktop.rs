@@ -108,6 +108,7 @@ impl Shell {
     }
 
     fn hear(&mut self, line: ToProgram) {
+        self.by_person |= line == ToProgram::Super;
         match line {
             ToProgram::Welcome { .. } => {}
             ToProgram::Describe { on } => {
