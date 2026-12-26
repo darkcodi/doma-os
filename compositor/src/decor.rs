@@ -34,7 +34,10 @@ use smithay::{
     utils::{Buffer, Logical, Point, Rectangle},
 };
 
-use crate::frame::menu::Menu;
+use crate::frame::{
+    menu::Menu,
+    switch::{Entry, SwitchBox},
+};
 use crate::thirdparty::icon::Icon;
 use crate::wm::{Edges, Frames, Insets, Part, Size, WindowId};
 
@@ -246,6 +249,18 @@ pub trait Decor {
     /// The picture of an open menu for one scale. As with [`Decor::paint`], keep what was painted.
     fn paint_menu(&mut self, menu: &Menu, scale: f64) -> Option<MemoryRenderBuffer> {
         let _ = (menu, scale);
+        None
+    }
+
+    /// The box with these windows for `Alt+Tab`, and which one is chosen. `None` if this module draws none.
+    fn switch_box(&mut self, entries: Vec<Entry>, at: usize) -> Option<SwitchBox> {
+        let _ = (entries, at);
+        None
+    }
+
+    /// The picture of that box for one scale. As with [`Decor::paint`], keep what was painted.
+    fn paint_switch(&mut self, shown: &SwitchBox, scale: f64) -> Option<MemoryRenderBuffer> {
+        let _ = (shown, scale);
         None
     }
 

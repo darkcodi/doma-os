@@ -16,7 +16,11 @@ use common::{
 };
 use doma_compositor::{
     decor::{Answer, Decor, Dress, Paint, Pointer, Spot},
-    frame::{Frames, menu::Menu},
+    frame::{
+        Frames,
+        menu::Menu,
+        switch::{Entry, SwitchBox},
+    },
     options::Options,
     picture::Picture,
     seat::{LEFT, RIGHT},
@@ -59,6 +63,12 @@ impl Decor for Counted {
     }
     fn paint_menu(&mut self, menu: &Menu, scale: f64) -> Option<MemoryRenderBuffer> {
         self.0.paint_menu(menu, scale)
+    }
+    fn switch_box(&mut self, entries: Vec<Entry>, at: usize) -> Option<SwitchBox> {
+        self.0.switch_box(entries, at)
+    }
+    fn paint_switch(&mut self, shown: &SwitchBox, scale: f64) -> Option<MemoryRenderBuffer> {
+        self.0.paint_switch(shown, scale)
     }
     fn forget(&mut self, window: WindowId) {
         self.0.forget(window);
@@ -641,4 +651,39 @@ fn keys_choose_in_the_menu_and_move_and_resize() {
     session.tap(ESCAPE);
     assert_eq!(menu(&desk, "One"), []);
     assert_eq!(app.count(|seen| matches!(seen, Seen::Key(..))), 0);
+}
+
+#[test]
+fn the_box_of_alt_tab_shows_the_windows_while_alt_is_held() {
+    let desk = Desk::new("800x600");
+    let session = &desk.session;
+    let mut app = session.app();
+    let titles = [
+        ("Home", "home"),
+        ("script.txt - Text Editor", "editor"),
+        ("The Harbor Museum - Firefox", "browser"),
+    ];
+    for (title, name) in titles {
+        app.window(title, (200, 100), WHITE);
+        icon(&desk, title, name);
+    }
+    session.rest();
+    let before = session.picture("HEADLESS-1");
+    session.input(key_down(keys::ALT));
+    session.tap(keys::TAB);
+    session.rest();
+    let shown = session.panel("HEADLESS-1");
+    keep(&shown, "switcher");
+    // The second of three cells has the frame of the chosen one.
+    let navy = Some([0x0a, 0x24, 0x6a, 255]);
+    let (width, height) = (5 * 44 + 24, 44 + 8 + 22 + 24);
+    let (left, top) = ((800 - width) / 2, (600 - height) / 2);
+    let cell = left + (width - 3 * 44) / 2;
+    assert_eq!(shown.pixel(cell + 44, top + 12), navy);
+    assert_ne!(shown.pixel(cell + 1, top + 12), navy);
+    session.tap(keys::ESC);
+    session.input(key_up(keys::ALT));
+    session.rest();
+    let after = session.panel("HEADLESS-1");
+    assert!(after.pixels == before.pixels, "nothing is left of it");
 }

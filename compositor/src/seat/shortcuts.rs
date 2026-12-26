@@ -109,6 +109,15 @@ fn key_named(name: &str) -> Option<Keysym> {
 pub enum BuiltIn {
     NextWindow,
     PreviousWindow,
+    /// These are for the active window.
+    CloseWindow,
+    WindowMenu,
+    /// Maximizes it.
+    WindowUp,
+    /// Takes it back if it is maximized, and minimizes it otherwise.
+    WindowDown,
+    /// Minimizes all windows, or brings them back.
+    ShowDesktop,
     /// Text consoles, on real displays.
     Console(i32),
     /// `Esc` while a window is moved or resized.
@@ -131,6 +140,8 @@ pub struct Shortcuts {
 
 impl Default for Shortcuts {
     fn default() -> Self {
+        use BuiltIn::*;
+        use keysyms::{KEY_Down, KEY_F4, KEY_Tab, KEY_Up, KEY_d, KEY_space};
         let combo = |ctrl, alt, shift, logo, key| Combo {
             held: Held {
                 ctrl,
@@ -143,14 +154,15 @@ impl Default for Shortcuts {
         Shortcuts {
             set: Vec::new(),
             built_in: vec![
-                (
-                    combo(false, false, false, true, keysyms::KEY_Tab),
-                    BuiltIn::NextWindow,
-                ),
-                (
-                    combo(false, false, true, true, keysyms::KEY_Tab),
-                    BuiltIn::PreviousWindow,
-                ),
+                (combo(false, true, false, false, KEY_Tab), NextWindow),
+                (combo(false, true, true, false, KEY_Tab), PreviousWindow),
+                (combo(false, false, false, true, KEY_Tab), NextWindow),
+                (combo(false, false, true, true, KEY_Tab), PreviousWindow),
+                (combo(false, true, false, false, KEY_F4), CloseWindow),
+                (combo(false, true, false, false, KEY_space), WindowMenu),
+                (combo(false, false, false, true, KEY_Up), WindowUp),
+                (combo(false, false, false, true, KEY_Down), WindowDown),
+                (combo(false, false, false, true, KEY_d), ShowDesktop),
             ],
         }
     }

@@ -203,6 +203,15 @@ impl State {
 
     /// A key for the menu, or for a window that is held without a button.
     pub(super) fn menu_key(&mut self, key: Keysym) {
+        if self.seat.switch.is_some() {
+            match key {
+                Keysym::Right | Keysym::Down => self.switch_window(false),
+                Keysym::Left | Keysym::Up => self.switch_window(true),
+                Keysym::Return | Keysym::KP_Enter => self.end_window_switch(),
+                _ => {}
+            }
+            return;
+        }
         let Some(menu) = &self.seat.menu else {
             let step = |x: f64, y: f64| Some(Point::from((x * STEP, y * STEP)));
             let by = match key {

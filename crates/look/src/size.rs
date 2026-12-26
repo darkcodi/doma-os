@@ -44,6 +44,7 @@ sizes! {
         icon_desk: f32, glyph: f32, window: WindowSize, menu: MenuSize, tool: ToolSize, button: ButtonSize,
         field: FieldSize, check: CheckSize, slider: SliderSize, progress: ProgressSize, group: GroupSize,
         sheet: SheetSize, scroll: ScrollSize, list: ListSize, cells: CellsSize, pane: PaneSize, balloon: BalloonSize,
+        switcher: SwitcherSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, settings: SettingsSize,
         sign_in: SignInSize, editor: EditorSize, terminal: TerminalSize, viewer: ViewerSize, open: OpenSize,
@@ -118,6 +119,11 @@ sizes! {
     PaneSize {
         width: f32, sky: f32, fade: f32, top: f32, left: f32, heading_gap: f32, rule: f32, about: [f32; 4],
         folders: f32, cap: f32, divider: f32,
+    }
+    /// The box of Alt+Tab.
+    SwitcherSize {
+        cell: f32, columns: f32, columns_least: f32, rows: f32, line: f32, padding: f32, gap: f32, words: f32,
+        words_side: f32,
     }
     /// Balloons.
     BalloonSize {

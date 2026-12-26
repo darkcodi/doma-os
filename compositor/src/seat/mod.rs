@@ -9,6 +9,7 @@
 //! | `pointer.rs` | What is under the pointer, clicks on frames and windows, scrolling |
 //! | `touch.rs` | Fingers |
 //! | `drags.rs` | Moving and resizing windows, with either of them |
+//! | `switch.rs` | Going through the windows with `Alt+Tab` |
 //! | `menu.rs` | The menu of a window, and moving and resizing with the keyboard |
 //!
 //! A shortcut or a tab that takes a press also takes its release. Apps never see half of a click.
@@ -18,6 +19,7 @@ mod keyboard;
 mod menu;
 mod pointer;
 pub mod shortcuts;
+mod switch;
 mod touch;
 
 use std::collections::HashSet;
@@ -175,6 +177,8 @@ pub struct Seat {
     decor_finger: Option<(u32, Spot)>,
     /// The open menu of a window. It has the pointer and all keys.
     pub(crate) menu: Option<Menu>,
+    /// `Alt+Tab` was pressed, and `Alt` is still held.
+    pub(crate) switch: Option<switch::Switch>,
     /// The finger that is on it.
     menu_finger: Option<u32>,
     /// A key for the menu, or for a window that is moved with the keyboard.
@@ -212,6 +216,7 @@ impl Seat {
             finger: Point::default(),
             decor_finger: None,
             menu: None,
+            switch: None,
             menu_finger: None,
             menu_key: None,
         })
@@ -301,6 +306,7 @@ impl State {
         self.seat.tap.spoil();
         self.dismiss_popups();
         self.close_window_menu();
+        self.cancel_window_switch();
         self.cancel_drag();
         let time = self.now();
         let serial = smithay::utils::SERIAL_COUNTER.next_serial();

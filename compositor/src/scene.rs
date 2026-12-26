@@ -3,7 +3,7 @@
 //! [`State::items`] is the one list of everything that shows. Drawing, pictures for tests, finding what is under the pointer,
 //! frame callbacks and the scale that surfaces are told all come from it.
 //!
-//! From the front: the cover, or else the menu of a window, what is being dragged, the overlay layer, the top layer, windows with their popups and
+//! From the front: the cover, or else the menu of a window and the box of `Alt+Tab`, what is being dragged, the overlay layer, the top layer, windows with their popups and
 //! frames, the bottom layer and the background. The top layer goes away on a display that a window fills, also while a dialog
 //! of that window is open. The pointer is on top of it all.
 
@@ -337,6 +337,25 @@ impl State {
         {
             let at = view.place((menu.at.x, menu.at.y).into());
             picture(renderer, at, &shown, None, Kind::Unspecified, &mut elements);
+        }
+        if let Some(shown) = self
+            .seat
+            .switch
+            .as_ref()
+            .and_then(|switch| switch.shown.as_ref())
+            && view.only.is_none()
+            && self.cover.is_none()
+            && let Some(painted) = self.decor.paint_switch(shown, view.scale)
+        {
+            let at = view.place((shown.corner.x, shown.corner.y).into());
+            picture(
+                renderer,
+                at,
+                &painted,
+                None,
+                Kind::Unspecified,
+                &mut elements,
+            );
         }
         for item in self.items() {
             match (&item, view.only) {

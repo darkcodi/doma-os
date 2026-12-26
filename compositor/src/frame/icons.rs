@@ -1,4 +1,4 @@
-//! The small icon at the beginning of a title: the one that the window brought, or else the one of its app.
+//! The icon of a window, small in its title and large in the box of `Alt+Tab`: the one that the window brought, or else the one of its app.
 
 use std::{
     collections::HashMap,
@@ -18,7 +18,7 @@ const PLAIN: &str = "app";
 /// Larger files aren't icons.
 const MOST_BYTES: u64 = 4 << 20;
 
-/// Where a theme has icons of about the right size, the best ones first.
+/// Where a theme has icons, the best ones for a small icon first.
 const FOLDERS: [&str; 10] = [
     "16x16/apps",
     "scalable/apps",
@@ -46,10 +46,11 @@ pub(super) struct Icons {
 }
 
 impl Icons {
-    pub fn new(place: &LookPlace, look: &Look) -> Icons {
+    /// `size` is in logical pixels.
+    pub fn new(place: &LookPlace, look: &Look, size: f32) -> Icons {
         Icons {
             drawn: doma_look::Icons::new(look, place),
-            size: look.size.icon_small,
+            size,
             data: data_folders(),
             known: HashMap::new(),
         }
@@ -150,8 +151,14 @@ impl Icons {
                 let theme = data.join("icons/hicolor");
                 // Most don't exist, and one look saves a dozen.
                 theme.is_dir().then_some(())?;
-                FOLDERS
-                    .iter()
+                // The first two of a small icon are too small to be made larger, or good at any size.
+                let best = if self.size > 16.0 {
+                    &["32x32/apps", "48x48/apps", "scalable/apps"][..]
+                } else {
+                    &[]
+                };
+                best.iter()
+                    .chain(&FOLDERS)
                     .find_map(|folder| endings(theme.join(folder)))
             })
             .or_else(|| {

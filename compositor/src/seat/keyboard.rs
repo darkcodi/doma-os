@@ -16,7 +16,7 @@ use super::{
     NoSuchLayout,
     shortcuts::{BuiltIn, Combo, Held, Match},
 };
-use crate::{notice::Notice, options::Keyboard, scene::Item, state::State};
+use crate::{notice::Notice, options::Keyboard, scene::Item, state::State, wm::WindowId};
 
 /// The kernel counts keys from 0, X11 and Wayland from 8.
 const OFFSET: u32 = 8;
@@ -92,7 +92,8 @@ impl State {
             self.tell(Notice::SuperTapped);
             self.expect_search();
         }
-        if !pressed && !keyboard.modifier_state().logo {
+        let held = keyboard.modifier_state();
+        if !pressed && !held.logo && !held.alt {
             self.end_window_switch();
         }
     }
@@ -121,7 +122,8 @@ impl State {
         self.seat.tap.pressed(symbol, alone);
         let mut found =
             console(modifiers, &key).map(|number| Match::BuiltIn(BuiltIn::Console(number)));
-        if self.seat.drag.is_some() && symbol == Keysym::Escape {
+        let switching = self.seat.switch.is_some();
+        if (self.seat.drag.is_some() || switching) && symbol == Keysym::Escape {
             found = Some(Match::BuiltIn(BuiltIn::PutBack));
         }
         if found.is_none() && self.has_every_key() {
@@ -132,6 +134,20 @@ impl State {
         let locked = self.is_covered() && !self.greeter;
         if found.is_none() && (ours || locked && is_for_the_computer(symbol)) {
             found = self.seat.shortcuts.find(&readings(modifiers, &key));
+        }
+        let goes_on_switching = matches!(
+            found,
+            Some(Match::BuiltIn(
+                BuiltIn::NextWindow
+                    | BuiltIn::PreviousWindow
+                    | BuiltIn::PutBack
+                    | BuiltIn::Console(_)
+            ))
+        );
+        if switching && !goes_on_switching && !symbol.is_modifier_key() {
+            self.seat.menu_key = Some(symbol);
+            self.seat.swallowed.insert(code);
+            return FilterResult::Intercept(None);
         }
         if found.is_none() {
             return FilterResult::Forward;
@@ -175,10 +191,35 @@ impl State {
                 }
             }
             Match::BuiltIn(BuiltIn::PutBack) => {
-                self.cancel_drag();
+                if !self.cancel_window_switch() {
+                    self.cancel_drag();
+                }
             }
+            Match::BuiltIn(BuiltIn::ShowDesktop) => self.toggle_desktop(),
             Match::BuiltIn(BuiltIn::NextWindow) => self.switch_window(false),
             Match::BuiltIn(BuiltIn::PreviousWindow) => self.switch_window(true),
+            Match::BuiltIn(for_the_window) => {
+                if let Some(active) = self.windows.wm.active() {
+                    self.key_for_window(for_the_window, active);
+                }
+            }
+        }
+    }
+
+    fn key_for_window(&mut self, what: BuiltIn, id: WindowId) {
+        let Some(info) = self.windows.wm.info(id) else {
+            return;
+        };
+        match what {
+            BuiltIn::CloseWindow => self.close_window(id),
+            BuiltIn::WindowMenu => {
+                let corner = info.content.origin();
+                self.open_window_menu(id, (f64::from(corner.x), f64::from(corner.y)).into());
+            }
+            BuiltIn::WindowUp if !info.maximized => self.toggle_maximized(id),
+            BuiltIn::WindowDown if info.maximized => self.toggle_maximized(id),
+            BuiltIn::WindowDown => self.minimize_window(id),
+            _ => {}
         }
     }
 
@@ -212,6 +253,9 @@ impl State {
         use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
 
         let items = self.items();
+        if self.seat.switch.is_some() {
+            return None;
+        }
         if self.is_covered() {
             // The display with the pointer, or any other one that has a surface.
             let near = self.displays.near(self.seat.pointer_location());

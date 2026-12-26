@@ -26,6 +26,7 @@ pub mod menu;
 mod pen;
 mod signs;
 mod style;
+pub mod switch;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -44,6 +45,7 @@ use self::{
     menu::Menu,
     pen::Pen,
     style::Style,
+    switch::{Entry, SwitchBox},
 };
 use crate::{
     decor::{Act, Answer, Decor, Fill, Paint, Pointer, Spot, habits},
@@ -72,6 +74,9 @@ pub struct Frames {
     buttons: HashMap<(How, u32), MemoryRenderBuffer>,
     /// The button that is held down, and whether the pointer is still on it.
     held: Option<(WindowId, Button, bool)>,
+    /// The box of `Alt+Tab` that was painted last, by scale, and the large icons in it.
+    switches: Vec<(SwitchBox, f32, MemoryRenderBuffer)>,
+    large: Icons,
     /// Pictures of the menu that was open last, by scale.
     menus: Vec<(Menu, f32, MemoryRenderBuffer)>,
 }
@@ -108,7 +113,8 @@ impl Frames {
             tracing::warn!("{problem}");
         }
         Ok(Frames {
-            icons: Icons::new(place, &look),
+            icons: Icons::new(place, &look, look.size.icon_small),
+            large: Icons::new(place, &look, look.size.icon),
             pen: Pen::new(place, look.clone())?,
             style: Style::new(look),
             place: place.clone(),
@@ -117,6 +123,7 @@ impl Frames {
             buttons: HashMap::new(),
             held: None,
             menus: Vec::new(),
+            switches: Vec::new(),
         })
     }
 
@@ -404,6 +411,28 @@ impl Decor for Frames {
         Some(picture)
     }
 
+    fn switch_box(&mut self, entries: Vec<Entry>, at: usize) -> Option<SwitchBox> {
+        Some(SwitchBox::new(entries, at, &self.style))
+    }
+
+    fn paint_switch(&mut self, shown: &SwitchBox, scale: f64) -> Option<MemoryRenderBuffer> {
+        let scale = scale as f32;
+        let known = self.switches.iter().find(|(before, at, _)| {
+            *at == scale && (&before.entries, before.at) == (&shown.entries, shown.at)
+        });
+        if let Some((_, _, picture)) = known {
+            return Some(picture.clone());
+        }
+        let (size, ops) = shown.draw(&self.style, &mut self.large, scale, &mut self.pen);
+        let picture = self.pen.paint(size, ops);
+        // Two displays can have two scales.
+        if self.switches.len() >= 2 {
+            self.switches.remove(0);
+        }
+        self.switches.push((shown.clone(), scale, picture.clone()));
+        Some(picture)
+    }
+
     fn forget(&mut self, window: WindowId) {
         self.windows.remove(&window);
         // Perhaps the pointer was on one of its buttons. Nobody will say that it has left.
@@ -419,7 +448,8 @@ impl Decor for Frames {
         match fresh {
             Ok((look, pen)) => {
                 let painted = self.pen.painted;
-                self.icons = Icons::new(&self.place, &look);
+                self.icons = Icons::new(&self.place, &look, look.size.icon_small);
+                self.large = Icons::new(&self.place, &look, look.size.icon);
                 self.style = Style::new(look);
                 self.pen = pen;
                 self.pen.painted = painted;
@@ -429,6 +459,7 @@ impl Decor for Frames {
                 self.edges.clear();
                 self.buttons.clear();
                 self.menus.clear();
+                self.switches.clear();
             }
             Err(problem) => tracing::warn!("Frames stay as they are. {problem}"),
         }

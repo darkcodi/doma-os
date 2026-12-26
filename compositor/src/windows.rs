@@ -78,13 +78,6 @@ impl Entry {
     }
 }
 
-/// Going through the windows with `Super+Tab`, in the order they had when it began.
-#[derive(Debug)]
-struct Switch {
-    windows: Vec<WindowId>,
-    at: usize,
-}
-
 /// All windows.
 #[derive(Debug, Default)]
 pub struct Windows {
@@ -97,7 +90,6 @@ pub struct Windows {
     labels: HashMap<WindowId, String>,
     /// Icons that windows brought themselves.
     icons: HashMap<WindowId, Arc<Icon>>,
-    switch: Option<Switch>,
     changed: bool,
 }
 
@@ -410,6 +402,7 @@ impl State {
         for id in &changes.closed {
             self.decor.forget(*id);
             self.forget_window_menu(*id);
+            self.forget_switched_window(*id);
             self.tell(Notice::WindowClosed(*id));
         }
         for id in &changes.changed {
@@ -758,38 +751,6 @@ impl State {
             labels.insert(id, label.to_owned());
         }
         self.redraw_frame(id);
-    }
-
-    /// `Super+Tab`: the window used before this one, then the one before that, for as long as `Super` is held.
-    pub(crate) fn switch_window(&mut self, back: bool) {
-        let mut switch = self.windows.switch.take().unwrap_or_else(|| Switch {
-            windows: self.windows.wm.by_use(),
-            // Without an active window, the first press goes to the one used last.
-            at: match self.windows.wm.active() {
-                Some(_) => 0,
-                None => usize::MAX,
-            },
-        });
-        switch
-            .windows
-            .retain(|id| self.windows.wm.info(*id).is_some());
-        let count = switch.windows.len();
-        if count == 0 {
-            return;
-        }
-        switch.at = match (switch.at, back) {
-            (usize::MAX, false) => 0,
-            (usize::MAX, true) => count - 1,
-            (at, false) => (at + 1) % count,
-            (at, true) => (at.min(count) + count - 1) % count,
-        };
-        let id = switch.windows[switch.at];
-        self.windows.switch = Some(switch);
-        self.activate_window(id);
-    }
-
-    pub(crate) fn end_window_switch(&mut self) {
-        self.windows.switch = None;
     }
 }
 

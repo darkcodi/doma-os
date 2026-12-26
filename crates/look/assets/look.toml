@@ -668,6 +668,16 @@ about = [9, 3, 6, 11]     # around the text: top, right, bottom, left
 folders = 176
 cap = 19
 divider = 4
+[size.switcher]           # the box of Alt+Tab
+cell = 44                 # one icon
+columns = 7
+columns-least = 5         # as wide as so many, also with fewer
+rows = 3
+line = 2                  # around the chosen one
+padding = 12              # around everything, with the edge
+gap = 8                   # from the icons to the words
+words = 22
+words-side = 4
 [size.balloon]
 padding = [8, 9]          # above and below, left and right
 gap = 8

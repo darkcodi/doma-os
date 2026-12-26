@@ -387,35 +387,111 @@ fn a_compositor_starts_even_with_a_layout_that_does_not_exist() {
     app.until("a key arrives", |app| keys_seen(app).len() == 2);
 }
 
-#[test]
-fn super_tab_goes_through_the_windows() {
-    let session = Session::start("800x600");
+/// The title of the active window.
+fn active(session: &Session) -> Option<String> {
+    session.call(|state| {
+        let id = state.windows.wm.active()?;
+        Some(state.windows.wm.info(id)?.title.to_string())
+    })
+}
+
+fn three_windows(session: &Session) -> App {
     let mut app = session.app();
     for title in ["One", "Two", "Three"] {
         app.window(title, (100, 100), RED);
     }
-    let active = |session: &Session| {
-        session.call(|state| {
-            let id = state.windows.wm.active().unwrap();
-            state.windows.wm.info(id).unwrap().title.to_string()
-        })
+    app
+}
+
+#[test]
+fn alt_tab_goes_through_the_windows_until_alt_is_up() {
+    let session = Session::start("800x600");
+    let mut app = three_windows(&session);
+    let is = |title: &str| {
+        assert_eq!(active(&session).as_deref(), Some(title));
     };
-    assert_eq!(active(&session), "Three");
-    session.input(key_down(keys::SUPER));
-    for title in ["Two", "One", "Three", "Two"] {
-        session.tap(keys::TAB);
-        assert_eq!(active(&session), title);
-    }
+    let switch = |modifier: u32, tabs: usize| {
+        session.input(key_down(modifier));
+        for _ in 0..tabs {
+            session.tap(keys::TAB);
+        }
+    };
+    switch(keys::ALT, 1);
+    is("Three");
+    app.until("the app loses the keyboard", |app| {
+        app.saw(&Seen::KeyboardLeave("Three".into()))
+    });
+    session.input(key_up(keys::ALT));
+    is("Two");
+    // The one used before comes first, and around the end it goes on with the first.
+    switch(keys::ALT, 5);
+    session.input(key_up(keys::ALT));
+    is("One");
+    switch(keys::ALT, 1);
     session.input(key_down(keys::SHIFT));
     session.tap(keys::TAB);
-    assert_eq!(active(&session), "Three");
-    session.inputs([key_up(keys::SHIFT), key_up(keys::SUPER)]);
-
-    // A new round begins with the one used before this one.
-    session.input(key_down(keys::SUPER));
     session.tap(keys::TAB);
+    session.inputs([key_up(keys::SHIFT), key_up(keys::ALT)]);
+    is("Three");
+    switch(keys::SUPER, 1);
     session.input(key_up(keys::SUPER));
-    assert_eq!(active(&session), "Two");
+    is("One");
+    // Nothing happens after all.
+    switch(keys::ALT, 1);
+    session.tap(keys::ESC);
+    session.input(key_up(keys::ALT));
+    is("One");
+    // The chosen one closes meanwhile.
+    switch(keys::ALT, 1);
+    app.close("Three");
+    app.roundtrip();
+    session.input(key_up(keys::ALT));
+    is("Two");
+    // A minimized one comes back.
+    session.call(|state| {
+        let id = state.windows.wm.active().unwrap();
+        state.minimize_window(id);
+    });
+    is("One");
+    switch(keys::ALT, 1);
+    session.input(key_up(keys::ALT));
+    is("Two");
+}
+
+#[test]
+fn keys_close_maximize_and_minimize_windows() {
+    let session = Session::start("800x600");
+    let mut app = three_windows(&session);
+    let with = |modifier: u32, key: u32| {
+        session.input(key_down(modifier));
+        session.tap(key);
+        session.input(key_up(modifier));
+    };
+    let info = |title: &str| {
+        let id = session.window(title);
+        session.call(move |state| state.windows.wm.info(id).unwrap())
+    };
+    with(keys::SUPER, keys::UP_ARROW);
+    app.until("it is large", |app| app.size("Three") == (800, 600));
+    with(keys::SUPER, keys::UP_ARROW);
+    assert!(info("Three").maximized);
+    with(keys::SUPER, keys::DOWN_ARROW);
+    assert!(!info("Three").maximized && !info("Three").minimized);
+    with(keys::SUPER, keys::DOWN_ARROW);
+    assert!(info("Three").minimized);
+    assert_eq!(active(&session).as_deref(), Some("Two"));
+
+    with(keys::SUPER, keys::D);
+    assert_eq!(active(&session), None);
+    assert!(info("One").minimized && info("Two").minimized);
+    with(keys::SUPER, keys::D);
+    assert_eq!(active(&session).as_deref(), Some("Two"));
+    assert!(info("Three").minimized, "it was before");
+
+    with(keys::ALT, keys::F4);
+    app.until("the app is asked to close it", |app| {
+        app.saw(&Seen::CloseWindow("Two".into()))
+    });
 }
 
 #[test]
