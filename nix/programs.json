@@ -28,6 +28,10 @@
       "narHash": "sha256-3mahMQOMOUQHmgnWAX9DaOxNeZlsHWep0tWba4clmCM=",
       "narSize": 19140280
     },
+    "/nix/store/2pl07cdh7ashj5syjmkn78sqnfg2d0mq-doma-profile-service-0.1.0": {
+      "narHash": "sha256-516rOSj+YkIadAIvjYxfNZ/K2wMzVbjquW/4jW9/EBM=",
+      "narSize": 28384568
+    },
     "/nix/store/2rvwmbfx7mik0sc6nx887z4v7qd1wdad-doma-history-app-0.1.0": {
       "narHash": "sha256-PEzIFb+bP/XjJId7NI1E2zORYVAZK1gE7TwK47AlrR8=",
       "narSize": 18714664
@@ -52,10 +56,6 @@
       "narHash": "sha256-OzxJ8MWELtufju4i9n94VfhuOtM2YEbZegfOJ6Q6bn8=",
       "narSize": 18934632
     },
-    "/nix/store/anykq3l05vkifmr7yfqjjs6jix8hwnky-doma-profile-service-0.1.0": {
-      "narHash": "sha256-Z1Q3jH1buiHLpwg72Gv2K660GVvbU/5p7zZtUzWALro=",
-      "narSize": 28324544
-    },
     "/nix/store/azmffgq375fr4pbxy1slldcrxbrh52ci-greetd-0.10.3": {
       "narHash": "sha256-NG6NGzt/8uxEyGjLnTt2RmX3S/bGqSc+t61ohWBWktY=",
       "narSize": 2253320
@@ -68,6 +68,10 @@
       "narHash": "sha256-bbyrzKlBpGgC17YHLFW34i6N/S8/sb04NeoCPDW30MU=",
       "narSize": 402328
     },
+    "/nix/store/ha73s9jrz8f9y9kf68gla17b5b06yn88-doma-0.1.0": {
+      "narHash": "sha256-WF4Pca+/VHctx25z/ls7DsNOvkd27kXbSmoOr8HUnBQ=",
+      "narSize": 36888
+    },
     "/nix/store/ihapbjdwjfv1w1gxch2y6bcw8km5vq3l-doma-catalog.bin": {
       "narHash": "sha256-WW2NsUgrvomKBW4FWLkxCdVuTDpVGqXu+m6+uzkScTQ=",
       "narSize": 20319608
@@ -75,14 +79,6 @@
     "/nix/store/jfqm1xg2mvb45635w6y25xdqjg7v2407-doma-files-0.1.0": {
       "narHash": "sha256-VMIrcduHKOdUHQH9dY6SgAWqVBocw0h4JIPp+6fmPks=",
       "narSize": 21323144
-    },
-    "/nix/store/jyg8ms7w8zifv0sf6rk6cr3r0q6ywcfb-doma-0.1.0": {
-      "narHash": "sha256-XbBRaxCNpwDIZotmI+ISoh7xgUT0dUm61tIQTkXjJfw=",
-      "narSize": 36888
-    },
-    "/nix/store/k3v6lsa63malqddzx6nz8i96hb176j0s-doma-cli-0.1.0": {
-      "narHash": "sha256-IB/m6x0p2O+naJzz8N57RxR5iOwHpGiEWnbbmPl9M2o=",
-      "narSize": 33266968
     },
     "/nix/store/kpa18qlwp7n8gfbc4fydiipacd21rmg7-doma-share": {
       "narHash": "sha256-0lAzxfKJOrS19mH5ndvfjWDnpqbMvvoYZhyYZZeJMbo=",
@@ -119,6 +115,10 @@
     "/nix/store/y41j0bs593a85w5554gycx3nnw2c3slk-doma-search-0.1.0": {
       "narHash": "sha256-dv6DQmI3YODCfXou2DwbU8602hcKJQl7Ajh6d73BeAQ=",
       "narSize": 19218264
+    },
+    "/nix/store/zdh0rvqwsxbgxdvikji3wcwa4fdjgapv-doma-cli-0.1.0": {
+      "narHash": "sha256-nISIk92FT8HH166JmG4BAVRaZMbCYrWFWviJ+BiRWlM=",
+      "narSize": 33326048
     }
   }
 }
