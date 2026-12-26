@@ -112,6 +112,7 @@ fn windows_open_as_large_as_in_the_design() {
         ("updates", open.updates),
         ("share", open.share),
         ("about", open.about),
+        ("origin", open.origin),
         ("source", open.source),
         ("preview", open.preview),
         ("terminal", open.terminal),

@@ -40,6 +40,7 @@ names! {
         Arrow = "arrow",
         Desk = "desk",
         Fade = "fade",
+        Night = "night",
         #[default]
         Ink = "ink",
         InkSoft = "ink-soft",

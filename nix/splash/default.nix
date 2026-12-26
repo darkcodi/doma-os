@@ -12,6 +12,7 @@ let
     fileset = lib.fileset.unions [
       fonts
       (assets + "/icons/doma.svg")
+      (assets + "/look.toml")
       (assets + "/wallpapers/default.svg")
     ];
   };

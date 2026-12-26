@@ -183,7 +183,7 @@ sizes! {
     /// The size of a new window, without its tab.
     OpenSize {
         files: [f32; 2], folder: [f32; 2], folder_icons: [f32; 2], software: [f32; 2], settings: [f32; 2],
-        history: [f32; 2], changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], about: [f32; 2],
+        history: [f32; 2], changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], about: [f32; 2], origin: [f32; 2],
         trash: [f32; 2], cleared: [f32; 2], terminal: [f32; 2], editor: [f32; 2], viewer: [f32; 2],
         preview: [f32; 2], welcome: [f32; 2], install: [f32; 2], include: [f32; 2], include_warning: [f32; 2],
         earlier: [f32; 2], rename: [f32; 2], get_changes: [f32; 2], layout: [f32; 2], source: [f32; 2],

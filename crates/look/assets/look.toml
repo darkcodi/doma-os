@@ -21,6 +21,7 @@ row-line = "#eeebe4"      # between tall rows on doc
 arrow = "#4b4740"         # the triangles in scroll bars and drop-downs
 desk = "#46708f"          # behind the wallpaper, until it is drawn
 fade = "#14181c"          # signing in and out goes through this
+night = "#0b1626"         # around the houses until the disk is open, see nix/splash
 
 # Text
 ink = "#1d1b18"
@@ -864,7 +865,8 @@ changes = [448, 470]
 diff = [520, 470]
 updates = [540, 402]
 share = [684, 498]
-about = [456, 392]
+about = [500, 476]
+origin = [486, 454]       # Doma build
 trash = [440, 264]
 cleared = [520, 300]
 terminal = [520, 300]

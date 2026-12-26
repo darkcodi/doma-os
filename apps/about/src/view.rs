@@ -159,17 +159,13 @@ fn framed(look: &Look) -> f32 {
     2.0 * (window.border + window.frame + window.well)
 }
 
-/// With their frames, as in the design.
-const ABOUT_SIZE: [f32; 2] = [500.0, 476.0];
-const ORIGIN_SIZE: [f32; 2] = [486.0, 454.0];
-
 pub fn all_windows(about: &About) -> Vec<WindowSpec> {
     let look = Look::built_in();
     let open = &look.size.open;
     let mut list = Vec::new();
     if about.is_about_open() {
         list.push(
-            WindowSpec::framed(windows::ABOUT, "About Doma", ABOUT_SIZE).min_size(430.0, 440.0),
+            WindowSpec::framed(windows::ABOUT, "About Doma", open.about).min_size(430.0, 440.0),
         );
     }
     for desktop in about.desktops() {
@@ -210,7 +206,7 @@ pub fn all_windows(about: &About) -> Vec<WindowSpec> {
         ));
     }
     if about.origin().is_some() {
-        let width = ORIGIN_SIZE[0] - framed(look);
+        let width = open.origin[0] - framed(look);
         list.push(question_window(
             windows::ORIGIN,
             "Doma build",
@@ -547,7 +543,7 @@ pub fn origin_view(about: &About, dialog: &OriginDialog, cx: &ViewCx) -> View {
     };
     let busy = matches!(dialog.step, OriginStep::Waiting | OriginStep::Working);
     dialog_in(
-        ORIGIN_SIZE[1],
+        look.size.open.origin[1],
         "doma",
         [column(parts)],
         [

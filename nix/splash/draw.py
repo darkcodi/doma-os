@@ -6,6 +6,7 @@ draw.py ASSETS OUT      The folder `assets` of crates/look, and where the pictur
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 assets, out = Path(sys.argv[1]), Path(sys.argv[2])
@@ -13,7 +14,7 @@ assets, out = Path(sys.argv[1]), Path(sys.argv[2])
 # As in the scene `unlock` of the design, in its pixels. The script takes the size that suits the display.
 SIZES = {"1": 1, "15": 1.5, "2": 2, "3": 3}
 HOUSES = 164
-NIGHT = (11, 22, 38)
+NIGHT = tomllib.loads((assets / "look.toml").read_text())["color"]["night"]
 # What the night makes of the colors of the houses.
 DUSK = (20, 34, 56)
 
@@ -109,4 +110,4 @@ everywhere("caret", picture(1, 18, '<rect width="1" height="18" fill="#1d1b18"/>
 wall = (assets / "wallpapers/default.svg").read_text()
 # In the shape of most displays. The script cuts off what is too much, as the desktop does.
 render(re.sub(r'<svg [^>]*>', '<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">', wall, count=1), out / "wall.png", 16 / 9)
-render(picture(4, 4, '<rect width="4" height="4" fill="#%02x%02x%02x"/>' % NIGHT), out / "night.png", 1)
+render(picture(4, 4, '<rect width="4" height="4" fill="%s"/>' % NIGHT), out / "night.png", 1)
