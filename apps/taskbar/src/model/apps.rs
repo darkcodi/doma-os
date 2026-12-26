@@ -146,10 +146,13 @@ impl Catalog {
         self.find(id).unwrap_or_else(|| {
             let plain = super::plain(id, 100);
             let last = plain.rsplit(['.', '/']).find(|part| !part.is_empty());
+            // The compositor draws this one in the title as well.
+            let known = last.map(str::to_lowercase);
+            let known = doma_look::icon_names().find(|icon| known.as_deref() == Some(icon));
             App {
                 id: id.to_owned(),
                 name: last.map_or_else(|| "App".to_owned(), capital),
-                icon: Icon::look("app"),
+                icon: Icon::look(known.unwrap_or("app")),
                 class: None,
                 hidden: true,
                 kind: None,
@@ -209,6 +212,9 @@ mod tests {
         assert_eq!(name("gimp-3.0"), "GIMP");
         assert_eq!(name("thunderbird"), "Thunderbird");
         assert_eq!(name("org.example.player"), "Player");
+        let icon = |id: &str| catalog.of_window(id).icon;
+        assert_eq!(icon("org.mozilla.firefox"), Icon::look("firefox"));
+        assert_eq!(icon("org.example.player"), Icon::look("app"));
         assert_eq!(name("éditeur"), "Éditeur");
         assert_eq!(name(""), "App");
         assert_eq!(name("..."), "App");
