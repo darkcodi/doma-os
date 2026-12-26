@@ -836,7 +836,7 @@ fn a_window_behind_others_in_its_stack_shows_its_tab() {
     // What is in it can't be clicked.
     bench.fails(json!([{"do": "click", "target": {"window": format!("#{back}"), "role": "folder", "name": "Sample"}}]), "covered");
     let reply = {
-        bench.send(json!([{"do": "click", "target": {"window": format!("#{back}"), "id": "window.explorer.tab"}}]));
+        bench.send(json!([{"do": "click", "target": {"window": format!("#{back}"), "id": "window.explorer.title"}}]));
         bench.reply()
     };
     let hidden = reply

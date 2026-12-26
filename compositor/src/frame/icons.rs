@@ -29,8 +29,16 @@ const MOST_BYTES: u64 = 4 << 20;
 
 /// Where a theme has icons of about the right size, the best ones first.
 const FOLDERS: [&str; 10] = [
-    "16x16/apps", "scalable/apps", "24x24/apps", "32x32/apps", "48x48/apps", "64x64/apps", "128x128/apps",
-    "256x256/apps", "512x512/apps", "22x22/apps",
+    "16x16/apps",
+    "scalable/apps",
+    "24x24/apps",
+    "32x32/apps",
+    "48x48/apps",
+    "64x64/apps",
+    "128x128/apps",
+    "256x256/apps",
+    "512x512/apps",
+    "22x22/apps",
 ];
 
 /// More icons than there are open windows on a busy desktop.
@@ -62,7 +70,8 @@ impl Icons {
             {
                 return picture;
             }
-            let fits = |(picture, _): &&(crate::picture::Picture, i32)| picture.width as i32 >= size;
+            let fits =
+                |(picture, _): &&(crate::picture::Picture, i32)| picture.width as i32 >= size;
             let best = own.pictures.iter().find(fits).or(own.pictures.last());
             if let Some((picture, _)) = best {
                 return Arc::new(sized(&multiplied(picture), size));
@@ -76,7 +85,9 @@ impl Icons {
         let picture = self
             .named(other.unwrap_or(&last), scale)
             .or_else(|| {
-                let name = self.name_in_menu(app).or_else(|| self.name_in_menu(&last))?;
+                let name = self
+                    .name_in_menu(app)
+                    .or_else(|| self.name_in_menu(&last))?;
                 self.named(&name, scale)
             })
             .unwrap_or_else(|| self.drawn.icon(PLAIN, 16.0, scale, IconState::default()));
@@ -140,9 +151,15 @@ impl Icons {
                 let theme = data.join("icons/hicolor");
                 // Most don't exist, and one look saves a dozen.
                 theme.is_dir().then_some(())?;
-                FOLDERS.iter().find_map(|folder| endings(theme.join(folder)))
+                FOLDERS
+                    .iter()
+                    .find_map(|folder| endings(theme.join(folder)))
             })
-            .or_else(|| self.data.iter().find_map(|data| endings(data.join("pixmaps"))))
+            .or_else(|| {
+                self.data
+                    .iter()
+                    .find_map(|data| endings(data.join("pixmaps")))
+            })
     }
 }
 

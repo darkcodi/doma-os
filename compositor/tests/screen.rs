@@ -1241,14 +1241,17 @@ fn tabs_are_controls_too() {
         .ok(json!({"do": "tree", "window": "explorer"}))
         .tree
         .unwrap();
-    let tab = tree.by_id("window.explorer.tab").expect("a tab").clone();
+    let tab = tree
+        .by_id("window.explorer.title")
+        .expect("a title")
+        .clone();
     assert_eq!(tab.name, "Home");
     assert!(tab.bounds.y < 0.0, "above the content: {tab:?}");
 
     screen.run("an_app_from_elsewhere");
-    let title = json!({"id": "window.explorer.tab"});
+    let title = json!({"id": "window.explorer.title"});
     let clicked = agent.click(title);
-    assert_eq!(clicked.node.unwrap().id, "window.explorer.tab");
+    assert_eq!(clicked.node.unwrap().id, "window.explorer.title");
     let before = windows(&mut agent).remove(0);
     assert_eq!((before.app.as_str(), before.active), ("explorer", true));
     let (x, y) = before.tab.center();

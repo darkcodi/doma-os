@@ -30,8 +30,8 @@ use smithay::{
 };
 
 use crate::{
-    pace::{Drawn, Pace},
     notice::Notice,
+    pace::{Drawn, Pace},
     scene::Item,
     state::State,
 };

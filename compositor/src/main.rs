@@ -10,10 +10,10 @@ use std::{
 
 use clap::Parser;
 use doma_compositor::{
+    frame::Frames,
     options::{CursorTheme, Keyboard, Listen, Mode, Options, Renderer, parse_display},
     run::{Compositor, StartError},
     sockets::{SocketError, take, take_writer},
-    frame::Frames,
     thirdparty,
 };
 use doma_look::LookPlace;

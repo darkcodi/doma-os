@@ -21,7 +21,7 @@ pub trait Screen {
     fn describe(&self, window: u64) -> Described;
 
     /// Controls the compositor draws around a window, in the window's own coordinates, so the tab is at a negative `y`.
-    /// By default only the tab, called `window.<app>.tab`.
+    /// By default only the tab, called `window.<app>.title`.
     fn frame_controls(&self, window: &Window) -> Vec<Node> {
         if window.tab.width <= 0.0 || window.tab.height <= 0.0 {
             return Vec::new();

@@ -13,12 +13,12 @@ use std::{fmt::Write as _, sync::Arc};
 
 use common::{app::Place, keys, *};
 use doma_compositor::{
+    frame::Frames,
     notice::Notice,
     options::parse_display,
     picture::Picture,
     scene::View,
     seat::{Input, LEFT, MIDDLE, RIGHT},
-    tabs::Tabs,
     wm::WindowId,
 };
 use doma_look::LookPlace;
@@ -94,7 +94,7 @@ fn desk(displays: &[&str]) -> Session {
         options.backdrop = [0.4, 0.5, 0.6];
     });
     session.call(|state| {
-        let tabs = Tabs::new(&LookPlace::find()).expect("the look of the design");
+        let tabs = Frames::new(&LookPlace::find()).expect("the look of the design");
         state.set_decor(Box::new(tabs));
     });
     session

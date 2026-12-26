@@ -77,7 +77,8 @@ struct Inks {
 
 impl Inks {
     fn new(_look: &Look) -> Inks {
-        let rgb = |value: u32| Color::new((value >> 16) as u8, (value >> 8) as u8, value as u8, 255);
+        let rgb =
+            |value: u32| Color::new((value >> 16) as u8, (value >> 8) as u8, value as u8, 255);
         let [face, light, shadow, dark] = [0xD4D0C8, 0xFFFFFF, 0x808080, 0x404040].map(rgb);
         Inks {
             face,
@@ -95,7 +96,11 @@ impl Inks {
     /// The ground of a title and its words.
     fn title(&self, front: bool, preview: bool) -> (doma_look::Fill, Color) {
         let (from, to, ink) = if front { self.front } else { self.idle };
-        let (from, to) = if preview && front { self.preview } else { (from, to) };
+        let (from, to) = if preview && front {
+            self.preview
+        } else {
+            (from, to)
+        };
         (doma_look::Fill::Right(vec![(from, 0.0), (to, 1.0)]), ink)
     }
 
@@ -201,7 +206,11 @@ impl Frames {
     }
 
     fn paint_title(&mut self, dress: &Dress, scale: f32) -> Option<MemoryRenderBuffer> {
-        let front = dress.stack.tabs.iter().position(|tab| tab.window == dress.stack.front)?;
+        let front = dress
+            .stack
+            .tabs
+            .iter()
+            .position(|tab| tab.window == dress.stack.front)?;
         let app = dress.apps.get(front).map_or("", String::as_str);
         let title = Title {
             text: dress.stack.tabs[front].title.clone(),
@@ -468,7 +477,9 @@ impl Decor for Frames {
                 self.icons = Icons::new(&self.place, &look);
                 self.pen = pen;
                 self.pen.painted = painted;
-                self.windows.values_mut().for_each(|kept| kept.titles.clear());
+                self.windows
+                    .values_mut()
+                    .for_each(|kept| kept.titles.clear());
                 self.edges.clear();
                 self.buttons.clear();
             }

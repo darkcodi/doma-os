@@ -153,7 +153,9 @@ fn compare(name: &str, ours: &Picture, (left, top): (i32, i32)) -> usize {
     let (width, height) = design.dimensions();
     let mut shown = image::RgbaImage::new(width, height * 3);
     for (x, y, wanted) in design.enumerate_pixels() {
-        let own = ours.pixel(x + left as u32, y + top as u32).expect("large enough");
+        let own = ours
+            .pixel(x + left as u32, y + top as u32)
+            .expect("large enough");
         let far = (0..3).map(|part| own[part].abs_diff(wanted[part])).max();
         let far = if wanted[3] == 0 { 0 } else { far.unwrap_or(0) };
         shown.put_pixel(x, y, image::Rgba(own));
@@ -196,7 +198,7 @@ fn a_window_looks_like_the_design() {
     let front = compare("front", &desk.session.picture("HEADLESS-1"), CORNER);
 
     let (desk, _app) = as_designed("script.txt - Text Editor", (512, 304), "1");
-    icon(&desk, "script.txt - Text Editor", "text");
+    icon(&desk, "script.txt - Text Editor", "editor");
     desk.activate(None);
     let idle = compare("idle", &desk.session.picture("HEADLESS-1"), CORNER);
 
@@ -207,7 +209,11 @@ fn a_window_looks_like_the_design() {
     desk.session.call(move |state| state.zoom_window(id));
     app.roundtrip();
     let maximized = compare("maximized", &desk.session.picture("HEADLESS-1"), (0, 0));
-    assert_eq!((front, idle, maximized), (0, 0, 0), "pixels differ from the design");
+    assert_eq!(
+        (front, idle, maximized),
+        (0, 0, 0),
+        "pixels differ from the design"
+    );
 }
 
 #[test]
@@ -223,7 +229,11 @@ fn a_dialog_looks_like_the_design_and_can_only_be_closed() {
     desk.session.put(title, CORNER.0 + 4, CORNER.1 + 23);
     let wrong = compare("dialog", &desk.session.picture("HEADLESS-1"), CORNER);
     assert_eq!(wrong, 0, "pixels differ from the design");
-    let names: Vec<String> = desk.controls(title).into_iter().map(|node| node.id).collect();
+    let names: Vec<String> = desk
+        .controls(title)
+        .into_iter()
+        .map(|node| node.id)
+        .collect();
     let all = ["title", "close", "resize"];
     assert_eq!(names, all.map(|what| format!("window.{title}.{what}")));
 }
@@ -246,7 +256,11 @@ fn every_scale_has_sharp_lines() {
         colors.dedup();
         let gray = |part: u8| [part, part, part, 255];
         let face = [0xd4, 0xd0, 0xc8, 255];
-        assert_eq!(colors, [WHITE, face, gray(0x80), gray(0x40), GROUND], "{scale}");
+        assert_eq!(
+            colors,
+            [WHITE, face, gray(0x80), gray(0x40), GROUND],
+            "{scale}"
+        );
     }
 }
 
@@ -375,10 +389,18 @@ fn buttons_work_when_they_are_let_go() {
     assert!(desk.painted() > painted, "it shows that it is held down");
     keep(&session.picture("HEADLESS-1"), "pressed");
     session.inputs([motion(x - 60.0, y), release(LEFT)]);
-    assert_eq!(session.place("One"), before, "not if the pointer has left it");
+    assert_eq!(
+        session.place("One"),
+        before,
+        "not if the pointer has left it"
+    );
     session.click(x, y);
     app.roundtrip();
-    assert_eq!(session.place("One"), (0, 19, 1440, 881), "everything there is");
+    assert_eq!(
+        session.place("One"),
+        (0, 19, 1440, 881),
+        "everything there is"
+    );
     let (x, y) = desk.middle("One", ".maximize", "Restore");
     session.click(x, y);
     app.roundtrip();

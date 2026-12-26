@@ -26,7 +26,11 @@ const LONG: i32 = 1024;
 /// Room around the content of a window, in pixels of a screen with this scale. The title is a part of it.
 pub(super) fn insets(maximized: bool, scale: f32) -> Insets {
     let title = px(TITLE as f32, scale) + px(BELOW as f32, scale);
-    let side = if maximized { 0 } else { px(FRAME as f32, scale) };
+    let side = if maximized {
+        0
+    } else {
+        px(FRAME as f32, scale)
+    };
     Insets::new(side, side + title, side, side)
 }
 

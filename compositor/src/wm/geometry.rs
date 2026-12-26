@@ -126,12 +126,7 @@ impl Rect {
     pub fn around(self, other: Rect) -> Self {
         let (x, y) = (self.x.min(other.x), self.y.min(other.y));
         let right = self.right().max(other.right());
-        Rect::new(
-            x,
-            y,
-            right - x,
-            self.bottom().max(other.bottom()) - y,
-        )
+        Rect::new(x, y, right - x, self.bottom().max(other.bottom()) - y)
     }
 
     pub fn moved(self, by: Point) -> Self {

@@ -128,7 +128,7 @@ impl View {
         if let Some(name) = &target.window {
             return self.named(name).map(|w| vec![w]);
         }
-        // `explorer.persistence` belongs to the active window of Explorer, `window.explorer.tab` too.
+        // `explorer.persistence` belongs to the active window of Explorer, `window.explorer.title` too.
         if let Some(app) = target.id.as_deref().and_then(|id| self.app_of(id)) {
             return self.named(app).map(|w| vec![w]);
         }
