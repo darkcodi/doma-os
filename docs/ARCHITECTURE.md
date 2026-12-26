@@ -139,10 +139,13 @@ Two programs can't read the profile directly. The greeter runs before anyone has
 Compiling Doma takes a laptop a long time. A repository can therefore offer its programs ready-made, as files on its Releases page. `nix/programs.sh` [packs and uploads them](DEVELOPMENT.md#finished-programs).
 
 - **They are in two entries.** `programs-releases` has those of the releases, and they stay for good. `programs-main` has those of the main branch, and old ones are deleted after 60 days. Neither entry is a version of Doma, and Doma never offers one as such.
-- **Nix asks cache.nixos.org first,** then both entries. What none of them has is compiled.
-- **They fit every profile.** An update of nixpkgs changes your apps and the system. Doma's programs keep the libraries they were made with, which are those in the `flake.lock` of Doma's source. So nothing has to be packed again, and [fixes for those libraries](SECURITY.md#sensitive-settings) come with a new Doma. The price is space on the disk: up to about 900 MB, once an update has changed every library.
-- **A fork's programs are only used for a system you chose to run,** see [Security](SECURITY.md#sensitive-settings).
-- **If GitHub can't be reached,** Doma's own builds go on without it after a while.
+- **Nix asks cache.nixos.org first,** then both entries.
+- **The source says what they have to be.** `nix/programs.json` has the hash of each program. After a download and before anything of it runs, Doma compares it with the file in the source that you chose. It refuses another program and deletes it, see [Security](SECURITY.md#finished-programs). Programs that were compiled on your computer aren't compared, because not every program is the same each time.
+- **Updates never compiles Doma by itself.** If the file doesn't name the programs of a newer version, or if neither entry has them, Updates and About Doma say so. **Update** then compiles Doma, and the windows say that first.
+- **A source without the file** works as before: what nobody has is compiled, and nothing is compared. That is so for versions before 26 December 2026, and for a fork that deletes the file. The source in a [folder](SHARING.md#where-doma-comes-from) is compiled without a question.
+- **They fit every profile.** An update of nixpkgs changes your apps and the system. Doma's programs keep the libraries they were made with, which are those in the `flake.lock` of Doma's source. So nothing has to be packed again, and [fixes for those libraries](SECURITY.md#finished-programs) come with a new Doma. The price is space on the disk: up to about 900 MB, once an update has changed every library.
+- **A fork's programs are only used for a system you chose to run,** see [Security](SECURITY.md#finished-programs).
+- **If GitHub can't be reached,** a system that you chose is built without it after a while. A look for updates ends, and the next one tries again.
 
 ### Versions before a build
 

@@ -83,7 +83,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 ## What is missing
 
-- **Finished programs to download.** Doma looks for them in the entries `programs-releases` and `programs-main` on GitHub, and packing them works (`nix/programs.sh`), but none are there yet. The upload was only tried with a stand-in for GitHub. Until then, a computer compiles every new version of Doma by itself.
+- **Finished programs to download.** Doma looks for them in the entries `programs-releases` and `programs-main` on GitHub, and packing them works (`nix/programs.sh`), but none are there yet. The upload and its check were only tried with a stand-in for GitHub, and `nix/programs.json` is written with the first pack. Until then, a computer compiles every new version of Doma by itself.
 - **A real Git host.** Pushing and getting changes used local servers without a sign-in. The search for updates has asked the real GitHub and NixOS once and found nothing newer, so installing an update was only tried with a made-up internet.
 - **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and is in the release. Nobody has installed it on a real computer yet.
 - **The keys for play and pause** do nothing.

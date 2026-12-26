@@ -155,7 +155,7 @@ Test the package you changed, then the packages that use it: `cargo tree --works
 These need Nix and KVM, and take minutes. Run one at a time. On a computer without Nix, write `tests/nix.sh` instead of `nix`. Only `nix run .#vm` doesn't work that way, because it opens a window.
 
 ```sh
-nix run .#check                                       # Everything: format, clippy, tests, modules and VMs
+nix run .#check                                       # Everything: format, clippy, tests, modules and VMs. The last one only counts before a push
 nix build .#checks.x86_64-linux.settings              # The NixOS modules, without a VM
 nix build .#checks.x86_64-linux.vm-kept               # One VM test: nix/tests/kept.nix
 nix run .#vm                                          # A Doma computer to look around in
@@ -166,7 +166,8 @@ nix run .#vm                                          # A Doma computer to look 
 | `nix/package.nix` | The programs and what is beside them |
 | `nix/own.nix` | The nixpkgs that the programs are made with: always the one in this repository's `flake.lock`, whatever a profile has |
 | `nix/modules` | What a profile becomes on NixOS |
-| `nix/programs.sh` | Packs the finished programs of a commit, so that nobody has to compile them. `--upload` adds them to the entry `programs-main` on GitHub, and `--upload --release` to `programs-releases`. Only the owner decides that. See [Finished programs](docs/DEVELOPMENT.md#finished-programs) |
+| `nix/programs.sh` | Packs the finished programs of a commit, so that nobody has to compile them. `--upload` adds them to the entry `programs-main` on GitHub, and `--upload --release` to `programs-releases`. Only the owner decides that. **`--check` before every push of main** says whether that was done. See [Finished programs](docs/DEVELOPMENT.md#finished-programs) |
+| `nix/programs.json` | The hashes of those programs, which every computer compares. Only `nix/programs.sh` writes it, and it is committed before a push |
 | `nix/repository.nix` | The repository whose finished programs a computer trusts. A fork changes this line |
 | `nix/checks`, `nix/tests` | What `nix run .#check` runs. Each file in `nix/tests` is a VM test named `vm-<file>` |
 

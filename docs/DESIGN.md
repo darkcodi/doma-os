@@ -170,6 +170,8 @@ Updates checks for security fixes and tests new versions of what you have. If yo
 
 Which new Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from). For a branch on GitHub, Updates says what was added: the title of the newest commit, and how many more there are.
 
+If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) of a newer Doma, Updates and About Doma say: *There are newer changes, but their finished programs aren't there yet.* You can wait, or choose **Update** and let your computer compile Doma, which takes long.
+
 ### History
 
 History shows how your desktop got here. Every commit is a version. It shows its message, the computer it came from and what it changed, in plain words. Open History from the tray.

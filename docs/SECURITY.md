@@ -59,17 +59,26 @@ A profile without a line of code can still do harm. When you choose **Use on Thi
 
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can choose **Try** or **Use on This Machine** before the answer is there.
 
-**Finished programs aren't signed.** They come from [two entries](ARCHITECTURE.md#finished-programs) on the Releases page of the repository that the source comes from. Whoever can change one can change the other as well.
+**About Doma and Updates ask the Git host** for its releases, branches and newest commits, without an account and without saying who asks.
+
+Opening isn't trusting yet. Images from a profile are therefore decoded in a process that can't reach your files. (Proposed, too)
+
+### Finished programs
+
+Doma's programs come from [two entries](ARCHITECTURE.md#finished-programs) on the Releases page of the repository that the source comes from. They aren't signed. Instead, `nix/programs.json` in the source has the hash of each, and the source is chosen by its commit.
+
+- **What this protects from:** somebody who can change the files on the Releases page, but not the source. Another program under the name of a real one is refused before anything of it runs. So is everything else that comes from there and isn't in the file.
+- **What it doesn't protect from:** somebody who can push to the repository. They can change the source and the file together. That leaves a trace in Git, and a swapped file on the Releases page wouldn't.
+- **Not everything is compared.** If you run `nix build` in a terminal, Nix takes what the entries have. The installer doesn't compare either. Neither does a source without the file. Programs that are in the running system already aren't refused any more.
+- **The wrong program doesn't stay.** Doma deletes it, together with what was made with it. Nix doesn't allow that while something installed uses it. Then Doma says so, and refuses it again the next time.
+
+About the entries themselves:
 
 - Every computer trusts those of the official repository, or of the fork that its running Doma was made in.
 - Those of another repository are used for one build only: the system you chose to run, and only if the review and `flake.lock` name that repository. Never for a preview, or for a desktop that you only look at.
 - GitHub sees which programs a computer looks for and cache.nixos.org doesn't have.
 
 **Security fixes for the libraries in Doma's programs come with a new Doma.** An update of nixpkgs brings the fixes for your apps and the rest of the system. Doma's own programs [keep the libraries they were made with](ARCHITECTURE.md#finished-programs). So a hole in one of those is a reason for a new release.
-
-**About Doma and Updates ask the Git host** for its releases, branches and newest commits, without an account and without saying who asks.
-
-Opening isn't trusting yet. Images from a profile are therefore decoded in a process that can't reach your files. (Proposed, too)
 
 ## No passwords after sign-in
 

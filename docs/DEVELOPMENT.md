@@ -83,16 +83,31 @@ Releases are checked on a clean Nix build, and on both of the [first computers](
 
 ## Finished programs
 
-Computers [download Doma's programs](ARCHITECTURE.md#finished-programs) instead of compiling them. The programs go up **before** the commits do. Otherwise computers are offered a version whose programs aren't there yet, and compile it.
+Computers [download Doma's programs](ARCHITECTURE.md#finished-programs) instead of compiling them. The programs go up **before** the commits do. Otherwise computers are offered a version whose programs aren't there yet.
 
 ```sh
-tests/queue.sh nix/programs.sh --upload /tmp/programs              # Before main is pushed
-tests/queue.sh nix/programs.sh --upload --release /tmp/programs    # Before the tag of a release is pushed
+tests/queue.sh nix/programs.sh /tmp/programs                       # 1. Packs them, and writes their hashes into nix/programs.json
+tests/commit.sh -m "Name the finished programs" nix/programs.json  # 2. If the file has changed
+tests/queue.sh nix/programs.sh --upload /tmp/programs              # 3. Uploads them, and does the check below
+git push
+```
+
+Before the tag of a release is pushed, do step 3 again with `--upload --release`.
+
+**Before every push of main, run `nix/programs.sh --check`.** It takes some seconds and downloads no program. It says whether the last commit names its own programs, whether they are on GitHub, and whether they are the same ones. Git can do that by itself. Turn it on once in your copy of the repository:
+
+```sh
+git config core.hooksPath tests/hooks
 ```
 
 - **Only the last commit of a push counts,** because Updates offers only that one.
 - **Only if Doma's programs have changed.** Another sentence in the docs doesn't need an upload. If nothing is new, the script adds nothing.
 - **Uploading again is safe.** It adds what is missing, and replaces a file whose upload broke off.
+- **A hash in the file stays.** A program that is compiled twice isn't always the same. If yours differs, the script takes the one that is on GitHub. If that one is gone, the script stops, and you decide.
+- **The file is no part of the programs.** So the commit with the file has the same programs as the one before it.
+- **In the middle of work the file is out of date,** and that is fine. In `nix run .#check`, `finished-programs` comes last and fails until you pack. It only has to pass before a push.
+- **A computer can be late by an hour.** Nix remembers for that long that a program wasn't there.
+- **A fork** changes the address in `nix/repository.nix` and packs its own programs. If it offers none, it deletes `nix/programs.json`.
 
 ## Keeping the code testable
 

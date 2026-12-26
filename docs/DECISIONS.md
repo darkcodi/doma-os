@@ -42,6 +42,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | --- | --- |
 | Doma is built on the current stable NixOS release, 26.11 today, with inputs pinned in `flake.lock` | [Architecture](ARCHITECTURE.md#what-nixos-does) |
 | **Doma's programs keep the libraries they were made with,** also when the owner's packages are newer. So nobody has to compile Doma after an update. The owner decided it on 26 December 2026 | [Architecture](ARCHITECTURE.md#finished-programs) |
+| **The source has the hashes of Doma's finished programs.** Computers refuse any other program, and notice before they compile when somebody forgot to upload them. The owner wished for it on 26 December 2026 | [Architecture](ARCHITECTURE.md#finished-programs), [Security](SECURITY.md#finished-programs) |
 | A profile is TOML and holds no code. One Rust service checks and edits it for the GUI and the command line, and Doma generates the Nix code that reads it | [Below](#no-code-in-a-profile) |
 | Everything you set up is in the profile. Only what has to be installed goes through a build. Small settings, such as the wallpaper, shortcuts and kept folders, are read straight from the file | [Below](#small-settings-skip-the-build) |
 | One profile can hold several computers. They have everything in common by default, and each can have its own apps, settings and overrides. Whoever wants to keep computers apart gives each a repository of its own | [Profiles](PROFILES.md#several-computers) |
