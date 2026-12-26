@@ -1263,7 +1263,10 @@ mod real {
             apps.set_nonblocking(true).unwrap();
             // It serves apps until the test program ends.
             std::thread::spawn(move || {
-                let proxy = doma_app_proxy::proxy::Proxy::new(apps, doma.join("wayland-direct"));
+                // Nobody takes its place, so there is never anything to read here.
+                let (stays, _open) = std::io::pipe().unwrap();
+                let direct = doma.join("wayland-direct");
+                let proxy = doma_app_proxy::proxy::Proxy::new(apps, direct, stays.into());
                 proxy.unwrap().run()
             });
             Stays { folder, direct }
